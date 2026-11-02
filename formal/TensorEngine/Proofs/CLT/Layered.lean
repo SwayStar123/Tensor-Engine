@@ -1,6 +1,7 @@
-/- Hidden-statistic and energy fluctuations through arbitrary fixed-depth Gaussian MLPs. -/
-import TensorEngine.Proofs.CLT.LayeredLaw
-import TensorEngine.Proofs.CLT.GaussianStep
+/- Hidden-statistic and energy fluctuations through arbitrary fixed-depth Gaussian MLPs: projections of
+   the single-input case of the Gram CLT (`GramSingle`). -/
+import TensorEngine.Proofs.CLT.GaussianPair
+import TensorEngine.Proofs.CLT.GramSingle
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -9,16 +10,6 @@ noncomputable section
 namespace TensorEngine.CLT
 
 open Limits Programs
-
-/-- Fresh sampling variance plus the propagated fluctuation of the previous feature energy. -/
-def layerStatisticVariance (σ : ℝ) (ψ : ℝ → ℝ) (q v : ℝ) : ℝ :=
-  Var[fun z => ψ (σ * Real.sqrt q * z); gaussianReal 0 1] + scaledGaussianSlope ψ σ q ^ 2 * v
-
-/-- The energy fluctuation variance propagated through the actual Gaussian MLP kernel recursion. -/
-def layerEnergyVariance (σ : ℝ) (φ : ℝ → ℝ) (q0 : ℝ) : ℕ → ℝ
-  | 0 => 0
-  | l + 1 => layerStatisticVariance σ (fun z => φ z ^ 2) (postKernel σ φ q0 l)
-      (layerEnergyVariance σ φ q0 l)
 
 lemma layerStatisticVariance_nonneg (σ : ℝ) (ψ : ℝ → ℝ) (q : ℝ) {v : ℝ} (hv : 0 ≤ v) :
     0 ≤ layerStatisticVariance σ ψ q v :=
@@ -30,96 +21,100 @@ lemma layerEnergyVariance_nonneg (σ : ℝ) (φ : ℝ → ℝ) (q0 : ℝ) (l : �
   | zero => rfl
   | succ l ih => exact layerStatisticVariance_nonneg σ _ _ ih
 
-/-- The executed network starts with deterministic input energy and zero fluctuation variance. -/
-lemma initial_energy_clt (d0 : ℕ) (σ : ℝ) (φ : ℝ → ℝ) (x : Fin d0 → ℝ) :
-    TendstoInDistribution
-      (fun n (ω : Space d0 n 0) => Real.sqrt n *
-        (Ops.meanSquare (fanIn d0 n 0) (post d0 n σ φ x 0 ω) -
-          postKernel σ φ (Ops.meanSquare d0 x) 0))
-      atTop id (fun n => law d0 n 0) (gaussianReal 0 0) := by
-  refine ⟨fun n => ?_, aemeasurable_id, ?_⟩
-  · simp only [fanIn, post, postKernel, sub_self, mul_zero]
-    exact aemeasurable_const
-  simp only [fanIn, post, postKernel, sub_self, mul_zero,
-    Measure.map_const, measure_univ, one_smul, gaussianReal_zero_var, Measure.map_id]
-  exact tendsto_const_nhds
+/-! ### Without weights (σ = 0) every preactivation is 0 and all statistics are deterministic -/
 
-/-- The input energy of the actual linear layer and a statistic of its output fluctuate jointly:
-    fresh sampling noise plus the input-energy fluctuation through the Gaussian-mean derivative. -/
-theorem gaussian_layer_joint_clt {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-    (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
-    (d : ℕ → ℕ) (a : ∀ n, Ω n → Fin (d n) → ℝ) (ha : ∀ n, Measurable (a n))
-    (σ q κ : ℝ) (hq : 0 < q) (hκ : 0 ≤ κ)
-    (hQclt : TendstoInDistribution
-      (fun (n : ℕ) ω => Real.sqrt n * (Ops.meanSquare (d n) (a n ω) - q)) atTop id μ
-      (gaussianReal 0 κ.toNNReal))
-    {ψ : ℝ → ℝ} (hψc : Continuous ψ) {C : ℝ} {p : ℕ}
-    (hψ : ∀ z, |ψ z| ≤ C * (1 + |z| ^ p)) :
-    TendstoInDistribution
-      (fun n (ω : Ω n × (Fin n → Fin (d n) → ℝ)) => WithLp.toLp 2
-        ![Real.sqrt n * (Ops.meanSquare (d n) (a n ω.1) - q),
-          Real.sqrt n * ((∑ i, ψ (Ops.linear (σ / Real.sqrt (d n)) ω.2 (a n ω.1) i)) / n -
-            ∫ z, ψ (σ * Real.sqrt q * z) ∂gaussianReal 0 1)])
-      atTop id (fun n => (μ n).prod (weightLaw n (d n)))
-      (multivariateGaussian 0 (twoStageCovariance κ
-        Var[fun z => ψ (σ * Real.sqrt q * z); gaussianReal 0 1] (scaledGaussianSlope ψ σ q))) := by
-  let Q := fun n ω => Ops.meanSquare (d n) (a n ω)
-  have hQm : ∀ n, Measurable (Q n) := fun n => measurable_meanSquare_comp (ha n)
-  have hraw := gaussian_step_joint_clt μ Q hQm q hq κ hQclt ψ hψc hψ σ hκ
-  let J := fun n (ω : Ω n × (Fin n → Fin (d n) → ℝ)) =>
-    (Q n ω.1, Ops.linear (σ / Real.sqrt (d n)) ω.2 (a n ω.1))
-  let S := fun n (ω : Ω n × (Fin n → ℝ)) =>
-    (Q n ω.1, fun i => σ * Real.sqrt (Q n ω.1) * ω.2 i)
-  let T := fun n (p : ℝ × (Fin n → ℝ)) => (WithLp.toLp 2 ![Real.sqrt n * (p.1 - q), Real.sqrt n *
-    ((∑ i, ψ (p.2 i)) / n - ∫ z, ψ (σ * Real.sqrt q * z) ∂gaussianReal 0 1)] :
-      EuclideanSpace ℝ (Fin 2))
-  have hJ (n : ℕ) : Measurable (J n) :=
-    ((hQm n).comp measurable_fst).prodMk (measurable_linear_step (ha n) σ)
-  have hS (n : ℕ) : Measurable (S n) :=
-    ((hQm n).comp measurable_fst).prodMk (measurable_pi_iff.2 fun i =>
-      (((hQm n).comp measurable_fst).sqrt.const_mul σ).mul ((measurable_pi_apply i).comp measurable_snd))
-  have hT (n : ℕ) : Measurable (T n) := by
-    have hs : Measurable (fun p : ℝ × (Fin n → ℝ) => ∑ i, ψ (p.2 i)) :=
-      Finset.measurable_sum _ fun i _ => hψc.measurable.comp ((measurable_pi_apply i).comp measurable_snd)
-    unfold T
-    fun_prop
-  refine tendstoInDistribution_of_map_eq hraw (fun n => ((hT n).comp (hJ n)).aemeasurable) ?_
-  intro n
-  change ((μ n).prod (weightLaw n (d n))).map (T n ∘ J n) =
-    ((μ n).prod (stdPi n)).map (T n ∘ S n)
-  rw [← Measure.map_map (hT n) (hJ n), layer_joint_law (μ n) (a n) (ha n) σ,
-    Measure.map_map (hT n) (hS n)]
+/-- A sequence that is eventually 0 converges in distribution to the point mass at 0. -/
+lemma tendstoInDistribution_dirac_zero {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {E : Type*} [Zero E]
+    [TopologicalSpace E] [MeasurableSpace E] [OpensMeasurableSpace E] {Y : ∀ n, Ω n → E}
+    (hY : ∀ n, AEMeasurable (Y n) (μ n)) (h : ∀ᶠ n in atTop, ∀ ω, Y n ω = 0) :
+    TendstoInDistribution Y atTop id μ (Measure.dirac 0) := by
+  refine ⟨hY, aemeasurable_id, ?_⟩
+  simp only [Measure.map_id]
+  refine tendsto_const_nhds.congr' ?_
+  filter_upwards [h] with n hn
+  refine Subtype.ext ?_
+  show Measure.dirac 0 = Measure.map (Y n) (μ n)
+  rw [show Y n = fun _ => 0 from funext hn, Measure.map_const, measure_univ, one_smul]
 
-/-- The statistic alone: fresh sampling variance plus the propagated input-energy variance. -/
-theorem gaussian_layer_statistic_clt {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-    (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
-    (d : ℕ → ℕ) (a : ∀ n, Ω n → Fin (d n) → ℝ) (ha : ∀ n, Measurable (a n))
-    (σ q κ : ℝ) (hq : 0 < q) (hκ : 0 ≤ κ)
-    (hQclt : TendstoInDistribution
-      (fun (n : ℕ) ω => Real.sqrt n * (Ops.meanSquare (d n) (a n ω) - q)) atTop id μ
-      (gaussianReal 0 κ.toNNReal))
-    {ψ : ℝ → ℝ} (hψc : Continuous ψ) {C : ℝ} {p : ℕ}
-    (hψ : ∀ z, |ψ z| ≤ C * (1 + |z| ^ p)) :
-    TendstoInDistribution
-      (fun n (ω : Ω n × (Fin n → Fin (d n) → ℝ)) => Real.sqrt n *
-        ((∑ i, ψ (Ops.linear (σ / Real.sqrt (d n)) ω.2 (a n ω.1) i)) / n -
-          ∫ z, ψ (σ * Real.sqrt q * z) ∂gaussianReal 0 1))
-      atTop id (fun n => (μ n).prod (weightLaw n (d n)))
-      (gaussianReal 0 (layerStatisticVariance σ ψ q κ).toNNReal) := by
-  have h := (gaussian_layer_joint_clt μ d a ha σ q κ hq hκ hQclt hψc hψ).continuous_comp
-    (g := fun z : EuclideanSpace ℝ (Fin 2) => z 1) (by fun_prop)
-  have hlimit := (measurePreserving_eval_multivariateGaussian (μ := (0 : EuclideanSpace ℝ (Fin 2)))
-    (twoStageCovariance_posSemidef hκ
-      (variance_nonneg (fun z => ψ (σ * Real.sqrt q * z)) (gaussianReal 0 1)) (scaledGaussianSlope ψ σ q))
-    (i := (1 : Fin 2))).map_eq
-  refine ⟨h.forall_aemeasurable, aemeasurable_id, ?_⟩
-  have ht := h.tendsto
-  simp only [Function.comp_def, id_eq, hlimit] at ht
-  simpa only [WithLp.ofLp_toLp, Matrix.cons_val_one, Matrix.cons_val_zero, Measure.map_id,
-    twoStageCovariance, layerStatisticVariance, WithLp.ofLp_zero, Pi.zero_apply] using ht
+lemma pre_zero (d0 n : ℕ) (φ : ℝ → ℝ) (x : Fin d0 → ℝ) (l : ℕ) (ω : Space d0 n (l + 1)) :
+    pre d0 n 0 φ x l ω = fun _ => 0 := by
+  funext i
+  simp [pre, Ops.linear_apply]
 
-set_option backward.isDefEq.respectTransparency false in
-set_option backward.isDefEq.respectTransparency.types false in
+lemma post_succ_zero (d0 n : ℕ) (φ : ℝ → ℝ) (x : Fin d0 → ℝ) (l : ℕ) (ω : Space d0 n (l + 1)) :
+    post d0 n 0 φ x (l + 1) ω = fun _ => φ 0 := by
+  funext (i : Fin n)
+  change φ (Ops.linear (0 / Real.sqrt (fanIn d0 n l)) ω.2 (post d0 n 0 φ x l ω.1) i) = φ 0
+  simp [Ops.linear_apply]
+
+lemma meanSquare_post_zero {n : ℕ} (hn : n ≠ 0) (d0 : ℕ) (φ : ℝ → ℝ) (x : Fin d0 → ℝ) (l : ℕ)
+    (ω : Space d0 n l) :
+    Ops.meanSquare (fanIn d0 n l) (post d0 n 0 φ x l ω) = postKernel 0 φ (Ops.meanSquare d0 x) l := by
+  cases l with
+  | zero => rfl
+  | succ l =>
+      rw [postKernel_succ]
+      simp [post_succ_zero, Ops.meanSquare_eq, fanIn, hn, gaussAvg]
+
+lemma statistic_zero {n : ℕ} (hn : n ≠ 0) (d0 : ℕ) (φ ψ : ℝ → ℝ) (x : Fin d0 → ℝ) (l : ℕ)
+    (ω : Space d0 n (l + 1)) :
+    (∑ j, ψ (pre d0 n 0 φ x l ω j)) / n =
+      gaussAvg ψ (kernel 0 φ (Ops.meanSquare d0 x) l).toNNReal := by
+  rw [pre_zero, kernel_eq_postKernel]
+  simp [gaussAvg, hn]
+
+lemma measurable_energy {σ : ℝ} {φ : ℝ → ℝ} (hφ : Measurable φ) (d0 n l : ℕ) (x : Fin d0 → ℝ)
+    (c : ℝ) :
+    Measurable (fun ω : Space d0 n l =>
+      Real.sqrt n * (Ops.meanSquare (fanIn d0 n l) (post d0 n σ φ x l ω) - c)) :=
+  ((measurable_meanSquare_comp (measurable_post d0 n σ hφ x l)).sub_const _).const_mul _
+
+lemma measurable_layeredGramStatistic_single {σ : ℝ} {φ : ℝ → ℝ} (hφ : Measurable φ) {d0 : ℕ} {ι : Type*}
+    [Fintype ι] {ψ : ι → ℝ → ℝ} (hψ : ∀ i, Measurable (ψ i)) (x : Fin d0 → ℝ) (l n : ℕ)
+    (hP : 0 ≤ postKernel σ φ (Ops.meanSquare d0 x) l) :
+    Measurable (layeredGramStatistic σ (mlpLayers φ) (fun i u => ψ i (u 0)) (fun _ : Fin 1 => x) l n) := by
+  have hpre : Measurable (pre d0 n σ φ x l) := measurable_linear_step (measurable_post d0 n σ hφ x l) σ
+  have he : layeredGramStatistic σ (mlpLayers φ) (fun i u => ψ i (u 0)) (fun _ : Fin 1 => x) l n =
+      fun ω => (WithLp.toLp 2 fun j => layeredGramStatistic σ (mlpLayers φ) (fun i u => ψ i (u 0))
+        (fun _ : Fin 1 => x) l n ω j : EuclideanSpace ℝ ((Fin 1 × Fin 1) ⊕ ι)) := rfl
+  rw [he]
+  refine (PiLp.continuous_toLp 2 _).measurable.comp (measurable_pi_iff.2 fun j => ?_)
+  rcases j with ab | i
+  · simp only [layeredGramStatistic_inl hφ]
+    exact measurable_energy hφ d0 n l x _ |>.comp measurable_fst
+  · simp only [layeredGramStatistic_inr hφ hψ x l n _ hP]
+    exact (((Finset.measurable_sum _ fun j _ =>
+      (hψ i).comp ((measurable_pi_apply j).comp hpre)).div_const _).sub_const _).const_mul _
+
+/-- The joint single-input CLT for every σ: the energy entering layer l + 1 and finitely many
+    statistics of its preactivations. -/
+theorem single_joint_clt {σ : ℝ} {φ : ℝ → ℝ} (hφc : Continuous φ) {Cφ : ℝ} {pφ : ℕ}
+    (hφ : ∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ)) {ι : Type*} [Fintype ι] [DecidableEq ι] {ψ : ι → ℝ → ℝ}
+    (hψc : ∀ i, Continuous (ψ i)) {Cψ : ℝ} {pψ : ℕ} (hψ : ∀ i z, |ψ i z| ≤ Cψ * (1 + |z| ^ pψ))
+    {d0 : ℕ} (x : Fin d0 → ℝ) (l : ℕ) (hpos : ∀ m ≤ l, 0 < postKernel σ φ (Ops.meanSquare d0 x) m) :
+    TendstoInDistribution
+      (layeredGramStatistic σ (mlpLayers φ) (fun i u => ψ i (u 0)) (fun _ : Fin 1 => x) l)
+      atTop id (fun n => law d0 n (l + 1)) (multivariateGaussian 0 (singleLimit σ φ ψ x l)) := by
+  by_cases hσ : σ = 0
+  · subst hσ
+    have hmg : multivariateGaussian (0 : EuclideanSpace ℝ ((Fin 1 × Fin 1) ⊕ ι))
+        (singleLimit 0 φ ψ x l) = Measure.dirac 0 := by
+      simp [singleLimit_zero, multivariateGaussian, Measure.map_const]
+    suffices h : TendstoInDistribution
+        (layeredGramStatistic 0 (mlpLayers φ) (fun i u => ψ i (u 0)) (fun _ : Fin 1 => x) l)
+        atTop id (fun n => law d0 n (l + 1)) (Measure.dirac 0) by
+      convert h using 2
+    refine tendstoInDistribution_dirac_zero
+      (fun n => (measurable_layeredGramStatistic_single hφc.measurable (fun i => (hψc i).measurable) x l n
+        (hpos l le_rfl).le).aemeasurable) ?_
+    filter_upwards [eventually_ne_atTop 0] with n hn ω
+    ext (p | i)
+    · simp [layeredGramStatistic_inl hφc.measurable, meanSquare_post_zero hn]
+    · simp [layeredGramStatistic_inr hφc.measurable (fun i => (hψc i).measurable) x l n ω (hpos l le_rfl).le,
+        statistic_zero hn]
+  · exact single_statistic_joint_clt hσ hφc hφ hψc hψ hpos
+
 /-- The centered empirical energy of an arbitrary fixed-depth Gaussian MLP obeys the explicit
     fluctuation recursion. Activations need only be continuous with polynomial growth. -/
 theorem layered_energy_clt {φ : ℝ → ℝ}
@@ -132,29 +127,21 @@ theorem layered_energy_clt {φ : ℝ → ℝ}
           postKernel σ φ (Ops.meanSquare d0 x) l))
       atTop id (fun n => law d0 n l)
       (gaussianReal 0 (layerEnergyVariance σ φ (Ops.meanSquare d0 x) l).toNNReal) := by
-  induction l with
-  | zero => simpa only [layerEnergyVariance, Real.toNNReal_zero] using initial_energy_clt d0 σ φ x
-  | succ l ih =>
-      have hprev := ih (fun k hk => hpos k (Nat.lt_succ_of_lt hk))
-      have hm : ∀ n, Measurable (post d0 n σ φ x l) :=
-        fun n => measurable_post d0 n σ hφc.measurable x l
-      have h := gaussian_layer_statistic_clt (fun n => law d0 n l) (fun n => fanIn d0 n l)
-        (fun n => post d0 n σ φ x l) hm σ (postKernel σ φ (Ops.meanSquare d0 x) l)
-        (layerEnergyVariance σ φ (Ops.meanSquare d0 x) l) (hpos l (Nat.lt_succ_self l))
-        (layerEnergyVariance_nonneg σ φ (Ops.meanSquare d0 x) l) hprev
-        (ψ := fun z => φ z ^ 2) (hφc.pow 2) (growth_sq hφ)
-      have hmean : (∫ z, φ (σ * Real.sqrt (postKernel σ φ (Ops.meanSquare d0 x) l) * z) ^ 2
-          ∂gaussianReal 0 1) = postKernel σ φ (Ops.meanSquare d0 x) (l + 1) := by
-        rw [scaledGaussian_mean_eq_kernel (hφc.measurable.pow_const 2) σ (hpos l (Nat.lt_succ_self l)).le,
-          postKernel_succ]
-      rw [hmean] at h
-      convert h using 1
-      all_goals
-        first
-        | rfl
-        | funext n ω
-          rw [Ops.meanSquare_eq]
-          rfl
+  by_cases hσ : σ = 0
+  · subst hσ
+    have hg : gaussianReal 0 (layerEnergyVariance 0 φ (Ops.meanSquare d0 x) l).toNNReal =
+        Measure.dirac 0 := by
+      rw [layerEnergyVariance_zero, Real.toNNReal_zero, gaussianReal_zero_var]
+    suffices h : TendstoInDistribution
+        (fun n (ω : Space d0 n l) => Real.sqrt n * (Ops.meanSquare (fanIn d0 n l) (post d0 n 0 φ x l ω) -
+          postKernel 0 φ (Ops.meanSquare d0 x) l))
+        atTop id (fun n => law d0 n l) (Measure.dirac 0) by
+      convert h using 2
+    refine tendstoInDistribution_dirac_zero
+      (fun n => (measurable_energy hφc.measurable d0 n l x _).aemeasurable) ?_
+    filter_upwards [eventually_ne_atTop 0] with n hn ω
+    simp [meanSquare_post_zero hn]
+  · exact single_energy_clt hσ hφc hφ hpos
 
 /-- General hidden statistics at every fixed depth, including the propagated random-kernel term.
     The input, scales, activation and test are fixed as width tends to infinity. -/
@@ -170,15 +157,19 @@ theorem layered_statistic_clt {φ ψ : ℝ → ℝ}
       atTop id (fun n => law d0 n (l + 1))
       (gaussianReal 0 (layerStatisticVariance σ ψ (postKernel σ φ (Ops.meanSquare d0 x) l)
         (layerEnergyVariance σ φ (Ops.meanSquare d0 x) l)).toNNReal) := by
-  have henergy := layered_energy_clt hφc hφ d0 σ x l (fun k hk => hpos k hk.le)
-  have h := gaussian_layer_statistic_clt (fun n => law d0 n l) (fun n => fanIn d0 n l)
-    (fun n => post d0 n σ φ x l) (fun n => measurable_post d0 n σ hφc.measurable x l)
-    σ (postKernel σ φ (Ops.meanSquare d0 x) l) (layerEnergyVariance σ φ (Ops.meanSquare d0 x) l)
-    (hpos l le_rfl) (layerEnergyVariance_nonneg σ φ (Ops.meanSquare d0 x) l)
-    henergy hψc hψ
-  rw [scaledGaussian_mean_eq_kernel hψc.measurable σ (hpos l le_rfl).le,
-    ← kernel_eq_postKernel] at h
-  exact h
+  have hP := (hpos l le_rfl).le
+  have hψm : ∀ _ : Unit, Measurable ψ := fun _ => hψc.measurable
+  have h := single_joint_clt hφc hφ (ψ := fun _ : Unit => ψ) (fun _ => hψc) (fun _ _ => hψ _) x l hpos
+  have hc := tendstoInDistribution_eval (singleLimit_posSemidef hφc hφ (fun _ : Unit => hψc)
+    (fun _ => hψ) hpos) h (Sum.inr ())
+  have hv : singleLimit σ φ (fun _ : Unit => ψ) x l (Sum.inr ()) (Sum.inr ()) =
+      layerStatisticVariance σ ψ (postKernel σ φ (Ops.meanSquare d0 x) l)
+        (layerEnergyVariance σ φ (Ops.meanSquare d0 x) l) := by
+    simp only [singleLimit, Matrix.fromBlocks_apply₂₂, layerTestCovariance, testCov, layerStatisticVariance]
+    rw [covariance_self (by fun_prop : Measurable fun z : ℝ =>
+      ψ (σ * Real.sqrt (postKernel σ φ (Ops.meanSquare d0 x) l) * z)).aemeasurable]
+    ring
+  simpa only [layeredGramStatistic_inr hφc.measurable hψm x l _ _ hP, hv] using hc
 
 /-- The energy entering hidden layer l + 1 and a statistic of its preactivations, √n-centred. -/
 def layeredJointStatistic {d0 : ℕ} (σ : ℝ) (φ ψ : ℝ → ℝ) (x : Fin d0 → ℝ) (l n : ℕ)
@@ -199,14 +190,33 @@ theorem layered_joint_energy_statistic_clt {φ ψ : ℝ → ℝ}
       (multivariateGaussian 0 (twoStageCovariance (layerEnergyVariance σ φ (Ops.meanSquare d0 x) l)
         Var[fun z => ψ (σ * Real.sqrt (postKernel σ φ (Ops.meanSquare d0 x) l) * z); gaussianReal 0 1]
         (scaledGaussianSlope ψ σ (postKernel σ φ (Ops.meanSquare d0 x) l)))) := by
-  have h := gaussian_layer_joint_clt (fun n => law d0 n l) (fun n => fanIn d0 n l)
-    (fun n => post d0 n σ φ x l) (fun n => measurable_post d0 n σ hφc.measurable x l)
-    σ (postKernel σ φ (Ops.meanSquare d0 x) l) (layerEnergyVariance σ φ (Ops.meanSquare d0 x) l)
-    (hpos l le_rfl) (layerEnergyVariance_nonneg σ φ (Ops.meanSquare d0 x) l)
-    (layered_energy_clt hφc hφ d0 σ x l (fun k hk => hpos k hk.le)) hψc hψ
-  rw [scaledGaussian_mean_eq_kernel hψc.measurable σ (hpos l le_rfl).le,
-    ← kernel_eq_postKernel] at h
-  exact h
+  have hP := (hpos l le_rfl).le
+  have hψm : ∀ _ : Unit, Measurable ψ := fun _ => hψc.measurable
+  have h := single_joint_clt hφc hφ (ψ := fun _ : Unit => ψ) (fun _ => hψc) (fun _ _ => hψ _) x l hpos
+  have hS := singleLimit_posSemidef hφc hφ (fun _ : Unit => hψc) (fun _ _ => hψ _) hpos
+  let f : Fin 2 → (Fin 1 × Fin 1) ⊕ Unit := ![Sum.inl (0, 0), Sum.inr ()]
+  have hf : Function.Injective f := by
+    intro a b hab
+    fin_cases a <;> fin_cases b <;> simp_all [f]
+  have hc := tendstoInDistribution_select hS h hf
+  have hM : (singleLimit σ φ (fun _ : Unit => ψ) x l).submatrix f f = twoStageCovariance
+      (layerEnergyVariance σ φ (Ops.meanSquare d0 x) l)
+      Var[fun z => ψ (σ * Real.sqrt (postKernel σ φ (Ops.meanSquare d0 x) l) * z); gaussianReal 0 1]
+      (scaledGaussianSlope ψ σ (postKernel σ φ (Ops.meanSquare d0 x) l)) := by
+    rw [← covariance_self (by fun_prop : Measurable fun z : ℝ =>
+      ψ (σ * Real.sqrt (postKernel σ φ (Ops.meanSquare d0 x) l) * z)).aemeasurable]
+    ext i j
+    fin_cases i <;> fin_cases j <;>
+      simp [f, singleLimit, twoStageCovariance, layerTestCovariance, testCov] <;> ring
+  have hseq : (fun n ω => (WithLp.toLp 2 fun j => layeredGramStatistic σ (mlpLayers φ)
+      (fun _ (u : Fin 1 → ℝ) => ψ (u 0)) (fun _ : Fin 1 => x) l n ω (f j) : EuclideanSpace ℝ (Fin 2))) =
+      layeredJointStatistic σ φ ψ x l := by
+    funext n ω
+    ext j
+    fin_cases j <;>
+      simp [f, layeredJointStatistic, layeredGramStatistic_inl hφc.measurable,
+        layeredGramStatistic_inr hφc.measurable hψm x l n ω hP]
+  simpa only [hseq, hM] using hc
 
 /-- The l = 1 instance: first-layer energy and a second-layer statistic. -/
 theorem two_layer_joint_statistic_clt {φ ψ : ℝ → ℝ}

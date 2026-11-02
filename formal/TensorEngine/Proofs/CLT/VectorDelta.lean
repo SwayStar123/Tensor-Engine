@@ -117,27 +117,28 @@ lemma varying_continuous_comp_prodMk_cvpDist {X₁ X₂ Y : Type*}
     (fun n => (infinitePi_lift_identDistrib μ n (hm n)).map_eq.symm)
 
 omit [∀ n, IsProbabilityMeasure (μ n)] in
-/-- A function continuous at the limit keeps convergence in probability. -/
-lemma cvpDist_comp_of_continuousAt {P R : Type*} [PseudoMetricSpace P] [PseudoMetricSpace R]
-    {X : ∀ n, Ω n → P} {q : P} (hX : CvPDist μ X q) {g : P → R} (hg : ContinuousAt g q) :
+/-- A function continuous at the limit within a set holding every value keeps convergence in probability. -/
+lemma cvpDist_comp_of_continuousWithinAt {P R : Type*} [PseudoMetricSpace P] [PseudoMetricSpace R]
+    {X : ∀ n, Ω n → P} {q : P} (hX : CvPDist μ X q) {s : Set P} (hXs : ∀ n ω, X n ω ∈ s)
+    {g : P → R} (hg : ContinuousWithinAt g s q) :
     CvPDist μ (fun n ω => g (X n ω)) (g q) := by
   intro ε hε
-  obtain ⟨δ, hδ, hclose⟩ := Metric.continuousAt_iff.1 hg ε hε
+  obtain ⟨δ, hδ, hclose⟩ := Metric.continuousWithinAt_iff.1 hg ε hε
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hX δ hδ)
     (fun _ => zero_le) fun n => measure_mono fun ω hω => ?_
   by_contra hnot
-  exact (not_lt_of_ge hω) (hclose (lt_of_not_ge hnot))
+  exact (not_lt_of_ge hω) (hclose (hXs n ω) (lt_of_not_ge hnot))
 
 /-- The first-order remainder of `G` at `q`, rescaled by the distance. -/
 def fderivRemainder {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F]
     [NormedSpace ℝ F] (G : E → F) (q : E) (D : E →L[ℝ] F) (x : E) : F :=
   ‖x - q‖⁻¹ • (G x - G q - D (x - q))
 
-lemma fderivRemainder_tendsto {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
-    [NormedAddCommGroup F] [NormedSpace ℝ F] {G : E → F} {q : E} {D : E →L[ℝ] F}
-    (hG : HasFDerivAt G D q) : ContinuousAt (fderivRemainder G q D) q := by
-  have h := hasFDerivAt_iff_tendsto.1 hG
-  rw [ContinuousAt, fderivRemainder, sub_self, norm_zero, inv_zero, zero_smul]
+lemma fderivRemainder_tendsto_within {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    [NormedAddCommGroup F] [NormedSpace ℝ F] {G : E → F} {q : E} {D : E →L[ℝ] F} {s : Set E}
+    (hG : HasFDerivWithinAt G D s q) : ContinuousWithinAt (fderivRemainder G q D) s q := by
+  have h := hasFDerivWithinAt_iff_tendsto.1 hG
+  rw [ContinuousWithinAt, fderivRemainder, sub_self, norm_zero, inv_zero, zero_smul]
   rw [tendsto_zero_iff_norm_tendsto_zero]
   simpa only [fderivRemainder, norm_smul, norm_inv, norm_norm, Real.norm_eq_abs, abs_norm] using h
 
@@ -154,14 +155,15 @@ lemma norm_smul_fderivRemainder {E F : Type*} [NormedAddCommGroup E] [NormedSpac
   congr 1
   abel
 
-/-- The delta method for a differentiable vector map on width-dependent spaces, jointly with any
-    other statistic that converges together with the input. -/
-theorem varying_fderiv_delta_method
+/-- The delta method for a vector map differentiable within a set holding every value of the input,
+    on width-dependent spaces, jointly with any other statistic that converges together with the input. -/
+theorem varying_fderiv_delta_method_within
     {F N : Type*} [NormedAddCommGroup F] [NormedSpace ℝ F] [FiniteDimensional ℝ F]
     [MeasurableSpace F] [BorelSpace F]
     [NormedAddCommGroup N] [NormedSpace ℝ N] [FiniteDimensional ℝ N] [MeasurableSpace N] [BorelSpace N]
     {u : ∀ n, Ω n → E} (hum : ∀ n, Measurable (u n)) {q : E}
-    {G : E → F} (hGm : Measurable G) {D : E →L[ℝ] F} (hG : HasFDerivAt G D q)
+    {s : Set E} (hus : ∀ n ω, u n ω ∈ s)
+    {G : E → F} (hGm : Measurable G) {D : E →L[ℝ] F} (hG : HasFDerivWithinAt G D s q)
     {noise : ∀ n, Ω n → N} {Z : Ξ → N × E}
     (hX : TendstoInDistribution (fun (n : ℕ) ω => (noise n ω, Real.sqrt n • (u n ω - q))) atTop Z μ ν) :
     TendstoInDistribution
@@ -169,7 +171,7 @@ theorem varying_fderiv_delta_method
       atTop (fun ξ => ((Z ξ).2, (Z ξ).1, D (Z ξ).2)) μ ν := by
   have hu := cvpDist_of_sqrt_tendstoInDistribution hum
     (hX.continuous_comp (g := Prod.snd) continuous_snd)
-  have hr := cvpDist_comp_of_continuousAt hu (fderivRemainder_tendsto hG)
+  have hr := cvpDist_comp_of_continuousWithinAt hu hus (fderivRemainder_tendsto_within hG)
   have hrm : ∀ n, Measurable (fun ω => fderivRemainder G q D (u n ω)) := by
     intro n
     unfold fderivRemainder
@@ -185,6 +187,22 @@ theorem varying_fderiv_delta_method
     simp only [← norm_smul_fderivRemainder G q D _ (Real.sqrt_nonneg n)]
   · funext ξ
     simp
+
+/-- The delta method for a differentiable vector map on width-dependent spaces, jointly with any
+    other statistic that converges together with the input. -/
+theorem varying_fderiv_delta_method
+    {F N : Type*} [NormedAddCommGroup F] [NormedSpace ℝ F] [FiniteDimensional ℝ F]
+    [MeasurableSpace F] [BorelSpace F]
+    [NormedAddCommGroup N] [NormedSpace ℝ N] [FiniteDimensional ℝ N] [MeasurableSpace N] [BorelSpace N]
+    {u : ∀ n, Ω n → E} (hum : ∀ n, Measurable (u n)) {q : E}
+    {G : E → F} (hGm : Measurable G) {D : E →L[ℝ] F} (hG : HasFDerivAt G D q)
+    {noise : ∀ n, Ω n → N} {Z : Ξ → N × E}
+    (hX : TendstoInDistribution (fun (n : ℕ) ω => (noise n ω, Real.sqrt n • (u n ω - q))) atTop Z μ ν) :
+    TendstoInDistribution
+      (fun (n : ℕ) ω => (Real.sqrt n • (u n ω - q), noise n ω, Real.sqrt n • (G (u n ω) - G q)))
+      atTop (fun ξ => ((Z ξ).2, (Z ξ).1, D (Z ξ).2)) μ ν :=
+  varying_fderiv_delta_method_within hum (s := Set.univ) (fun _ _ => Set.mem_univ _) hGm
+    hG.hasFDerivWithinAt hX
 
 /-- Chebyshev for a centred empirical fluctuation of iid samples in any measurable space. -/
 private lemma fluctuation_tail_pi {A : Type*} [MeasurableSpace A] (ν : Measure A)
@@ -213,20 +231,6 @@ private lemma fluctuation_tail_pi {A : Type*} [MeasurableSpace A] (ν : Measure 
     field_simp
   have ht := meas_ge_le_variance_div_sq hmem hε
   simpa only [hmean, hvar, sub_zero] using ht
-
-omit [∀ n, IsProbabilityMeasure (μ n)] in
-/-- Within a set holding the parameters, continuity at the limit keeps convergence in probability. -/
-private lemma cvp_comp_of_continuousWithinAt {P : Type*} [PseudoMetricSpace P]
-    {X : ∀ n, Ω n → P} {q : P} (hX : CvPDist μ X q) {s : Set P} (hXs : ∀ n ω, X n ω ∈ s)
-    {g : P → ℝ} (hg : ContinuousWithinAt g s q) : CvP μ (fun n ω => g (X n ω)) (g q) := by
-  intro ε hε
-  obtain ⟨δ, hδ, hclose⟩ := Metric.continuousWithinAt_iff.1 hg ε hε
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hX δ hδ)
-    (fun _ => zero_le) fun n => measure_mono fun ω hω => ?_
-  by_contra hnot
-  have := hclose (hXs n ω) (lt_of_not_ge hnot)
-  rw [Real.dist_eq] at this
-  exact (not_lt_of_ge hω) this
 
 /-- Fresh-sample noise centred at a random parameter can be evaluated at the parameter's limit, when
     the test is L²-continuous there along a set holding every parameter value. -/
@@ -263,7 +267,7 @@ theorem centered_noise_replacement_within {A P : Type*} [MeasurableSpace A]
     (hD.pow_const 2).stronglyMeasurable.integral_prod_right'.measurable
   have hbm : Measurable b := measurable_const.min (hVm.div_const _)
   have hbq : b q = 0 := by simp [b, hVq]
-  have hc := cvp_comp_of_continuousWithinAt hXq hXs
+  have hc := cvp_iff_cvpDist.2 <| cvpDist_comp_of_continuousWithinAt hXq hXs
     (g := b) (continuousWithinAt_const.min (hL2.div_const _))
   rw [hbq] at hc
   have hi : Tendsto (fun n => ∫ ω, b (X n ω) ∂μ n) atTop (𝓝 0) :=
@@ -298,6 +302,7 @@ theorem centered_noise_replacement_within {A P : Type*} [MeasurableSpace A]
   simpa only [b, ENNReal.ofReal_min, ENNReal.ofReal_one] using le_min hp ht
 
 #print axioms cvpDist_of_sqrt_tendstoInDistribution
+#print axioms varying_fderiv_delta_method_within
 #print axioms varying_fderiv_delta_method
 #print axioms centered_noise_replacement_within
 

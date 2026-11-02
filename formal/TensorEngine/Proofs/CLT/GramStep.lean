@@ -1,5 +1,6 @@
 /- One Gaussian layer over several inputs: the fluctuation of the input Gram matrix propagates into the
    next statistics through the covariance gradient, on top of independent fresh row noise. -/
+import TensorEngine.Proofs.CLT.GaussianCovSmooth
 import TensorEngine.Proofs.CLT.GramLaw
 import TensorEngine.Proofs.CLT.IndependentLimit
 import TensorEngine.Proofs.CLT.LayeredLaw
@@ -126,33 +127,40 @@ lemma measurable_gaussMean {k : ℕ} {ψ : (Fin k → ℝ) → ℝ} (hψ : Measu
   simp_rw [gaussMean_eq_integral_sqrt hψ]
   exact hF.stronglyMeasurable.integral_prod_right'.measurable
 
-/-- The Gaussian means of the tests are Fréchet differentiable in the Gram vector, with derivative
-    the covariance gradient. -/
-lemma hasFDerivAt_gaussMean_gram {k : ℕ} {T : Type*} [Fintype T] [DecidableEq T]
-    {ψ : T → (Fin k → ℝ) → ℝ} (hψm : ∀ t, Measurable (ψ t)) {C : ℝ} {p : ℕ}
-    (hψ : ∀ t u, |ψ t u| ≤ C * (1 + ‖u‖ ^ p)) {σ : ℝ} (hσ : σ ≠ 0)
-    {K : Matrix (Fin k) (Fin k) ℝ} (hK : K.PosDef) :
-    HasFDerivAt (fun v : EuclideanSpace ℝ (Fin k × Fin k) =>
+/-- Gradients of the Gaussian means of the tests in the Gram vector, within the covariances, are the
+    rows of the Fréchet derivative of the stacked means. -/
+lemma hasFDerivWithinAt_gaussMean_gram {k : ℕ} {T : Type*} [Fintype T] [DecidableEq T]
+    {ψ : T → (Fin k → ℝ) → ℝ} {σ : ℝ} {K : Matrix (Fin k) (Fin k) ℝ} {J : Matrix T (Fin k × Fin k) ℝ}
+    (hJ : ∀ t, HasGradientWithinAt (fun v => gaussMean (ψ t) (σ ^ 2 • covMat v)) (WithLp.toLp 2 (J t))
+      {v | (covMat v).PosSemidef} (covVec K)) :
+    HasFDerivWithinAt (fun v : EuclideanSpace ℝ (Fin k × Fin k) =>
       (WithLp.toLp 2 fun t => gaussMean (ψ t) (σ ^ 2 • covMat v) : EuclideanSpace ℝ T))
-      (jacobianCLM (gramSlope σ ψ K)) (covVec K) := by
-  have hS : (σ ^ 2 • K).PosDef := hK.smul (by positivity)
-  rw [← hasFDerivWithinAt_univ]
+      (jacobianCLM J) {v | (covMat v).PosSemidef} (covVec K) := by
   refine (hasFDerivWithinAt_piLp (p := 2)).2 fun t => ?_
-  rw [hasFDerivWithinAt_univ]
-  have h1 : HasFDerivAt (fun v => gaussMean (ψ t) (covMat v))
-      (InnerProductSpace.toDual ℝ _ (gaussCovGrad (ψ t) (σ ^ 2 • K))) (σ ^ 2 • covVec K) := by
-    rw [covVec_smul]
-    exact (gaussMean_hasGradientAt (hψm t) (hψ t) hS).hasFDerivAt
-  have h2 := h1.comp (covVec K) ((σ ^ 2 • ContinuousLinearMap.id ℝ _).hasFDerivAt)
+  convert (hJ t).hasFDerivWithinAt using 1
+  ext v
+  simp [jacobianCLM_apply, Matrix.mulVec, dotProduct, PiLp.inner_apply]
+  exact Finset.sum_congr rfl fun i _ => mul_comm _ _
+
+/-- Scaling the covariance by σ² scales the gradient of a Gaussian mean by σ². -/
+lemma hasGradientWithinAt_gaussMean_smul {ι : Type*} [Fintype ι] [DecidableEq ι] {ψ : (ι → ℝ) → ℝ}
+    (σ : ℝ) {g : EuclideanSpace ℝ (ι × ι)} {K : Matrix ι ι ℝ}
+    (h : HasGradientWithinAt (fun v => gaussMean ψ (covMat v)) g {v | (covMat v).PosSemidef}
+      (covVec (σ ^ 2 • K))) :
+    HasGradientWithinAt (fun v => gaussMean ψ (σ ^ 2 • covMat v)) (σ ^ 2 • g)
+      {v | (covMat v).PosSemidef} (covVec K) := by
+  rw [← covVec_smul] at h
+  have hmap : Set.MapsTo (fun v : EuclideanSpace ℝ (ι × ι) => σ ^ 2 • v) {v | (covMat v).PosSemidef}
+      {v | (covMat v).PosSemidef} := fun v hv => by
+    simpa only [Set.mem_ofPred_eq, covMat_smul] using hv.smul (sq_nonneg σ)
+  have h2 := HasFDerivWithinAt.comp (covVec K) h
+    ((σ ^ 2 • ContinuousLinearMap.id ℝ _).hasFDerivWithinAt) hmap
+  show HasFDerivWithinAt _ (InnerProductSpace.toDual ℝ _ _) _ _
   convert h2 using 1
   · funext v
     simp [covMat_smul]
   · ext v
-    simp [jacobianCLM_apply, gramSlope, Matrix.mulVec, dotProduct]
-    rw [PiLp.inner_apply, Finset.mul_sum]
-    refine Finset.sum_congr rfl fun i _ => ?_
     simp
-    ring
 
 /-- Coordinatewise convergence in probability gives convergence in probability of the Euclidean vector. -/
 lemma cvpDist_euclidean_of_cvp {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
@@ -271,25 +279,28 @@ lemma tendstoInDistribution_id_of_map_eq {Ω : ℕ → Type*} [∀ n, Measurable
   have ht := h.tendsto
   simpa only [hZ, Measure.map_id] using ht
 
-/-- **One layer, several inputs.** If the input Gram matrix has a √n CLT around a nondegenerate K,
-    the Gram fluctuation and finitely many statistics of the next preactivations converge jointly. -/
-theorem gaussian_gram_step_joint_clt {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+/-- **One layer, several inputs, any slope.** If the input Gram matrix has a √n CLT around a covariance K and
+    the Gaussian means of the tests have gradient J within the covariance cone, the Gram fluctuation and the
+    statistics of the next preactivations converge jointly, with the fluctuation propagated through J. -/
+theorem gaussian_gram_step_joint_clt_of_slope {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)] {k : ℕ}
     (d : ℕ → ℕ) (a : ∀ n, Ω n → Fin k → Fin (d n) → ℝ) (ha : ∀ n, Measurable (a n))
-    {K : Matrix (Fin k) (Fin k) ℝ} (hK : K.PosDef)
+    {K : Matrix (Fin k) (Fin k) ℝ} (hK : K.PosSemidef)
     {V : Matrix (Fin k × Fin k) (Fin k × Fin k) ℝ} (hV : V.PosSemidef)
     (hQclt : TendstoInDistribution
       (fun (n : ℕ) ω => (WithLp.toLp 2 fun ab => Real.sqrt n * (gram (d n) (a n ω) ab.1 ab.2 - K ab.1 ab.2) :
         EuclideanSpace ℝ (Fin k × Fin k)))
       atTop id μ (multivariateGaussian 0 V))
-    {σ : ℝ} (hσ : σ ≠ 0) {T : Type*} [Fintype T] [DecidableEq T]
+    {σ : ℝ} {T : Type*} [Fintype T] [DecidableEq T]
     {ψ : T → (Fin k → ℝ) → ℝ} (hψc : ∀ t, Continuous (ψ t)) {C : ℝ} {p : ℕ}
-    (hψ : ∀ t u, |ψ t u| ≤ C * (1 + ‖u‖ ^ p)) :
+    (hψ : ∀ t u, |ψ t u| ≤ C * (1 + ‖u‖ ^ p)) {J : Matrix T (Fin k × Fin k) ℝ}
+    (hJ : ∀ t, HasGradientWithinAt (fun v => gaussMean (ψ t) (σ ^ 2 • covMat v)) (WithLp.toLp 2 (J t))
+      {v | (covMat v).PosSemidef} (covVec K)) :
     TendstoInDistribution
       (fun n (ω : Ω n × (Fin n → Fin (d n) → ℝ)) => gramStepStatistic σ ψ K (d n) n (a n ω.1) ω.2)
       atTop id (fun n => (μ n).prod (weightLaw n (d n)))
-      (multivariateGaussian 0 (gramStepCovariance V (gramTestCov σ ψ K) (gramSlope σ ψ K))) := by
-  have hKs : (σ ^ 2 • K).PosSemidef := (hK.smul (by positivity)).posSemidef
+      (multivariateGaussian 0 (gramStepCovariance V (gramTestCov σ ψ K) J)) := by
+  have hKs : (σ ^ 2 • K).PosSemidef := hK.smul (sq_nonneg σ)
   have hψm : ∀ t, Measurable (ψ t) := fun t => (hψc t).measurable
   have hQps (n : ℕ) (ω : Ω n) : (gram (d n) (a n ω)).PosSemidef := gram_posSemidef _ _
   have hKsymm : K.IsSymm := hK.isHermitian
@@ -316,26 +327,27 @@ theorem gaussian_gram_step_joint_clt {Ω : ℕ → Type*} [∀ n, MeasurableSpac
   have hGm : Measurable G := by
     refine (PiLp.continuous_toLp 2 _).measurable.comp (measurable_pi_iff.2 fun t => ?_)
     exact (measurable_gaussMean (hψm t)).comp (continuous_covMat.measurable.const_smul (σ ^ 2))
-  have hG : HasFDerivAt G (jacobianCLM (gramSlope σ ψ K)) q :=
-    hasFDerivAt_gaussMean_gram hψm hψ hσ hK
-  have hd := varying_fderiv_delta_method
+  have hG : HasFDerivWithinAt G (jacobianCLM J) {v | (covMat v).PosSemidef} q :=
+    hasFDerivWithinAt_gaussMean_gram hJ
+  have hus (n : ℕ) (ω : Ω n) : u n ω ∈ {v | (covMat v).PosSemidef} := by
+    have hQsymm : (gram (d n) (a n ω)).IsSymm := (hQps n ω).isHermitian
+    simp only [Set.mem_ofPred_eq, u]
+    rw [covMat_covVec hQsymm]
+    exact hQps n ω
+  have hd := varying_fderiv_delta_method_within
     (Ω := fun n => Ω n × (Fin n → Fin k → ℝ))
     (μ := fun n => (μ n).prod (Measure.pi fun _ : Fin n => stdPi k))
-    (fun n => (hum n).comp measurable_fst) hGm hG hpair
+    (fun n => (hum n).comp measurable_fst) (fun n ω => hus n ω.1) hGm hG hpair
   have hrep (t : T) : CvP (fun n => (μ n).prod (Measure.pi fun _ : Fin n => stdPi k))
       (fun n p => fluctuation (stdPi k)
         (fun z => sqrtTest σ (ψ t) (u n p.1) z - sqrtTest σ (ψ t) q z) n p.2) 0 := by
     refine centered_noise_replacement_within (stdPi k) u hum q hXq
-      {v | (covMat v).PosSemidef} (fun n ω => ?_) (fun v z => sqrtTest σ (ψ t) v z)
+      {v | (covMat v).PosSemidef} hus (fun v z => sqrtTest σ (ψ t) v z)
       (measurable_sqrtTest σ (hψm t)) (fun v => memLp_sqrt_stdPi (hψm t) (hψ t) _) ?_
-    · have hQsymm : (gram (d n) (a n ω)).IsSymm := (hQps n ω).isHermitian
-      simp only [Set.mem_ofPred_eq, u]
-      rw [covMat_covVec hQsymm]
-      exact hQps n ω
-    · have hc := continuousWithinAt_sqrt_L2 (hψc t) (hψ t) (σ ^ 2 • covMat q)
-      refine hc.comp (f := fun v => σ ^ 2 • covMat v) ?_ fun v hv => ?_
-      · exact (continuous_covMat.const_smul (σ ^ 2)).continuousWithinAt
-      · exact hv.smul (sq_nonneg σ)
+    have hc := continuousWithinAt_sqrt_L2 (hψc t) (hψ t) (σ ^ 2 • covMat q)
+    refine hc.comp (f := fun v => σ ^ 2 • covMat v) ?_ fun v hv => ?_
+    · exact (continuous_covMat.const_smul (σ ^ 2)).continuousWithinAt
+    · exact hv.smul (sq_nonneg σ)
   let R : ∀ n, Ω n × (Fin n → Fin k → ℝ) → EuclideanSpace ℝ T := fun n p =>
     WithLp.toLp 2 fun t => fluctuation (stdPi k)
       (fun z => sqrtTest σ (ψ t) (u n p.1) z - sqrtTest σ (ψ t) q z) n p.2
@@ -354,7 +366,7 @@ theorem gaussian_gram_step_joint_clt {Ω : ℕ → Type*} [∀ n, MeasurableSpac
         (Real.sqrt n • (u n ω.1 - q), jointFluctuation (stdPi k) f₀ n ω.2,
           Real.sqrt n • (G (u n ω.1) - G q)))
       atTop (fun ξ : EuclideanSpace ℝ (Fin k × Fin k) × EuclideanSpace ℝ T =>
-        (ξ.1, ξ.2, jacobianCLM (gramSlope σ ψ K) ξ.1))
+        (ξ.1, ξ.2, jacobianCLM J ξ.1))
       (fun n => (μ n).prod (Measure.pi fun _ : Fin n => stdPi k))
       ((multivariateGaussian 0 V).prod (multivariateGaussian 0 (testCov (stdPi k) f₀))) := hd
   have hg : Continuous (fun p : (EuclideanSpace ℝ (Fin k × Fin k) × EuclideanSpace ℝ T ×
@@ -387,10 +399,10 @@ theorem gaussian_gram_step_joint_clt {Ω : ℕ → Type*} [∀ n, MeasurableSpac
   have hCs : (testCov (stdPi k) f₀).PosSemidef := testCov_posSemidef (stdPi k) hf₀2
   have hCeq : testCov (stdPi k) f₀ = gramTestCov σ ψ K := testCov_sqrt_stdPi hKs hψm
   have hlimit : ((multivariateGaussian 0 V).prod (multivariateGaussian 0 (testCov (stdPi k) f₀))).map
-      (fun ξ => stepSum (ξ.1, ξ.2, jacobianCLM (gramSlope σ ψ K) ξ.1)) =
-      multivariateGaussian 0 (gramStepCovariance V (gramTestCov σ ψ K) (gramSlope σ ψ K)) := by
+      (fun ξ => stepSum (ξ.1, ξ.2, jacobianCLM J ξ.1)) =
+      multivariateGaussian 0 (gramStepCovariance V (gramTestCov σ ψ K) J) := by
     rw [← hCeq]
-    exact gramStep_limit_map hV hCs (gramSlope σ ψ K)
+    exact gramStep_limit_map hV hCs J
   have hraw := tendstoInDistribution_id_of_map_eq hS (by simpa only [add_zero] using hlimit)
   rw [← hfun] at hraw
   let P₁ : ∀ n, Ω n × (Fin n → Fin (d n) → ℝ) → Matrix (Fin k) (Fin k) ℝ × (Fin n → Fin k → ℝ) :=
@@ -415,7 +427,81 @@ theorem gaussian_gram_step_joint_clt {Ω : ℕ → Type*} [∀ n, MeasurableSpac
   rw [← Measure.map_map (hrow n) (hP₁ n), gram_layer_joint_law (μ n) (a n) (ha n) σ,
     Measure.map_map (hrow n) (hP₂ n)]
 
+/-- At a nondegenerate kernel the covariance gradient is the slope of the test means in the covariance cone. -/
+lemma hasGradientWithinAt_gramSlope {k : ℕ} {T : Type*} {σ : ℝ} (hσ : σ ≠ 0)
+    {ψ : T → (Fin k → ℝ) → ℝ} (hψc : ∀ t, Continuous (ψ t)) {C : ℝ} {p : ℕ}
+    (hψ : ∀ t u, |ψ t u| ≤ C * (1 + ‖u‖ ^ p)) {K : Matrix (Fin k) (Fin k) ℝ} (hK : K.PosDef) (t : T) :
+    HasGradientWithinAt (fun v => gaussMean (ψ t) (σ ^ 2 • covMat v)) (WithLp.toLp 2 (gramSlope σ ψ K t))
+      {v | (covMat v).PosSemidef} (covVec K) := by
+  have hS : (σ ^ 2 • K).PosDef := hK.smul (by positivity)
+  have h : HasGradientWithinAt (fun v => gaussMean (ψ t) (covMat v)) (gaussCovGrad (ψ t) (σ ^ 2 • K))
+      {v | (covMat v).PosSemidef} (covVec (σ ^ 2 • K)) :=
+    HasFDerivAt.hasFDerivWithinAt (gaussMean_hasGradientAt (hψc t).measurable (hψ t) hS)
+  convert hasGradientWithinAt_gaussMean_smul σ h using 1
+  ext ab
+  simp [gramSlope]
+
+/-- The derivative of the test means in the covariance, ½ σ² E ∂_a∂_b ψ, as a matrix. -/
+def gramHessSlope {k : ℕ} {T : Type*} (σ : ℝ) (ψ : T → (Fin k → ℝ) → ℝ) (K : Matrix (Fin k) (Fin k) ℝ) :
+    Matrix T (Fin k × Fin k) ℝ :=
+  Matrix.of fun t ab => σ ^ 2 * gaussHessGrad (ψ t) (σ ^ 2 • K) ab
+
+/-- For smooth tests the Hessian slope is the slope of the test means along the covariance cone, at every
+    positive semidefinite kernel. -/
+lemma hasGradientWithinAt_gramHessSlope {k : ℕ} {T : Type*} {σ : ℝ} {ψ : T → (Fin k → ℝ) → ℝ} {C : ℝ}
+    {p : ℕ} (hψ : ∀ t, SmoothGrowth (ψ t) C p) {K : Matrix (Fin k) (Fin k) ℝ} (hK : K.PosSemidef)
+    (t : T) :
+    HasGradientWithinAt (fun v => gaussMean (ψ t) (σ ^ 2 • covMat v)) (WithLp.toLp 2 (gramHessSlope σ ψ K t))
+      {v | (covMat v).PosSemidef} (covVec K) := by
+  convert hasGradientWithinAt_gaussMean_smul σ
+    (gaussMean_hasGradientWithinAt_smooth (hψ t) (hK.smul (sq_nonneg σ))) using 1
+  ext ab
+  simp [gramHessSlope]
+
+/-- **One layer, several inputs.** If the input Gram matrix has a √n CLT around a nondegenerate K,
+    the Gram fluctuation and finitely many statistics of the next preactivations converge jointly. -/
+theorem gaussian_gram_step_joint_clt {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)] {k : ℕ}
+    (d : ℕ → ℕ) (a : ∀ n, Ω n → Fin k → Fin (d n) → ℝ) (ha : ∀ n, Measurable (a n))
+    {K : Matrix (Fin k) (Fin k) ℝ} (hK : K.PosDef)
+    {V : Matrix (Fin k × Fin k) (Fin k × Fin k) ℝ} (hV : V.PosSemidef)
+    (hQclt : TendstoInDistribution
+      (fun (n : ℕ) ω => (WithLp.toLp 2 fun ab => Real.sqrt n * (gram (d n) (a n ω) ab.1 ab.2 - K ab.1 ab.2) :
+        EuclideanSpace ℝ (Fin k × Fin k)))
+      atTop id μ (multivariateGaussian 0 V))
+    {σ : ℝ} (hσ : σ ≠ 0) {T : Type*} [Fintype T] [DecidableEq T]
+    {ψ : T → (Fin k → ℝ) → ℝ} (hψc : ∀ t, Continuous (ψ t)) {C : ℝ} {p : ℕ}
+    (hψ : ∀ t u, |ψ t u| ≤ C * (1 + ‖u‖ ^ p)) :
+    TendstoInDistribution
+      (fun n (ω : Ω n × (Fin n → Fin (d n) → ℝ)) => gramStepStatistic σ ψ K (d n) n (a n ω.1) ω.2)
+      atTop id (fun n => (μ n).prod (weightLaw n (d n)))
+      (multivariateGaussian 0 (gramStepCovariance V (gramTestCov σ ψ K) (gramSlope σ ψ K))) :=
+  gaussian_gram_step_joint_clt_of_slope μ d a ha hK.posSemidef hV hQclt hψc hψ
+    (hasGradientWithinAt_gramSlope hσ hψc hψ hK)
+
+/-- **One layer, several inputs, smooth tests.** The Gram step CLT for a possibly singular covariance K and
+    any σ, for tests with two polynomially bounded derivatives. -/
+theorem gaussian_gram_step_joint_clt_smooth {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)] {k : ℕ}
+    (d : ℕ → ℕ) (a : ∀ n, Ω n → Fin k → Fin (d n) → ℝ) (ha : ∀ n, Measurable (a n))
+    {K : Matrix (Fin k) (Fin k) ℝ} (hK : K.PosSemidef)
+    {V : Matrix (Fin k × Fin k) (Fin k × Fin k) ℝ} (hV : V.PosSemidef)
+    (hQclt : TendstoInDistribution
+      (fun (n : ℕ) ω => (WithLp.toLp 2 fun ab => Real.sqrt n * (gram (d n) (a n ω) ab.1 ab.2 - K ab.1 ab.2) :
+        EuclideanSpace ℝ (Fin k × Fin k)))
+      atTop id μ (multivariateGaussian 0 V))
+    (σ : ℝ) {T : Type*} [Fintype T] [DecidableEq T]
+    {ψ : T → (Fin k → ℝ) → ℝ} {C : ℝ} {p : ℕ} (hψ : ∀ t, SmoothGrowth (ψ t) C p) :
+    TendstoInDistribution
+      (fun n (ω : Ω n × (Fin n → Fin (d n) → ℝ)) => gramStepStatistic σ ψ K (d n) n (a n ω.1) ω.2)
+      atTop id (fun n => (μ n).prod (weightLaw n (d n)))
+      (multivariateGaussian 0 (gramStepCovariance V (gramTestCov σ ψ K) (gramHessSlope σ ψ K))) :=
+  gaussian_gram_step_joint_clt_of_slope μ d a ha hK hV hQclt (fun t => (hψ t).1.continuous)
+    (fun t u => (hψ t).2 u |>.1) (hasGradientWithinAt_gramHessSlope hψ hK)
+
 #print axioms gramStepCovariance_posSemidef
+#print axioms gaussian_gram_step_joint_clt_of_slope
 #print axioms gaussian_gram_step_joint_clt
+#print axioms gaussian_gram_step_joint_clt_smooth
 
 end TensorEngine.CLT
