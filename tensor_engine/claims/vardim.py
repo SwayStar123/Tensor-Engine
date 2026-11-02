@@ -462,7 +462,7 @@ CDC_MASTER_REAL_RATIOS = Claim(
     used_by=("tp/gaussian.py GaussianMatrix's VarDim limit (rho = n_out / n_in, so t_B and gamma_B): its hat variances "
              "t_B E[X^2], Gram entries E[x x'] and the energies tp/series.py reads as RMS, checked at one "
              "three-instruction program at rho = (sqrt 2, 1) (float 1/sqrt 2) against the claim's evaluator on the "
-             "tanh and energy tests, both classes, with a wrong-ratio control "
+             "tanh, energy and cross-moment tests, with a wrong-ratio control "
              "(tests/test_claims_vardim_real.py). No rule consumes this claim."),
     statement=(
         "For an engine CDC program (VardimReal.execute) whose first T inputs ignore the moments, with "
@@ -474,8 +474,8 @@ CDC_MASTER_REAL_RATIOS = Claim(
         "matrix class (t_B = rho_in / rho_source, where source is the original matrix's column class) and "
         "correction coefficients gamma_B^-1 C^+ b (gamma_B = rho_out / rho_in); initial vectors are constants "
         "(sigma_0 phi_0 of the empty history). NOT covered: products of history entries (gating, attention scores) "
-        "and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz maps or tests of degree above 1, "
-        "moment-dependent inputs."
+        "and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz maps of any degree (phi must be "
+        "l1-Lipschitz) and tests of degree above 1, moment-dependent inputs."
     ),
     terms=(),
     lean_identity="""
