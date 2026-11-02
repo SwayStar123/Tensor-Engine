@@ -267,10 +267,10 @@ Statement review (what each says; what it does not):
   `test_learning_rate_transfer_zero_readout.py` checks that bridge, not a Lean theorem about `derive_for`.
 - [x] **Proved in Lean:** on the Gaussian linear SP witness after one step training all three groups (target −1, interval [0,2]),
   `SP.gaussian_sp_argmin_selection_contrast` proves the measurable smallest minimizer → 0 while the measurable
-  largest minimizer does not →P 0 (it stays away from 0 with positive probability). `gaussianMinArgmin_reciprocal_bound` gives P(minimizer > 1/n) → 0.
-  The coefficient bounds behind both hold only eventually (n ≥ 10⁶, hard-wired in `coefficient_bounds`).
-  Collapse to zero therefore depends on the selection; Hayou's `thm:std-noHP` (every argmin →P 0) freezes W_0 and V
-  (findings 2026-11-02 "With trained endpoints, SP's argmin collapse depends on the selection").
+  largest minimizer does not →P 0 (it is ≥ 1/100 with probability ≥ about 0.02). `gaussianMinArgmin_reciprocal_bound`
+  gives P(minimizer > 1/n) → 0. The coefficient bounds behind both need n ≥ 10⁶ (`coefficient_bounds`).
+  Collapse to zero therefore depends on the selection, against Hayou's `thm:std-noHP` (every argmin →P 0)
+  (findings 2026-11-02 "SP's one-step argmin collapse depends on the selection").
 - [ ] **Open, original Gaussian rate:** first missing lemma is a root-n quantitative bound for the
   **centered** learning-rate sensitivity or increments of executed output minus its limit, with uniform
   pivot control or rates through degenerate pivots. A common raw Lipschitz bound plus pointwise Chebyshev
