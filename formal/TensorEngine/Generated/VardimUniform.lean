@@ -4,6 +4,7 @@ import TensorEngine.Proofs.VardimReal.UniformNet
 import TensorEngine.Proofs.VardimReal.TailMoments
 import TensorEngine.Proofs.VardimReal.UniformMoments
 import TensorEngine.Proofs.VardimReal.ComplementPart
+import TensorEngine.Proofs.VardimReal.UniformJoint
 import TensorEngine.Proofs.VardimReal.SwapGram
 open MeasureTheory
 open ProbabilityTheory
@@ -53,6 +54,22 @@ def complement_moment_bound_identity : Prop :=
       eLpNorm ({ω | K < V ω}.indicator h) (2 * a : ℕ) P ≤
         ENNReal.ofReal (Real.sqrt (R * ((2 * a : ℕ) : ℝ) / 2) * Ecoef * Ip * Op ^ d)
 
+/-- complement_moment_bound on the product of the Gaussian seed law and a probability space for the initial-data energy e, with V = opNormMax and K = K_*: if |h| <= sqrt(R nu) E (1 + opNormMax)^d e pointwise and ||e||_(L^2a) <= Ip, then ||1_(opNormMax > K_*) h||_(L^2a) <= sqrt(R 2a / 2) E Ip (1 + K_* + 2 sqrt(2 d 2a))^d. The tail and moments of opNormMax come from operator_norm_tail_kstar and operator_norm_moments; independence of seeds and data is the product structure. The pointwise bound (3.17) is a hypothesis: it is the deterministic program estimate, not proved here.
+    Used by: Research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem (round C); no rule consumes it.. -/
+def complement_moment_opnorm_identity : Prop :=
+  ∀ {C : Type} (S : VardimReal.Spec C) {N : C → ℕ} {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
+    [IsProbabilityMeasure μ] {e : Ω → ℝ} {h : (VardimReal.WIdx S N → ℝ) × Ω → ℝ},
+    Measurable e → Measurable h → (∀ ω, 0 ≤ e ω) →
+    ∀ {R ν J Ecoef Ip : ℝ} {a d : ℕ}, VardimReal.Balanced N R ν → (S.M : ℝ) ≤ J → 1 ≤ J → 1 ≤ a → 1 ≤ d →
+    0 ≤ Ecoef → 0 ≤ Ip →
+    (∀ p : (VardimReal.WIdx S N → ℝ) × Ω, |h p| ≤
+      Real.sqrt (R * ν) * Ecoef * (1 + VardimReal.opNormMax S N p.1) ^ d * e p.2) →
+    eLpNorm e (2 * a : ℕ) μ ≤ ENNReal.ofReal Ip →
+      eLpNorm ({p : (VardimReal.WIdx S N → ℝ) × Ω | VardimReal.Kstar R J < VardimReal.opNormMax S N p.1}.indicator h)
+          (2 * a : ℕ) ((VardimReal.law S N).prod μ) ≤
+        ENNReal.ofReal (Real.sqrt (R * ((2 * a : ℕ) : ℝ) / 2) * Ecoef * Ip *
+          (1 + VardimReal.Kstar R J + 2 * Real.sqrt (2 * ((d * (2 * a) : ℕ) : ℝ))) ^ d)
+
 /-- The energy polynomials E_k of p7c (3.1)-(3.3) (vector: sqrt(R) t X_k, scalar: X_k, X_k = b_k + l_k (1 + sum_(j<k) E_j)) have nonnegative coefficients and degree at most k+1, so E_k(t) <= E_k(1) (1+t)^(k+1) for t >= 0 (3.16). Pure algebra on the recursion; the claim that E_k bounds a program's energy is round C's.
     Used by: Research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem (round C); no rule consumes it.. -/
 def energy_polynomial_growth_identity : Prop :=
@@ -85,5 +102,18 @@ def gram_swap_bound_identity : Prop :=
     VardimReal.LipschitzProgram S T L → ∀ (K : ℝ) (k : Fin T) (i j : Fin (N (S.outputClass k))),
       VardimReal.eventMean S N K (fun W => VardimReal.execute S N W T k i) =
         VardimReal.eventMean S N K (fun W => VardimReal.execute S N W T k j))
+
+/-- p7c (3.14) for A^T A xi: for K >= 0 with positive event mass, a probability law of the initial array (measurable, all N coordinates with L^p norm <= I, p >= 2), the L^p(xi) norm of the event mean mu_i(xi) of (A^T A xi)_i is at most (K^2 + 2 sqrt 2 K^2)(1 + I). Measurability of xi -> mu_i(xi) is proved, not assumed. Hand-built instance (the shipped evaluator has no initial arrays); see gram_swap_bound.
+    Used by: Research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem (round C); no rule consumes it.. -/
+def gram_mean_moment_identity : Prop :=
+  ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} (w : Fin S.M) {K : ℝ}, 0 ≤ K →
+    (∀ d, 0 < N d) → 0 < VardimReal.law S N (VardimReal.operatorEvent S N K) →
+    ∀ {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (X : Ω → Fin 1 → ℕ → ℝ),
+    AEMeasurable X μ → ∀ {p : ℝ}, 2 ≤ p → ∀ {I : ℝ}, 0 ≤ I →
+    (∀ j : Fin (N (S.source w)), eLpNorm (fun ω => X ω 0 j) (ENNReal.ofReal p) μ ≤ ENNReal.ofReal I) →
+    ∀ i : Fin (N (S.source w)),
+      eLpNorm (fun ω => VardimReal.eventMean S N K (fun W => VardimReal.gramStat S N w W (X ω) i))
+          (ENNReal.ofReal p) μ ≤
+        ENNReal.ofReal ((K ^ 2 + 2 * Real.sqrt 2 * K ^ 2) * (1 + I))
 
 end TensorEngine

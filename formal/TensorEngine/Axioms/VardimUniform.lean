@@ -10,8 +10,10 @@ namespace TensorEngine
 #print axioms gaussian_tail_moments_identity_holds
 #print axioms operator_norm_moments_identity_holds
 #print axioms complement_moment_bound_identity_holds
+#print axioms complement_moment_opnorm_identity_holds
 #print axioms energy_polynomial_growth_identity_holds
 #print axioms swap_mean_bound_identity_holds
 #print axioms gram_swap_bound_identity_holds
+#print axioms gram_mean_moment_identity_holds
 
 end TensorEngine

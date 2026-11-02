@@ -21,6 +21,10 @@ theorem complement_moment_bound_identity_holds : complement_moment_bound_identit
   intro Ω _ P V e h hV he hh hV0 he0 hind R ν K Ecoef Ip Op a d hR hν ha hd hEc hIp hOp hS h317 hVn hen
   exact VardimReal.eLpNorm_complement_le hV he hh hV0 he0 hind hR hν ha hd hEc hIp hOp hS h317 hVn hen
 
+theorem complement_moment_opnorm_identity_holds : complement_moment_opnorm_identity := by
+  intro C S N Ω _ μ _ e h he hh he0 R ν J Ecoef Ip a d hB hJ hJ1 ha hd hEc hIp h317 hen
+  exact VardimReal.complement_moment_opNormMax S N he hh he0 hB hJ hJ1 ha hd hEc hIp h317 hen
+
 theorem energy_polynomial_growth_identity_holds : energy_polynomial_growth_identity := by
   intro b ℓ isVec R hb hℓ k t ht
   exact VardimReal.energy_le hb hℓ k ht
@@ -35,5 +39,9 @@ theorem gram_swap_bound_identity_holds : gram_swap_bound_identity := by
     exact VardimReal.gram_swap_bound S w hK hP ξ i j
   · intro C _ S N T L P K k i j
     exact VardimReal.eventMean_execute S P K k i j
+
+theorem gram_mean_moment_identity_holds : gram_mean_moment_identity := by
+  intro C _ S N w K hK hN hP Ω _ μ _ X hX p hp I hI0 hI i
+  exact VardimReal.gram_mean_lp S w hK hN hP μ X hX hp hI0 hI i
 
 end TensorEngine

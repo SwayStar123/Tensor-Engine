@@ -78,26 +78,40 @@ theorem eLpNorm_rowSize_le {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (
   simpa only [ENNReal.rpow_two] using (ENNReal.pow_le_pow_left_iff two_ne_zero).1
     (by simpa only [ENNReal.rpow_two] using hmain)
 
+omit [DecidableEq C] in
+/-- The event mean is measurable in `ξ` when the statistic is jointly measurable. -/
+theorem measurable_eventMean {a : ℕ} (h : (WIdx S N → ℝ) → (Fin a → ℕ → ℝ) → ℕ → ℝ) (K : ℝ) (i : ℕ)
+    (hM : Measurable fun p : (WIdx S N → ℝ) × (Fin a → ℕ → ℝ) => h p.1 p.2 i) :
+    Measurable fun ξ => eventMean S N K (fun W => h W ξ i) := by
+  have hs : StronglyMeasurable fun p : (Fin a → ℕ → ℝ) × (WIdx S N → ℝ) => h p.2 p.1 i :=
+    (hM.comp measurable_swap).stronglyMeasurable
+  exact (hs.integral_prod_right' (ν := (law S N).restrict (operatorEvent S N K))).measurable.div_const _
+
 /-- Equation (3.14), the `L^p(ξ)` bound `‖μ_i(ξ)‖ ≤ (E + 2√2 H)(1 + Σ I_r)` for the mean on the operator
 event, from per-coordinate moment bounds on the initial arrays (any joint law). -/
 theorem eventMean_lp {a : ℕ} (cls : Fin a → C) (c : C)
     (h : (WIdx S N → ℝ) → (Fin a → ℕ → ℝ) → ℕ → ℝ) {K H E : ℝ} (hH : 0 ≤ H) (hE0 : 0 ≤ E)
     (hN : ∀ d, 0 < N d)
     (hE : Equivariant S cls c h) (hL : XiLipschitz S cls c K H h)
-    (hM : ∀ ξ i, Measurable fun W => h W ξ i)
+    (hM : ∀ i, Measurable fun p : (WIdx S N → ℝ) × (Fin a → ℕ → ℝ) => h p.1 p.2 i)
     (hB : ∀ ξ i, ∃ B, ∀ W ∈ operatorEvent S N K, |h W ξ i| ≤ B)
     (hP : 0 < law S N (operatorEvent S N K))
     (hB7 : ∀ W ∈ operatorEvent S N K, ∀ ξ,
       (∑ j : Fin (N c), |h W ξ j|) / N c ≤ E * (1 + ∑ r, rowSize N (cls r) (ξ r)))
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
-    (X : Ω → Fin a → ℕ → ℝ) {p : ℝ} (hp : 2 ≤ p) (I : Fin a → ℝ) (hI0 : ∀ r, 0 ≤ I r)
-    (hX : ∀ r (j : Fin (N (cls r))), AEStronglyMeasurable (fun ω => X ω r j) μ)
+    (X : Ω → Fin a → ℕ → ℝ) (hX : AEMeasurable X μ) {p : ℝ} (hp : 2 ≤ p) (I : Fin a → ℝ)
+    (hI0 : ∀ r, 0 ≤ I r)
     (hI : ∀ r (j : Fin (N (cls r))),
       eLpNorm (fun ω => X ω r j) (ENNReal.ofReal p) μ ≤ ENNReal.ofReal (I r))
-    (i : Fin (N c))
-    (hmeas : AEStronglyMeasurable (fun ω => eventMean S N K (fun W => h W (X ω) i)) μ) :
+    (i : Fin (N c)) :
     eLpNorm (fun ω => eventMean S N K (fun W => h W (X ω) i)) (ENNReal.ofReal p) μ ≤
       ENNReal.ofReal ((E + 2 * Real.sqrt 2 * H) * (1 + ∑ r, I r)) := by
+  have hX' : ∀ r j, AEStronglyMeasurable (fun ω => X ω r j) μ := fun r j =>
+    (((measurable_pi_apply j).comp (measurable_pi_apply r) :
+      Measurable fun x : Fin a → ℕ → ℝ => x r j).comp_aemeasurable hX).aestronglyMeasurable
+  have hmeas : AEStronglyMeasurable (fun ω => eventMean S N K (fun W => h W (X ω) i)) μ :=
+    (measurable_eventMean S h K i (hM i)).comp_aemeasurable hX |>.aestronglyMeasurable
+  have hMs : ∀ ξ i, Measurable fun W => h W ξ i := fun ξ i => (hM i).comp measurable_prodMk_right
   let R := univ.filter (fun r => cls r = c)
   let s : Fin a → Ω → ℝ := fun r ω => rowSize N (cls r) (X ω r)
   let F : Ω → ℝ := fun ω => E + ∑ r, (E + Real.sqrt 2 * H) * s r ω +
@@ -109,7 +123,7 @@ theorem eventMean_lp {a : ℕ} (cls : Fin a → C) (c : C)
   have hpt : ∀ ω, ‖eventMean S N K (fun W => h W (X ω) i)‖ ≤ F ω := by
     intro ω
     rw [Real.norm_eq_abs]
-    refine (eventMean_abs_le S cls c h hH (hN c) hE hL hM hB hP hB7 (X ω) i).trans ?_
+    refine (eventMean_abs_le S cls c h hH (hN c) hE hL hMs hB hP hB7 (X ω) i).trans ?_
     have hR : ∑ r ∈ R, s r ω ≤ ∑ r, s r ω :=
       sum_le_sum_of_subset_of_nonneg (subset_univ _) fun r _ _ => hs0 r ω
     simp only [F, Real.norm_eq_abs]
@@ -117,12 +131,12 @@ theorem eventMean_lp {a : ℕ} (cls : Fin a → C) (c : C)
     simp only [R, s, ← mul_sum] at hR ⊢
     nlinarith [mul_le_mul_of_nonneg_left hR hc]
   have hsL : ∀ r, eLpNorm (s r) (ENNReal.ofReal p) μ ≤ ENNReal.ofReal (I r) := fun r =>
-    eLpNorm_rowSize_le μ (cls r) (hN _) hp (X · r) (hX r) (hI r)
+    eLpNorm_rowSize_le μ (cls r) (hN _) hp (X · r) (fun j => hX' r j) (hI r)
   have hXL : ∀ r ∈ R, eLpNorm (fun ω => ‖X ω r i‖) (ENNReal.ofReal p) μ ≤ ENNReal.ofReal (I r) := by
     intro r hr
     have hcr : cls r = c := (mem_filter.1 hr).2
     have hi : (i : ℕ) < N (cls r) := hcr ▸ i.isLt
-    rw [eLpNorm_norm _ (hX r ⟨i, hi⟩)]
+    rw [eLpNorm_norm _ (hX' r i)]
     exact hI r ⟨i, hi⟩
   have hF0 : ∀ ω, 0 ≤ F ω := fun ω =>
     add_nonneg (add_nonneg hE0 (sum_nonneg fun r _ => mul_nonneg (add_nonneg hE0 hc) (hs0 r ω)))
@@ -163,6 +177,7 @@ theorem eventMean_lp {a : ℕ} (cls : Fin a → C) (c : C)
   rw [← mul_sum, ← mul_sum]
   nlinarith [mul_le_mul_of_nonneg_left hRI hc]
 
+#print axioms measurable_eventMean
 #print axioms eLpNorm_rowSize_le
 #print axioms eventMean_lp
 

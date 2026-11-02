@@ -41,7 +41,8 @@ theorem permuteWeights_measurePreserving (π : CoordinatePerm N) :
   simpa only [he, law] using
     measurePreserving_piCongrLeft (fun _ : WIdx S N => gaussianReal 0 1) (weightEquiv S π).symm
 
-private def coordinateMap (π : CoordinatePerm N) (c : C) (i : ℕ) : ℕ :=
+/-- Natural-coordinate relabelling of class `c`, fixing the padding. -/
+def coordinateMap (π : CoordinatePerm N) (c : C) (i : ℕ) : ℕ :=
   if hi : i < N c then π c ⟨i, hi⟩ else i
 
 /-- Natural-coordinate histories are relabelled within each vector's own class. -/
@@ -85,7 +86,7 @@ private theorem input_permute (π : CoordinatePerm N) {k : ℕ} (H : Fin k → �
   simp_rw [moments_permute, history_permute]
 
 omit [DecidableEq C] in
-private theorem linear_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (w : Fin S.M)
+theorem linear_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (w : Fin S.M)
     (x : Fin (N (S.source w)) → ℝ) (α : ℝ) (i : Fin (N (S.target w))) :
     Ops.linear α (matrix S (permuteWeights S π W) w) (fun j => x (π (S.source w) j)) i =
       Ops.linear α (matrix S W w) x (π (S.target w) i) := by
@@ -94,7 +95,7 @@ private theorem linear_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (w
   exact Equiv.sum_comp (π (S.source w)) (fun j => W ⟨w, π (S.target w) i, j⟩ * x j)
 
 omit [DecidableEq C] in
-private theorem linearT_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (w : Fin S.M)
+theorem linearT_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (w : Fin S.M)
     (x : Fin (N (S.target w)) → ℝ) (α : ℝ) (i : Fin (N (S.source w))) :
     Ops.linearT α (matrix S (permuteWeights S π W) w) (fun j => x (π (S.target w) j)) i =
       Ops.linearT α (matrix S W w) x (π (S.source w) i) := by

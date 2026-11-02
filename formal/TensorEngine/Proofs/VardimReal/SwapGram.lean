@@ -14,19 +14,8 @@ private theorem linearE_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (
     (x : Vec (N (S.source w))) (i : Fin (N (S.target w))) :
     linearE (factor S N w) (matrix S (permuteWeights S π W) w)
         (WithLp.toLp 2 fun j => x (π (S.source w) j)) i =
-      linearE (factor S N w) (matrix S W w) x (π (S.target w) i) := by
-  simp only [linearE_apply]
-  congr 1
-  exact Equiv.sum_comp (π (S.source w)) (fun j => W ⟨w, π (S.target w) i, j⟩ * x j)
-
-omit [DecidableEq C] in
-private theorem linearT_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (w : Fin S.M)
-    (y : Vec (N (S.target w))) (i : Fin (N (S.source w))) :
-    Ops.linearT (factor S N w) (matrix S (permuteWeights S π W) w) (fun j => y (π (S.target w) j)) i =
-      Ops.linearT (factor S N w) (matrix S W w) y (π (S.source w) i) := by
-  rw [Ops.linearT_apply, Ops.linearT_apply]
-  congr 1
-  exact Equiv.sum_comp (π (S.target w)) (fun j => y j * W ⟨w, j, π (S.source w) i⟩)
+      linearE (factor S N w) (matrix S W w) x (π (S.target w) i) :=
+  linear_permute S π W w (fun j => x j) (factor S N w) i
 
 /-- `AᵀAx` for the matrix `A` of instruction matrix `w`, hand-built from the evaluator's primitives
 (`linearE`, `Ops.linearT`) with the fused factor on both passes; the shipped `execute` has no initial arrays,
@@ -54,7 +43,7 @@ private theorem gramE_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (w 
     ext j
     exact linearE_permute S π W w x j
   simp only [gramE, PiLp.toLp_apply, h1]
-  exact linearT_permute S π W w (linearE (factor S N w) (matrix S W w) x) i
+  exact linearT_permute S π W w (linearE (factor S N w) (matrix S W w) x) (factor S N w) i
 
 omit [DecidableEq C] in
 /-- Equivariance (E) of `AᵀAξ`, re-proved from the evaluator's two linear primitives. -/
@@ -63,7 +52,7 @@ theorem gram_equivariant (w : Fin S.M) : Equivariant S (gramClass S w) (S.source
   have hx : rowVec N (S.source w) (permuteInit (gramClass S w) π ξ 0) =
       WithLp.toLp 2 fun j => rowVec N (S.source w) (ξ 0) (π (S.source w) j) := by
     ext j
-    simp [rowVec, permuteInit, relabel]
+    simp [rowVec, permuteInit, coordinateMap]
   simp only [gramStat, extend, dite_eq_left i.isLt, dite_eq_left (π (S.source w) i).isLt, hx]
   exact gramE_permute S π W w _ i
 
@@ -105,15 +94,26 @@ theorem gram_xiLipschitz (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) :
   rwa [Real.norm_eq_abs] at h
 
 omit [DecidableEq C] in
-/-- Measurability (M) of `AᵀAξ`: every coordinate is a polynomial in the Gaussian entries. -/
-theorem gram_measurable (w : Fin S.M) (ξ : Fin 1 → ℕ → ℝ) (i : ℕ) :
-    Measurable fun W : WIdx S N → ℝ => gramStat S N w W ξ i := by
-  apply Continuous.measurable
+/-- Joint measurability of `AᵀAξ` in the Gaussian entries and the initial array: every coordinate is a
+polynomial in them. -/
+theorem gram_jointMeasurable (w : Fin S.M) (i : ℕ) :
+    Measurable fun p : (WIdx S N → ℝ) × (Fin 1 → ℕ → ℝ) => gramStat S N w p.1 p.2 i := by
   unfold gramStat extend
   split_ifs with hi
-  · simp only [gramE, linearE_apply, Ops.linearT_apply, matrix]
+  · have hW : ∀ x, Measurable fun p : (WIdx S N → ℝ) × (Fin 1 → ℕ → ℝ) => p.1 x := fun x =>
+      (measurable_pi_apply x).comp measurable_fst
+    have hξ : ∀ k, Measurable fun p : (WIdx S N → ℝ) × (Fin 1 → ℕ → ℝ) => p.2 0 k := fun k =>
+      (measurable_snd.eval (a := 0)).eval
+    simp only [gramE, linearE_apply, Ops.linearT_apply, matrix, rowVec]
     fun_prop
-  · exact continuous_const
+  · exact measurable_const
+
+omit [DecidableEq C] in
+/-- Measurability (M) of `AᵀAξ` in the Gaussian entries, for a fixed initial array. -/
+theorem gram_measurable (w : Fin S.M) (ξ : Fin 1 → ℕ → ℝ) (i : ℕ) :
+    Measurable fun W : WIdx S N → ℝ => gramStat S N w W ξ i := by
+  have h := gram_jointMeasurable (N := N) S w i
+  exact h.comp (f := fun W : WIdx S N → ℝ => (W, ξ)) (measurable_id.prodMk measurable_const)
 
 omit [DecidableEq C] in
 /-- Boundedness (M) of `AᵀAξ` on the event, fixing the initial array. -/
@@ -171,23 +171,18 @@ theorem gram_mean_bound (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) (hn : 0 < N (S.so
 theorem gram_mean_lp (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) (hN : ∀ d, 0 < N d)
     (hP : 0 < law S N (operatorEvent S N K))
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
-    (X : Ω → Fin 1 → ℕ → ℝ) {p : ℝ} (hp : 2 ≤ p) {I : ℝ} (hI0 : 0 ≤ I)
-    (hX : ∀ j : Fin (N (S.source w)), AEStronglyMeasurable (fun ω => X ω 0 j) μ)
+    (X : Ω → Fin 1 → ℕ → ℝ) (hX : AEMeasurable X μ) {p : ℝ} (hp : 2 ≤ p) {I : ℝ} (hI0 : 0 ≤ I)
     (hI : ∀ j : Fin (N (S.source w)), eLpNorm (fun ω => X ω 0 j) (ENNReal.ofReal p) μ ≤ ENNReal.ofReal I)
-    (i : Fin (N (S.source w)))
-    (hmeas : AEStronglyMeasurable (fun ω => eventMean S N K (fun W => gramStat S N w W (X ω) i)) μ) :
+    (i : Fin (N (S.source w))) :
     eLpNorm (fun ω => eventMean S N K (fun W => gramStat S N w W (X ω) i)) (ENNReal.ofReal p) μ ≤
       ENNReal.ofReal ((K ^ 2 + 2 * Real.sqrt 2 * K ^ 2) * (1 + I)) := by
   have h := eventMean_lp S (gramClass S w) (S.source w) (gramStat S N w) (sq_nonneg K) (sq_nonneg K) hN
-    (gram_equivariant S w) (gram_xiLipschitz S w hK) (gram_measurable S w)
-    (fun ξ i => ⟨_, gram_bounded S w hK ξ i⟩) hP (gram_average_bound S w hK (hN _)) μ X hp
+    (gram_equivariant S w) (gram_xiLipschitz S w hK) (gram_jointMeasurable S w)
+    (fun ξ i => ⟨_, gram_bounded S w hK ξ i⟩) hP (gram_average_bound S w hK (hN _)) μ X hX hp
     (fun _ => I) (fun _ => hI0)
     (fun r => by
       rw [Fin.fin_one_eq_zero r]
-      exact hX)
-    (fun r => by
-      rw [Fin.fin_one_eq_zero r]
-      exact hI) i hmeas
+      exact hI) i
   simpa using h
 
 /-- The shipped evaluator's executed vectors as a ξ-free statistic (no initial arrays). -/
@@ -200,9 +195,9 @@ theorem execute_equivariant (T : ℕ) (k : Fin T) :
     Equivariant S (Fin.elim0 : Fin 0 → C) (S.outputClass k) (executeStat S N T k) := by
   intro π W ξ i
   have h : execute S N (permuteWeights S π W) T k i =
-      execute S N W T k (relabel π (S.outputClass k) i) :=
+      execute S N W T k (coordinateMap π (S.outputClass k) i) :=
     congrFun (congrFun (execute_permute S π W T) k) i
-  simp only [executeStat, h, relabel, dite_eq_left i.isLt]
+  simp only [executeStat, h, coordinateMap, dite_eq_left i.isLt]
 
 /-- Case `μ_i = μ_j` of (3.12) for the shipped evaluator (no initial arrays): all coordinates of an executed
 vector have the same mean on the operator event. -/
@@ -214,6 +209,7 @@ theorem eventMean_execute {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (K : 
     (fun r => r.elim0) i j
 
 #print axioms gram_equivariant
+#print axioms gram_jointMeasurable
 #print axioms gram_xiLipschitz
 #print axioms gram_swap_bound
 #print axioms gram_mean_bound

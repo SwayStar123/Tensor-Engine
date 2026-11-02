@@ -21,14 +21,10 @@ def rowNorm (N : C → ℕ) (c : C) (x : ℕ → ℝ) : ℝ := ‖rowVec N c x�
 /-- Normalised Euclidean norm `‖x‖_{2,n}` of an array in class `c`. -/
 def rowSize (N : C → ℕ) (c : C) (x : ℕ → ℝ) : ℝ := rowNorm N c x / Real.sqrt (N c)
 
-/-- Natural-coordinate relabelling of class `c`, fixing the padding. -/
-def relabel (π : CoordinatePerm N) (c : C) (i : ℕ) : ℕ :=
-  if hi : i < N c then π c ⟨i, hi⟩ else i
-
 /-- Initial arrays are relabelled within their own class, as `permuteHistory` does for executed ones. -/
 def permuteInit {a : ℕ} (cls : Fin a → C) (π : CoordinatePerm N) (ξ : Fin a → ℕ → ℝ) :
     Fin a → ℕ → ℝ :=
-  fun r i => ξ r (relabel π (cls r) i)
+  fun r i => ξ r (coordinateMap π (cls r) i)
 
 /-- The transposition of coordinates `i` and `j` in class `c`, trivial in every other class. -/
 def swapPerm (c : C) (i j : Fin (N c)) : CoordinatePerm N := fun d =>
@@ -94,16 +90,16 @@ theorem eventMean_swap {a : ℕ} (cls : Fin a → C) (c : C)
 
 /-- The swapped array differs from the original by `√2 |ξ_i - ξ_j|` in class `c`, and not at all elsewhere. -/
 theorem rowNorm_swap (d c : C) (i j : Fin (N c)) (x : ℕ → ℝ) :
-    rowNorm N d (fun k => x k - x (relabel (swapPerm c i j) d k)) =
+    rowNorm N d (fun k => x k - x (coordinateMap (swapPerm c i j) d k)) =
       if d = c then Real.sqrt 2 * |x i - x j| else 0 := by
   by_cases hd : d = c
   · subst hd
     simp only [ite_true]
-    have hsum : ∑ k : Fin (N d), (x k - x (relabel (swapPerm d i j) d k)) ^ 2 =
+    have hsum : ∑ k : Fin (N d), (x k - x (coordinateMap (swapPerm d i j) d k)) ^ 2 =
         2 * (x i - x j) ^ 2 := by
-      have hr : ∀ k : Fin (N d), relabel (swapPerm d i j) d k = (Equiv.swap i j k : ℕ) := by
+      have hr : ∀ k : Fin (N d), coordinateMap (swapPerm d i j) d k = (Equiv.swap i j k : ℕ) := by
         intro k
-        simp [relabel, swapPerm_self]
+        simp [coordinateMap, swapPerm_self]
       simp_rw [hr]
       by_cases hij : i = j
       · subst hij
@@ -119,10 +115,10 @@ theorem rowNorm_swap (d c : C) (i j : Fin (N c)) (x : ℕ → ℝ) :
     simp only [Real.norm_eq_abs, sq_abs]
     rw [hsum, Real.sqrt_mul (by norm_num), Real.sqrt_sq_eq_abs]
   · simp only [hd, ite_false]
-    have hr : ∀ k : ℕ, relabel (swapPerm c i j) d k = k := by
+    have hr : ∀ k : ℕ, coordinateMap (swapPerm c i j) d k = k := by
       intro k
-      simp [relabel, swapPerm_of_ne hd]
-    have hz : rowVec N d (fun k => x k - x (relabel (swapPerm c i j) d k)) = 0 := by
+      simp [coordinateMap, swapPerm_of_ne hd]
+    have hz : rowVec N d (fun k => x k - x (coordinateMap (swapPerm c i j) d k)) = 0 := by
       ext k
       simp [rowVec, hr]
     rw [rowNorm, hz, norm_zero]
