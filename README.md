@@ -404,6 +404,7 @@ python -m experiments.coord_check --axis depth
 
 ```bash
 python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change
+python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean" --replicas reduced  # task-PR tier
 python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: the merge gate
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
@@ -425,6 +426,10 @@ go out longest first by `tests/file_times.json`. It needs pytest-xdist (in the `
 threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale
 per-user temp directory. The markers only select tests; an unmarked run executes everything (`tests/conftest.py` lists
 them): `lean` runs `lake`, `slow` takes more than about 10 s, `reference` compares with a reference implementation.
+`--replicas full|reduced` (default `full`; the header prints it) picks the frontier replicas the replica tests derive:
+task PRs run `reduced` (every sublayer kind of a block once, `experiments.models.frontier.REDUCED`; the structural bug
+classes are listed in `tests/frontier_replicas_shared.py`), integration trains `full`. `full_replica` tests assert the
+full replicas' exact configuration and skip under `reduced`.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
 tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; instead fetch the
