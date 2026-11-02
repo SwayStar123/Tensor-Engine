@@ -2,6 +2,10 @@
 - **lr53-o2: order-one instance (2026-11-02).** `tanh_one_step_lr_transfer_order_one` (LrTransfer): one-step transfer at
   y = 1 on [1, 5] ∋ 1/K, η* ∈ (3, 5), from p4b's monotonicity criterion and an exact dyadic certificate
   (`Instance/Window/`, `tools/order_one_cert/`).
+- **LR transfer: argmin sets, crossings, non-collapse (2026-11-02).** Claims `tanh_argmin_set_transfer` (no
+  uniqueness, every T, t ≤ T), `tanh_crossing_zero_stability` (endpoint convergence suffices),
+  `tanh_horizon_noncollapse` (slope tyK at η = 0 at every horizon, from a finite-width η^{3/2} expansion on an init
+  event of probability ≥ 1/2 plus prefix consistency of the limit), `tanh_one_step_noncollapse` (optimum 1/K ± O(|y|)).
 - **Task 53 instance (2026-11-01).** `tanh_one_step_lr_transfer` (area LrTransfer): unconditional one-step lr
   transfer for the executed Gaussian tanh MLP at y = 1/512, instantiating `tanh_argmin_transfer`;
   `test_learning_rate_transfer_instance.py` checks the engine's μP SGD rules execute that network.

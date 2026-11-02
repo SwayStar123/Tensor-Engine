@@ -8,6 +8,10 @@ namespace TensorEngine
 
 #print axioms tanh_one_step_lr_transfer_identity_holds
 #print axioms tanh_one_step_lr_transfer_order_one_identity_holds
+#print axioms tanh_argmin_set_transfer_identity_holds
+#print axioms tanh_crossing_zero_stability_identity_holds
+#print axioms tanh_horizon_noncollapse_identity_holds
+#print axioms tanh_one_step_noncollapse_identity_holds
 #print axioms LearningRateTransfer.executed_adaptive_limit
 #print axioms Programs.GenX.tExec_lipschitzOn_compact
 #print axioms Programs.GenX.tExec_exists_argmin
@@ -17,5 +21,6 @@ namespace TensorEngine
 #print axioms LearningRateTransfer.ZeroReadout.gaussian_any_argmin_rate
 #print axioms LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_rate
 #print axioms LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_fourth_root
+#print axioms LearningRateTransfer.Expansion.limitingOutput_indep
 
 end TensorEngine

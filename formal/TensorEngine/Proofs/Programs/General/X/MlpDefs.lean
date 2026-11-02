@@ -20,6 +20,9 @@ lemma Lip.continuous {g : ℝ → ℝ} (hg : Lip g) : Continuous g := by
         rw [mul_div_assoc', div_lt_iff₀ (by positivity)]
         nlinarith
 
+/-- The squared loss's derivative f − y is Lipschitz. -/
+lemma lip_sub (y : ℝ) : Lip fun f : ℝ => f - y := ⟨1, zero_le_one, fun x z => by simp⟩
+
 /-- A constant times a finite sum of Lipschitz functions is Lipschitz. -/
 lemma lip_const_mul_sum {ι : Type*} (S : Finset ι) (c : ℝ) {g : ι → ℝ → ℝ} (hg : ∀ i, Lip (g i)) :
     Lip fun x => c * ∑ i ∈ S, g i x := by

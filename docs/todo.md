@@ -1293,10 +1293,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   root-n centered η-sensitivity/increment bound with uniform pivot control for the original Gaussian
   fourth-root rate; limiting response after slowing one group. One-step transfer is
   unconditional at y = 1/512 (`tanh_one_step_lr_transfer`) and at y = 1 on [1, 5]
-  (`tanh_one_step_lr_transfer_order_one`). Open (`docs/research/lr_transfer_instance.md`): T ≥ 2 argmin-set transfer (§3; uniqueness reported to fail at t = 2,
-  unverified); the rate. Zero-readout invariance refutes graph-only exponent necessity for the first-step loss from a zero
-  readout (hidden gradients vanish there); its engine bridge is tested. Adam needs optimizer-state continuity/tail bounds; growing T needs uniform-in-T control of the
-  recursion bounds.
+  (`tanh_one_step_lr_transfer_order_one`). Open (`docs/research/lr_transfer_instance.md`): the rate. Argmin-set
+  transfer without uniqueness (every T, t ≤ T) and sign-change zero stability are proved (`tanh_argmin_set_transfer`,
+  `tanh_crossing_zero_stability`); the sign hypothesis is witnessed only at T = t = 1. Slope tyK at η = 0 holds at
+  every horizon (`tanh_horizon_noncollapse`); its explicit non-collapse radius (~1e-25) is vacuous in practice. Only
+  T = t = 1 localises the optimum (1/K).
+  Zero-readout invariance refutes graph-only exponent necessity for the first-step loss from a zero readout (hidden
+  gradients vanish there); its engine bridge is tested. Adam needs optimizer-state continuity/tail bounds; growing T
+  needs uniform-in-T control of the recursion bounds.
 
 - Merge/split under-updating in HDiT with independent level widths.
 - CNN lr grid not bracketed.

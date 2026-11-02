@@ -20,7 +20,7 @@ namespace TensorEngine.Programs.Heads.Hs
 
 open Programs.AttnNet (Gx)
 
-open Programs.AttnNet (nMat lip_sub)
+open Programs.AttnNet (nMat)
 open Programs.AttnNet.Ch (xI dlY Gx_xI Gx_xRep)
 
 variable {H S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ)
@@ -51,7 +51,7 @@ theorem hd_exec_score2 (hd : Fin H) (p q : Fin S) :
     CvP (fun n => matsLaw (nMat (numbering H S d 2) (4 * H)) n)
       (fun _ Ws => nSc hd (exSt x η (dlY y) Ws (2 : Fin 3).val) x p q) (Step2H.score2 (Gx x) H η y p q) :=
   CvP.congr_lim (hd_sc2 x η y hd p q)
-    (heads_exec_score_limit (x := x) (η := η) (T := 2) (fun p => lip_sub (y p)) hd (2 : Fin 3) p q)
+    (heads_exec_score_limit (x := x) (η := η) (T := 2) (fun p => Programs.GenX.lip_sub (y p)) hd (2 : Fin 3) p q)
 
 /-- The executed Gram of the trained embedding outputs of steps 1 and 2 converges to Γ. -/
 theorem hd_exec_gram21 (r p : Fin S) :
@@ -59,7 +59,7 @@ theorem hd_exec_gram21 (r p : Fin S) :
       (fun n Ws => (∑ i, nH (exSt x η (dlY y) Ws (1 : Fin 3).val) x r i
         * nH (exSt x η (dlY y) Ws (2 : Fin 3).val) x p i) / n) (Step2H.Gam (Gx x) H η y p r) :=
   CvP.congr_lim (hd_gh21 x η y r p)
-    (heads_exec_gram_limit (x := x) (η := η) (T := 2) (fun p => lip_sub (y p)) (2 : Fin 3) (1 : Fin 3) (by decide) r p)
+    (heads_exec_gram_limit (x := x) (η := η) (T := 2) (fun p => Programs.GenX.lip_sub (y p)) (2 : Fin 3) (1 : Fin 3) (by decide) r p)
 
 /-! ### Distinct one-hot tokens: G = δ -/
 
