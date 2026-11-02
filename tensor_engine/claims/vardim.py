@@ -247,8 +247,8 @@ CDC_MASTER_COMMENSURATE = Claim(
     statement=(
         "For a scalar CDC program with dimensions m*size(c), positive fixed natural sizes, "
         "jointly pseudo-Lipschitz maps and moment-free inputs, every pseudo-Lipschitz class "
-        "empirical average converges in probability to its test expectation under canonicalClassRow. This is the actual "
-        "embedded limit identified as centered Gaussian hats plus the aspect-ratio-scaled "
+        "empirical average converges in probability to its test expectation under canonicalClassRow. This is the "
+        "actual embedded limit identified as centered Gaussian hats plus the aspect-ratio-scaled "
         "Gram-Schmidt adjoint regression, including singular input Grams. The hats have the "
         "kernel in cdc_gaussian_kernel; cdc_zdot_identification proves the correction. The "
         "representation characterizes the embedded law, not an independently constructed "
@@ -472,8 +472,8 @@ CDC_MASTER_REAL_RATIOS = Claim(
         "matrix class (t_B = rho_in / rho_source, where source is the original matrix's column class) and "
         "correction coefficients gamma_B^-1 C^+ b (gamma_B = rho_out / rho_in); initial vectors are constants "
         "(sigma_0 phi_0 of the empty history). NOT covered: products of history entries (gating, attention scores) "
-        "and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz maps of any degree (phi must be "
-        "l1-Lipschitz) and tests of degree above 1, moment-dependent inputs."
+        "and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz phi of degree >= 1 and tests of "
+        "degree above 1, moment-dependent inputs."
     ),
     terms=(),
     lean_identity="""
@@ -498,10 +498,12 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
         "widths n_c(m)/m -> rho_c > 0: the class average of psi converges in probability to E psi(Z_rho) of the "
         "program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio "
         "limit of psi_b(alpha_<b; .) under the program frozen below b), and every moment b < T converges in "
-        "probability to alpha_b. Witness: VardimReal.moment_feedback_real_ratio_instance (an input reads the class "
-        "average of |Z_0|, whose limit alpha_1 = E|H| > 0). NOT covered: pseudo-Lipschitz inputs or moment maps (the "
-        "mean-square moment), normalisation by a moment (RMSNorm, LayerNorm), (1 + mu) u feedback, hence not the "
-        "commensurate cdc_moment_feedback_witness."
+        "probability to alpha_b. Witness: VardimReal.moment_feedback_real_ratio_instance (VardimReal.feedbackSpec at "
+        "rho = (sqrt 2, 1): input 2 is moment 1 alone, the class average of |Z_0| with limit alpha_1 = E|H|, "
+        "H ~ N(0, tanh^2 1), fed through a fresh transposed matrix; the class energy of Z_2 converges in probability "
+        "to (rho_true / rho_false) alpha_1^2 = (E|H|)^2 / sqrt 2 > 0). NOT covered: pseudo-Lipschitz inputs or "
+        "moment maps (the mean-square moment), normalisation by a moment (RMSNorm, LayerNorm), (1 + mu) u feedback, "
+        "hence not the commensurate cdc_moment_feedback_witness."
     ),
     terms=(),
     lean_identity="""
@@ -563,7 +565,8 @@ EXTRA_THEOREMS = (
     "VardimReal.rationalProfile_cvp", "VardimReal.rational_profiles_cvp_cauchy",
     "VardimReal.tanh_real_ratio_instance", "VardimReal.real_ratio_limit_exists",
     "VardimReal.netsor_master_vardim_real_energy", "VardimReal.netsor_master_vardim_real_cross",
-    "VardimReal.pseudoLipschitz_mul_coord", "VardimReal.moment_feedback_real_ratio_instance", "VardimReal.L2Tendsto.integral_pseudoLipschitz",
+    "VardimReal.pseudoLipschitz_mul_coord", "VardimReal.moment_feedback_real_ratio_instance",
+    "VardimReal.L2Tendsto.integral_pseudoLipschitz",
     "VardimReal.Spec.profileLimit_eq_realLimit", "VardimReal.integral_canonicalClassRow_eq_realLimit",
     "VardimReal.Spec.realLimit_continuousAt", "VardimReal.Spec.realLimit_smul", "VardimReal.Spec.stage_posSemidef",
     "VardimReal.Spec.coef_normal",

@@ -1,7 +1,8 @@
 """The real-ratio VarDim limit certified by `cdc_master_real_ratios` against the TP calculator's GaussianMatrix.
 
 The Lean witness program `VardimReal.tanhSpec` extended by a third instruction, A from class false (columns) to class
-true (rows), at the irrational class ratio rho_false / rho_true = sqrt 2 (the Lean witness `tanhRatio`, rho = (sqrt 2, 1)):
+true (rows), at the irrational class ratio rho_false / rho_true = sqrt 2 (the Lean witness `tanhRatio`,
+rho = (sqrt 2, 1)):
   0: A tanh(1)            forward, Z_0 in class true;
   1: A^T tanh(1 + Z_0)    transposed, Z_1 in class false; its reverse history is instruction 0;
   2: A tanh(Z_1)          forward, Z_2 in class true; its reverse history is instruction 1, so gamma_A^-1 = 1 / rho_1
@@ -31,14 +32,14 @@ Tolerances, fixed from theory before the comparison:
   * claim vs a hand derivation (two or one dimensional integrals, no recursion machinery): 1e-9.
   * ratio discrimination: the claim's value on class false at rho = (1, 1) differs from its value at (sqrt 2, 1) by at
     least DISCRIMINATION engine tolerances, so the comparison can tell the ratio apart.
-  * engine vs claim: the engine's statistics are smooth functions of particle means (Z-hat is conditionally Gaussian, Z-dot
-    a regression slope), so by the delta method the class averages are asymptotically normal about the claim's value
-    with variance (grad_T' Sigma_T grad_T + grad_F' Sigma_F grad_F) / N, Sigma the covariance of the per-coordinate
-    summands of each class (quadrature) and grad the derivative of the limit statistic with respect to those means
-    (autograd through the engine's formulas for the conditioning and the regression, see `_delta_variance`). Averaging S
-    seeds divides the variance by S; each of the N = 5 comparisons (tanh 2 classes, energy 2, cross 1) is two-sided at
-    FALSE_FAILURE_RATE / N (Bonferroni; the other statistics only change the summand covariances and the gradient,
-    both computed by the same code). The O(1/N_particles) bias of the ratio estimators is below it by orders.
+  * engine vs claim: the engine's statistics are smooth functions of particle means (Z-hat is conditionally Gaussian,
+    Z-dot a regression slope), so by the delta method the class averages are asymptotically normal about the claim's
+    value with variance (grad_T' Sigma_T grad_T + grad_F' Sigma_F grad_F) / N, Sigma the covariance of the
+    per-coordinate summands of each class (quadrature) and grad the derivative of the limit statistic with respect to
+    those means (autograd through the engine's formulas for the conditioning and the regression, see `_delta_variance`).
+    Averaging S seeds divides the variance by S; each of the N = 5 comparisons (tanh 2 classes, energy 2, cross 1) is
+    two-sided at FALSE_FAILURE_RATE / N (Bonferroni; the other statistics only change the summand covariances and the
+    gradient, both computed by the same code). The O(1/N_particles) bias of the ratio estimators is below it by orders.
   * ratio control: the claim's value at a wrong ratio, the commensurate (1, 1) and the inverted (1, sqrt 2), differs
     from its value at RHO by at least DISCRIMINATION engine tolerances on some compared class, so the engine comparison
     can reject a wrong ratio. Claim against claim, hence deterministic and outside the Bonferroni budget.

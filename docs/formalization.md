@@ -1357,9 +1357,10 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   causal scalar moments with inputs and moment maps jointly ℓ¹-Lipschitz, degree-1 test, no rank hypothesis. The actual
   program and the program frozen at deterministic α (`Spec.freeze`, `Spec.alpha`) run on the same weights; on the
   operator event the gaps obey a causal linear recursion forced by the frozen moment fluctuations, which vanish by the
-  moment-free theorem. Witness `moment_feedback_real_ratio_instance`: an input reads the average of |Z_0| → E|H| > 0.
+  moment-free theorem. Witness `moment_feedback_real_ratio_instance` (`feedbackSpec`, ρ = (√2, 1)): input 2 is moment 1
+  alone (average of |Z_0| → α_1 = E|H|), fed through a fresh Bᵀ; the energy of Z_2 → (ρ_true/ρ_false) α_1² > 0.
 - **Open:** pseudo-Lipschitz φ (and moment maps: mean-square moment, RMSNorm/LayerNorm, (1+μ)u feedback) at real
-  ratios; tests of degree above 1. Both wait on a uniform-moment lemma for the finite executions (p7 §2).
+  ratios; tests of degree above 1. Both wait on a uniform-moment bound for the finite executions.
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
   separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios
   need uniform-in-ratio moment bounds; the two-use theorem and broadcast stack above are individual instances.

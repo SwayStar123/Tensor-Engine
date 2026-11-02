@@ -407,67 +407,111 @@ theorem netsor_plus_master_vardim_real_lipschitz [Fintype C] (ρ : C → ℝ) (h
 
 section Witness
 
-/-- `tanhSpec` with moment feedback: input k is tanh(1 + Σ history) + Σ moments and every moment averages Σ |u_j|
-    over class true, so moment 1 is the average of |Z_0| and is read by input 2. -/
-def momentSpec : Spec Bool :=
-  { tanhSpec with
-    φ := fun _ μ u => Real.tanh (1 + ∑ j, u j) + ∑ b, μ b
-    ψ := fun _ _ u => ∑ j, |u j|
-    momentClass := fun _ => true }
+/-- Moment feedback through a fresh matrix: A·tanh 1 twice, then Bᵀ applied to the constant vector μ_1, where
+    moment 1 averages |u_0| over class true. -/
+def feedbackSpec : Spec Bool where
+  M := 2
+  source := fun _ => false
+  target := fun _ => true
+  mat := fun k => if k = 2 then 1 else 0
+  tr := fun k => decide (k = 2)
+  σ := fun _ => 1
+  φ := fun k μ _ => if h : 1 < k then μ ⟨1, h⟩ else Real.tanh 1
+  ψ := fun _ _ u => ∑ j, |u j|
+  momentClass := fun _ => true
 
-theorem momentSpec_jointLipschitz (T : ℕ) : JointLipschitzProgram momentSpec T 1 := by
-  have hs : ∀ {k : ℕ} (u v : Fin k → ℝ), |∑ j, u j - ∑ j, v j| ≤ ∑ j, |u j - v j| := fun u v => by
-    rw [← sum_sub_distrib]
-    exact abs_sum_le_sum_abs _ _
+private theorem feedbackSpec_jointLipschitz (T : ℕ) : JointLipschitzProgram feedbackSpec T 1 := by
   refine ⟨zero_le_one, fun k _ μ μ' u v => ?_, fun b _ μ μ' u v => ?_⟩
-  · have ht := tanh_lipschitz (1 + ∑ j, u j) (1 + ∑ j, v j)
-    rw [add_sub_add_left_eq_sub] at ht
-    have he : Real.tanh (1 + ∑ j, u j) + ∑ b, μ b - (Real.tanh (1 + ∑ j, v j) + ∑ b, μ' b) =
-        (Real.tanh (1 + ∑ j, u j) - Real.tanh (1 + ∑ j, v j)) + (∑ b, μ b - ∑ b, μ' b) := by ring
-    simp only [momentSpec, tanhSpec, one_mul, he]
-    linarith [abs_add_le (Real.tanh (1 + ∑ j, u j) - Real.tanh (1 + ∑ j, v j)) (∑ b, μ b - ∑ b, μ' b),
-      hs u v, hs μ μ']
+  · have hu := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j - v j)
+    have hμ := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ b - μ' b)
+    simp only [feedbackSpec, one_mul]
+    split_ifs with h
+    · linarith [single_le_sum (f := fun b => |μ b - μ' b|) (fun b _ => abs_nonneg _) (mem_univ ⟨1, h⟩)]
+    · rw [sub_self, abs_zero]
+      linarith
   · have h := (abs_sum_le_sum_abs _ _).trans
       (sum_le_sum fun j (_ : j ∈ univ) => abs_abs_sub_abs_le_abs_sub (u j) (v j))
-    simp only [momentSpec, ← sum_sub_distrib]
+    simp only [feedbackSpec, ← sum_sub_distrib]
     linarith [sum_nonneg fun t (_ : t ∈ univ) => abs_nonneg (μ t - μ' t)]
 
-/-- Up to instruction 0 the frozen `momentSpec` runs the stage recursion of `tanhSpec`. -/
-private theorem momentSpec_stage_one (ρ : Bool → ℝ) (β : ℕ → ℝ) :
-    (momentSpec.freeze β).stage ρ 1 = tanhSpec.stage ρ 1 := by
+/-- Up to instruction 0 the frozen `feedbackSpec` runs the stage recursion of `tanhSpec`. -/
+private theorem feedbackSpec_stage_one (ρ : Bool → ℝ) (β : ℕ → ℝ) :
+    (feedbackSpec.freeze β).stage ρ 1 = tanhSpec.stage ρ 1 := by
   simp only [Spec.stage, Stage.step]
   congr 1
-  funext i j
-  by_cases h : (i = 0 ∧ j ≤ 0) ∨ (j = 0 ∧ i ≤ 0)
-  · obtain ⟨rfl, rfl⟩ : i = 0 ∧ j = 0 := by omega
-    simp [Stage.input, Spec.rowInput, Spec.freeze, momentSpec, tanhSpec]
-    rfl
-  · simp only [h, ite_false]
+  · funext i j
+    by_cases h : (i = 0 ∧ j ≤ 0) ∨ (j = 0 ∧ i ≤ 0)
+    · obtain ⟨rfl, rfl⟩ : i = 0 ∧ j = 0 := by omega
+      simp [Stage.input, Spec.rowInput, Spec.freeze, Spec.sameClass, Spec.hatScale, Spec.inputClass, feedbackSpec,
+        tanhSpec]
+    · simp only [h, ite_false]
 
 /-- α_1 = E|H| for H ~ N(0, tanh² 1), at every positive ratio. -/
-theorem momentSpec_alpha_one (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c) :
-    momentSpec.alpha ρ 1 = ∫ x, |x| ∂gaussianReal 0 (Real.tanh 1 ^ 2).toNNReal := by
-  rw [Spec.alpha.eq_1, ← tanh_expect_one ρ hρ _ continuous_abs, Spec.realLimit, Stage.expect, momentSpec_stage_one]
+private theorem feedbackSpec_alpha_one (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c) :
+    feedbackSpec.alpha ρ 1 = ∫ x, |x| ∂gaussianReal 0 (Real.tanh 1 ^ 2).toNNReal := by
+  rw [Spec.alpha.eq_1, ← tanh_expect_one ρ hρ _ continuous_abs, Spec.realLimit, Stage.expect,
+    feedbackSpec_stage_one]
   congr 1
   funext h
   unfold Spec.realRow
-  rw [momentSpec_stage_one]
-  simp [Spec.row, Spec.freeze, momentSpec, tanhSpec, Spec.outputClass]
+  rw [feedbackSpec_stage_one]
+  simp [Spec.row, Spec.freeze, feedbackSpec, Spec.outputClass]
   rfl
 
-/-- **Moment feedback at real ratios.** At ratios (√2, 1) input 2 of `momentSpec` reads moment 1, the class average
-    of |Z_0|, which converges in probability to α_1 = E|H| > 0 (H ~ N(0, tanh² 1)): the frozen input 2 is the
-    moment-free tanh(1 + Z_0) shifted by α_1 (α_0 = 0 averages an empty sum). -/
+/-- Z_2 has no correction (B has no reverse use) and hat variance (ρ_true / ρ_false) α_1², so its class-false
+    energy limit is that variance. -/
+private theorem feedbackSpec_energy_limit (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c) :
+    (feedbackSpec.freeze (feedbackSpec.alpha ρ)).realLimit (T := 3) ρ false (fun u => u 2 * u 2) =
+      ρ true / ρ false * feedbackSpec.alpha ρ 1 ^ 2 := by
+  set S := feedbackSpec.freeze (feedbackSpec.alpha ρ)
+  have hcoef : (S.stage ρ 2).coefVec S ρ 2 = 0 := by
+    have hb : (S.stage ρ 2).cross S 2 = 0 := funext fun i => by
+      fin_cases i
+      all_goals simp [Stage.cross, Spec.reverse, S, Spec.freeze, feedbackSpec]
+    rw [Stage.coefVec, hb, Matrix.mulVec_zero, smul_zero]
+  have hrow : ∀ h : EuclideanSpace ℝ (Fin 3), S.realRow ρ 3 false h 2 = h 2 := fun h => by
+    have ho : S.outputClass (2 : Fin 3) = false := by simp [Spec.outputClass, S, Spec.freeze, feedbackSpec]
+    simp only [Spec.realRow, ho, ↓reduceIte]
+    change S.row _ _ 3 (Fin.last 2) = _
+    rw [Spec.row, Fin.snoc_last]
+    simp [Spec.stage_succ_coef, hcoef, padHats]
+  have hcov : (S.stage ρ 3).hatCov 3 2 2 = ρ true / ρ false * feedbackSpec.alpha ρ 1 ^ 2 := by
+    change (S.stage ρ (2 + 1)).cov 2 2 = _
+    rw [S.stage_succ_cov_new ρ 2 (Or.inl ⟨rfl, le_rfl⟩)]
+    simp [Stage.expect, Stage.input, Spec.rowInput, Spec.sameClass, Spec.hatScale, Spec.inputClass, S, Spec.freeze,
+      feedbackSpec, sq]
+  have hmp := measurePreserving_eval_multivariateGaussian (μ := 0) (i := 2)
+    (S.stage_posSemidef ρ ((feedbackSpec_jointLipschitz 3).freeze _) hρ (k := 3) le_rfl)
+  have hm := integral_map (μ := multivariateGaussian 0 ((S.stage ρ 3).hatCov 3)) hmp.measurable.aemeasurable
+    (f := fun x : ℝ => x * x) (by fun_prop : Continuous fun x : ℝ => x * x).aestronglyMeasurable
+  have hv := variance_id_gaussianReal (μ := 0) (v := ((S.stage ρ 3).hatCov 3 2 2).toNNReal)
+  rw [variance_eq_integral measurable_id.aemeasurable] at hv
+  simp only [hmp.map_eq, WithLp.ofLp_zero, Pi.zero_apply] at hm
+  have hnn : 0 ≤ (S.stage ρ 3).hatCov 3 2 2 := by
+    rw [hcov]
+    exact mul_nonneg (div_pos (hρ true) (hρ false)).le (sq_nonneg _)
+  simp only [Spec.realLimit, hrow]
+  rw [← hcov, ← hm]
+  simpa [Real.coe_toNNReal _ hnn, integral_id_gaussianReal, sq] using hv
+
+/-- **Moment feedback at real ratios.** At ratios (√2, 1) input 2 of `feedbackSpec` is moment 1 alone (the class
+    average of |Z_0|) and is multiplied by a fresh Bᵀ: the class-false energy of Z_2 converges in probability to
+    (ρ_true / ρ_false) α_1² = (E|H|)² / √2 > 0, H ~ N(0, tanh² 1). -/
 theorem moment_feedback_real_ratio_instance (n : ℕ → Bool → ℕ)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (tanhRatio c))) :
-    CvP (fun m => law momentSpec (n m)) (fun m W => moments momentSpec (n m) (execute momentSpec (n m) W 3) 1)
-      (∫ x, |x| ∂gaussianReal 0 (Real.tanh 1 ^ 2).toNNReal) ∧
-      0 < ∫ x, |x| ∂gaussianReal 0 (Real.tanh 1 ^ 2).toNNReal := by
-  refine ⟨?_, integral_pos_of_ne_zero abs_nonneg ((memLp_id_gaussianReal 1).integrable le_rfl).abs
-    fun x hx => abs_ne_zero.2 hx⟩
-  rw [← momentSpec_alpha_one tanhRatio tanhRatio_pos]
-  exact (netsor_plus_master_vardim_real_lipschitz momentSpec tanhRatio tanhRatio_pos (momentSpec_jointLipschitz 3)
-    true (fun _ => 0) (Lψ := 0) (fun u v => by simp) n hn).2 1 (by norm_num)
+    CvP (fun m => law feedbackSpec (n m))
+      (fun m W => empiricalAverage feedbackSpec (n m) (execute feedbackSpec (n m) W 3) false fun u => u 2 ^ 2)
+      ((∫ x, |x| ∂gaussianReal 0 (Real.tanh 1 ^ 2).toNNReal) ^ 2 / Real.sqrt 2) ∧
+      0 < (∫ x, |x| ∂gaussianReal 0 (Real.tanh 1 ^ 2).toNNReal) ^ 2 / Real.sqrt 2 := by
+  have hpos := integral_pos_of_ne_zero abs_nonneg ((memLp_id_gaussianReal 1).integrable le_rfl).abs
+    fun x hx => abs_ne_zero.2 hx
+  refine ⟨?_, by positivity⟩
+  have h := (netsor_plus_master_vardim_real_lipschitz feedbackSpec tanhRatio tanhRatio_pos
+    (feedbackSpec_jointLipschitz 3) false _ (pseudoLipschitz_mul_coord 2 2) n hn).1
+  rw [feedbackSpec_energy_limit tanhRatio tanhRatio_pos, feedbackSpec_alpha_one tanhRatio tanhRatio_pos] at h
+  simp_rw [sq]
+  convert h using 1
+  simp [tanhRatio, sq, div_eq_inv_mul]
 
 end Witness
 
@@ -482,8 +526,6 @@ end Witness
 #print axioms frozenGap_cvp
 #print axioms netsor_plus_master_vardim_real_lipschitz
 #print axioms error_eq_vectorGap
-#print axioms momentSpec_jointLipschitz
-#print axioms momentSpec_alpha_one
 #print axioms moment_feedback_real_ratio_instance
 
 end TensorEngine.VardimReal
