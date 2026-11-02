@@ -67,10 +67,10 @@ set by the base lr (stated). Not for SGD (stated per stream; docs/todo.md).
 a transient (flat after step 10); not re-measured since. Four-axis coordinate check (`experiments/coord_check_axes.py` at ab7f8b4b2, after both
 fixes; CIFAR-10, Adam, 10 steps, widths 32-256): PASS w_mid, L_mid, w_mid + L_mid, conformance; FAIL w_outer (merge
 -0.36, split -0.46, mid ff writer -0.39, was -0.68) and w_outer + w_mid (two writers at +-0.2). So task 48 item 2 (all
-coordinate slopes within tolerance) is not met. Along w_outer at ratios 1-32 (widths 32-1024, 3 seeds, same check at
-the final head) the slope per doubling shrinks but stays outside tolerance: merge -0.40 -0.35 -0.32 -0.33 -0.25, split
--0.56 -0.44 -0.37 -0.28 -0.22; the mid writers pass. Consistent with the crossover (merge's change overtaking its
-init), not established by it.
+coordinate slopes within tolerance) is not met. Along w_outer at ratios 1-32 (widths 32-1024, 3 seeds, same HDiT rules
+as the final head) the slope per doubling shrinks but stays outside tolerance: merge -0.40 -0.35 -0.32 -0.33 -0.25,
+split -0.56 -0.44 -0.37 -0.28 -0.22. The mid attention writer passes; the mid ff writer is -0.22 (noise-limited) and the
+mid blocks' outputs fall at -0.30 / -0.31: the middle level still receives less change as w_outer grows.
 
 Open: docs/todo.md.
 
