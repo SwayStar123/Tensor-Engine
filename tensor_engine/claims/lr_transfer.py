@@ -65,8 +65,8 @@ SP_TANH_MIN_ARGMIN_RATE = Claim(
                "`minArgmin` is a measurable argmin below every argmin, and with K = χ + qβ (q = E tanh(Z)², "
                "χ = E tanh(√q Z)², β = E tanh'(√q Z)²), for n ≥ 2/(K η̄) and δ > 0, "
                "P(|n η̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, 1/2)²), D_T = `SPTanh.rateConst`. The content is the "
-               "rate n η̂_min = 1/K + O_P(n^-1/2): D_1(0) ≈ 1e22 and D_3(0) ≈ 7e41, so the bound is vacuous below "
-               "n ≈ 5e22 (T = 1)"),
+               "rate n η̂_min = 1/K + O_P(n^-1/2); D_1(0) ≈ 3.2e5 (nontrivial from n ≈ 1.3e6 when Kδ ≥ 1/2), "
+               "D_3(0) ≈ 1.4e8"),
     terms=(),
     lean_identity="""
 ∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar → ∀ n : ℕ,

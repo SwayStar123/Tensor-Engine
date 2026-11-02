@@ -93,11 +93,11 @@ lemma pi_coord_eq_zero {V : NNReal} (hV : V ≠ 0) (i₀ : Fin n) :
 /-! ### The readout -/
 
 theorem prob_v2 (hn : 0 < n) :
-    matsLaw 3 n {Ws | 4 < ∑ i, (init Ws).v i ^ 2} ≤ ENNReal.ofReal (1 / n) := by
-  refine (matsLaw_init_le {θ | 4 < ∑ i, θ.v i ^ 2}).trans ?_
+    matsLaw 3 n {Ws | 2 < ∑ i, (init Ws).v i ^ 2} ≤ ENNReal.ofReal (3 / n) := by
+  refine (matsLaw_init_le {θ | 2 < ∑ i, θ.v i ^ 2}).trans ?_
   have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
-  have hsub : ofArrays ⁻¹' {θ : Par n | 4 < ∑ i, θ.v i ^ 2}
-      ⊆ {z | z.2 ∈ {g : Fin n → ℝ | 3 ≤ |(∑ i, g i ^ 2) / n - ∫ x, x ^ 2 ∂gaussianReal 0 1|}} := by
+  have hsub : ofArrays ⁻¹' {θ : Par n | 2 < ∑ i, θ.v i ^ 2}
+      ⊆ {z | z.2 ∈ {g : Fin n → ℝ | 1 ≤ |(∑ i, g i ^ 2) / n - ∫ x, x ^ 2 ∂gaussianReal 0 1|}} := by
     intro z hz
     simp only [Set.mem_preimage, Set.mem_ofPred_eq, ofArrays, div_pow, Real.sq_sqrt hn'.le,
       ← sum_div] at hz ⊢
@@ -105,8 +105,7 @@ theorem prob_v2 (hn : 0 < n) :
     exact le_abs.2 (Or.inl (by linarith))
   refine (measure_mono hsub).trans ?_
   rw [initLaw_snd]
-  refine (iid_chebyshev (gaussianReal 0 1) (ψ := fun x => x ^ 2) (by fun_prop) ?_ hn
-    (by norm_num)).trans ?_
+  refine (iid_chebyshev (gaussianReal 0 1) (ψ := fun x => x ^ 2) (by fun_prop) ?_ hn one_pos).trans ?_
   · simpa using Limits.memLp_two_of_growth (f := fun x : ℝ => x ^ 2) (measurable_id.pow_const 2) (C := 1)
       (p := 2) (fun y => by rw [abs_pow, one_mul]; linarith [sq_nonneg |y|]) 1
   refine ENNReal.ofReal_le_ofReal ?_

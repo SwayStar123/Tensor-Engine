@@ -74,18 +74,53 @@ lemma opNormLe_mono {A : Fin n → Fin n → ℝ} {α β : ℝ} (hA : Stab.OpNor
     Stab.OpNormLe A β := fun x =>
   (hA x).trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hα h 2) (sum_nonneg fun _ _ => sq_nonneg _))
 
+private lemma abs_sum_two_two_le {c : ℝ} (hc : 0 ≤ c) (hx : c * ∑ i, x i ^ 4 ≤ X ^ 4)
+    (hy : c * ∑ i, y i ^ 4 ≤ Y ^ 4) : |c * ∑ i, x i ^ 2 * y i ^ 2| ≤ X ^ 2 * Y ^ 2 := by
+  refine abs_le_of_sq_le_sq ?_ (by positivity)
+  calc (c * ∑ i, x i ^ 2 * y i ^ 2) ^ 2 = c ^ 2 * (∑ i, x i ^ 2 * y i ^ 2) ^ 2 := by ring
+    _ ≤ c ^ 2 * ((∑ i, (x i ^ 2) ^ 2) * ∑ i, (y i ^ 2) ^ 2) :=
+        mul_le_mul_of_nonneg_left (sum_mul_sq_le_sq_mul_sq _ _ _) (sq_nonneg c)
+    _ = (c * ∑ i, x i ^ 4) * (c * ∑ i, y i ^ 4) := by simp only [← pow_mul]; ring
+    _ ≤ X ^ 4 * Y ^ 4 := mul_le_mul hx hy (mul_nonneg hc (sum_nonneg fun _ _ => by positivity)) (by positivity)
+    _ = (X ^ 2 * Y ^ 2) ^ 2 := by ring
+
+private lemma abs_sum_three_one_le {c : ℝ} (hc : 0 ≤ c) (hX : 0 ≤ X) (hY : 0 ≤ Y)
+    (hx : c * ∑ i, x i ^ 4 ≤ X ^ 4) (hy : c * ∑ i, y i ^ 4 ≤ Y ^ 4) : |c * ∑ i, x i ^ 3 * y i| ≤ X ^ 3 * Y := by
+  refine abs_le_of_sq_le_sq ?_ (by positivity)
+  have e : ∑ i, x i ^ 3 * y i = ∑ i, x i ^ 2 * (x i * y i) := sum_congr rfl fun _ _ => by ring
+  calc (c * ∑ i, x i ^ 3 * y i) ^ 2 = c ^ 2 * (∑ i, x i ^ 2 * (x i * y i)) ^ 2 := by rw [e]; ring
+    _ ≤ c ^ 2 * ((∑ i, (x i ^ 2) ^ 2) * ∑ i, (x i * y i) ^ 2) :=
+        mul_le_mul_of_nonneg_left (sum_mul_sq_le_sq_mul_sq _ _ _) (sq_nonneg c)
+    _ = (c * ∑ i, x i ^ 4) * (c * ∑ i, x i ^ 2 * y i ^ 2) := by simp only [← pow_mul, mul_pow]; ring
+    _ ≤ X ^ 4 * (X ^ 2 * Y ^ 2) := mul_le_mul hx ((le_abs_self _).trans (abs_sum_two_two_le hc hx hy))
+          (mul_nonneg hc (sum_nonneg fun i _ => mul_nonneg (sq_nonneg (x i)) (sq_nonneg (y i)))) (by positivity)
+    _ = (X ^ 3 * Y) ^ 2 := by ring
+
+/-- Minkowski in ℓ⁴, with weight c. -/
+lemma sum_add_four_le {c : ℝ} (hc : 0 ≤ c) (hX : 0 ≤ X) (hY : 0 ≤ Y) (hx : c * ∑ i, x i ^ 4 ≤ X ^ 4)
+    (hy : c * ∑ i, y i ^ 4 ≤ Y ^ 4) : c * ∑ i, (x i + y i) ^ 4 ≤ (X + Y) ^ 4 := by
+  have h31 := abs_le.1 (abs_sum_three_one_le hc hX hY hx hy)
+  have h13 := abs_le.1 (abs_sum_three_one_le hc hY hX hy hx)
+  have h22 := abs_le.1 (abs_sum_two_two_le hc hx hy)
+  have e : c * ∑ i, (x i + y i) ^ 4 = c * ∑ i, x i ^ 4 + 4 * (c * ∑ i, x i ^ 3 * y i)
+      + 6 * (c * ∑ i, x i ^ 2 * y i ^ 2) + 4 * (c * ∑ i, y i ^ 3 * x i) + c * ∑ i, y i ^ 4 := by
+    simp only [mul_sum, ← sum_add_distrib]
+    exact sum_congr rfl fun _ _ => by ring
+  rw [e]
+  nlinarith
+
 end Sums
 
 /-! ### Size bounds and the backward quantities -/
 
-/-- ‖A‖_op ≤ α, ‖v‖ ≤ ν, n Σ v⁴ ≤ μ². -/
+/-- ‖A‖_op ≤ α, ‖v‖ ≤ ν, n Σ v⁴ ≤ μ⁴. -/
 structure Bounds (θ : Par n) (α ν μ : ℝ) : Prop where
   α_nonneg : 0 ≤ α
   ν_nonneg : 0 ≤ ν
   μ_nonneg : 0 ≤ μ
   opNorm : Stab.OpNormLe θ.A α
   v_sq : ∑ i, θ.v i ^ 2 ≤ ν ^ 2
-  v_four : (n : ℝ) * ∑ i, θ.v i ^ 4 ≤ μ ^ 2
+  v_four : (n : ℝ) * ∑ i, θ.v i ^ 4 ≤ μ ^ 4
 
 variable {θ : Par n} {α ν μ t s : ℝ}
 
@@ -98,7 +133,7 @@ lemma Bounds.mono {α' ν' μ' : ℝ} (hb : Bounds θ α ν μ) (hα : α ≤ α
   μ_nonneg := hb.μ_nonneg.trans hμ
   opNorm := opNormLe_mono hb.opNorm hb.α_nonneg hα
   v_sq := hb.v_sq.trans (pow_le_pow_left₀ hb.ν_nonneg hν 2)
-  v_four := hb.v_four.trans (pow_le_pow_left₀ hb.μ_nonneg hμ 2)
+  v_four := hb.v_four.trans (pow_le_pow_left₀ hb.μ_nonneg hμ 4)
 
 lemma Bounds.δ_nonneg (hb : Bounds θ α ν μ) : 0 ≤ α ^ 2 * ν + n * ν :=
   add_nonneg (mul_nonneg (sq_nonneg α) hb.ν_nonneg) (mul_nonneg (Nat.cast_nonneg n) hb.ν_nonneg)
@@ -233,41 +268,42 @@ lemma abs_err1_le (hb : Bounds θ α ν μ) (t : ℝ) :
   exact mul_le_mul_of_nonneg_left (abs_sum_mul_le (Real.sqrt_nonneg _) (mul_nonneg (abs_nonneg t) hb.δ_nonneg)
     (sum_tanh_sq_le _ |>.trans_eq (Real.sq_sqrt (Nat.cast_nonneg n)).symm) (sum_dtanh_sq_le hb t)) (abs_nonneg t)
 
-lemma Bounds.sum_sq_sq_le (hb : Bounds θ α ν μ) (hn : 0 < n) : ∑ i, (θ.v i ^ 2) ^ 2 ≤ (μ / √n) ^ 2 := by
-  rw [div_pow, Real.sq_sqrt (Nat.cast_nonneg _), le_div_iff₀ (by exact_mod_cast hn), mul_comm]
+lemma Bounds.sum_sq_sq_le (hb : Bounds θ α ν μ) (hn : 0 < n) : ∑ i, (θ.v i ^ 2) ^ 2 ≤ (μ ^ 2 / √n) ^ 2 := by
+  rw [div_pow, Real.sq_sqrt (Nat.cast_nonneg _), le_div_iff₀ (by exact_mod_cast hn), mul_comm, ← pow_mul]
   exact hb.v_four.trans_eq' (congrArg _ (sum_congr rfl fun _ _ => by ring))
 
-lemma sum_abs_mul_sq_le (hb : Bounds θ α ν μ) (hn : 0 < n) : ∑ i, |θ.v i| * θ.v i ^ 2 ≤ ν * (μ / √n) :=
-  (le_abs_self _).trans (abs_sum_mul_le hb.ν_nonneg (div_nonneg hb.μ_nonneg (Real.sqrt_nonneg _))
+lemma sum_abs_mul_sq_le (hb : Bounds θ α ν μ) (hn : 0 < n) : ∑ i, |θ.v i| * θ.v i ^ 2 ≤ ν * (μ ^ 2 / √n) :=
+  (le_abs_self _).trans (abs_sum_mul_le hb.ν_nonneg (div_nonneg (sq_nonneg μ) (Real.sqrt_nonneg _))
     (by simpa only [sq_abs] using hb.v_sq) (hb.sum_sq_sq_le hn))
 
 lemma abs_err2_term_le (hb : Bounds θ α ν μ) (t : ℝ) (i : Fin n) :
     |θ.v i * (Real.tanh (pre (disp t θ) i) - Real.tanh (pre θ i) - d (pre θ i) * dpre t θ i)|
-      ≤ 2 * ν * (∑ j, θ.A i j * dfeat t θ j) ^ 2 + 2 * (|t| * n) ^ 2 * (|θ.v i| * θ.v i ^ 2) := by
+      ≤ 5 * ν * (∑ j, θ.A i j * dfeat t θ j) ^ 2 + 5 / 4 * (|t| * n) ^ 2 * (|θ.v i| * θ.v i ^ 2) := by
   have hT : |Real.tanh (pre (disp t θ) i) - Real.tanh (pre θ i) - d (pre θ i) * dpre t θ i| ≤ dpre t θ i ^ 2 := by
     have h := abs_tanh_add_sub_le (pre θ i) (dpre t θ i)
     rwa [show pre θ i + dpre t θ i = pre (disp t θ) i by rw [dpre]; ring] at h
   have hf : (-(t * bpre θ i * ∑ j, feat θ j * feat (disp t θ) j)) ^ 2 ≤ (|t| * n) ^ 2 * θ.v i ^ 2 := by
     rw [← sq_abs, ← sq_abs (θ.v i), ← mul_pow]
     exact pow_le_pow_left₀ (abs_nonneg _) (abs_dpre_tail_le t θ i) 2
-  have hδ : dpre t θ i ^ 2 ≤ 2 * (∑ j, θ.A i j * dfeat t θ j) ^ 2 + 2 * ((|t| * n) ^ 2 * θ.v i ^ 2) := by
+  have hδ : dpre t θ i ^ 2 ≤ 5 * (∑ j, θ.A i j * dfeat t θ j) ^ 2 + 5 / 4 * ((|t| * n) ^ 2 * θ.v i ^ 2) := by
     rw [dpre_eq]
-    nlinarith [sq_nonneg ((∑ j, θ.A i j * dfeat t θ j) - -(t * bpre θ i * ∑ j, feat θ j * feat (disp t θ) j))]
+    nlinarith [sq_nonneg (2 * (∑ j, θ.A i j * dfeat t θ j) - -(t * bpre θ i * ∑ j, feat θ j * feat (disp t θ) j) / 2)]
   have hv := abs_le_of_sum_sq_le hb.ν_nonneg hb.v_sq i
   rw [abs_mul]
   calc |θ.v i| * |Real.tanh (pre (disp t θ) i) - Real.tanh (pre θ i) - d (pre θ i) * dpre t θ i|
-      ≤ |θ.v i| * (2 * (∑ j, θ.A i j * dfeat t θ j) ^ 2 + 2 * ((|t| * n) ^ 2 * θ.v i ^ 2)) :=
+      ≤ |θ.v i| * (5 * (∑ j, θ.A i j * dfeat t θ j) ^ 2 + 5 / 4 * ((|t| * n) ^ 2 * θ.v i ^ 2)) :=
         mul_le_mul_of_nonneg_left (hT.trans hδ) (abs_nonneg _)
     _ ≤ _ := by nlinarith [mul_le_mul_of_nonneg_right hv (sq_nonneg (∑ j, θ.A i j * dfeat t θ j))]
 
 lemma abs_err2_le (hb : Bounds θ α ν μ) (hn : 0 < n) (t : ℝ) :
-    |err2 t θ| ≤ 2 * ν * (α * (|t| * (α * ν))) ^ 2 + 2 * (|t| * n) ^ 2 * (ν * (μ / √n)) := by
+    |err2 t θ| ≤ 5 * ν * (α * (|t| * (α * ν))) ^ 2 + 5 / 4 * (|t| * n) ^ 2 * (ν * (μ ^ 2 / √n)) := by
   have he := sum_sq_mulVec_le hb.opNorm (sum_dfeat_sq_le hb t)
-  calc |err2 t θ| ≤ ∑ i, (2 * ν * (∑ j, θ.A i j * dfeat t θ j) ^ 2 + 2 * (|t| * n) ^ 2 * (|θ.v i| * θ.v i ^ 2)) :=
+  calc |err2 t θ| ≤ ∑ i, (5 * ν * (∑ j, θ.A i j * dfeat t θ j) ^ 2
+        + 5 / 4 * (|t| * n) ^ 2 * (|θ.v i| * θ.v i ^ 2)) :=
         (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => abs_err2_term_le hb t i)
-    _ = 2 * ν * ∑ i, (∑ j, θ.A i j * dfeat t θ j) ^ 2 + 2 * (|t| * n) ^ 2 * ∑ i, |θ.v i| * θ.v i ^ 2 := by
+    _ = 5 * ν * ∑ i, (∑ j, θ.A i j * dfeat t θ j) ^ 2 + 5 / 4 * (|t| * n) ^ 2 * ∑ i, |θ.v i| * θ.v i ^ 2 := by
         rw [sum_add_distrib, ← mul_sum, ← mul_sum]
-    _ ≤ _ := add_le_add (mul_le_mul_of_nonneg_left he (mul_nonneg zero_le_two hb.ν_nonneg))
+    _ ≤ _ := add_le_add (mul_le_mul_of_nonneg_left he (mul_nonneg (by norm_num) hb.ν_nonneg))
         (mul_le_mul_of_nonneg_left (sum_abs_mul_sq_le hb hn) (by positivity))
 
 lemma abs_err3_le (hb : Bounds θ α ν μ) (t : ℝ) : |err3 t θ| ≤ α * ν * (|t| * (α * ν)) ^ 2 := by
@@ -295,51 +331,47 @@ lemma abs_err4_le (hb : Bounds θ α ν μ) (t : ℝ) : |err4 t θ| ≤ |t| * (�
   exact mul_le_mul (mul_le_mul_of_nonneg_left hS (abs_nonneg t)) (sum_bpre_sq_le θ hb.v_sq)
     (sum_nonneg fun _ _ => sq_nonneg _) (mul_nonneg (abs_nonneg t) (mul_nonneg (Real.sqrt_nonneg _) hY))
 
-/-- The polynomial of the expansion bound. -/
-def expPoly (α ν μ : ℝ) : ℝ := (α ^ 2 * ν + α * ν ^ 3) + (ν + 2 * ν * μ) + (2 * α ^ 4 * ν ^ 3 + α ^ 3 * ν ^ 3)
+/-- Leading coefficient of the expansion bound, per s²/√n. -/
+def expLead (ν μ : ℝ) : ℝ := ν + 5 / 4 * ν * μ ^ 2
+
+/-- Coefficient of the expansion bound per s²/n^(3/2). -/
+def expP2 (α ν : ℝ) : ℝ := α ^ 2 * ν + α * ν ^ 3
+
+/-- Coefficient of the expansion bound per s²/n². -/
+def expP3 (α ν : ℝ) : ℝ := 5 * α ^ 4 * ν ^ 3 + α ^ 3 * ν ^ 3
 
 lemma one_le_sqrt_of_pos (hn : 0 < n) : 1 ≤ √(n : ℝ) := Real.one_le_sqrt.2 (by exact_mod_cast hn)
 
 /-- **One-step expansion.** -/
 theorem abs_out_disp_sub_le (hb : Bounds θ α ν μ) (hn : 0 < n) (ht : n * |t| ≤ s) :
-    |out (disp t θ) - out θ + t * kernel θ| ≤ s ^ 2 * expPoly α ν μ / √n := by
+    |out (disp t θ) - out θ + t * kernel θ| ≤ s ^ 2 * (expLead ν μ + (expP2 α ν + expP3 α ν / √n) / n) / √n := by
   have hα := hb.α_nonneg
   have hν := hb.ν_nonneg
   have hμ := hb.μ_nonneg
-  have hr := one_le_sqrt_of_pos hn
+  have hr := zero_lt_one.trans_le (one_le_sqrt_of_pos hn)
   have hn2 : (n : ℝ) = √n ^ 2 := (Real.sq_sqrt (Nat.cast_nonneg n)).symm
   set r := √(n : ℝ)
   set a := |t|
   have ha : 0 ≤ a := abs_nonneg t
   have hsum : |err1 t θ + err2 t θ + err3 t θ + err4 t θ| ≤ a * (r * (a * (α ^ 2 * ν + n * ν)))
-      + (2 * ν * (α * (a * (α * ν))) ^ 2 + 2 * (a * n) ^ 2 * (ν * (μ / r)))
+      + (5 * ν * (α * (a * (α * ν))) ^ 2 + 5 / 4 * (a * n) ^ 2 * (ν * (μ ^ 2 / r)))
       + α * ν * (a * (α * ν)) ^ 2 + a * (r * (a * (α * ν))) * ν ^ 2 :=
     (abs_add_le _ _).trans (add_le_add ((abs_add_le _ _).trans (add_le_add ((abs_add_le _ _).trans
       (add_le_add (abs_err1_le hb t) (abs_err2_le hb hn t))) (abs_err3_le hb t))) (abs_err4_le hb t))
-  rw [out_disp_eq, le_div_iff₀ (zero_lt_one.trans_le hr)]
-  refine (mul_le_mul_of_nonneg_right hsum (by positivity)).trans ?_
+  rw [out_disp_eq]
+  refine hsum.trans ?_
   rw [hn2] at ht ⊢
-  have e : (a * (r * (a * (α ^ 2 * ν + r ^ 2 * ν))) + (2 * ν * (α * (a * (α * ν))) ^ 2
-      + 2 * (a * r ^ 2) ^ 2 * (ν * (μ / r))) + α * ν * (a * (α * ν)) ^ 2 + a * (r * (a * (α * ν))) * ν ^ 2) * r
-      = a ^ 2 * (r ^ 2 * (α ^ 2 * ν + α * ν ^ 3) + r ^ 4 * (ν + 2 * ν * μ)
-        + r * (2 * α ^ 4 * ν ^ 3 + α ^ 3 * ν ^ 3)) := by
+  have hP : 0 ≤ expLead ν μ + (expP2 α ν + expP3 α ν / r) / r ^ 2 := by
+    unfold expLead expP2 expP3
+    positivity
+  have e : a * (r * (a * (α ^ 2 * ν + r ^ 2 * ν))) + (5 * ν * (α * (a * (α * ν))) ^ 2
+      + 5 / 4 * (a * r ^ 2) ^ 2 * (ν * (μ ^ 2 / r))) + α * ν * (a * (α * ν)) ^ 2 + a * (r * (a * (α * ν))) * ν ^ 2
+      = (r ^ 2 * a) ^ 2 * (expLead ν μ + (expP2 α ν + expP3 α ν / r) / r ^ 2) / r := by
+    unfold expLead expP2 expP3
     field_simp
     ring
-  have hr2 : r ^ 2 ≤ r ^ 4 := pow_le_pow_right₀ hr (by norm_num)
-  have hr1 : r ≤ r ^ 4 := le_self_pow₀ hr (by norm_num)
-  rw [e, expPoly]
-  calc a ^ 2 * (r ^ 2 * (α ^ 2 * ν + α * ν ^ 3) + r ^ 4 * (ν + 2 * ν * μ) + r * (2 * α ^ 4 * ν ^ 3 + α ^ 3 * ν ^ 3))
-      ≤ a ^ 2 * (r ^ 4 * ((α ^ 2 * ν + α * ν ^ 3) + (ν + 2 * ν * μ) + (2 * α ^ 4 * ν ^ 3 + α ^ 3 * ν ^ 3))) := by
-        refine mul_le_mul_of_nonneg_left ?_ (sq_nonneg a)
-        nlinarith [mul_le_mul_of_nonneg_right hr2 (by positivity : (0 : ℝ) ≤ α ^ 2 * ν + α * ν ^ 3),
-          mul_le_mul_of_nonneg_right hr1 (by positivity : (0 : ℝ) ≤ 2 * α ^ 4 * ν ^ 3 + α ^ 3 * ν ^ 3)]
-    _ = (r ^ 2 * a) ^ 2 * ((α ^ 2 * ν + α * ν ^ 3) + (ν + 2 * ν * μ) + (2 * α ^ 4 * ν ^ 3 + α ^ 3 * ν ^ 3)) := by
-        ring
-    _ ≤ s ^ 2 * _ := mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by positivity) ht 2) (by positivity)
-
-lemma expPoly_nonneg (hα : 0 ≤ α) (hν : 0 ≤ ν) (hμ : 0 ≤ μ) : 0 ≤ expPoly α ν μ := by
-  unfold expPoly
-  positivity
+  rw [e]
+  exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by positivity) ht 2) hP) hr.le
 
 /-! ### Invariants after the displacement -/
 
@@ -386,76 +418,43 @@ lemma sum_sq_disp_v_le (hb : Bounds θ α ν μ) (hn : 0 < n) (ht : n * |t| ≤ 
     _ ≤ (ν + s / √n) ^ 2 :=
         pow_le_pow_left₀ (add_nonneg hb.ν_nonneg (by positivity)) (add_le_add le_rfl (abs_mul_sqrt_le hn ht)) 2
 
-lemma sum_sq_disp_v_le_one (hb : Bounds θ α ν μ) (hn : 0 < n) (ht : n * |t| ≤ s) (hs : s ≤ √n) :
-    ∑ i, (disp t θ).v i ^ 2 ≤ (ν + 1) ^ 2 :=
-  (sum_sq_disp_v_le hb hn ht).trans (pow_le_pow_left₀ (add_nonneg hb.ν_nonneg
-    (div_nonneg (s_nonneg ht) (Real.sqrt_nonneg _)))
-    (add_le_add le_rfl (div_le_one_of_le₀ hs (Real.sqrt_nonneg _))) 2)
-
-lemma sub_pow_four_le (a b : ℝ) : (a - b) ^ 4 ≤ 8 * a ^ 4 + 8 * b ^ 4 := by
-  have h1 : (a - b) ^ 2 ≤ 2 * a ^ 2 + 2 * b ^ 2 := by nlinarith [sq_nonneg (a + b)]
-  have h2 : (a - b) ^ 4 ≤ (2 * a ^ 2 + 2 * b ^ 2) ^ 2 := by
-    rw [show (a - b) ^ 4 = ((a - b) ^ 2) ^ 2 by ring]
-    exact pow_le_pow_left₀ (sq_nonneg _) h1 2
-  nlinarith [sq_nonneg (a ^ 2 - b ^ 2)]
-
 lemma sum_four_disp_v_le (hb : Bounds θ α ν μ) (hn : 0 < n) (ht : n * |t| ≤ s) :
-    (n : ℝ) * ∑ i, (disp t θ).v i ^ 4 ≤ 8 * μ ^ 2 + 8 * (s ^ 4 / n ^ 2) := by
+    (n : ℝ) * ∑ i, (disp t θ).v i ^ 4 ≤ (μ + s / √n) ^ 4 := by
   have hn0 : (0 : ℝ) < n := by exact_mod_cast hn
-  have hterm : ∀ i, (disp t θ).v i ^ 4 ≤ 8 * θ.v i ^ 4 + 8 * |t| ^ 4 := fun i => by
-    have hz : |t * Real.tanh (pre θ i)| ≤ |t| := by
-      rw [abs_mul]
-      exact mul_le_of_le_one_right (abs_nonneg t) (Real.abs_tanh_lt_one _).le
-    have h4 : (t * Real.tanh (pre θ i)) ^ 4 ≤ |t| ^ 4 := by
-      rw [← Even.pow_abs (by decide : Even 4)]
-      exact pow_le_pow_left₀ (abs_nonneg _) hz 4
-    have := sub_pow_four_le (θ.v i) (t * Real.tanh (pre θ i))
-    simp only [disp]
-    linarith
-  calc (n : ℝ) * ∑ i, (disp t θ).v i ^ 4 ≤ n * ∑ i, (8 * θ.v i ^ 4 + 8 * |t| ^ 4) :=
-        mul_le_mul_of_nonneg_left (sum_le_sum fun i _ => hterm i) hn0.le
-    _ = 8 * (n * ∑ i, θ.v i ^ 4) + 8 * ((n * |t|) ^ 4 / n ^ 2) := by
-        rw [sum_add_distrib, ← mul_sum, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
-        field_simp
-    _ ≤ 8 * μ ^ 2 + 8 * (s ^ 4 / n ^ 2) := by
-        gcongr
-        exact hb.v_four
+  have h0 := s_nonneg ht
+  have hn4 : √(n : ℝ) ^ 4 = (n : ℝ) ^ 2 := by
+    rw [show (4 : ℕ) = 2 * 2 from rfl, pow_mul, Real.sq_sqrt (Nat.cast_nonneg n)]
+  have hterm : ∀ i, (-(t * Real.tanh (pre θ i))) ^ 4 ≤ |t| ^ 4 := fun i => by
+    rw [← Even.pow_abs (by decide : Even 4), abs_neg, abs_mul]
+    exact pow_le_pow_left₀ (by positivity) (mul_le_of_le_one_right (abs_nonneg t) (Real.abs_tanh_lt_one _).le) 4
+  have hy : (n : ℝ) * ∑ i, (-(t * Real.tanh (pre θ i))) ^ 4 ≤ (s / √n) ^ 4 :=
+    calc (n : ℝ) * ∑ i, (-(t * Real.tanh (pre θ i))) ^ 4 ≤ n * (n * |t| ^ 4) := by
+          gcongr
+          exact (sum_le_sum fun i _ => hterm i).trans_eq (by simp)
+      _ = (n * |t|) ^ 4 / √n ^ 4 := by
+          rw [hn4]
+          field_simp
+      _ ≤ (s / √n) ^ 4 := by
+          rw [div_pow]
+          gcongr
+  have e : ∑ i, (disp t θ).v i ^ 4 = ∑ i, (θ.v i + -(t * Real.tanh (pre θ i))) ^ 4 :=
+    sum_congr rfl fun i _ => by simp only [disp]; ring
+  rw [e]
+  exact sum_add_four_le hn0.le hb.μ_nonneg (by positivity) hb.v_four hy
 
-/-- The size bounds survive a displacement with s ν ≤ √n and s ≤ √n, at the next fourth-moment level μ'. -/
-theorem Bounds.disp (hb : Bounds θ α ν μ) (hn : 0 < n) (ht : n * |t| ≤ s) (hsν : s * ν ≤ √n) (hs : s ≤ √n)
-    {μ' : ℝ} (hμ' : 0 ≤ μ') (hμ : 8 * μ ^ 2 + 8 ≤ μ' ^ 2) : Bounds (disp t θ) (α + 1) (ν + 1) μ' where
-  α_nonneg := by linarith [hb.α_nonneg]
-  ν_nonneg := by linarith [hb.ν_nonneg]
-  μ_nonneg := hμ'
-  opNorm := by
-    have h0 := s_nonneg ht
-    refine opNormLe_mono (opNormLe_disp hb hn ht) (add_nonneg hb.α_nonneg (by have := hb.ν_nonneg; positivity))
-      (add_le_add le_rfl ?_)
-    rw [div_le_one (Real.sqrt_pos.2 (by exact_mod_cast hn))]
-    exact hsν
-  v_sq := sum_sq_disp_v_le_one hb hn ht hs
-  v_four := by
-    have h0 := s_nonneg ht
-    have hs4 : s ^ 4 / (n : ℝ) ^ 2 ≤ 1 := by
-      have hn4 : √(n : ℝ) ^ 4 = (n : ℝ) ^ 2 := by
-        rw [show (4 : ℕ) = 2 * 2 from rfl, pow_mul, Real.sq_sqrt (Nat.cast_nonneg n)]
-      rw [div_le_one (by positivity), ← hn4]
-      exact pow_le_pow_left₀ h0 hs 4
-    linarith [sum_four_disp_v_le hb hn ht]
+/-- The size bounds after one displacement. -/
+theorem Bounds.disp (hb : Bounds θ α ν μ) (hn : 0 < n) (ht : n * |t| ≤ s) :
+    Bounds (disp t θ) (α + s * ν / √n) (ν + s / √n) (μ + s / √n) where
+  α_nonneg := by have := s_nonneg ht; have := hb.α_nonneg; have := hb.ν_nonneg; positivity
+  ν_nonneg := by have := s_nonneg ht; have := hb.ν_nonneg; positivity
+  μ_nonneg := by have := s_nonneg ht; have := hb.μ_nonneg; positivity
+  opNorm := opNormLe_disp hb hn ht
+  v_sq := sum_sq_disp_v_le hb hn ht
+  v_four := sum_four_disp_v_le hb hn ht
 
 lemma kernel_nonneg (θ : Par n) : 0 ≤ kernel θ := by
   unfold kernel
   positivity
-
-lemma kernel_le (hb : Bounds θ α ν μ) (hn : 0 < n) : kernel θ ≤ n * (1 + ν ^ 2 + α ^ 2 * ν ^ 2) := by
-  have h1 := sum_tanh_sq_le (pre θ)
-  have h3 : ∑ j, feat θ j ^ 2 ≤ n := sum_tanh_sq_le θ.u
-  have hn1 : (1 : ℝ) ≤ n := by exact_mod_cast hn
-  calc kernel θ ≤ n + ν ^ 2 * n + (α * ν) ^ 2 :=
-        add_le_add (add_le_add h1 (mul_le_mul (sum_bpre_sq_le θ hb.v_sq) h3 (sum_nonneg fun _ _ => sq_nonneg _)
-          (sq_nonneg ν))) hb.sum_bin_sq_le
-    _ ≤ n * (1 + ν ^ 2 + α ^ 2 * ν ^ 2) := by
-        nlinarith [mul_le_mul_of_nonneg_right hn1 (sq_nonneg (α * ν))]
 
 lemma abs_sum_tanh_sq_disp_sub_le (hb : Bounds θ α ν μ) (t : ℝ) :
     |∑ i, Real.tanh (pre (disp t θ) i) ^ 2 - ∑ i, Real.tanh (pre θ i) ^ 2|
@@ -472,9 +471,9 @@ lemma abs_sum_feat_sq_disp_sub_le (hb : Bounds θ α ν μ) (t : ℝ) :
       have h2 : |feat θ j| ≤ 1 := (Real.abs_tanh_lt_one _).le
       linarith))
 
-lemma abs_sum_bpre_sq_disp_sub_le (hb : Bounds θ α ν μ) (hn : 0 < n) (ht : n * |t| ≤ s) (hs : s ≤ √n) :
+lemma abs_sum_bpre_sq_disp_sub_le (hb : Bounds θ α ν μ) (hb' : Bounds (disp t θ) α ν μ) (hn : 0 < n) :
     |∑ i, bpre (disp t θ) i ^ 2 - ∑ i, bpre θ i ^ 2|
-      ≤ |t| * √n * (2 * ν + 1) + μ / √n * (2 * (|t| * (α ^ 2 * ν + n * ν))) := by
+      ≤ |t| * √n * (2 * ν) + μ ^ 2 / √n * (2 * (|t| * (α ^ 2 * ν + n * ν))) := by
   have hν := hb.ν_nonneg
   have e : ∑ i, bpre (disp t θ) i ^ 2 - ∑ i, bpre θ i ^ 2
       = ∑ i, ((disp t θ).v i - θ.v i) * (((disp t θ).v i + θ.v i) * d (pre (disp t θ) i) ^ 2)
@@ -485,58 +484,33 @@ lemma abs_sum_bpre_sq_disp_sub_le (hb : Bounds θ α ν μ) (hn : 0 < n) (ht : n
     sum_sq_le_of_abs_le_const fun i => by
       simp only [disp, sub_sub_cancel_left, abs_neg, abs_mul]
       exact mul_le_of_le_one_right (abs_nonneg t) (Real.abs_tanh_lt_one _).le
-  have hv' := sum_sq_disp_v_le_one hb hn ht hs
-  have hsv : ∑ i, (((disp t θ).v i + θ.v i) * d (pre (disp t θ) i) ^ 2) ^ 2 ≤ (ν + 1 + ν) ^ 2 :=
+  have hsv : ∑ i, (((disp t θ).v i + θ.v i) * d (pre (disp t θ) i) ^ 2) ^ 2 ≤ (ν + ν) ^ 2 :=
     sum_sq_le_of_abs_le_abs (y := fun i => (disp t θ).v i + θ.v i) (fun i => by
       rw [abs_mul, abs_pow]
       exact mul_le_of_le_one_right (abs_nonneg _) (pow_le_one₀ (abs_nonneg _) (abs_d_le_one _)))
-      (sum_add_sq_le (by positivity) hν hv' hb.v_sq)
+      (sum_add_sq_le hν hν hb'.v_sq hb.v_sq)
   have hdd : ∑ i, (d (pre (disp t θ) i) ^ 2 - d (pre θ i) ^ 2) ^ 2 ≤ (2 * (|t| * (α ^ 2 * ν + n * ν))) ^ 2 :=
     sum_sq_le_of_abs_le (y := dpre t θ) (fun i => abs_d_sq_sub_le _ _) (sum_dpre_sq_le hb t)
   rw [e]
   refine (abs_add_le _ _).trans (add_le_add ((abs_sum_mul_le (by positivity) (by positivity) hdv hsv).trans_eq
-    (by ring)) (abs_sum_mul_le (div_nonneg hb.μ_nonneg (Real.sqrt_nonneg _))
+    (by ring)) (abs_sum_mul_le (div_nonneg (sq_nonneg μ) (Real.sqrt_nonneg _))
       (mul_nonneg zero_le_two (mul_nonneg (abs_nonneg t) hb.δ_nonneg)) (hb.sum_sq_sq_le hn) hdd))
 
-lemma sum_bin_disp_sq_le (hb : Bounds θ α ν μ) (hn : 0 < n) (ht : n * |t| ≤ s) (hs : s ≤ √n) :
-    ∑ j, bin (disp t θ) j ^ 2 ≤ (α + ν) ^ 2 * (ν + 1) ^ 2 := by
-  have hα := hb.α_nonneg
-  have hν := hb.ν_nonneg
-  have hr := Real.sqrt_pos.2 (by exact_mod_cast hn : (0 : ℝ) < n)
-  have h0 := s_nonneg ht
-  have hs1 : s / √n ≤ 1 := div_le_one_of_le₀ hs hr.le
-  refine (bin_sq_le _ (opNormLe_disp hb hn ht) (sum_sq_disp_v_le hb hn ht)).trans ?_
-  gcongr
-  · rw [mul_div_right_comm]
-    exact mul_le_of_le_one_left hν hs1
+/-- Leading coefficient of the kernel drift, per s √n. -/
+def kerLead (ν μ : ℝ) : ℝ := 2 * ν * (2 + μ ^ 2)
 
-/-- The polynomial of the kernel-drift bound. -/
-def kerPoly (α ν μ : ℝ) : ℝ :=
-  2 * α * ν * (α + μ * α + ν ^ 2) + (4 * ν + 1 + 2 * μ * ν) + ((α + ν) ^ 2 * (ν + 1) ^ 2 + α ^ 2 * ν ^ 2)
+/-- Coefficient of the kernel drift per s/√n. -/
+def kerHi (α ν μ : ℝ) : ℝ := 2 * α * ν * (α + μ ^ 2 * α + ν ^ 2)
 
-lemma kerPoly_nonneg (hα : 0 ≤ α) (hν : 0 ≤ ν) (hμ : 0 ≤ μ) : 0 ≤ kerPoly α ν μ := by
-  unfold kerPoly
-  positivity
-
-private lemma drift_alg {a r s C₁ C₂ C₃ : ℝ} (ha : a ≤ s) (har : a * r ^ 2 ≤ s) (hr : 1 ≤ r) (h0 : 0 ≤ s)
-    (h₁ : 0 ≤ C₁) (h₂ : 0 ≤ C₂) (h₃ : 0 ≤ C₃) :
-    a * r * C₁ + a * r ^ 2 * r * C₂ + C₃ ≤ (s + 1) * r * (C₁ + C₂ + C₃) := by
-  have hr0 : 0 ≤ r := zero_le_one.trans hr
-  nlinarith [mul_le_mul_of_nonneg_right ha (mul_nonneg hr0 h₁), mul_le_mul_of_nonneg_right har (mul_nonneg hr0 h₂),
-    mul_le_mul_of_nonneg_right hr h₃, mul_nonneg (mul_nonneg h0 hr0) h₃, mul_nonneg hr0 h₁, mul_nonneg hr0 h₂]
-
-/-- **Kernel drift** of one displacement. -/
-theorem abs_kernel_disp_sub_le (hb : Bounds θ α ν μ) (hn : 0 < n) (ht : n * |t| ≤ s) (hs : s ≤ √n) :
-    |kernel (disp t θ) - kernel θ| ≤ (s + 1) * √n * kerPoly α ν μ := by
+/-- **Kernel drift** of one displacement between two points with the same size bounds. -/
+theorem abs_kernel_disp_sub_le (hb : Bounds θ α ν μ) (hb' : Bounds (disp t θ) α ν μ) (hn : 0 < n)
+    (ht : n * |t| ≤ s) :
+    |kernel (disp t θ) - kernel θ| ≤ s * √n * (kerLead ν μ + kerHi α ν μ / n) + α ^ 2 * ν ^ 2 := by
   have hα := hb.α_nonneg
   have hν := hb.ν_nonneg
   have hμ := hb.μ_nonneg
-  have hr := one_le_sqrt_of_pos hn
+  have hr := zero_lt_one.trans_le (one_le_sqrt_of_pos hn)
   have hn2 : (n : ℝ) = √n ^ 2 := (Real.sq_sqrt (Nat.cast_nonneg n)).symm
-  have hn1 : (1 : ℝ) ≤ n := by exact_mod_cast hn
-  have h0 := s_nonneg ht
-  have ha : |t| ≤ s := (le_mul_of_one_le_left (abs_nonneg t) hn1).trans ht
-  have har : |t| * √n ^ 2 ≤ s := by rw [← hn2, mul_comm]; exact ht
   have ha2 : ∑ j, feat (disp t θ) j ^ 2 ≤ n := sum_tanh_sq_le _
   have e : kernel (disp t θ) - kernel θ = (∑ i, Real.tanh (pre (disp t θ) i) ^ 2 - ∑ i, Real.tanh (pre θ i) ^ 2)
       + ((∑ i, bpre (disp t θ) i ^ 2 - ∑ i, bpre θ i ^ 2) * ∑ j, feat (disp t θ) j ^ 2
@@ -544,34 +518,40 @@ theorem abs_kernel_disp_sub_le (hb : Bounds θ α ν μ) (hn : 0 < n) (ht : n * 
       + (∑ j, bin (disp t θ) j ^ 2 - ∑ j, bin θ j ^ 2) := by
     unfold kernel
     ring
-  have hB : |∑ j, bin (disp t θ) j ^ 2 - ∑ j, bin θ j ^ 2| ≤ (α + ν) ^ 2 * (ν + 1) ^ 2 + α ^ 2 * ν ^ 2 := by
-    have h1 := sum_bin_disp_sq_le hb hn ht hs
+  have hB : |∑ j, bin (disp t θ) j ^ 2 - ∑ j, bin θ j ^ 2| ≤ α ^ 2 * ν ^ 2 := by
+    have h1 := hb'.sum_bin_sq_le
     have h2 := hb.sum_bin_sq_le
     have h3 := sum_nonneg fun j (_ : j ∈ univ) => sq_nonneg (bin (disp t θ) j)
     have h4 := sum_nonneg fun j (_ : j ∈ univ) => sq_nonneg (bin θ j)
     rw [abs_le, mul_pow] at *
     constructor <;> linarith
   have hP : |(∑ i, bpre (disp t θ) i ^ 2 - ∑ i, bpre θ i ^ 2) * ∑ j, feat (disp t θ) j ^ 2|
-      ≤ (|t| * √n * (2 * ν + 1) + μ / √n * (2 * (|t| * (α ^ 2 * ν + n * ν)))) * n := by
-    have h := abs_sum_bpre_sq_disp_sub_le hb hn ht hs
+      ≤ (|t| * √n * (2 * ν) + μ ^ 2 / √n * (2 * (|t| * (α ^ 2 * ν + n * ν)))) * n := by
+    have h := abs_sum_bpre_sq_disp_sub_le hb hb' hn
     rw [abs_mul, abs_of_nonneg (sum_nonneg fun j _ => sq_nonneg (feat (disp t θ) j))]
     exact mul_le_mul h ha2 (sum_nonneg fun _ _ => sq_nonneg _) ((abs_nonneg _).trans h)
   have hA : |(∑ i, bpre θ i ^ 2) * (∑ j, feat (disp t θ) j ^ 2 - ∑ j, feat θ j ^ 2)|
       ≤ ν ^ 2 * (|t| * (α * ν) * (2 * √n)) := by
     rw [abs_mul, abs_of_nonneg (sum_nonneg fun i _ => sq_nonneg (bpre θ i))]
     exact mul_le_mul (sum_bpre_sq_le θ hb.v_sq) (abs_sum_feat_sq_disp_sub_le hb t) (abs_nonneg _) (sq_nonneg ν)
-  have e2 : |t| * (α ^ 2 * ν + n * ν) * (2 * √n) + ((|t| * √n * (2 * ν + 1) + μ / √n * (2 * (|t| * (α ^ 2 * ν
-      + n * ν)))) * n + ν ^ 2 * (|t| * (α * ν) * (2 * √n))) = |t| * √n * (2 * α * ν * (α + μ * α + ν ^ 2))
-        + |t| * √n ^ 2 * √n * (4 * ν + 1 + 2 * μ * ν) := by
-    have hr0 : √(n : ℝ) ≠ 0 := (zero_lt_one.trans_le hr).ne'
-    set r := √(n : ℝ)
-    rw [hn2]
-    field_simp
-    ring
   rw [e]
   refine ((abs_add_le _ _).trans (add_le_add ((abs_add_le _ _).trans (add_le_add (abs_sum_tanh_sq_disp_sub_le hb t)
-    ((abs_add_le _ _).trans (add_le_add hP hA)))) hB)).trans ?_
-  rw [e2, kerPoly]
-  exact drift_alg ha har hr h0 (by positivity) (by positivity) (by positivity)
+    ((abs_add_le _ _).trans (add_le_add hP hA)))) hB)).trans (add_le_add ?_ le_rfl)
+  set r := √(n : ℝ)
+  set a := |t|
+  have ha : 0 ≤ a := abs_nonneg t
+  rw [hn2] at ht ⊢
+  have hL : 0 ≤ kerLead ν μ := by unfold kerLead; positivity
+  have hH : 0 ≤ kerHi α ν μ := by unfold kerHi; positivity
+  have e2 : a * (α ^ 2 * ν + r ^ 2 * ν) * (2 * r) + ((a * r * (2 * ν) + μ ^ 2 / r * (2 * (a * (α ^ 2 * ν
+      + r ^ 2 * ν)))) * r ^ 2 + ν ^ 2 * (a * (α * ν) * (2 * r)))
+      = r ^ 2 * a * r * kerLead ν μ + r ^ 2 * a * kerHi α ν μ / r := by
+    unfold kerLead kerHi
+    field_simp
+    ring
+  have e3 : s * r * (kerLead ν μ + kerHi α ν μ / r ^ 2) = s * r * kerLead ν μ + s * kerHi α ν μ / r := by
+    field_simp
+  rw [e2, e3]
+  exact add_le_add (by gcongr) (by gcongr)
 
 end TensorEngine.LearningRateTransfer.SPTanh

@@ -30,7 +30,7 @@ def tanh_one_step_lr_transfer_identity : Prop :=
       ∀ δ > 0, Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | δ ≤ |eta n Ws - ηStar|})
         atTop (𝓝 0)
 
-/-- T ≥ 1 squared-loss SGD steps (any target y, input (1, 0)) of the executed Gaussian-initialised SP tanh MLP, all three groups at one shared lr η, loss minimised over [0, η̄]. The smallest minimiser `minArgmin` is a measurable argmin below every argmin, and with K = χ + qβ (q = E tanh(Z)², χ = E tanh(√q Z)², β = E tanh'(√q Z)²), for n ≥ 2/(K η̄) and δ > 0, P(|n η̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, 1/2)²), D_T = `SPTanh.rateConst`. The content is the rate n η̂_min = 1/K + O_P(n^-1/2): D_1(0) ≈ 1e22 and D_3(0) ≈ 7e41, so the bound is vacuous below n ≈ 5e22 (T = 1)
+/-- T ≥ 1 squared-loss SGD steps (any target y, input (1, 0)) of the executed Gaussian-initialised SP tanh MLP, all three groups at one shared lr η, loss minimised over [0, η̄]. The smallest minimiser `minArgmin` is a measurable argmin below every argmin, and with K = χ + qβ (q = E tanh(Z)², χ = E tanh(√q Z)², β = E tanh'(√q Z)²), for n ≥ 2/(K η̄) and δ > 0, P(|n η̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, 1/2)²), D_T = `SPTanh.rateConst`. The content is the rate n η̂_min = 1/K + O_P(n^-1/2); D_1(0) ≈ 3.2e5 (nontrivial from n ≈ 1.3e6 when Kδ ≥ 1/2), D_3(0) ≈ 1.4e8
     Used by: the SP contrast to the engine's μP rules on the same tanh MLP graph (tests/test_learning_rate_transfer_sp_tanh.py checks `SPTanh.genxStep` on the engine's W_in / W_h1 init, fan-in W_out, one shared SGD lr). -/
 def sp_tanh_min_argmin_rate_identity : Prop :=
   ∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar → ∀ n : ℕ,
