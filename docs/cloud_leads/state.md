@@ -64,7 +64,7 @@ Running rounds (2026-11-02):
 - `task52-fast` → PR #87 (`cl-fast`): fast tier 15:33→12:46, full suite 1:03→0:48, a one-module Lean edit 2 h→6:49 (lean-cache branches); targets missed; self-check round sent with the next wins (LP memo on #72, attention-mask test, tail engine hot paths).
 - `hyper-residual-soundness` → `cl-hyperres` (snorlax): fixes or states the #59 depth-tied `hyper_residual` gap.
 - `frontend-query-count` → `cl-frontend-qcount` (queued on snorlax): the train-5a frontend query-count follow-up.
-- Moonshots lead, 53 order-one (y = 1): stage 1 runs locally on `cl-lr53-o1`; the certificate waits on gpt-6-pro P4b.
+- Moonshots lead, 53 order-one (y = 1): stage 1 on `cl-lr53-o1` (bda96c41, reviewed). `order_one_window_root_selector` holds conditional on `OrderOneWindow` (a wide window containing 1/K), with `hasDerivAt_F_zero : HasDerivAt F K 0`. The certificate round waits on gpt-6-pro P4b plus its wide-window addendum.
 
 Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). Train 5a as #73 (769a9c263, 2026-11-02; Windows golden: 62 rms last-digit lines within the predicted 78). Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
