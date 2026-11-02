@@ -54,19 +54,20 @@ TANH_ONE_STEP_LR_TRANSFER = Claim(
 """,
 )
 
-_SP_USED_BY = ("the SP contrast to the engine's μP rules on the same tanh MLP graph (tests/test_learning_rate_transfer_"
-               "sp_tanh.py checks a torch twin of `SPTanh.genxStep` on the engine's W_in / W_h1 init, fan-in W_out, one shared SGD lr)")
+_SP_USED_BY = ("the SP contrast to the engine's μP rules on the same tanh MLP graph "
+               "(tests/test_learning_rate_transfer_sp_tanh.py checks a torch twin of `SPTanh.genxStep` on the "
+               "engine's W_in / W_h1 init, fan-in W_out, one shared SGD lr)")
 
 SP_TANH_MIN_ARGMIN_RATE = Claim(
     name="sp_tanh_min_argmin_rate",
     used_by=_SP_USED_BY,
     statement=("T ≥ 1 squared-loss SGD steps (any target y, input (1, 0)) of the executed Gaussian-initialised SP tanh "
                "MLP, all three groups at one shared lr η; the loss is the post-step loss on the training input, "
-               "minimised over [0, η̄]. The smallest minimiser `minArgmin` is a measurable argmin below every argmin, and with K = χ + qβ (q = E tanh(Z)², "
-               "χ = E tanh(√q Z)², β = E tanh'(√q Z)²), for n ≥ 2/(K η̄) and δ > 0, "
-               "P(|n η̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, 1/2)²), D_T = `SPTanh.rateConst`. The content is the "
-               "rate n η̂_min = 1/K + O_P(n^-1/2); D_1(0) ≈ 3.2e5 (nontrivial from n ≈ 1.3e6 when Kδ ≥ 1/2), "
-               "D_3(0) ≈ 1.4e8; D_T grows like T²·4^T, so for T ≥ 4 only at impractical width"),
+               "minimised over [0, η̄]. The smallest minimiser `minArgmin` is a measurable argmin below every "
+               "argmin, and with K = χ + qβ (q = E tanh(Z)², χ = E tanh(√q Z)², β = E tanh'(√q Z)²), for "
+               "n ≥ 2/(K η̄) and δ > 0, P(|n η̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, 1/2)²), D_T = `SPTanh.rateConst`. "
+               "The content is the rate n η̂_min = 1/K + O_P(n^-1/2); D_1(0) ≈ 3.2e5 (nontrivial from n ≈ 1.3e6 "
+               "when Kδ ≥ 1/2), D_3(0) ≈ 1.4e8; D_T grows like T²·4^T, so for T ≥ 4 only at impractical width"),
     terms=(),
     lean_identity="""
 ∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar → ∀ n : ℕ,
