@@ -34,9 +34,10 @@ powerless sets to paste (2-3 min).
 False failures (normal tails throughout; the sd's 499 jackknife degrees of freedom would raise them by at most 1.5x). Per
 check: 1.0e-7 at the budget's edge and per zero part (Sidak), 2.0e-7 per pin, < 1e-80 for the over-budget checks
 (calibration z >= 20.7). File-wide (plug-in sum): 7.7e-6, from the 45 zero parts (4.5e-6) and the 16 pins (3.2e-6). The
-exception is W_k's between-sequence part at the skewed law, predicted zero and measured nonzero (todo P0.10.3), which is
-not over its Sidak limit: 0.76 / 0.71 sd under it (calibration / test block) for a window of 3 over 8 keys, which a fresh
-block fails about one time in four, 3.1 / 2.3 sd under at T = 16.
+exception is W_k's between-sequence part at the skewed law, predicted zero and measured nonzero (open, todo P0.10.3):
+for a window of 3 over 8 keys it is 0.76 / 0.71 sd under its Sidak limit (calibration / test block), so it is pinned
+like the open kernels (measured 0.4591% of the within-sequence part's norm); at T = 16 it is 3.1 / 2.3 sd under and stays
+budget-checked (0.4-0.5% nonzero).
 
 Calibration (n = 10,000 per (case, law); z = (statistic - limit) / sd, calibration / test block):
   shipped: kernels 91 budget d parts (z <= -1.6 / -1.3), 45 zero parts, 8 pinned (T = 16's six over at z >= 20.7; 6 x 4
@@ -125,6 +126,9 @@ OPEN_RMS = {("causal_4q_6k", "W_q"): 0.7973, ("causal_6q_4k", "W_q"): 0.7979, ("
 OPEN_KERNELS = {(case, name, law, part, "d"): d for case, name, part, d in [
     ("causal_6q_4k", "W_v", "across", 0.1173), ("T16", "W_q", "within", 0.2001), ("T16", "W_v", "within", 0.1509),
     ("T16", "W_v", "across", 0.2189)] for law in ("uses-skewed", "loss_kernel-skewed")}
+# W_k's between-sequence part at the skewed law, predicted zero and measured nonzero, under its Sidak limit (z - limit
+# -0.76 at calibration) but pinned: a window of 3 over 8 keys; T16's (-3.1) keeps the zero check (`__main__` omits this)
+OPEN_KERNELS |= {("window3_T8", "W_k", law, "across", "zero"): 0.004591 for law in ("uses-skewed", "loss_kernel-skewed")}
 OVER_THE_BUDGET = [key for key in OPEN_KERNELS if key[0] == "T16"]      # the pinned d parts at calibration z >= Z
 
 

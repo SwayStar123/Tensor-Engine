@@ -200,8 +200,8 @@ def _issue(kind, op, tensor, ray, scale):
 
 
 def router_reads(graph):
-    """(activation, router logits) per routed op in graph order: the activation nearest the route's scores whose input is
-    a parameter's output."""
+    """(activation, router logits) per routed op in graph order: the activation nearest the route's scores whose input
+    is a parameter's output."""
     reads = []
     for route in (op for op in graph.ops if op.kind == "route"):
         pending = [route.inputs[0]]
@@ -274,7 +274,8 @@ def define_tests(namespace):
         reads = sinkhorn_reads(traced(model, replica_tier).graph)
         assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in reads)
         assert bool(reads) == (model in SINKHORN_READS)
-        assert {d.numeric_scales.get((op, "eps"), (None,))[0] for op, _ in reads} == ({Mono.of(depth=-1)} if reads else set())
+        eps = {d.numeric_scales.get((op, "eps"), (None,))[0] for op, _ in reads}
+        assert eps == ({Mono.of(depth=-1)} if reads else set())
 
     def test_moe_replica_runs_and_traces_along_each_axis(model, replica_tier):
         rep = registry(replica_tier)[model]

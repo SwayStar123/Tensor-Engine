@@ -755,7 +755,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        W_q's between-sequence part at a skewed law is a 1/width term not modelled, and W_k's, predicted exactly zero, is
        0.4-0.5% of its kernel at T = 16 and for a window of 3 over 8 keys (findings 2026-11-02: measure it across widths;
        the missing piece is the shared loss gradient's mean through fixed weights, W_k C W_v^T m for W_q; inside its Sidak
-       limit, so checked as zero, the window's 0.7 sd under it: a coin-flip check until modelled);
+       limit; open for the window of 3 over 8 keys, 0.7 sd under it, pinned at 0.004591 of the within-sequence norm in
+       `OPEN_KERNELS`; T = 16's, 3.1 sd under, stays checked as zero);
        at T = 16 (skewed law) W_v's and W_q's within-sequence kernels are d = 0.151 and 0.200 off, over the 10% budget at
        z >= 20 (findings 2026-11-02; pinned open in `test_attention_mask_signals.OPEN_KERNELS`, with W_v's between-sequence
        kernels there, d 0.219, and for 6 x 4 causal, 0.117): the missing term is not
