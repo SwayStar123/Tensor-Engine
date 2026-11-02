@@ -14,6 +14,7 @@ name = "TensorEngine"
 roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsReal.Sinkhorn",
          "TensorEngine.OpsReal.HyperResidual", "TensorEngine.Proofs.Programs.InProb.Bridge",
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures", "TensorEngine.Proofs.Sched3.LowerTail",
+         "TensorEngine.Proofs.VardimReal.Plus",
          "TensorEngine.Rules.Protocol"]
 
 # Float evaluation of the executable ops (TensorEngine/Ops.lean and TensorEngine/Ops/<Area>.lean import
