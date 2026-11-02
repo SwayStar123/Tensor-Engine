@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (11893 of 169622 lines); **claim-count share: 23%** (153 of 658 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 17%** (29476 of 169622 lines).
+- **single-source (claims the engine reads): 7%** (11893 of 169810 lines); **claim-count share: 23%** (153 of 658 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 17%** (29476 of 169810 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 24%; 25% including TP. Generated Lean is not counted in those hand-written shares: 30943 lines, of which 19822 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,8 +70,8 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 19301 | 11.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 49058 | 28.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 57811 | 34.1% | none (research) |
+| extra | 49246 | 29.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 57811 | 34.0% | none (research) |
 | unreached | 1562 | 0.9% | none (no root uses it) |
 
 ### Per area
@@ -104,9 +104,9 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Rates | 2076 | 0% | extra | 0 / 2 | - | 81 (0) |
 | BatchLimit | 1999 | 0% | research | 0 / 9 | - | 120 (0) |
 | AttnBall | 1913 | 6% | research | 2 / 24 | primitives | 252 (0) |
-| NetLaw | 1717 | 0% | research | 0 / 15 | - | 247 (0) |
+| Solver | 1867 | 0% | extra | 0 / 3 | - | 18965 (18949) |
 | RuleModel | 1717 | 100% | rule model | - | - | 565 (0) |
-| Solver | 1679 | 0% | cited | 0 / 3 | - | 18965 (18949) |
+| NetLaw | 1717 | 0% | research | 0 / 15 | - | 247 (0) |
 | StreamMix | 1649 | 96% | rule | 10 / 10 | primitives | 208 (0) |
 | UpdateActions | 1574 | 54% | rule model | 0 / 10 | - | 66 (0) |
 | Schedules | 1465 | 46% | cited | 10 / 18 | calculus, sde, walk | 263 (0) |
@@ -193,7 +193,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedAttention | 6 / 13 | 0 / 66 |
 | TrainedStack | 7 / 22 | 0 / 133 |
 
-319 of 2393 theorem roots.
+319 of 2399 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
