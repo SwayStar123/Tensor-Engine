@@ -1291,9 +1291,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   and arbitrary-T stability at a sample-dependent η_n → deterministic η₀ are proved in Lean. Linear SP witness, all
   groups trained: the smallest compact argmin →P 0, the largest does not →P 0. First missing lemmas:
   root-n centered η-sensitivity/increment bound with uniform pivot control for the original Gaussian
-  fourth-root rate; limiting response after slowing one group. One-step transfer at y = 1/512 is
-  unconditional (`tanh_one_step_lr_transfer`). Open (`docs/research/lr_transfer_instance.md`): order-one
-  targets (§2 interval certificate); T ≥ 2 argmin-set transfer (§3; uniqueness reported to fail at t = 2,
+  fourth-root rate; limiting response after slowing one group. One-step transfer is
+  unconditional at y = 1/512 (`tanh_one_step_lr_transfer`) and at y = 1 on [1, 5]
+  (`tanh_one_step_lr_transfer_order_one`). Open (`docs/research/lr_transfer_instance.md`): T ≥ 2 argmin-set transfer (§3; uniqueness reported to fail at t = 2,
   unverified); the rate. Zero-readout invariance refutes graph-only exponent necessity for the first-step loss from a zero
   readout (hidden gradients vanish there); its engine bridge is tested. Adam needs optimizer-state continuity/tail bounds; growing T needs uniform-in-T control of the
   recursion bounds.

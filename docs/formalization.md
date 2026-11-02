@@ -248,8 +248,15 @@ Statement review (what each says; what it does not):
   the closed law F(ηy) (transpose correction included), which has a unique root η* ∈ (1/2, 2) with |F − y| ≥ (y/2)|η − η*|,
   hence quadratic loss growth; a measurable argmin selector exists and every selector → η* in probability.
   `test_learning_rate_transfer_instance.py` checks the engine's μP rules execute this network (not a Lean theorem
-  about `derive_for`). Open (`docs/research/lr_transfer_instance.md`): order-one targets (§2 interval certificate),
-  T ≥ 2 argmin-set transfer (§3; uniqueness reported to fail at t = 2, unverified), the rate.
+  about `derive_for`). Open (`docs/research/lr_transfer_instance.md`): T ≥ 2 argmin-set transfer (§3; uniqueness
+  reported to fail at t = 2, unverified), the rate.
+- [x] **Proved in Lean (claim `tanh_one_step_lr_transfer_order_one`, `Instance/Window/`):** the same transfer at the
+  order-one target 1 on [1, 5], which contains the kernel prediction 1/K ∈ [1, 3/2]: a unique root η* ∈ (3, 5),
+  |F − 1| ≥ |η − η*|/1024 on [3, 5] and ≥ 1/20 on [1, 3], η* − 1/K > 3/2. Route (p4b, regenerated): a pointwise
+  monotonicity criterion F′ ≥ 𝒩F/(J(1 + 2e + 2J²)) from Gaussian-smoothing inequalities (`Window/Kernel`, `Criterion`),
+  one-dimensional integrands via an erf mixture with a 1/1024 ledger (`Mixture`, `Ledger`), and an exact dyadic
+  interval/2-jet midpoint-rule certificate checked by `decide +kernel` in 14 chunk modules (`Check/`, `Cert/`, generated
+  by `tools/order_one_cert/generate.py`; 3226 cells, ~27 min sequential build, largest chunk ~39 s).
 - [x] **Proved in Lean:** the one-step output has an explicit width-independent learning-rate Lipschitz bound
   on an initialization event whose probability tends to one (operator norm ≤ 8, readout mean square ≤ 2).
   `tExec_lipschitzOn_compact` gives a width- and sample-dependent constant at every T.

@@ -14,7 +14,8 @@ F(s) = J(s) E[d(H)d(H_s⁺)] + s E[φ(H)φ(H_s⁺)]; a 2-D outer integral form; 
 
 ## 2. Instances (proved)
 - **y = 1 on [3.69, 3.71]:** unique zero-loss minimiser, by an exact-integer interval certificate (quadrature and
-  Gaussian-tail bounds; not yet checked in Lean). Numerically η* ≈ 3.7003, not the earlier 3.76.
+  Gaussian-tail bounds). Numerically η* ≈ 3.7003, not the earlier 3.76. Superseded in Lean by the wide window [1, 5]
+  (p4b's 1-D route: monotonicity criterion, erf-mixture smoothing, dyadic certificate; `tanh_one_step_lr_transfer_order_one`).
 - **y = 1/512 on [1/2, 2] (the cheap one, no quadrature):** F(s) = sA_s with A_0 = K = χ + β(q + α₀), 2/3 ≤ K ≤ 1;
   a Gaussian coupling gives |A_s − A_t| ≤ 20|s − t| for |s|, |t| ≤ 1/8; hence F(t) − F(s) > ½(t − s) on [0, 1/256],
   f₁^∞(½)/y ≤ 69/128 < 1 < 113/96 ≤ f₁^∞(2)/y, a unique root η* ∈ (½, 2), and |f₁^∞ − y| ≥ (y/2)|η − η*|. All three
