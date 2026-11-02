@@ -3,7 +3,6 @@
    trajectory contracts to y (p8 (1.10)–(1.11), Lemmas 11–12). -/
 import TensorEngine.Proofs.UniformInTime.Adam.Closure
 import TensorEngine.Proofs.UniformInTime.Adam.Law
-import TensorEngine.Proofs.UniformInTime.Core
 
 open MeasureTheory Filter
 open scoped Topology

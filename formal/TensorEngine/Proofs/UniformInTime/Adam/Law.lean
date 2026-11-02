@@ -1,6 +1,7 @@
 /- The probabilistic side for the iid network law `netLawD 2`: the initialization event of p8 (1.5) holds with
    probability → 1 (p8 Lemma 1, from UniformInTime's event pieces via the law of the coordinates), the initial
    output → 0, and the fixed-time Adam limit (`adam_out_limit_netLaw` at horizon T = t) for the squared loss. -/
+import TensorEngine.Proofs.NetLaw.Adam
 import TensorEngine.Proofs.UniformInTime.Adam.Update
 import TensorEngine.Proofs.UniformInTime.OrderOneEvent
 

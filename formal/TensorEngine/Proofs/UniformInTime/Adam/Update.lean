@@ -3,8 +3,8 @@
    `cfg`: tanh, its derivative, the squared-loss derivative f − y. `traj θ₀ t`: the coordinates (u, A = W/√n, a) after
    t steps of `AdamMlp.run` from iid weights θ₀ with zero moments; bias correction turns the EMA moments into the
    π-weighted averages of `upd`, and the μP epsilons ε/n, ε/(n√n) cancel the gradients' width factors. -/
+import TensorEngine.Proofs.NetLaw.Defs
 import TensorEngine.Proofs.UniformInTime.Adam.Defs
-import TensorEngine.Proofs.NetLaw.Adam
 
 open Finset
 

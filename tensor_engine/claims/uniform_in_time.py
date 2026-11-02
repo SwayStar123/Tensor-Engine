@@ -11,7 +11,7 @@ from .core import Claim, claim_exports
 
 AREA = "UniformInTime"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.UniformInTime.Feature",
-                                  "TensorEngine.Proofs.UniformInTime.Adam.Final")
+                                  "TensorEngine.Proofs.UniformInTime.Adam.Law")
 LEAN_OPENS = ("MeasureTheory", "Filter", "TensorEngine.Programs", "TensorEngine.Programs.GenX",
               "TensorEngine.UniformInTime.Tanh")
 
