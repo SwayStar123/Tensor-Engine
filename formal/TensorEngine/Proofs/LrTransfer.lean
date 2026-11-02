@@ -3,7 +3,6 @@
 import TensorEngine.Generated.LrTransfer
 import TensorEngine.Proofs.LearningRateTransfer.AdaptiveTrain
 import TensorEngine.Proofs.LearningRateTransfer.Crossing
-import TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon
 import TensorEngine.Proofs.LearningRateTransfer.SPSelector
 import TensorEngine.Proofs.LearningRateTransfer.ZeroReadoutRate
 

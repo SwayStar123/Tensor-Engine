@@ -3,9 +3,8 @@
    (U, W), b is linear in v with column norms at most those of W/√n). -/
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Defs
+import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Programs.Stability.OpNorm
-import TensorEngine.Proofs.Programs.K4
-import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
