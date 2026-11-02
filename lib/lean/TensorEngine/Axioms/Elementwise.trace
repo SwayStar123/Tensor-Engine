@@ -1,0 +1,268 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["97b01822854aebb5.olean"],
+  "m": false,
+  "i": "24a3c32670d202f8.ilean",
+  "c": "5b981b9f77c18de6.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Axioms/Elementwise.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/Elementwise.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/Elementwise.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/Elementwise.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/Elementwise.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:9:0: 'TensorEngine.act_gelu_exact_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:10:0: 'TensorEngine.act_relu_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:11:0: 'TensorEngine.act_relu_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:12:0: 'TensorEngine.act_bounded_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:13:0: 'TensorEngine.act_bounded_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:14:0: 'TensorEngine.act_sigmoid_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:15:0: 'TensorEngine.act_sigmoid_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:16:0: 'TensorEngine.act_hardsigmoid_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:17:0: 'TensorEngine.act_hardsigmoid_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:18:0: 'TensorEngine.act_gaussian_moments_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:19:0: 'TensorEngine.act_lipschitz_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:20:0: 'TensorEngine.act_lipschitz_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:21:0: 'TensorEngine.act_backward_adjoint_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:22:0: 'TensorEngine.act_backward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:23:0: 'TensorEngine.act_backward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:24:0: 'TensorEngine.mul_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:25:0: 'TensorEngine.mul_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:26:0: 'TensorEngine.mul_backward_adjoint_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:27:0: 'TensorEngine.mul_backward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:28:0: 'TensorEngine.mul_backward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:29:0: 'TensorEngine.mul_delta_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:30:0: 'TensorEngine.mul_delta_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:31:0: 'TensorEngine.add_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:32:0: 'TensorEngine.add_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:33:0: 'TensorEngine.add_bound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:34:0: 'TensorEngine.add_bound_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:35:0: 'TensorEngine.add_backward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:36:0: 'TensorEngine.add_backward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:37:0: 'TensorEngine.gain_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:38:0: 'TensorEngine.gain_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:39:0: 'TensorEngine.gain_backward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:40:0: 'TensorEngine.gain_backward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:41:0: 'TensorEngine.gain_delta_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:42:0: 'TensorEngine.gain_delta_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:43:0: 'TensorEngine.broadcast_backward_adjoint_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:44:0: 'TensorEngine.broadcast_backward_sum_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:45:0: 'TensorEngine.broadcast_backward_sum_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:46:0: 'TensorEngine.gain_param_gradient_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:47:0: 'TensorEngine.gain_param_gradient_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:48:0: 'TensorEngine.residual_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:49:0: 'TensorEngine.residual_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:50:0: 'TensorEngine.residual_backward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:51:0: 'TensorEngine.residual_backward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:52:0: 'TensorEngine.normalized_residual_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:53:0: 'TensorEngine.normalized_residual_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:54:0: 'TensorEngine.normalized_residual_backward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:55:0: 'TensorEngine.normalized_residual_backward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:56:0: 'TensorEngine.lerp_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:57:0: 'TensorEngine.lerp_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:58:0: 'TensorEngine.lerp_backward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:59:0: 'TensorEngine.lerp_backward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:60:0: 'TensorEngine.lerp_delta_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:61:0: 'TensorEngine.lerp_delta_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:62:0: 'TensorEngine.reshape_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:63:0: 'TensorEngine.reshape_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:64:0: 'TensorEngine.reshape_backward_scatter_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:65:0: 'TensorEngine.reshape_backward_scatter_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:66:0: 'TensorEngine.concat_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:67:0: 'TensorEngine.concat_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:68:0: 'TensorEngine.expand_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:69:0: 'TensorEngine.expand_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:70:0: 'TensorEngine.gaussian_relu_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:71:0: 'TensorEngine.integral_odd_gaussian' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:72:0: 'TensorEngine.Ops.residualStack_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:73:0: 'TensorEngine.Ops.lerpMix_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:74:0: 'TensorEngine.Ops.gelu_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:75:0: 'TensorEngine.Ops.geluVjp_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:76:0: 'TensorEngine.Gelu.hasDerivAt_normCdf' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:77:0: 'TensorEngine.Gelu.normCdf_add_neg' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:78:0: 'TensorEngine.Gelu.normCdf_eq_integral' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:79:0: 'TensorEngine.add_forward_identity_of_indep' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:80:0: 'TensorEngine.lerp_forward_identity_of_indep' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:81:0: 'TensorEngine.broadcast_backward_sum_identity_of_indep' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:82:0: 'TensorEngine.gain_param_gradient_identity_of_indep' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:83:0: 'TensorEngine.residual_forward_identity_of_indep' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:84:0: 'TensorEngine.broadcast_backward_sum_identity_equal_moments' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:85:0: 'TensorEngine.gain_param_gradient_identity_equal_moments' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Elementwise.lean:86:0: 'TensorEngine.residual_forward_identity_equal_moments' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Elementwise transitive imports (legacy)",
+       "51a55184bbae8ed4"],
+      ["TensorEngine.Proofs.Elementwise:importAllArts", "fbc8002a4f3f72ad"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Axioms/Elementwise.lean",
+   "d9a42afbc7d303fd"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.Elementwise", "1518365aa7146d67"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "25f1fb3e6613cd31"}

@@ -1,0 +1,184 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["785bad9e9aa95567.olean"],
+  "m": false,
+  "i": "621a0d2075f21311.ilean",
+  "c": "4eb6fdfbeeffcb50.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine/Axioms/Positivity.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/Positivity.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/Positivity.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/Positivity.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/Positivity.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:9:0: 'TensorEngine.noncancel_correlated_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:10:0: 'TensorEngine.noncancel_correlated_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:11:0: 'TensorEngine.noncancel_sum_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:12:0: 'TensorEngine.centred_sum_noncancel_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:13:0: 'TensorEngine.fresh_weight_conditioning_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:14:0: 'TensorEngine.fresh_weight_conditioning_sum_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:15:0: 'TensorEngine.noncancel_strict_dominance_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:16:0: 'TensorEngine.noncancel_strict_dominance_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:17:0: 'TensorEngine.rms_norm_output_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:18:0: 'TensorEngine.rms_norm_output_lower_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:19:0: 'TensorEngine.l2_norm_output_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:20:0: 'TensorEngine.l2_norm_output_lower_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:21:0: 'TensorEngine.rms_norm_backward_lower_init_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:22:0: 'TensorEngine.rms_norm_backward_lower_init_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:23:0: 'TensorEngine.l2_norm_backward_lower_init_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:24:0: 'TensorEngine.l2_norm_backward_lower_init_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:25:0: 'TensorEngine.softmax_spread_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:26:0: 'TensorEngine.softmax_spread_lower_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:27:0: 'TensorEngine.attend_noise_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:28:0: 'TensorEngine.attend_noise_lower_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:29:0: 'TensorEngine.softmax_backward_lower_init_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:30:0: 'TensorEngine.softmax_backward_lower_init_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:31:0: 'TensorEngine.contract_self_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:32:0: 'TensorEngine.contract_self_lower_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:33:0: 'TensorEngine.lerp_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:34:0: 'TensorEngine.lerp_lower_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:35:0: 'TensorEngine.offset_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:36:0: 'TensorEngine.offset_lower_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:37:0: 'TensorEngine.mul_lower_glu_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:38:0: 'TensorEngine.mul_lower_glu_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:39:0: 'TensorEngine.gaussian_layer_kurtosis_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:40:0: 'TensorEngine.normalized_residual_forward_lower_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:41:0: 'TensorEngine.normalized_residual_forward_lower_scaling_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:42:0: 'TensorEngine.centred_sum_noncancel_rademacher' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:43:0: 'TensorEngine.fresh_weight_conditioning_witness' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:44:0: 'TensorEngine.fresh_weight_conditioning_sum_witness' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:45:0: 'TensorEngine.rms_norm_backward_lower_init_independent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:46:0: 'TensorEngine.l2_norm_backward_lower_init_independent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:47:0: 'TensorEngine.softmax_backward_lower_init_independent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:48:0: 'TensorEngine.attend_noise_lower_independent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:49:0: 'TensorEngine.mul_lower_glu_gaussian' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:50:0: 'TensorEngine.Positivity.correlated_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:51:0: 'TensorEngine.Positivity.sum_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:52:0: 'TensorEngine.Positivity.dominance_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:53:0: 'TensorEngine.Positivity.dominance_lower_vec' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:54:0: 'TensorEngine.Positivity.sq_integral_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:55:0: 'TensorEngine.Positivity.gaussian_layer_moments' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:56:0: 'TensorEngine.Positivity.glu_inner' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:57:0: 'TensorEngine.normalized_residual_forward_lower_flip' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Positivity.lean:58:0: 'TensorEngine.normalized_residual_forward_lower_rotation' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Positivity transitive imports (legacy)",
+       "7c77d8092d73f7b0"],
+      ["TensorEngine.Proofs.Positivity:importAllArts", "ba1b660ad1fc7c31"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/master/formal/TensorEngine/Axioms/Positivity.lean",
+   "524b7b1eb3f11840"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.Positivity", "b75010fbbbd159ef"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "3b9c5675e0cde06d"}

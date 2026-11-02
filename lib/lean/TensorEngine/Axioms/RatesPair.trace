@@ -1,0 +1,124 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["7a34368cdea5acb7.olean"],
+  "m": false,
+  "i": "7b001148e1aeb216.ilean",
+  "c": "8929f13687e626b5.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Axioms/RatesPair.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/RatesPair.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/RatesPair.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/RatesPair.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/RatesPair.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:9:0: 'TensorEngine.mlp_kernel_rate_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:10:0: 'TensorEngine.mlp_pair_rate_unbounded_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:11:0: 'TensorEngine.mlp_training_step_rate_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:12:0: 'TensorEngine.RatesPair.map_eq_of_gram' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:13:0: 'TensorEngine.RatesPair.map_rows' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:14:0: 'TensorEngine.RatesPair.row_avg_exact' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:15:0: 'TensorEngine.RatesPair.gaussK_eq_factor' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:16:0: 'TensorEngine.RatesPair.smul_one_le_rt' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:17:0: 'TensorEngine.RatesPair.rt_perturb_lin' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:18:0: 'TensorEngine.RatesPair.rt_perturb_sqrt' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:19:0: 'TensorEngine.RatesPair.pl1_var' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:20:0: 'TensorEngine.RatesPair.pl1_diff' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:21:0: 'TensorEngine.RatesPair.memLp_comp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:22:0: 'TensorEngine.RatesPair.layer_entry' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:23:0: 'TensorEngine.RatesPair.gram_mse' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:24:0: 'TensorEngine.RatesPair.cross_mse' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:25:0: 'TensorEngine.RatesPair.test_mse' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:26:0: 'TensorEngine.RatesPair.cross_l1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:27:0: 'TensorEngine.RatesPair.test_l1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:28:0: 'TensorEngine.RatesPair.gaussK_pair' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:29:0: 'TensorEngine.RatesPair.kernelK_pair' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:30:0: 'TensorEngine.RatesPair.pairLam_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:31:0: 'TensorEngine.RatesPair.pair_cross_mse' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:32:0: 'TensorEngine.RatesPair.pair_test_mse' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:33:0: 'TensorEngine.RatesPair.pair_cross_l1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:34:0: 'TensorEngine.RatesPair.pair_test_l1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:35:0: 'TensorEngine.RatesPair.affine_bound_glob' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:36:0: 'TensorEngine.RatesPair.out_init_rate' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:37:0: 'TensorEngine.RatesPair.outAfter_rate' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RatesPair.lean:38:0: 'TensorEngine.RatesPair.nonvacuity' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.RatesPair transitive imports (legacy)",
+       "7601655146b98522"],
+      ["TensorEngine.Proofs.RatesPair:importAllArts", "ce98b23886264965"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Axioms/RatesPair.lean",
+   "0088ae08c3cc0c5d"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.RatesPair", "1386dfc558092764"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "60cce9e70a355da1"}

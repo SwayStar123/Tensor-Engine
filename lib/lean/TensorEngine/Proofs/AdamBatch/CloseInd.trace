@@ -1,0 +1,56 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["b02457e52da989a4.olean"],
+  "m": false,
+  "i": "83bdc70d7396ca7a.ilean",
+  "c": "be61030dabef8760.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/AdamBatch/CloseInd.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AdamBatch/CloseInd.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AdamBatch/CloseInd.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AdamBatch/CloseInd.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AdamBatch/CloseInd.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/CloseInd.lean:66:0: automatically included section variable(s) unused in theorem `TensorEngine.Programs.AdamBatch.rowF_coord_close`:\n  hc\n  hF\n  hG\n  hcons\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit hc hF hG hcons in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/CloseInd.lean:80:0: automatically included section variable(s) unused in theorem `TensorEngine.Programs.AdamBatch.rowG_coord_close`:\n  hc\n  hF\n  hG\n  hcons\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit hc hF hG hcons in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/CloseInd.lean:94:0: automatically included section variable(s) unused in theorem `TensorEngine.Programs.AdamBatch.step_h1`:\n  hcons\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit hcons in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/CloseInd.lean:131:0: automatically included section variable(s) unused in theorem `TensorEngine.Programs.AdamBatch.step_vv`:\n  hF\n  hG\n  hcons\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit hF hG hcons in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/CloseInd.lean:138:0: automatically included section variable(s) unused in theorem `TensorEngine.Programs.AdamBatch.step_mid`:\n  hcons\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit hcons in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/CloseInd.lean:138:54: Variable name `hS` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _hS\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["TensorEngine.Proofs.AdamBatch.CloseBase transitive imports (legacy)",
+       "09eb353352e70ece"],
+      ["TensorEngine.Proofs.AdamBatch.CloseBase:importAllArts",
+       "996a3f098f9c1a26"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/AdamBatch/CloseInd.lean",
+   "89f0eb50635caac0"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.AdamBatch.CloseInd", "394bf9178822ec60"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "5519738f882af29e"}

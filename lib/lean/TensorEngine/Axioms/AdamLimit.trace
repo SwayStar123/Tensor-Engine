@@ -1,0 +1,52 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["476c7d05bde99afe.olean"],
+  "m": false,
+  "i": "c0b43101727e28c3.ilean",
+  "c": "9c5996b46ed62727.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Axioms/AdamLimit.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/AdamLimit.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/AdamLimit.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/AdamLimit.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/AdamLimit.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/AdamLimit.lean:9:0: 'TensorEngine.adam_map_bounded_lipschitz_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamLimit.lean:10:0: 'TensorEngine.adam_mlp_t_steps_executed_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamLimit.lean:11:0: 'TensorEngine.adam_outer_consistent_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamLimit.lean:12:0: 'TensorEngine.adam_mlp_t_steps_limit_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamLimit.lean:13:0: 'TensorEngine.adam_transposed_pivots_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamLimit.lean:14:0: 'TensorEngine.adam_mlp_tanh_logistic_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.AdamLimit transitive imports (legacy)",
+       "6eb6d31fe98b70fd"],
+      ["TensorEngine.Proofs.AdamLimit:importAllArts", "d1ab86ca5900a08a"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Axioms/AdamLimit.lean",
+   "43900013797b96e2"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.AdamLimit", "dcffaefa84335d55"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "a59f90d73cb35cbb"}

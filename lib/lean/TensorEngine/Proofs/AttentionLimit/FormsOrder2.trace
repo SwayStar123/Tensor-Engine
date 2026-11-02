@@ -1,0 +1,135 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["185175a56bbd5dd9.olean"],
+  "m": false,
+  "i": "99228c26fe0ff02d.ilean",
+  "c": "a30e00989fc228b6.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AttentionLimit/FormsOrder2.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AttentionLimit/FormsOrder2.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AttentionLimit/FormsOrder2.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AttentionLimit/FormsOrder2.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:117:58: This simp argument is unused:\n  stp\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [Tag.rk, bB]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:132:58: This simp argument is unused:\n  stp\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [Tag.rk, bB]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:174:6: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:226:29: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:228:29: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:235:29: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:237:29: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:253:29: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:255:29: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:262:29: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:264:29: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:279:29: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:281:29: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:288:29: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:290:29: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:306:29: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:308:29: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:315:29: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:317:29: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:206:56: This simp argument is unused:\n  rk_fk\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [rk_fq, rk_fv, rk_gh] at h'\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:206:63: This simp argument is unused:\n  rk_fv\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [rk_fq, rk_fk, rk_gh] at h'\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:206:70: This simp argument is unused:\n  rk_gh\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [rk_fq, rk_fk, rk_fv] at h'\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:207:49: This simp argument is unused:\n  rk_fq\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [rk_fk, rk_fv, rk_gh] at h'\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:207:63: This simp argument is unused:\n  rk_fv\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [rk_fq, rk_fk, rk_gh] at h'\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:207:70: This simp argument is unused:\n  rk_gh\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [rk_fq, rk_fk, rk_fv] at h'\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:208:49: This simp argument is unused:\n  rk_fq\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [rk_fk, rk_fv, rk_gh] at h'\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:208:56: This simp argument is unused:\n  rk_fk\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [rk_fq, rk_fv, rk_gh] at h'\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:208:70: This simp argument is unused:\n  rk_gh\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [rk_fq, rk_fk, rk_fv] at h'\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:246:52: This simp argument is unused:\n  rk_fq\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [rk_fk, rk_fv, rk_gh] at h'\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:246:59: This simp argument is unused:\n  rk_fk\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [rk_fq, rk_fv, rk_gh] at h'\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean:246:66: This simp argument is unused:\n  rk_fv\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [rk_fq, rk_fk, rk_gh] at h'\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Tactic.Cases transitive imports (legacy)", "84197232118164b7"],
+      ["Mathlib.Tactic.Cases:importAllArts", "45562d3e4d18d13f"],
+      ["TensorEngine.Proofs.AttentionLimit.ExecGen transitive imports (legacy)",
+       "a47a3600e88adc09"],
+      ["TensorEngine.Proofs.AttentionLimit.ExecGen:importAllArts",
+       "5616d084387acc4e"],
+      ["TensorEngine.Proofs.AttentionLimit.FormsOrder transitive imports (legacy)",
+       "e581e9dc3062e847"],
+      ["TensorEngine.Proofs.AttentionLimit.FormsOrder:importAllArts",
+       "191cf399b81996ba"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean",
+   "ae7f8b08e9565403"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.AttentionLimit.FormsOrder2",
+   "d703e70e5620400f"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "9eab40452441a64c"}

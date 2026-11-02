@@ -1,0 +1,58 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["f2fb490789cc5767.olean"],
+  "m": false,
+  "i": "9b35a06d295bda84.ilean",
+  "c": "d2fd508e8bd9523f.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Axioms/DepthMix.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/DepthMix.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/DepthMix.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/DepthMix.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/DepthMix.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/DepthMix.lean:9:0: 'TensorEngine.depthmix_uniform_weights_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthMix.lean:10:0: 'TensorEngine.depthmix_uniform_weights_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthMix.lean:11:0: 'TensorEngine.depthmix_mean_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthMix.lean:12:0: 'TensorEngine.depthmix_mean_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthMix.lean:13:0: 'TensorEngine.depthmix_spread_weights_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthMix.lean:14:0: 'TensorEngine.depthmix_spread_weights_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthMix.lean:15:0: 'TensorEngine.depthmix_convex_bound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthMix.lean:16:0: 'TensorEngine.depthmix_convex_bound_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.DepthMix transitive imports (legacy)",
+       "30c913e483ff3ec3"],
+      ["TensorEngine.Proofs.DepthMix:importAllArts", "4283ef8c942b50b0"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Axioms/DepthMix.lean",
+   "a85d475c6313e18f"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.DepthMix", "d634134d3b1ab011"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "9b80f0b4745f1cc2"}

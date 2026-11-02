@@ -1,0 +1,57 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["8af840794df1246d.olean"],
+  "m": false,
+  "i": "c942172501a0b4e8.ilean",
+  "c": "36aeee91668ff69b.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/AdamBatch/GramThm.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AdamBatch/GramThm.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AdamBatch/GramThm.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AdamBatch/GramThm.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AdamBatch/GramThm.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/GramThm.lean:28:13: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/GramThm.lean:47:81: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/GramThm.lean:48:6: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/GramThm.lean:51:48: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/GramThm.lean:52:8: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/GramThm.lean:84:34: Variable name `hB` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _hB\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Algebra.BigOperators.Ring.Finset transitive imports (legacy)",
+       "74e77f98feec9755"],
+      ["Mathlib.Algebra.BigOperators.Ring.Finset:importAllArts",
+       "582d7ee3da6d0506"],
+      ["TensorEngine.Proofs.AdamBatch.SepThm transitive imports (legacy)",
+       "52077ffec30d7be7"],
+      ["TensorEngine.Proofs.AdamBatch.SepThm:importAllArts",
+       "c5545de5edf47a13"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/AdamBatch/GramThm.lean",
+   "864f5b13e3087284"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.AdamBatch.GramThm", "a4fe124c4933747d"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "2f46709aa32d5172"}

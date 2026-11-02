@@ -1,0 +1,55 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["67b7c10d3afd38e7.olean"],
+  "m": false,
+  "i": "0cf0553eca385278.ilean",
+  "c": "f98cca735a5a4362.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/Composition3/ReuseMoments.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/Composition3/ReuseMoments.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/Composition3/ReuseMoments.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/Composition3/ReuseMoments.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/Composition3/ReuseMoments.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/Composition3/ReuseMoments.lean:20:0: automatically included section variable(s) unused in theorem `TensorEngine.memLp_backward`:\n  [IsProbabilityMeasure ℙ]\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit [IsProbabilityMeasure ℙ] in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Composition3/ReuseMoments.lean:29:0: automatically included section variable(s) unused in theorem `TensorEngine.entry_mul_backward_mean`:\n  [IsProbabilityMeasure ℙ]\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit [IsProbabilityMeasure ℙ] in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Composition3/ReuseMoments.lean:78:0: automatically included section variable(s) unused in theorem `TensorEngine.integrable_mul4`:\n  [IsProbabilityMeasure ℙ]\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit [IsProbabilityMeasure ℙ] in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Composition3/ReuseMoments.lean:85:0: automatically included section variable(s) unused in theorem `TensorEngine.indep_pair_integral`:\n  [IsProbabilityMeasure ℙ]\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit [IsProbabilityMeasure ℙ] in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Composition3/ReuseMoments.lean:93:0: automatically included section variable(s) unused in theorem `TensorEngine.indep_triple_integral`:\n  [IsProbabilityMeasure ℙ]\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit [IsProbabilityMeasure ℙ] in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Composition3/ReuseMoments.lean:102:0: automatically included section variable(s) unused in theorem `TensorEngine.indep_pairs_integral`:\n  [IsProbabilityMeasure ℙ]\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit [IsProbabilityMeasure ℙ] in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.OpsReal transitive imports (legacy)", "65612290b61906a9"],
+      ["TensorEngine.OpsReal:importAllArts", "bd31e62eb78206a4"],
+      ["TensorEngine.Proofs.SumsBasic transitive imports (legacy)",
+       "29418f90bff9e2aa"],
+      ["TensorEngine.Proofs.SumsBasic:importAllArts", "f099dd7ba36f2cab"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/Composition3/ReuseMoments.lean",
+   "ca2143a9fe91cec6"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.Composition3.ReuseMoments",
+   "711c2288d8c3c259"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "98ff4fd473f688dd"}

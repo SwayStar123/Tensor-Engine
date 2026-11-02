@@ -1,0 +1,76 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["8b8d434f54bc39b9.olean"],
+  "m": false,
+  "i": "4bc1cee0c1d37426.ilean",
+  "c": "7d03f951eac1a92f.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine/Axioms/Updates.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/Updates.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/Updates.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/Updates.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/Updates.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:9:0: 'TensorEngine.aligned_update_action_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:10:0: 'TensorEngine.aligned_update_action_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:11:0: 'TensorEngine.independent_update_action_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:12:0: 'TensorEngine.independent_update_action_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:13:0: 'TensorEngine.sign_update_coherence_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:14:0: 'TensorEngine.sign_update_coherence_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:15:0: 'TensorEngine.flat_update_action_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:16:0: 'TensorEngine.flat_update_action_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:17:0: 'TensorEngine.newton_schulz_spectral_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:18:0: 'TensorEngine.newton_schulz_band_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:19:0: 'TensorEngine.sign_stein_identity' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:20:0: 'TensorEngine.Ops.Stored.get_ofFn' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:21:0: 'TensorEngine.Ops.nsStep_get' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Updates.lean:22:0: 'TensorEngine.Ops.orthogonalise_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Updates transitive imports (legacy)",
+       "dd6351ee7a71f285"],
+      ["TensorEngine.Proofs.Updates:importAllArts", "b07b9637f5ae2685"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/master/formal/TensorEngine/Axioms/Updates.lean",
+   "773c8b6c42015c04"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.Updates", "99adae915e027e4d"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "8f128843707e2a3c"}

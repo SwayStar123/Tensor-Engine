@@ -1,0 +1,52 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["359b8c05e7d710cb.olean"],
+  "m": false,
+  "i": "5f552a09c0ebcfe7.ilean",
+  "c": "a0ff5b59e49e7144.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Axioms/ErfBridge.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/ErfBridge.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/ErfBridge.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/ErfBridge.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/ErfBridge.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/ErfBridge.lean:9:0: 'TensorEngine.erf_bridge_float_is_generic_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ErfBridge.lean:10:0: 'TensorEngine.erf_bridge_series_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ErfBridge.lean:11:0: 'TensorEngine.erf_bridge_continued_fraction_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ErfBridge.lean:12:0: 'TensorEngine.erf_bridge_tail_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ErfBridge.lean:13:0: 'TensorEngine.erf_bridge_total_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ErfBridge.lean:14:0: 'TensorEngine.erf_bridge_gelu_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.ErfBridge transitive imports (legacy)",
+       "f5584a8e9a19c44f"],
+      ["TensorEngine.Proofs.ErfBridge:importAllArts", "88af3f3257033206"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Axioms/ErfBridge.lean",
+   "1d6b4a0495f667f3"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.ErfBridge", "61aacd3bed092759"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "1053c0f770616272"}

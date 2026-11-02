@@ -1,0 +1,157 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["6a2f5f0850ac39e1.olean"],
+  "m": false,
+  "i": "08866bd792d460c4.ilean",
+  "c": "3d19855fab0be6db.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/Blocks/MoeShared.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/Blocks/MoeShared.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/Blocks/MoeShared.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/Blocks/MoeShared.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/Blocks/MoeShared.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:57:10: `continuous_finset_sum` has been deprecated: Use `continuous_finsetSum` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:113:22: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:115:55: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:118:23: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:122:58: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:123:82: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:126:40: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:126:51: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:137:26: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:137:38: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:140:40: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:140:51: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:178:15: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:190:17: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:191:26: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:194:15: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:196:64: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:197:81: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:205:40: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:209:10: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:211:40: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:213:28: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:215:44: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:215:80: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:228:17: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:229:26: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:233:64: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:239:37: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:241:42: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:241:78: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:244:35: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:260:13: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:323:17: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeShared.lean:334:15: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Analysis.Real.Sqrt transitive imports (legacy)",
+       "a623e2bfde30f510"],
+      ["Mathlib.Analysis.Real.Sqrt:importAllArts", "a4bd5433c6ae2795"],
+      ["Mathlib.MeasureTheory.Integral.Bochner.Basic transitive imports (legacy)",
+       "0f11f7939bbbb777"],
+      ["Mathlib.MeasureTheory.Integral.Bochner.Basic:importAllArts",
+       "0d266056d73efde1"],
+      ["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["Mathlib.Algebra.BigOperators.Ring.Finset transitive imports (legacy)",
+       "74e77f98feec9755"],
+      ["Mathlib.Algebra.BigOperators.Ring.Finset:importAllArts",
+       "582d7ee3da6d0506"],
+      ["TensorEngine.Proofs.Blocks.FixedKV transitive imports (legacy)",
+       "19dcb00209514372"],
+      ["TensorEngine.Proofs.Blocks.FixedKV:importAllArts", "a770771e57d3c521"],
+      ["TensorEngine.Proofs.Blocks.TopK transitive imports (legacy)",
+       "77dfe1c5c87e0430"],
+      ["TensorEngine.Proofs.Blocks.TopK:importAllArts", "6b480184efbf0fad"],
+      ["TensorEngine.Proofs.Programs.NonSmooth.MlpInit transitive imports (legacy)",
+       "e71445cabec22130"],
+      ["TensorEngine.Proofs.Programs.NonSmooth.MlpInit:importAllArts",
+       "55cd80fa75df45dc"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/Blocks/MoeShared.lean",
+   "4fbd4f08526f2e92"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.Blocks.MoeShared", "ed18a12846fa7962"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "cf429c5be614c450"}

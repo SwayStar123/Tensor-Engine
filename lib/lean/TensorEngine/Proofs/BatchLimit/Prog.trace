@@ -1,0 +1,93 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["bbf10d2bda03cedb.olean"],
+  "m": false,
+  "i": "8a46896615aa3365.ilean",
+  "c": "f7896e9c62e38f93.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/BatchLimit/Prog.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/BatchLimit/Prog.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/BatchLimit/Prog.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/BatchLimit/Prog.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/BatchLimit/Prog.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:33:6: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:37:6: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:42:6: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:50:6: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:50:17: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:76:17: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:78:33: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:92:17: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:94:13: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:107:15: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:122:35: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:123:4: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:144:15: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:171:15: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:171:34: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/Prog.lean:172:4: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Analysis.Real.Sqrt transitive imports (legacy)",
+       "a623e2bfde30f510"],
+      ["Mathlib.Analysis.Real.Sqrt:importAllArts", "a4bd5433c6ae2795"],
+      ["TensorEngine.Proofs.BatchLimit.Congr transitive imports (legacy)",
+       "343737491c0f8120"],
+      ["TensorEngine.Proofs.BatchLimit.Congr:importAllArts",
+       "b8a5bbb2cc280c58"],
+      ["TensorEngine.Proofs.BatchLimit.Net transitive imports (legacy)",
+       "757fb6fd194dc729"],
+      ["TensorEngine.Proofs.BatchLimit.Net:importAllArts", "30cfa140a65f859f"],
+      ["TensorEngine.Proofs.Programs.General.X.MlpTExec transitive imports (legacy)",
+       "480bc0fc747ea4b8"],
+      ["TensorEngine.Proofs.Programs.General.X.MlpTExec:importAllArts",
+       "9bdb0618870d8e35"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/BatchLimit/Prog.lean",
+   "f5941b09bf4ca637"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.BatchLimit.Prog", "7bd795784ef381d0"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "c00859776ff1c8ce"}

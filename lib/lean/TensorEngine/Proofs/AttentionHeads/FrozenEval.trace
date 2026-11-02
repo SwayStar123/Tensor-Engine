@@ -1,0 +1,63 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["b6f248a4248439d2.olean"],
+  "m": false,
+  "i": "a24a1c7f5cc627e7.ilean",
+  "c": "39249c040b2d71dd.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/AttentionHeads/FrozenEval.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AttentionHeads/FrozenEval.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AttentionHeads/FrozenEval.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AttentionHeads/FrozenEval.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AttentionHeads/FrozenEval.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/AttentionHeads/FrozenEval.lean:52:38: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionHeads/FrozenEval.lean:63:6: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionHeads/FrozenEval.lean:82:17: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionHeads/FrozenEval.lean:82:29: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionHeads/FrozenEval.lean:77:0: automatically included section variable(s) unused in theorem `TensorEngine.Programs.Heads.Fz.eg_trunc_rowF`:\n  hW\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit hW in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionHeads/FrozenEval.lean:108:17: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionHeads/FrozenEval.lean:130:17: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionHeads/FrozenEval.lean:144:33: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["TensorEngine.Proofs.AttentionLimit.ExecGen transitive imports (legacy)",
+       "a47a3600e88adc09"],
+      ["TensorEngine.Proofs.AttentionLimit.ExecGen:importAllArts",
+       "5616d084387acc4e"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/AttentionHeads/FrozenEval.lean",
+   "a616452dede6ffa5"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.AttentionHeads.FrozenEval",
+   "3262f7e69d06fe87"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "41b5805ca5a6720c"}

@@ -1,0 +1,217 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["d746ad0389c3dbb1.olean"],
+  "m": false,
+  "i": "063a42192f61635f.ilean",
+  "c": "2be8298a4300cad5.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine/Axioms/Solver.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/Solver.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/Solver.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/Solver.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/Solver.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:9:0: 'TensorEngine.lp_certificate_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:10:0: 'TensorEngine.envelope_certificate_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:11:0: 'TensorEngine.uniqueness_certificate_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:12:0: 'TensorEngine.Solver.MlpSgd.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:13:0: 'TensorEngine.Solver.MlpSgd.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:14:0: 'TensorEngine.Solver.MlpSgd.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:15:0: 'TensorEngine.Solver.MlpAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:16:0: 'TensorEngine.Solver.MlpAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:17:0: 'TensorEngine.Solver.MlpAdam.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:18:0: 'TensorEngine.Solver.MlpMuon.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:19:0: 'TensorEngine.Solver.MlpMuon.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:20:0: 'TensorEngine.Solver.MlpMuon.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:21:0: 'TensorEngine.Solver.MlpPositionsAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:22:0: 'TensorEngine.Solver.MlpPositionsAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:23:0: 'TensorEngine.Solver.MlpPositionsAdam.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:24:0: 'TensorEngine.Solver.DeepTransformerAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:25:0: 'TensorEngine.Solver.DeepTransformerAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:26:0: 'TensorEngine.Solver.DeepTransformerAdam.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:27:0: 'TensorEngine.Solver.TransformerAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:28:0: 'TensorEngine.Solver.TransformerAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:29:0: 'TensorEngine.Solver.TransformerAdam.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:30:0: 'TensorEngine.Solver.AttentionScaledAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:31:0: 'TensorEngine.Solver.AttentionScaledAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:32:0: 'TensorEngine.Solver.AttentionScaledAdam.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:33:0: 'TensorEngine.Solver.DeepTiedAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:34:0: 'TensorEngine.Solver.DeepTiedAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:35:0: 'TensorEngine.Solver.DeepTiedAdam.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:36:0: 'TensorEngine.Solver.NgptAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:37:0: 'TensorEngine.Solver.NgptAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:38:0: 'TensorEngine.Solver.NgptAdam.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:39:0: 'TensorEngine.Solver.DeepGqaAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:40:0: 'TensorEngine.Solver.DeepGqaAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:41:0: 'TensorEngine.Solver.DeepGqaAdam.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:42:0: 'TensorEngine.Solver.PrenormTanhHalfSgd.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:43:0: 'TensorEngine.Solver.PrenormTanhHalfSgd.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:44:0: 'TensorEngine.Solver.PrenormTanhHalfSgd.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:45:0: 'TensorEngine.Solver.AttentionUnitScoresAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:46:0: 'TensorEngine.Solver.AttentionUnitScoresAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:47:0: 'TensorEngine.Solver.AttentionUnitScoresAdam.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:48:0: 'TensorEngine.Solver.AdapterPinnedAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:49:0: 'TensorEngine.Solver.AdapterPinnedAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:50:0: 'TensorEngine.Solver.AdapterPinnedAdam.pruning_checks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:51:0: 'TensorEngine.Solver.MlpPositionsAdam.sampled_envelopes_match' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:52:0: 'TensorEngine.Solver.searchCheck_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:53:0: 'TensorEngine.Solver.DeepTransformerAdam.searches_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:54:0: 'TensorEngine.Solver.TransformerAdam.searches_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:55:0: 'TensorEngine.Solver.AttentionScaledAdam.searches_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:56:0: 'TensorEngine.Solver.DeepTiedAdam.searches_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:57:0: 'TensorEngine.Solver.NgptAdam.searches_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:58:0: 'TensorEngine.Solver.DeepGqaAdam.searches_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:59:0: 'TensorEngine.Solver.PrenormTanhHalfSgd.searches_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:60:0: 'TensorEngine.Solver.AttentionUnitScoresAdam.searches_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:61:0: 'TensorEngine.Solver.AdapterPinnedAdam.searches_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:62:0: 'TensorEngine.Solver.Controls.accepts_pruning_trace' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:63:0: 'TensorEngine.Solver.Controls.rejects_pruning_omitted_step' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:64:0: 'TensorEngine.Solver.Controls.rejects_pruning_wrong_position' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:65:0: 'TensorEngine.Solver.Controls.rejects_pruning_retargeted' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:66:0: 'TensorEngine.Solver.Controls.rejects_pruning_foreign_lp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:67:0: 'TensorEngine.Solver.Controls.rejects_pruning_enlarged_base_prefix' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:68:0: 'TensorEngine.Solver.Controls.rejects_pruning_wrong_dual' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Solver.lean:69:0: 'TensorEngine.Solver.Controls.rejects_pruning_wrong_final_state' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Solver transitive imports (legacy)",
+       "6fcf7c3bbd896aec"],
+      ["TensorEngine.Proofs.Solver:importAllArts", "771a7bb121de790b"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/master/formal/TensorEngine/Axioms/Solver.lean",
+   "14ffda07dceb14aa"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.Solver", "a684ec6e09d7da79"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "e604c526dbce7e19"}

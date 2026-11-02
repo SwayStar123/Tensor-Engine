@@ -1,0 +1,715 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["908f0110f443d515.olean"],
+  "m": false,
+  "i": "51ec0f592b4c7559.ilean",
+  "c": "a85f921b98960aae.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine/Axioms/Blocks.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/Blocks.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/Blocks.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/Blocks.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/Blocks.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:9:0: 'TensorEngine.block_embedding_exact_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:10:0: 'TensorEngine.block_resample_law_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:11:0: 'TensorEngine.block_master_theorem_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:12:0: 'TensorEngine.block_moments_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:13:0: 'TensorEngine.block_master_free_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:14:0: 'TensorEngine.block_square_case_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:15:0: 'TensorEngine.block_zdot_ratio_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:16:0: 'TensorEngine.block_attention_heads_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:17:0: 'TensorEngine.block_moe_experts_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:18:0: 'TensorEngine.block_attention_witness_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:19:0: 'TensorEngine.block_mqa_conditional_limit_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:20:0: 'TensorEngine.block_attention_backward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:21:0: 'TensorEngine.block_zdot_stein_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:22:0: 'TensorEngine.block_train_exec_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:23:0: 'TensorEngine.block_train_limit_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:24:0: 'TensorEngine.block_train_all_one_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:25:0: 'TensorEngine.block_train_grad_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:26:0: 'TensorEngine.block_train_witness_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:27:0: 'TensorEngine.block_moe_group_softmax_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:28:0: 'TensorEngine.block_moe_normalised_gate_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:29:0: 'TensorEngine.block_class_zdot_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:30:0: 'TensorEngine.block_class_zdot_expansion_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:31:0: 'TensorEngine.block_gqa_witness_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:32:0: 'TensorEngine.block_gqa_groups_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:33:0: 'TensorEngine.block_mqa_key_groups_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:34:0: 'TensorEngine.block_random_stream_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:35:0: 'TensorEngine.block_random_stream_general_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:36:0: 'TensorEngine.block_random_kernel_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:37:0: 'TensorEngine.block_random_out_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:38:0: 'TensorEngine.block_master_piecewise_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:39:0: 'TensorEngine.block_single_use_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:40:0: 'TensorEngine.block_topk_gates_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:41:0: 'TensorEngine.block_moe_topk_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:42:0: 'TensorEngine.block_moe_topk_witness_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:43:0: 'TensorEngine.block_moe_shared_router_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:44:0: 'TensorEngine.block_moe_expert_witness_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:45:0: 'TensorEngine.block_master_stat_piecewise_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:46:0: 'TensorEngine.block_moe_train_step_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:47:0: 'TensorEngine.block_moe_train_exec_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:48:0: 'TensorEngine.block_moe_train_grad_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:49:0: 'TensorEngine.block_rect_zdot_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:50:0: 'TensorEngine.block_rect_zdot_witness_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:51:0: 'TensorEngine.block_ray_witness_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:52:0: 'TensorEngine.block_ray_transfer_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:53:0: 'TensorEngine.Blocks.emb_eq_dense' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:54:0: 'TensorEngine.Blocks.momF_asm' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:55:0: 'TensorEngine.Blocks.contract_channels' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:56:0: 'TensorEngine.Blocks.restrictW_law' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:57:0: 'TensorEngine.Blocks.kap_injective' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:58:0: 'TensorEngine.Blocks.pi_map_comp_inj' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:59:0: 'TensorEngine.Blocks.jointPL_eφ' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:60:0: 'TensorEngine.Blocks.jointPL_eψ' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:61:0: 'TensorEngine.Blocks.pl_test' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:62:0: 'TensorEngine.Blocks.pl_comp_lin' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:63:0: 'TensorEngine.Blocks.measurable_bvars' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:64:0: 'TensorEngine.Blocks.dense_event' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:65:0: 'TensorEngine.Blocks.denseLaw_map_wblk' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:66:0: 'TensorEngine.Blocks.prob_limit_unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:67:0: 'TensorEngine.Blocks.plx_headOut' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:68:0: 'TensorEngine.Blocks.headOut_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:69:0: 'TensorEngine.Blocks.plx_rdc' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:70:0: 'TensorEngine.Blocks.plx_attnIn' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:71:0: 'TensorEngine.Blocks.PLx.comp_lip' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:72:0: 'TensorEngine.Blocks.PLx.mul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:73:0: 'TensorEngine.Blocks.PLx.add' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:74:0: 'TensorEngine.Blocks.attnRows_law' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:75:0: 'TensorEngine.Blocks.attnWit_cvp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:76:0: 'TensorEngine.Blocks.attnWit_blockLimit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:77:0: 'TensorEngine.Blocks.attnW_R0' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:78:0: 'TensorEngine.Blocks.attnTest_integral_pos' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:79:0: 'TensorEngine.Blocks.plx_attnTest' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:80:0: 'TensorEngine.Blocks.cond_lln' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:81:0: 'TensorEngine.Blocks.mqaKrows_law' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:82:0: 'TensorEngine.Blocks.mqaK_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:83:0: 'TensorEngine.Blocks.mqa_cvp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:84:0: 'TensorEngine.Blocks.plx_headDS' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:85:0: 'TensorEngine.Blocks.plx_headDQ' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:86:0: 'TensorEngine.Blocks.plx_headDK' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:87:0: 'TensorEngine.Blocks.plx_headDV' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:88:0: 'TensorEngine.Blocks.plx_dqIn' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:89:0: 'TensorEngine.Blocks.block_master_stat' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:90:0: 'TensorEngine.Blocks.momSeq_bcvp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:91:0: 'TensorEngine.Blocks.plx_state' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:92:0: 'TensorEngine.Blocks.plx_trPsi' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:93:0: 'TensorEngine.Blocks.twRows_law' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:94:0: 'TensorEngine.Blocks.twit_blockLimit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:95:0: 'TensorEngine.Blocks.twStat_at' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:96:0: 'TensorEngine.Blocks.map_sel_sum_var' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:97:0: 'TensorEngine.Blocks.condMean_pos' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:98:0: 'TensorEngine.Blocks.mqaLaw_lim_set' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:99:0: 'TensorEngine.Blocks.cond_gauss' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:100:0: 'TensorEngine.Blocks.rs_joint_law' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:101:0: 'TensorEngine.Blocks.rs_block_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:102:0: 'TensorEngine.Blocks.gram_cvp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:103:0: 'TensorEngine.Blocks.map_orth_family' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:104:0: 'TensorEngine.Blocks.pi_map_inj' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:105:0: 'TensorEngine.Blocks.int_pair' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:106:0: 'TensorEngine.Blocks.hq_not_ae_const' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:107:0: 'TensorEngine.Blocks.hq_sq_gt' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:108:0: 'TensorEngine.Blocks.mqaG_keys_law' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:109:0: 'TensorEngine.Blocks.group_bound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:110:0: 'TensorEngine.Blocks.class_adjoint' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:111:0: 'TensorEngine.Blocks.class_zdot_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:112:0: 'TensorEngine.Blocks.ea_blockLimit_zRight' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:113:0: 'TensorEngine.Blocks.eaRows_law' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:114:0: 'TensorEngine.Blocks.stdG_coord_mul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:115:0: 'TensorEngine.Blocks.train_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:116:0: 'TensorEngine.Blocks.exec_state' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:117:0: 'TensorEngine.Blocks.exec_moments' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:118:0: 'TensorEngine.Blocks.eF_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:119:0: 'TensorEngine.Blocks.lin_step' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:120:0: 'TensorEngine.Blocks.eU_step' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:121:0: 'TensorEngine.Blocks.headDQ_smul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:122:0: 'TensorEngine.Blocks.ts_row_x' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:123:0: 'TensorEngine.Blocks.ts_row_proj' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:124:0: 'TensorEngine.Blocks.ts_row_u' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:125:0: 'TensorEngine.Blocks.train_exec_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:126:0: 'TensorEngine.Programs.integral_odd_zero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:127:0: 'TensorEngine.Blocks.twMom1_f0' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:128:0: 'TensorEngine.Blocks.twAttnStat_at' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:129:0: 'TensorEngine.Blocks.twit_attn_positive' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:130:0: 'TensorEngine.Blocks.twit_value_positive' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:131:0: 'TensorEngine.Blocks.train_all_program_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:132:0: 'TensorEngine.Blocks.all_exec_state' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:133:0: 'TensorEngine.Blocks.all_exec_moments' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:134:0: 'TensorEngine.Blocks.aBX_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:135:0: 'TensorEngine.Blocks.aQ_step' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:136:0: 'TensorEngine.Blocks.aU_step' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:137:0: 'TensorEngine.Blocks.aX_step' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:138:0: 'TensorEngine.Blocks.aRo_step' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:139:0: 'TensorEngine.Blocks.headDQ_unit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:140:0: 'TensorEngine.Blocks.headDK_decomp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:141:0: 'TensorEngine.Blocks.headDV_decomp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:142:0: 'TensorEngine.Blocks.allSpec_blockPL' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:143:0: 'TensorEngine.Blocks.ar_Z' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:144:0: 'TensorEngine.Blocks.ar_B' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:145:0: 'TensorEngine.Blocks.head_hasDerivAt' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:146:0: 'TensorEngine.Blocks.head_adj' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:147:0: 'TensorEngine.Blocks.adjointA' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:148:0: 'TensorEngine.Blocks.adjointE' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:149:0: 'TensorEngine.Blocks.rows_gauss' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:150:0: 'TensorEngine.Blocks.map_rows_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:151:0: 'TensorEngine.Blocks.gram_chol' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:152:0: 'TensorEngine.Blocks.integral_mulVec_stdG' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:153:0: 'TensorEngine.Blocks.gaussInt_tendsto' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:154:0: 'TensorEngine.Blocks.cond_rows' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:155:0: 'TensorEngine.Blocks.cond_rows_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:156:0: 'TensorEngine.Blocks.gramX_cvp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:157:0: 'TensorEngine.Blocks.cholX_cvp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:158:0: 'TensorEngine.Blocks.chol_idG' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:159:0: 'TensorEngine.Blocks.CvP.comp_pi' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:160:0: 'TensorEngine.Blocks.CvP.comp_within' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:161:0: 'TensorEngine.Blocks.CvP.nonneg' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:162:0: 'TensorEngine.Blocks.rg_joint_law' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:163:0: 'TensorEngine.Blocks.rg_rows' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:164:0: 'TensorEngine.Blocks.rg_qkv' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:165:0: 'TensorEngine.Blocks.rg_block_integral' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:166:0: 'TensorEngine.Blocks.rg_block_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:167:0: 'TensorEngine.Blocks.rg_block_limit_gauss' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:168:0: 'TensorEngine.Blocks.rg_kernel_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:169:0: 'TensorEngine.Blocks.rg_y' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:170:0: 'TensorEngine.Blocks.oF_maskO' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:171:0: 'TensorEngine.Blocks.ro_joint_law' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:172:0: 'TensorEngine.Blocks.ro_rows' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:173:0: 'TensorEngine.Blocks.condX_oFX' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:174:0: 'TensorEngine.Blocks.ro_block_integral' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:175:0: 'TensorEngine.Blocks.gramO_cvp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:176:0: 'TensorEngine.Blocks.Ko_posSemidef' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:177:0: 'TensorEngine.Blocks.kronK_posSemidef' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:178:0: 'TensorEngine.Blocks.rg_out_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:179:0: 'TensorEngine.Blocks.int_pair_sel' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:180:0: 'TensorEngine.Blocks.gqaG_witness' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:181:0: 'TensorEngine.Blocks.plx_gqHead' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:182:0: 'TensorEngine.Blocks.block_master_pw' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:183:0: 'TensorEngine.Blocks.kinksOK_of_block' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:184:0: 'TensorEngine.Blocks.kink_lift_iff' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:185:0: 'TensorEngine.Blocks.asmMap_ptAt' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:186:0: 'TensorEngine.Blocks.pwFun_eE' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:187:0: 'TensorEngine.Blocks.pwFun_eEψ' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:188:0: 'TensorEngine.Blocks.eval_psubst' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:189:0: 'TensorEngine.Blocks.noKink_psubst' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:190:0: 'TensorEngine.Blocks.zG_singleUse' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:191:0: 'TensorEngine.Blocks.singleUse_rankStable' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:192:0: 'TensorEngine.Blocks.diag_noTie' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:193:0: 'TensorEngine.Blocks.bell_embed' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:194:0: 'TensorEngine.Blocks.bell_router' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:195:0: 'TensorEngine.Blocks.gateMix_sel' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:196:0: 'TensorEngine.Blocks.chiA_ind' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:197:0: 'TensorEngine.Blocks.normGate_lip' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:198:0: 'TensorEngine.Blocks.log_sigm_lip' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:199:0: 'TensorEngine.Blocks.moeTop_kinks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:200:0: 'TensorEngine.Blocks.moeTop_noTie' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:201:0: 'TensorEngine.Blocks.moe_topk_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:202:0: 'TensorEngine.Blocks.moe_topk_limit_pl' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:203:0: 'TensorEngine.Blocks.moeTop_sel_strict' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:204:0: 'TensorEngine.Blocks.moe_topk_witness' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:205:0: 'TensorEngine.Blocks.sr_cond_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:206:0: 'TensorEngine.Blocks.sr_condMean_not_ae_const' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:207:0: 'TensorEngine.Blocks.sr_no_deterministic_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:208:0: 'TensorEngine.Blocks.continuousAt_srCond' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:209:0: 'TensorEngine.Blocks.eq_of_ae_const_continuousAt' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:210:0: 'TensorEngine.Blocks.moe_bell_out_pos' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:211:0: 'TensorEngine.Blocks.moe_expert_witness' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:212:0: 'TensorEngine.Blocks.block_master_stat_pw' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:213:0: 'TensorEngine.Blocks.dense_rows_law' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:214:0: 'TensorEngine.Blocks.mt_r1_noTie' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:215:0: 'TensorEngine.Blocks.mt_r0_noTie' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:216:0: 'TensorEngine.Blocks.moe_train_f1_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:217:0: 'TensorEngine.Blocks.moe_train_sel_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:218:0: 'TensorEngine.Blocks.mt_exec_r1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:219:0: 'TensorEngine.Blocks.mt_exec_u1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:220:0: 'TensorEngine.Blocks.mt_exec_a1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:221:0: 'TensorEngine.Blocks.mt_exec_f1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:222:0: 'TensorEngine.Blocks.moe_train_exec_f1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:223:0: 'TensorEngine.Blocks.moe_train_exec_sel' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:224:0: 'TensorEngine.Blocks.mx_r1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:225:0: 'TensorEngine.Blocks.mx_u1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:226:0: 'TensorEngine.Blocks.mx_a1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:227:0: 'TensorEngine.Blocks.mx_f' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:228:0: 'TensorEngine.Blocks.topSet_eventually' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:229:0: 'TensorEngine.Blocks.normGate_hasDerivAt' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:230:0: 'TensorEngine.Blocks.adjointM' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:231:0: 'TensorEngine.Blocks.mxStep_grad' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:232:0: 'TensorEngine.Blocks.pi_null_of_sections' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:233:0: 'TensorEngine.Blocks.mt_tie_null' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:234:0: 'TensorEngine.Blocks.mt_preact_null' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Blocks.lean:235:0: 'TensorEngine.Blocks.moe_step_grad_ae' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Blocks transitive imports (legacy)",
+       "3ce6adb70f0d2042"],
+      ["TensorEngine.Proofs.Blocks:importAllArts", "3cd6a5f2e4079406"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/master/formal/TensorEngine/Axioms/Blocks.lean",
+   "d87980d3ec08d055"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.Blocks", "55bb36203ae0a480"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "de82b708c0ecf8ee"}

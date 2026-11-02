@@ -1,0 +1,4125 @@
+// Lean compiler output
+// Module: TensorEngine.Proofs.PreNormLimit.ExecInv
+// Imports: public import Init public meta import Init public import Mathlib.Analysis.Real.Sqrt public import Mathlib.Probability.Moments.Basic public import Mathlib.Algebra.BigOperators.Ring.Finset public import TensorEngine.OpsReal.Norm public import TensorEngine.Proofs.PreNormLimit.ExecProg2 public import TensorEngine.Proofs.PreNormLimit.Step
+#include <lean/lean.h>
+#if defined(__clang__)
+#pragma clang diagnostic ignored "-Wunused-parameter"
+#pragma clang diagnostic ignored "-Wunused-label"
+#elif defined(__GNUC__) && !defined(__CLANG__)
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#pragma GCC diagnostic ignored "-Wunused-label"
+#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
+#endif
+#ifdef __cplusplus
+extern "C" {
+#endif
+lean_object* l_Lean_Name_mkStr4(lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* l_Lean_Name_str___override(lean_object*, lean_object*);
+lean_object* l_Lean_Name_num___override(lean_object*, lean_object*);
+lean_object* l_String_toRawSubstring_x27(lean_object*);
+lean_object* l_Lean_Name_mkStr1(lean_object*);
+uint8_t lean_nat_dec_eq(lean_object*, lean_object*);
+lean_object* lean_nat_sub(lean_object*, lean_object*);
+uint8_t l_Lean_Syntax_isOfKind(lean_object*, lean_object*);
+lean_object* l_Lean_SourceInfo_fromRef(lean_object*, uint8_t);
+lean_object* l_Lean_addMacroScope(lean_object*, lean_object*, lean_object*);
+lean_object* lean_mk_empty_array_with_capacity(lean_object*);
+lean_object* lean_array_push(lean_object*, lean_object*);
+lean_object* l_Lean_Syntax_node2(lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* l_Lean_Syntax_getArg(lean_object*, lean_object*);
+uint8_t l_Lean_Syntax_matchesNull(lean_object*, lean_object*);
+uint8_t l_Lean_Syntax_matchesIdent(lean_object*, lean_object*);
+lean_object* l_Lean_replaceRef(lean_object*, lean_object*);
+lean_object* l_Lean_Syntax_node1(lean_object*, lean_object*, lean_object*);
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 9, .m_capacity = 9, .m_length = 8, .m_data = "_private"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__0 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__0_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__1_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__0_value),LEAN_SCALAR_PTR_LITERAL(103, 214, 75, 80, 34, 198, 193, 153)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__1 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__1_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 13, .m_capacity = 13, .m_length = 12, .m_data = "TensorEngine"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__3_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__1_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(60, 86, 75, 104, 125, 210, 160, 179)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__3 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__3_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "Proofs"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__5_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__3_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(83, 3, 10, 103, 110, 218, 85, 76)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__5 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__5_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 13, .m_capacity = 13, .m_length = 12, .m_data = "PreNormLimit"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__7_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__5_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(146, 121, 63, 240, 89, 173, 27, 229)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__7 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__7_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 8, .m_capacity = 8, .m_length = 7, .m_data = "ExecInv"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__9_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__7_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(137, 238, 173, 19, 242, 123, 167, 196)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__9 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__9_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__10_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 2}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__9_value),((lean_object*)(((size_t)(0) << 1) | 1)),LEAN_SCALAR_PTR_LITERAL(76, 159, 132, 212, 116, 108, 207, 237)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__10 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__10_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__11_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__10_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(243, 117, 185, 167, 230, 175, 140, 248)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__11 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__11_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__12_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 9, .m_capacity = 9, .m_length = 8, .m_data = "Programs"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__12 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__12_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__13_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__11_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__12_value),LEAN_SCALAR_PTR_LITERAL(224, 128, 96, 52, 197, 136, 210, 173)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__13 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__13_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__14_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 8, .m_capacity = 8, .m_length = 7, .m_data = "PreNorm"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__14 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__14_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__15_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__13_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__14_value),LEAN_SCALAR_PTR_LITERAL(131, 201, 69, 204, 128, 212, 74, 154)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__15 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__15_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__16_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 8, .m_capacity = 8, .m_length = 7, .m_data = "termVAL"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__16 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__16_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__17_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__15_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__16_value),LEAN_SCALAR_PTR_LITERAL(37, 189, 46, 215, 53, 226, 25, 180)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__17 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__17_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__18_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 3, .m_data = "VAL"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__18 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__18_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__19_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 5}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__18_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__19 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__19_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__20_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*3 + 0, .m_other = 3, .m_tag = 3}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__17_value),((lean_object*)(((size_t)(1024) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__19_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__20 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__20_value;
+LEAN_EXPORT const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__20_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "Lean"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__0 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__0_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__1_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "Parser"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__1 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__1_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__2_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "Term"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__2 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__2_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__3_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 3, .m_data = "app"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__3 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__3_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__2_value),LEAN_SCALAR_PTR_LITERAL(75, 170, 162, 138, 136, 204, 251, 229)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__3_value),LEAN_SCALAR_PTR_LITERAL(69, 118, 10, 41, 220, 156, 243, 179)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__5_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 3, .m_data = "val"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__5 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__5_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__6_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__6;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__7_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__5_value),LEAN_SCALAR_PTR_LITERAL(228, 28, 19, 111, 76, 58, 44, 203)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__7 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__7_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__8_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__8_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__8_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__8_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__8_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__14_value),LEAN_SCALAR_PTR_LITERAL(200, 231, 0, 106, 231, 212, 216, 123)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__8_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__8_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__5_value),LEAN_SCALAR_PTR_LITERAL(179, 2, 228, 17, 21, 189, 90, 163)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__8 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__8_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__9_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__8_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__9 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__9_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__10_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 0}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__8_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__10 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__10_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__11_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__10_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__11 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__11_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__12_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__9_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__11_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__12 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__12_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__13_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "null"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__13 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__13_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__14_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__13_value),LEAN_SCALAR_PTR_LITERAL(24, 58, 49, 223, 146, 207, 197, 136)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__14 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__14_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__15_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 3, .m_data = "act"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__15 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__15_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__17_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__15_value),LEAN_SCALAR_PTR_LITERAL(124, 78, 98, 246, 138, 195, 132, 89)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__17 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__17_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__18_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__15_value),LEAN_SCALAR_PTR_LITERAL(124, 78, 98, 246, 138, 195, 132, 89)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__18 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__18_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 2, .m_data = "_@"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__20_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__18_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(117, 148, 74, 90, 234, 131, 169, 101)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__20 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__20_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__21_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__20_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(182, 216, 52, 31, 135, 50, 234, 216)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__21 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__21_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__22_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__21_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(81, 161, 148, 179, 210, 48, 146, 13)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__22 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__22_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__23_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__22_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(104, 156, 103, 134, 4, 71, 39, 247)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__23 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__23_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__24_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__23_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(203, 133, 223, 130, 228, 39, 110, 13)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__24 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__24_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__25_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__25;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 8, .m_capacity = 8, .m_length = 7, .m_data = "_hygCtx"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__27_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__27;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "_hyg"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__29_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__29;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__30_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__30;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__31_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__31;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__33_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "dact"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__33 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__33_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__35_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__33_value),LEAN_SCALAR_PTR_LITERAL(191, 220, 109, 17, 224, 235, 183, 89)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__35 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__35_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__36_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__33_value),LEAN_SCALAR_PTR_LITERAL(191, 220, 109, 17, 224, 235, 183, 89)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__36 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__36_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__37_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__36_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(74, 137, 230, 183, 144, 206, 65, 93)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__37 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__37_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__38_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__37_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(117, 206, 247, 83, 204, 166, 7, 126)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__38 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__38_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__39_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__38_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(38, 41, 11, 6, 151, 177, 144, 108)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__39 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__39_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__40_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__39_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(43, 142, 123, 219, 120, 235, 124, 16)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__40 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__40_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__41_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__40_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(204, 61, 221, 26, 59, 52, 245, 118)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__41 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__41_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__42_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__42;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__43_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__43;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__44_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__44;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__45_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__45;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__46_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__46;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__48_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 2, .m_data = "dl"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__48 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__48_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__50_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__48_value),LEAN_SCALAR_PTR_LITERAL(51, 69, 94, 51, 60, 38, 191, 139)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__50 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__50_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__51_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__48_value),LEAN_SCALAR_PTR_LITERAL(51, 69, 94, 51, 60, 38, 191, 139)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__51 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__51_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__52_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__51_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(198, 244, 12, 141, 254, 92, 7, 88)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__52 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__52_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__53_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__52_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(241, 178, 133, 170, 206, 162, 209, 27)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__53 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__53_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__54_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__53_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(82, 49, 55, 253, 195, 140, 14, 114)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__54 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__54_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__55_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__54_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(39, 41, 75, 149, 160, 247, 193, 42)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__55 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__55_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__56_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__55_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(208, 255, 7, 56, 167, 192, 186, 141)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__56 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__56_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__57_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__57;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__58_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__58;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__59_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__59;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__60_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__60;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__61_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__61;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__63_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 2, .m_data = "sc"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__63 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__63_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__65_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__63_value),LEAN_SCALAR_PTR_LITERAL(139, 146, 161, 102, 226, 36, 226, 14)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__65 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__65_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__66_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__63_value),LEAN_SCALAR_PTR_LITERAL(139, 146, 161, 102, 226, 36, 226, 14)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__66 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__66_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__67_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__66_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(78, 84, 218, 221, 135, 132, 118, 13)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__67 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__67_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__68_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__67_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(201, 123, 242, 208, 159, 43, 132, 15)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__68 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__68_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__69_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__68_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(154, 179, 153, 42, 28, 198, 78, 247)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__69 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__69_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__70_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__69_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(191, 86, 228, 217, 96, 140, 180, 40)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__70 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__70_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__71_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__70_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(168, 155, 118, 245, 3, 62, 27, 87)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__71 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__71_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__72_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__72;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__73_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__73;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__74_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__74;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__75_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__75;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__76_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__76;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__78_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 2, .m_capacity = 2, .m_length = 1, .m_data = "c"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__78 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__78_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__80_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__78_value),LEAN_SCALAR_PTR_LITERAL(38, 183, 255, 58, 84, 31, 100, 5)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__80 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__80_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__81_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__78_value),LEAN_SCALAR_PTR_LITERAL(38, 183, 255, 58, 84, 31, 100, 5)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__81 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__81_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__82_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__81_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(87, 171, 57, 121, 223, 64, 160, 200)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__82 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__82_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__83_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__82_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(44, 59, 78, 19, 94, 76, 197, 147)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__83 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__83_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__84_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__83_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(163, 235, 204, 53, 18, 91, 184, 66)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__84 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__84_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__85_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__84_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(194, 29, 197, 110, 124, 96, 222, 144)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__85 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__85_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__86_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__85_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(25, 185, 246, 158, 163, 27, 25, 129)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__86 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__86_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__87_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__87;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__88_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__88;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__89_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__89;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__90_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__90;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__91_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__91;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__93_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 2, .m_data = "ηu"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__93 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__93_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__95_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__93_value),LEAN_SCALAR_PTR_LITERAL(86, 219, 110, 159, 70, 221, 254, 65)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__95 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__95_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__96_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__93_value),LEAN_SCALAR_PTR_LITERAL(86, 219, 110, 159, 70, 221, 254, 65)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__96 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__96_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__97_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__96_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(167, 104, 104, 249, 88, 45, 251, 81)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__97 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__97_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__98_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__97_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(124, 85, 165, 83, 69, 41, 87, 246)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__98 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__98_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__99_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__98_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(19, 223, 72, 122, 97, 102, 2, 248)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__99 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__99_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__100_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__99_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(82, 32, 151, 1, 3, 199, 33, 155)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__100 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__100_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__101_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__100_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(73, 123, 67, 165, 189, 241, 0, 187)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__101 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__101_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__102_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__102;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__103_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__103;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__104_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__104;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__105_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__105;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__106_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__106;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__108_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 2, .m_data = "ηW"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__108 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__108_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__110_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__108_value),LEAN_SCALAR_PTR_LITERAL(166, 247, 104, 75, 190, 3, 70, 195)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__110 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__110_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__111_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__108_value),LEAN_SCALAR_PTR_LITERAL(166, 247, 104, 75, 190, 3, 70, 195)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__111 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__111_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__112_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__111_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(215, 53, 142, 40, 101, 14, 100, 157)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__112 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__112_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__113_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__112_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(172, 183, 0, 202, 70, 179, 106, 177)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__113 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__113_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__114_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__113_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(35, 50, 216, 254, 104, 55, 194, 111)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__114 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__114_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__115_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__114_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(66, 101, 188, 57, 81, 37, 228, 146)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__115 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__115_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__116_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__115_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(153, 107, 112, 52, 14, 199, 246, 57)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__116 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__116_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__117_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__117;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__118_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__118;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__119_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__119;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__120_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__120;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__121_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__121;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__123_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 2, .m_data = "ηv"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__123 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__123_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__125_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__123_value),LEAN_SCALAR_PTR_LITERAL(149, 225, 41, 176, 201, 99, 206, 47)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__125 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__125_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__126_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__123_value),LEAN_SCALAR_PTR_LITERAL(149, 225, 41, 176, 201, 99, 206, 47)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__126 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__126_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__127_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__126_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(40, 223, 254, 238, 251, 86, 184, 204)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__127 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__127_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__128_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__127_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(191, 247, 182, 255, 43, 49, 60, 133)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__128 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__128_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__129_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__128_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(20, 156, 152, 225, 184, 117, 178, 115)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__129 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__129_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__130_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__129_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(17, 8, 78, 186, 14, 97, 153, 33)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__130 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__130_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__131_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__130_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(158, 7, 136, 120, 147, 247, 104, 40)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__131 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__131_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__132_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__132;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__133_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__133;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__134_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__134;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__135_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__135;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__136_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__136;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__138_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 1, .m_data = "γ"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__138 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__138_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__140_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__138_value),LEAN_SCALAR_PTR_LITERAL(87, 187, 15, 74, 86, 164, 229, 138)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__140 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__140_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__141_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__138_value),LEAN_SCALAR_PTR_LITERAL(87, 187, 15, 74, 86, 164, 229, 138)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__141 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__141_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__142_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__141_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(18, 95, 227, 87, 216, 137, 104, 144)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__142 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__142_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__143_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__142_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(45, 189, 154, 245, 98, 126, 144, 52)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__143 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__143_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__144_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__143_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(14, 172, 159, 15, 78, 208, 20, 152)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__144 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__144_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__145_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__144_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(227, 119, 45, 216, 58, 49, 127, 221)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__145 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__145_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__146_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__145_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(228, 254, 61, 58, 70, 97, 113, 175)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__146 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__146_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__147_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__147;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__148_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__148;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__149_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__149;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__150_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__150;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__151_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__151;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__153_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 2, .m_capacity = 2, .m_length = 1, .m_data = "L"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__153 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__153_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__155_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__153_value),LEAN_SCALAR_PTR_LITERAL(177, 109, 157, 99, 170, 114, 243, 148)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__155 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__155_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__156_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__153_value),LEAN_SCALAR_PTR_LITERAL(177, 109, 157, 99, 170, 114, 243, 148)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__156 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__156_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__157_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__156_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(28, 228, 238, 215, 143, 34, 241, 112)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__157 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__157_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__158_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__157_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(3, 243, 108, 153, 209, 22, 231, 225)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__158 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__158_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__159_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__158_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(216, 239, 130, 30, 32, 234, 40, 78)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__159 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__159_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__160_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__159_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(213, 212, 102, 42, 7, 246, 222, 233)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__160 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__160_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__161_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__160_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(10, 16, 228, 122, 246, 112, 124, 101)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__161 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__161_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__162_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__162;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__163_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__163;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__164_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__164;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__165_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__165;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__166_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__166;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__168_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 2, .m_capacity = 2, .m_length = 1, .m_data = "T"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__168 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__168_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__170_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__168_value),LEAN_SCALAR_PTR_LITERAL(135, 253, 241, 228, 175, 24, 236, 176)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__170 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__170_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__171_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__168_value),LEAN_SCALAR_PTR_LITERAL(135, 253, 241, 228, 175, 24, 236, 176)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__171 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__171_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__172_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__171_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(162, 71, 28, 251, 248, 83, 241, 194)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__172 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__172_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__173_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__172_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(189, 99, 143, 131, 138, 134, 223, 42)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__173 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__173_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__174_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__173_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(62, 235, 252, 79, 114, 232, 46, 200)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__174 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__174_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__175_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__174_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(51, 146, 213, 79, 218, 0, 226, 68)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__175 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__175_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__176_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__175_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(212, 83, 212, 84, 58, 74, 174, 179)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__176 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__176_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__177_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__177;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__178_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__178;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__179_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__179;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__180_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__180;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__181_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__181;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182;
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___boxed(lean_object*, lean_object*, lean_object*);
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 6, .m_capacity = 6, .m_length = 5, .m_data = "ident"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___closed__0 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___closed__0_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___closed__1_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(52, 159, 208, 51, 14, 60, 6, 71)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___closed__1 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___closed__1_value;
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___boxed(lean_object*, lean_object*, lean_object*);
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "termRW"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__0 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__0_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__1_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__15_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__0_value),LEAN_SCALAR_PTR_LITERAL(179, 195, 70, 222, 143, 75, 133, 72)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__1 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__1_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__2_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 2, .m_data = "RW"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__2 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__2_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__3_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 5}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__2_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__3 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__3_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__4_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*3 + 0, .m_other = 3, .m_tag = 3}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__1_value),((lean_object*)(((size_t)(1024) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__3_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__4 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__4_value;
+LEAN_EXPORT const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__4_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 3, .m_data = "rRw"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__0 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__0_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__1_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__1;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__2_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(251, 45, 157, 54, 63, 226, 4, 180)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__2 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__2_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__3_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__3_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__3_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__3_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__3_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__14_value),LEAN_SCALAR_PTR_LITERAL(200, 231, 0, 106, 231, 212, 216, 123)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__3_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__3_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(236, 226, 81, 51, 171, 249, 112, 218)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__3 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__3_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__4_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__3_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__4 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__4_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__5_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__4_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__5 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__5_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__6_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 2, .m_data = "s0"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__6 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__6_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__7_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__7;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__8_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__6_value),LEAN_SCALAR_PTR_LITERAL(167, 29, 85, 188, 148, 4, 98, 192)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__8 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__8_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__9_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__6_value),LEAN_SCALAR_PTR_LITERAL(167, 29, 85, 188, 148, 4, 98, 192)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__9 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__9_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__10_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__9_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(66, 154, 77, 130, 138, 158, 214, 202)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__10 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__10_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__11_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__10_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(29, 96, 160, 177, 72, 190, 137, 226)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__11 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__11_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__12_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__11_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(94, 190, 126, 128, 5, 243, 101, 210)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__12 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__12_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__13_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__12_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(211, 189, 128, 21, 36, 3, 183, 223)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__13 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__13_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__14_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__13_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(52, 86, 218, 27, 211, 120, 190, 202)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__14 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__14_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__15_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__15;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__16_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__16;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__17_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__17;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__18_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__18;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__19_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__19;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__20_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__20;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__21_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 2, .m_data = "σv"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__21 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__21_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__22_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__22;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__23_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__21_value),LEAN_SCALAR_PTR_LITERAL(23, 144, 166, 189, 55, 44, 241, 177)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__23 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__23_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__24_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__21_value),LEAN_SCALAR_PTR_LITERAL(23, 144, 166, 189, 55, 44, 241, 177)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__24 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__24_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__25_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__24_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(210, 108, 124, 195, 209, 123, 104, 48)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__25 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__25_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__26_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__25_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(237, 29, 8, 150, 130, 251, 134, 70)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__26 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__26_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__27_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__26_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(78, 241, 171, 147, 59, 102, 7, 25)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__27 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__27_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__28_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__27_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(35, 220, 133, 30, 171, 214, 254, 23)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__28 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__28_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__29_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__28_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(36, 87, 59, 9, 195, 28, 86, 140)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__29 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__29_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__30_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__30;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__31_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__31;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__32_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__32;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__33_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__33;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__34_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__34;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__35_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__35;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__36_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 2, .m_data = "Ws"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__36 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__36_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__37_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__37;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__38_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__36_value),LEAN_SCALAR_PTR_LITERAL(31, 154, 54, 135, 49, 180, 249, 62)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__38 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__38_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__39_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__36_value),LEAN_SCALAR_PTR_LITERAL(31, 154, 54, 135, 49, 180, 249, 62)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__39 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__39_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__40_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__39_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(42, 162, 67, 86, 101, 208, 39, 109)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__40 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__40_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__41_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__40_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(149, 195, 174, 153, 170, 178, 181, 137)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__41 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__41_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__42_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__41_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(134, 74, 193, 79, 195, 154, 222, 194)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__42 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__42_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__43_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__42_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(11, 240, 118, 81, 39, 240, 187, 212)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__43 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__43_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__44_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__43_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(108, 34, 57, 135, 75, 111, 13, 112)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__44 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__44_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__45_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__45;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__46_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__46;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__47_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__47;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__48_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__48;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__49_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__49;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__50_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__50;
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___boxed(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rRw__1(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rRw__1___boxed(lean_object*, lean_object*, lean_object*);
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "termMO"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__0 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__0_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__1_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__15_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__0_value),LEAN_SCALAR_PTR_LITERAL(155, 178, 135, 220, 147, 208, 133, 124)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__1 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__1_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__2_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 2, .m_data = "MO"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__2 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__2_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__3_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 5}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__2_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__3 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__3_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__4_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*3 + 0, .m_other = 3, .m_tag = 3}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__1_value),((lean_object*)(((size_t)(1024) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__3_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__4 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__4_value;
+LEAN_EXPORT const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__4_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 3, .m_data = "rMo"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__0 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__0_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__1_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__1;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__2_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(195, 214, 255, 150, 238, 87, 15, 40)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__2 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__2_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__3_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__3_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__3_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__3_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__3_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__14_value),LEAN_SCALAR_PTR_LITERAL(200, 231, 0, 106, 231, 212, 216, 123)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__3_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__3_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(212, 221, 106, 142, 87, 242, 110, 26)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__3 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__3_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__4_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__3_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__4 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__4_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__5_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__4_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__5 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__5_value;
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___boxed(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rMo__1(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rMo__1___boxed(lean_object*, lean_object*, lean_object*);
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "termST"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__0 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__0_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__1_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__15_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__0_value),LEAN_SCALAR_PTR_LITERAL(211, 246, 151, 84, 181, 151, 3, 218)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__1 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__1_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__2_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 2, .m_data = "ST"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__2 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__2_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__3_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 5}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__2_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__3 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__3_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__4_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*3 + 0, .m_other = 3, .m_tag = 3}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__1_value),((lean_object*)(((size_t)(1024) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__3_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__4 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__4_value;
+LEAN_EXPORT const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__4_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "rState"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__0 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__0_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__1_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__1;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__2_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(211, 57, 233, 135, 97, 154, 38, 204)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__2 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__2_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__3_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__3_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__3_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__3_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__3_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__14_value),LEAN_SCALAR_PTR_LITERAL(200, 231, 0, 106, 231, 212, 216, 123)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__3_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__3_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(196, 46, 3, 43, 167, 17, 83, 156)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__3 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__3_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__4_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__3_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__4 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__4_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__5_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 0}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__3_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__5 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__5_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__6_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__5_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__6 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__6_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__7_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__4_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__6_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__7 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__7_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__8_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 1, .m_data = "ε"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__8 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__8_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__9_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__9;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__10_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__8_value),LEAN_SCALAR_PTR_LITERAL(33, 165, 244, 238, 111, 145, 45, 77)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__10 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__10_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__11_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__8_value),LEAN_SCALAR_PTR_LITERAL(33, 165, 244, 238, 111, 145, 45, 77)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__11 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__11_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__12_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__11_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__19_value),LEAN_SCALAR_PTR_LITERAL(236, 26, 56, 205, 121, 166, 88, 228)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__12 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__12_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__13_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__12_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__2_value),LEAN_SCALAR_PTR_LITERAL(211, 164, 226, 60, 63, 207, 113, 227)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__13 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__13_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__14_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__13_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__4_value),LEAN_SCALAR_PTR_LITERAL(200, 10, 244, 202, 87, 210, 161, 174)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__14 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__14_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__15_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__14_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__6_value),LEAN_SCALAR_PTR_LITERAL(37, 79, 128, 128, 115, 220, 111, 183)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__15 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__15_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__16_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__15_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__8_value),LEAN_SCALAR_PTR_LITERAL(250, 72, 52, 130, 44, 239, 141, 155)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__16 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__16_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__17_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__17;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__18_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__18;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__19_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__19;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__20_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__20;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__21_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__21;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__22_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__22;
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___boxed(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rState__1(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rState__1___boxed(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_rState_match__1_splitter___redArg(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_rState_match__1_splitter___redArg___boxed(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_rState_match__1_splitter(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_rState_match__1_splitter___boxed(lean_object*, lean_object*, lean_object*, lean_object*);
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__6(void){
+_start:
+{
+lean_object* v___x_57_; lean_object* v___x_58_; 
+v___x_57_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__5));
+v___x_58_ = l_String_toRawSubstring_x27(v___x_57_);
+return v___x_58_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16(void){
+_start:
+{
+lean_object* v___x_81_; lean_object* v___x_82_; 
+v___x_81_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__15));
+v___x_82_ = l_String_toRawSubstring_x27(v___x_81_);
+return v___x_82_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__25(void){
+_start:
+{
+lean_object* v___x_104_; lean_object* v___x_105_; lean_object* v___x_106_; 
+v___x_104_ = lean_unsigned_to_nat(3393484196u);
+v___x_105_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__24));
+v___x_106_ = l_Lean_Name_num___override(v___x_105_, v___x_104_);
+return v___x_106_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__27(void){
+_start:
+{
+lean_object* v___x_108_; lean_object* v___x_109_; lean_object* v___x_110_; 
+v___x_108_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_109_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__25, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__25_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__25);
+v___x_110_ = l_Lean_Name_str___override(v___x_109_, v___x_108_);
+return v___x_110_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__29(void){
+_start:
+{
+lean_object* v___x_112_; lean_object* v___x_113_; lean_object* v___x_114_; 
+v___x_112_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_113_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__27, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__27_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__27);
+v___x_114_ = l_Lean_Name_str___override(v___x_113_, v___x_112_);
+return v___x_114_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__30(void){
+_start:
+{
+lean_object* v___x_115_; lean_object* v___x_116_; lean_object* v___x_117_; 
+v___x_115_ = lean_unsigned_to_nat(77u);
+v___x_116_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__29, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__29_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__29);
+v___x_117_ = l_Lean_Name_num___override(v___x_116_, v___x_115_);
+return v___x_117_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__31(void){
+_start:
+{
+lean_object* v___x_118_; lean_object* v___x_119_; lean_object* v___x_120_; 
+v___x_118_ = lean_box(0);
+v___x_119_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__30, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__30_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__30);
+v___x_120_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_120_, 0, v___x_119_);
+lean_ctor_set(v___x_120_, 1, v___x_118_);
+return v___x_120_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32(void){
+_start:
+{
+lean_object* v___x_121_; lean_object* v___x_122_; lean_object* v___x_123_; 
+v___x_121_ = lean_box(0);
+v___x_122_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__31, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__31_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__31);
+v___x_123_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_123_, 0, v___x_122_);
+lean_ctor_set(v___x_123_, 1, v___x_121_);
+return v___x_123_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34(void){
+_start:
+{
+lean_object* v___x_125_; lean_object* v___x_126_; 
+v___x_125_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__33));
+v___x_126_ = l_String_toRawSubstring_x27(v___x_125_);
+return v___x_126_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__42(void){
+_start:
+{
+lean_object* v___x_147_; lean_object* v___x_148_; lean_object* v___x_149_; 
+v___x_147_ = lean_unsigned_to_nat(3393484196u);
+v___x_148_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__41));
+v___x_149_ = l_Lean_Name_num___override(v___x_148_, v___x_147_);
+return v___x_149_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__43(void){
+_start:
+{
+lean_object* v___x_150_; lean_object* v___x_151_; lean_object* v___x_152_; 
+v___x_150_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_151_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__42, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__42_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__42);
+v___x_152_ = l_Lean_Name_str___override(v___x_151_, v___x_150_);
+return v___x_152_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__44(void){
+_start:
+{
+lean_object* v___x_153_; lean_object* v___x_154_; lean_object* v___x_155_; 
+v___x_153_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_154_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__43, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__43_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__43);
+v___x_155_ = l_Lean_Name_str___override(v___x_154_, v___x_153_);
+return v___x_155_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__45(void){
+_start:
+{
+lean_object* v___x_156_; lean_object* v___x_157_; lean_object* v___x_158_; 
+v___x_156_ = lean_unsigned_to_nat(78u);
+v___x_157_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__44, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__44_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__44);
+v___x_158_ = l_Lean_Name_num___override(v___x_157_, v___x_156_);
+return v___x_158_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__46(void){
+_start:
+{
+lean_object* v___x_159_; lean_object* v___x_160_; lean_object* v___x_161_; 
+v___x_159_ = lean_box(0);
+v___x_160_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__45, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__45_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__45);
+v___x_161_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_161_, 0, v___x_160_);
+lean_ctor_set(v___x_161_, 1, v___x_159_);
+return v___x_161_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47(void){
+_start:
+{
+lean_object* v___x_162_; lean_object* v___x_163_; lean_object* v___x_164_; 
+v___x_162_ = lean_box(0);
+v___x_163_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__46, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__46_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__46);
+v___x_164_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_164_, 0, v___x_163_);
+lean_ctor_set(v___x_164_, 1, v___x_162_);
+return v___x_164_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49(void){
+_start:
+{
+lean_object* v___x_166_; lean_object* v___x_167_; 
+v___x_166_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__48));
+v___x_167_ = l_String_toRawSubstring_x27(v___x_166_);
+return v___x_167_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__57(void){
+_start:
+{
+lean_object* v___x_188_; lean_object* v___x_189_; lean_object* v___x_190_; 
+v___x_188_ = lean_unsigned_to_nat(3393484196u);
+v___x_189_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__56));
+v___x_190_ = l_Lean_Name_num___override(v___x_189_, v___x_188_);
+return v___x_190_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__58(void){
+_start:
+{
+lean_object* v___x_191_; lean_object* v___x_192_; lean_object* v___x_193_; 
+v___x_191_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_192_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__57, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__57_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__57);
+v___x_193_ = l_Lean_Name_str___override(v___x_192_, v___x_191_);
+return v___x_193_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__59(void){
+_start:
+{
+lean_object* v___x_194_; lean_object* v___x_195_; lean_object* v___x_196_; 
+v___x_194_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_195_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__58, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__58_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__58);
+v___x_196_ = l_Lean_Name_str___override(v___x_195_, v___x_194_);
+return v___x_196_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__60(void){
+_start:
+{
+lean_object* v___x_197_; lean_object* v___x_198_; lean_object* v___x_199_; 
+v___x_197_ = lean_unsigned_to_nat(79u);
+v___x_198_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__59, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__59_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__59);
+v___x_199_ = l_Lean_Name_num___override(v___x_198_, v___x_197_);
+return v___x_199_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__61(void){
+_start:
+{
+lean_object* v___x_200_; lean_object* v___x_201_; lean_object* v___x_202_; 
+v___x_200_ = lean_box(0);
+v___x_201_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__60, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__60_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__60);
+v___x_202_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_202_, 0, v___x_201_);
+lean_ctor_set(v___x_202_, 1, v___x_200_);
+return v___x_202_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62(void){
+_start:
+{
+lean_object* v___x_203_; lean_object* v___x_204_; lean_object* v___x_205_; 
+v___x_203_ = lean_box(0);
+v___x_204_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__61, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__61_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__61);
+v___x_205_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_205_, 0, v___x_204_);
+lean_ctor_set(v___x_205_, 1, v___x_203_);
+return v___x_205_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64(void){
+_start:
+{
+lean_object* v___x_207_; lean_object* v___x_208_; 
+v___x_207_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__63));
+v___x_208_ = l_String_toRawSubstring_x27(v___x_207_);
+return v___x_208_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__72(void){
+_start:
+{
+lean_object* v___x_229_; lean_object* v___x_230_; lean_object* v___x_231_; 
+v___x_229_ = lean_unsigned_to_nat(3393484196u);
+v___x_230_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__71));
+v___x_231_ = l_Lean_Name_num___override(v___x_230_, v___x_229_);
+return v___x_231_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__73(void){
+_start:
+{
+lean_object* v___x_232_; lean_object* v___x_233_; lean_object* v___x_234_; 
+v___x_232_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_233_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__72, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__72_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__72);
+v___x_234_ = l_Lean_Name_str___override(v___x_233_, v___x_232_);
+return v___x_234_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__74(void){
+_start:
+{
+lean_object* v___x_235_; lean_object* v___x_236_; lean_object* v___x_237_; 
+v___x_235_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_236_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__73, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__73_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__73);
+v___x_237_ = l_Lean_Name_str___override(v___x_236_, v___x_235_);
+return v___x_237_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__75(void){
+_start:
+{
+lean_object* v___x_238_; lean_object* v___x_239_; lean_object* v___x_240_; 
+v___x_238_ = lean_unsigned_to_nat(80u);
+v___x_239_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__74, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__74_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__74);
+v___x_240_ = l_Lean_Name_num___override(v___x_239_, v___x_238_);
+return v___x_240_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__76(void){
+_start:
+{
+lean_object* v___x_241_; lean_object* v___x_242_; lean_object* v___x_243_; 
+v___x_241_ = lean_box(0);
+v___x_242_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__75, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__75_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__75);
+v___x_243_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_243_, 0, v___x_242_);
+lean_ctor_set(v___x_243_, 1, v___x_241_);
+return v___x_243_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77(void){
+_start:
+{
+lean_object* v___x_244_; lean_object* v___x_245_; lean_object* v___x_246_; 
+v___x_244_ = lean_box(0);
+v___x_245_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__76, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__76_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__76);
+v___x_246_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_246_, 0, v___x_245_);
+lean_ctor_set(v___x_246_, 1, v___x_244_);
+return v___x_246_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79(void){
+_start:
+{
+lean_object* v___x_248_; lean_object* v___x_249_; 
+v___x_248_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__78));
+v___x_249_ = l_String_toRawSubstring_x27(v___x_248_);
+return v___x_249_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__87(void){
+_start:
+{
+lean_object* v___x_270_; lean_object* v___x_271_; lean_object* v___x_272_; 
+v___x_270_ = lean_unsigned_to_nat(3393484196u);
+v___x_271_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__86));
+v___x_272_ = l_Lean_Name_num___override(v___x_271_, v___x_270_);
+return v___x_272_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__88(void){
+_start:
+{
+lean_object* v___x_273_; lean_object* v___x_274_; lean_object* v___x_275_; 
+v___x_273_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_274_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__87, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__87_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__87);
+v___x_275_ = l_Lean_Name_str___override(v___x_274_, v___x_273_);
+return v___x_275_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__89(void){
+_start:
+{
+lean_object* v___x_276_; lean_object* v___x_277_; lean_object* v___x_278_; 
+v___x_276_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_277_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__88, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__88_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__88);
+v___x_278_ = l_Lean_Name_str___override(v___x_277_, v___x_276_);
+return v___x_278_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__90(void){
+_start:
+{
+lean_object* v___x_279_; lean_object* v___x_280_; lean_object* v___x_281_; 
+v___x_279_ = lean_unsigned_to_nat(82u);
+v___x_280_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__89, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__89_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__89);
+v___x_281_ = l_Lean_Name_num___override(v___x_280_, v___x_279_);
+return v___x_281_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__91(void){
+_start:
+{
+lean_object* v___x_282_; lean_object* v___x_283_; lean_object* v___x_284_; 
+v___x_282_ = lean_box(0);
+v___x_283_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__90, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__90_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__90);
+v___x_284_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_284_, 0, v___x_283_);
+lean_ctor_set(v___x_284_, 1, v___x_282_);
+return v___x_284_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92(void){
+_start:
+{
+lean_object* v___x_285_; lean_object* v___x_286_; lean_object* v___x_287_; 
+v___x_285_ = lean_box(0);
+v___x_286_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__91, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__91_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__91);
+v___x_287_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_287_, 0, v___x_286_);
+lean_ctor_set(v___x_287_, 1, v___x_285_);
+return v___x_287_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94(void){
+_start:
+{
+lean_object* v___x_289_; lean_object* v___x_290_; 
+v___x_289_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__93));
+v___x_290_ = l_String_toRawSubstring_x27(v___x_289_);
+return v___x_290_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__102(void){
+_start:
+{
+lean_object* v___x_311_; lean_object* v___x_312_; lean_object* v___x_313_; 
+v___x_311_ = lean_unsigned_to_nat(3393484196u);
+v___x_312_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__101));
+v___x_313_ = l_Lean_Name_num___override(v___x_312_, v___x_311_);
+return v___x_313_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__103(void){
+_start:
+{
+lean_object* v___x_314_; lean_object* v___x_315_; lean_object* v___x_316_; 
+v___x_314_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_315_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__102, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__102_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__102);
+v___x_316_ = l_Lean_Name_str___override(v___x_315_, v___x_314_);
+return v___x_316_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__104(void){
+_start:
+{
+lean_object* v___x_317_; lean_object* v___x_318_; lean_object* v___x_319_; 
+v___x_317_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_318_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__103, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__103_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__103);
+v___x_319_ = l_Lean_Name_str___override(v___x_318_, v___x_317_);
+return v___x_319_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__105(void){
+_start:
+{
+lean_object* v___x_320_; lean_object* v___x_321_; lean_object* v___x_322_; 
+v___x_320_ = lean_unsigned_to_nat(83u);
+v___x_321_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__104, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__104_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__104);
+v___x_322_ = l_Lean_Name_num___override(v___x_321_, v___x_320_);
+return v___x_322_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__106(void){
+_start:
+{
+lean_object* v___x_323_; lean_object* v___x_324_; lean_object* v___x_325_; 
+v___x_323_ = lean_box(0);
+v___x_324_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__105, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__105_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__105);
+v___x_325_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_325_, 0, v___x_324_);
+lean_ctor_set(v___x_325_, 1, v___x_323_);
+return v___x_325_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107(void){
+_start:
+{
+lean_object* v___x_326_; lean_object* v___x_327_; lean_object* v___x_328_; 
+v___x_326_ = lean_box(0);
+v___x_327_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__106, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__106_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__106);
+v___x_328_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_328_, 0, v___x_327_);
+lean_ctor_set(v___x_328_, 1, v___x_326_);
+return v___x_328_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109(void){
+_start:
+{
+lean_object* v___x_330_; lean_object* v___x_331_; 
+v___x_330_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__108));
+v___x_331_ = l_String_toRawSubstring_x27(v___x_330_);
+return v___x_331_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__117(void){
+_start:
+{
+lean_object* v___x_352_; lean_object* v___x_353_; lean_object* v___x_354_; 
+v___x_352_ = lean_unsigned_to_nat(3393484196u);
+v___x_353_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__116));
+v___x_354_ = l_Lean_Name_num___override(v___x_353_, v___x_352_);
+return v___x_354_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__118(void){
+_start:
+{
+lean_object* v___x_355_; lean_object* v___x_356_; lean_object* v___x_357_; 
+v___x_355_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_356_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__117, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__117_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__117);
+v___x_357_ = l_Lean_Name_str___override(v___x_356_, v___x_355_);
+return v___x_357_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__119(void){
+_start:
+{
+lean_object* v___x_358_; lean_object* v___x_359_; lean_object* v___x_360_; 
+v___x_358_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_359_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__118, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__118_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__118);
+v___x_360_ = l_Lean_Name_str___override(v___x_359_, v___x_358_);
+return v___x_360_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__120(void){
+_start:
+{
+lean_object* v___x_361_; lean_object* v___x_362_; lean_object* v___x_363_; 
+v___x_361_ = lean_unsigned_to_nat(84u);
+v___x_362_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__119, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__119_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__119);
+v___x_363_ = l_Lean_Name_num___override(v___x_362_, v___x_361_);
+return v___x_363_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__121(void){
+_start:
+{
+lean_object* v___x_364_; lean_object* v___x_365_; lean_object* v___x_366_; 
+v___x_364_ = lean_box(0);
+v___x_365_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__120, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__120_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__120);
+v___x_366_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_366_, 0, v___x_365_);
+lean_ctor_set(v___x_366_, 1, v___x_364_);
+return v___x_366_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122(void){
+_start:
+{
+lean_object* v___x_367_; lean_object* v___x_368_; lean_object* v___x_369_; 
+v___x_367_ = lean_box(0);
+v___x_368_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__121, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__121_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__121);
+v___x_369_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_369_, 0, v___x_368_);
+lean_ctor_set(v___x_369_, 1, v___x_367_);
+return v___x_369_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124(void){
+_start:
+{
+lean_object* v___x_371_; lean_object* v___x_372_; 
+v___x_371_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__123));
+v___x_372_ = l_String_toRawSubstring_x27(v___x_371_);
+return v___x_372_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__132(void){
+_start:
+{
+lean_object* v___x_393_; lean_object* v___x_394_; lean_object* v___x_395_; 
+v___x_393_ = lean_unsigned_to_nat(3393484196u);
+v___x_394_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__131));
+v___x_395_ = l_Lean_Name_num___override(v___x_394_, v___x_393_);
+return v___x_395_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__133(void){
+_start:
+{
+lean_object* v___x_396_; lean_object* v___x_397_; lean_object* v___x_398_; 
+v___x_396_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_397_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__132, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__132_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__132);
+v___x_398_ = l_Lean_Name_str___override(v___x_397_, v___x_396_);
+return v___x_398_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__134(void){
+_start:
+{
+lean_object* v___x_399_; lean_object* v___x_400_; lean_object* v___x_401_; 
+v___x_399_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_400_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__133, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__133_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__133);
+v___x_401_ = l_Lean_Name_str___override(v___x_400_, v___x_399_);
+return v___x_401_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__135(void){
+_start:
+{
+lean_object* v___x_402_; lean_object* v___x_403_; lean_object* v___x_404_; 
+v___x_402_ = lean_unsigned_to_nat(85u);
+v___x_403_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__134, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__134_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__134);
+v___x_404_ = l_Lean_Name_num___override(v___x_403_, v___x_402_);
+return v___x_404_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__136(void){
+_start:
+{
+lean_object* v___x_405_; lean_object* v___x_406_; lean_object* v___x_407_; 
+v___x_405_ = lean_box(0);
+v___x_406_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__135, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__135_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__135);
+v___x_407_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_407_, 0, v___x_406_);
+lean_ctor_set(v___x_407_, 1, v___x_405_);
+return v___x_407_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137(void){
+_start:
+{
+lean_object* v___x_408_; lean_object* v___x_409_; lean_object* v___x_410_; 
+v___x_408_ = lean_box(0);
+v___x_409_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__136, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__136_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__136);
+v___x_410_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_410_, 0, v___x_409_);
+lean_ctor_set(v___x_410_, 1, v___x_408_);
+return v___x_410_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139(void){
+_start:
+{
+lean_object* v___x_412_; lean_object* v___x_413_; 
+v___x_412_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__138));
+v___x_413_ = l_String_toRawSubstring_x27(v___x_412_);
+return v___x_413_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__147(void){
+_start:
+{
+lean_object* v___x_434_; lean_object* v___x_435_; lean_object* v___x_436_; 
+v___x_434_ = lean_unsigned_to_nat(3393484196u);
+v___x_435_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__146));
+v___x_436_ = l_Lean_Name_num___override(v___x_435_, v___x_434_);
+return v___x_436_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__148(void){
+_start:
+{
+lean_object* v___x_437_; lean_object* v___x_438_; lean_object* v___x_439_; 
+v___x_437_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_438_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__147, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__147_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__147);
+v___x_439_ = l_Lean_Name_str___override(v___x_438_, v___x_437_);
+return v___x_439_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__149(void){
+_start:
+{
+lean_object* v___x_440_; lean_object* v___x_441_; lean_object* v___x_442_; 
+v___x_440_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_441_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__148, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__148_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__148);
+v___x_442_ = l_Lean_Name_str___override(v___x_441_, v___x_440_);
+return v___x_442_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__150(void){
+_start:
+{
+lean_object* v___x_443_; lean_object* v___x_444_; lean_object* v___x_445_; 
+v___x_443_ = lean_unsigned_to_nat(86u);
+v___x_444_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__149, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__149_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__149);
+v___x_445_ = l_Lean_Name_num___override(v___x_444_, v___x_443_);
+return v___x_445_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__151(void){
+_start:
+{
+lean_object* v___x_446_; lean_object* v___x_447_; lean_object* v___x_448_; 
+v___x_446_ = lean_box(0);
+v___x_447_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__150, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__150_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__150);
+v___x_448_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_448_, 0, v___x_447_);
+lean_ctor_set(v___x_448_, 1, v___x_446_);
+return v___x_448_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152(void){
+_start:
+{
+lean_object* v___x_449_; lean_object* v___x_450_; lean_object* v___x_451_; 
+v___x_449_ = lean_box(0);
+v___x_450_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__151, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__151_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__151);
+v___x_451_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_451_, 0, v___x_450_);
+lean_ctor_set(v___x_451_, 1, v___x_449_);
+return v___x_451_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154(void){
+_start:
+{
+lean_object* v___x_453_; lean_object* v___x_454_; 
+v___x_453_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__153));
+v___x_454_ = l_String_toRawSubstring_x27(v___x_453_);
+return v___x_454_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__162(void){
+_start:
+{
+lean_object* v___x_475_; lean_object* v___x_476_; lean_object* v___x_477_; 
+v___x_475_ = lean_unsigned_to_nat(3393484196u);
+v___x_476_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__161));
+v___x_477_ = l_Lean_Name_num___override(v___x_476_, v___x_475_);
+return v___x_477_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__163(void){
+_start:
+{
+lean_object* v___x_478_; lean_object* v___x_479_; lean_object* v___x_480_; 
+v___x_478_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_479_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__162, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__162_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__162);
+v___x_480_ = l_Lean_Name_str___override(v___x_479_, v___x_478_);
+return v___x_480_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__164(void){
+_start:
+{
+lean_object* v___x_481_; lean_object* v___x_482_; lean_object* v___x_483_; 
+v___x_481_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_482_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__163, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__163_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__163);
+v___x_483_ = l_Lean_Name_str___override(v___x_482_, v___x_481_);
+return v___x_483_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__165(void){
+_start:
+{
+lean_object* v___x_484_; lean_object* v___x_485_; lean_object* v___x_486_; 
+v___x_484_ = lean_unsigned_to_nat(89u);
+v___x_485_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__164, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__164_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__164);
+v___x_486_ = l_Lean_Name_num___override(v___x_485_, v___x_484_);
+return v___x_486_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__166(void){
+_start:
+{
+lean_object* v___x_487_; lean_object* v___x_488_; lean_object* v___x_489_; 
+v___x_487_ = lean_box(0);
+v___x_488_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__165, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__165_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__165);
+v___x_489_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_489_, 0, v___x_488_);
+lean_ctor_set(v___x_489_, 1, v___x_487_);
+return v___x_489_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167(void){
+_start:
+{
+lean_object* v___x_490_; lean_object* v___x_491_; lean_object* v___x_492_; 
+v___x_490_ = lean_box(0);
+v___x_491_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__166, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__166_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__166);
+v___x_492_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_492_, 0, v___x_491_);
+lean_ctor_set(v___x_492_, 1, v___x_490_);
+return v___x_492_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169(void){
+_start:
+{
+lean_object* v___x_494_; lean_object* v___x_495_; 
+v___x_494_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__168));
+v___x_495_ = l_String_toRawSubstring_x27(v___x_494_);
+return v___x_495_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__177(void){
+_start:
+{
+lean_object* v___x_516_; lean_object* v___x_517_; lean_object* v___x_518_; 
+v___x_516_ = lean_unsigned_to_nat(3393484196u);
+v___x_517_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__176));
+v___x_518_ = l_Lean_Name_num___override(v___x_517_, v___x_516_);
+return v___x_518_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__178(void){
+_start:
+{
+lean_object* v___x_519_; lean_object* v___x_520_; lean_object* v___x_521_; 
+v___x_519_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_520_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__177, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__177_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__177);
+v___x_521_ = l_Lean_Name_str___override(v___x_520_, v___x_519_);
+return v___x_521_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__179(void){
+_start:
+{
+lean_object* v___x_522_; lean_object* v___x_523_; lean_object* v___x_524_; 
+v___x_522_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_523_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__178, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__178_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__178);
+v___x_524_ = l_Lean_Name_str___override(v___x_523_, v___x_522_);
+return v___x_524_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__180(void){
+_start:
+{
+lean_object* v___x_525_; lean_object* v___x_526_; lean_object* v___x_527_; 
+v___x_525_ = lean_unsigned_to_nat(90u);
+v___x_526_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__179, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__179_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__179);
+v___x_527_ = l_Lean_Name_num___override(v___x_526_, v___x_525_);
+return v___x_527_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__181(void){
+_start:
+{
+lean_object* v___x_528_; lean_object* v___x_529_; lean_object* v___x_530_; 
+v___x_528_ = lean_box(0);
+v___x_529_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__180, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__180_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__180);
+v___x_530_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_530_, 0, v___x_529_);
+lean_ctor_set(v___x_530_, 1, v___x_528_);
+return v___x_530_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182(void){
+_start:
+{
+lean_object* v___x_531_; lean_object* v___x_532_; lean_object* v___x_533_; 
+v___x_531_ = lean_box(0);
+v___x_532_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__181, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__181_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__181);
+v___x_533_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_533_, 0, v___x_532_);
+lean_ctor_set(v___x_533_, 1, v___x_531_);
+return v___x_533_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1(lean_object* v_x_534_, lean_object* v_a_535_, lean_object* v_a_536_){
+_start:
+{
+lean_object* v___x_537_; uint8_t v___x_538_; 
+v___x_537_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__17));
+v___x_538_ = l_Lean_Syntax_isOfKind(v_x_534_, v___x_537_);
+if (v___x_538_ == 0)
+{
+lean_object* v___x_539_; lean_object* v___x_540_; 
+v___x_539_ = lean_box(1);
+v___x_540_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_540_, 0, v___x_539_);
+lean_ctor_set(v___x_540_, 1, v_a_536_);
+return v___x_540_;
+}
+else
+{
+lean_object* v_quotContext_541_; lean_object* v_currMacroScope_542_; lean_object* v_ref_543_; uint8_t v___x_544_; lean_object* v___x_545_; lean_object* v___x_546_; lean_object* v___x_547_; lean_object* v___x_548_; lean_object* v___x_549_; lean_object* v___x_550_; lean_object* v___x_551_; lean_object* v___x_552_; lean_object* v___x_553_; lean_object* v___x_554_; lean_object* v___x_555_; lean_object* v___x_556_; lean_object* v___x_557_; lean_object* v___x_558_; lean_object* v___x_559_; lean_object* v___x_560_; lean_object* v___x_561_; lean_object* v___x_562_; lean_object* v___x_563_; lean_object* v___x_564_; lean_object* v___x_565_; lean_object* v___x_566_; lean_object* v___x_567_; lean_object* v___x_568_; lean_object* v___x_569_; lean_object* v___x_570_; lean_object* v___x_571_; lean_object* v___x_572_; lean_object* v___x_573_; lean_object* v___x_574_; lean_object* v___x_575_; lean_object* v___x_576_; lean_object* v___x_577_; lean_object* v___x_578_; lean_object* v___x_579_; lean_object* v___x_580_; lean_object* v___x_581_; lean_object* v___x_582_; lean_object* v___x_583_; lean_object* v___x_584_; lean_object* v___x_585_; lean_object* v___x_586_; lean_object* v___x_587_; lean_object* v___x_588_; lean_object* v___x_589_; lean_object* v___x_590_; lean_object* v___x_591_; lean_object* v___x_592_; lean_object* v___x_593_; lean_object* v___x_594_; lean_object* v___x_595_; lean_object* v___x_596_; lean_object* v___x_597_; lean_object* v___x_598_; lean_object* v___x_599_; lean_object* v___x_600_; lean_object* v___x_601_; lean_object* v___x_602_; lean_object* v___x_603_; lean_object* v___x_604_; lean_object* v___x_605_; lean_object* v___x_606_; lean_object* v___x_607_; lean_object* v___x_608_; lean_object* v___x_609_; lean_object* v___x_610_; lean_object* v___x_611_; lean_object* v___x_612_; lean_object* v___x_613_; lean_object* v___x_614_; lean_object* v___x_615_; lean_object* v___x_616_; lean_object* v___x_617_; lean_object* v___x_618_; lean_object* v___x_619_; lean_object* v___x_620_; lean_object* v___x_621_; lean_object* v___x_622_; lean_object* v___x_623_; 
+v_quotContext_541_ = lean_ctor_get(v_a_535_, 1);
+v_currMacroScope_542_ = lean_ctor_get(v_a_535_, 2);
+v_ref_543_ = lean_ctor_get(v_a_535_, 5);
+v___x_544_ = 0;
+v___x_545_ = l_Lean_SourceInfo_fromRef(v_ref_543_, v___x_544_);
+v___x_546_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4));
+v___x_547_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__6, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__6_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__6);
+v___x_548_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__7));
+lean_inc_n(v_currMacroScope_542_, 12);
+lean_inc_n(v_quotContext_541_, 12);
+v___x_549_ = l_Lean_addMacroScope(v_quotContext_541_, v___x_548_, v_currMacroScope_542_);
+v___x_550_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__12));
+lean_inc_n(v___x_545_, 13);
+v___x_551_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_551_, 0, v___x_545_);
+lean_ctor_set(v___x_551_, 1, v___x_547_);
+lean_ctor_set(v___x_551_, 2, v___x_549_);
+lean_ctor_set(v___x_551_, 3, v___x_550_);
+v___x_552_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__14));
+v___x_553_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16);
+v___x_554_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__17));
+v___x_555_ = l_Lean_addMacroScope(v_quotContext_541_, v___x_554_, v_currMacroScope_542_);
+v___x_556_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32);
+v___x_557_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_557_, 0, v___x_545_);
+lean_ctor_set(v___x_557_, 1, v___x_553_);
+lean_ctor_set(v___x_557_, 2, v___x_555_);
+lean_ctor_set(v___x_557_, 3, v___x_556_);
+v___x_558_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34);
+v___x_559_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__35));
+v___x_560_ = l_Lean_addMacroScope(v_quotContext_541_, v___x_559_, v_currMacroScope_542_);
+v___x_561_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47);
+v___x_562_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_562_, 0, v___x_545_);
+lean_ctor_set(v___x_562_, 1, v___x_558_);
+lean_ctor_set(v___x_562_, 2, v___x_560_);
+lean_ctor_set(v___x_562_, 3, v___x_561_);
+v___x_563_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49);
+v___x_564_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__50));
+v___x_565_ = l_Lean_addMacroScope(v_quotContext_541_, v___x_564_, v_currMacroScope_542_);
+v___x_566_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62);
+v___x_567_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_567_, 0, v___x_545_);
+lean_ctor_set(v___x_567_, 1, v___x_563_);
+lean_ctor_set(v___x_567_, 2, v___x_565_);
+lean_ctor_set(v___x_567_, 3, v___x_566_);
+v___x_568_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64);
+v___x_569_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__65));
+v___x_570_ = l_Lean_addMacroScope(v_quotContext_541_, v___x_569_, v_currMacroScope_542_);
+v___x_571_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77);
+v___x_572_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_572_, 0, v___x_545_);
+lean_ctor_set(v___x_572_, 1, v___x_568_);
+lean_ctor_set(v___x_572_, 2, v___x_570_);
+lean_ctor_set(v___x_572_, 3, v___x_571_);
+v___x_573_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79);
+v___x_574_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__80));
+v___x_575_ = l_Lean_addMacroScope(v_quotContext_541_, v___x_574_, v_currMacroScope_542_);
+v___x_576_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92);
+v___x_577_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_577_, 0, v___x_545_);
+lean_ctor_set(v___x_577_, 1, v___x_573_);
+lean_ctor_set(v___x_577_, 2, v___x_575_);
+lean_ctor_set(v___x_577_, 3, v___x_576_);
+v___x_578_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94);
+v___x_579_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__95));
+v___x_580_ = l_Lean_addMacroScope(v_quotContext_541_, v___x_579_, v_currMacroScope_542_);
+v___x_581_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107);
+v___x_582_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_582_, 0, v___x_545_);
+lean_ctor_set(v___x_582_, 1, v___x_578_);
+lean_ctor_set(v___x_582_, 2, v___x_580_);
+lean_ctor_set(v___x_582_, 3, v___x_581_);
+v___x_583_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109);
+v___x_584_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__110));
+v___x_585_ = l_Lean_addMacroScope(v_quotContext_541_, v___x_584_, v_currMacroScope_542_);
+v___x_586_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122);
+v___x_587_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_587_, 0, v___x_545_);
+lean_ctor_set(v___x_587_, 1, v___x_583_);
+lean_ctor_set(v___x_587_, 2, v___x_585_);
+lean_ctor_set(v___x_587_, 3, v___x_586_);
+v___x_588_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124);
+v___x_589_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__125));
+v___x_590_ = l_Lean_addMacroScope(v_quotContext_541_, v___x_589_, v_currMacroScope_542_);
+v___x_591_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137);
+v___x_592_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_592_, 0, v___x_545_);
+lean_ctor_set(v___x_592_, 1, v___x_588_);
+lean_ctor_set(v___x_592_, 2, v___x_590_);
+lean_ctor_set(v___x_592_, 3, v___x_591_);
+v___x_593_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139);
+v___x_594_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__140));
+v___x_595_ = l_Lean_addMacroScope(v_quotContext_541_, v___x_594_, v_currMacroScope_542_);
+v___x_596_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152);
+v___x_597_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_597_, 0, v___x_545_);
+lean_ctor_set(v___x_597_, 1, v___x_593_);
+lean_ctor_set(v___x_597_, 2, v___x_595_);
+lean_ctor_set(v___x_597_, 3, v___x_596_);
+v___x_598_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154);
+v___x_599_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__155));
+v___x_600_ = l_Lean_addMacroScope(v_quotContext_541_, v___x_599_, v_currMacroScope_542_);
+v___x_601_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167);
+v___x_602_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_602_, 0, v___x_545_);
+lean_ctor_set(v___x_602_, 1, v___x_598_);
+lean_ctor_set(v___x_602_, 2, v___x_600_);
+lean_ctor_set(v___x_602_, 3, v___x_601_);
+v___x_603_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169);
+v___x_604_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__170));
+v___x_605_ = l_Lean_addMacroScope(v_quotContext_541_, v___x_604_, v_currMacroScope_542_);
+v___x_606_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182);
+v___x_607_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_607_, 0, v___x_545_);
+lean_ctor_set(v___x_607_, 1, v___x_603_);
+lean_ctor_set(v___x_607_, 2, v___x_605_);
+lean_ctor_set(v___x_607_, 3, v___x_606_);
+v___x_608_ = lean_unsigned_to_nat(11u);
+v___x_609_ = lean_mk_empty_array_with_capacity(v___x_608_);
+v___x_610_ = lean_array_push(v___x_609_, v___x_557_);
+v___x_611_ = lean_array_push(v___x_610_, v___x_562_);
+v___x_612_ = lean_array_push(v___x_611_, v___x_567_);
+v___x_613_ = lean_array_push(v___x_612_, v___x_572_);
+v___x_614_ = lean_array_push(v___x_613_, v___x_577_);
+v___x_615_ = lean_array_push(v___x_614_, v___x_582_);
+v___x_616_ = lean_array_push(v___x_615_, v___x_587_);
+v___x_617_ = lean_array_push(v___x_616_, v___x_592_);
+v___x_618_ = lean_array_push(v___x_617_, v___x_597_);
+v___x_619_ = lean_array_push(v___x_618_, v___x_602_);
+v___x_620_ = lean_array_push(v___x_619_, v___x_607_);
+v___x_621_ = lean_alloc_ctor(1, 3, 0);
+lean_ctor_set(v___x_621_, 0, v___x_545_);
+lean_ctor_set(v___x_621_, 1, v___x_552_);
+lean_ctor_set(v___x_621_, 2, v___x_620_);
+v___x_622_ = l_Lean_Syntax_node2(v___x_545_, v___x_546_, v___x_551_, v___x_621_);
+v___x_623_ = lean_alloc_ctor(0, 2, 0);
+lean_ctor_set(v___x_623_, 0, v___x_622_);
+lean_ctor_set(v___x_623_, 1, v_a_536_);
+return v___x_623_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___boxed(lean_object* v_x_624_, lean_object* v_a_625_, lean_object* v_a_626_){
+_start:
+{
+lean_object* v_res_627_; 
+v_res_627_ = lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1(v_x_624_, v_a_625_, v_a_626_);
+lean_dec_ref(v_a_625_);
+return v_res_627_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1(lean_object* v_x_631_, lean_object* v_a_632_, lean_object* v_a_633_){
+_start:
+{
+lean_object* v___x_634_; uint8_t v___x_635_; 
+v___x_634_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4));
+lean_inc(v_x_631_);
+v___x_635_ = l_Lean_Syntax_isOfKind(v_x_631_, v___x_634_);
+if (v___x_635_ == 0)
+{
+lean_object* v___x_636_; lean_object* v___x_637_; 
+lean_dec(v_x_631_);
+v___x_636_ = lean_box(0);
+v___x_637_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_637_, 0, v___x_636_);
+lean_ctor_set(v___x_637_, 1, v_a_633_);
+return v___x_637_;
+}
+else
+{
+lean_object* v___x_638_; lean_object* v___x_639_; lean_object* v___x_640_; uint8_t v___x_641_; 
+v___x_638_ = lean_unsigned_to_nat(0u);
+v___x_639_ = l_Lean_Syntax_getArg(v_x_631_, v___x_638_);
+v___x_640_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___closed__1));
+lean_inc(v___x_639_);
+v___x_641_ = l_Lean_Syntax_isOfKind(v___x_639_, v___x_640_);
+if (v___x_641_ == 0)
+{
+lean_object* v___x_642_; lean_object* v___x_643_; 
+lean_dec(v___x_639_);
+lean_dec(v_x_631_);
+v___x_642_ = lean_box(0);
+v___x_643_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_643_, 0, v___x_642_);
+lean_ctor_set(v___x_643_, 1, v_a_633_);
+return v___x_643_;
+}
+else
+{
+lean_object* v___x_644_; lean_object* v___x_645_; lean_object* v___x_646_; uint8_t v___x_647_; 
+v___x_644_ = lean_unsigned_to_nat(1u);
+v___x_645_ = l_Lean_Syntax_getArg(v_x_631_, v___x_644_);
+lean_dec(v_x_631_);
+v___x_646_ = lean_unsigned_to_nat(11u);
+lean_inc(v___x_645_);
+v___x_647_ = l_Lean_Syntax_matchesNull(v___x_645_, v___x_646_);
+if (v___x_647_ == 0)
+{
+lean_object* v___x_648_; lean_object* v___x_649_; 
+lean_dec(v___x_645_);
+lean_dec(v___x_639_);
+v___x_648_ = lean_box(0);
+v___x_649_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_649_, 0, v___x_648_);
+lean_ctor_set(v___x_649_, 1, v_a_633_);
+return v___x_649_;
+}
+else
+{
+lean_object* v___x_650_; lean_object* v___x_651_; uint8_t v___x_652_; 
+v___x_650_ = l_Lean_Syntax_getArg(v___x_645_, v___x_638_);
+v___x_651_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__17));
+v___x_652_ = l_Lean_Syntax_matchesIdent(v___x_650_, v___x_651_);
+lean_dec(v___x_650_);
+if (v___x_652_ == 0)
+{
+lean_object* v___x_653_; lean_object* v___x_654_; 
+lean_dec(v___x_645_);
+lean_dec(v___x_639_);
+v___x_653_ = lean_box(0);
+v___x_654_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_654_, 0, v___x_653_);
+lean_ctor_set(v___x_654_, 1, v_a_633_);
+return v___x_654_;
+}
+else
+{
+lean_object* v___x_655_; lean_object* v___x_656_; uint8_t v___x_657_; 
+v___x_655_ = l_Lean_Syntax_getArg(v___x_645_, v___x_644_);
+v___x_656_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__35));
+v___x_657_ = l_Lean_Syntax_matchesIdent(v___x_655_, v___x_656_);
+lean_dec(v___x_655_);
+if (v___x_657_ == 0)
+{
+lean_object* v___x_658_; lean_object* v___x_659_; 
+lean_dec(v___x_645_);
+lean_dec(v___x_639_);
+v___x_658_ = lean_box(0);
+v___x_659_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_659_, 0, v___x_658_);
+lean_ctor_set(v___x_659_, 1, v_a_633_);
+return v___x_659_;
+}
+else
+{
+lean_object* v___x_660_; lean_object* v___x_661_; lean_object* v___x_662_; uint8_t v___x_663_; 
+v___x_660_ = lean_unsigned_to_nat(2u);
+v___x_661_ = l_Lean_Syntax_getArg(v___x_645_, v___x_660_);
+v___x_662_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__50));
+v___x_663_ = l_Lean_Syntax_matchesIdent(v___x_661_, v___x_662_);
+lean_dec(v___x_661_);
+if (v___x_663_ == 0)
+{
+lean_object* v___x_664_; lean_object* v___x_665_; 
+lean_dec(v___x_645_);
+lean_dec(v___x_639_);
+v___x_664_ = lean_box(0);
+v___x_665_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_665_, 0, v___x_664_);
+lean_ctor_set(v___x_665_, 1, v_a_633_);
+return v___x_665_;
+}
+else
+{
+lean_object* v___x_666_; lean_object* v___x_667_; lean_object* v___x_668_; uint8_t v___x_669_; 
+v___x_666_ = lean_unsigned_to_nat(3u);
+v___x_667_ = l_Lean_Syntax_getArg(v___x_645_, v___x_666_);
+v___x_668_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__65));
+v___x_669_ = l_Lean_Syntax_matchesIdent(v___x_667_, v___x_668_);
+lean_dec(v___x_667_);
+if (v___x_669_ == 0)
+{
+lean_object* v___x_670_; lean_object* v___x_671_; 
+lean_dec(v___x_645_);
+lean_dec(v___x_639_);
+v___x_670_ = lean_box(0);
+v___x_671_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_671_, 0, v___x_670_);
+lean_ctor_set(v___x_671_, 1, v_a_633_);
+return v___x_671_;
+}
+else
+{
+lean_object* v___x_672_; lean_object* v___x_673_; lean_object* v___x_674_; uint8_t v___x_675_; 
+v___x_672_ = lean_unsigned_to_nat(4u);
+v___x_673_ = l_Lean_Syntax_getArg(v___x_645_, v___x_672_);
+v___x_674_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__80));
+v___x_675_ = l_Lean_Syntax_matchesIdent(v___x_673_, v___x_674_);
+lean_dec(v___x_673_);
+if (v___x_675_ == 0)
+{
+lean_object* v___x_676_; lean_object* v___x_677_; 
+lean_dec(v___x_645_);
+lean_dec(v___x_639_);
+v___x_676_ = lean_box(0);
+v___x_677_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_677_, 0, v___x_676_);
+lean_ctor_set(v___x_677_, 1, v_a_633_);
+return v___x_677_;
+}
+else
+{
+lean_object* v___x_678_; lean_object* v___x_679_; lean_object* v___x_680_; uint8_t v___x_681_; 
+v___x_678_ = lean_unsigned_to_nat(5u);
+v___x_679_ = l_Lean_Syntax_getArg(v___x_645_, v___x_678_);
+v___x_680_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__95));
+v___x_681_ = l_Lean_Syntax_matchesIdent(v___x_679_, v___x_680_);
+lean_dec(v___x_679_);
+if (v___x_681_ == 0)
+{
+lean_object* v___x_682_; lean_object* v___x_683_; 
+lean_dec(v___x_645_);
+lean_dec(v___x_639_);
+v___x_682_ = lean_box(0);
+v___x_683_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_683_, 0, v___x_682_);
+lean_ctor_set(v___x_683_, 1, v_a_633_);
+return v___x_683_;
+}
+else
+{
+lean_object* v___x_684_; lean_object* v___x_685_; lean_object* v___x_686_; uint8_t v___x_687_; 
+v___x_684_ = lean_unsigned_to_nat(6u);
+v___x_685_ = l_Lean_Syntax_getArg(v___x_645_, v___x_684_);
+v___x_686_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__110));
+v___x_687_ = l_Lean_Syntax_matchesIdent(v___x_685_, v___x_686_);
+lean_dec(v___x_685_);
+if (v___x_687_ == 0)
+{
+lean_object* v___x_688_; lean_object* v___x_689_; 
+lean_dec(v___x_645_);
+lean_dec(v___x_639_);
+v___x_688_ = lean_box(0);
+v___x_689_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_689_, 0, v___x_688_);
+lean_ctor_set(v___x_689_, 1, v_a_633_);
+return v___x_689_;
+}
+else
+{
+lean_object* v___x_690_; lean_object* v___x_691_; lean_object* v___x_692_; uint8_t v___x_693_; 
+v___x_690_ = lean_unsigned_to_nat(7u);
+v___x_691_ = l_Lean_Syntax_getArg(v___x_645_, v___x_690_);
+v___x_692_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__125));
+v___x_693_ = l_Lean_Syntax_matchesIdent(v___x_691_, v___x_692_);
+lean_dec(v___x_691_);
+if (v___x_693_ == 0)
+{
+lean_object* v___x_694_; lean_object* v___x_695_; 
+lean_dec(v___x_645_);
+lean_dec(v___x_639_);
+v___x_694_ = lean_box(0);
+v___x_695_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_695_, 0, v___x_694_);
+lean_ctor_set(v___x_695_, 1, v_a_633_);
+return v___x_695_;
+}
+else
+{
+lean_object* v___x_696_; lean_object* v___x_697_; lean_object* v___x_698_; uint8_t v___x_699_; 
+v___x_696_ = lean_unsigned_to_nat(8u);
+v___x_697_ = l_Lean_Syntax_getArg(v___x_645_, v___x_696_);
+v___x_698_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__140));
+v___x_699_ = l_Lean_Syntax_matchesIdent(v___x_697_, v___x_698_);
+lean_dec(v___x_697_);
+if (v___x_699_ == 0)
+{
+lean_object* v___x_700_; lean_object* v___x_701_; 
+lean_dec(v___x_645_);
+lean_dec(v___x_639_);
+v___x_700_ = lean_box(0);
+v___x_701_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_701_, 0, v___x_700_);
+lean_ctor_set(v___x_701_, 1, v_a_633_);
+return v___x_701_;
+}
+else
+{
+lean_object* v___x_702_; lean_object* v___x_703_; lean_object* v___x_704_; uint8_t v___x_705_; 
+v___x_702_ = lean_unsigned_to_nat(9u);
+v___x_703_ = l_Lean_Syntax_getArg(v___x_645_, v___x_702_);
+v___x_704_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__155));
+v___x_705_ = l_Lean_Syntax_matchesIdent(v___x_703_, v___x_704_);
+lean_dec(v___x_703_);
+if (v___x_705_ == 0)
+{
+lean_object* v___x_706_; lean_object* v___x_707_; 
+lean_dec(v___x_645_);
+lean_dec(v___x_639_);
+v___x_706_ = lean_box(0);
+v___x_707_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_707_, 0, v___x_706_);
+lean_ctor_set(v___x_707_, 1, v_a_633_);
+return v___x_707_;
+}
+else
+{
+lean_object* v___x_708_; lean_object* v___x_709_; lean_object* v___x_710_; uint8_t v___x_711_; 
+v___x_708_ = lean_unsigned_to_nat(10u);
+v___x_709_ = l_Lean_Syntax_getArg(v___x_645_, v___x_708_);
+lean_dec(v___x_645_);
+v___x_710_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__170));
+v___x_711_ = l_Lean_Syntax_matchesIdent(v___x_709_, v___x_710_);
+lean_dec(v___x_709_);
+if (v___x_711_ == 0)
+{
+lean_object* v___x_712_; lean_object* v___x_713_; 
+lean_dec(v___x_639_);
+v___x_712_ = lean_box(0);
+v___x_713_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_713_, 0, v___x_712_);
+lean_ctor_set(v___x_713_, 1, v_a_633_);
+return v___x_713_;
+}
+else
+{
+lean_object* v_ref_714_; uint8_t v___x_715_; lean_object* v___x_716_; lean_object* v___x_717_; lean_object* v___x_718_; lean_object* v___x_719_; lean_object* v___x_720_; lean_object* v___x_721_; 
+v_ref_714_ = l_Lean_replaceRef(v___x_639_, v_a_632_);
+lean_dec(v___x_639_);
+v___x_715_ = 0;
+v___x_716_ = l_Lean_SourceInfo_fromRef(v_ref_714_, v___x_715_);
+lean_dec(v_ref_714_);
+v___x_717_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__17));
+v___x_718_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termVAL___closed__18));
+lean_inc(v___x_716_);
+v___x_719_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_719_, 0, v___x_716_);
+lean_ctor_set(v___x_719_, 1, v___x_718_);
+v___x_720_ = l_Lean_Syntax_node1(v___x_716_, v___x_717_, v___x_719_);
+v___x_721_ = lean_alloc_ctor(0, 2, 0);
+lean_ctor_set(v___x_721_, 0, v___x_720_);
+lean_ctor_set(v___x_721_, 1, v_a_633_);
+return v___x_721_;
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___boxed(lean_object* v_x_722_, lean_object* v_a_723_, lean_object* v_a_724_){
+_start:
+{
+lean_object* v_res_725_; 
+v_res_725_ = lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1(v_x_722_, v_a_723_, v_a_724_);
+lean_dec(v_a_723_);
+return v_res_725_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__1(void){
+_start:
+{
+lean_object* v___x_739_; lean_object* v___x_740_; 
+v___x_739_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__0));
+v___x_740_ = l_String_toRawSubstring_x27(v___x_739_);
+return v___x_740_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__7(void){
+_start:
+{
+lean_object* v___x_755_; lean_object* v___x_756_; 
+v___x_755_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__6));
+v___x_756_ = l_String_toRawSubstring_x27(v___x_755_);
+return v___x_756_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__15(void){
+_start:
+{
+lean_object* v___x_777_; lean_object* v___x_778_; lean_object* v___x_779_; 
+v___x_777_ = lean_unsigned_to_nat(3393484196u);
+v___x_778_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__14));
+v___x_779_ = l_Lean_Name_num___override(v___x_778_, v___x_777_);
+return v___x_779_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__16(void){
+_start:
+{
+lean_object* v___x_780_; lean_object* v___x_781_; lean_object* v___x_782_; 
+v___x_780_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_781_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__15, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__15_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__15);
+v___x_782_ = l_Lean_Name_str___override(v___x_781_, v___x_780_);
+return v___x_782_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__17(void){
+_start:
+{
+lean_object* v___x_783_; lean_object* v___x_784_; lean_object* v___x_785_; 
+v___x_783_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_784_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__16, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__16_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__16);
+v___x_785_ = l_Lean_Name_str___override(v___x_784_, v___x_783_);
+return v___x_785_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__18(void){
+_start:
+{
+lean_object* v___x_786_; lean_object* v___x_787_; lean_object* v___x_788_; 
+v___x_786_ = lean_unsigned_to_nat(87u);
+v___x_787_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__17, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__17_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__17);
+v___x_788_ = l_Lean_Name_num___override(v___x_787_, v___x_786_);
+return v___x_788_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__19(void){
+_start:
+{
+lean_object* v___x_789_; lean_object* v___x_790_; lean_object* v___x_791_; 
+v___x_789_ = lean_box(0);
+v___x_790_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__18, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__18_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__18);
+v___x_791_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_791_, 0, v___x_790_);
+lean_ctor_set(v___x_791_, 1, v___x_789_);
+return v___x_791_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__20(void){
+_start:
+{
+lean_object* v___x_792_; lean_object* v___x_793_; lean_object* v___x_794_; 
+v___x_792_ = lean_box(0);
+v___x_793_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__19, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__19_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__19);
+v___x_794_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_794_, 0, v___x_793_);
+lean_ctor_set(v___x_794_, 1, v___x_792_);
+return v___x_794_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__22(void){
+_start:
+{
+lean_object* v___x_796_; lean_object* v___x_797_; 
+v___x_796_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__21));
+v___x_797_ = l_String_toRawSubstring_x27(v___x_796_);
+return v___x_797_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__30(void){
+_start:
+{
+lean_object* v___x_818_; lean_object* v___x_819_; lean_object* v___x_820_; 
+v___x_818_ = lean_unsigned_to_nat(3393484196u);
+v___x_819_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__29));
+v___x_820_ = l_Lean_Name_num___override(v___x_819_, v___x_818_);
+return v___x_820_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__31(void){
+_start:
+{
+lean_object* v___x_821_; lean_object* v___x_822_; lean_object* v___x_823_; 
+v___x_821_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_822_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__30, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__30_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__30);
+v___x_823_ = l_Lean_Name_str___override(v___x_822_, v___x_821_);
+return v___x_823_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__32(void){
+_start:
+{
+lean_object* v___x_824_; lean_object* v___x_825_; lean_object* v___x_826_; 
+v___x_824_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_825_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__31, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__31_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__31);
+v___x_826_ = l_Lean_Name_str___override(v___x_825_, v___x_824_);
+return v___x_826_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__33(void){
+_start:
+{
+lean_object* v___x_827_; lean_object* v___x_828_; lean_object* v___x_829_; 
+v___x_827_ = lean_unsigned_to_nat(88u);
+v___x_828_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__32, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__32_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__32);
+v___x_829_ = l_Lean_Name_num___override(v___x_828_, v___x_827_);
+return v___x_829_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__34(void){
+_start:
+{
+lean_object* v___x_830_; lean_object* v___x_831_; lean_object* v___x_832_; 
+v___x_830_ = lean_box(0);
+v___x_831_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__33, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__33_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__33);
+v___x_832_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_832_, 0, v___x_831_);
+lean_ctor_set(v___x_832_, 1, v___x_830_);
+return v___x_832_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__35(void){
+_start:
+{
+lean_object* v___x_833_; lean_object* v___x_834_; lean_object* v___x_835_; 
+v___x_833_ = lean_box(0);
+v___x_834_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__34, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__34_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__34);
+v___x_835_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_835_, 0, v___x_834_);
+lean_ctor_set(v___x_835_, 1, v___x_833_);
+return v___x_835_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__37(void){
+_start:
+{
+lean_object* v___x_837_; lean_object* v___x_838_; 
+v___x_837_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__36));
+v___x_838_ = l_String_toRawSubstring_x27(v___x_837_);
+return v___x_838_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__45(void){
+_start:
+{
+lean_object* v___x_859_; lean_object* v___x_860_; lean_object* v___x_861_; 
+v___x_859_ = lean_unsigned_to_nat(3393484196u);
+v___x_860_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__44));
+v___x_861_ = l_Lean_Name_num___override(v___x_860_, v___x_859_);
+return v___x_861_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__46(void){
+_start:
+{
+lean_object* v___x_862_; lean_object* v___x_863_; lean_object* v___x_864_; 
+v___x_862_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_863_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__45, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__45_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__45);
+v___x_864_ = l_Lean_Name_str___override(v___x_863_, v___x_862_);
+return v___x_864_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__47(void){
+_start:
+{
+lean_object* v___x_865_; lean_object* v___x_866_; lean_object* v___x_867_; 
+v___x_865_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_866_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__46, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__46_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__46);
+v___x_867_ = l_Lean_Name_str___override(v___x_866_, v___x_865_);
+return v___x_867_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__48(void){
+_start:
+{
+lean_object* v___x_868_; lean_object* v___x_869_; lean_object* v___x_870_; 
+v___x_868_ = lean_unsigned_to_nat(92u);
+v___x_869_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__47, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__47_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__47);
+v___x_870_ = l_Lean_Name_num___override(v___x_869_, v___x_868_);
+return v___x_870_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__49(void){
+_start:
+{
+lean_object* v___x_871_; lean_object* v___x_872_; lean_object* v___x_873_; 
+v___x_871_ = lean_box(0);
+v___x_872_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__48, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__48_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__48);
+v___x_873_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_873_, 0, v___x_872_);
+lean_ctor_set(v___x_873_, 1, v___x_871_);
+return v___x_873_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__50(void){
+_start:
+{
+lean_object* v___x_874_; lean_object* v___x_875_; lean_object* v___x_876_; 
+v___x_874_ = lean_box(0);
+v___x_875_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__49, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__49_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__49);
+v___x_876_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_876_, 0, v___x_875_);
+lean_ctor_set(v___x_876_, 1, v___x_874_);
+return v___x_876_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1(lean_object* v_x_877_, lean_object* v_a_878_, lean_object* v_a_879_){
+_start:
+{
+lean_object* v___x_880_; uint8_t v___x_881_; 
+v___x_880_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__1));
+v___x_881_ = l_Lean_Syntax_isOfKind(v_x_877_, v___x_880_);
+if (v___x_881_ == 0)
+{
+lean_object* v___x_882_; lean_object* v___x_883_; 
+v___x_882_ = lean_box(1);
+v___x_883_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_883_, 0, v___x_882_);
+lean_ctor_set(v___x_883_, 1, v_a_879_);
+return v___x_883_;
+}
+else
+{
+lean_object* v_quotContext_884_; lean_object* v_currMacroScope_885_; lean_object* v_ref_886_; uint8_t v___x_887_; lean_object* v___x_888_; lean_object* v___x_889_; lean_object* v___x_890_; lean_object* v___x_891_; lean_object* v___x_892_; lean_object* v___x_893_; lean_object* v___x_894_; lean_object* v___x_895_; lean_object* v___x_896_; lean_object* v___x_897_; lean_object* v___x_898_; lean_object* v___x_899_; lean_object* v___x_900_; lean_object* v___x_901_; lean_object* v___x_902_; lean_object* v___x_903_; lean_object* v___x_904_; lean_object* v___x_905_; lean_object* v___x_906_; lean_object* v___x_907_; lean_object* v___x_908_; lean_object* v___x_909_; lean_object* v___x_910_; lean_object* v___x_911_; lean_object* v___x_912_; lean_object* v___x_913_; lean_object* v___x_914_; lean_object* v___x_915_; lean_object* v___x_916_; lean_object* v___x_917_; lean_object* v___x_918_; lean_object* v___x_919_; lean_object* v___x_920_; lean_object* v___x_921_; lean_object* v___x_922_; lean_object* v___x_923_; lean_object* v___x_924_; lean_object* v___x_925_; lean_object* v___x_926_; lean_object* v___x_927_; lean_object* v___x_928_; lean_object* v___x_929_; lean_object* v___x_930_; lean_object* v___x_931_; lean_object* v___x_932_; lean_object* v___x_933_; lean_object* v___x_934_; lean_object* v___x_935_; lean_object* v___x_936_; lean_object* v___x_937_; lean_object* v___x_938_; lean_object* v___x_939_; lean_object* v___x_940_; lean_object* v___x_941_; lean_object* v___x_942_; lean_object* v___x_943_; lean_object* v___x_944_; lean_object* v___x_945_; lean_object* v___x_946_; lean_object* v___x_947_; lean_object* v___x_948_; lean_object* v___x_949_; lean_object* v___x_950_; lean_object* v___x_951_; lean_object* v___x_952_; lean_object* v___x_953_; lean_object* v___x_954_; lean_object* v___x_955_; lean_object* v___x_956_; lean_object* v___x_957_; lean_object* v___x_958_; lean_object* v___x_959_; lean_object* v___x_960_; lean_object* v___x_961_; lean_object* v___x_962_; lean_object* v___x_963_; lean_object* v___x_964_; lean_object* v___x_965_; lean_object* v___x_966_; lean_object* v___x_967_; lean_object* v___x_968_; lean_object* v___x_969_; lean_object* v___x_970_; lean_object* v___x_971_; lean_object* v___x_972_; lean_object* v___x_973_; lean_object* v___x_974_; lean_object* v___x_975_; lean_object* v___x_976_; lean_object* v___x_977_; lean_object* v___x_978_; lean_object* v___x_979_; lean_object* v___x_980_; lean_object* v___x_981_; lean_object* v___x_982_; lean_object* v___x_983_; lean_object* v___x_984_; 
+v_quotContext_884_ = lean_ctor_get(v_a_878_, 1);
+v_currMacroScope_885_ = lean_ctor_get(v_a_878_, 2);
+v_ref_886_ = lean_ctor_get(v_a_878_, 5);
+v___x_887_ = 0;
+v___x_888_ = l_Lean_SourceInfo_fromRef(v_ref_886_, v___x_887_);
+v___x_889_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4));
+v___x_890_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__1, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__1_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__1);
+v___x_891_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__2));
+lean_inc_n(v_currMacroScope_885_, 15);
+lean_inc_n(v_quotContext_884_, 15);
+v___x_892_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_891_, v_currMacroScope_885_);
+v___x_893_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__5));
+lean_inc_n(v___x_888_, 16);
+v___x_894_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_894_, 0, v___x_888_);
+lean_ctor_set(v___x_894_, 1, v___x_890_);
+lean_ctor_set(v___x_894_, 2, v___x_892_);
+lean_ctor_set(v___x_894_, 3, v___x_893_);
+v___x_895_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__14));
+v___x_896_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16);
+v___x_897_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__17));
+v___x_898_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_897_, v_currMacroScope_885_);
+v___x_899_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32);
+v___x_900_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_900_, 0, v___x_888_);
+lean_ctor_set(v___x_900_, 1, v___x_896_);
+lean_ctor_set(v___x_900_, 2, v___x_898_);
+lean_ctor_set(v___x_900_, 3, v___x_899_);
+v___x_901_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34);
+v___x_902_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__35));
+v___x_903_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_902_, v_currMacroScope_885_);
+v___x_904_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47);
+v___x_905_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_905_, 0, v___x_888_);
+lean_ctor_set(v___x_905_, 1, v___x_901_);
+lean_ctor_set(v___x_905_, 2, v___x_903_);
+lean_ctor_set(v___x_905_, 3, v___x_904_);
+v___x_906_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49);
+v___x_907_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__50));
+v___x_908_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_907_, v_currMacroScope_885_);
+v___x_909_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62);
+v___x_910_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_910_, 0, v___x_888_);
+lean_ctor_set(v___x_910_, 1, v___x_906_);
+lean_ctor_set(v___x_910_, 2, v___x_908_);
+lean_ctor_set(v___x_910_, 3, v___x_909_);
+v___x_911_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64);
+v___x_912_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__65));
+v___x_913_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_912_, v_currMacroScope_885_);
+v___x_914_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77);
+v___x_915_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_915_, 0, v___x_888_);
+lean_ctor_set(v___x_915_, 1, v___x_911_);
+lean_ctor_set(v___x_915_, 2, v___x_913_);
+lean_ctor_set(v___x_915_, 3, v___x_914_);
+v___x_916_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79);
+v___x_917_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__80));
+v___x_918_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_917_, v_currMacroScope_885_);
+v___x_919_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92);
+v___x_920_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_920_, 0, v___x_888_);
+lean_ctor_set(v___x_920_, 1, v___x_916_);
+lean_ctor_set(v___x_920_, 2, v___x_918_);
+lean_ctor_set(v___x_920_, 3, v___x_919_);
+v___x_921_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94);
+v___x_922_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__95));
+v___x_923_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_922_, v_currMacroScope_885_);
+v___x_924_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107);
+v___x_925_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_925_, 0, v___x_888_);
+lean_ctor_set(v___x_925_, 1, v___x_921_);
+lean_ctor_set(v___x_925_, 2, v___x_923_);
+lean_ctor_set(v___x_925_, 3, v___x_924_);
+v___x_926_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109);
+v___x_927_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__110));
+v___x_928_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_927_, v_currMacroScope_885_);
+v___x_929_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122);
+v___x_930_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_930_, 0, v___x_888_);
+lean_ctor_set(v___x_930_, 1, v___x_926_);
+lean_ctor_set(v___x_930_, 2, v___x_928_);
+lean_ctor_set(v___x_930_, 3, v___x_929_);
+v___x_931_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124);
+v___x_932_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__125));
+v___x_933_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_932_, v_currMacroScope_885_);
+v___x_934_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137);
+v___x_935_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_935_, 0, v___x_888_);
+lean_ctor_set(v___x_935_, 1, v___x_931_);
+lean_ctor_set(v___x_935_, 2, v___x_933_);
+lean_ctor_set(v___x_935_, 3, v___x_934_);
+v___x_936_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139);
+v___x_937_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__140));
+v___x_938_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_937_, v_currMacroScope_885_);
+v___x_939_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152);
+v___x_940_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_940_, 0, v___x_888_);
+lean_ctor_set(v___x_940_, 1, v___x_936_);
+lean_ctor_set(v___x_940_, 2, v___x_938_);
+lean_ctor_set(v___x_940_, 3, v___x_939_);
+v___x_941_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__7, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__7_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__7);
+v___x_942_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__8));
+v___x_943_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_942_, v_currMacroScope_885_);
+v___x_944_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__20, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__20_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__20);
+v___x_945_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_945_, 0, v___x_888_);
+lean_ctor_set(v___x_945_, 1, v___x_941_);
+lean_ctor_set(v___x_945_, 2, v___x_943_);
+lean_ctor_set(v___x_945_, 3, v___x_944_);
+v___x_946_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__22, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__22_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__22);
+v___x_947_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__23));
+v___x_948_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_947_, v_currMacroScope_885_);
+v___x_949_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__35, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__35_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__35);
+v___x_950_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_950_, 0, v___x_888_);
+lean_ctor_set(v___x_950_, 1, v___x_946_);
+lean_ctor_set(v___x_950_, 2, v___x_948_);
+lean_ctor_set(v___x_950_, 3, v___x_949_);
+v___x_951_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154);
+v___x_952_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__155));
+v___x_953_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_952_, v_currMacroScope_885_);
+v___x_954_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167);
+v___x_955_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_955_, 0, v___x_888_);
+lean_ctor_set(v___x_955_, 1, v___x_951_);
+lean_ctor_set(v___x_955_, 2, v___x_953_);
+lean_ctor_set(v___x_955_, 3, v___x_954_);
+v___x_956_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169);
+v___x_957_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__170));
+v___x_958_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_957_, v_currMacroScope_885_);
+v___x_959_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182);
+v___x_960_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_960_, 0, v___x_888_);
+lean_ctor_set(v___x_960_, 1, v___x_956_);
+lean_ctor_set(v___x_960_, 2, v___x_958_);
+lean_ctor_set(v___x_960_, 3, v___x_959_);
+v___x_961_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__37, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__37_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__37);
+v___x_962_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__38));
+v___x_963_ = l_Lean_addMacroScope(v_quotContext_884_, v___x_962_, v_currMacroScope_885_);
+v___x_964_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__50, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__50_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__50);
+v___x_965_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_965_, 0, v___x_888_);
+lean_ctor_set(v___x_965_, 1, v___x_961_);
+lean_ctor_set(v___x_965_, 2, v___x_963_);
+lean_ctor_set(v___x_965_, 3, v___x_964_);
+v___x_966_ = lean_unsigned_to_nat(14u);
+v___x_967_ = lean_mk_empty_array_with_capacity(v___x_966_);
+v___x_968_ = lean_array_push(v___x_967_, v___x_900_);
+v___x_969_ = lean_array_push(v___x_968_, v___x_905_);
+v___x_970_ = lean_array_push(v___x_969_, v___x_910_);
+v___x_971_ = lean_array_push(v___x_970_, v___x_915_);
+v___x_972_ = lean_array_push(v___x_971_, v___x_920_);
+v___x_973_ = lean_array_push(v___x_972_, v___x_925_);
+v___x_974_ = lean_array_push(v___x_973_, v___x_930_);
+v___x_975_ = lean_array_push(v___x_974_, v___x_935_);
+v___x_976_ = lean_array_push(v___x_975_, v___x_940_);
+v___x_977_ = lean_array_push(v___x_976_, v___x_945_);
+v___x_978_ = lean_array_push(v___x_977_, v___x_950_);
+v___x_979_ = lean_array_push(v___x_978_, v___x_955_);
+v___x_980_ = lean_array_push(v___x_979_, v___x_960_);
+v___x_981_ = lean_array_push(v___x_980_, v___x_965_);
+v___x_982_ = lean_alloc_ctor(1, 3, 0);
+lean_ctor_set(v___x_982_, 0, v___x_888_);
+lean_ctor_set(v___x_982_, 1, v___x_895_);
+lean_ctor_set(v___x_982_, 2, v___x_981_);
+v___x_983_ = l_Lean_Syntax_node2(v___x_888_, v___x_889_, v___x_894_, v___x_982_);
+v___x_984_ = lean_alloc_ctor(0, 2, 0);
+lean_ctor_set(v___x_984_, 0, v___x_983_);
+lean_ctor_set(v___x_984_, 1, v_a_879_);
+return v___x_984_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___boxed(lean_object* v_x_985_, lean_object* v_a_986_, lean_object* v_a_987_){
+_start:
+{
+lean_object* v_res_988_; 
+v_res_988_ = lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1(v_x_985_, v_a_986_, v_a_987_);
+lean_dec_ref(v_a_986_);
+return v_res_988_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rRw__1(lean_object* v_x_989_, lean_object* v_a_990_, lean_object* v_a_991_){
+_start:
+{
+lean_object* v___x_992_; uint8_t v___x_993_; 
+v___x_992_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4));
+lean_inc(v_x_989_);
+v___x_993_ = l_Lean_Syntax_isOfKind(v_x_989_, v___x_992_);
+if (v___x_993_ == 0)
+{
+lean_object* v___x_994_; lean_object* v___x_995_; 
+lean_dec(v_x_989_);
+v___x_994_ = lean_box(0);
+v___x_995_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_995_, 0, v___x_994_);
+lean_ctor_set(v___x_995_, 1, v_a_991_);
+return v___x_995_;
+}
+else
+{
+lean_object* v___x_996_; lean_object* v___x_997_; lean_object* v___x_998_; uint8_t v___x_999_; 
+v___x_996_ = lean_unsigned_to_nat(0u);
+v___x_997_ = l_Lean_Syntax_getArg(v_x_989_, v___x_996_);
+v___x_998_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___closed__1));
+lean_inc(v___x_997_);
+v___x_999_ = l_Lean_Syntax_isOfKind(v___x_997_, v___x_998_);
+if (v___x_999_ == 0)
+{
+lean_object* v___x_1000_; lean_object* v___x_1001_; 
+lean_dec(v___x_997_);
+lean_dec(v_x_989_);
+v___x_1000_ = lean_box(0);
+v___x_1001_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1001_, 0, v___x_1000_);
+lean_ctor_set(v___x_1001_, 1, v_a_991_);
+return v___x_1001_;
+}
+else
+{
+lean_object* v___x_1002_; lean_object* v___x_1003_; lean_object* v___x_1004_; uint8_t v___x_1005_; 
+v___x_1002_ = lean_unsigned_to_nat(1u);
+v___x_1003_ = l_Lean_Syntax_getArg(v_x_989_, v___x_1002_);
+lean_dec(v_x_989_);
+v___x_1004_ = lean_unsigned_to_nat(14u);
+lean_inc(v___x_1003_);
+v___x_1005_ = l_Lean_Syntax_matchesNull(v___x_1003_, v___x_1004_);
+if (v___x_1005_ == 0)
+{
+lean_object* v___x_1006_; lean_object* v___x_1007_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1006_ = lean_box(0);
+v___x_1007_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1007_, 0, v___x_1006_);
+lean_ctor_set(v___x_1007_, 1, v_a_991_);
+return v___x_1007_;
+}
+else
+{
+lean_object* v___x_1008_; lean_object* v___x_1009_; uint8_t v___x_1010_; 
+v___x_1008_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_996_);
+v___x_1009_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__17));
+v___x_1010_ = l_Lean_Syntax_matchesIdent(v___x_1008_, v___x_1009_);
+lean_dec(v___x_1008_);
+if (v___x_1010_ == 0)
+{
+lean_object* v___x_1011_; lean_object* v___x_1012_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1011_ = lean_box(0);
+v___x_1012_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1012_, 0, v___x_1011_);
+lean_ctor_set(v___x_1012_, 1, v_a_991_);
+return v___x_1012_;
+}
+else
+{
+lean_object* v___x_1013_; lean_object* v___x_1014_; uint8_t v___x_1015_; 
+v___x_1013_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1002_);
+v___x_1014_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__35));
+v___x_1015_ = l_Lean_Syntax_matchesIdent(v___x_1013_, v___x_1014_);
+lean_dec(v___x_1013_);
+if (v___x_1015_ == 0)
+{
+lean_object* v___x_1016_; lean_object* v___x_1017_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1016_ = lean_box(0);
+v___x_1017_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1017_, 0, v___x_1016_);
+lean_ctor_set(v___x_1017_, 1, v_a_991_);
+return v___x_1017_;
+}
+else
+{
+lean_object* v___x_1018_; lean_object* v___x_1019_; lean_object* v___x_1020_; uint8_t v___x_1021_; 
+v___x_1018_ = lean_unsigned_to_nat(2u);
+v___x_1019_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1018_);
+v___x_1020_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__50));
+v___x_1021_ = l_Lean_Syntax_matchesIdent(v___x_1019_, v___x_1020_);
+lean_dec(v___x_1019_);
+if (v___x_1021_ == 0)
+{
+lean_object* v___x_1022_; lean_object* v___x_1023_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1022_ = lean_box(0);
+v___x_1023_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1023_, 0, v___x_1022_);
+lean_ctor_set(v___x_1023_, 1, v_a_991_);
+return v___x_1023_;
+}
+else
+{
+lean_object* v___x_1024_; lean_object* v___x_1025_; lean_object* v___x_1026_; uint8_t v___x_1027_; 
+v___x_1024_ = lean_unsigned_to_nat(3u);
+v___x_1025_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1024_);
+v___x_1026_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__65));
+v___x_1027_ = l_Lean_Syntax_matchesIdent(v___x_1025_, v___x_1026_);
+lean_dec(v___x_1025_);
+if (v___x_1027_ == 0)
+{
+lean_object* v___x_1028_; lean_object* v___x_1029_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1028_ = lean_box(0);
+v___x_1029_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1029_, 0, v___x_1028_);
+lean_ctor_set(v___x_1029_, 1, v_a_991_);
+return v___x_1029_;
+}
+else
+{
+lean_object* v___x_1030_; lean_object* v___x_1031_; lean_object* v___x_1032_; uint8_t v___x_1033_; 
+v___x_1030_ = lean_unsigned_to_nat(4u);
+v___x_1031_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1030_);
+v___x_1032_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__80));
+v___x_1033_ = l_Lean_Syntax_matchesIdent(v___x_1031_, v___x_1032_);
+lean_dec(v___x_1031_);
+if (v___x_1033_ == 0)
+{
+lean_object* v___x_1034_; lean_object* v___x_1035_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1034_ = lean_box(0);
+v___x_1035_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1035_, 0, v___x_1034_);
+lean_ctor_set(v___x_1035_, 1, v_a_991_);
+return v___x_1035_;
+}
+else
+{
+lean_object* v___x_1036_; lean_object* v___x_1037_; lean_object* v___x_1038_; uint8_t v___x_1039_; 
+v___x_1036_ = lean_unsigned_to_nat(5u);
+v___x_1037_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1036_);
+v___x_1038_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__95));
+v___x_1039_ = l_Lean_Syntax_matchesIdent(v___x_1037_, v___x_1038_);
+lean_dec(v___x_1037_);
+if (v___x_1039_ == 0)
+{
+lean_object* v___x_1040_; lean_object* v___x_1041_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1040_ = lean_box(0);
+v___x_1041_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1041_, 0, v___x_1040_);
+lean_ctor_set(v___x_1041_, 1, v_a_991_);
+return v___x_1041_;
+}
+else
+{
+lean_object* v___x_1042_; lean_object* v___x_1043_; lean_object* v___x_1044_; uint8_t v___x_1045_; 
+v___x_1042_ = lean_unsigned_to_nat(6u);
+v___x_1043_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1042_);
+v___x_1044_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__110));
+v___x_1045_ = l_Lean_Syntax_matchesIdent(v___x_1043_, v___x_1044_);
+lean_dec(v___x_1043_);
+if (v___x_1045_ == 0)
+{
+lean_object* v___x_1046_; lean_object* v___x_1047_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1046_ = lean_box(0);
+v___x_1047_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1047_, 0, v___x_1046_);
+lean_ctor_set(v___x_1047_, 1, v_a_991_);
+return v___x_1047_;
+}
+else
+{
+lean_object* v___x_1048_; lean_object* v___x_1049_; lean_object* v___x_1050_; uint8_t v___x_1051_; 
+v___x_1048_ = lean_unsigned_to_nat(7u);
+v___x_1049_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1048_);
+v___x_1050_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__125));
+v___x_1051_ = l_Lean_Syntax_matchesIdent(v___x_1049_, v___x_1050_);
+lean_dec(v___x_1049_);
+if (v___x_1051_ == 0)
+{
+lean_object* v___x_1052_; lean_object* v___x_1053_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1052_ = lean_box(0);
+v___x_1053_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1053_, 0, v___x_1052_);
+lean_ctor_set(v___x_1053_, 1, v_a_991_);
+return v___x_1053_;
+}
+else
+{
+lean_object* v___x_1054_; lean_object* v___x_1055_; lean_object* v___x_1056_; uint8_t v___x_1057_; 
+v___x_1054_ = lean_unsigned_to_nat(8u);
+v___x_1055_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1054_);
+v___x_1056_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__140));
+v___x_1057_ = l_Lean_Syntax_matchesIdent(v___x_1055_, v___x_1056_);
+lean_dec(v___x_1055_);
+if (v___x_1057_ == 0)
+{
+lean_object* v___x_1058_; lean_object* v___x_1059_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1058_ = lean_box(0);
+v___x_1059_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1059_, 0, v___x_1058_);
+lean_ctor_set(v___x_1059_, 1, v_a_991_);
+return v___x_1059_;
+}
+else
+{
+lean_object* v___x_1060_; lean_object* v___x_1061_; lean_object* v___x_1062_; uint8_t v___x_1063_; 
+v___x_1060_ = lean_unsigned_to_nat(9u);
+v___x_1061_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1060_);
+v___x_1062_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__8));
+v___x_1063_ = l_Lean_Syntax_matchesIdent(v___x_1061_, v___x_1062_);
+lean_dec(v___x_1061_);
+if (v___x_1063_ == 0)
+{
+lean_object* v___x_1064_; lean_object* v___x_1065_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1064_ = lean_box(0);
+v___x_1065_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1065_, 0, v___x_1064_);
+lean_ctor_set(v___x_1065_, 1, v_a_991_);
+return v___x_1065_;
+}
+else
+{
+lean_object* v___x_1066_; lean_object* v___x_1067_; lean_object* v___x_1068_; uint8_t v___x_1069_; 
+v___x_1066_ = lean_unsigned_to_nat(10u);
+v___x_1067_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1066_);
+v___x_1068_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__23));
+v___x_1069_ = l_Lean_Syntax_matchesIdent(v___x_1067_, v___x_1068_);
+lean_dec(v___x_1067_);
+if (v___x_1069_ == 0)
+{
+lean_object* v___x_1070_; lean_object* v___x_1071_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1070_ = lean_box(0);
+v___x_1071_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1071_, 0, v___x_1070_);
+lean_ctor_set(v___x_1071_, 1, v_a_991_);
+return v___x_1071_;
+}
+else
+{
+lean_object* v___x_1072_; lean_object* v___x_1073_; lean_object* v___x_1074_; uint8_t v___x_1075_; 
+v___x_1072_ = lean_unsigned_to_nat(11u);
+v___x_1073_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1072_);
+v___x_1074_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__155));
+v___x_1075_ = l_Lean_Syntax_matchesIdent(v___x_1073_, v___x_1074_);
+lean_dec(v___x_1073_);
+if (v___x_1075_ == 0)
+{
+lean_object* v___x_1076_; lean_object* v___x_1077_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1076_ = lean_box(0);
+v___x_1077_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1077_, 0, v___x_1076_);
+lean_ctor_set(v___x_1077_, 1, v_a_991_);
+return v___x_1077_;
+}
+else
+{
+lean_object* v___x_1078_; lean_object* v___x_1079_; lean_object* v___x_1080_; uint8_t v___x_1081_; 
+v___x_1078_ = lean_unsigned_to_nat(12u);
+v___x_1079_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1078_);
+v___x_1080_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__170));
+v___x_1081_ = l_Lean_Syntax_matchesIdent(v___x_1079_, v___x_1080_);
+lean_dec(v___x_1079_);
+if (v___x_1081_ == 0)
+{
+lean_object* v___x_1082_; lean_object* v___x_1083_; 
+lean_dec(v___x_1003_);
+lean_dec(v___x_997_);
+v___x_1082_ = lean_box(0);
+v___x_1083_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1083_, 0, v___x_1082_);
+lean_ctor_set(v___x_1083_, 1, v_a_991_);
+return v___x_1083_;
+}
+else
+{
+lean_object* v___x_1084_; lean_object* v___x_1085_; lean_object* v___x_1086_; uint8_t v___x_1087_; 
+v___x_1084_ = lean_unsigned_to_nat(13u);
+v___x_1085_ = l_Lean_Syntax_getArg(v___x_1003_, v___x_1084_);
+lean_dec(v___x_1003_);
+v___x_1086_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__38));
+v___x_1087_ = l_Lean_Syntax_matchesIdent(v___x_1085_, v___x_1086_);
+lean_dec(v___x_1085_);
+if (v___x_1087_ == 0)
+{
+lean_object* v___x_1088_; lean_object* v___x_1089_; 
+lean_dec(v___x_997_);
+v___x_1088_ = lean_box(0);
+v___x_1089_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1089_, 0, v___x_1088_);
+lean_ctor_set(v___x_1089_, 1, v_a_991_);
+return v___x_1089_;
+}
+else
+{
+lean_object* v_ref_1090_; uint8_t v___x_1091_; lean_object* v___x_1092_; lean_object* v___x_1093_; lean_object* v___x_1094_; lean_object* v___x_1095_; lean_object* v___x_1096_; lean_object* v___x_1097_; 
+v_ref_1090_ = l_Lean_replaceRef(v___x_997_, v_a_990_);
+lean_dec(v___x_997_);
+v___x_1091_ = 0;
+v___x_1092_ = l_Lean_SourceInfo_fromRef(v_ref_1090_, v___x_1091_);
+lean_dec(v_ref_1090_);
+v___x_1093_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__1));
+v___x_1094_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termRW___closed__2));
+lean_inc(v___x_1092_);
+v___x_1095_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_1095_, 0, v___x_1092_);
+lean_ctor_set(v___x_1095_, 1, v___x_1094_);
+v___x_1096_ = l_Lean_Syntax_node1(v___x_1092_, v___x_1093_, v___x_1095_);
+v___x_1097_ = lean_alloc_ctor(0, 2, 0);
+lean_ctor_set(v___x_1097_, 0, v___x_1096_);
+lean_ctor_set(v___x_1097_, 1, v_a_991_);
+return v___x_1097_;
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rRw__1___boxed(lean_object* v_x_1098_, lean_object* v_a_1099_, lean_object* v_a_1100_){
+_start:
+{
+lean_object* v_res_1101_; 
+v_res_1101_ = lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rRw__1(v_x_1098_, v_a_1099_, v_a_1100_);
+lean_dec(v_a_1099_);
+return v_res_1101_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__1(void){
+_start:
+{
+lean_object* v___x_1115_; lean_object* v___x_1116_; 
+v___x_1115_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__0));
+v___x_1116_ = l_String_toRawSubstring_x27(v___x_1115_);
+return v___x_1116_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1(lean_object* v_x_1130_, lean_object* v_a_1131_, lean_object* v_a_1132_){
+_start:
+{
+lean_object* v___x_1133_; uint8_t v___x_1134_; 
+v___x_1133_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__1));
+v___x_1134_ = l_Lean_Syntax_isOfKind(v_x_1130_, v___x_1133_);
+if (v___x_1134_ == 0)
+{
+lean_object* v___x_1135_; lean_object* v___x_1136_; 
+v___x_1135_ = lean_box(1);
+v___x_1136_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1136_, 0, v___x_1135_);
+lean_ctor_set(v___x_1136_, 1, v_a_1132_);
+return v___x_1136_;
+}
+else
+{
+lean_object* v_quotContext_1137_; lean_object* v_currMacroScope_1138_; lean_object* v_ref_1139_; uint8_t v___x_1140_; lean_object* v___x_1141_; lean_object* v___x_1142_; lean_object* v___x_1143_; lean_object* v___x_1144_; lean_object* v___x_1145_; lean_object* v___x_1146_; lean_object* v___x_1147_; lean_object* v___x_1148_; lean_object* v___x_1149_; lean_object* v___x_1150_; lean_object* v___x_1151_; lean_object* v___x_1152_; lean_object* v___x_1153_; lean_object* v___x_1154_; lean_object* v___x_1155_; lean_object* v___x_1156_; lean_object* v___x_1157_; lean_object* v___x_1158_; lean_object* v___x_1159_; lean_object* v___x_1160_; lean_object* v___x_1161_; lean_object* v___x_1162_; lean_object* v___x_1163_; lean_object* v___x_1164_; lean_object* v___x_1165_; lean_object* v___x_1166_; lean_object* v___x_1167_; lean_object* v___x_1168_; lean_object* v___x_1169_; lean_object* v___x_1170_; lean_object* v___x_1171_; lean_object* v___x_1172_; lean_object* v___x_1173_; lean_object* v___x_1174_; lean_object* v___x_1175_; lean_object* v___x_1176_; lean_object* v___x_1177_; lean_object* v___x_1178_; lean_object* v___x_1179_; lean_object* v___x_1180_; lean_object* v___x_1181_; lean_object* v___x_1182_; lean_object* v___x_1183_; lean_object* v___x_1184_; lean_object* v___x_1185_; lean_object* v___x_1186_; lean_object* v___x_1187_; lean_object* v___x_1188_; lean_object* v___x_1189_; lean_object* v___x_1190_; lean_object* v___x_1191_; lean_object* v___x_1192_; lean_object* v___x_1193_; lean_object* v___x_1194_; lean_object* v___x_1195_; lean_object* v___x_1196_; lean_object* v___x_1197_; lean_object* v___x_1198_; lean_object* v___x_1199_; lean_object* v___x_1200_; lean_object* v___x_1201_; lean_object* v___x_1202_; lean_object* v___x_1203_; lean_object* v___x_1204_; lean_object* v___x_1205_; lean_object* v___x_1206_; lean_object* v___x_1207_; lean_object* v___x_1208_; lean_object* v___x_1209_; lean_object* v___x_1210_; lean_object* v___x_1211_; lean_object* v___x_1212_; lean_object* v___x_1213_; lean_object* v___x_1214_; lean_object* v___x_1215_; lean_object* v___x_1216_; lean_object* v___x_1217_; lean_object* v___x_1218_; lean_object* v___x_1219_; lean_object* v___x_1220_; lean_object* v___x_1221_; lean_object* v___x_1222_; lean_object* v___x_1223_; lean_object* v___x_1224_; lean_object* v___x_1225_; lean_object* v___x_1226_; lean_object* v___x_1227_; lean_object* v___x_1228_; lean_object* v___x_1229_; lean_object* v___x_1230_; lean_object* v___x_1231_; lean_object* v___x_1232_; lean_object* v___x_1233_; lean_object* v___x_1234_; lean_object* v___x_1235_; lean_object* v___x_1236_; lean_object* v___x_1237_; 
+v_quotContext_1137_ = lean_ctor_get(v_a_1131_, 1);
+v_currMacroScope_1138_ = lean_ctor_get(v_a_1131_, 2);
+v_ref_1139_ = lean_ctor_get(v_a_1131_, 5);
+v___x_1140_ = 0;
+v___x_1141_ = l_Lean_SourceInfo_fromRef(v_ref_1139_, v___x_1140_);
+v___x_1142_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4));
+v___x_1143_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__1, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__1_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__1);
+v___x_1144_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__2));
+lean_inc_n(v_currMacroScope_1138_, 15);
+lean_inc_n(v_quotContext_1137_, 15);
+v___x_1145_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1144_, v_currMacroScope_1138_);
+v___x_1146_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___closed__5));
+lean_inc_n(v___x_1141_, 16);
+v___x_1147_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1147_, 0, v___x_1141_);
+lean_ctor_set(v___x_1147_, 1, v___x_1143_);
+lean_ctor_set(v___x_1147_, 2, v___x_1145_);
+lean_ctor_set(v___x_1147_, 3, v___x_1146_);
+v___x_1148_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__14));
+v___x_1149_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16);
+v___x_1150_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__17));
+v___x_1151_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1150_, v_currMacroScope_1138_);
+v___x_1152_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32);
+v___x_1153_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1153_, 0, v___x_1141_);
+lean_ctor_set(v___x_1153_, 1, v___x_1149_);
+lean_ctor_set(v___x_1153_, 2, v___x_1151_);
+lean_ctor_set(v___x_1153_, 3, v___x_1152_);
+v___x_1154_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34);
+v___x_1155_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__35));
+v___x_1156_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1155_, v_currMacroScope_1138_);
+v___x_1157_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47);
+v___x_1158_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1158_, 0, v___x_1141_);
+lean_ctor_set(v___x_1158_, 1, v___x_1154_);
+lean_ctor_set(v___x_1158_, 2, v___x_1156_);
+lean_ctor_set(v___x_1158_, 3, v___x_1157_);
+v___x_1159_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49);
+v___x_1160_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__50));
+v___x_1161_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1160_, v_currMacroScope_1138_);
+v___x_1162_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62);
+v___x_1163_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1163_, 0, v___x_1141_);
+lean_ctor_set(v___x_1163_, 1, v___x_1159_);
+lean_ctor_set(v___x_1163_, 2, v___x_1161_);
+lean_ctor_set(v___x_1163_, 3, v___x_1162_);
+v___x_1164_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64);
+v___x_1165_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__65));
+v___x_1166_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1165_, v_currMacroScope_1138_);
+v___x_1167_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77);
+v___x_1168_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1168_, 0, v___x_1141_);
+lean_ctor_set(v___x_1168_, 1, v___x_1164_);
+lean_ctor_set(v___x_1168_, 2, v___x_1166_);
+lean_ctor_set(v___x_1168_, 3, v___x_1167_);
+v___x_1169_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79);
+v___x_1170_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__80));
+v___x_1171_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1170_, v_currMacroScope_1138_);
+v___x_1172_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92);
+v___x_1173_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1173_, 0, v___x_1141_);
+lean_ctor_set(v___x_1173_, 1, v___x_1169_);
+lean_ctor_set(v___x_1173_, 2, v___x_1171_);
+lean_ctor_set(v___x_1173_, 3, v___x_1172_);
+v___x_1174_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94);
+v___x_1175_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__95));
+v___x_1176_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1175_, v_currMacroScope_1138_);
+v___x_1177_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107);
+v___x_1178_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1178_, 0, v___x_1141_);
+lean_ctor_set(v___x_1178_, 1, v___x_1174_);
+lean_ctor_set(v___x_1178_, 2, v___x_1176_);
+lean_ctor_set(v___x_1178_, 3, v___x_1177_);
+v___x_1179_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109);
+v___x_1180_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__110));
+v___x_1181_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1180_, v_currMacroScope_1138_);
+v___x_1182_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122);
+v___x_1183_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1183_, 0, v___x_1141_);
+lean_ctor_set(v___x_1183_, 1, v___x_1179_);
+lean_ctor_set(v___x_1183_, 2, v___x_1181_);
+lean_ctor_set(v___x_1183_, 3, v___x_1182_);
+v___x_1184_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124);
+v___x_1185_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__125));
+v___x_1186_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1185_, v_currMacroScope_1138_);
+v___x_1187_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137);
+v___x_1188_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1188_, 0, v___x_1141_);
+lean_ctor_set(v___x_1188_, 1, v___x_1184_);
+lean_ctor_set(v___x_1188_, 2, v___x_1186_);
+lean_ctor_set(v___x_1188_, 3, v___x_1187_);
+v___x_1189_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139);
+v___x_1190_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__140));
+v___x_1191_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1190_, v_currMacroScope_1138_);
+v___x_1192_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152);
+v___x_1193_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1193_, 0, v___x_1141_);
+lean_ctor_set(v___x_1193_, 1, v___x_1189_);
+lean_ctor_set(v___x_1193_, 2, v___x_1191_);
+lean_ctor_set(v___x_1193_, 3, v___x_1192_);
+v___x_1194_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__7, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__7_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__7);
+v___x_1195_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__8));
+v___x_1196_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1195_, v_currMacroScope_1138_);
+v___x_1197_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__20, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__20_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__20);
+v___x_1198_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1198_, 0, v___x_1141_);
+lean_ctor_set(v___x_1198_, 1, v___x_1194_);
+lean_ctor_set(v___x_1198_, 2, v___x_1196_);
+lean_ctor_set(v___x_1198_, 3, v___x_1197_);
+v___x_1199_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__22, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__22_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__22);
+v___x_1200_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__23));
+v___x_1201_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1200_, v_currMacroScope_1138_);
+v___x_1202_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__35, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__35_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__35);
+v___x_1203_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1203_, 0, v___x_1141_);
+lean_ctor_set(v___x_1203_, 1, v___x_1199_);
+lean_ctor_set(v___x_1203_, 2, v___x_1201_);
+lean_ctor_set(v___x_1203_, 3, v___x_1202_);
+v___x_1204_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154);
+v___x_1205_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__155));
+v___x_1206_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1205_, v_currMacroScope_1138_);
+v___x_1207_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167);
+v___x_1208_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1208_, 0, v___x_1141_);
+lean_ctor_set(v___x_1208_, 1, v___x_1204_);
+lean_ctor_set(v___x_1208_, 2, v___x_1206_);
+lean_ctor_set(v___x_1208_, 3, v___x_1207_);
+v___x_1209_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169);
+v___x_1210_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__170));
+v___x_1211_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1210_, v_currMacroScope_1138_);
+v___x_1212_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182);
+v___x_1213_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1213_, 0, v___x_1141_);
+lean_ctor_set(v___x_1213_, 1, v___x_1209_);
+lean_ctor_set(v___x_1213_, 2, v___x_1211_);
+lean_ctor_set(v___x_1213_, 3, v___x_1212_);
+v___x_1214_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__37, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__37_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__37);
+v___x_1215_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__38));
+v___x_1216_ = l_Lean_addMacroScope(v_quotContext_1137_, v___x_1215_, v_currMacroScope_1138_);
+v___x_1217_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__50, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__50_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__50);
+v___x_1218_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1218_, 0, v___x_1141_);
+lean_ctor_set(v___x_1218_, 1, v___x_1214_);
+lean_ctor_set(v___x_1218_, 2, v___x_1216_);
+lean_ctor_set(v___x_1218_, 3, v___x_1217_);
+v___x_1219_ = lean_unsigned_to_nat(14u);
+v___x_1220_ = lean_mk_empty_array_with_capacity(v___x_1219_);
+v___x_1221_ = lean_array_push(v___x_1220_, v___x_1153_);
+v___x_1222_ = lean_array_push(v___x_1221_, v___x_1158_);
+v___x_1223_ = lean_array_push(v___x_1222_, v___x_1163_);
+v___x_1224_ = lean_array_push(v___x_1223_, v___x_1168_);
+v___x_1225_ = lean_array_push(v___x_1224_, v___x_1173_);
+v___x_1226_ = lean_array_push(v___x_1225_, v___x_1178_);
+v___x_1227_ = lean_array_push(v___x_1226_, v___x_1183_);
+v___x_1228_ = lean_array_push(v___x_1227_, v___x_1188_);
+v___x_1229_ = lean_array_push(v___x_1228_, v___x_1193_);
+v___x_1230_ = lean_array_push(v___x_1229_, v___x_1198_);
+v___x_1231_ = lean_array_push(v___x_1230_, v___x_1203_);
+v___x_1232_ = lean_array_push(v___x_1231_, v___x_1208_);
+v___x_1233_ = lean_array_push(v___x_1232_, v___x_1213_);
+v___x_1234_ = lean_array_push(v___x_1233_, v___x_1218_);
+v___x_1235_ = lean_alloc_ctor(1, 3, 0);
+lean_ctor_set(v___x_1235_, 0, v___x_1141_);
+lean_ctor_set(v___x_1235_, 1, v___x_1148_);
+lean_ctor_set(v___x_1235_, 2, v___x_1234_);
+v___x_1236_ = l_Lean_Syntax_node2(v___x_1141_, v___x_1142_, v___x_1147_, v___x_1235_);
+v___x_1237_ = lean_alloc_ctor(0, 2, 0);
+lean_ctor_set(v___x_1237_, 0, v___x_1236_);
+lean_ctor_set(v___x_1237_, 1, v_a_1132_);
+return v___x_1237_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1___boxed(lean_object* v_x_1238_, lean_object* v_a_1239_, lean_object* v_a_1240_){
+_start:
+{
+lean_object* v_res_1241_; 
+v_res_1241_ = lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termMO__1(v_x_1238_, v_a_1239_, v_a_1240_);
+lean_dec_ref(v_a_1239_);
+return v_res_1241_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rMo__1(lean_object* v_x_1242_, lean_object* v_a_1243_, lean_object* v_a_1244_){
+_start:
+{
+lean_object* v___x_1245_; uint8_t v___x_1246_; 
+v___x_1245_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4));
+lean_inc(v_x_1242_);
+v___x_1246_ = l_Lean_Syntax_isOfKind(v_x_1242_, v___x_1245_);
+if (v___x_1246_ == 0)
+{
+lean_object* v___x_1247_; lean_object* v___x_1248_; 
+lean_dec(v_x_1242_);
+v___x_1247_ = lean_box(0);
+v___x_1248_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1248_, 0, v___x_1247_);
+lean_ctor_set(v___x_1248_, 1, v_a_1244_);
+return v___x_1248_;
+}
+else
+{
+lean_object* v___x_1249_; lean_object* v___x_1250_; lean_object* v___x_1251_; uint8_t v___x_1252_; 
+v___x_1249_ = lean_unsigned_to_nat(0u);
+v___x_1250_ = l_Lean_Syntax_getArg(v_x_1242_, v___x_1249_);
+v___x_1251_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___closed__1));
+lean_inc(v___x_1250_);
+v___x_1252_ = l_Lean_Syntax_isOfKind(v___x_1250_, v___x_1251_);
+if (v___x_1252_ == 0)
+{
+lean_object* v___x_1253_; lean_object* v___x_1254_; 
+lean_dec(v___x_1250_);
+lean_dec(v_x_1242_);
+v___x_1253_ = lean_box(0);
+v___x_1254_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1254_, 0, v___x_1253_);
+lean_ctor_set(v___x_1254_, 1, v_a_1244_);
+return v___x_1254_;
+}
+else
+{
+lean_object* v___x_1255_; lean_object* v___x_1256_; lean_object* v___x_1257_; uint8_t v___x_1258_; 
+v___x_1255_ = lean_unsigned_to_nat(1u);
+v___x_1256_ = l_Lean_Syntax_getArg(v_x_1242_, v___x_1255_);
+lean_dec(v_x_1242_);
+v___x_1257_ = lean_unsigned_to_nat(14u);
+lean_inc(v___x_1256_);
+v___x_1258_ = l_Lean_Syntax_matchesNull(v___x_1256_, v___x_1257_);
+if (v___x_1258_ == 0)
+{
+lean_object* v___x_1259_; lean_object* v___x_1260_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1259_ = lean_box(0);
+v___x_1260_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1260_, 0, v___x_1259_);
+lean_ctor_set(v___x_1260_, 1, v_a_1244_);
+return v___x_1260_;
+}
+else
+{
+lean_object* v___x_1261_; lean_object* v___x_1262_; uint8_t v___x_1263_; 
+v___x_1261_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1249_);
+v___x_1262_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__17));
+v___x_1263_ = l_Lean_Syntax_matchesIdent(v___x_1261_, v___x_1262_);
+lean_dec(v___x_1261_);
+if (v___x_1263_ == 0)
+{
+lean_object* v___x_1264_; lean_object* v___x_1265_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1264_ = lean_box(0);
+v___x_1265_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1265_, 0, v___x_1264_);
+lean_ctor_set(v___x_1265_, 1, v_a_1244_);
+return v___x_1265_;
+}
+else
+{
+lean_object* v___x_1266_; lean_object* v___x_1267_; uint8_t v___x_1268_; 
+v___x_1266_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1255_);
+v___x_1267_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__35));
+v___x_1268_ = l_Lean_Syntax_matchesIdent(v___x_1266_, v___x_1267_);
+lean_dec(v___x_1266_);
+if (v___x_1268_ == 0)
+{
+lean_object* v___x_1269_; lean_object* v___x_1270_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1269_ = lean_box(0);
+v___x_1270_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1270_, 0, v___x_1269_);
+lean_ctor_set(v___x_1270_, 1, v_a_1244_);
+return v___x_1270_;
+}
+else
+{
+lean_object* v___x_1271_; lean_object* v___x_1272_; lean_object* v___x_1273_; uint8_t v___x_1274_; 
+v___x_1271_ = lean_unsigned_to_nat(2u);
+v___x_1272_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1271_);
+v___x_1273_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__50));
+v___x_1274_ = l_Lean_Syntax_matchesIdent(v___x_1272_, v___x_1273_);
+lean_dec(v___x_1272_);
+if (v___x_1274_ == 0)
+{
+lean_object* v___x_1275_; lean_object* v___x_1276_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1275_ = lean_box(0);
+v___x_1276_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1276_, 0, v___x_1275_);
+lean_ctor_set(v___x_1276_, 1, v_a_1244_);
+return v___x_1276_;
+}
+else
+{
+lean_object* v___x_1277_; lean_object* v___x_1278_; lean_object* v___x_1279_; uint8_t v___x_1280_; 
+v___x_1277_ = lean_unsigned_to_nat(3u);
+v___x_1278_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1277_);
+v___x_1279_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__65));
+v___x_1280_ = l_Lean_Syntax_matchesIdent(v___x_1278_, v___x_1279_);
+lean_dec(v___x_1278_);
+if (v___x_1280_ == 0)
+{
+lean_object* v___x_1281_; lean_object* v___x_1282_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1281_ = lean_box(0);
+v___x_1282_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1282_, 0, v___x_1281_);
+lean_ctor_set(v___x_1282_, 1, v_a_1244_);
+return v___x_1282_;
+}
+else
+{
+lean_object* v___x_1283_; lean_object* v___x_1284_; lean_object* v___x_1285_; uint8_t v___x_1286_; 
+v___x_1283_ = lean_unsigned_to_nat(4u);
+v___x_1284_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1283_);
+v___x_1285_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__80));
+v___x_1286_ = l_Lean_Syntax_matchesIdent(v___x_1284_, v___x_1285_);
+lean_dec(v___x_1284_);
+if (v___x_1286_ == 0)
+{
+lean_object* v___x_1287_; lean_object* v___x_1288_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1287_ = lean_box(0);
+v___x_1288_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1288_, 0, v___x_1287_);
+lean_ctor_set(v___x_1288_, 1, v_a_1244_);
+return v___x_1288_;
+}
+else
+{
+lean_object* v___x_1289_; lean_object* v___x_1290_; lean_object* v___x_1291_; uint8_t v___x_1292_; 
+v___x_1289_ = lean_unsigned_to_nat(5u);
+v___x_1290_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1289_);
+v___x_1291_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__95));
+v___x_1292_ = l_Lean_Syntax_matchesIdent(v___x_1290_, v___x_1291_);
+lean_dec(v___x_1290_);
+if (v___x_1292_ == 0)
+{
+lean_object* v___x_1293_; lean_object* v___x_1294_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1293_ = lean_box(0);
+v___x_1294_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1294_, 0, v___x_1293_);
+lean_ctor_set(v___x_1294_, 1, v_a_1244_);
+return v___x_1294_;
+}
+else
+{
+lean_object* v___x_1295_; lean_object* v___x_1296_; lean_object* v___x_1297_; uint8_t v___x_1298_; 
+v___x_1295_ = lean_unsigned_to_nat(6u);
+v___x_1296_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1295_);
+v___x_1297_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__110));
+v___x_1298_ = l_Lean_Syntax_matchesIdent(v___x_1296_, v___x_1297_);
+lean_dec(v___x_1296_);
+if (v___x_1298_ == 0)
+{
+lean_object* v___x_1299_; lean_object* v___x_1300_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1299_ = lean_box(0);
+v___x_1300_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1300_, 0, v___x_1299_);
+lean_ctor_set(v___x_1300_, 1, v_a_1244_);
+return v___x_1300_;
+}
+else
+{
+lean_object* v___x_1301_; lean_object* v___x_1302_; lean_object* v___x_1303_; uint8_t v___x_1304_; 
+v___x_1301_ = lean_unsigned_to_nat(7u);
+v___x_1302_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1301_);
+v___x_1303_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__125));
+v___x_1304_ = l_Lean_Syntax_matchesIdent(v___x_1302_, v___x_1303_);
+lean_dec(v___x_1302_);
+if (v___x_1304_ == 0)
+{
+lean_object* v___x_1305_; lean_object* v___x_1306_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1305_ = lean_box(0);
+v___x_1306_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1306_, 0, v___x_1305_);
+lean_ctor_set(v___x_1306_, 1, v_a_1244_);
+return v___x_1306_;
+}
+else
+{
+lean_object* v___x_1307_; lean_object* v___x_1308_; lean_object* v___x_1309_; uint8_t v___x_1310_; 
+v___x_1307_ = lean_unsigned_to_nat(8u);
+v___x_1308_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1307_);
+v___x_1309_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__140));
+v___x_1310_ = l_Lean_Syntax_matchesIdent(v___x_1308_, v___x_1309_);
+lean_dec(v___x_1308_);
+if (v___x_1310_ == 0)
+{
+lean_object* v___x_1311_; lean_object* v___x_1312_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1311_ = lean_box(0);
+v___x_1312_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1312_, 0, v___x_1311_);
+lean_ctor_set(v___x_1312_, 1, v_a_1244_);
+return v___x_1312_;
+}
+else
+{
+lean_object* v___x_1313_; lean_object* v___x_1314_; lean_object* v___x_1315_; uint8_t v___x_1316_; 
+v___x_1313_ = lean_unsigned_to_nat(9u);
+v___x_1314_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1313_);
+v___x_1315_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__8));
+v___x_1316_ = l_Lean_Syntax_matchesIdent(v___x_1314_, v___x_1315_);
+lean_dec(v___x_1314_);
+if (v___x_1316_ == 0)
+{
+lean_object* v___x_1317_; lean_object* v___x_1318_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1317_ = lean_box(0);
+v___x_1318_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1318_, 0, v___x_1317_);
+lean_ctor_set(v___x_1318_, 1, v_a_1244_);
+return v___x_1318_;
+}
+else
+{
+lean_object* v___x_1319_; lean_object* v___x_1320_; lean_object* v___x_1321_; uint8_t v___x_1322_; 
+v___x_1319_ = lean_unsigned_to_nat(10u);
+v___x_1320_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1319_);
+v___x_1321_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__23));
+v___x_1322_ = l_Lean_Syntax_matchesIdent(v___x_1320_, v___x_1321_);
+lean_dec(v___x_1320_);
+if (v___x_1322_ == 0)
+{
+lean_object* v___x_1323_; lean_object* v___x_1324_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1323_ = lean_box(0);
+v___x_1324_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1324_, 0, v___x_1323_);
+lean_ctor_set(v___x_1324_, 1, v_a_1244_);
+return v___x_1324_;
+}
+else
+{
+lean_object* v___x_1325_; lean_object* v___x_1326_; lean_object* v___x_1327_; uint8_t v___x_1328_; 
+v___x_1325_ = lean_unsigned_to_nat(11u);
+v___x_1326_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1325_);
+v___x_1327_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__155));
+v___x_1328_ = l_Lean_Syntax_matchesIdent(v___x_1326_, v___x_1327_);
+lean_dec(v___x_1326_);
+if (v___x_1328_ == 0)
+{
+lean_object* v___x_1329_; lean_object* v___x_1330_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1329_ = lean_box(0);
+v___x_1330_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1330_, 0, v___x_1329_);
+lean_ctor_set(v___x_1330_, 1, v_a_1244_);
+return v___x_1330_;
+}
+else
+{
+lean_object* v___x_1331_; lean_object* v___x_1332_; lean_object* v___x_1333_; uint8_t v___x_1334_; 
+v___x_1331_ = lean_unsigned_to_nat(12u);
+v___x_1332_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1331_);
+v___x_1333_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__170));
+v___x_1334_ = l_Lean_Syntax_matchesIdent(v___x_1332_, v___x_1333_);
+lean_dec(v___x_1332_);
+if (v___x_1334_ == 0)
+{
+lean_object* v___x_1335_; lean_object* v___x_1336_; 
+lean_dec(v___x_1256_);
+lean_dec(v___x_1250_);
+v___x_1335_ = lean_box(0);
+v___x_1336_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1336_, 0, v___x_1335_);
+lean_ctor_set(v___x_1336_, 1, v_a_1244_);
+return v___x_1336_;
+}
+else
+{
+lean_object* v___x_1337_; lean_object* v___x_1338_; lean_object* v___x_1339_; uint8_t v___x_1340_; 
+v___x_1337_ = lean_unsigned_to_nat(13u);
+v___x_1338_ = l_Lean_Syntax_getArg(v___x_1256_, v___x_1337_);
+lean_dec(v___x_1256_);
+v___x_1339_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__38));
+v___x_1340_ = l_Lean_Syntax_matchesIdent(v___x_1338_, v___x_1339_);
+lean_dec(v___x_1338_);
+if (v___x_1340_ == 0)
+{
+lean_object* v___x_1341_; lean_object* v___x_1342_; 
+lean_dec(v___x_1250_);
+v___x_1341_ = lean_box(0);
+v___x_1342_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1342_, 0, v___x_1341_);
+lean_ctor_set(v___x_1342_, 1, v_a_1244_);
+return v___x_1342_;
+}
+else
+{
+lean_object* v_ref_1343_; uint8_t v___x_1344_; lean_object* v___x_1345_; lean_object* v___x_1346_; lean_object* v___x_1347_; lean_object* v___x_1348_; lean_object* v___x_1349_; lean_object* v___x_1350_; 
+v_ref_1343_ = l_Lean_replaceRef(v___x_1250_, v_a_1243_);
+lean_dec(v___x_1250_);
+v___x_1344_ = 0;
+v___x_1345_ = l_Lean_SourceInfo_fromRef(v_ref_1343_, v___x_1344_);
+lean_dec(v_ref_1343_);
+v___x_1346_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__1));
+v___x_1347_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termMO___closed__2));
+lean_inc(v___x_1345_);
+v___x_1348_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_1348_, 0, v___x_1345_);
+lean_ctor_set(v___x_1348_, 1, v___x_1347_);
+v___x_1349_ = l_Lean_Syntax_node1(v___x_1345_, v___x_1346_, v___x_1348_);
+v___x_1350_ = lean_alloc_ctor(0, 2, 0);
+lean_ctor_set(v___x_1350_, 0, v___x_1349_);
+lean_ctor_set(v___x_1350_, 1, v_a_1244_);
+return v___x_1350_;
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rMo__1___boxed(lean_object* v_x_1351_, lean_object* v_a_1352_, lean_object* v_a_1353_){
+_start:
+{
+lean_object* v_res_1354_; 
+v_res_1354_ = lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rMo__1(v_x_1351_, v_a_1352_, v_a_1353_);
+lean_dec(v_a_1352_);
+return v_res_1354_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__1(void){
+_start:
+{
+lean_object* v___x_1368_; lean_object* v___x_1369_; 
+v___x_1368_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__0));
+v___x_1369_ = l_String_toRawSubstring_x27(v___x_1368_);
+return v___x_1369_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__9(void){
+_start:
+{
+lean_object* v___x_1389_; lean_object* v___x_1390_; 
+v___x_1389_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__8));
+v___x_1390_ = l_String_toRawSubstring_x27(v___x_1389_);
+return v___x_1390_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__17(void){
+_start:
+{
+lean_object* v___x_1411_; lean_object* v___x_1412_; lean_object* v___x_1413_; 
+v___x_1411_ = lean_unsigned_to_nat(3393484196u);
+v___x_1412_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__16));
+v___x_1413_ = l_Lean_Name_num___override(v___x_1412_, v___x_1411_);
+return v___x_1413_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__18(void){
+_start:
+{
+lean_object* v___x_1414_; lean_object* v___x_1415_; lean_object* v___x_1416_; 
+v___x_1414_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__26));
+v___x_1415_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__17, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__17_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__17);
+v___x_1416_ = l_Lean_Name_str___override(v___x_1415_, v___x_1414_);
+return v___x_1416_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__19(void){
+_start:
+{
+lean_object* v___x_1417_; lean_object* v___x_1418_; lean_object* v___x_1419_; 
+v___x_1417_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__28));
+v___x_1418_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__18, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__18_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__18);
+v___x_1419_ = l_Lean_Name_str___override(v___x_1418_, v___x_1417_);
+return v___x_1419_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__20(void){
+_start:
+{
+lean_object* v___x_1420_; lean_object* v___x_1421_; lean_object* v___x_1422_; 
+v___x_1420_ = lean_unsigned_to_nat(81u);
+v___x_1421_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__19, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__19_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__19);
+v___x_1422_ = l_Lean_Name_num___override(v___x_1421_, v___x_1420_);
+return v___x_1422_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__21(void){
+_start:
+{
+lean_object* v___x_1423_; lean_object* v___x_1424_; lean_object* v___x_1425_; 
+v___x_1423_ = lean_box(0);
+v___x_1424_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__20, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__20_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__20);
+v___x_1425_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1425_, 0, v___x_1424_);
+lean_ctor_set(v___x_1425_, 1, v___x_1423_);
+return v___x_1425_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__22(void){
+_start:
+{
+lean_object* v___x_1426_; lean_object* v___x_1427_; lean_object* v___x_1428_; 
+v___x_1426_ = lean_box(0);
+v___x_1427_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__21, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__21_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__21);
+v___x_1428_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1428_, 0, v___x_1427_);
+lean_ctor_set(v___x_1428_, 1, v___x_1426_);
+return v___x_1428_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1(lean_object* v_x_1429_, lean_object* v_a_1430_, lean_object* v_a_1431_){
+_start:
+{
+lean_object* v___x_1432_; uint8_t v___x_1433_; 
+v___x_1432_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__1));
+v___x_1433_ = l_Lean_Syntax_isOfKind(v_x_1429_, v___x_1432_);
+if (v___x_1433_ == 0)
+{
+lean_object* v___x_1434_; lean_object* v___x_1435_; 
+v___x_1434_ = lean_box(1);
+v___x_1435_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1435_, 0, v___x_1434_);
+lean_ctor_set(v___x_1435_, 1, v_a_1431_);
+return v___x_1435_;
+}
+else
+{
+lean_object* v_quotContext_1436_; lean_object* v_currMacroScope_1437_; lean_object* v_ref_1438_; uint8_t v___x_1439_; lean_object* v___x_1440_; lean_object* v___x_1441_; lean_object* v___x_1442_; lean_object* v___x_1443_; lean_object* v___x_1444_; lean_object* v___x_1445_; lean_object* v___x_1446_; lean_object* v___x_1447_; lean_object* v___x_1448_; lean_object* v___x_1449_; lean_object* v___x_1450_; lean_object* v___x_1451_; lean_object* v___x_1452_; lean_object* v___x_1453_; lean_object* v___x_1454_; lean_object* v___x_1455_; lean_object* v___x_1456_; lean_object* v___x_1457_; lean_object* v___x_1458_; lean_object* v___x_1459_; lean_object* v___x_1460_; lean_object* v___x_1461_; lean_object* v___x_1462_; lean_object* v___x_1463_; lean_object* v___x_1464_; lean_object* v___x_1465_; lean_object* v___x_1466_; lean_object* v___x_1467_; lean_object* v___x_1468_; lean_object* v___x_1469_; lean_object* v___x_1470_; lean_object* v___x_1471_; lean_object* v___x_1472_; lean_object* v___x_1473_; lean_object* v___x_1474_; lean_object* v___x_1475_; lean_object* v___x_1476_; lean_object* v___x_1477_; lean_object* v___x_1478_; lean_object* v___x_1479_; lean_object* v___x_1480_; lean_object* v___x_1481_; lean_object* v___x_1482_; lean_object* v___x_1483_; lean_object* v___x_1484_; lean_object* v___x_1485_; lean_object* v___x_1486_; lean_object* v___x_1487_; lean_object* v___x_1488_; lean_object* v___x_1489_; lean_object* v___x_1490_; lean_object* v___x_1491_; lean_object* v___x_1492_; lean_object* v___x_1493_; lean_object* v___x_1494_; lean_object* v___x_1495_; lean_object* v___x_1496_; lean_object* v___x_1497_; lean_object* v___x_1498_; lean_object* v___x_1499_; lean_object* v___x_1500_; lean_object* v___x_1501_; lean_object* v___x_1502_; lean_object* v___x_1503_; lean_object* v___x_1504_; lean_object* v___x_1505_; lean_object* v___x_1506_; lean_object* v___x_1507_; lean_object* v___x_1508_; lean_object* v___x_1509_; lean_object* v___x_1510_; lean_object* v___x_1511_; lean_object* v___x_1512_; lean_object* v___x_1513_; lean_object* v___x_1514_; lean_object* v___x_1515_; lean_object* v___x_1516_; lean_object* v___x_1517_; lean_object* v___x_1518_; lean_object* v___x_1519_; lean_object* v___x_1520_; lean_object* v___x_1521_; lean_object* v___x_1522_; lean_object* v___x_1523_; lean_object* v___x_1524_; lean_object* v___x_1525_; lean_object* v___x_1526_; lean_object* v___x_1527_; lean_object* v___x_1528_; lean_object* v___x_1529_; lean_object* v___x_1530_; lean_object* v___x_1531_; lean_object* v___x_1532_; lean_object* v___x_1533_; lean_object* v___x_1534_; lean_object* v___x_1535_; lean_object* v___x_1536_; lean_object* v___x_1537_; lean_object* v___x_1538_; lean_object* v___x_1539_; lean_object* v___x_1540_; lean_object* v___x_1541_; lean_object* v___x_1542_; 
+v_quotContext_1436_ = lean_ctor_get(v_a_1430_, 1);
+v_currMacroScope_1437_ = lean_ctor_get(v_a_1430_, 2);
+v_ref_1438_ = lean_ctor_get(v_a_1430_, 5);
+v___x_1439_ = 0;
+v___x_1440_ = l_Lean_SourceInfo_fromRef(v_ref_1438_, v___x_1439_);
+v___x_1441_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4));
+v___x_1442_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__1, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__1_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__1);
+v___x_1443_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__2));
+lean_inc_n(v_currMacroScope_1437_, 16);
+lean_inc_n(v_quotContext_1436_, 16);
+v___x_1444_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1443_, v_currMacroScope_1437_);
+v___x_1445_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__7));
+lean_inc_n(v___x_1440_, 17);
+v___x_1446_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1446_, 0, v___x_1440_);
+lean_ctor_set(v___x_1446_, 1, v___x_1442_);
+lean_ctor_set(v___x_1446_, 2, v___x_1444_);
+lean_ctor_set(v___x_1446_, 3, v___x_1445_);
+v___x_1447_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__14));
+v___x_1448_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__16);
+v___x_1449_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__17));
+v___x_1450_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1449_, v_currMacroScope_1437_);
+v___x_1451_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__32);
+v___x_1452_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1452_, 0, v___x_1440_);
+lean_ctor_set(v___x_1452_, 1, v___x_1448_);
+lean_ctor_set(v___x_1452_, 2, v___x_1450_);
+lean_ctor_set(v___x_1452_, 3, v___x_1451_);
+v___x_1453_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__34);
+v___x_1454_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__35));
+v___x_1455_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1454_, v_currMacroScope_1437_);
+v___x_1456_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__47);
+v___x_1457_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1457_, 0, v___x_1440_);
+lean_ctor_set(v___x_1457_, 1, v___x_1453_);
+lean_ctor_set(v___x_1457_, 2, v___x_1455_);
+lean_ctor_set(v___x_1457_, 3, v___x_1456_);
+v___x_1458_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__49);
+v___x_1459_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__50));
+v___x_1460_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1459_, v_currMacroScope_1437_);
+v___x_1461_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__62);
+v___x_1462_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1462_, 0, v___x_1440_);
+lean_ctor_set(v___x_1462_, 1, v___x_1458_);
+lean_ctor_set(v___x_1462_, 2, v___x_1460_);
+lean_ctor_set(v___x_1462_, 3, v___x_1461_);
+v___x_1463_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__64);
+v___x_1464_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__65));
+v___x_1465_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1464_, v_currMacroScope_1437_);
+v___x_1466_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__77);
+v___x_1467_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1467_, 0, v___x_1440_);
+lean_ctor_set(v___x_1467_, 1, v___x_1463_);
+lean_ctor_set(v___x_1467_, 2, v___x_1465_);
+lean_ctor_set(v___x_1467_, 3, v___x_1466_);
+v___x_1468_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__9, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__9_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__9);
+v___x_1469_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__10));
+v___x_1470_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1469_, v_currMacroScope_1437_);
+v___x_1471_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__22, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__22_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__22);
+v___x_1472_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1472_, 0, v___x_1440_);
+lean_ctor_set(v___x_1472_, 1, v___x_1468_);
+lean_ctor_set(v___x_1472_, 2, v___x_1470_);
+lean_ctor_set(v___x_1472_, 3, v___x_1471_);
+v___x_1473_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__79);
+v___x_1474_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__80));
+v___x_1475_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1474_, v_currMacroScope_1437_);
+v___x_1476_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__92);
+v___x_1477_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1477_, 0, v___x_1440_);
+lean_ctor_set(v___x_1477_, 1, v___x_1473_);
+lean_ctor_set(v___x_1477_, 2, v___x_1475_);
+lean_ctor_set(v___x_1477_, 3, v___x_1476_);
+v___x_1478_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__94);
+v___x_1479_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__95));
+v___x_1480_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1479_, v_currMacroScope_1437_);
+v___x_1481_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__107);
+v___x_1482_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1482_, 0, v___x_1440_);
+lean_ctor_set(v___x_1482_, 1, v___x_1478_);
+lean_ctor_set(v___x_1482_, 2, v___x_1480_);
+lean_ctor_set(v___x_1482_, 3, v___x_1481_);
+v___x_1483_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__109);
+v___x_1484_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__110));
+v___x_1485_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1484_, v_currMacroScope_1437_);
+v___x_1486_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__122);
+v___x_1487_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1487_, 0, v___x_1440_);
+lean_ctor_set(v___x_1487_, 1, v___x_1483_);
+lean_ctor_set(v___x_1487_, 2, v___x_1485_);
+lean_ctor_set(v___x_1487_, 3, v___x_1486_);
+v___x_1488_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__124);
+v___x_1489_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__125));
+v___x_1490_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1489_, v_currMacroScope_1437_);
+v___x_1491_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__137);
+v___x_1492_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1492_, 0, v___x_1440_);
+lean_ctor_set(v___x_1492_, 1, v___x_1488_);
+lean_ctor_set(v___x_1492_, 2, v___x_1490_);
+lean_ctor_set(v___x_1492_, 3, v___x_1491_);
+v___x_1493_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__139);
+v___x_1494_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__140));
+v___x_1495_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1494_, v_currMacroScope_1437_);
+v___x_1496_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__152);
+v___x_1497_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1497_, 0, v___x_1440_);
+lean_ctor_set(v___x_1497_, 1, v___x_1493_);
+lean_ctor_set(v___x_1497_, 2, v___x_1495_);
+lean_ctor_set(v___x_1497_, 3, v___x_1496_);
+v___x_1498_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__7, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__7_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__7);
+v___x_1499_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__8));
+v___x_1500_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1499_, v_currMacroScope_1437_);
+v___x_1501_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__20, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__20_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__20);
+v___x_1502_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1502_, 0, v___x_1440_);
+lean_ctor_set(v___x_1502_, 1, v___x_1498_);
+lean_ctor_set(v___x_1502_, 2, v___x_1500_);
+lean_ctor_set(v___x_1502_, 3, v___x_1501_);
+v___x_1503_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__22, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__22_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__22);
+v___x_1504_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__23));
+v___x_1505_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1504_, v_currMacroScope_1437_);
+v___x_1506_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__35, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__35_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__35);
+v___x_1507_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1507_, 0, v___x_1440_);
+lean_ctor_set(v___x_1507_, 1, v___x_1503_);
+lean_ctor_set(v___x_1507_, 2, v___x_1505_);
+lean_ctor_set(v___x_1507_, 3, v___x_1506_);
+v___x_1508_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__154);
+v___x_1509_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__155));
+v___x_1510_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1509_, v_currMacroScope_1437_);
+v___x_1511_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__167);
+v___x_1512_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1512_, 0, v___x_1440_);
+lean_ctor_set(v___x_1512_, 1, v___x_1508_);
+lean_ctor_set(v___x_1512_, 2, v___x_1510_);
+lean_ctor_set(v___x_1512_, 3, v___x_1511_);
+v___x_1513_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__169);
+v___x_1514_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__170));
+v___x_1515_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1514_, v_currMacroScope_1437_);
+v___x_1516_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__182);
+v___x_1517_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1517_, 0, v___x_1440_);
+lean_ctor_set(v___x_1517_, 1, v___x_1513_);
+lean_ctor_set(v___x_1517_, 2, v___x_1515_);
+lean_ctor_set(v___x_1517_, 3, v___x_1516_);
+v___x_1518_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__37, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__37_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__37);
+v___x_1519_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__38));
+v___x_1520_ = l_Lean_addMacroScope(v_quotContext_1436_, v___x_1519_, v_currMacroScope_1437_);
+v___x_1521_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__50, &lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__50_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__50);
+v___x_1522_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_1522_, 0, v___x_1440_);
+lean_ctor_set(v___x_1522_, 1, v___x_1518_);
+lean_ctor_set(v___x_1522_, 2, v___x_1520_);
+lean_ctor_set(v___x_1522_, 3, v___x_1521_);
+v___x_1523_ = lean_unsigned_to_nat(15u);
+v___x_1524_ = lean_mk_empty_array_with_capacity(v___x_1523_);
+v___x_1525_ = lean_array_push(v___x_1524_, v___x_1452_);
+v___x_1526_ = lean_array_push(v___x_1525_, v___x_1457_);
+v___x_1527_ = lean_array_push(v___x_1526_, v___x_1462_);
+v___x_1528_ = lean_array_push(v___x_1527_, v___x_1467_);
+v___x_1529_ = lean_array_push(v___x_1528_, v___x_1472_);
+v___x_1530_ = lean_array_push(v___x_1529_, v___x_1477_);
+v___x_1531_ = lean_array_push(v___x_1530_, v___x_1482_);
+v___x_1532_ = lean_array_push(v___x_1531_, v___x_1487_);
+v___x_1533_ = lean_array_push(v___x_1532_, v___x_1492_);
+v___x_1534_ = lean_array_push(v___x_1533_, v___x_1497_);
+v___x_1535_ = lean_array_push(v___x_1534_, v___x_1502_);
+v___x_1536_ = lean_array_push(v___x_1535_, v___x_1507_);
+v___x_1537_ = lean_array_push(v___x_1536_, v___x_1512_);
+v___x_1538_ = lean_array_push(v___x_1537_, v___x_1517_);
+v___x_1539_ = lean_array_push(v___x_1538_, v___x_1522_);
+v___x_1540_ = lean_alloc_ctor(1, 3, 0);
+lean_ctor_set(v___x_1540_, 0, v___x_1440_);
+lean_ctor_set(v___x_1540_, 1, v___x_1447_);
+lean_ctor_set(v___x_1540_, 2, v___x_1539_);
+v___x_1541_ = l_Lean_Syntax_node2(v___x_1440_, v___x_1441_, v___x_1446_, v___x_1540_);
+v___x_1542_ = lean_alloc_ctor(0, 2, 0);
+lean_ctor_set(v___x_1542_, 0, v___x_1541_);
+lean_ctor_set(v___x_1542_, 1, v_a_1431_);
+return v___x_1542_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___boxed(lean_object* v_x_1543_, lean_object* v_a_1544_, lean_object* v_a_1545_){
+_start:
+{
+lean_object* v_res_1546_; 
+v_res_1546_ = lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1(v_x_1543_, v_a_1544_, v_a_1545_);
+lean_dec_ref(v_a_1544_);
+return v_res_1546_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rState__1(lean_object* v_x_1547_, lean_object* v_a_1548_, lean_object* v_a_1549_){
+_start:
+{
+lean_object* v___x_1550_; uint8_t v___x_1551_; 
+v___x_1550_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__4));
+lean_inc(v_x_1547_);
+v___x_1551_ = l_Lean_Syntax_isOfKind(v_x_1547_, v___x_1550_);
+if (v___x_1551_ == 0)
+{
+lean_object* v___x_1552_; lean_object* v___x_1553_; 
+lean_dec(v_x_1547_);
+v___x_1552_ = lean_box(0);
+v___x_1553_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1553_, 0, v___x_1552_);
+lean_ctor_set(v___x_1553_, 1, v_a_1549_);
+return v___x_1553_;
+}
+else
+{
+lean_object* v___x_1554_; lean_object* v___x_1555_; lean_object* v___x_1556_; uint8_t v___x_1557_; 
+v___x_1554_ = lean_unsigned_to_nat(0u);
+v___x_1555_ = l_Lean_Syntax_getArg(v_x_1547_, v___x_1554_);
+v___x_1556_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__val__1___closed__1));
+lean_inc(v___x_1555_);
+v___x_1557_ = l_Lean_Syntax_isOfKind(v___x_1555_, v___x_1556_);
+if (v___x_1557_ == 0)
+{
+lean_object* v___x_1558_; lean_object* v___x_1559_; 
+lean_dec(v___x_1555_);
+lean_dec(v_x_1547_);
+v___x_1558_ = lean_box(0);
+v___x_1559_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1559_, 0, v___x_1558_);
+lean_ctor_set(v___x_1559_, 1, v_a_1549_);
+return v___x_1559_;
+}
+else
+{
+lean_object* v___x_1560_; lean_object* v___x_1561_; lean_object* v___x_1562_; uint8_t v___x_1563_; 
+v___x_1560_ = lean_unsigned_to_nat(1u);
+v___x_1561_ = l_Lean_Syntax_getArg(v_x_1547_, v___x_1560_);
+lean_dec(v_x_1547_);
+v___x_1562_ = lean_unsigned_to_nat(15u);
+lean_inc(v___x_1561_);
+v___x_1563_ = l_Lean_Syntax_matchesNull(v___x_1561_, v___x_1562_);
+if (v___x_1563_ == 0)
+{
+lean_object* v___x_1564_; lean_object* v___x_1565_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1564_ = lean_box(0);
+v___x_1565_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1565_, 0, v___x_1564_);
+lean_ctor_set(v___x_1565_, 1, v_a_1549_);
+return v___x_1565_;
+}
+else
+{
+lean_object* v___x_1566_; lean_object* v___x_1567_; uint8_t v___x_1568_; 
+v___x_1566_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1554_);
+v___x_1567_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__17));
+v___x_1568_ = l_Lean_Syntax_matchesIdent(v___x_1566_, v___x_1567_);
+lean_dec(v___x_1566_);
+if (v___x_1568_ == 0)
+{
+lean_object* v___x_1569_; lean_object* v___x_1570_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1569_ = lean_box(0);
+v___x_1570_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1570_, 0, v___x_1569_);
+lean_ctor_set(v___x_1570_, 1, v_a_1549_);
+return v___x_1570_;
+}
+else
+{
+lean_object* v___x_1571_; lean_object* v___x_1572_; uint8_t v___x_1573_; 
+v___x_1571_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1560_);
+v___x_1572_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__35));
+v___x_1573_ = l_Lean_Syntax_matchesIdent(v___x_1571_, v___x_1572_);
+lean_dec(v___x_1571_);
+if (v___x_1573_ == 0)
+{
+lean_object* v___x_1574_; lean_object* v___x_1575_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1574_ = lean_box(0);
+v___x_1575_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1575_, 0, v___x_1574_);
+lean_ctor_set(v___x_1575_, 1, v_a_1549_);
+return v___x_1575_;
+}
+else
+{
+lean_object* v___x_1576_; lean_object* v___x_1577_; lean_object* v___x_1578_; uint8_t v___x_1579_; 
+v___x_1576_ = lean_unsigned_to_nat(2u);
+v___x_1577_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1576_);
+v___x_1578_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__50));
+v___x_1579_ = l_Lean_Syntax_matchesIdent(v___x_1577_, v___x_1578_);
+lean_dec(v___x_1577_);
+if (v___x_1579_ == 0)
+{
+lean_object* v___x_1580_; lean_object* v___x_1581_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1580_ = lean_box(0);
+v___x_1581_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1581_, 0, v___x_1580_);
+lean_ctor_set(v___x_1581_, 1, v_a_1549_);
+return v___x_1581_;
+}
+else
+{
+lean_object* v___x_1582_; lean_object* v___x_1583_; lean_object* v___x_1584_; uint8_t v___x_1585_; 
+v___x_1582_ = lean_unsigned_to_nat(3u);
+v___x_1583_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1582_);
+v___x_1584_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__65));
+v___x_1585_ = l_Lean_Syntax_matchesIdent(v___x_1583_, v___x_1584_);
+lean_dec(v___x_1583_);
+if (v___x_1585_ == 0)
+{
+lean_object* v___x_1586_; lean_object* v___x_1587_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1586_ = lean_box(0);
+v___x_1587_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1587_, 0, v___x_1586_);
+lean_ctor_set(v___x_1587_, 1, v_a_1549_);
+return v___x_1587_;
+}
+else
+{
+lean_object* v___x_1588_; lean_object* v___x_1589_; lean_object* v___x_1590_; uint8_t v___x_1591_; 
+v___x_1588_ = lean_unsigned_to_nat(4u);
+v___x_1589_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1588_);
+v___x_1590_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termST__1___closed__10));
+v___x_1591_ = l_Lean_Syntax_matchesIdent(v___x_1589_, v___x_1590_);
+lean_dec(v___x_1589_);
+if (v___x_1591_ == 0)
+{
+lean_object* v___x_1592_; lean_object* v___x_1593_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1592_ = lean_box(0);
+v___x_1593_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1593_, 0, v___x_1592_);
+lean_ctor_set(v___x_1593_, 1, v_a_1549_);
+return v___x_1593_;
+}
+else
+{
+lean_object* v___x_1594_; lean_object* v___x_1595_; lean_object* v___x_1596_; uint8_t v___x_1597_; 
+v___x_1594_ = lean_unsigned_to_nat(5u);
+v___x_1595_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1594_);
+v___x_1596_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__80));
+v___x_1597_ = l_Lean_Syntax_matchesIdent(v___x_1595_, v___x_1596_);
+lean_dec(v___x_1595_);
+if (v___x_1597_ == 0)
+{
+lean_object* v___x_1598_; lean_object* v___x_1599_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1598_ = lean_box(0);
+v___x_1599_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1599_, 0, v___x_1598_);
+lean_ctor_set(v___x_1599_, 1, v_a_1549_);
+return v___x_1599_;
+}
+else
+{
+lean_object* v___x_1600_; lean_object* v___x_1601_; lean_object* v___x_1602_; uint8_t v___x_1603_; 
+v___x_1600_ = lean_unsigned_to_nat(6u);
+v___x_1601_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1600_);
+v___x_1602_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__95));
+v___x_1603_ = l_Lean_Syntax_matchesIdent(v___x_1601_, v___x_1602_);
+lean_dec(v___x_1601_);
+if (v___x_1603_ == 0)
+{
+lean_object* v___x_1604_; lean_object* v___x_1605_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1604_ = lean_box(0);
+v___x_1605_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1605_, 0, v___x_1604_);
+lean_ctor_set(v___x_1605_, 1, v_a_1549_);
+return v___x_1605_;
+}
+else
+{
+lean_object* v___x_1606_; lean_object* v___x_1607_; lean_object* v___x_1608_; uint8_t v___x_1609_; 
+v___x_1606_ = lean_unsigned_to_nat(7u);
+v___x_1607_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1606_);
+v___x_1608_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__110));
+v___x_1609_ = l_Lean_Syntax_matchesIdent(v___x_1607_, v___x_1608_);
+lean_dec(v___x_1607_);
+if (v___x_1609_ == 0)
+{
+lean_object* v___x_1610_; lean_object* v___x_1611_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1610_ = lean_box(0);
+v___x_1611_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1611_, 0, v___x_1610_);
+lean_ctor_set(v___x_1611_, 1, v_a_1549_);
+return v___x_1611_;
+}
+else
+{
+lean_object* v___x_1612_; lean_object* v___x_1613_; lean_object* v___x_1614_; uint8_t v___x_1615_; 
+v___x_1612_ = lean_unsigned_to_nat(8u);
+v___x_1613_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1612_);
+v___x_1614_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__125));
+v___x_1615_ = l_Lean_Syntax_matchesIdent(v___x_1613_, v___x_1614_);
+lean_dec(v___x_1613_);
+if (v___x_1615_ == 0)
+{
+lean_object* v___x_1616_; lean_object* v___x_1617_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1616_ = lean_box(0);
+v___x_1617_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1617_, 0, v___x_1616_);
+lean_ctor_set(v___x_1617_, 1, v_a_1549_);
+return v___x_1617_;
+}
+else
+{
+lean_object* v___x_1618_; lean_object* v___x_1619_; lean_object* v___x_1620_; uint8_t v___x_1621_; 
+v___x_1618_ = lean_unsigned_to_nat(9u);
+v___x_1619_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1618_);
+v___x_1620_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__140));
+v___x_1621_ = l_Lean_Syntax_matchesIdent(v___x_1619_, v___x_1620_);
+lean_dec(v___x_1619_);
+if (v___x_1621_ == 0)
+{
+lean_object* v___x_1622_; lean_object* v___x_1623_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1622_ = lean_box(0);
+v___x_1623_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1623_, 0, v___x_1622_);
+lean_ctor_set(v___x_1623_, 1, v_a_1549_);
+return v___x_1623_;
+}
+else
+{
+lean_object* v___x_1624_; lean_object* v___x_1625_; lean_object* v___x_1626_; uint8_t v___x_1627_; 
+v___x_1624_ = lean_unsigned_to_nat(10u);
+v___x_1625_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1624_);
+v___x_1626_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__8));
+v___x_1627_ = l_Lean_Syntax_matchesIdent(v___x_1625_, v___x_1626_);
+lean_dec(v___x_1625_);
+if (v___x_1627_ == 0)
+{
+lean_object* v___x_1628_; lean_object* v___x_1629_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1628_ = lean_box(0);
+v___x_1629_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1629_, 0, v___x_1628_);
+lean_ctor_set(v___x_1629_, 1, v_a_1549_);
+return v___x_1629_;
+}
+else
+{
+lean_object* v___x_1630_; lean_object* v___x_1631_; lean_object* v___x_1632_; uint8_t v___x_1633_; 
+v___x_1630_ = lean_unsigned_to_nat(11u);
+v___x_1631_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1630_);
+v___x_1632_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__23));
+v___x_1633_ = l_Lean_Syntax_matchesIdent(v___x_1631_, v___x_1632_);
+lean_dec(v___x_1631_);
+if (v___x_1633_ == 0)
+{
+lean_object* v___x_1634_; lean_object* v___x_1635_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1634_ = lean_box(0);
+v___x_1635_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1635_, 0, v___x_1634_);
+lean_ctor_set(v___x_1635_, 1, v_a_1549_);
+return v___x_1635_;
+}
+else
+{
+lean_object* v___x_1636_; lean_object* v___x_1637_; lean_object* v___x_1638_; uint8_t v___x_1639_; 
+v___x_1636_ = lean_unsigned_to_nat(12u);
+v___x_1637_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1636_);
+v___x_1638_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__155));
+v___x_1639_ = l_Lean_Syntax_matchesIdent(v___x_1637_, v___x_1638_);
+lean_dec(v___x_1637_);
+if (v___x_1639_ == 0)
+{
+lean_object* v___x_1640_; lean_object* v___x_1641_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1640_ = lean_box(0);
+v___x_1641_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1641_, 0, v___x_1640_);
+lean_ctor_set(v___x_1641_, 1, v_a_1549_);
+return v___x_1641_;
+}
+else
+{
+lean_object* v___x_1642_; lean_object* v___x_1643_; lean_object* v___x_1644_; uint8_t v___x_1645_; 
+v___x_1642_ = lean_unsigned_to_nat(13u);
+v___x_1643_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1642_);
+v___x_1644_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termVAL__1___closed__170));
+v___x_1645_ = l_Lean_Syntax_matchesIdent(v___x_1643_, v___x_1644_);
+lean_dec(v___x_1643_);
+if (v___x_1645_ == 0)
+{
+lean_object* v___x_1646_; lean_object* v___x_1647_; 
+lean_dec(v___x_1561_);
+lean_dec(v___x_1555_);
+v___x_1646_ = lean_box(0);
+v___x_1647_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1647_, 0, v___x_1646_);
+lean_ctor_set(v___x_1647_, 1, v_a_1549_);
+return v___x_1647_;
+}
+else
+{
+lean_object* v___x_1648_; lean_object* v___x_1649_; lean_object* v___x_1650_; uint8_t v___x_1651_; 
+v___x_1648_ = lean_unsigned_to_nat(14u);
+v___x_1649_ = l_Lean_Syntax_getArg(v___x_1561_, v___x_1648_);
+lean_dec(v___x_1561_);
+v___x_1650_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______macroRules____private__TensorEngine__Proofs__PreNormLimit__ExecInv__0__TensorEngine__Programs__PreNorm__termRW__1___closed__38));
+v___x_1651_ = l_Lean_Syntax_matchesIdent(v___x_1649_, v___x_1650_);
+lean_dec(v___x_1649_);
+if (v___x_1651_ == 0)
+{
+lean_object* v___x_1652_; lean_object* v___x_1653_; 
+lean_dec(v___x_1555_);
+v___x_1652_ = lean_box(0);
+v___x_1653_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_1653_, 0, v___x_1652_);
+lean_ctor_set(v___x_1653_, 1, v_a_1549_);
+return v___x_1653_;
+}
+else
+{
+lean_object* v_ref_1654_; uint8_t v___x_1655_; lean_object* v___x_1656_; lean_object* v___x_1657_; lean_object* v___x_1658_; lean_object* v___x_1659_; lean_object* v___x_1660_; lean_object* v___x_1661_; 
+v_ref_1654_ = l_Lean_replaceRef(v___x_1555_, v_a_1548_);
+lean_dec(v___x_1555_);
+v___x_1655_ = 0;
+v___x_1656_ = l_Lean_SourceInfo_fromRef(v_ref_1654_, v___x_1655_);
+lean_dec(v_ref_1654_);
+v___x_1657_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__1));
+v___x_1658_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_termST___closed__2));
+lean_inc(v___x_1656_);
+v___x_1659_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_1659_, 0, v___x_1656_);
+lean_ctor_set(v___x_1659_, 1, v___x_1658_);
+v___x_1660_ = l_Lean_Syntax_node1(v___x_1656_, v___x_1657_, v___x_1659_);
+v___x_1661_ = lean_alloc_ctor(0, 2, 0);
+lean_ctor_set(v___x_1661_, 0, v___x_1660_);
+lean_ctor_set(v___x_1661_, 1, v_a_1549_);
+return v___x_1661_;
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rState__1___boxed(lean_object* v_x_1662_, lean_object* v_a_1663_, lean_object* v_a_1664_){
+_start:
+{
+lean_object* v_res_1665_; 
+v_res_1665_ = lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm___aux__TensorEngine__Proofs__PreNormLimit__ExecInv______unexpand__TensorEngine__Programs__PreNorm__rState__1(v_x_1662_, v_a_1663_, v_a_1664_);
+lean_dec(v_a_1663_);
+return v_res_1665_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_rState_match__1_splitter___redArg(lean_object* v_x_1666_, lean_object* v_h__1_1667_, lean_object* v_h__2_1668_){
+_start:
+{
+lean_object* v_zero_1669_; uint8_t v_isZero_1670_; 
+v_zero_1669_ = lean_unsigned_to_nat(0u);
+v_isZero_1670_ = lean_nat_dec_eq(v_x_1666_, v_zero_1669_);
+if (v_isZero_1670_ == 1)
+{
+lean_object* v___x_1671_; lean_object* v___x_1672_; 
+lean_dec(v_h__2_1668_);
+v___x_1671_ = lean_box(0);
+v___x_1672_ = lean_apply_1(v_h__1_1667_, v___x_1671_);
+return v___x_1672_;
+}
+else
+{
+lean_object* v_one_1673_; lean_object* v_n_1674_; lean_object* v___x_1675_; 
+lean_dec(v_h__1_1667_);
+v_one_1673_ = lean_unsigned_to_nat(1u);
+v_n_1674_ = lean_nat_sub(v_x_1666_, v_one_1673_);
+v___x_1675_ = lean_apply_1(v_h__2_1668_, v_n_1674_);
+return v___x_1675_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_rState_match__1_splitter___redArg___boxed(lean_object* v_x_1676_, lean_object* v_h__1_1677_, lean_object* v_h__2_1678_){
+_start:
+{
+lean_object* v_res_1679_; 
+v_res_1679_ = lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_rState_match__1_splitter___redArg(v_x_1676_, v_h__1_1677_, v_h__2_1678_);
+lean_dec(v_x_1676_);
+return v_res_1679_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_rState_match__1_splitter(lean_object* v_motive_1680_, lean_object* v_x_1681_, lean_object* v_h__1_1682_, lean_object* v_h__2_1683_){
+_start:
+{
+lean_object* v_zero_1684_; uint8_t v_isZero_1685_; 
+v_zero_1684_ = lean_unsigned_to_nat(0u);
+v_isZero_1685_ = lean_nat_dec_eq(v_x_1681_, v_zero_1684_);
+if (v_isZero_1685_ == 1)
+{
+lean_object* v___x_1686_; lean_object* v___x_1687_; 
+lean_dec(v_h__2_1683_);
+v___x_1686_ = lean_box(0);
+v___x_1687_ = lean_apply_1(v_h__1_1682_, v___x_1686_);
+return v___x_1687_;
+}
+else
+{
+lean_object* v_one_1688_; lean_object* v_n_1689_; lean_object* v___x_1690_; 
+lean_dec(v_h__1_1682_);
+v_one_1688_ = lean_unsigned_to_nat(1u);
+v_n_1689_ = lean_nat_sub(v_x_1681_, v_one_1688_);
+v___x_1690_ = lean_apply_1(v_h__2_1683_, v_n_1689_);
+return v___x_1690_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_rState_match__1_splitter___boxed(lean_object* v_motive_1691_, lean_object* v_x_1692_, lean_object* v_h__1_1693_, lean_object* v_h__2_1694_){
+_start:
+{
+lean_object* v_res_1695_; 
+v_res_1695_ = lp_TensorEngine___private_TensorEngine_Proofs_PreNormLimit_ExecInv_0__TensorEngine_Programs_PreNorm_rState_match__1_splitter(v_motive_1691_, v_x_1692_, v_h__1_1693_, v_h__2_1694_);
+lean_dec(v_x_1692_);
+return v_res_1695_;
+}
+}
+lean_object* initialize_Init(uint8_t builtin);
+lean_object* initialize_Init(uint8_t builtin);
+lean_object* initialize_mathlib_Mathlib_Analysis_Real_Sqrt(uint8_t builtin);
+lean_object* initialize_mathlib_Mathlib_Probability_Moments_Basic(uint8_t builtin);
+lean_object* initialize_mathlib_Mathlib_Algebra_BigOperators_Ring_Finset(uint8_t builtin);
+lean_object* initialize_TensorEngine_TensorEngine_OpsReal_Norm(uint8_t builtin);
+lean_object* initialize_TensorEngine_TensorEngine_Proofs_PreNormLimit_ExecProg2(uint8_t builtin);
+lean_object* initialize_TensorEngine_TensorEngine_Proofs_PreNormLimit_Step(uint8_t builtin);
+void lean_initialize();
+static bool _G_initialized = false;
+LEAN_EXPORT lean_object* initialize_TensorEngine_TensorEngine_Proofs_PreNormLimit_ExecInv(uint8_t builtin) {
+lean_object * res;
+if (_G_initialized) return lean_io_result_mk_ok(lean_box(0));
+_G_initialized = true;
+lean_initialize();
+res = initialize_Init(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_Init(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_mathlib_Mathlib_Analysis_Real_Sqrt(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_mathlib_Mathlib_Probability_Moments_Basic(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_mathlib_Mathlib_Algebra_BigOperators_Ring_Finset(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_TensorEngine_TensorEngine_OpsReal_Norm(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_TensorEngine_TensorEngine_Proofs_PreNormLimit_ExecProg2(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_TensorEngine_TensorEngine_Proofs_PreNormLimit_Step(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+return lean_io_result_mk_ok(lean_box(0));
+}
+#ifdef __cplusplus
+}
+#endif

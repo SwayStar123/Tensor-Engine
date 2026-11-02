@@ -1,0 +1,42 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["9824bb338f287f5a.olean"],
+  "m": false,
+  "i": "1f186ebe89b49b18.ilean",
+  "c": "9c1ba982faa2b42c.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/AttentionAdam/MatrixInvariant.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AttentionAdam/MatrixInvariant.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AttentionAdam/MatrixInvariant.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AttentionAdam/MatrixInvariant.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AttentionAdam/MatrixInvariant.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/AttentionAdam/MatrixInvariant.lean:15:13: `Fin.coe_castSucc` has been deprecated: Use `Fin.val_castSucc` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionAdam/MatrixInvariant.lean:101:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.AttentionAdam.OuterExec transitive imports (legacy)",
+       "e64aec8a372e4ead"],
+      ["TensorEngine.Proofs.AttentionAdam.OuterExec:importAllArts",
+       "ff408c642d270bda"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/AttentionAdam/MatrixInvariant.lean",
+   "067aa21d30734b9e"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.AttentionAdam.MatrixInvariant",
+   "b9376685e7a0c55c"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "c9579376c3f57441"}

@@ -1,0 +1,222 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["073e7fafa43dd207.olean"],
+  "m": false,
+  "i": "099d60f182878c72.ilean",
+  "c": "4fb4146409bb0049.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine/Proofs/StreamMix.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Proofs/StreamMix.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Proofs/StreamMix.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Proofs/StreamMix.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Proofs/StreamMix.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:275:5: Variable name `hbi` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _hbi\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:275:20: Variable name `hbk` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _hbk\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:335:24: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:335:24: Unused tactic linter: `simp only [Finset.sum_comm]` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:523:88: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice\n\nNote: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:530:88: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice\n\nNote: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:597:36: Try this:\n  [apply] ring_nf\n  \n  The `ring` tactic failed to close the goal. Use `ring_nf` to obtain a normal form.\n    \n  Note that `ring` works primarily in *commutative* rings. If you have a noncommutative ring, abelian group or module, consider using `noncomm_ring`, `abel` or `module` instead.",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:597:36: Try this:\n  [apply] ring_nf\n  \n  The `ring` tactic failed to close the goal. Use `ring_nf` to obtain a normal form.\n    \n  Note that `ring` works primarily in *commutative* rings. If you have a noncommutative ring, abelian group or module, consider using `noncomm_ring`, `abel` or `module` instead.",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1036:35: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice\n\nNote: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1042:35: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice\n\nNote: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1173:22: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice\n\nNote: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1299:14: try 'simp' instead of 'simpa'\n\nNote: This linter can be disabled with `set_option linter.unnecessarySimpa false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1345:64: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice\n\nNote: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1355:42: Variable name `hiters` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _hiters\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1403:23: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice\n\nNote: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1781:0: 'TensorEngine.sinkhorn_one_uniform' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1782:0: 'TensorEngine.sinkhorn_one_uniform_defect' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1783:0: 'TensorEngine.scaling_rows' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1784:0: 'TensorEngine.scaling_cols' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1785:0: 'TensorEngine.cols_sum_band' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1786:0: 'TensorEngine.rows_sum_band' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1787:0: 'TensorEngine.row_ratio' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1788:0: 'TensorEngine.col_ratio' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1789:0: 'TensorEngine.sum_floor_after_cols' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1790:0: 'TensorEngine.sum_floor_after_rows' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1791:0: 'TensorEngine.add_floor_ratio' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1792:0: 'TensorEngine.sinkhornSoftmax_row_ratio' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1793:0: 'TensorEngine.sinkhornSoftmax_cross_row_ratio' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1794:0: 'TensorEngine.weighted_row_ratio' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1795:0: 'TensorEngine.weighted_col_ratio' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1796:0: 'TensorEngine.initial_cols_potential_ratio' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1797:0: 'TensorEngine.initial_cols_scaling_ratio' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1798:0: 'TensorEngine.initial_cols_row_floor' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1799:0: 'TensorEngine.initial_cols_invariant' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1800:0: 'TensorEngine.row_col_scaling' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1801:0: 'TensorEngine.row_step_potential_ratio' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1802:0: 'TensorEngine.col_step_potential_ratio' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1803:0: 'TensorEngine.row_step_col_floor' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1804:0: 'TensorEngine.col_step_row_floor' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1805:0: 'TensorEngine.row_col_invariant' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1806:0: 'TensorEngine.exponential_row_col_invariant' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1807:0: 'TensorEngine.initial_exponential_invariant' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1808:0: 'TensorEngine.sinkhornRounds_exponential_state' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1809:0: 'TensorEngine.sinkhorn_entries_uniform' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1810:0: 'TensorEngine.ratio_rounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1811:0: 'TensorEngine.ratio_softmax' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1812:0: 'TensorEngine.ratio_prefinal' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1813:0: 'TensorEngine.ratio_column_sums' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1814:0: 'TensorEngine.sinkhornRounds_succ_last' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1815:0: 'TensorEngine.sinkhorn_prefinal_floor' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1816:0: 'TensorEngine.sinkhorn_column_defect_sensitivity' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Proofs/StreamMix.lean:1817:0: 'TensorEngine.sinkhorn_executed_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Analysis.Calculus.Deriv.Add transitive imports (legacy)",
+       "7a9caedcbc20b070"],
+      ["Mathlib.Analysis.Calculus.Deriv.Add:importAllArts", "ed264acd365b2fc5"],
+      ["Mathlib.Analysis.Calculus.Deriv.Mul transitive imports (legacy)",
+       "cc3aa15fb4461ae6"],
+      ["Mathlib.Analysis.Calculus.Deriv.Mul:importAllArts", "e9c084a5ef4ea597"],
+      ["Mathlib.Analysis.Calculus.Deriv.Inv transitive imports (legacy)",
+       "6b9ccdc94bebdb51"],
+      ["Mathlib.Analysis.Calculus.Deriv.Inv:importAllArts", "1cae260634a2a0ff"],
+      ["Mathlib.Analysis.Real.Sqrt transitive imports (legacy)",
+       "a623e2bfde30f510"],
+      ["Mathlib.Analysis.Real.Sqrt:importAllArts", "a4bd5433c6ae2795"],
+      ["Mathlib.MeasureTheory.Integral.Bochner.Basic transitive imports (legacy)",
+       "0f11f7939bbbb777"],
+      ["Mathlib.MeasureTheory.Integral.Bochner.Basic:importAllArts",
+       "0d266056d73efde1"],
+      ["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["Mathlib.Algebra.BigOperators.Ring.Finset transitive imports (legacy)",
+       "74e77f98feec9755"],
+      ["Mathlib.Algebra.BigOperators.Ring.Finset:importAllArts",
+       "582d7ee3da6d0506"],
+      ["TensorEngine.Generated.StreamMix transitive imports (legacy)",
+       "078e82cc9d7b2e70"],
+      ["TensorEngine.Generated.StreamMix:importAllArts", "da2944cb7b929840"],
+      ["TensorEngine.OpsReal.Sinkhorn transitive imports (legacy)",
+       "c8215997c978d4ba"],
+      ["TensorEngine.OpsReal.Sinkhorn:importAllArts", "65bbc189e0d02a5e"],
+      ["TensorEngine.Proofs.Common transitive imports (legacy)",
+       "a620403b37878c14"],
+      ["TensorEngine.Proofs.Common:importAllArts", "8ef9d3f2c8486a5a"],
+      ["TensorEngine.Proofs.SumsBasic transitive imports (legacy)",
+       "29418f90bff9e2aa"],
+      ["TensorEngine.Proofs.SumsBasic:importAllArts", "f099dd7ba36f2cab"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/master/formal/TensorEngine/Proofs/StreamMix.lean",
+   "93c23e4445a4e707"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.StreamMix", "f15afa1fe7cb58dd"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "68cf2ed180d5c1f0"}

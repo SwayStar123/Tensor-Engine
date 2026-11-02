@@ -1,0 +1,1187 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["844a2ac3547e337a.olean"],
+  "m": false,
+  "i": "e4bd9402c93302c0.ilean",
+  "c": "7774613bcae4d2cd.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine/Axioms/RuleCheck.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/RuleCheck.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/RuleCheck.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/RuleCheck.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/RuleCheck.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:10:0: 'TensorEngine.rule_model_graph_sound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:11:0: 'TensorEngine.rule_model_forward_graph_from_claims_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:12:0: 'TensorEngine.rule_model_evaluate_sound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:13:0: 'TensorEngine.rule_model_mlp2_real_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:14:0: 'TensorEngine.rule_model_mlp2_real_nonvacuous_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:15:0: 'TensorEngine.rule_model_pretrained_head_nonvacuous_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:16:0: 'TensorEngine.rule_language_sound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:17:0: 'TensorEngine.rule_language_forward_graph_sound_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:18:0: 'TensorEngine.rule_model_certified_forward_homogeneity' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:19:0: 'TensorEngine.Rules.act_forward_reads' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:20:0: 'TensorEngine.Rules.linear_init_forward_reads' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:21:0: 'TensorEngine.Rules.Exp.get_build' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:22:0: 'TensorEngine.Rules.Exp.get_add' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:23:0: 'TensorEngine.Rules.Exp.get_sub' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:24:0: 'TensorEngine.Rules.Exp.get_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:25:0: 'TensorEngine.Rules.Exp.get_min' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:26:0: 'TensorEngine.Rules.Exp.get_smul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:27:0: 'TensorEngine.Rules.Exp.le_true_iff' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:28:0: 'TensorEngine.Rules.Exp.le_maxList' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:29:0: 'TensorEngine.Rules.Exp.val_le_maxList' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:30:0: 'TensorEngine.Rules.termValue_val' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:31:0: 'TensorEngine.Rules.termProd_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:32:0: 'TensorEngine.Rules.exponent_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:33:0: 'TensorEngine.Rules.exponent_sound_max' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:34:0: 'TensorEngine.Rules.upper_of_upperSum' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:35:0: 'TensorEngine.Rules.present_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:36:0: 'TensorEngine.Rules.present_sound_opt' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:37:0: 'TensorEngine.Rules.prune_dominates' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:38:0: 'TensorEngine.Rules.upperSum_of_dominated' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:39:0: 'TensorEngine.Rules.upperSum_prune' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:40:0: 'TensorEngine.Rules.upperSum_map_add' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:41:0: 'TensorEngine.Rules.upperSum_congr' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:42:0: 'TensorEngine.Rules.forward_linear_init_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:43:0: 'TensorEngine.Rules.forward_linear_coherent_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:44:0: 'TensorEngine.Rules.forward_linear_zero_init_aligned_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:45:0: 'TensorEngine.Rules.forward_bias_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:46:0: 'TensorEngine.Rules.forward_bias_zero_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:47:0: 'TensorEngine.Rules.forward_add_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:48:0: 'TensorEngine.Rules.forward_offset_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:49:0: 'TensorEngine.Rules.forward_gain_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:50:0: 'TensorEngine.Rules.forward_scale_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:51:0: 'TensorEngine.Rules.forward_mul_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:52:0: 'TensorEngine.Rules.forward_act_relu_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:53:0: 'TensorEngine.Rules.forward_act_bounded_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:54:0: 'TensorEngine.Rules.forward_act_sigmoid_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:55:0: 'TensorEngine.Rules.forward_norm_rms_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:56:0: 'TensorEngine.Rules.forward_norm_rms_nogain_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:57:0: 'TensorEngine.Rules.forward_norm_l2_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:58:0: 'TensorEngine.Rules.forward_reshape_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:59:0: 'TensorEngine.Rules.forward_expand_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:60:0: 'TensorEngine.Rules.forward_rope_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:61:0: 'TensorEngine.Rules.forward_stream_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:62:0: 'TensorEngine.Rules.forward_residual_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:63:0: 'TensorEngine.Rules.forward_residual_tied_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:64:0: 'TensorEngine.Rules.forward_residual_normalized_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:65:0: 'TensorEngine.Rules.forward_contract_init_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:66:0: 'TensorEngine.Rules.forward_contract_self_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:67:0: 'TensorEngine.Rules.forward_softmax_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:68:0: 'TensorEngine.Rules.forward_attend_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:69:0: 'TensorEngine.Rules.forward_lerp_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:70:0: 'TensorEngine.Rules.concat_run' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:71:0: 'TensorEngine.Rules.concat_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:72:0: 'TensorEngine.Rules.forward_linear_init_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:73:0: 'TensorEngine.Rules.forward_linear_coherent_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:74:0: 'TensorEngine.Rules.delta_add_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:75:0: 'TensorEngine.Rules.delta_act_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:76:0: 'TensorEngine.Rules.delta_bias_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:77:0: 'TensorEngine.Rules.delta_mul_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:78:0: 'TensorEngine.Rules.delta_norm_rms_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:79:0: 'TensorEngine.Rules.drop_of_absent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:80:0: 'TensorEngine.Rules.scaled_of_inputs' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:81:0: 'TensorEngine.Rules.delta_gain_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:82:0: 'TensorEngine.Rules.delta_lerp_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:83:0: 'TensorEngine.Rules.productDelta_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:84:0: 'TensorEngine.Rules.averagedProductDelta_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:85:0: 'TensorEngine.Rules.valueChangeGains_dominates' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:86:0: 'TensorEngine.Rules.valueChangeGains_beta_reachable' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:87:0: 'TensorEngine.Rules.delta_contract_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:88:0: 'TensorEngine.Rules.delta_attend_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:89:0: 'TensorEngine.Rules.delta_reshape_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:90:0: 'TensorEngine.Rules.delta_expand_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:91:0: 'TensorEngine.Rules.delta_rope_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:92:0: 'TensorEngine.Rules.delta_offset_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:93:0: 'TensorEngine.Rules.delta_stream_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:94:0: 'TensorEngine.Rules.delta_scale_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:95:0: 'TensorEngine.Rules.delta_linear_shared_aligned_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:96:0: 'TensorEngine.Rules.sumGains_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:97:0: 'TensorEngine.Rules.delta_residual_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:98:0: 'TensorEngine.Rules.backward_linear_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:99:0: 'TensorEngine.Rules.backward_norm_rms_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:100:0: 'TensorEngine.Rules.backward_softmax_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:101:0: 'TensorEngine.Rules.backward_mul_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:102:0: 'TensorEngine.Rules.backward_residual_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:103:0: 'TensorEngine.Rules.backward_contract_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:104:0: 'TensorEngine.Rules.backward_attend_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:105:0: 'TensorEngine.Rules.backward_expand_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:106:0: 'TensorEngine.Rules.backward_gain_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:107:0: 'TensorEngine.Rules.backward_lerp_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:108:0: 'TensorEngine.Rules.backward_norm_l2_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:109:0: 'TensorEngine.Rules.backward_passthrough_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:110:0: 'TensorEngine.Rules.backward_add_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:111:0: 'TensorEngine.Rules.backward_concat_init_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:112:0: 'TensorEngine.Rules.backward_concat_training_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:113:0: 'TensorEngine.Rules.param_activation_linear_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:114:0: 'TensorEngine.Rules.param_activation_shortconv_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:115:0: 'TensorEngine.Rules.param_activation_bias_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:116:0: 'TensorEngine.Rules.param_activation_gain_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:117:0: 'TensorEngine.Rules.param_activation_norm_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:118:0: 'TensorEngine.Rules.param_activation_lerp_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:119:0: 'TensorEngine.Rules.updateGains_aligned_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:120:0: 'TensorEngine.Rules.updateGains_independent_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:121:0: 'TensorEngine.Rules.updateGains_sign_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:122:0: 'TensorEngine.Rules.updateGains_flat_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:123:0: 'TensorEngine.Rules.delta_linear_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:124:0: 'TensorEngine.Rules.backward_linear_init_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:125:0: 'TensorEngine.Rules.backward_linear_nonaligned_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:126:0: 'TensorEngine.Rules.backward_residual_normalized_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:127:0: 'TensorEngine.Rules.delta_residual_normalized_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:128:0: 'TensorEngine.Rules.delta_softmax_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:129:0: 'TensorEngine.Rules.backward_reshape_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:130:0: 'TensorEngine.Rules.backward_shape_passthrough_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:131:0: 'TensorEngine.Rules.forward_contract_coherent_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:132:0: 'TensorEngine.Rules.forwardNode_localSound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:133:0: 'TensorEngine.Rules.forward_graph_sound_of_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:134:0: 'TensorEngine.Rules.backward_graph_sound_gen' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:135:0: 'TensorEngine.Rules.bwdHyp_slots' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:136:0: 'TensorEngine.Rules.backward_graph_sound_of_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:137:0: 'TensorEngine.Rules.graph_soundV' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:138:0: 'TensorEngine.Rules.changeNode_localSound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:139:0: 'TensorEngine.Rules.change_graph_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:140:0: 'TensorEngine.Rules.deltaChannels_linear_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:141:0: 'TensorEngine.Rules.forward_norm_rms_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:142:0: 'TensorEngine.Rules.forward_act_relu_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:143:0: 'TensorEngine.Rules.forward_gain_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:144:0: 'TensorEngine.Rules.forward_add_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:145:0: 'TensorEngine.Rules.forward_mul_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:146:0: 'TensorEngine.Rules.forward_residual_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:147:0: 'TensorEngine.Rules.graph_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:148:0: 'TensorEngine.Rules.localSound_linear_init' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:149:0: 'TensorEngine.Rules.backward_graph_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:150:0: 'TensorEngine.Rules.forward_act_identity_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:151:0: 'TensorEngine.Rules.forward_norm_l2_nogain_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:152:0: 'TensorEngine.Rules.forward_linear_zero_init_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:153:0: 'TensorEngine.Rules.concat_slot_upper' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:154:0: 'TensorEngine.Rules.concat_training_slots' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:155:0: 'TensorEngine.Rules.ke_delta' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:156:0: 'TensorEngine.Rules.deltaChannels_split' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:157:0: 'TensorEngine.Rules.deltaChannelsSound_of_channels' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:158:0: 'TensorEngine.Rules.deltaChannels_linear_sound_none' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:159:0: 'TensorEngine.Rules.deltaHyp_linear_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:160:0: 'TensorEngine.Rules.delta_concat_run' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:161:0: 'TensorEngine.Rules.deltaHyp_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:162:0: 'TensorEngine.Rules.change_graph_sound_of_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:163:0: 'TensorEngine.Rules.find_set' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:164:0: 'TensorEngine.Rules.sweep_grows' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:165:0: 'TensorEngine.Rules.evaluateStreams_grows' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:166:0: 'TensorEngine.Rules.evaluateStreams_fixed' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:167:0: 'TensorEngine.Rules.nodeRun_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:168:0: 'TensorEngine.Rules.upper_of_upperSum_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:169:0: 'TensorEngine.Rules.fold_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:170:0: 'TensorEngine.Rules.sweep_fixed_point_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:171:0: 'TensorEngine.Rules.evaluate_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:172:0: 'TensorEngine.Rules.mlp2_relu_adam_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:173:0: 'TensorEngine.Rules.Exp.sortAxes_eq_merge' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:174:0: 'TensorEngine.Rules.Exp.mem_sortAxes' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:175:0: 'TensorEngine.Rules.eq_pure_of_run' depends on axioms: [propext, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:176:0: 'TensorEngine.Rules.pureLike_updateGains' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:177:0: 'TensorEngine.Rules.pureLike_propagationGain' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:178:0: 'TensorEngine.Rules.pureLike_alignedGain' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:179:0: 'TensorEngine.Rules.pureLike_effectiveCount' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:180:0: 'TensorEngine.Rules.Mlp2.evaluate_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:181:0: 'TensorEngine.Rules.mlp2_relu_adam_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:182:0: 'TensorEngine.Rules.nodeHyp_linearInit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:183:0: 'TensorEngine.Rules.nodeHyp_biasZero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:184:0: 'TensorEngine.Rules.nodeHyp_relu' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:185:0: 'TensorEngine.Rules.delta_norm_none_terms' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:186:0: 'TensorEngine.Rules.deltaHyp_normRms_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:187:0: 'TensorEngine.Rules.lower_mul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:188:0: 'TensorEngine.Rules.forward_linear_init_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:189:0: 'TensorEngine.Rules.forward_bias_zero_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:190:0: 'TensorEngine.Rules.forward_act_relu_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:191:0: 'TensorEngine.Rules.forward_norm_rms_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:192:0: 'TensorEngine.Rules.forward_stream_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:193:0: 'TensorEngine.Rules.forward_residual_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:194:0: 'TensorEngine.Rules.forward_residual_tied_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:195:0: 'TensorEngine.Rules.forward_gain_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:196:0: 'TensorEngine.Rules.forward_add_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:197:0: 'TensorEngine.Rules.lowHyp_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:198:0: 'TensorEngine.Rules.fold_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:199:0: 'TensorEngine.Rules.evaluate_sound_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:200:0: 'TensorEngine.Rules.Attn.evaluate_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:201:0: 'TensorEngine.Rules.attn_plain_adam_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:202:0: 'TensorEngine.Rules.delta_norm_gen_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:203:0: 'TensorEngine.Rules.normOutput_chParam' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:204:0: 'TensorEngine.Rules.deltaHyp_norm_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:205:0: 'TensorEngine.Rules.forward_norm_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:206:0: 'TensorEngine.Rules.get_maxList_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:207:0: 'TensorEngine.Rules.val_maxList_of_dom' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:208:0: 'TensorEngine.Rules.concat_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:209:0: 'TensorEngine.Rules.concat_total_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:210:0: 'TensorEngine.Rules.bwdHyp_concatTraining_of_parts' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:211:0: 'TensorEngine.Rules.rank_min_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:212:0: 'TensorEngine.Rules.updateGains_flat_sound_sizes' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:213:0: 'TensorEngine.Rules.nodeHyp_stream' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:214:0: 'TensorEngine.Rules.nodeHyp_residual' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:215:0: 'TensorEngine.Rules.nodeHyp_actBounded' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:216:0: 'TensorEngine.Rules.Deep.evaluate_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:217:0: 'TensorEngine.Rules.deep_adam_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:218:0: 'TensorEngine.Rules.EQ_le_two' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:219:0: 'TensorEngine.Rules.EQ_le_one' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:220:0: 'TensorEngine.Rules.EQ_eq_mul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:221:0: 'TensorEngine.Rules.EQ_le_const' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:222:0: 'TensorEngine.Rules.EQ_le_add_const' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:223:0: 'TensorEngine.Rules.fwdHyp_bias_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:224:0: 'TensorEngine.Rules.fwdHyp_biasZero_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:225:0: 'TensorEngine.Rules.fwdHyp_add_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:226:0: 'TensorEngine.Rules.fwdHyp_offset_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:227:0: 'TensorEngine.Rules.fwdHyp_scale_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:228:0: 'TensorEngine.Rules.fwdHyp_gain_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:229:0: 'TensorEngine.Rules.fwdHyp_act_relu_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:230:0: 'TensorEngine.Rules.fwdHyp_act_tanh_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:231:0: 'TensorEngine.Rules.fwdHyp_act_silu_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:232:0: 'TensorEngine.Rules.fwdHyp_act_sigmoid_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:233:0: 'TensorEngine.Rules.fwdHyp_act_gelu_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:234:0: 'TensorEngine.Rules.fwdHyp_normRms_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:235:0: 'TensorEngine.Rules.fwdHyp_normRmsNoGain_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:236:0: 'TensorEngine.Rules.fwdHyp_normL2_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:237:0: 'TensorEngine.Rules.fwdHyp_normL2NoGain_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:238:0: 'TensorEngine.Rules.fwdHyp_reshape_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:239:0: 'TensorEngine.Rules.fwdHyp_expand_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:240:0: 'TensorEngine.Rules.fwdHyp_rope_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:241:0: 'TensorEngine.Rules.fwdHyp_residualNormalized_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:242:0: 'TensorEngine.Rules.fwdHyp_lerp_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:243:0: 'TensorEngine.Rules.fwdHyp_mul_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:244:0: 'TensorEngine.Rules.memLp_two_mul_of_indep' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:245:0: 'TensorEngine.Rules.EQ_eq_sum' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:246:0: 'TensorEngine.Rules.EQ_linear_init' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:247:0: 'TensorEngine.Rules.fwdHyp_linearInit_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:248:0: 'TensorEngine.Rules.fwdHyp_contractInit_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:249:0: 'TensorEngine.Rules.softmax_row_ms_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:250:0: 'TensorEngine.Rules.fwdHyp_softmax_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:251:0: 'TensorEngine.Rules.fwdHyp_attend_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:252:0: 'TensorEngine.Rules.concatTotal_mem' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:253:0: 'TensorEngine.Rules.fwdHyp_concat_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:254:0: 'TensorEngine.Rules.deltaHyp_add_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:255:0: 'TensorEngine.Rules.deltaHyp_bias_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:256:0: 'TensorEngine.Rules.deltaHyp_offset_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:257:0: 'TensorEngine.Rules.deltaHyp_reshape_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:258:0: 'TensorEngine.Rules.deltaHyp_rope_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:259:0: 'TensorEngine.Rules.deltaHyp_scale_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:260:0: 'TensorEngine.Rules.act_change_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:261:0: 'TensorEngine.Rules.deltaHyp_act_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:262:0: 'TensorEngine.Rules.deltaHyp_gain_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:263:0: 'TensorEngine.Rules.EQ_softmaxBack_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:264:0: 'TensorEngine.Rules.deltaHyp_softmax_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:265:0: 'TensorEngine.Rules.ms_add3_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:266:0: 'TensorEngine.Rules.EQ_add3_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:267:0: 'TensorEngine.Rules.linearChange_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:268:0: 'TensorEngine.Rules.deltaHyp_linear_of_actions' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:269:0: 'TensorEngine.Rules.propAction_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:270:0: 'TensorEngine.Rules.sqrt_ms_add_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:271:0: 'TensorEngine.Rules.sqrt_ms_diff_sq_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:272:0: 'TensorEngine.Rules.rmsnorm_change_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:273:0: 'TensorEngine.Rules.normChange_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:274:0: 'TensorEngine.Rules.deltaHyp_normRms_of_lip' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:275:0: 'TensorEngine.Rules.bwdHyp_linearInit_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:276:0: 'TensorEngine.Rules.bwdHyp_normRms_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:277:0: 'TensorEngine.Rules.bwdHyp_softmax_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:278:0: 'TensorEngine.Rules.bwdHyp_gain_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:279:0: 'TensorEngine.Rules.bwdHyp_lerp_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:280:0: 'TensorEngine.Rules.act_vjp_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:281:0: 'TensorEngine.Rules.bwdHyp_act_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:282:0: 'TensorEngine.Rules.bwdHyp_identity_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:283:0: 'TensorEngine.Rules.bwdHyp_add_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:284:0: 'TensorEngine.Rules.bwdHyp_residual_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:285:0: 'TensorEngine.Rules.bwdHyp_reshape_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:286:0: 'TensorEngine.Rules.bwdHyp_mul_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:287:0: 'TensorEngine.Rules.lowHyp_linearInit_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:288:0: 'TensorEngine.Rules.lowHyp_relu_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:289:0: 'TensorEngine.Rules.lowHyp_normRms_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:290:0: 'TensorEngine.Rules.lowHyp_gain_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:291:0: 'TensorEngine.Rules.lowHyp_add_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:292:0: 'TensorEngine.Rules.lowHyp_residual_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:293:0: 'TensorEngine.Rules.nodeHyp_linear_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:294:0: 'TensorEngine.Rules.nodeHyp_biasZero_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:295:0: 'TensorEngine.Rules.nodeHyp_relu_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:296:0: 'TensorEngine.Rules.mlp2_relu_adam_bounds_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:297:0: 'TensorEngine.Rules.linearInitClaims_of_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:298:0: 'TensorEngine.Rules.linearInitLower_of_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:299:0: 'TensorEngine.Rules.biasZeroClaims_of_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:300:0: 'TensorEngine.Rules.reluClaims_of_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:301:0: 'TensorEngine.Rules.normClaims_of_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:302:0: 'TensorEngine.Rules.normLower_of_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:303:0: 'TensorEngine.Rules.softmaxClaims_of_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:304:0: 'TensorEngine.Rules.reshapeClaims_of_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:305:0: 'TensorEngine.Rules.addClaims_of_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:306:0: 'TensorEngine.Rules.streamClaims_of_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:307:0: 'TensorEngine.Rules.updateAction_independent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:308:0: 'TensorEngine.Rules.updateAction_flat' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:309:0: 'TensorEngine.Rules.sq_sum_le_card_mul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:310:0: 'TensorEngine.Rules.mul_sq_integral' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:311:0: 'TensorEngine.Rules.contractClaims_of_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:312:0: 'TensorEngine.Rules.upper_cmul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:313:0: 'TensorEngine.Rules.lower_cmul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:314:0: 'TensorEngine.Rules.upper_fmul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:315:0: 'TensorEngine.Rules.lower_fmul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:316:0: 'TensorEngine.Rules.count_pos_c' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:317:0: 'TensorEngine.Rules.upper_count_c' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:318:0: 'TensorEngine.Rules.EQ_softmax_row_le_c' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:319:0: 'TensorEngine.Rules.EQ_softmaxBack_le_c' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:320:0: 'TensorEngine.Rules.sizeTheta_of_exact' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:321:0: 'TensorEngine.Rules.sizeTheta_ceil' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:322:0: 'TensorEngine.Rules.sizeTheta_ceil_mul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:323:0: 'TensorEngine.Rules.sizeTheta_const' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:324:0: 'TensorEngine.Rules.SizeTheta.mul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:325:0: 'TensorEngine.Rules.SizeTheta.upper' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:326:0: 'TensorEngine.Rules.SizeTheta.lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:327:0: 'TensorEngine.Rules.SizeTheta.ratio_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:328:0: 'TensorEngine.Rules.sizeRatio_mul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:329:0: 'TensorEngine.Rules.exact_size_law_unsat' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:330:0: 'TensorEngine.Rules.indep_of_dep' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:331:0: 'TensorEngine.Rules.integral_coin_mul' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:332:0: 'TensorEngine.Rules.radLayer_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:333:0: 'TensorEngine.Rules.sizeTheta_wn1' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:334:0: 'TensorEngine.Rules.witnessNet_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:335:0: 'TensorEngine.Rules.mlp2_relu_muon_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:336:0: 'TensorEngine.Rules.mlp2_relu_muon_rank_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:337:0: 'TensorEngine.Rules.mlpMuon_net_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:338:0: 'TensorEngine.Rules.ngpt_sphere_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:339:0: 'TensorEngine.Rules.cat_norm_adam_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:340:0: 'TensorEngine.Rules.evaluate_sound_lowerC' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:341:0: 'TensorEngine.Rules.evaluate_lax_sound_upto' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:342:0: 'TensorEngine.Rules.residual_violated_not_bound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:343:0: 'TensorEngine.Rules.evaluateStreams_converges_iff' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:344:0: 'TensorEngine.Rules.iterFrom_reaches_fixed' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:345:0: 'TensorEngine.Rules.slowStream_sweeps_40_80' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:346:0: 'TensorEngine.Rules.evaluateStreams_fuel_mono' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:347:0: 'TensorEngine.Rules.EvaluatesTo.unique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:348:0: 'TensorEngine.Rules.evaluate_sound_cap' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:349:0: 'TensorEngine.Rules.gronwall_discrete' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:350:0: 'TensorEngine.Rules.streamClaims_of_blocks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:351:0: 'TensorEngine.Rules.ngpt_sphere_bounds_blocks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:352:0: 'TensorEngine.Rules.dropout_forward_exponent_upper' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:353:0: 'TensorEngine.Rules.dropoutNoiseChannel_mem' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:354:0: 'TensorEngine.Rules.forward_dropout_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:355:0: 'TensorEngine.Rules.delta_dropout_change_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:356:0: 'TensorEngine.Rules.delta_dropout_noise_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:357:0: 'TensorEngine.Rules.delta_dropout_noise_other_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:358:0: 'TensorEngine.Rules.backward_dropout_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:359:0: 'TensorEngine.Rules.dropout_ratio_nonneg' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:360:0: 'TensorEngine.Rules.forward_dropout_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:361:0: 'TensorEngine.Rules.backward_dropout_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:362:0: 'TensorEngine.Rules.delta_dropout_noise_of_claim' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:363:0: 'TensorEngine.Rules.DropoutWitness.forward_dropout_of_claim_nonvacuous' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:364:0: 'TensorEngine.Rules.DropoutWitness.backward_dropout_of_claim_nonvacuous' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:365:0: 'TensorEngine.Rules.DropoutWitness.delta_dropout_noise_of_claim_nonvacuous' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:366:0: 'TensorEngine.Rules.kr_delta' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:367:0: 'TensorEngine.Rules.get_maxList_le_of' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:368:0: 'TensorEngine.Rules.forward_of_noGrown' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:369:0: 'TensorEngine.Rules.fwdHypPrim_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:370:0: 'TensorEngine.Rules.upper_of_le_add' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:371:0: 'TensorEngine.Rules.forwardNode_localSound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:372:0: 'TensorEngine.Rules.map_none_cons' does not depend on any axioms",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:373:0: 'TensorEngine.Rules.grownDelta_linear' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:374:0: 'TensorEngine.Rules.grownDelta_bias' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:375:0: 'TensorEngine.Rules.grownDelta_gain' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:376:0: 'TensorEngine.Rules.grownDelta_lerp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:377:0: 'TensorEngine.Rules.grownDelta_norm' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:378:0: 'TensorEngine.Rules.grownDelta_residual_normalized' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:379:0: 'TensorEngine.Rules.filterMap_zip_map_none' does not depend on any axioms",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:380:0: 'TensorEngine.Rules.grownDelta_concat' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:381:0: 'TensorEngine.Rules.GrownWitness.head_forward_terms' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:382:0: 'TensorEngine.Rules.GrownWitness.head_prim_terms' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:383:0: 'TensorEngine.Rules.GrownWitness.head_forward_exponent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:384:0: 'TensorEngine.Rules.GrownWitness.X_ms' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:385:0: 'TensorEngine.Rules.GrownWitness.qg_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:386:0: 'TensorEngine.Rules.GrownWitness.n_upper_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:387:0: 'TensorEngine.Rules.GrownWitness.ms_add2_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:388:0: 'TensorEngine.Rules.GrownWitness.head_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:389:0: 'TensorEngine.Rules.GrownWitness.headFwdHyp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:390:0: 'TensorEngine.Rules.GrownWitness.head_logits_upper' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:391:0: 'TensorEngine.Rules.GrownWitness.head_logits_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/RuleCheck.lean:392:0: 'TensorEngine.Rules.GrownWitness.head_random_part_small' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.RuleCheck transitive imports (legacy)",
+       "40667ba49eaece8d"],
+      ["TensorEngine.Proofs.RuleCheck:importAllArts", "270c7cfce5c7db43"],
+      ["TensorEngine.Generated.RuleCheckHomogeneity transitive imports (legacy)",
+       "3e9d917c909ca1e7"],
+      ["TensorEngine.Generated.RuleCheckHomogeneity:importAllArts",
+       "eff5c4a6b4514f51"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/master/formal/TensorEngine/Axioms/RuleCheck.lean",
+   "d27896de3f72f294"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.RuleCheck", "99e9b0c61329e548"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "558576646ca28dd8"}

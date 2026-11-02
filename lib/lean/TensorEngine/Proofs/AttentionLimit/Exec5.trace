@@ -1,0 +1,53 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["a0970cf4b84fd2b3.olean"],
+  "m": false,
+  "i": "9859cf99e3480c22.ilean",
+  "c": "0205206e658abd4f.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/AttentionLimit/Exec5.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AttentionLimit/Exec5.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AttentionLimit/Exec5.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AttentionLimit/Exec5.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AttentionLimit/Exec5.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/Exec5.lean:47:45: This simp argument is unused:\n  Fin.val_last\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [stp_succ_cast, stp_succ_last]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/Exec5.lean:63:45: This simp argument is unused:\n  Fin.val_last\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [stp_succ_cast, stp_succ_last]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/Exec5.lean:75:45: This simp argument is unused:\n  Fin.val_last\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [stp_succ_cast, stp_succ_last]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/Exec5.lean:87:45: This simp argument is unused:\n  Fin.val_last\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [stp_succ_cast, stp_succ_last]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AttentionLimit/Exec5.lean:99:45: This simp argument is unused:\n  Fin.val_last\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [stp_succ_cast, stp_succ_last]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Analysis.Real.Sqrt transitive imports (legacy)",
+       "a623e2bfde30f510"],
+      ["Mathlib.Analysis.Real.Sqrt:importAllArts", "a4bd5433c6ae2795"],
+      ["TensorEngine.Proofs.AttentionLimit.Exec4 transitive imports (legacy)",
+       "1e400b8e134cf342"],
+      ["TensorEngine.Proofs.AttentionLimit.Exec4:importAllArts",
+       "1f30672b325e6716"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/AttentionLimit/Exec5.lean",
+   "fb63e9554fdf66e9"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.AttentionLimit.Exec5", "3809124603cfdcbf"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "0dc2d51c8addd145"}

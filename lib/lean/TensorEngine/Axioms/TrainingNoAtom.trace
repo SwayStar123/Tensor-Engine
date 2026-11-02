@@ -1,0 +1,56 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["967c899dc3dcf3a8.olean"],
+  "m": false,
+  "i": "8eac4c30519a5d9a.ilean",
+  "c": "81701f26bd212ca3.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Axioms/TrainingNoAtom.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/TrainingNoAtom.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/TrainingNoAtom.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/TrainingNoAtom.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/TrainingNoAtom.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/TrainingNoAtom.lean:9:0: 'TensorEngine.training_sgd_piecewise_linear_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainingNoAtom.lean:10:0: 'TensorEngine.training_noatom_sgd_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainingNoAtom.lean:11:0: 'TensorEngine.training_batch_sgd_relu_limit_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainingNoAtom.lean:12:0: 'TensorEngine.training_batch_sgd_relu_limit_bounded_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainingNoAtom.lean:13:0: 'TensorEngine.training_batch_sgd_relu_limit_horizon_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainingNoAtom.lean:14:0: 'TensorEngine.training_adam_relu_limit_horizon_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainingNoAtom.lean:15:0: 'TensorEngine.training_noatom_sgd_sharp_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.TrainingNoAtom transitive imports (legacy)",
+       "02ecbb56e795ee7f"],
+      ["TensorEngine.Proofs.TrainingNoAtom:importAllArts",
+       "5e212b43d1f95658"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Axioms/TrainingNoAtom.lean",
+   "05aaaa7826ed4e16"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.TrainingNoAtom", "da34b27c5a55d386"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "cec108e9e35f7c8a"}

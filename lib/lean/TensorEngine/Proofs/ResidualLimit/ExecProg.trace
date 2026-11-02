@@ -1,0 +1,83 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["cc8e50695e37ee18.olean"],
+  "m": false,
+  "i": "246ab797010b0ac4.ilean",
+  "c": "6a15b856ebdb2902.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/ResidualLimit/ExecProg.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/ResidualLimit/ExecProg.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/ResidualLimit/ExecProg.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/ResidualLimit/ExecProg.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/ResidualLimit/ExecProg.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/ResidualLimit/ExecProg.lean:36:19: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ResidualLimit/ExecProg.lean:36:38: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ResidualLimit/ExecProg.lean:76:17: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ResidualLimit/ExecProg.lean:76:29: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ResidualLimit/ExecProg.lean:80:17: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ResidualLimit/ExecProg.lean:126:20: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ResidualLimit/ExecProg.lean:140:17: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ResidualLimit/ExecProg.lean:142:33: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ResidualLimit/ExecProg.lean:162:17: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ResidualLimit/ExecProg.lean:164:13: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ResidualLimit/ExecProg.lean:219:38: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ResidualLimit/ExecProg.lean:249:38: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["TensorEngine.Proofs.Programs.General.X.MlpNet transitive imports (legacy)",
+       "9a4fc8be03f4d726"],
+      ["TensorEngine.Proofs.Programs.General.X.MlpNet:importAllArts",
+       "28eb995e8cad6825"],
+      ["TensorEngine.Proofs.ResidualLimit.Prog transitive imports (legacy)",
+       "3e71cf64bf1494de"],
+      ["TensorEngine.Proofs.ResidualLimit.Prog:importAllArts",
+       "99487d3797cafd2d"],
+      ["TensorEngine.Proofs.ResidualLimit.RowsCongr transitive imports (legacy)",
+       "bdc085355441d6c6"],
+      ["TensorEngine.Proofs.ResidualLimit.RowsCongr:importAllArts",
+       "7353eba711a39d95"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/ResidualLimit/ExecProg.lean",
+   "b211849c93e69520"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.ResidualLimit.ExecProg",
+   "00d2795ba2e0b8c0"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "5d5b10c289de54cf"}

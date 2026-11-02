@@ -1,0 +1,83 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["e093c832cdeed277.olean"],
+  "m": false,
+  "i": "71e7890405c57500.ilean",
+  "c": "8a98eda79af8818f.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/NetLaw/Lemmas.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/NetLaw/Lemmas.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/NetLaw/Lemmas.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/NetLaw/Lemmas.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/NetLaw/Lemmas.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:142:14: This simp argument is unused:\n  a\n\nHint: Omit it from the simp argument list.\n  [apply] simp [netGradU, hm1]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:144:14: This simp argument is unused:\n  a\n\nHint: Omit it from the simp argument list.\n  [apply] simp [netGradU, hw1]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:201:29: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:201:22: This simp argument is unused:\n  tK_ge\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [tRw, eg, dif_pos (show 0 < tK T by have := tK_ge T; omega)]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:211:22: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:245:12: This simp argument is unused:\n  Programs.stdPi\n\nHint: Omit it from the simp argument list.\n  [apply] simp [hn, NNReal.eq]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:245:32: This simp argument is unused:\n  NNReal.eq\n\nHint: Omit it from the simp argument list.\n  [apply] simp [Programs.stdPi, hn]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:271:17: This simp argument is unused:\n  F\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [Ops.linear, Ops.dot, Ops.sumFin_eq_sum, blk]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:271:60: This simp argument is unused:\n  blk\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [F, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:274:17: This simp argument is unused:\n  F\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [Ops.linear, Ops.dot, Ops.sumFin_eq_sum, blk]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:274:60: This simp argument is unused:\n  blk\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [F, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:342:17: This simp argument is unused:\n  F\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [Ops.linear, Ops.dot, Ops.sumFin_eq_sum]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/NetLaw/Lemmas.lean:345:17: This simp argument is unused:\n  F\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [Ops.linear, Ops.dot, Ops.sumFin_eq_sum]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.NetLaw.Defs transitive imports (legacy)",
+       "e64aec8a372e4ead"],
+      ["TensorEngine.Proofs.NetLaw.Defs:importAllArts", "3c391ad84a2f2f44"],
+      ["TensorEngine.Proofs.Programs.K4 transitive imports (legacy)",
+       "44d4cae0d244c89e"],
+      ["TensorEngine.Proofs.Programs.K4:importAllArts", "dd0833e01ceb5714"],
+      ["TensorEngine.Proofs.Gaussian.Basic transitive imports (legacy)",
+       "ce797b532189dfe6"],
+      ["TensorEngine.Proofs.Gaussian.Basic:importAllArts", "fe2942a37cb21105"],
+      ["TensorEngine.Proofs.Programs.General.X.MlpTExec transitive imports (legacy)",
+       "480bc0fc747ea4b8"],
+      ["TensorEngine.Proofs.Programs.General.X.MlpTExec:importAllArts",
+       "9bdb0618870d8e35"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/NetLaw/Lemmas.lean",
+   "2c74d87b5f1e7dd7"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.NetLaw.Lemmas", "1db081dc07ab4ae4"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "8a16e3dab9c3be82"}

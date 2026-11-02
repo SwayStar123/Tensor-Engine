@@ -1,0 +1,118 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["fecf4e24d098b676.olean"],
+  "m": false,
+  "i": "aa6af7cee8b9d884.ilean",
+  "c": "dee3d79b7402a991.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine/Axioms/AttnBall.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/AttnBall.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/AttnBall.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/AttnBall.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/AttnBall.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:9:0: 'TensorEngine.attention_value_backward_energy_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:10:0: 'TensorEngine.attention_value_weight_gradient_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:11:0: 'TensorEngine.attention_value_weight_gradient_probability_weights_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:12:0: 'TensorEngine.attention_average_energy_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:13:0: 'TensorEngine.attention_average_energy_probability_weights_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:14:0: 'TensorEngine.attention_single_key_zero_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:15:0: 'TensorEngine.attention_one_dim_norm_vjp_zero_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:16:0: 'TensorEngine.attention_nonuniform_gain_projection_counterexample_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:17:0: 'TensorEngine.attention_scalar_gain_norm_vjp_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:18:0: 'TensorEngine.gaussian_matrix_fourth_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:19:0: 'TensorEngine.gaussian_norm_moments_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:20:0: 'TensorEngine.paley_zygmund_finite_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:21:0: 'TensorEngine.paley_zygmund_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:22:0: 'TensorEngine.gaussian_norm_small_ball_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:23:0: 'TensorEngine.gaussian_matrix_small_ball_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:24:0: 'TensorEngine.conditional_gaussian_matrix_small_ball_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:25:0: 'TensorEngine.attention_score_bound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:26:0: 'TensorEngine.attention_query_conditional_trace_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:27:0: 'TensorEngine.attention_query_spread_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:28:0: 'TensorEngine.gaussian_rms_direction_moment_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:29:0: 'TensorEngine.attention_reverse_markov_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:30:0: 'TensorEngine.attention_spread_radius_event_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:31:0: 'TensorEngine.conditional_event_small_ball_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:32:0: 'TensorEngine.attention_query_backward_energy_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:33:0: 'TensorEngine.attention_query_backward_abs_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:34:0: 'TensorEngine.attention_query_backward_energy_upper_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:35:0: 'TensorEngine.attention_average_energy_sharp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttnBall.lean:36:0: 'TensorEngine.causalSoftmaxRow_last' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.AttnBall transitive imports (legacy)",
+       "11457a898ce482c4"],
+      ["TensorEngine.Proofs.AttnBall:importAllArts", "255cb9912699eccd"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/master/formal/TensorEngine/Axioms/AttnBall.lean",
+   "e8152acf4d281aa7"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.AttnBall", "9e3e3e8a0713bbb7"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "367d29d74994e8eb"}

@@ -1,0 +1,68 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["75666c39694d1d03.olean"],
+  "m": false,
+  "i": "fcafa0df0c461833.ilean",
+  "c": "f0f1432f360f2752.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine/Axioms/StepConstants.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/StepConstants.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/StepConstants.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/StepConstants.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/StepConstants.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/StepConstants.lean:9:0: 'TensorEngine.step_gaussian_atoms_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StepConstants.lean:10:0: 'TensorEngine.step_first_order_gain_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StepConstants.lean:11:0: 'TensorEngine.step_gain_gaussian_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StepConstants.lean:12:0: 'TensorEngine.step_function_space_sign_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StepConstants.lean:13:0: 'TensorEngine.step_norm_mean_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StepConstants.lean:14:0: 'TensorEngine.softmax_backward_second_moment_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StepConstants.lean:15:0: 'TensorEngine.step_function_space_coherent_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StepConstants.lean:16:0: 'TensorEngine.readout_coherence_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StepConstants.lean:17:0: 'TensorEngine.quintic_divided_difference_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StepConstants.lean:18:0: 'TensorEngine.StepConstants.orthogonalise_rank_one' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StepConstants.lean:19:0: 'TensorEngine.StepConstants.orthogonalise_rank_one_ne_zero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.StepConstants transitive imports (legacy)",
+       "3c746b4f7cbc2fc8"],
+      ["TensorEngine.Proofs.StepConstants:importAllArts",
+       "b7a62e5706ac0724"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/master/formal/TensorEngine/Axioms/StepConstants.lean",
+   "674f4205ea7c023a"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.StepConstants", "166372e0dfb214ee"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "8fe5c780f317ef77"}

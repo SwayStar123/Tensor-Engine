@@ -1,0 +1,82 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["8c7acbc7930f4659.olean"],
+  "m": false,
+  "i": "cb9e35ffd8f11545.ilean",
+  "c": "23e0e211712c6092.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/AdamBatch/SpanDeriv.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AdamBatch/SpanDeriv.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/AdamBatch/SpanDeriv.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AdamBatch/SpanDeriv.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/AdamBatch/SpanDeriv.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/SpanDeriv.lean:35:10: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/SpanDeriv.lean:35:22: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/SpanDeriv.lean:39:14: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/SpanDeriv.lean:44:14: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/SpanDeriv.lean:48:8: `push_neg` has been deprecated. Prefer using `push Not` instead.\nIf you'd rather continue using `push_neg` in your project, you can implement it as follows:\n```\nopen Lean.Parser.Tactic in\nmacro \"push_neg\" cfg:optConfig loc:(location)? : tactic =>\n  `(tactic| push $cfg:optConfig Not $[$loc]?)\n```",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/SpanDeriv.lean:51:12: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/SpanDeriv.lean:52:10: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/SpanDeriv.lean:52:22: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/SpanDeriv.lean:55:10: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/SpanDeriv.lean:73:17: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/SpanDeriv.lean:76:10: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Analysis.Calculus.Deriv.Add transitive imports (legacy)",
+       "7a9caedcbc20b070"],
+      ["Mathlib.Analysis.Calculus.Deriv.Add:importAllArts", "ed264acd365b2fc5"],
+      ["Mathlib.Analysis.Calculus.Deriv.Comp transitive imports (legacy)",
+       "b5024723362ea8dc"],
+      ["Mathlib.Analysis.Calculus.Deriv.Comp:importAllArts",
+       "05719341b1503b4e"],
+      ["Mathlib.Analysis.Calculus.Deriv.Mul transitive imports (legacy)",
+       "cc3aa15fb4461ae6"],
+      ["Mathlib.Analysis.Calculus.Deriv.Mul:importAllArts", "e9c084a5ef4ea597"],
+      ["Mathlib.Analysis.InnerProductSpace.Basic transitive imports (legacy)",
+       "649a3f9155cdbc57"],
+      ["Mathlib.Analysis.InnerProductSpace.Basic:importAllArts",
+       "aa11f36c5e41501d"],
+      ["Mathlib.Topology.Algebra.Module.ModuleTopology transitive imports (legacy)",
+       "cc1d7ac32153f409"],
+      ["Mathlib.Topology.Algebra.Module.ModuleTopology:importAllArts",
+       "d8027ac6931b2304"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/AdamBatch/SpanDeriv.lean",
+   "c31ce020e6d8a1a4"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.AdamBatch.SpanDeriv", "8bb176a93ee7ce24"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "f8dad4277197de0b"}

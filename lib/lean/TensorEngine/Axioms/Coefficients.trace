@@ -1,0 +1,149 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["d613614d3c336bb3.olean"],
+  "m": false,
+  "i": "9b60ea20a69a627d.ilean",
+  "c": "4daadcdacad9603c.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine/Axioms/Coefficients.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/Coefficients.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/Coefficients.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/Coefficients.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/Coefficients.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:9:0: 'TensorEngine.coefficient_certificate_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:10:0: 'TensorEngine.atom_sqrt_enclosure_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:11:0: 'TensorEngine.atom_pi_enclosure_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:12:0: 'TensorEngine.atom_gauss_enclosure_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:13:0: 'TensorEngine.atom_cdf_enclosure_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:14:0: 'TensorEngine.atom_arctan_enclosure_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:15:0: 'TensorEngine.coef_algebraic_analytic_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:16:0: 'TensorEngine.cross_entropy_uniform_gradient_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:17:0: 'TensorEngine.relu_shift_tail_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:18:0: 'TensorEngine.gaussian_regression_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:19:0: 'TensorEngine.adam_step_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:20:0: 'TensorEngine.adam_step_half_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:21:0: 'TensorEngine.fixed_norm_output_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:22:0: 'TensorEngine.smooth_shift_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:23:0: 'TensorEngine.activation_derivative_sups_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:24:0: 'TensorEngine.smooth_readout_bracket_gelu_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:25:0: 'TensorEngine.smooth_readout_bracket_silu_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:26:0: 'TensorEngine.Coefficients.siluD_le_five_quarters' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:27:0: 'TensorEngine.Coefficients.geluD_le_five_quarters' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:28:0: 'TensorEngine.Coefficients.gaussianPDFReal_reflect_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:29:0: 'TensorEngine.Coefficients.reflected_shift_pair_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:30:0: 'TensorEngine.Coefficients.measurable_geluD' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:31:0: 'TensorEngine.Coefficients.geluD_neg' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:32:0: 'TensorEngine.Coefficients.geluD_ge_half' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:33:0: 'TensorEngine.Coefficients.geluD_abs' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:34:0: 'TensorEngine.Coefficients.measurable_siluD' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:35:0: 'TensorEngine.Coefficients.siluD_neg' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:36:0: 'TensorEngine.Coefficients.siluD_ge_half' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:37:0: 'TensorEngine.Coefficients.siluD_abs' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:38:0: 'TensorEngine.Coefficients.MlpSgd.nonzero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:39:0: 'TensorEngine.Coefficients.MlpAdam.nonzero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:40:0: 'TensorEngine.Coefficients.MlpMuon.nonzero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:41:0: 'TensorEngine.Coefficients.DeepTransformerAdam.nonzero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:42:0: 'TensorEngine.Coefficients.DeepTransformerSgd.nonzero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:43:0: 'TensorEngine.Coefficients.MlpTanhAdam.nonzero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:44:0: 'TensorEngine.Coefficients.MlpSiluSgd.nonzero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:45:0: 'TensorEngine.Coefficients.MlpSigmoidMuon.nonzero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Coefficients.lean:46:0: 'TensorEngine.Coefficients.MlpGeluAdam.nonzero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Coefficients transitive imports (legacy)",
+       "d954acb7bd20ae9c"],
+      ["TensorEngine.Proofs.Coefficients:importAllArts",
+       "105068161cf7b741"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/master/formal/TensorEngine/Axioms/Coefficients.lean",
+   "29d018313f7032f5"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.Coefficients", "5fb264a878171dd9"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "06336119ee4ace08"}

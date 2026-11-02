@@ -1,0 +1,205 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["9f9b0f441de1a19d.olean"],
+  "m": false,
+  "i": "9c1081acba533d23.ilean",
+  "c": "ac943cf2ce84f259.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine/Axioms/TrainedDeep.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/TrainedDeep.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/TrainedDeep.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/TrainedDeep.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/TrainedDeep.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:9:0: 'TensorEngine.prenorm_prop_alpha_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:10:0: 'TensorEngine.prenorm_adam_trained_alpha_one_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:11:0: 'TensorEngine.prenorm_adam_trained_alpha_half_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:12:0: 'TensorEngine.prenorm_stream_uniform_alpha_one_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:13:0: 'TensorEngine.prenorm_stream_uniform_alpha_half_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:14:0: 'TensorEngine.prenorm_trained_nonvacuous_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:15:0: 'TensorEngine.prenorm_trained_nonvacuous_history_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:16:0: 'TensorEngine.prenorm_hdepth_from_symmetry_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:17:0: 'TensorEngine.prenorm_adam_trained_alpha_half_sym_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:18:0: 'TensorEngine.prenorm_trained_nonvacuous_history_half_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:19:0: 'TensorEngine.Rules.PreNorm.evaluate_half_ne' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:20:0: 'TensorEngine.Rules.TrainedDeep.prenorm_trained_one' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:21:0: 'TensorEngine.Rules.TrainedDeep.prenorm_trained_half' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:22:0: 'TensorEngine.Rules.TrainedDeep.stream_one' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:23:0: 'TensorEngine.Rules.TrainedDeep.stream_half' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:24:0: 'TensorEngine.Rules.TrainedDeep.core_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:25:0: 'TensorEngine.Rules.TrainedDeep.gs_of_base' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:26:0: 'TensorEngine.Rules.TrainedDeep.block_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:27:0: 'TensorEngine.Rules.TrainedDeep.gronwall_sum' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:28:0: 'TensorEngine.Rules.TrainedDeep.PNNet.ss_bound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:29:0: 'TensorEngine.Rules.TrainedDeep.PNNet.xs_bound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:30:0: 'TensorEngine.Rules.TrainedDeep.pnHop_of_gauss' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:31:0: 'TensorEngine.Rules.TrainedDeep.measure_pnEvent_compl' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:32:0: 'TensorEngine.Rules.TrainedDeep.measurableSet_pnEvent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:33:0: 'TensorEngine.Rules.TrainedDeep.PNNet.meas_state' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:34:0: 'TensorEngine.Rules.TrainedDeep.Witness.witness_one' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:35:0: 'TensorEngine.Rules.TrainedDeep.Witness.witness_half' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:36:0: 'TensorEngine.Rules.TrainedDeep.Witness.wnet_horth' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:37:0: 'TensorEngine.Rules.TrainedDeep.Witness.wnet_hdepth' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:38:0: 'TensorEngine.Rules.TrainedDeep.Witness.wnet_hindO' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:39:0: 'TensorEngine.Rules.TrainedDeep.Witness.wnet_ms_ss' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:40:0: 'TensorEngine.Rules.TrainedDeep.Witness.hist_adam' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:41:0: 'TensorEngine.Rules.TrainedDeep.Witness.hist_adam_nonzero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:42:0: 'TensorEngine.Rules.TrainedDeep.Witness.witness_one_hist' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:43:0: 'TensorEngine.Rules.TrainedDeep.Witness.adamDir_frozen' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:44:0: 'TensorEngine.Rules.TrainedDeep.uniform_of_ctrl' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:45:0: 'TensorEngine.Rules.TrainedDeep.prenorm_stream_uniform_one' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:46:0: 'TensorEngine.Rules.TrainedDeep.prenorm_stream_uniform_half' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:47:0: 'TensorEngine.Rules.TrainedDeep.changeR_qStream' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:48:0: 'TensorEngine.Rules.TrainedDeep.q_le_qStream' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:49:0: 'TensorEngine.Rules.TrainedDeep.integral_ind_odd' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:50:0: 'TensorEngine.Rules.TrainedDeep.BSymAt.state' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:51:0: 'TensorEngine.Rules.TrainedDeep.BSymAt.dbW_fix' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:52:0: 'TensorEngine.Rules.TrainedDeep.BSymAt.dbW_flip' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:53:0: 'TensorEngine.Rules.TrainedDeep.BSymAt.dbG_fix' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:54:0: 'TensorEngine.Rules.TrainedDeep.BSymAt.b_flip' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:55:0: 'TensorEngine.Rules.TrainedDeep.horth_of_sym' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:56:0: 'TensorEngine.Rules.TrainedDeep.E_ms_Sw' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:57:0: 'TensorEngine.Rules.TrainedDeep.agg_bound_at' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:58:0: 'TensorEngine.Rules.TrainedDeep.stream_half_sym' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:59:0: 'TensorEngine.Rules.TrainedDeep.prenorm_trained_half_sym' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:60:0: 'TensorEngine.Rules.TrainedDeep.prenorm_trained_half_sym_natural' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:61:0: 'TensorEngine.Rules.TrainedDeep.PNNet.db_two' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:62:0: 'TensorEngine.Rules.TrainedDeep.Witness.wnet_bsym' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:63:0: 'TensorEngine.Rules.TrainedDeep.Witness.hist_adamHalf' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:64:0: 'TensorEngine.Rules.TrainedDeep.Witness.histHalf_nonzero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedDeep.lean:65:0: 'TensorEngine.Rules.TrainedDeep.Witness.witness_half_hist' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.TrainedDeep transitive imports (legacy)",
+       "55e9e6f1f89586fa"],
+      ["TensorEngine.Proofs.TrainedDeep:importAllArts", "27fe919f75c0a25e"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/master/formal/TensorEngine/Axioms/TrainedDeep.lean",
+   "c74cf3b8b918497d"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.TrainedDeep", "8e907aa260078df1"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "9f7a150dbc5a9b8e"}
