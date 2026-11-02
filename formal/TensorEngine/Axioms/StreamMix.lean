@@ -2,8 +2,7 @@
    depends on. A proof is accepted iff every theorem uses only the three standard axioms (`propext`,
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
-import TensorEngine.Proofs.StreamMix
-import TensorEngine.Proofs.SinkhornColumnSum
+import TensorEngine.Proofs.StreamMix.SinkhornColumnSum
 
 namespace TensorEngine
 

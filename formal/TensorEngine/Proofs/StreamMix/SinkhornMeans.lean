@@ -1,10 +1,8 @@
 /- Weighted log-exponential means `s log Σ_k ω_k exp (s a_k)` (s = ±1) and the oscillation contraction they give
-   with a weight floor: the engine of `Proofs/SinkhornColumnSum.lean`, where every executed Sinkhorn increment and
-   its sensitivity is such a mean of the previous ones. -/
+   with a weight floor: the engine of `Proofs/StreamMix/SinkhornColumnSum.lean`, where every executed Sinkhorn
+   increment and its sensitivity is such a mean of the previous ones. -/
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Data.Fintype.Option
 
 open Finset
 

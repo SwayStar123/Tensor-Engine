@@ -20,7 +20,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef"
                                  "TensorEngine.Proofs.RuleCheck.SweepConv", "TensorEngine.Proofs.RuleCheck.LangSound",
                                  "TensorEngine.Proofs.RuleCheck.WitnessGrown")
 LEAN_OPENS = ("MeasureTheory",)
-AXIOM_IMPORTS = ("TensorEngine.Generated.RuleCheckHomogeneity",)
+AXIOM_IMPORTS = ("TensorEngine.Proofs.RuleCheck", "TensorEngine.Generated.RuleCheckHomogeneity")
 
 
 def _homogeneity_certificates() -> tuple[tuple[str, str], ...]:
