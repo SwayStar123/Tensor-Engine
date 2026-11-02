@@ -273,8 +273,8 @@ class GraphModel(torch.nn.Module):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
             if op.output.name in self.unpredicted:
                 self.unpredicted[op.output.name].reject("init moment")
-            scalar = self.scalar_maps.get(op.output.name) if self._dependent(op) else None
-            if scalar is None:
+            scalar = self.scalar_maps.get(op.output.name)
+            if scalar is None or not self._dependent(op):
                 y = of(op).predict(op, xs, ctx)
             else:
                 z = (1.0, 0.0) if unit_inputs else state[scalar.source]

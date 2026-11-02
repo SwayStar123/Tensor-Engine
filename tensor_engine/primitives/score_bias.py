@@ -96,6 +96,9 @@ class ScoreBias(Bias):
         from .. import torch_ops
         return torch_ops.indexed_bias(xs[0], w, op.attrs["index_table"])
 
+    # `coherence_sign` is Bias's (a score is read by a softmax, a trained matrix only through ``own``); it is not
+    # derived for a table row shared by several pairs, whose update sums over them
+
     first_step = Primitive.first_step       # excluded (`first_step_excluded`), and no tape rule: not Bias's
     limit = Primitive.limit
 

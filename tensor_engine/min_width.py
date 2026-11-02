@@ -133,9 +133,10 @@ def _init(model, table, uses, factor, delta, stated, predict) -> MinWidth | Unde
     outside = next((steps for _, steps in programs if isinstance(steps, Outside)), None)
     if outside is not None:
         return Undetermined(outside.reason)
-    if model.unpredicted:           # e.g. a matrix tied across depth, whose writes the stream adds coherently
-        return Undetermined(f"no init RMS is predicted to certify: {next(iter(model.unpredicted.values()))} has no "
-                            "rule for correlated operands")
+    if model.unpredicted:           # `predicted_rms` refuses the whole graph, not only the ops upstream of ``op``
+        first = next(iter(model.unpredicted.values()))
+        return Undetermined(f"{first}: its init moment has no rule for correlated operands (`predicted_rms` predicts "
+                            "no init RMS for any parameter of a graph holding such an op)")
     found = [_at_layer(model, steps, op, layer, factor, delta, stated, predict) for layer, steps in programs]
     problems = [r for r in found if isinstance(r, Undetermined)]
     return problems[0] if problems else max(found, key=lambda r: r.width)

@@ -243,7 +243,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      (missing: exact limit moments of the engine's training program; `tp/` is Monte Carlo); the general theorem stays
      exponent-only (its Lipschitz constants compound through products per instruction); a model with an op
      `predicted_rms` refuses (`GraphModel.unpredicted`, e.g. a matrix tied across depth) certifies nothing, even
-     upstream of it (the prediction is whole-model);
+     upstream of it (refuse only the unpredicted ops among a program's steps: needs a partial prediction); `Scale.netsor`
+     gives `Combine((factor,))` also for a fixed table (`buffer`, `table_value`, e.g. a 0/1 mask), reading an entrywise
+     table product as a scalar multiple;
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
