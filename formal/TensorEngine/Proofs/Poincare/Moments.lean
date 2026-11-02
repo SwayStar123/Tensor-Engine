@@ -182,16 +182,14 @@ private lemma exists_pos_lt {f : ℝ → ℝ} (hf : Continuous f) {b : ℝ} (h :
   exact ⟨ε / 2, half_pos hε, hd (by rw [Real.dist_eq, sub_zero, abs_of_pos (half_pos hε)]; linarith)⟩
 
 /-- **Gaussian moment bound** for Euclidean-Lipschitz functions: `‖F - E F‖_{2r} ≤ r K`. -/
-theorem gaussian_lipschitz_moment {F : (Fin n → ℝ) → ℝ} (hK : 0 ≤ K) (hF : EuclLip K F) (r : ℕ)
-    (hr : 1 ≤ r) :
+theorem gaussian_lipschitz_moment {F : (Fin n → ℝ) → ℝ} (hF : EuclLip K F) (r : ℕ) (hr : 1 ≤ r) :
     ∫ x, (F x - ∫ y, F y ∂gaussPi n) ^ (2 * r) ∂gaussPi n ≤ (r * K) ^ (2 * r) := by
-  rcases hK.eq_or_lt with rfl | hK
+  rcases le_or_gt K 0 with hK | hK
   · have hc : F = fun _ => F 0 := funext fun x => by
-      have := hF x 0
-      simp only [zero_mul] at this
+      have := (hF x 0).trans (mul_nonpos_of_nonpos_of_nonneg hK (Real.sqrt_nonneg _))
       linarith [abs_nonneg (F x - F 0), (abs_nonpos_iff.1 this)]
     rw [hc]
-    simp
+    simpa [show 2 * r ≠ 0 by omega] using (even_two_mul r).pow_nonneg (r * K)
   have hp : 2 * r = (2 * r - 1) + 1 := by omega
   have hr2 : 2 * r ≠ 0 := by omega
   set M : ℝ := (r * K) ^ (2 * r)

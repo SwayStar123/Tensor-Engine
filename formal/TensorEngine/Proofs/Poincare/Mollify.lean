@@ -67,7 +67,7 @@ theorem euclLip_gradient_bound {x : Fin n → ℝ} (hF : EuclLip K F) (hd : Diff
 /-- Each squared partial of a `K`-Lipschitz function is at most `K²` where it is differentiable. -/
 theorem coordPartial_sq_le {x : Fin n → ℝ} (hF : EuclLip K F) (hd : DifferentiableAt ℝ F x) (i : Fin n) :
     coordPartial F i x ^ 2 ≤ K ^ 2 :=
-  (Finset.single_le_sum (f := fun j => coordPartial F j x ^ 2) (fun j _ => sq_nonneg _)
+  (Finset.single_le_sum (f := fun j => coordPartial F j x ^ 2) (fun _ _ => sq_nonneg _)
     (Finset.mem_univ i)).trans (euclLip_gradient_bound hF hd)
 
 /-- Mollifying `F` with a normed bump of radius `δ` is smooth, `K`-Lipschitz and `K√n δ`-close. -/

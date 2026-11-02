@@ -8,6 +8,7 @@ namespace TensorEngine
 
 #print axioms gaussian_poincare_lipschitz_identity_holds
 #print axioms gaussian_lipschitz_moment_identity_holds
+#print axioms restricted_event_lipschitz_moment_identity_holds
 #print axioms gaussian_poincare_witness_identity_holds
 #print axioms Poincare.gaussian_poincare_one
 #print axioms Poincare.efron_stein
@@ -15,5 +16,7 @@ namespace TensorEngine
 #print axioms Poincare.exists_smooth_euclLip
 #print axioms Poincare.euclLip_gradient_bound
 #print axioms Poincare.EuclLip.memLp
+#print axioms Poincare.gaussian_poincare_lipschitz
+#print axioms Poincare.gaussian_lipschitz_moment
 
 end TensorEngine
