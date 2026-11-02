@@ -61,6 +61,7 @@ Running rounds (2026-11-02):
 - `task56-dedupe` on `cl-vardim-ident`: the `tanh_continuous` dedupe.
 - `task55-gram` → `cl-clt-gram` (from `cl-clt`): `layered_gram_statistic_joint_clt` plus 55.md goals 1 and 4.
 - `tp-reuse-shape-path` → `cl-tp-reuse` (from `cl-vardim-ident`): tp/program.py forward reuse of Aᵀ outputs; the VarDim real test moves to the shape path.
+- `task52-fast` → PR #87 (`cl-fast`): fast tier 15:33→12:46, full suite 1:03→0:48, a one-module Lean edit 2 h→6:49 (lean-cache branches); targets missed; self-check round sent with the next wins (LP memo on #72, attention-mask test, tail engine hot paths).
 - `hyper-residual-soundness` → `cl-hyperres` (snorlax): fixes or states the #59 depth-tied `hyper_residual` gap.
 - `frontend-query-count` → `cl-frontend-qcount` (queued on snorlax): the train-5a frontend query-count follow-up.
 - Moonshots lead, 53 order-one (y = 1): stage 1 runs locally on `cl-lr53-o1`; the certificate waits on gpt-6-pro P4b.
