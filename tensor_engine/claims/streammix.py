@@ -402,7 +402,8 @@ CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, 
 # further Lean theorems whose axioms the tests check: S5b, the copy rule's eps C rho^(K-1) column-sum defect
 # sensitivity (`primitives.sinkhorn._copy_defect`; C, rho < 1 exist, depending only on n and H)
 EXTRA_THEOREMS: tuple[str, ...] = ("SinkhornColumnSum.sinkhorn_column_sum_sensitivity",)
-AXIOM_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.SinkhornColumnSum",)
+# the axiom file's imports (default: the area root); S5b's module imports the root
+AXIOM_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.StreamMix.SinkhornColumnSum",)
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "

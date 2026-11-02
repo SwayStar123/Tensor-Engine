@@ -122,7 +122,7 @@ diagonal logits. The measured ρ depends on the logit scale: ≈ 0.06 at scale 0
 → 1 as the range grows. At the executed K = 20 the replica's defect is below fp64 resolution (the gradient floors at
 round-off, ~1e-22, from K ≈ 5).
 
-*Proof* (`Proofs/SinkhornColumnSum.lean`, abstract lemmas in `Proofs/SinkhornMeans.lean`). With X_t the post-column
+*Proof* (`Proofs/StreamMix/SinkhornColumnSum.lean`, abstract lemmas in `Proofs/StreamMix/SinkhornMeans.lean`). With X_t the post-column
 iterates, x_t = log(r_t + ε) (row sums r_t of X_t) and y_t = −log(s_t + ε) (column sums s_t of the matrix X_t normalises):
 1. *Means.* y_{t+1} is the harmonic-type mean −log Σ w e^{−a} of (x_t, y_{t,j}) with weights (X_t's column j, ε e^{y_{t,j}}),
    x_{t+1} the arithmetic-type mean log Σ w e^{a} of (y_{t+1}, x_{t,i}) with weights (rows(X_t)'s row i, ε e^{−x_{t,i}});
