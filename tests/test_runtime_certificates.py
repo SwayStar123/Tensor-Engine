@@ -92,10 +92,10 @@ def test_corrupted_returned_envelope_is_rejected(monkeypatch):
     original = solver._couplings
 
     def corrupt(*args, **kwargs):
-        envelopes, sampled, unchecked = original(*args, **kwargs)
+        envelopes, sampled, unchecked, floated = original(*args, **kwargs)
         key = next(iter(envelopes))
         envelopes[key] = envelopes[key] + Mono.of(width=1)
-        return envelopes, sampled, unchecked
+        return envelopes, sampled, unchecked, floated
 
     monkeypatch.setattr(solver, "_couplings", corrupt)
     with pytest.raises(DerivationError, match=r"sampled rule mu\[W_\w+\]: rendered"):

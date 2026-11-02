@@ -3011,9 +3011,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                         derivation, at_limit = evaluate(limit)
                         if at_limit == limit:
                             return derivation, None
+                shares = damp_propagation(shares, derived, weight)
             except ScaleTooComplex as error:
                 return derivation, f"are not derived ({error})"
-            shares = damp_propagation(shares, derived, weight)
         return derivation, f"did not settle ({shares})"
 
     start = start if start is not None else Propagation()
