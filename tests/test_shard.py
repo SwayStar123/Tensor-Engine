@@ -12,8 +12,8 @@ from xdist.remote import Producer
 from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
-from tests.conftest import (HEAVY, HEAVY_SCOPE, ROOT, FileTimes, assign_shards, file_weights, merged_times,
-                            pytest_xdist_make_scheduler, scope_of)
+from tests.conftest import (HEAVY, HEAVY_SCOPE, ROOT, SHARED_BUILD, SHARED_BUILD_UNIT, FileTimes, assign_shards,
+                            file_weights, merged_times, pytest_xdist_make_scheduler, scope_of, shard_units, suite_files)
 
 
 class Collector:
@@ -48,6 +48,22 @@ def test_shards_partition_the_collection_into_whole_files(collect, count, select
     shard_files = [files_of(shard) for shard in shards]
     assert sum(map(len, shard_files)) == len(files_of(full))
     assert all(shard_files)
+
+
+def test_the_shared_build_files_exist_and_are_one_unit_with_their_total_weight():
+    assert SHARED_BUILD <= set(suite_files())
+    weights = {"a": 5.0, **{file: 2.0 for file in SHARED_BUILD}}
+    assert shard_units(weights) == {"a": 5.0, SHARED_BUILD_UNIT: 2.0 * len(SHARED_BUILD)}
+
+
+@pytest.mark.parametrize("count", [2, 3, 4, 7])
+def test_the_shared_build_files_share_one_shard(collect, count):
+    where = {}
+    for index in range(1, count + 1):
+        for file in files_of(collect("--shard", f"{index}/{count}")) & SHARED_BUILD:
+            where[file] = index
+    assert set(where) == SHARED_BUILD
+    assert len(set(where.values())) == 1
 
 
 def test_balancing_is_longest_processing_time_with_path_tie_break():

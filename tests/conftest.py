@@ -248,6 +248,12 @@ HEAVY = frozenset(f"tests/{name}" for name in (
 ))
 HEAVY_SCOPE = "heavy files"
 
+# files that read the disk-cached rulecheck corpus (`tests.disk_cache`, ~480 s to build): every shard that runs one of
+# them builds it again (measured: +480 s in each of 4 shards), so `--shard` puts them all in one shard
+SHARED_BUILD = frozenset(f"tests/test_rulecheck_differential_attributes_{name}.py" for name in (
+    "core", "helpers_a", "helpers_b", "helpers_c", "helpers_d", "mutation"))
+SHARED_BUILD_UNIT = "shared build"
+
 
 def pytest_addoption(parser):
     parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
@@ -377,7 +383,7 @@ def file_weights(times, files):
 
 
 def assign_shards(weights, count):
-    """File -> 0-based shard by greedy longest-processing-time (ties: path, then lowest shard)."""
+    """Unit -> 0-based shard by greedy longest-processing-time (ties: key, then lowest shard)."""
     loads = [0.0] * count
     shard_of = {}
     for file in sorted(weights, key=lambda file: (-weights[file], file)):
@@ -385,6 +391,13 @@ def assign_shards(weights, count):
         shard_of[file] = shard
         loads[shard] += weights[file]
     return shard_of
+
+
+def shard_units(weights):
+    """The weights with the SHARED_BUILD files merged into one unit."""
+    units = {file: weight for file, weight in weights.items() if file not in SHARED_BUILD}
+    units[SHARED_BUILD_UNIT] = sum(weights[file] for file in SHARED_BUILD)
+    return units
 
 
 def suite_files():
@@ -395,10 +408,12 @@ def select_shard(config, items):
     """Keep the items of this shard's files. The assignment covers every test file on disk, never only the collected
     ones, so the shards stay disjoint and complete whatever `-m`, `-k` or a collection difference selects."""
     index, count = parse_shard(config.getoption("shard"))
-    shard_of = assign_shards(file_weights(json.loads(FILE_TIMES.read_text()), suite_files()), count)
+    shard_of = assign_shards(shard_units(file_weights(json.loads(FILE_TIMES.read_text()), suite_files())), count)
     kept, dropped = [], []
     for item in items:
         file = item.nodeid.split("::", 1)[0]
+        if file in SHARED_BUILD:
+            file = SHARED_BUILD_UNIT
         if file not in shard_of:
             raise pytest.UsageError(f"--shard only splits tests/test_*.py files, got {file}")
         (kept if shard_of[file] == index - 1 else dropped).append(item)
