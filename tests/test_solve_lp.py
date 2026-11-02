@@ -172,6 +172,101 @@ def test_memo_hit_on_an_infeasible_solve_names_its_own_rows(with_desideratum):
         solve._solve_memo.reset(token)
 
 
+def _lexmax_fresh(*args):
+    """`_lexicographic_max` outside any memo: (solution, last solve's values, certificates)."""
+    point, certificates = [], []
+    memo_token, token = solve._solve_memo.set(None), solve._solve_certificates.set(certificates)
+    try:
+        return solve._lexicographic_max(*args, point), point, certificates
+    finally:
+        solve._solve_certificates.reset(token)
+        solve._solve_memo.reset(memo_token)
+
+
+def test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses():
+    """Inside `derive`'s memo an equal LP returns what a fresh solve does (solution, ``point``, certificate) in
+    containers of its own; a change of any input the solve reads is a new entry, again equal to a fresh solve."""
+    rows = _rows([({A: 1, B: 1}, 1), ({A: -1}, 0), ({B: -1}, 0), ({C: 1, A: -1}, 2), ({C: -1}, 0)])
+    base = (rows, [A, B, C], [A, B, C], "width", {})
+    variants = [
+        (rows[:-1] + [(rows[-1][0], "renamed")], [A, B, C], [A, B, C], "width", {}),       # a why
+        (rows[:-1] + _rows([({C: -1}, 1)]), [A, B, C], [A, B, C], "width", {}),             # a row
+        (rows, [B, A, C], [A, B, C], "width", {}),                                          # variable numbering
+        (rows, [A, B, C], [B, A, C], "width", {}),                                          # objective order
+        (rows, [A, B, C], [A, B, C], {"width": F(1)}, {}),                                  # axis as rates
+        (rows, [A, B, C], [A, B, C], {"width": F(2)}, {}),                                  # rates
+        (rows, [A, B, C], [A, B, C], "width", {A: F(0)}),                                   # a pin
+        (rows, [A, B, C], [A, B, C], "width", {A: 0}),                                      # its type (it is returned)
+        (rows, [A, B, C], [A, B, C], "width", {A: F(0), B: F(1)}),                          # pin values
+        (rows, [A, B, C], [A, B, C], "width", {B: F(1), A: F(0)}),                          # and their order
+    ]
+    memo, certificates = {}, []
+    memo_token, token = solve._solve_memo.set(memo), solve._solve_certificates.set(certificates)
+    try:
+        for args in [base, base, *variants, *variants]:
+            fresh = _lexmax_fresh(*args)
+            point = []
+            solution = solve._lexicographic_max(*args, point)
+            assert (solution, point, certificates[-1:]) == fresh
+            assert type(solution[A]) is type(fresh[0][A])
+            solution[A] += 1                     # a caller's changes reach neither the memo nor a later hit
+            certificates[-1].point[0] += 1
+            certificates[-1].rows[0][0][0] += 1
+            certificates[-1].steps[0][1].clear()
+        assert len([key for key in memo if key[0] == "lexmax"]) == 1 + len(variants)
+        solve._solve_certificates.set(None)         # (reset with ``token``)
+        assert solve._lexicographic_max(*base) == _lexmax_fresh(*base)[0]      # not certifying: an entry of its own
+        assert len([key for key in memo if key[0] == "lexmax"]) == 2 + len(variants)
+    finally:
+        solve._solve_certificates.reset(token)
+        solve._solve_memo.reset(memo_token)
+
+
+def test_row_forms_are_shared_only_between_equal_index_and_weights():
+    """`_row_forms` in `derive`'s memo equals its computation outside, per (index, weights), and is shared by the
+    expression object; `_exact_rows` is its exact part."""
+    exprs = [expr for expr, _ in _rows([({A: 1, B: F(1, 3)}, 1), ({C: -2}, 0)])] + [Affine(Mono.of(depth=1), ((A, F(1)),))]
+    cases = [([A, B, C], {"width": F(1)}), ([C, B, A], {"width": F(1)}), ([A, B, C], {"width": F(2)}),
+             ([A, B, C], {"width": F(1), "depth": F(1)})]
+    indexed = [({v: i for i, v in enumerate(variables)}, weights) for variables, weights in cases]
+    fresh = [solve._row_forms(exprs, index, weights) for index, weights in indexed]
+    assert len({repr(forms) for forms in fresh}) == len(cases)
+    memo = {}
+    token = solve._solve_memo.set(memo)
+    try:
+        for _ in range(2):
+            assert [solve._row_forms(exprs, index, weights) for index, weights in indexed] == fresh
+        first = solve._row_forms(exprs, *indexed[0])
+        assert all(a is b for a, b in zip(first, solve._row_forms(exprs, *indexed[0])))
+        equal = [Affine(e.const, e.coeffs) for e in exprs]       # equal expressions, other objects: their own rows
+        assert solve._row_forms(equal, *indexed[0]) == first
+        assert all(a is not b for a, b in zip(first, solve._row_forms(equal, *indexed[0])))
+        assert [exact for exact, _ in solve._exact_rows(exprs, *indexed[0])] == [form[0] for form in first]
+    finally:
+        solve._solve_memo.reset(token)
+    assert len([key for key in memo if key[0] == "rows"]) == len(cases)
+
+
+def test_lexicographic_memo_keeps_no_failure_but_the_infeasible_one_names_its_own_rows():
+    """An unbounded solve raises again on a repeat; an infeasible one is remembered (as `_solve_axis` does) and its
+    conflict names the repeat's rows and its constraint set."""
+    token = solve._solve_memo.set({})
+    try:
+        for _ in range(2):
+            with pytest.raises(solve.Unbounded):
+                solve._lexicographic_max(_rows([({A: 1}, 1)]), [A, B], [B], "width", {})
+        conflicts = []
+        for name in ("first", "second"):
+            rows = [(expr, f"{name} {why}") for expr, why in _rows([({A: 1}, -1), ({A: -1}, -1)])]
+            with pytest.raises(solve.Infeasible) as raised:
+                solve._lexicographic_max(rows, [A], [A], "width", {}, None, name)
+            assert name in str(raised.value)
+            conflicts.append(set(raised.value.conflict.rows))
+        assert conflicts == [{"first row 0", "first row 1"}, {"second row 0", "second row 1"}]
+    finally:
+        solve._solve_memo.reset(token)
+
+
 @pytest.mark.parametrize("rows, expected", [([], "kUnbounded"), ([([1.0, 0.0], -1.0), ([-1.0, 0.0], -1.0)], "kInfeasible")])
 def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expected):
     """HiGHS may answer "unbounded or infeasible"; `_run` settles it (feasible rows: unbounded) and leaves the objective."""

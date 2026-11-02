@@ -52,7 +52,7 @@ from __future__ import annotations
 from contextlib import ExitStack
 from contextvars import ContextVar
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
 import itertools
@@ -1309,9 +1309,30 @@ def _desideratum_level(item, index, point, weights):
                for alt in item.alternatives)
 
 
+def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
+    """Each ``expr <= 0`` of ``rows`` as an LP row along ``weights``: (exact form, bound, float form), the form an
+    index -> coefficient dict. Within a `derive` call (`_solve_memo`) the rows of an expression object (by identity,
+    kept with its row) over the same ``index`` and ``weights`` are shared by every solve: read only."""
+    def form(expr) -> tuple:
+        return ({index[v]: Fraction(c) for v, c in expr.coeffs}, -expr.const.at(weights),
+                {index[v]: float(c) for v, c in expr.coeffs})
+
+    memo = _solve_memo.get()
+    if memo is None:
+        return [form(expr) for expr in rows]
+    known = memo.setdefault(("rows", tuple(index.items()), tuple(weights.items())), {})     # id -> (expression, row)
+    forms = []
+    for expr in rows:
+        found = known.get(id(expr))
+        if found is None or found[0] is not expr:
+            found = known[id(expr)] = expr, form(expr)
+        forms.append(found[1])
+    return forms
+
+
 def _exact_rows(rows, index: dict[Var, int], weights) -> list:
-    """The exact rows (index -> coefficient, bound) of ``rows`` (expr <= 0) along ``weights``."""
-    return [({index[v]: Fraction(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr in rows]
+    """The exact rows (index -> coefficient, bound) of ``rows`` (expr <= 0) along ``weights``, shared as `_row_forms`."""
+    return [(exact, bound) for exact, bound, _ in _row_forms(rows, index, weights)]
 
 
 def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, evaluator=None):
@@ -1540,6 +1561,48 @@ def _infeasible(constraint_set: str, rows, variables: list[Var], pinned: dict[Va
 def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                        pinned: dict[Var, Fraction], point: list | None = None,
                        constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
+    """`_lexicographic_solve`, once per equal LP within a `derive` call (`_solve_memo`): the case split of
+    `desiderata.enforce` meets the same pieces again and `_certify_branches` re-solves its tree. The key is everything
+    the solve returns or certifies (the rows' reasons and the axis spelling only when certifying; not ``constraint_set``,
+    which only words an infeasibility). A failed solve is not kept here. A hit gives the remembered values of ``point``
+    and copies of the solution and certificate."""
+    memo = _solve_memo.get()
+    if memo is None:
+        return _lexicographic_solve(rows, variables, order, axis, pinned, point, constraint_set)
+    certificates = _solve_certificates.get()
+    key = ("lexmax", _memo_key(rows, variables, order, axis, pinned, ()), tuple(type(x) for x in pinned.values()),
+           None if certificates is None else (str(axis), tuple(str(why) for _, why in rows)))
+    if key not in memo:
+        values: list = []
+        emitted = None if certificates is None else []
+        token = _solve_certificates.set(emitted)
+        try:
+            solution = _lexicographic_solve(rows, variables, order, axis, pinned, values, constraint_set)
+        finally:
+            _solve_certificates.reset(token)
+            if point is not None and values:
+                point[:] = values
+        memo[key] = (solution, values, emitted)
+    solution, values, emitted = memo[key]
+    if point is not None and values:
+        point[:] = values
+    if certificates is not None:
+        certificates.extend(map(_fresh_certificate, emitted))
+    return dict(solution)
+
+
+def _fresh_certificate(certificate: SolveCertificate) -> SolveCertificate:
+    """A copy of a certificate that shares no container with it."""
+    copy = replace(certificate, **{f.name: type(value)(value) for f in fields(certificate)
+                                   if isinstance(value := getattr(certificate, f.name), (list, dict))})
+    copy.rows = [(dict(form), bound) for form, bound in certificate.rows]
+    copy.steps = [(target, dict(dual)) for target, dual in certificate.steps]
+    return copy
+
+
+def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
+                         pinned: dict[Var, Fraction], point: list | None = None,
+                         constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
     """The LPs of `_solve_axis`: one persistent HiGHS model (`highspy`) per call, one LP per ordered variable with only
     the objective and the solved variable's bounds changing between solves. ``point`` receives the last solve's values
     of all variables (bound variables included), for `desiderata.enforce`'s checks. An infeasible LP is remembered for
@@ -1548,13 +1611,14 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
 
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
-    exact_rows = _exact_rows([expr for expr, _ in rows], index, weights)
+    forms = _row_forms([expr for expr, _ in rows], index, weights)
+    exact_rows = [(exact, bound) for exact, bound, _ in forms]
     requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
     memo = _solve_memo.get()
     infeasible = None if memo is None else ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
     if memo is not None and infeasible in memo:
         raise _infeasible(constraint_set, rows, variables, pinned, axis, memo[infeasible])
-    columns = [{index[v]: float(c) for v, c in expr.coeffs} for expr, _ in rows]
+    columns = [floats for _, _, floats in forms]
     A = sparse.csc_matrix(sparse.csr_matrix(([x for row in columns for x in row.values()],
                                              [j for row in columns for j in row],
                                              np.cumsum([0] + [len(row) for row in columns])),
