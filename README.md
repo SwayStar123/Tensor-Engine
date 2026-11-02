@@ -417,9 +417,7 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
 On a quiet 4-core, 15 GB cloud VM at `-n 4` the full suite with the Lean tests takes ~41 min (peak 12.6 GB RSS over
 all workers), the fast tier ~13 min (5.2 GB) and each of `--shard i/4` at most ~16 min. All are CPU-bound
 (`tests/file_times.json` sums to ~2.7 CPU-hours); the rulecheck attribute corpus is built once per run in a subprocess
-and shared by the workers through `tests/disk_cache.py`, and `derive_for` results and Muon null-map draws are shared
-across files (`tests/derived.py`, `tests/null_samples.py`). Set `DISK_CACHE_ROOT` to a private directory to keep these
-entries across runs (keyed on every engine file, so an engine edit misses). `--dist loadfile` runs each file on one worker, so module
+and shared by the workers through `tests/disk_cache.py`. `--dist loadfile` runs each file on one worker, so module
 fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one worker and never overlap, and work units
 go out longest first by `tests/file_times.json`. It needs pytest-xdist (in the `dev` extra). Each worker's intra-op
 threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale
