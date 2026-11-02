@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (20438 of 234265 lines); **claim-count share: 22%** (186 of 834 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 13%** (29476 of 234265 lines).
+- **single-source (claims the engine reads): 9%** (20438 of 234218 lines); **claim-count share: 22%** (186 of 834 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 13%** (29476 of 234218 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 21%; 21% including TP. Generated Lean is not counted in those hand-written shares: 33511 lines, of which 19822 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -69,9 +69,9 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | ops | 62 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 248 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
-| cited | 19819 | 8.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 61280 | 26.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 101187 | 43.2% | none (research) |
+| cited | 19823 | 8.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
+| extra | 61266 | 26.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 101150 | 43.2% | none (research) |
 | unreached | 1755 | 0.7% | none (no root uses it) |
 
 ### Per area
@@ -80,11 +80,11 @@ Lines are the lines hand-written declarations span (their doc comments included;
 
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |
 |---|---:|---:|---|---:|---|---:|
-| Programs | 48659 | 1% | research | 0 / 35 | - | 766 (0) |
+| Programs | 48614 | 1% | research | 0 / 35 | - | 766 (0) |
 | Blocks | 20159 | 0% | extra | 0 / 44 | - | 623 (0) |
 | RuleCheck | 14399 | 89% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11532 | 0% | extra | 0 / 22 | - | 359 (0) |
-| - | 10479 | 0% | research | - | - | 0 (0) |
+| - | 10477 | 0% | research | - | - | 0 (0) |
 | TrainedAttention | 5877 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | AdamBatch | 5458 | 0% | research | 0 / 20 | - | 370 (0) |
 | AdamNet | 4799 | 0% | research | 0 / 11 | - | 107 (0) |
