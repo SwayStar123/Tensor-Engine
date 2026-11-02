@@ -1,4 +1,7 @@
 # Done
+- **Delta rule and route read operands given their shared input (2026-11-02).** Their claims (DELTA_RULE_READOUT_MOMENT,
+  ROUTE_FORWARD) condition on the values and the input, as attention's: maps of one fixed-size input share only its
+  norm, so a growing memory or top k is stated (`GIVEN_INPUT`), not refused.
 - **Train 5b merges master: train 5a and the speed bundle (2026-11-02).** One visible-key mechanism: masked
   restrictions (`KeyRestriction`) select a softmax's rows, and its predicted visibility is read through ops that keep
   masked logits (`softmax.noted_visibility`); lint's `seeded` sits after `lazy`, and a dead slice's cancellation states
