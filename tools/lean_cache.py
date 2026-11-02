@@ -41,13 +41,15 @@ def cached_commits(remote: str) -> list[str]:
 
 
 def nearest(commits: list[str], head: str) -> str | None:
-    """The cached commit that is an ancestor of `head` (or `head` itself) with the fewest commits between them."""
+    """The cached ancestor of `head` (or `head` itself) whose `formal/` differs from `head`'s in the fewest files (what
+    Lake rebuilds from), then with the fewest commits between them."""
     distance, unknown = {}, []
     for commit in commits:
         status = subprocess.run(["git", "merge-base", "--is-ancestor", commit, head], cwd=ROOT,
                                 capture_output=True).returncode
         if status == 0:
-            distance[commit] = int(git("rev-list", "--count", f"{commit}..{head}"))
+            changed = len(git("diff", "--name-only", commit, head, "--", "formal").splitlines())
+            distance[commit] = (changed, int(git("rev-list", "--count", f"{commit}..{head}")))
         elif status != 1:       # 1: not an ancestor; otherwise the commit is not in this clone
             unknown.append(commit)
     if unknown:
