@@ -34,8 +34,8 @@ def feature_learning_identity : Prop :=
     Tendsto (fun n => weightsLaw n {w | featureMovementConstant * η ^ 2 * y ^ 2 ≤
       norm₂ (x (coordinates (step η y w)) - x (coordinates w)) ^ 2}) atTop (nhds 1)
 
-/-- The executed μP Adam MLP (`AdamMlp.run`, tanh, squared loss, iid init `netLawD 2`) with 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, |y| ≤ Y, Y ≥ 1, 0 < η ≤ η₀(ε, β₁, Y) (`eta0`, β₂-free) converges to its fixed-time limit (`adamLimit`) uniformly over all steps, in probability. η₀ ≈ 2⁻⁵³¹³ at ε = Y = 1; the init event needs |f₀| ≤ α/4 ≈ 2⁻³⁷, so its bound (`event_bad_le`) is below 1 only for n ≳ 2⁷³.
-    Used by: solve.derive's width exponents read at every step count at a fixed lr under Adam, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, Adam with bias correction and the μP epsilons) for 0 < η ≤ η₀(ε, β₁, Y) ≈ 2⁻⁵³¹³ at ε = Y = 1 (no practical lr); not sde's duration factors. -/
+/-- The executed μP Adam MLP (`AdamMlp.run`, tanh, squared loss, iid init `netLawD 2`) with 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, |y| ≤ Y, Y ≥ 1, 0 < η ≤ η₀(ε, β₁, Y) (`eta0`, β₂-free) converges to its fixed-time limit (`adamLimit`) uniformly over all steps, in probability. At ε = Y = 1, β₁ = 0.9: η₀ ≈ 2⁻⁵³¹³; the init event needs |f₀| ≤ α/4 ≈ 2⁻³⁷, so `event_bad_le` < 1 only for n ≳ 2⁷³.
+    Used by: solve.derive's width exponents read at every step count at a fixed lr under Adam, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, Adam with bias correction and the μP epsilons) for 0 < η ≤ η₀(ε, β₁, Y) ≈ 2⁻⁵³¹³ at ε = Y = 1, β₁ = 0.9 (no practical lr); not sde's duration factors. -/
 def adam_uniform_in_time_identity : Prop :=
   ∀ η β₁ β₂ e0 Y y : ℝ, 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 → 1 ≤ Y → |y| ≤ Y → 0 < η →
     η ≤ UniformInTime.Adam.eta0 e0 β₁ Y →

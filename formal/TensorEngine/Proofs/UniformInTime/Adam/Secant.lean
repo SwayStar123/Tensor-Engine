@@ -137,11 +137,13 @@ private lemma frob_le_of_sq {M N : Matrix (Fin n) (Fin n) ℝ} (h : ∀ i j, M i
   have hs : frob M ^ 2 ≤ frob N ^ 2 := by
     rw [frob_sq, frob_sq]
     exact sum_le_sum fun i _ => sum_le_sum fun j _ => h i j
-  exact (pow_le_pow_iff_left₀ (norm_nonneg M) (norm_nonneg N) two_ne_zero).mp hs
+  exact (pow_le_pow_iff_left₀ (show 0 ≤ frob M from norm_nonneg _) (show 0 ≤ frob N from norm_nonneg _)
+    two_ne_zero).mp hs
 
 private lemma frob_smul (c : ℝ) (M : Matrix (Fin n) (Fin n) ℝ) :
     frob (fun i j => c * M i j) = |c| * frob M := by
-  apply (sq_eq_sq₀ (norm_nonneg _) (mul_nonneg (abs_nonneg c) (norm_nonneg M))).mp
+  apply (sq_eq_sq₀ (show 0 ≤ frob _ from norm_nonneg _)
+    (mul_nonneg (abs_nonneg c) (show 0 ≤ frob M from norm_nonneg _))).mp
   rw [frob_sq (fun i j => c * M i j), mul_pow, sq_abs, frob_sq, mul_sum]
   simp only [mul_pow, mul_sum]
 
@@ -171,7 +173,7 @@ private lemma dd_nonneg (θ θ' : State n) : 0 ≤ dd θ θ' :=
 private lemma dd_ge (θ θ' : State n) : norm₂ (u θ - u θ') ≤ dd θ θ' ∧
     frob (A θ - A θ') ≤ dd θ θ' ∧ norm₂ (a θ - a θ') ≤ dd θ θ' := by
   have := norm₂_nonneg (u θ - u θ')
-  have := norm_nonneg (A θ - A θ')
+  have : 0 ≤ frob (A θ - A θ') := norm_nonneg _
   have := norm₂_nonneg (a θ - a θ')
   unfold dd
   exact ⟨by linarith, by linarith, by linarith⟩
@@ -239,8 +241,8 @@ private lemma b_sub (hn : 0 < n) {M P L : ℝ} (θ θ' : State n) (hP : ‖A θ�
           L * Real.sqrt (2 * ((P + 1) * dd θ' θ))) :=
         add_le_add (mul_le_mul (op_le_frob _) ((norm_p θ').trans hM) (norm₂_nonneg _)
           (norm_nonneg _)) (mul_le_mul hP hp (norm₂_nonneg _) hP0)
-    _ ≤ _ := by nlinarith [dd_ge θ' θ, (norm₂_nonneg _).trans hM, norm_nonneg (A θ' - A θ),
-        norm₂_nonneg (a θ' - a θ)]
+    _ ≤ _ := by nlinarith [dd_ge θ' θ, (norm₂_nonneg _).trans hM,
+        (show 0 ≤ frob (A θ' - A θ) from norm_nonneg _), norm₂_nonneg (a θ' - a θ)]
 
 /-- The secant slopes D̄_h of h from θ to θ'. -/
 private def Sh (θ θ' : State n) (i : Fin n) : ℝ := sl (h θ' i) (h θ i)
