@@ -18,13 +18,8 @@ variable {B n' : ℕ}
 
 /-- If |Y| ≤ Z and Z → 0 in probability then Y → 0 in probability. -/
 lemma CvP.of_abs_le {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measure (Ω n)}
-    {Y Z : ∀ n, Ω n → ℝ} (hZ : CvP P Z 0) (h : ∀ n ω, |Y n ω| ≤ Z n ω) : CvP P Y 0 := by
-  intro ε hε
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (hZ ε hε)
-    (Eventually.of_forall fun n => zero_le) (Eventually.of_forall fun n => measure_mono fun ω hω => ?_)
-  have := (h n ω)
-  simp only [Set.mem_ofPred_eq, sub_zero] at hω ⊢
-  exact hω.trans (this.trans (le_abs_self _))
+    {Y Z : ∀ n, Ω n → ℝ} (hZ : CvP P Z 0) (h : ∀ n ω, |Y n ω| ≤ Z n ω) : CvP P Y 0 :=
+  cvp_zero_of_le_on (G := fun _ => Set.univ) hZ (by simp) (Eventually.of_forall fun n ω _ => h n ω)
 
 /-- A partial second derivative is bounded by the norm of the second Fréchet derivative. -/
 lemma abs_hess_le {f : (Fin B → ℝ) → ℝ} (c a : Fin B) (x : Fin B → ℝ) :
