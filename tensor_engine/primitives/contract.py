@@ -28,6 +28,7 @@ INDEPENDENT_ROWS = Stated(
 
 class Contract(Primitive):
     kind = "contract"
+    contracts_pairs = True
     output_factor = True
     bilinear_score = True
 

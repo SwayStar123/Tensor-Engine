@@ -447,6 +447,30 @@ def test_every_gradient_reader_of_a_contraction_counts():
     assert (raw.producer.attrs["keys"], raw.producer.attrs["queries"]) == (T, T)
 
 
+@pytest.mark.parametrize("read", [lambda g, s: g.loss(g.stop_gradient(s, "detached")),
+                                  lambda g, s: g.softmax(g.stop_gradient(s, "detached"), "target", mask="none")],
+                         ids=["loss", "softmax"])
+def test_a_detached_read_does_not_widen_a_contraction(read):
+    """A read through a stopped gradient (an indexer's target from detached scores) sends the contraction nothing."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    g.softmax(g.keymask(scores, "m", "window", count=2), "probs", mask="none")
+    read(g, scores)
+    assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
+
+
+def test_a_read_never_widens_a_contraction_past_its_own_pairs():
+    """A growing window over one key: the contraction still has one key per query."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores", keys=Mono())
+    g.softmax(g.keymask(scores, "m", "window", count=g.dim("w", seq=1)), "probs", mask="none")
+    assert scores.producer.attrs["keys"] == Mono()
+
+
 def test_explicit_keys_under_an_earlier_mask_are_kept():
     g = Graph(seq=T)
     hd = g.dim("hd")

@@ -38,7 +38,7 @@ from ..exponents import ONE, Mono, mono_max, mono_min
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import PairCounts, Primitive, own_pairs, restriction
+from .base import PairCounts, Primitive, restriction, unrestricted_pairs
 
 MODES = ("window", "blocks", "topk")
 
@@ -100,7 +100,7 @@ class Keymask(Primitive):
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
             default = count.size if isinstance(count, Dim) else ONE
         earlier = restriction(scores)
-        before = earlier or own_pairs(graph, scores)
+        before = earlier or unrestricted_pairs(graph, scores)
         # an earlier mask may show fewer keys; top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under
         # balanced exposure; a window by min(w, Q), block causality by Q (each attained by a constant fraction of keys)
         if keys is None:
@@ -127,6 +127,9 @@ class Keymask(Primitive):
 
     def pair_counts(self, op):
         return PairCounts(op.attrs["keys"], op.attrs["queries"], masked=True)
+
+    def pair_inputs(self, op):
+        return (0,)                         # its scores (a selector is not read through it)
 
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry

@@ -18,10 +18,10 @@ from .dependence import Gather
 
 
 def _contracted(scores) -> PairCounts | None:
-    """The counts of unrestricted scores from the contraction that sets them (its ``keys`` / ``queries``), or None."""
-    from .contract import Contract
+    """The counts of unrestricted scores from the contraction that sets them (its own, `base.own_counts`), or None."""
+    from . import of
     op = support_source(scores, masked=True)
-    return None if op is None or op.kind != Contract.kind else own_counts(op)
+    return None if op is None or not of(op).contracts_pairs else own_counts(op)
 
 
 class Concat(Gather, Primitive):
@@ -105,6 +105,9 @@ class Concat(Gather, Primitive):
             return slices
         cat = mono_max(_scale(op, xs))
         return [s.max(s + x - cat) for s, x in zip(slices, xs)]
+
+    def pair_inputs(self, op):
+        return tuple(range(len(op.inputs))) if op.attrs.get("along") == "positions" else ()
 
     def pair_counts(self, op):
         """Along positions (keys), with a restricted part (`restriction`), parts show a query the sum of their visible

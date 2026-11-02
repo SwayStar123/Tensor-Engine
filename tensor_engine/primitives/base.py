@@ -66,7 +66,7 @@ from ..rulelang import semantics
 from ..assumptions import Stated
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono, mono_max, mono_min
 from ..netsor import Outside
 
 if TYPE_CHECKING:
@@ -441,6 +441,13 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
+    contracts_pairs: bool = False          # a pairwise contraction: its backward sums over the pairs read (`read_pairs`)
+
+    def pair_inputs(self, op: Op) -> tuple[int, ...]:
+        """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
+        an elementwise or support-keeping op; none: the op reads them itself."""
+        return tuple(range(len(op.inputs))) if self.elementwise or self.keeps_support(op, masked=False) else ()
+
     def keeps_support(self, op: Op, masked: bool) -> bool:
         """Whether each output entry is a function of the input entry at the same (query, key) place that keeps a hidden
         pair hidden: a masked score (-inf) masked (``masked``, `restriction`, its noted visibility too), else a zero
@@ -772,10 +779,11 @@ def _union(op, parts, elementwise) -> PairCounts | None:
     return union
 
 
-def _reached(t):
-    """The contractions whose gradient a read of ``t`` reaches, each with the pair counts the nearest key mask on the
-    way shows (None: every pair): back through the ops a read passes (`_passes`; a key mask: its scores only)."""
-    from .keymask import Keymask
+def _reached(t, gradient: bool = True):
+    """The contractions (`Primitive.contracts_pairs`) a read of ``t`` reaches, each with the pair counts the nearest
+    key mask on the way shows (None: every pair; the outermost wins), back through the inputs ops pass pairs from (`Primitive.pair_inputs`;
+    ``gradient``: only those they send a gradient to, `Primitive.backward_zero`)."""
+    from . import of
     seen, stack = set(), [(t, None)]
     while stack:
         x, shown = stack.pop()
@@ -783,27 +791,21 @@ def _reached(t):
         if op is None or (id(op), shown) in seen:
             continue
         seen.add((id(op), shown))
-        if _contraction(op):
+        primitive = of(op)
+        if primitive.contracts_pairs:
             yield op, shown
-        elif op.kind == Keymask.kind:
-            stack.append((op.inputs[0], shown or pair_counts(op.output)))
-        elif _passes(op):
-            stack.extend((x, shown) for x in op.inputs)
+            continue
+        passed = primitive.pair_inputs(op)
+        stopped = _stopped(op) if gradient and passed else [False] * len(op.inputs)
+        if len(passed) == 1:
+            shown = shown or primitive.pair_counts(op)      # a key mask restricts its scores; a join passes on
+        stack.extend((op.inputs[i], shown) for i in passed if not stopped[i])
 
 
-def _passes(op) -> bool:
-    """Whether a read of ``op``'s output reads its inputs' pairs entry by entry: a key mask, a key concatenation, an
-    elementwise op or one that keeps a support (a contraction, a softmax or any other op reads them itself)."""
+def _stopped(op) -> list[bool]:
+    """Which of ``op``'s inputs it sends no gradient to (`Primitive.backward_zero`)."""
     from . import of
-    from .concat import Concat
-    from .keymask import Keymask
-    return (op.kind == Keymask.kind or op.kind == Concat.kind and op.attrs.get("along") == "positions"
-            or of(op).elementwise or of(op).keeps_support(op, masked=False))
-
-
-def _contraction(op) -> bool:
-    from .contract import Contract
-    return op.kind == Contract.kind
+    return of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)[0]
 
 
 def own_counts(op) -> PairCounts:
@@ -811,40 +813,42 @@ def own_counts(op) -> PairCounts:
     return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
 
 
-def own_pairs(graph, scores) -> PairCounts:
-    """The pairs of unrestricted ``scores``: the largest of their contractions' own counts (before any reader), else
-    the graph's ``seq``."""
-    own = [own_counts(op) for op, _ in _reached(scores)]
+def unrestricted_pairs(graph, scores) -> PairCounts:
+    """The pairs of unrestricted ``scores``: the largest of their contractions' own counts, else the graph's ``seq``."""
+    own = [own_counts(op) for op, _ in _reached(scores, gradient=False)]
     return PairCounts(mono_max([p.keys for p in own] or [graph.seq]), mono_max([p.queries for p in own] or [graph.seq]))
 
 
 def read_by(op) -> None:
-    """Record ``op``'s reads of the contractions behind its inputs (`read_pairs`), unless it only passes them on
-    (`_passes`); an input it sends no gradient to (`Primitive.backward_zero`: a top-k selector, a stopped gradient) is
-    not read."""
+    """Record ``op``'s reads of the contractions behind the inputs it sends a gradient to (`read_pairs`), unless it only
+    passes their pairs on (`Primitive.pair_inputs`)."""
     from . import of
-    if _passes(op) or not any(True for x in op.inputs for _ in _reached(x)):
+    if of(op).pair_inputs(op):
         return
-    zero, _ = of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
-    for x, stopped in zip(op.inputs, zero):
+    for x, stopped in zip(op.inputs, _stopped(op)):
         if not stopped:
             read_pairs(x)
 
 
 def read_pairs(t) -> None:
     """Record a read of ``t``: each contraction behind it sums its gradient over the union of the pairs its reads see
-    (the largest counts; a read through a key mask sees the mask's pairs, any other read all of them)."""
+    (the largest counts; through a key mask the mask's pairs, capped by the contraction's own, else all of them)."""
     for op, shown in _reached(t):
-        if op.own_pairs is None:
-            op.own_pairs = PairCounts(op.attrs["keys"], op.attrs["queries"])
-            current = shown or op.own_pairs
-        else:
-            shown = shown or op.own_pairs
-            current = PairCounts(mono_max([op.attrs["keys"], shown.keys]),
-                                 mono_max([op.attrs["queries"], shown.queries]))
+        own = own_counts(op)
+        shown = own if shown is None else PairCounts(_capped(shown.keys, own.keys), _capped(shown.queries, own.queries))
+        current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
+                                                                mono_max([op.attrs["queries"], shown.queries]))
         if not isinstance(current.keys, Mono) or not isinstance(current.queries, Mono):
             raise ValueError(f"{op.output.name}: its readers' pair counts {current} grow differently by direction")
+        op.own_pairs = own
         op.attrs.update(keys=current.keys, queries=current.queries)
+
+
+def _capped(count: Mono, own: Mono) -> Mono:
+    """``count`` capped by a contraction's own ``own`` where they compare on every ray (else ``count``, an upper bound
+    on what the read sees)."""
+    capped = mono_min([count, own])
+    return capped if isinstance(capped, Mono) else count
 
 
 def _own(t, masked: bool) -> PairCounts | None:
