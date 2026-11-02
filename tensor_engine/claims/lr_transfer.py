@@ -7,8 +7,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "LrTransfer"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.TrainTransfer",
-                                 "TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon",)
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "Set", "Filter", "Topology")
 # headline theorems of the claim-less stacks imported by the proof root (axiom-checked, counted in the map)
 EXTRA_THEOREMS: tuple[str, ...] = (

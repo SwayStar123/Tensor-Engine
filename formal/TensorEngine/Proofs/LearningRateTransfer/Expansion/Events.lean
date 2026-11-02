@@ -2,6 +2,7 @@
    `opNormBoundC_eight`, the readout and backprop fourth moments by Markov, with E m4 v = 3 and E m4 b ≤ 9 (given
    (U, W), b is linear in v with column norms at most those of W/√n). -/
 import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.DepthRay.OpNorm
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Defs
 import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Programs.Stability.OpNorm
@@ -125,11 +126,6 @@ lemma lintegral_m4_initBackprop {n : ℕ} (hn : 0 < n) :
     field_simp
     ring
 
-lemma isClosed_opNormLe (n : ℕ) (C : ℝ) :
-    IsClosed {W : Fin n → Fin n → ℝ | OpNormLe (fun i j => W i j / Real.sqrt n) C} := by
-  simp only [OpNormLe, Set.ofPred_forall]
-  exact isClosed_iInter fun v => isClosed_le (by fun_prop) (by fun_prop)
-
 /-- The W-marginal of the network law. -/
 lemma netLawD_W (n : ℕ) (S : Set (Fin n → Fin n → ℝ)) :
     netLawD 2 n {θ | θ.2.1 ∈ S} = Limits.weightLaw n n S := by
@@ -156,7 +152,7 @@ lemma netLawD_opNorm_bad :
     ((netLawD_W n {W | ¬ OpNormLe (fun i j => W i j / Real.sqrt n) 8}).trans ?_).symm
   rw [← matsLaw_map_blk n (0 : Fin 1),
     Measure.map_apply (s := {W | ¬ OpNormLe (fun i j => W i j / Real.sqrt n) 8}) (measurable_blk 0)
-      (isClosed_opNormLe n 8).isOpen_compl.measurableSet]
+      (DepthRay.isClosed_opNormLe (n := n) (R := 8)).isOpen_compl.measurableSet]
   rfl
 
 /-- Markov: P(X > c) ≤ E X / c for X ≥ 0 measurable. -/

@@ -320,16 +320,6 @@ theorem execution_error_bound {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : ℝ}
     · exact Finset.mem_range.2 (Nat.lt_succ_self k)
   exact he.trans hb
 
-private theorem tanh_lipschitz (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := by
-  have hb : ∀ t : ℝ, ‖1 - Real.tanh t ^ 2‖ ≤ 1 := fun t => by
-    rw [Real.norm_eq_abs, abs_of_nonneg (by nlinarith [Real.tanh_sq_lt_one t])]
-    nlinarith [sq_nonneg (Real.tanh t)]
-  simpa only [Real.norm_eq_abs, one_mul] using
-    Convex.norm_image_sub_le_of_norm_hasDerivWithin_le
-      (fun t (_ : t ∈ Set.univ) => (hasDerivAt_tanh' t).hasDerivWithinAt)
-      (fun t (_ : t ∈ Set.univ) => hb t) (convex_univ : Convex ℝ (Set.univ : Set ℝ))
-      (Set.mem_univ y) (Set.mem_univ x)
-
 /-- Two dimension classes with forward use followed by transposed reuse. -/
 def tanhSpec : Spec Bool where
   M := 1
@@ -374,7 +364,7 @@ private theorem tanh_assumptions :
     simp only [tanhSpec, one_mul]
     calc
       |Real.tanh (1 + ∑ j, u j) - Real.tanh (1 + ∑ j, v j)| ≤
-          |(1 + ∑ j, u j) - (1 + ∑ j, v j)| := tanh_lipschitz _ _
+          |(1 + ∑ j, u j) - (1 + ∑ j, v j)| := abs_tanh_sub_le _ _
       _ = |∑ j, (u j - v j)| := by
         rw [Finset.sum_sub_distrib]
         congr 1

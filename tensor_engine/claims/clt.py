@@ -15,7 +15,6 @@ from .core import Claim, claim_exports
 
 AREA = "CLT"
 LEAN_IMPORTS = (
-    'TensorEngine.OpsReal.Elementwise',
     'TensorEngine.Proofs.CLT.GramWitness',
     'TensorEngine.Proofs.CLT.Homogeneous',
     'TensorEngine.Proofs.CLT.LayeredVector',

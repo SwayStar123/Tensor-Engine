@@ -52,7 +52,7 @@ private lemma initial_row (y η : ℝ) (n : ℕ) (Ws : Idx (tK 1 + 1) n → ℝ)
     simp [GenX.gvarsT, tTr, tPhi, posOf, stepOf, bsz, GenX.xin, xM, tMat, isW, blk,
       Ops.linear, Ops.dot, Ops.sumFin_eq_sum, div_eq_mul_inv, tK, Fin.snoc, Fin.last]
 
-attribute [local fun_prop] continuous_tanh continuous_d
+attribute [local fun_prop] continuous_tanh' continuous_d
 
 private lemma continuous_netOut {P : Type*} [TopologicalSpace P] {n : ℕ}
     (W : P → Fin n → Fin n → ℝ) (U : P → Fin n → Fin 2 → ℝ) (v : P → Fin n → ℝ)

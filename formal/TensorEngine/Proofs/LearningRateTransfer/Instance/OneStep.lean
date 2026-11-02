@@ -4,6 +4,7 @@ import Mathlib.MeasureTheory.Integral.Prod
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
 import Mathlib.MeasureTheory.Function.L2Space
 import Mathlib.Topology.Order.IntermediateValue
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 
 /-! Perturbative tanh instance: s = ηy ≤ 1/256, F(s) = s·A(s), and A stays close to K ∈ [2/3, 1]. -/
@@ -21,24 +22,13 @@ abbrev γ : Measure ℝ := gaussianReal 0 1
 /-- The actual derivative of the tanh activation. -/
 def d (x : ℝ) : ℝ := 1 - Real.tanh x ^ 2
 
-lemma tanh_sq_bounds (x : ℝ) : 0 ≤ Real.tanh x ^ 2 ∧ Real.tanh x ^ 2 ≤ 1 := by
-  have h := Real.abs_tanh_lt_one x
-  constructor
-  · positivity
-  · nlinarith [sq_abs (Real.tanh x), abs_nonneg (Real.tanh x)]
-
 lemma d_bounds (x : ℝ) : 0 ≤ d x ∧ d x ≤ 1 := by
-  obtain ⟨h0, h1⟩ := tanh_sq_bounds x
+  have h0 := sq_nonneg (Real.tanh x)
+  have h1 := (Real.tanh_sq_lt_one x).le
   constructor <;> dsimp [d] <;> linarith
 
-lemma continuous_tanh : Continuous Real.tanh := by
-  rw [show Real.tanh = (fun x => Real.sinh x / Real.cosh x) from
-    funext Real.tanh_eq_sinh_div_cosh]
-  exact
-    Real.continuous_sinh.div Real.continuous_cosh (fun x => (Real.cosh_pos x).ne')
-
 lemma continuous_d : Continuous d :=
-  continuous_const.sub (continuous_tanh.pow 2)
+  continuous_const.sub (continuous_tanh'.pow 2)
 
 lemma integrable_bounded {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsFiniteMeasure μ]
     {f : Ω → ℝ} (hf : AEStronglyMeasurable f μ) {B : ℝ} (hb : ∀ x, |f x| ≤ B) :
@@ -47,10 +37,10 @@ lemma integrable_bounded {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [Is
 
 lemma integrable_tanh_sq {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsFiniteMeasure μ]
     {h : Ω → ℝ} (hh : Measurable h) : Integrable (fun x => Real.tanh (h x) ^ 2) μ := by
-  apply integrable_bounded (B := 1) ((continuous_tanh.measurable.comp hh).pow_const 2).aestronglyMeasurable
+  apply integrable_bounded (B := 1) ((continuous_tanh'.measurable.comp hh).pow_const 2).aestronglyMeasurable
   intro x
   rw [abs_of_nonneg (sq_nonneg _)]
-  exact (tanh_sq_bounds (h x)).2
+  exact (Real.tanh_sq_lt_one (h x)).le
 
 lemma integrable_d_sq {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsFiniteMeasure μ]
     {h : Ω → ℝ} (hh : Measurable h) : Integrable (fun x => d (h x) ^ 2) μ := by
@@ -87,7 +77,7 @@ lemma moment_bounds {h : ℝ → ℝ} (hh : Measurable h) :
   · exact integral_nonneg fun _ => sq_nonneg _
   · calc
       _ ≤ ∫ _ : ℝ, (1 : ℝ) ∂γ :=
-        integral_mono (integrable_tanh_sq hh) (integrable_const 1) fun z => (tanh_sq_bounds (h z)).2
+        integral_mono (integrable_tanh_sq hh) (integrable_const 1) fun z => (Real.tanh_sq_lt_one (h z)).le
       _ = 1 := by simp
 
 lemma combined_moment_bounds {h : ℝ → ℝ} (hh : Measurable h) :
@@ -103,7 +93,8 @@ lemma combined_moment_bounds {h : ℝ → ℝ} (hh : Measurable h) :
         nlinarith [sq_nonneg (Real.tanh (h z) ^ 2 - 1 / 2)]
   · calc
       _ ≤ ∫ _ : ℝ, (1 : ℝ) ∂γ := integral_mono hi (integrable_const _) fun z => by
-        obtain ⟨h0, h1⟩ := tanh_sq_bounds (h z)
+        have h0 := sq_nonneg (Real.tanh (h z))
+        have h1 := (Real.tanh_sq_lt_one (h z)).le
         dsimp [d]
         nlinarith [mul_nonneg h0 (sub_nonneg.mpr h1)]
       _ = 1 := by simp
@@ -148,25 +139,6 @@ theorem K_bounds : 2 / 3 ≤ K ∧ K ≤ 1 := by
   · have hm := mul_le_mul_of_nonneg_left hqa.2 hb
     nlinarith
 
-lemma hasDerivAt_tanh (x : ℝ) : HasDerivAt Real.tanh (d x) x := by
-  have h := (Real.hasDerivAt_sinh x).div (Real.hasDerivAt_cosh x) (Real.cosh_pos x).ne'
-  have hf : (Real.sinh / Real.cosh) = Real.tanh := funext fun z => by
-    rw [Pi.div_apply, Real.tanh_eq_sinh_div_cosh]
-  rw [hf] at h
-  convert h using 1
-  dsimp [d]
-  rw [Real.tanh_eq_sinh_div_cosh, div_pow]
-  field_simp
-
-lemma tanh_lipschitz (x z : ℝ) : |Real.tanh x - Real.tanh z| ≤ |x - z| := by
-  have hl := lipschitzWith_of_nnnorm_deriv_le (C := 1)
-    (fun x => (hasDerivAt_tanh x).differentiableAt) fun x => by
-      rw [(hasDerivAt_tanh x).deriv]
-      change |d x| ≤ 1
-      rw [abs_of_nonneg (d_bounds x).1]
-      exact (d_bounds x).2
-  simpa only [Real.dist_eq, NNReal.coe_one, one_mul] using hl.dist_le_mul x z
-
 lemma d_lipschitz (x z : ℝ) : |d x - d z| ≤ 2 * |x - z| := by
   have he : d x - d z = -(Real.tanh x - Real.tanh z) * (Real.tanh x + Real.tanh z) := by
     dsimp [d]
@@ -174,7 +146,7 @@ lemma d_lipschitz (x z : ℝ) : |d x - d z| ≤ 2 * |x - z| := by
   rw [he, abs_mul, abs_neg]
   have hb : |Real.tanh x + Real.tanh z| ≤ 2 :=
     (abs_add_le _ _).trans (by linarith [(Real.abs_tanh_lt_one x).le, (Real.abs_tanh_lt_one z).le])
-  nlinarith [mul_le_mul (tanh_lipschitz x z) hb (abs_nonneg _) (abs_nonneg (x - z))]
+  nlinarith [mul_le_mul (abs_tanh_sub_le x z) hb (abs_nonneg _) (abs_nonneg (x - z))]
 
 /-- Independent column Gaussians for the initial activation and backward signal. -/
 abbrev columnLaw : Measure (ℝ × ℝ) := γ.prod γ
@@ -220,7 +192,7 @@ lemma continuous_u (s : ℝ) : Continuous (u s) :=
   continuous_fst.add ((continuous_const.mul (continuous_d.comp continuous_fst)).mul
     (continuous_const.mul continuous_snd))
 
-lemma continuous_X (s : ℝ) : Continuous (X s) := continuous_tanh.comp (continuous_u s)
+lemma continuous_X (s : ℝ) : Continuous (X s) := continuous_tanh'.comp (continuous_u s)
 
 lemma continuous_G (s : ℝ) : Continuous (G s) :=
   (continuous_const.mul (continuous_H.comp continuous_fst)).add (continuous_const.mul continuous_snd)
@@ -237,8 +209,8 @@ lemma integrable_F (s : ℝ) :
   have hc : Continuous (fun w : (ℝ × ℝ) × ℝ =>
       (w.2 + s * Real.tanh (H w.1.1)) * Real.tanh (Hplus s w)) :=
     (continuous_snd.add (continuous_const.mul
-      (continuous_tanh.comp (continuous_H.comp (continuous_fst.comp continuous_fst))))).mul
-        (continuous_tanh.comp (continuous_Hplus s))
+      (continuous_tanh'.comp (continuous_H.comp (continuous_fst.comp continuous_fst))))).mul
+        (continuous_tanh'.comp (continuous_Hplus s))
   apply (hv.add (integrable_const |s|)).mono' hc.measurable.aestronglyMeasurable
   refine Filter.Eventually.of_forall fun w => ?_
   change |(w.2 + s * Real.tanh (H w.1.1)) * Real.tanh (Hplus s w)| ≤ |w.2| + |s|
@@ -253,7 +225,7 @@ lemma integrable_F (s : ℝ) :
 
 lemma integrable_C (s : ℝ) : Integrable (fun w : ℝ × ℝ => Real.tanh w.1 * X s w) columnLaw := by
   apply integrable_bounded (B := 1)
-    (((continuous_tanh.comp continuous_fst).mul (continuous_X s)).measurable.aestronglyMeasurable)
+    (((continuous_tanh'.comp continuous_fst).mul (continuous_X s)).measurable.aestronglyMeasurable)
   intro w
   dsimp only [Pi.mul_apply, Function.comp_apply]
   rw [abs_mul]
@@ -350,7 +322,7 @@ lemma u_difference (s t : ℝ) (w : ℝ × ℝ) :
 
 lemma X_difference (s t : ℝ) (w : ℝ × ℝ) :
     |X s w - X t w| ≤ |s - t| * |Real.sqrt beta * w.2| :=
-  (tanh_lipschitz _ _).trans (u_difference s t w)
+  (abs_tanh_sub_le _ _).trans (u_difference s t w)
 
 /-- The covariance bound (35) of docs/research/lr_transfer_instance.md. -/
 theorem C_lipschitz (s t : ℝ) : |C s - C t| ≤ |s - t| := by
@@ -487,7 +459,7 @@ lemma l2_norm_sq {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {f : Ω →
   simp only [← sq]
 
 lemma memLp_phi : MemLp (fun w : ℝ × ℝ => Real.tanh w.1) 2 columnLaw :=
-  MemLp.of_bound (continuous_tanh.comp continuous_fst).measurable.aestronglyMeasurable 1
+  MemLp.of_bound (continuous_tanh'.comp continuous_fst).measurable.aestronglyMeasurable 1
     (Filter.Eventually.of_forall fun w => (Real.abs_tanh_lt_one w.1).le)
 
 lemma memLp_X (s : ℝ) : MemLp (X s) 2 columnLaw :=
@@ -705,8 +677,8 @@ lemma integrable_rowD (s : ℝ) : Integrable (fun w => d (H w.1.1) * d (Hplus s 
 lemma integrable_rowC (s : ℝ) :
     Integrable (fun w => Real.tanh (H w.1.1) * Real.tanh (Hplus s w)) rowLaw := by
   apply integrable_bounded (B := 1)
-    (((continuous_tanh.comp (continuous_H.comp (continuous_fst.comp continuous_fst))).mul
-      (continuous_tanh.comp (continuous_Hplus s))).measurable.aestronglyMeasurable)
+    (((continuous_tanh'.comp (continuous_H.comp (continuous_fst.comp continuous_fst))).mul
+      (continuous_tanh'.comp (continuous_Hplus s))).measurable.aestronglyMeasurable)
   exact fun w => tanh_pair_bound _ _
 
 lemma rowD_bound (s : ℝ) : |rowD s| ≤ 1 := by
@@ -737,7 +709,7 @@ lemma rowC_difference (s t : ℝ) :
     |rowC s - rowC t| ≤ ∫ w, |Hplus s w - Hplus t w| ∂rowLaw := by
   simpa only [rowC, one_mul] using weighted_integral_difference (L := 1)
     (fun w : (ℝ × ℝ) × ℝ => (Real.abs_tanh_lt_one (H w.1.1)).le)
-    (fun x z => by simpa only [one_mul] using tanh_lipschitz x z)
+    (fun x z => by simpa only [one_mul] using abs_tanh_sub_le x z)
     (integrable_rowC s) (integrable_rowC t) (integrable_Hplus_difference s t)
 
 /-- The coefficient bound (37) of docs/research/lr_transfer_instance.md. -/
@@ -784,22 +756,23 @@ theorem gaussian_stein_tanh (a b : ℝ) :
     (∫ v : ℝ, v * Real.tanh (a + b * v) ∂γ) = b * ∫ v : ℝ, d (a + b * v) ∂γ := by
   have hc : Continuous (fun v : ℝ => a + b * v) := continuous_const.add (continuous_const.mul continuous_id)
   have hf : Integrable (fun v : ℝ => Real.tanh (a + b * v)) γ :=
-    integrable_bounded (continuous_tanh.comp hc).measurable.aestronglyMeasurable
+    integrable_bounded (continuous_tanh'.comp hc).measurable.aestronglyMeasurable
       (fun v => (Real.abs_tanh_lt_one _).le)
   have hd : Integrable (fun v : ℝ => d (a + b * v)) γ :=
     integrable_bounded (B := 1) (continuous_d.comp hc).measurable.aestronglyMeasurable
       (fun v => by rw [abs_of_nonneg (d_bounds _).1]; exact (d_bounds _).2)
   have hxf : Integrable (fun v : ℝ => v * Real.tanh (a + b * v)) γ :=
     ((memLp_id_gaussianReal (μ := 0) (v := 1) 2).integrable one_le_two).mul_bdd
-      (continuous_tanh.comp hc).measurable.aestronglyMeasurable
+      (continuous_tanh'.comp hc).measurable.aestronglyMeasurable
       (Filter.Eventually.of_forall fun v => (Real.abs_tanh_lt_one _).le)
   have hφ : ∀ x : ℝ, HasDerivAt (fun v : ℝ => Real.tanh (a + b * v)) (b * d (a + b * x)) x := by
     intro x
-    convert (hasDerivAt_tanh (a + b * x)).comp x
+    convert (hasDerivAt_tanh' (a + b * x)).comp x
       (((hasDerivAt_id x).const_mul b).const_add a) using 1
     · funext v
       rfl
-    · ring
+    · simp only [d]
+      ring
   have huv' : Integrable (fun x : ℝ => gaussianPDFReal 0 1 x * (b * d (a + b * x))) :=
     integrable_gaussian_density (hd.const_mul b)
   have hu'v : Integrable (fun x : ℝ => (-x * gaussianPDFReal 0 1 x) * Real.tanh (a + b * x)) := by

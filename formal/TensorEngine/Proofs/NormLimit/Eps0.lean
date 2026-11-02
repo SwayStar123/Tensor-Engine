@@ -64,7 +64,7 @@ lemma muStar_pos {act : ℝ → ℝ} (ha : Lip act) (hne : ∃ x, act x ≠ 0) :
   have := isOpenPosMeasure_stdPi 1
   have hp := integral_pos_of_integrable_nonneg_nonzero (μ := stdPi 1) (x := fun _ => x0)
     (hpl.continuous.mul hpl.continuous) (integrable_sq_of_pl hpl) (fun ξ => mul_self_nonneg _) (mul_ne_zero hx0 hx0)
-  rw [← NonSmooth.integral_stdPi_coord (0 : Fin 1) (f := fun z => act z * act z)
+  rw [← integral_stdPi_coord (0 : Fin 1) (f := fun z => act z * act z)
     (ha.continuous.mul ha.continuous).measurable]
   exact hp
 

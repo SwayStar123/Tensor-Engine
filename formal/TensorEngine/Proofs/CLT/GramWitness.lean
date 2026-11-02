@@ -2,6 +2,7 @@
    Gaussian MLP, where the propagated term J V Jᵀ of the covariance recursion is nonzero; and the same MLP
    on two duplicated inputs, where the kernel is singular and the Hessian-slope theorems apply. -/
 import TensorEngine.Proofs.CLT.LayeredGram
+import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology
 
@@ -37,15 +38,6 @@ private lemma integral_two_coords {f g : ℝ → ℝ} (hf : Continuous f) (hg : 
     (fun i => ![f, g] i)
   simpa [Fin.prod_univ_two] using h
 
-private lemma gaussian_mean : ∫ z, z ∂gaussianReal 0 1 = 0 :=
-  integral_id_gaussianReal
-
-private lemma gaussian_second_moment : ∫ z, z ^ 2 ∂gaussianReal 0 1 = 1 := by
-  have h := variance_of_integral_eq_zero (μ := gaussianReal 0 1) (X := id) aemeasurable_id
-    gaussian_mean
-  rw [variance_id_gaussianReal] at h
-  simpa [eq_comm] using h
-
 /-- The standard orthonormal-in-expectation pair of inputs: √2 times the basis vectors. -/
 def witnessInputs : Fin 2 → Fin 2 → ℝ := fun a j => if a = j then Real.sqrt 2 else 0
 
@@ -72,12 +64,12 @@ private lemma integral_cross_pair (c d : Fin 2) :
     simp only [Fin.zero_eta]
     ring
   · have h := integral_pow_pow 2 2
-    simp only [gaussian_second_moment, mul_one] at h
+    simp only [integral_sq_gaussianReal_zero, NNReal.coe_one, mul_one] at h
     refine (integral_congr_ae (Eventually.of_forall fun y => ?_)).trans h
     simp
     ring
   · have h := integral_pow_pow 2 2
-    simp only [gaussian_second_moment, mul_one] at h
+    simp only [integral_sq_gaussianReal_zero, NNReal.coe_one, mul_one] at h
     refine (integral_congr_ae (Eventually.of_forall fun y => ?_)).trans h
     simp
     ring
@@ -92,7 +84,7 @@ private lemma integral_cross : ∫ y, y 0 * y 1 ∂std = 0 := by
 
 private lemma integral_coord_sq (i : Fin 2) : ∫ y, y i * y i ∂std = 1 := by
   simpa [sq] using (integral_coord (f := fun z => z ^ 2) (by fun_prop) i).trans
-    gaussian_second_moment
+    (integral_sq_gaussianReal_zero 1)
 
 private lemma mlpLayers_id_measurable (l : ℕ) (a : Fin 2) :
     Measurable (mlpLayers (id : ℝ → ℝ) l a) :=
@@ -221,9 +213,6 @@ private lemma gaussMean_onesKernel {f : (Fin 2 → ℝ) → ℝ} (hf : Measurabl
   rw [hp.map_eq] at h'
   exact h'.symm
 
-private lemma gaussian_fourth_moment : ∫ z, z ^ 4 ∂gaussianReal 0 1 = 3 := by
-  simpa using Limits.integral_pow_four_gaussianReal 1
-
 private lemma productTests_id (l : ℕ) (p : Fin 2 × Fin 2) :
     productTests (mlpLayers (id : ℝ → ℝ) l) p = fun u => u p.1 * u p.2 :=
   rfl
@@ -242,7 +231,7 @@ lemma gramKernel_duplicated (l : ℕ) :
       ext a b
       simp only [gramKernel, ih, Matrix.of_apply, one_pow, one_smul]
       rw [gaussMean_onesKernel (measurable_productTests_id l (a, b))]
-      simpa [productTests_id, onesKernel, ← sq] using gaussian_second_moment
+      simpa [productTests_id, onesKernel, ← sq] using integral_sq_gaussianReal_zero 1
 
 /-- Every pair of products has covariance Var(G²) = 2: the products coincide almost surely. -/
 lemma testCov_duplicated (l : ℕ) (p q : Fin 2 × Fin 2) :
@@ -260,13 +249,13 @@ lemma testCov_duplicated (l : ℕ) (p q : Fin 2 × Fin 2) :
     have h := gaussMean_onesKernel (f := fun u => u p.1 * u p.2) (by fun_prop)
     simp only [gaussMean] at h
     rw [h]
-    simpa [← sq] using gaussian_second_moment
+    simpa [← sq] using integral_sq_gaussianReal_zero 1
   have h3 (p q : Fin 2 × Fin 2) : ∫ y : EuclideanSpace ℝ (Fin 2),
       y.ofLp p.1 * y.ofLp p.2 * (y.ofLp q.1 * y.ofLp q.2) ∂multivariateGaussian 0 onesKernel = 3 := by
     have h := gaussMean_onesKernel (f := fun u => u p.1 * u p.2 * (u q.1 * u q.2)) (by fun_prop)
     simp only [gaussMean] at h
     rw [h]
-    simpa [show ∀ z : ℝ, z * z * (z * z) = z ^ 4 from fun z => by ring] using gaussian_fourth_moment
+    simpa [show ∀ z : ℝ, z * z * (z * z) = z ^ 4 from fun z => by ring] using integral_pow_four_gaussianReal 1
   simp only [Pi.mul_apply, productTests_id]
   rw [h1 p, h1 q, h3 p q]
   norm_num
