@@ -996,10 +996,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
       and Muon spectral-gap condition remain unproved.
 
-12. **Test runtime follow-up** (task 52: fast tier 10 min, full suite 41 min on a quiet 4-core VM; targets 5 / 15).
+12. **Test runtime follow-up** (task 52: fast tier 13 min, full suite 48 min, 4 shards 14 min on a quiet 4-core VM;
+    targets 5 / 15 / 5).
     Both tiers are CPU-bound over a broad tail (`tests/file_times.json`, ~2.5 CPU-hours). Open, largest first:
-    - single-derivation replica files (Kimi K3, DeepSeek V4 / V4.1, xarch LoRA: 115-370 s each): HiGHS is 25-43% of a
-      derivation and the desiderata case split's exact checks most of the rest; warm starts could change the vertex;
+    - single-derivation replica files (Kimi K3, DeepSeek V4 / V4.1, xarch LoRA: 130-450 s each): HiGHS is 25-43% of a
+      derivation and the desiderata case split's exact checks most of the rest; warm starts could change the vertex.
+      Task 52's per-derive memo of identical lexicographic LPs (LoRA 186 to 115 s, byte-identical) was dropped in the
+      merge with #72's solve memo; re-applying it on #72's `_memo_key` is open;
+    - `test_attention_mask_signals.py` (538 s, from train 5a) is unprofiled;
     - the rulecheck attribute corpus build (~500 CPU-s, once per run, in a subprocess) gates the six attribute files;
       `helper_only[contains]`'s witness search over every `linear` context (~190 s);
     - `tests.cached.copied` deep-copies `Derivation.certificates` per test (~1.6 s each, ~80 s in the Kimi file);

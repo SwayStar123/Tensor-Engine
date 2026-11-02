@@ -1,9 +1,9 @@
 # Done
-- **Suite speed (2026-11-02, task 52).** Quiet 4-core VM, `-n 4`: fast tier 12:25 to 10:03, full suite with Lean
-  63:10 to 41:00 (peak 13.8 to 11.3 GB); engine output byte-identical. The 2938 s rulecheck attribute file is six files
-  over a corpus built once per run (content-keyed `tests/disk_cache.py`, streamed in chunks, < 1.7 GB each); forward-AD
-  zero tangents skip Python meta kernels in `tp`; LP, pruning and rule memos within a derive call; shared draws and
-  derivations within files; lazy collection; `malloc_trim` between modules. `tools/lean_cache.py` shares master Lean
+- **Suite speed (2026-11-02, task 52).** Quiet 4-core VM, `-n 4`, against master after #72: fast tier 15:33 to 12:46,
+  full suite with Lean 1:02:55 to 47:47 (peak 13.5 to 12.8 GB), 4 shards at most 14:18; engine output byte-identical.
+  The 3086 s rulecheck attribute file is six files over a corpus built once per run (content-keyed
+  `tests/disk_cache.py`, streamed in chunks, < 1.7 GB each); forward-AD zero tangents skip Python meta kernels in `tp`;
+  rule-memo forward replay and pruning memos; shared draws and derivations within files; lazy collection; `malloc_trim` between modules. `tools/lean_cache.py` shares master Lean
   builds as `lean-cache/<commit>` branches (268 MB full, 57 MB per train; a leaf edit then rebuilds in 5 s).
 - **Speed bundle (2026-11-01, task 49).** #46 and #60 on trains 4 and 5a, engine output byte-identical to master's
   at each (both behaviour dumps; 19 frontier and 130 zoo derivations under 26 optimizers). `Claim.restricted` is
