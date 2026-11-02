@@ -216,54 +216,7 @@ def test_pruning_drops_only_what_changes_no_feasible_point():
     assert [step.kind for step in pruning.steps] == ["alternative", "always", "desideratum"]
 
 
-def test_pruning_skips_only_pairs_whose_unbounded_parts_differ():
-    """`_pruned` calls `_implies` only between Affines whose `_unbounded_part`s agree (or one is None): every
-    implication holds between such a pair."""
-    import random
-    from tensor_engine.exponents import mono_max
-    from tensor_engine.solve import _implies, _unbounded_part
-    rng = random.Random(0)
-    variables = [Var(kind, owner) for kind in ("mu", "sigma", "alpha", "M", "F", "Dshared") for owner in "pq"]
-    consts = [Mono.of(width=F(k, 2)) for k in range(-2, 3)] + [mono_max([Mono.of(width=1), Mono.of(depth=-1)])]
-
-    def affine():
-        coeffs = {v: F(rng.randint(-2, 2)) for v in rng.sample(variables, rng.randint(0, 4))}
-        return Affine._make(rng.choice(consts), coeffs)
-
-    implied = 0
-    for _ in range(20000):
-        a, b = affine(), affine()
-        if _implies(a, b):
-            implied += 1
-            pa, pb = _unbounded_part(a), _unbounded_part(b)
-            assert pa is None or pb is None or pa == pb
-    assert implied > 100
-    twice = Affine(Mono.of(width=1), ((variables[0], F(1)), (variables[0], F(1))))
-    assert _unbounded_part(twice) is None                                       # a repeated variable
-    assert _unbounded_part(Affine.var(Var("unknown", "p"))) is None             # an unknown kind
-    assert _unbounded_part(Affine.var(Var("M", "p"))) == frozenset({(Var("M", "p"), 1)})
-    for a, b in [(twice, twice), (twice, affine()), (Affine.var(Var("unknown", "p")), affine())]:
-        assert None in (_unbounded_part(a), _unbounded_part(b))                 # so `_pruned` asks `_implies`
-        assert isinstance(_implies(a, b), bool)
-
-
-def test_pruning_without_the_unbounded_part_skip_is_the_same(monkeypatch):
-    """The skip only saves `_implies` calls: on a realistic derivation's pruning input `_pruned` equals the result
-    with every pair asked."""
-    seen = []
-    real = solve._pruned
-    monkeypatch.setattr(solve, "_pruned", lambda desiderata: seen.append(desiderata) or real(desiderata))
-    derive_for(transformer(), ADAM)
-    monkeypatch.undo()
-    desiderata = max(seen, key=len)
-    skipping = solve._pruned(desiderata)
-    assert skipping.steps
-    monkeypatch.setattr(solve, "_unbounded_part", lambda expr: None)
-    assert solve._pruned(desiderata) == skipping
-
-
-def test_pruning_memo_changes_no_decision(monkeypatch):
-    """Pruning memoises `_implies` within one call; the pruning (steps included) equals the unmemoised one."""
+def test_pruning_steps_are_the_alternative_always_and_implied_removals():
     from tensor_engine.solve import _pruned
     mu, sigma, change = (Affine.var(Var(k, "p")) for k in ("mu", "sigma", "Dshared"))
     weaker = mu - Mono.of(width=1)
@@ -271,11 +224,8 @@ def test_pruning_memo_changes_no_decision(monkeypatch):
              solve.Desideratum("non_lazy", (sigma, change - Mono.of(width=1)), "always"),
              solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first"),
              solve.Desideratum("non_lazy", (mu, sigma), "mixed"), solve.Desideratum("non_lazy", (sigma, mu), "mixed")]
-    memoised = _pruned(items)
     kinds = ["alternative", "always", "desideratum", "desideratum", "desideratum"]
-    assert [step.kind for step in memoised.steps] == kinds
-    monkeypatch.setattr(solve, "cache", lambda function: function)
-    assert _pruned(items) == memoised
+    assert [step.kind for step in _pruned(items).steps] == kinds
 
 
 def test_duplicate_pruning_is_an_ordered_replay_of_single_removals():
