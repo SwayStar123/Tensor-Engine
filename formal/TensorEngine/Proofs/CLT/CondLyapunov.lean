@@ -562,7 +562,7 @@ private lemma integral_exp_prod_gaussian {Ξ E : Type*} [MeasurableSpace Ξ] [No
 
 /-- **Conditional Lyapunov CLT.** Given the past ω, the summands f(G_i(ω), z_i) with iid z_i ~ ν are
     independent, centred and non-identically distributed. If their average conditional variance tends
-    to s and their fourth moments are o(n²) in probability, the normalised sum converges jointly with any
+    to s and Σ_i E f⁴ = o(n²) in probability, the normalised sum converges jointly with any
     convergent statistic of the past, to an independent N(0, s). -/
 theorem conditional_lyapunov_clt {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]

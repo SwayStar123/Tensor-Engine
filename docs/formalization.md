@@ -1029,17 +1029,19 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   are covered for C² layer maps and tests with polynomially bounded derivatives: the slope is then ½ E ∂_a∂_bψ
   (heat equation along the PSD cone, `CLT.gaussMean_hasGradientWithinAt_smooth`; it equals the covariance form at
   positive definite S), giving `CLT.layered_gram_statistic_joint_clt_smooth` / `CLT.mlp_gram_statistic_joint_clt_smooth`
-  with no kernel or σ hypothesis. Witness: the linear MLP on two orthonormal inputs has off-diagonal Gram variance 2 at
-  depth 2, 1 of it propagated (`CLT.linear_mlp_gram_clt_witness`). The single-input stack above is the k = 1 case
-  (`GramSingle.lean`). Validated against the executed `GraphModel` (2+tanh, l = 1, 2; two independent inputs, and
-  two collinear scalar inputs): Gram entries, `cos(t(u_0 − u_1))` (propagation-dominated; the fresh-only control
-  fails) and the cross covariance `V Jᵀ` (zero control fails).
+  with no kernel or σ hypothesis. Witnesses: the linear MLP on two orthonormal inputs has off-diagonal Gram variance 2
+  at depth 2, 1 of it propagated (`CLT.linear_mlp_gram_clt_witness`); on two identical inputs (singular kernels) 4,
+  2 of it propagated (`CLT.duplicated_mlp_gram_clt_witness`). The single-input stack above is the k = 1 case
+  (`GramSingle.lean`). Validated against the executed `GraphModel` (2+tanh, l = 1, 2; independent, collinear and
+  repeated inputs, the last two with the Hessian slope): Gram entries, a propagation-dominated test (the fresh-only
+  control fails) and the cross covariance `V Jᵀ` (zero control fails).
 - Proved in Lean: history statistics. For used-once NETSOR programs whose instruction m multiplies a fresh matrix by
   φ_m of all previous G-vars (`Limits.gvars`; residual stacks), pseudo-Lipschitz φ_m and tests and positive limit
   variances, test averages converge jointly with covariance `netsorCov_(m+1)(ψ, χ) = E Cov(ψ, χ | G_<m+1) +
   netsorCov_m(Lψ, Lχ)`, Lψ the conditional mean plus its variance slope times σ_m² φ_m² (`CLT.netsor_clt`). The fresh
   part uses a conditional Lyapunov CLT for independent, non-identically distributed summands jointly with the past
-  (`CLT.conditional_lyapunov_clt`). Validated against the executed two-block tanh residual stack (`cos(t h_2)`:
+  (`CLT.conditional_lyapunov_clt`). Witness: a linear program with history term 2 on fresh 2
+  (`CLT.linear_netsor_clt_witness`). Validated against the executed two-block tanh residual stack (`cos(t h_2)`:
   history term 2/3 of the variance; the fresh-only and zero-covariance controls fail).
 - Proved in Lean: fresh scalar/vector readouts of executed `GenX` programs (`CLT.network_joint_readout_clt_free`,
   `CLT.network_layer_clt_free`), including hidden reuse/transposes, singular kernels, and all moment-free programs;
