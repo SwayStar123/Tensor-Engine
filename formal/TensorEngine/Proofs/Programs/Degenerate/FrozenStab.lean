@@ -100,19 +100,9 @@ lemma cvp_zero_of_toZeroAbove_sq {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} (
   rw [← sq_abs (X n Ws)]
   exact pow_le_pow_left₀ hε.le hw 2
 
--- Re-proved inline, for any measure family `P`: X² need not converge in `P` (`Stab.bddInProb_of_tendsto` needs that), only X → c.
 lemma bdd_sq_of_cvp {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} {c : ℝ} (h : CvP P X c) :
-    Stab.BddInProb (fun n Ws => X n Ws ^ 2) P := by
-  intro δ hδ
-  refine ⟨2 * c ^ 2 + 2, ?_⟩
-  filter_upwards [ENNReal.tendsto_nhds_zero.1 (h 1 one_pos) δ hδ] with n hn
-  refine (measure_mono fun Ws (hw : 2 * c ^ 2 + 2 < X n Ws ^ 2) => ?_).trans hn
-  show 1 ≤ |X n Ws - c|
-  by_contra hlt
-  have h1 : (X n Ws - c) ^ 2 < 1 := by
-    rw [← sq_abs]
-    nlinarith [abs_nonneg (X n Ws - c), not_le.1 hlt]
-  nlinarith [sq_nonneg (X n Ws - 2 * c)]
+    Stab.BddInProb (fun n Ws => X n Ws ^ 2) P :=
+  Stab.bddInProb_of_tendsto (c ^ 2) (h.comp (fun x => x ^ 2) (continuous_pow 2).continuousAt)
 
 lemma msToZero_of_toZero {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ}
     (h : ToZeroAbove Y P) (hle : ∀ n Ws, Stab.ms (V n Ws) ≤ Y n Ws) : Stab.MsToZero V P := fun ε hε =>

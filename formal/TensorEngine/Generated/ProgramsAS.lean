@@ -11,7 +11,7 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- A rate ideal (`Rate.RateIdeal`) is a class of null sequences of bad-event probabilities closed under eventual domination of a sequence bounded by 1 and under sums, containing C/(n+1)² for every finite C; instances `ProbRate` (→ 0), `SummableRate` (∑ < ∞) and `InvSqRate` (∃ C < ∞, ∀ n >= 1, a_n <= C/n²). Each of the three instances is a rate ideal, and every rate ideal sits between them: for a sequence bounded by 1, O(n⁻²) implies membership in I, and membership in I implies → 0 (so `InvSqRate` is the smallest and `ProbRate` the largest; with I = `SummableRate`, O(n⁻²) probabilities are summable).
+/-- A rate ideal (`Rate.RateIdeal`) is a class of null sequences of bad-event probabilities closed under domination by any smaller sequence and under sums, containing C/(n+1)² for every finite C; instances `ProbRate` (→ 0), `SummableRate` (∑ < ∞) and `InvSqRate` (∃ C < ∞, ∀ n >= 1, a_n <= C/n²). Each of the three instances is a rate ideal, and every rate ideal sits between them: for a sequence bounded by 1, O(n⁻²) implies membership in I, and membership in I implies → 0 (so `InvSqRate` is the smallest and `ProbRate` the largest; with I = `SummableRate`, O(n⁻²) probabilities are summable).
     Used by: the rate ideals every other claim of the area is stated in (non-vacuity of `Rate.RateIdeal`); `ProbRate` recovers the in-probability theorems of area Programs. -/
 def as_rate_ideals_identity : Prop :=
   Rate.RateIdeal Rate.ProbRate ∧ Rate.RateIdeal Rate.SummableRate ∧

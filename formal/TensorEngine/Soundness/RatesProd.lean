@@ -19,6 +19,7 @@ section Prod
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
 
+omit [∀ n, IsProbabilityMeasure (μ n)] in
 private lemma cvP_prod_fst {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) :
     CvP (fun n => (μ n).prod (stdG (Fin n))) (fun n p => X n p.1) c :=
   h.transport (fun _ => measurable_fst) fun n => by

@@ -78,7 +78,6 @@ private lemma avg_sub_randFunLoc {Ω : ℕ → Type*} [∀ n, MeasurableSpace (�
 
 /-- `lln_param_randFun` with the function Lipschitz hypothesis only near the limit function. -/
 private lemma lln_param_randFunLoc {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-    [∀ n, IsProbabilityMeasure (μ n)]
     {X : Type*} (Ψ : (Fin r → ℝ) → (ℝ → ℝ) → X → ℝ) (θs : Fin r → ℝ) (Fl : ℝ → ℝ) (K₁ K₂ : X → ℝ)
     (hlipθ : ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ Fl x - Ψ θs Fl x| ≤ ‖θ - θs‖ * K₁ x)
     (hlipF : ∀ θ f x δ, ‖θ - θs‖ ≤ 1 → 0 ≤ δ → δ ≤ 1 → (∀ t, |f t - Fl t| ≤ δ * (1 + |t|)) →

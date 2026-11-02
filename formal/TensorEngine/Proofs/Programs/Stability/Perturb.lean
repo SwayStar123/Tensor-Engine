@@ -13,9 +13,9 @@
    Stability/Program.lean has `gvars_msApprox64` (C² = 64); `gvars_msClose (opNormBound_holds M)` is the Gaussian
    program stability with no hypothesis on the matrices).
    LAW-PARAMETRIC: `OpNormBound`, `OpNormBoundC`, `MsApprox`, `MsToZero`, `BddInProb` take the law `P n` of the
-   matrices as a last argument (default `matsLaw M n`); the lemmas hold for any family `P` of measures, except
-   those using `CvP.comp` / `CvP.add`, which need a probability law; below, `P` is shown only where it matters. Gaussian: `bilinear_tail`,
-   `opNormBoundC_eight` and its users in Stability/Program.lean.
+   matrices as a last argument (default `matsLaw M n`) and every lemma holds for any family `P` of measures;
+   below, `P` is shown only where it matters. Gaussian: `bilinear_tail`, `opNormBoundC_eight` and its users in
+   Stability/Program.lean.
 
    * `OpNormBoundC M C P` : ∀ w : Fin M, P(¬ OpNormLe (blk Ws w / √n) C) → 0.
    * `MsApprox η V` : ∀ ε > 0, P(η + ε ≤ ms (V n Ws)) → 0   ("ms V ≤ η + o(1) in probability").

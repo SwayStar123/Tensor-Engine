@@ -283,6 +283,8 @@ class Balanced(Transform):
             raise ValueError(f"Balanced iterations {self.iterations}: an odd number (rows first and last)")
         if self.side not in ("in", "out"):
             raise ValueError(f"Balanced side {self.side!r}: 'in' or 'out'")
+        if self.tau < 0:
+            raise ValueError(f"Balanced tau {self.tau}: a relative row-norm threshold (>= 0)")
 
     @property
     def name(self):

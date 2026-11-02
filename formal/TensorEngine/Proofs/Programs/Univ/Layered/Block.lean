@@ -18,13 +18,8 @@ variable {B n' : ℕ}
 
 /-- If |Y| ≤ Z and Z → 0 in probability then Y → 0 in probability. -/
 lemma CvP.of_abs_le {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measure (Ω n)}
-    {Y Z : ∀ n, Ω n → ℝ} (hZ : CvP P Z 0) (h : ∀ n ω, |Y n ω| ≤ Z n ω) : CvP P Y 0 := by
-  intro ε hε
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (hZ ε hε)
-    (Eventually.of_forall fun n => zero_le) (Eventually.of_forall fun n => measure_mono fun ω hω => ?_)
-  have := (h n ω)
-  simp only [Set.mem_ofPred_eq, sub_zero] at hω ⊢
-  exact hω.trans (this.trans (le_abs_self _))
+    {Y Z : ∀ n, Ω n → ℝ} (hZ : CvP P Z 0) (h : ∀ n ω, |Y n ω| ≤ Z n ω) : CvP P Y 0 :=
+  Rate.CvI.zero_of_abs_le Rate.rateIdeal_probRate hZ h
 
 /-- A partial second derivative is bounded by the norm of the second Fréchet derivative. -/
 lemma abs_hess_le {f : (Fin B → ℝ) → ℝ} (c a : Fin B) (x : Fin B → ℝ) :
@@ -47,12 +42,9 @@ lemma CvP.prod_snd {Ω₁ Ω₂ : ℕ → Type*} [∀ n, MeasurableSpace (Ω₁ 
     {μ₁ : ∀ n, Measure (Ω₁ n)} [∀ n, IsProbabilityMeasure (μ₁ n)] {μ₂ : ∀ n, Measure (Ω₂ n)}
     [∀ n, SFinite (μ₂ n)] {Y : ∀ n, Ω₂ n → ℝ} {c : ℝ} (h : CvP μ₂ Y c) :
     CvP (fun n => (μ₁ n).prod (μ₂ n)) (fun n q => Y n q.2) c := by
-  intro ε hε
-  refine (h ε hε).congr fun n => ?_
-  have : {q : Ω₁ n × Ω₂ n | ε ≤ |Y n q.2 - c|} = Set.univ ×ˢ {ω | ε ≤ |Y n ω - c|} := by
-    ext q
-    simp
-  rw [this, Measure.prod_prod, measure_univ, one_mul]
+  refine CvP.transport (μ' := fun n => (μ₁ n).prod (μ₂ n)) (f := fun n q => q.2) (fun n => measurable_snd)
+    (fun n => ?_) h
+  exact (measurePreserving_snd (μ := μ₁ n) (ν := μ₂ n)).map_eq
 
 /-- The converse: an observable of the second factor converging under the product law converges under that factor. -/
 lemma CvP.of_prod_snd {Ω₁ Ω₂ : ℕ → Type*} [∀ n, MeasurableSpace (Ω₁ n)] [∀ n, MeasurableSpace (Ω₂ n)]

@@ -100,13 +100,15 @@ def test_rank_one_orthogonal_keeps_muons_lr():
 
 def test_keeps_sign_settings_that_would_flip_a_sign_are_refused():
     """`Transform.keeps_sign` rests on positive factors: UnitRMS's gamma and AdEMAMix's alpha (its first numerator is
-    (1 + alpha (1 - beta3)) g) cannot be negative (the executed declarations: `tests/step_constants_cases.py`)."""
+    (1 + alpha (1 - beta3)) g) cannot be negative, nor Balanced's relative threshold tau (`keeps_sign` is tau == 0)
+    (the executed declarations: `tests/step_constants_cases.py`)."""
     from tensor_engine.filter_transforms import AdEMAMix
-    from tensor_engine.update_norms import UnitRMS
-    for bad in (lambda: UnitRMS(gamma=0.0), lambda: UnitRMS(gamma=-0.2), lambda: AdEMAMix(alpha=-1.0)):
+    from tensor_engine.update_norms import Balanced, UnitRMS
+    for bad in (lambda: UnitRMS(gamma=0.0), lambda: UnitRMS(gamma=-0.2), lambda: AdEMAMix(alpha=-1.0),
+                lambda: Balanced(tau=-0.1)):
         with pytest.raises(ValueError):
             bad()
-    assert AdEMAMix(alpha=0.0).keeps_sign and UnitRMS(gamma=0.2).keeps_sign
+    assert AdEMAMix(alpha=0.0).keeps_sign and UnitRMS(gamma=0.2).keeps_sign and Balanced(tau=0.0).keeps_sign
 
 
 # Qiu et al. 2025, Table 1 (width, unblocked): eta and eps per layer as functions of (d_in, d_out).

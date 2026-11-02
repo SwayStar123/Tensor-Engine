@@ -50,7 +50,7 @@ lemma gvar_step_I (hI : RateIdeal I) {K k : ℕ} (hk : k < K)
     simp only [gvars_col mat tr X Ws hk, gvars_col mat tr X' Ws hk]
     exact ms_op_sub_le (tr k) _ _ _ hW
   intro ε hε
-  refine hI.of_le (fun n => prob_le_one) (fun n => (measure_mono fun Ws hw => ?_).trans (measure_union_le _ _))
+  refine hI.mono (fun n => (measure_mono fun Ws hw => ?_).trans (measure_union_le _ _))
     (hI.add (opNorm_I hI (mat k)) (hx (ε / 8 ^ 2) (by positivity)))
   by_cases hW : OpNormLe (fun i j => blk Ws (mat k) i j / Real.sqrt n) 8
   · refine Or.inr ?_

@@ -3,7 +3,7 @@
    * `measurePreserving_snocCol`, `weightLaw_map_init`: an n × (k+1) iid N(0, 1) array is an n × k array and
      an independent fresh column;
    * `lln_pi_gen`: the weak law of large numbers with Chebyshev's rate for iid samples in any space;
-   * `CvP`: convergence in probability to a constant (over a sequence of probability spaces), with the
+   * `CvP`: convergence in probability to a constant (over a sequence of measure spaces), with the
      continuous-mapping lemmas (`CvP.comp`, `CvP.comp₂`), sums, and transport along measure-preserving maps: the
      instances I = `ProbRate` of the calculus of `CvI` (`Rate/CvI.lean`). -/
 import Mathlib.Probability.Moments.Basic
@@ -162,7 +162,7 @@ lemma lln_pi_gen {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbability
 
 /-! ### Convergence in probability to a constant -/
 
-/-- X n → c in probability under μ n (a sequence of probability spaces, e.g. width n). -/
+/-- X n → c in probability under μ n (a sequence of measures, e.g. probability laws at width n). -/
 def CvP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ)
     (c : ℝ) : Prop :=
   ∀ ε > 0, Tendsto (fun n => μ n {ω | ε ≤ |X n ω - c|}) atTop (𝓝 0)
@@ -208,12 +208,10 @@ lemma CvP.congr_lim {X : ∀ n, Ω n → ℝ} {c d : ℝ} (hcd : c = d) (h : CvP
 /-- Transport along measure-preserving maps: if μ' n maps to μ n under f n, a limit under μ n holds for the
     composed variables under μ' n. -/
 lemma CvP.transport {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' : ∀ n, Measure (Ω' n)}
-    [∀ n, IsProbabilityMeasure (μ' n)] {f : ∀ n, Ω' n → Ω n} (hf : ∀ n, Measurable (f n))
+    {f : ∀ n, Ω' n → Ω n} (hf : ∀ n, Measurable (f n))
     (hmap : ∀ n, (μ' n).map (f n) = μ n) {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) :
     CvP μ' (fun n ω => X n (f n ω)) c :=
   Rate.CvI.transport Rate.rateIdeal_probRate hf hmap h
-
-variable [∀ n, IsProbabilityMeasure (μ n)]
 
 /-- Continuous mapping in two variables. -/
 lemma CvP.comp₂ {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) (F : ℝ → ℝ → ℝ)
@@ -250,6 +248,8 @@ lemma CvP.finset_sum {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → �
     (h : ∀ i ∈ s, CvP μ (X i) (a i)) :
     CvP μ (fun n ω => ∑ i ∈ s, X i n ω) (∑ i ∈ s, a i) :=
   Rate.CvI.finset_sum Rate.rateIdeal_probRate s h
+
+variable [∀ n, IsProbabilityMeasure (μ n)]
 
 /-- Two families of events that cover everything and whose probabilities tend to 0 are impossible. -/
 lemma CvP.false_of_cover {A B : ∀ n, Set (Ω n)}

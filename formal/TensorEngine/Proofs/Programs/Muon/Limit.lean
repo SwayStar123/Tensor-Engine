@@ -146,22 +146,19 @@ def CvPM (F : ∀ n, Ω n → Matrix (Fin K) (Fin K) ℝ) (A : Matrix (Fin K) (F
 
 lemma CvPM.const (A : Matrix (Fin K) (Fin K) ℝ) : CvPM (ν := ν) (fun _ _ => A) A := fun _ _ => CvP.const _
 
-lemma CvPM.mul [∀ n, IsProbabilityMeasure (ν n)] {F G : ∀ n, Ω n → Matrix (Fin K) (Fin K) ℝ}
-    {A B : Matrix (Fin K) (Fin K) ℝ} (hF : CvPM (ν := ν) F A) (hG : CvPM (ν := ν) G B) :
-    CvPM (ν := ν) (fun n ω => F n ω * G n ω) (A * B) :=
+lemma CvPM.mul {F G : ∀ n, Ω n → Matrix (Fin K) (Fin K) ℝ} {A B : Matrix (Fin K) (Fin K) ℝ}
+    (hF : CvPM (ν := ν) F A) (hG : CvPM (ν := ν) G B) : CvPM (ν := ν) (fun n ω => F n ω * G n ω) (A * B) :=
   fun i j => by
     simp only [Matrix.mul_apply]
     exact CvP.finset_sum _ fun l _ => (hF i l).mul (hG l j)
 
-lemma CvPM.trace [∀ n, IsProbabilityMeasure (ν n)] {F : ∀ n, Ω n → Matrix (Fin K) (Fin K) ℝ}
-    {A : Matrix (Fin K) (Fin K) ℝ} (hF : CvPM (ν := ν) F A) :
-    CvP ν (fun n ω => (F n ω).trace) A.trace := by
+lemma CvPM.trace {F : ∀ n, Ω n → Matrix (Fin K) (Fin K) ℝ} {A : Matrix (Fin K) (Fin K) ℝ}
+    (hF : CvPM (ν := ν) F A) : CvP ν (fun n ω => (F n ω).trace) A.trace := by
   simp only [Matrix.trace, Matrix.diag]
   exact CvP.finset_sum _ fun i _ => hF i i
 
-lemma CvPM.gramTr [∀ n, IsProbabilityMeasure (ν n)] {P Q : ∀ n, Ω n → Matrix (Fin K) (Fin K) ℝ}
-    {A B : Matrix (Fin K) (Fin K) ℝ} (hP : CvPM (ν := ν) P A) (hQ : CvPM (ν := ν) Q B)
-    (C : Matrix (Fin K) (Fin K) ℝ) :
+lemma CvPM.gramTr {P Q : ∀ n, Ω n → Matrix (Fin K) (Fin K) ℝ} {A B : Matrix (Fin K) (Fin K) ℝ}
+    (hP : CvPM (ν := ν) P A) (hQ : CvPM (ν := ν) Q B) (C : Matrix (Fin K) (Fin K) ℝ) :
     CvP ν (fun n ω => gramTr (P n ω) (Q n ω) C) (gramTr A B C) :=
   ((((CvPM.const Cᵀ).mul hP).mul (CvPM.const C)).mul hQ).trace
 

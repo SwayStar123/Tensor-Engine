@@ -84,10 +84,10 @@ lemma msToZero_xin_close {K k : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ
   rw [Pi.sub_apply, xin_frozen mat tr σ hk, xin_exec mat tr σ]
   ring
 
-/-- **The program stays close to its frozen program up to a stage k0 ≤ K**, under any probability law `P` of the matrices with
+/-- **The program stays close to its frozen program up to a stage k0 ≤ K**, under any law `P` of the matrices with
     the operator-norm bound, with stability required only along the executed arrays: every G-var column below k0 is
     close in mean square and every moment below k0 converges. -/
-theorem frozen_close_upto {K k0 : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)} [∀ n, IsProbabilityMeasure (P n)]
+theorem frozen_close_upto {K k0 : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)}
     (hM : Stab.OpNormBound M P) (hk0 : k0 ≤ K)
     (hψL : ∀ b ≤ k0, CvP P (fun n Ws => (∑ i, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
       (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i)) / n) (momStar mat tr σ φ ψ K b))
@@ -147,11 +147,11 @@ theorem frozen_close_upto {K k0 : ℕ} {P : (n : ℕ) → Measure (Idx M n → �
       (hφS k hk _ cols fun c => hm c c.isLt.le))
   exact ⟨hcl, fun b hb => hmom k0 le_rfl hcl b hb⟩
 
-/-- **The program stays close to its frozen program** under any probability law `P` of the matrices with the operator-norm
-    bound when, along the frozen program's arrays, the inputs are stable and the moments have stable averages, and the
+/-- **The program stays close to its frozen program** under any law `P` of the matrices with the operator-norm bound
+    when, along the frozen program's arrays, the inputs are stable and the moments have stable averages, and the
     frozen moment averages converge to the limit moments: every G-var column is close in mean square, and every
     moment converges. -/
-theorem frozen_close {K : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)} [∀ n, IsProbabilityMeasure (P n)]
+theorem frozen_close {K : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)}
     (hM : Stab.OpNormBound M P)
     (hψL : ∀ b ≤ K, CvP P (fun n Ws => (∑ i, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
       (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i)) / n) (momStar mat tr σ φ ψ K b))

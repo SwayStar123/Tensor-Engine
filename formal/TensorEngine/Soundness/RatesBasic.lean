@@ -63,8 +63,7 @@ lemma aboveP_of_cvP {X : ∀ n, Ω n → ℝ} {c : ℝ} (hc : 0 < c) (h : CvP μ
   rw [abs_sub_comm]
   linarith [le_abs_self (c - X n ω)]
 
-lemma aboveP_abs_of_cvP [∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → ℝ} {c : ℝ} (hc : c ≠ 0)
-    (h : CvP μ X c) :
+lemma aboveP_abs_of_cvP {X : ∀ n, Ω n → ℝ} {c : ℝ} (hc : c ≠ 0) (h : CvP μ X c) :
     AboveP μ (fun n ω => |X n ω|) fun _ _ => 1 :=
   aboveP_of_cvP (abs_pos.2 hc) (h.comp abs continuous_abs.continuousAt)
 

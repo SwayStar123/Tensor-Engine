@@ -32,11 +32,11 @@ lemma CvI.congr {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (hXY : ∀ n ω, X n ω = 
 
 /-- Transport along measure-preserving maps. -/
 lemma CvI.transport (hI : RateIdeal I) {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)]
-    {μ' : ∀ n, Measure (Ω' n)} [∀ n, IsProbabilityMeasure (μ' n)] {f : ∀ n, Ω' n → Ω n}
+    {μ' : ∀ n, Measure (Ω' n)} {f : ∀ n, Ω' n → Ω n}
     (hf : ∀ n, Measurable (f n)) (hmap : ∀ n, (μ' n).map (f n) = μ n) {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvI I μ X c) :
     CvI I μ' (fun n ω => X n (f n ω)) c := by
   intro ε hε
-  refine hI.of_le (fun n => prob_le_one) (fun n => ?_) (h ε hε)
+  refine hI.mono (fun n => ?_) (h ε hε)
   have := Measure.le_map_apply (μ := μ' n) (hf n).aemeasurable {ω | ε ≤ |X n ω - c|}
   rw [hmap n] at this
   exact this
@@ -50,8 +50,6 @@ lemma CvI.congr_lim {X : ∀ n, Ω n → ℝ} {c c' : ℝ} (h : CvI I μ X c) (e
 
 lemma CvI.abs_sub {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvI I μ X c) : CvI I μ (fun n ω => |X n ω - c|) 0 :=
   fun ε hε => by simpa only [sub_zero, abs_abs] using h ε hε
-
-variable [∀ n, IsProbabilityMeasure (μ n)]
 
 /-- Continuous mapping in two variables. -/
 lemma CvI.comp₂ (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvI I μ X a) (hY : CvI I μ Y b)
@@ -70,7 +68,7 @@ lemma CvI.comp₂ (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX
     have := hball hd
     rw [Real.dist_eq] at this
     exact absurd hω (not_le.mpr this)
-  exact hI.of_le (fun n => prob_le_one) (fun n => (measure_mono (hsub n)).trans (measure_union_le _ _))
+  exact hI.mono (fun n => (measure_mono (hsub n)).trans (measure_union_le _ _))
     (hI.add (hX δ hδ) (hY δ hδ))
 
 /-- Continuous mapping in one variable. -/
@@ -111,7 +109,7 @@ lemma CvI.finset_sum (hI : RateIdeal I) {ι : Type*} (s : Finset ι) {X : ι →
 lemma CvI.div_of_den_zero (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} (hY : I fun n => μ n {ω | Y n ω ≠ 0}) (a : ℝ) :
     CvI I μ (fun n ω => X n ω / Y n ω) (a / 0) := by
   intro ε hε
-  refine hI.of_le (fun n => prob_le_one) (fun n => measure_mono fun ω hω => ?_) hY
+  refine hI.mono (fun n => measure_mono fun ω hω => ?_) hY
   simp only [Set.mem_ofPred_eq, div_zero, sub_zero] at hω ⊢
   intro h0
   rw [h0, div_zero, abs_zero] at hω
@@ -127,7 +125,7 @@ lemma CvI.inv_of_zero (hI : RateIdeal I) {Y : ∀ n, Ω n → ℝ} (hY : I fun n
 lemma CvI.of_dom (hI : RateIdeal I) {B : ∀ n, Set (Ω n)} {X Y : ∀ n, Ω n → ℝ} (hB : I fun n => μ n (B n))
     (hY : CvI I μ Y 0) (h : ∀ n ω, ω ∉ B n → |X n ω| ≤ Y n ω) : CvI I μ X 0 := by
   intro ε hε
-  refine hI.of_le (fun n => prob_le_one) (fun n => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
+  refine hI.mono (fun n => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
     (hI.add hB (hY ε hε))
   by_cases hωB : ω ∈ B n
   · exact Or.inl hωB
