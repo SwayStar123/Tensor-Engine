@@ -1,7 +1,11 @@
 /- Proofs of the generated claim statements of area LrTransfer (`TensorEngine/Generated/LrTransfer.lean`, generated
    from `tensor_engine/claims/lr_transfer.py`); the work is in `LearningRateTransfer/Instance/`. -/
 import TensorEngine.Generated.LrTransfer
+import TensorEngine.Proofs.LearningRateTransfer.AdaptiveTrain
+import TensorEngine.Proofs.LearningRateTransfer.FiniteWidth
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Transfer
+import TensorEngine.Proofs.LearningRateTransfer.SPSelector
+import TensorEngine.Proofs.LearningRateTransfer.ZeroReadoutRate
 
 namespace TensorEngine
 

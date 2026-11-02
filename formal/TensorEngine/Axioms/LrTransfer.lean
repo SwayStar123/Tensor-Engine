@@ -7,5 +7,14 @@ import TensorEngine.Proofs.LrTransfer
 namespace TensorEngine
 
 #print axioms tanh_one_step_lr_transfer_identity_holds
+#print axioms LearningRateTransfer.executed_adaptive_limit
+#print axioms Programs.GenX.tExec_lipschitzOn_compact
+#print axioms Programs.GenX.tExec_exists_argmin
+#print axioms LearningRateTransfer.SP.gaussian_sp_argmin_selection_contrast
+#print axioms LearningRateTransfer.SP.gaussianMinArgmin_cvp_zero
+#print axioms LearningRateTransfer.SP.gaussianArgmin_not_cvp_zero
+#print axioms LearningRateTransfer.ZeroReadout.gaussian_any_argmin_rate
+#print axioms LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_rate
+#print axioms LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_fourth_root
 
 end TensorEngine

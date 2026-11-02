@@ -9,11 +9,15 @@ from .core import Claim, claim_exports
 AREA = "LrTransfer"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.TrainTransfer",)
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "Set", "Filter", "Topology")
-EXTRA_THEOREMS: tuple[str, ...] = ()
-# the claim-less stacks of this area (also Lake roots in formal/lakefile.toml); nothing imports them
-LEAN_ROOTS: tuple[str, ...] = tuple(
-    f"TensorEngine.Proofs.LearningRateTransfer.{m}"
-    for m in ("AdaptiveTrain", "FiniteWidth", "OneStepTransfer", "SPSelector", "ZeroReadoutRate"))
+# headline theorems of the claim-less stacks imported by the proof root (axiom-checked, counted in the map)
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "LearningRateTransfer.executed_adaptive_limit", "Programs.GenX.tExec_lipschitzOn_compact",
+    "Programs.GenX.tExec_exists_argmin", "LearningRateTransfer.SP.gaussian_sp_argmin_selection_contrast",
+    "LearningRateTransfer.SP.gaussianMinArgmin_cvp_zero", "LearningRateTransfer.SP.gaussianArgmin_not_cvp_zero",
+    "LearningRateTransfer.ZeroReadout.gaussian_any_argmin_rate",
+    "LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_rate",
+    "LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_fourth_root",
+)
 
 TANH_ONE_STEP_LR_TRANSFER = Claim(
     name="tanh_one_step_lr_transfer",

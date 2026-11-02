@@ -430,15 +430,15 @@ def is_generated(module: str) -> bool:
 
 def file_areas() -> dict[str, str]:
     """Lean module -> the area it belongs to: Proofs/<A>.lean and Proofs/<A>/**, else the areas whose proof root
-    imports it (transitively, from the proof root and the area's `LEAN_ROOTS`; "shared" if several), Rules/** -> "RuleModel", Ops / OpsReal -> "Ops"."""
+    imports it (transitively, from the proof root; "shared" if several), Rules/** -> "RuleModel", Ops / OpsReal -> "Ops"."""
     from tensor_engine.claims import AREAS
     imports: dict[str, list[str]] = {}
     for path in (FORMAL / "TensorEngine").rglob("*.lean"):
         module = path.relative_to(FORMAL).with_suffix("").as_posix().replace("/", ".")
         imports[module] = re.findall(r"^import\s+(\S+)", path.read_text(encoding="utf-8"), re.M)
     owner: dict[str, set[str]] = defaultdict(set)
-    for area, module in AREAS.items():
-        todo, seen = [f"TensorEngine.Proofs.{area}", *getattr(module, "LEAN_ROOTS", ())], set()
+    for area in AREAS:
+        todo, seen = [f"TensorEngine.Proofs.{area}"], set()
         while todo:
             m = todo.pop()
             if m in seen or m not in imports:
