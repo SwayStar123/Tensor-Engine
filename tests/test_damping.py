@@ -66,7 +66,7 @@ def test_a_falling_step_at_an_init_gradient_below_the_training_one_is_damped_not
         d = derive_for(graph, optimizer)
         assert FALLING_STEP not in d.stated and not any(FALLING_STEP in s for s in d.param_stated.values())
     assert r.training["W_q"] - r.retained["W_q"] == HALF
-    assert r.steps["W_q"][0].deficit == HALF and r.update("W_q", 1).value == r.derivation.params["W_q"].mu - HALF
+    assert r.steps["W_q"][0].deficit == HALF and r.update("W_q", 1) == r.derivation.params["W_q"].mu - HALF
     assert r.retained["W_v"] == r.training["W_v"] and r.steps["W_v"][0].deficit == ONE
 
 

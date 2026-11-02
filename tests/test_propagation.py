@@ -231,7 +231,6 @@ def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch
 def test_shares_without_a_joint_fixed_point_are_read_on_each_axis(monkeypatch):
     """A use whose joint share iteration never settles is iterated again with its share read on each axis alone
     (`derive_propagation`'s per-axis reading), and that fixed point is kept; the other uses stay joint."""
-    from tensor_engine import provenance
     n, asked = [0], []
 
     def implied(d, per_axis=frozenset(), structural=False):
@@ -240,7 +239,7 @@ def test_shares_without_a_joint_fixed_point_are_read_on_each_axis(monkeypatch):
             return Propagation((("u", W * F(-1, 2)),))
         n[0] += 1
         return Propagation((("u", W * F(-n[0], 7)),))           # jointly: never repeats
-    monkeypatch.setattr(provenance, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", implied)
     step, _ = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
@@ -251,7 +250,6 @@ def test_a_jumping_share_map_is_left_as_soon_as_a_damped_iterate_maps_back(monke
     """G(s) = -1/2 for s > -1/2 and 0 at s <= -1/2 (DeepSeek-V4's w_gate on the width = granularity ray) has no fixed
     point: the plain iteration cycles 0 -> -1/2 -> 0, the halved one maps back onto those states, and the per-axis retry
     starts after 3 evaluations instead of running out the iteration limit."""
-    from tensor_engine import provenance
     joint = []
 
     def implied(d, per_axis=frozenset(), structural=False):
@@ -260,7 +258,7 @@ def test_a_jumping_share_map_is_left_as_soon_as_a_damped_iterate_maps_back(monke
         joint.append(d.assumptions.propagation)
         s = d.assumptions.propagation.share("u")
         return Propagation((("u", W * F(-1, 2)),)) if s.get("width") > F(-1, 2) else Propagation()
-    monkeypatch.setattr(provenance, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", implied)
     step, _ = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
@@ -270,7 +268,6 @@ def test_a_jumping_share_map_is_left_as_soon_as_a_damped_iterate_maps_back(monke
 def test_the_retries_evaluate_each_state_once(monkeypatch):
     """A final step whose joint map jumps (DeepSeek-V4's derive) is iterated from the cheaper step's fixed point, again
     from the start, and then per axis: every state these revisit is evaluated once."""
-    from tensor_engine import provenance
     calls = []
 
     def solver(kind):
@@ -286,7 +283,7 @@ def test_the_retries_evaluate_each_state_once(monkeypatch):
             return Propagation((("u", W * F(-1, 4)),))
         s = d.assumptions.propagation.share("u")
         return Propagation((("u", W * F(-1, 2)),)) if s.get("width") > F(-1, 2) else Propagation()
-    monkeypatch.setattr(provenance, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", implied)
     result = solve._derived_propagation(Assumptions(), solver("step"), final=solver("final"))
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
     assert len(calls) == len(set(calls)) == 5
