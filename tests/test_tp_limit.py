@@ -58,6 +58,26 @@ def test_fast_zero_tangents_keeps_values_shapes_and_the_reference_kernel():
     assert [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")] == tables
 
 
+def test_nested_fast_zero_tangents_keep_the_outer_registration_until_it_exits():
+    from tensor_engine.tp.series import _fast_zero_tangents
+
+    def dump():
+        return [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")]
+    plain = dump()
+    with _fast_zero_tangents():
+        active = dump()
+        assert active != plain
+        with _fast_zero_tangents():
+            assert dump() == active
+        assert dump() == active                 # the inner exit left the outer registration in place
+    assert dump() == plain
+    with pytest.raises(ZeroDivisionError), _fast_zero_tangents():
+        raise ZeroDivisionError
+    assert dump() == plain
+    with _fast_zero_tangents():
+        assert dump() == active                 # usable again after an exception
+
+
 def test_adam_direction_keeps_the_eps_dominated_limit_with_a_distant_crossover():
     """A coefficient changes where the asymptotic regime starts, not its width order."""
     g = torch.tensor([2.0, -1.0])
