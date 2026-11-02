@@ -1329,9 +1329,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     gradient certificate (grad[W_gate] 0 vs -1/4) and derives again with crossed fans held (~75 s, was ~2 s); a
     crossed atlas over budget (deepseek_v4's router) is regrouped with the inits held; a family floating crossed inits
     gets twice the atlas work (readout_into_stack(norm=False) under Muon needs ~384 units on master's rows);
-  - the trained reading is stated to hold above a crossover width (base-lr dependent), not established: along
-    width_outer to 1024 merge's / split's change slopes shrink per doubling (to -0.25 / -0.22) but stay outside 0.2.
-    No Muon conformance test yet.
+  - the trained reading's crossover is w* = 32 (init / aligned change)^2 at ratio 1 (`experiments/crossover.py`): 135
+    at the check's lr 2^-8 / 10 steps, but the aligned change shrinks with width below it, so it is reached at 512.
+    At lr 2^-6 / 40 steps (w* ≈ 4) merge / split fit +0.07 / +0.18 (pass), per doubling up to +0.65, and three
+    zero-init writers grow with width (+0.34..+0.51): open (findings 2026-11-02). No Muon conformance test yet.
 - HDiT four-axis CPU transfer (findings 2026-11-01): no sweep passes its gate on a noisy proxy. Open: the engine's
   optimum drifts like SP's along width_mid (-0.60 above the proxy) where its init and lr equal μP's (candidate: ≥2-D
   decay, lr·wd fixed vs μP's falling; untested); wo_lm drifts up (+0.40). The JUPITER bundle (`experiments/hdit_jupiter/`,

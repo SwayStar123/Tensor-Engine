@@ -4,13 +4,14 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-01)
+## Current beliefs (summary; updated 2026-11-02)
 
 A matrix whose fan-out grows faster than its fan-in along one axis and slower along another has the coupled init
 min(fan_in^-1/2, fan_out^1/2 / fan_in), derived as an envelope. Zero-init writes into a stream whose start vanishes at
 init are bounded at the start's trained scale for steps not growing with the gradient (ray-checked for Adam and Muon;
-SGD keeps the init), stated to hold above a crossover width; HDiT's w_outer coordinate check still fails to width
-1024, with slopes shrinking (findings 2026-10-31). HDiT's four-axis CPU transfer passes no gate on a noisy proxy; above
+SGD keeps the init), stated to hold above a crossover width: w_base (init / aligned change)^2 from base constants, 135
+at HDiT's check settings, reached only at 512 because the aligned change shrinks below it; above it merge / split fit
+flat but three outer and middle writers grow with width (findings 2026-11-02). HDiT's four-axis CPU transfer passes no gate on a noisy proxy; above
 it the optimum holds along width_outer and drifts like SP's along width_mid (findings 2026-11-01).
 
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
@@ -442,6 +443,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [HDiT's grown-start crossover: w* ≈ 135 at the coordinate check's lr, reached only at 512; above it merge / split fit flat](findings_log.md#2026-11-02--hdits-grown-start-crossover-w--135-at-the-coordinate-checks-lr-reached-only-at-512-above-it-merge--split-fit-flat)
 - [HDiT on CPU along four axes: no sweep passes its gate; above the proxy the engine's optimum holds along width_outer, drifts like SP's along width_mid](findings_log.md#2026-11-01--hdit-on-cpu-along-four-axes-no-sweep-passes-its-gate-above-the-proxy-the-engines-optimum-holds-along-width_outer-drifts-like-sps-along-width_mid)
 - [The width limit holds for all time on a basin, not at a duration-scaled lr](findings_log.md#2026-11-01--the-width-limit-holds-for-all-time-on-a-basin-not-at-a-duration-scaled-lr)
 - [HDiT merge / split: the inits couple the two widths; zero-init writes into a stream after a readout were capped by its init](findings_log.md#2026-10-31--hdit-merge--split-the-inits-couple-the-two-widths-zero-init-writes-into-a-stream-after-a-readout-were-capped-by-its-init)

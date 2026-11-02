@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-02 — HDiT's grown-start crossover: w* ≈ 135 at the coordinate check's lr, reached only at 512; above it merge / split fit flat
+
+`experiments/crossover.py`, ratio-1 inputs only. Along w_outer (r = w_outer / 32) merge's output change is exactly
+F + C, F = dW x1 (aligned, flat) and C = W0 dx (CLT, r^-1/2); split's is Sc + Sa + Sb, Sc = S1 (dz - C) flat, Sa =
+dS z0 and Sb = S1 C r^-1/2. The engine's trained reading takes over above r* = (rms(W0 x0) / |F|)^2 at ratio 1.
+- **Coordinate check's settings** (lr 2^-8, 10 steps): r* = 4.2 (w* ≈ 135). The term model predicts merge / split fits
+  -0.09 / -0.11 over 32-1024 against -0.33 / -0.37 measured. Per term (3 seeds, 32-512) the r^-1/2 terms fall at
+  -1/2, but the flat ones fall too: F -0.29 -0.32 -0.16 -0.27, Sc -0.40 -0.38 -0.21 -0.20 per doubling; F reaches
+  merge's init only at w_outer 512 (0.0578 vs 0.0577). Below that self-consistent crossover the aligned updates shrink
+  with width (not derived), so base constants place the crossover too early.
+- **Above it** (pre-registered at 4a459f3fc: lr 2^-6, 40 steps, r* = 0.12, widths 32-512, 3 seeds, losses 0.24-0.32):
+  merge.proj fit +0.07 (seeds +0.04..+0.10), split.proj +0.18 (+0.11..+0.24, noise-limited), predicted -0.00 / -0.01:
+  pass. Per doubling the prediction (|slope| ≤ 0.03) fails: merge -0.11 +0.24 +0.20 -0.19, split -0.22 +0.65 -0.01
+  +0.18; the r^-1/2 terms fall at about -1/2 while F and Sc fluctuate (Sc +0.68 at 64→128). The check still fails on
+  three zero-init writers growing with width: down ff.down_proj +0.34, mid attn.out_proj +0.51, up ff.down_proj +0.50
+  (not diagnosed).
+
 ## 2026-11-01 — HDiT on CPU along four axes: no sweep passes its gate; above the proxy the engine's optimum holds along width_outer, drifts like SP's along width_mid
 
 `experiments/hdit_transfer.py`, pre-registered (`experiments/hdit_transfer_preregistration.md`), public API only,

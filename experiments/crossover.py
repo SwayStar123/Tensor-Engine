@@ -20,9 +20,8 @@ with I_1 = rms(W0 x0) and F_1 at ratio 1. The predicted change curve keeps each 
 r^exponent: rms^2(r) = sum_kl G_kl r^(p_k + p_l), G the terms' Gram (mean products) at ratio 1, per seed, then the
 seed-mean RMS; the slope per doubling is log2 of consecutive ratios. Inputs are ratio-1 quantities only (base
 constants); nothing is fitted across widths. The -1/2 terms die at r_merge = (|C_1| / |F_1|)^2 and
-r_split = (|Sa_1 + Sb_1| / |Sc_1|)^2; to first order in lr t both ratios are lr t free (C ~ |Dx| ~ lr t like F; Sa
-~ lr t |z0| like S0 Dz), so lr t moves r* (the reading's crossover), not them. Below r* the curve's premise (F flat)
-need not hold: the measured terms say whether it does (`terms`).
+r_split = (|Sa_1 + Sb_1| / |Sc_1|)^2. Below r* the curve's premise (F, Sc flat) need not hold: the measured terms say
+whether it does (`terms`).
 
 |F| grows sublinearly in lr t at ratio 1 (x4 steps: x1.7), so the run below was chosen from ratio-1 decompositions.
 
