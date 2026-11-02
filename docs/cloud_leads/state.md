@@ -61,6 +61,8 @@ Running rounds (2026-11-02):
 - `task56-dedupe` on `cl-vardim-ident`: the `tanh_continuous` dedupe.
 - `task55-gram` → `cl-clt-gram` (from `cl-clt`): `layered_gram_statistic_joint_clt` plus 55.md goals 1 and 4.
 - `tp-reuse-shape-path` → `cl-tp-reuse` (from `cl-vardim-ident`): tp/program.py forward reuse of Aᵀ outputs; the VarDim real test moves to the shape path.
+- `hyper-residual-soundness` → `cl-hyperres` (snorlax): fixes or states the #59 depth-tied `hyper_residual` gap.
+- `frontend-query-count` → `cl-frontend-qcount` (queued on snorlax): the train-5a frontend query-count follow-up.
 - Moonshots lead, 53 order-one (y = 1): stage 1 runs locally on `cl-lr53-o1`; the certificate waits on gpt-6-pro P4b.
 
 Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). Train 5a as #73 (769a9c263, 2026-11-02; Windows golden: 62 rms last-digit lines within the predicted 78). Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
@@ -111,7 +113,7 @@ Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). 
 - The fixer hand-inserted one `docs/formalization_map.md` line; the train's map regeneration must confirm it.
 
 ## Follow-ups after train 5
-- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (stated, not fixed).
+- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (round `hyper-residual-soundness` running).
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
