@@ -32,7 +32,7 @@ OPERATOR_NORM_TAIL = Claim(
 ∀ {C : Type} (S : VardimReal.Spec C) {N : C → ℕ} {R ν J : ℝ}, VardimReal.Balanced N R ν →
   (S.M : ℝ) ≤ J → 1 ≤ J →
   VardimReal.law S N (VardimReal.operatorEvent S N (VardimReal.Kstar R J))ᶜ ≤
-    ENNReal.ofReal (1 / 2 * Real.exp (-2 * ν)) ∧
+    ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν))) ∧
   ∀ s : ℝ, 0 ≤ s →
     VardimReal.law S N {W | VardimReal.Kstar R J + s < VardimReal.opNormMax S N W} ≤
       ENNReal.ofReal (Real.exp (-(s ^ 2 / 8)))
