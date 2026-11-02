@@ -30,8 +30,6 @@ Tolerances, fixed from theory before the comparison:
     error decays geometrically in the node count. NODES gives an error far below the bound; `test_quadrature_converged`
     checks it by comparing with fewer nodes.
   * claim vs a hand derivation (two or one dimensional integrals, no recursion machinery): 1e-9.
-  * ratio discrimination: the claim's value on class false at rho = (1, 1) differs from its value at (sqrt 2, 1) by at
-    least DISCRIMINATION engine tolerances, so the comparison can tell the ratio apart.
   * engine vs claim: the engine's statistics are smooth functions of particle means (Z-hat is conditionally Gaussian,
     Z-dot a regression slope), so by the delta method the class averages are asymptotically normal about the claim's
     value with variance (grad_T' Sigma_T grad_T + grad_F' Sigma_F grad_F) / N, Sigma the covariance of the
@@ -41,8 +39,9 @@ Tolerances, fixed from theory before the comparison:
     two-sided at FALSE_FAILURE_RATE / N (Bonferroni; the other statistics only change the summand covariances and the
     gradient, both computed by the same code). The O(1/N_particles) bias of the ratio estimators is below it by orders.
   * ratio control: for every statistic, the claim's value at a wrong ratio, the commensurate (1, 1) and the inverted
-    (1, sqrt 2), differs from its value at RHO by at least DISCRIMINATION engine tolerances on some compared class, so the engine comparison
-    can reject a wrong ratio. Claim against claim, hence deterministic and outside the Bonferroni budget.
+    (1, sqrt 2), differs from its value at RHO by at least DISCRIMINATION engine tolerances on some compared class,
+    so the engine comparison can reject a wrong ratio. Claim against claim, hence deterministic and outside the
+    Bonferroni budget.
 """
 import functools
 import math
@@ -63,6 +62,8 @@ D = torch.float64
 FALSE_FAILURE_RATE = 1e-6
 NODES = 80
 DISCRIMINATION = 5
+# tolerances small enough that every statistic discriminates every wrong ratio by DISCRIMINATION
+PARTICLES, SEEDS = 40000, 32
 
 
 class Statistic(NamedTuple):
@@ -197,9 +198,6 @@ def _delta_variance(statistic, nodes: int = NODES):
         gt, gf = (g.detach() for g in torch.autograd.grad(out, (lt, lf), retain_graph=True))
         variances.append(float(gt @ _covariance(vt, wt) @ gt + gf @ _covariance(vf, wf) @ gf))
     return np.array(variances)
-
-
-PARTICLES, SEEDS = 40000, 32      # 4x the samples of 8 seeds: every tolerance halves, so cross x square clears DISCRIMINATION
 
 
 def _tolerance(statistic):

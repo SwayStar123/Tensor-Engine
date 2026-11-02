@@ -1,4 +1,4 @@
-"""Checked CDC limits: commensurate rays, and real ratios (moment-free, and with Lipschitz moment feedback).
+"""Checked CDC limits: commensurate rays, and real ratios (moment-free, and with pseudo-Lipschitz moment feedback).
 
 No rule computes from these claims. The graph regressions compare the executed engine and
 its TP calculator with the proved dense-network limits; particle conditioning is numerical.
@@ -473,7 +473,7 @@ CDC_MASTER_REAL_RATIOS = Claim(
         "correction coefficients gamma_B^-1 C^+ b (gamma_B = rho_out / rho_in); initial vectors are constants "
         "(sigma_0 phi_0 of the empty history). NOT covered: products of history entries (gating, attention scores) "
         "and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz phi of degree >= 1 and tests of "
-        "degree above 1, moment-dependent inputs."
+        "degree above 1, moment-dependent inputs (cdc_plus_master_real_ratios)."
     ),
     terms=(),
     lean_identity="""
@@ -491,23 +491,27 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
     name="cdc_plus_master_real_ratios",
     used_by="No rule consumes this claim; it extends cdc_master_real_ratios to scalar moment feedback.",
     statement=(
-        "For an engine CDC program (VardimReal.execute) with causal scalar moments (moment b averages "
-        "psi_b(moments < b, history < b) over its class; input k reads moments < k), pseudo-Lipschitz moment feedback "
-        "(VardimReal.FeedbackProgram, no rank hypothesis: each input sigma_k*phi_k is l1-Lipschitz in the history with "
-        "constant L (1 + |mu|_1 + |mu'|_1) and in the moments with weight L (1 + |mu|_1 + |mu'|_1 + |v|_1); each "
-        "moment map psi_b is jointly pseudo-Lipschitz of degree 1 in (moments, history)), a test psi pseudo-Lipschitz "
-        "of degree 1 (e.g. the energy x^2) and widths n_c(m)/m -> rho_c > 0: the class average of psi converges in "
-        "probability to E psi(Z_rho) of the program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, "
-        "Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program frozen below b), and "
-        "every moment b < T converges in probability to alpha_b. Covers mean-square moments u^2 and centred squares "
-        "(u - mu)^2, (1 + mu) u feedback, RMSNorm u / sqrt(max mu 0 + eps) and LayerNorm (u - mu) / "
-        "sqrt(max nu 0 + eps) with eps > 0. Witness: VardimReal.moment_feedback_real_ratio_instance "
-        "(VardimReal.feedbackSpec at rho = (sqrt 2, 1): moment 1 is the class mean square of Z_0 with limit "
-        "alpha_1 = tanh^2 1, input 2 is moment 1 alone, fed through a fresh transposed matrix; the class energy of Z_2 "
-        "converges in probability to (rho_true / rho_false) alpha_1^2 = tanh^4 1 / sqrt 2 > 0). NOT covered: inputs "
-        "pseudo-Lipschitz in the history (e.g. u^2; needs a uniform-moment bound for the finite executions), "
-        "normalisation without eps. The feedback of cdc_moment_feedback_witness ((1 + mu) u, mu a mean square) is in "
-        "the class; that commensurate witness is stated on Blocks programs and not re-derived here."
+        "For an engine CDC program (VardimReal.execute) with no external inputs (initial vectors are constants), "
+        "causal scalar moments (moment b averages psi_b(moments < b, history < b) over its class; input k reads "
+        "moments < k), pseudo-Lipschitz moment feedback (VardimReal.FeedbackProgram, no rank hypothesis: each input "
+        "sigma_k*phi_k is VardimReal.InputFeedback, l1-Lipschitz in the history with constant L (1 + |mu|_1 + "
+        "|mu'|_1) and in the moments with weight L (1 + |mu|_1 + |mu'|_1 + |v|_1); each moment map psi_b is "
+        "VardimReal.MomentFeedback, jointly pseudo-Lipschitz of degree 1 in (moments, history)), a test psi "
+        "pseudo-Lipschitz of degree 1 (e.g. the energy x^2) and widths n_c(m)/m -> rho_c > 0: the class average of "
+        "psi converges in probability to E psi(Z_rho) of the program frozen at deterministic scalars alpha "
+        "(VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program "
+        "frozen below b), and every moment b < T converges in probability to alpha_b. Proved members: (1 + mu_a) u_j "
+        "(inputFeedback_one_add_mul), RMSNorm u_j g(mu_b) and LayerNorm (u_j - mu_a) g(mu_b) for g bounded and "
+        "Lipschitz (inputFeedback_scale, inputFeedback_centre_scale; g = 1 / sqrt(max x 0 + eps), eps > 0, by "
+        "invSqrt_abs_le, invSqrt_lipschitz), moments u_j^2, (u_j - mu_a)^2 and sum_j u_j^2 (momentFeedback_coord_sq, "
+        "momentFeedback_centred_sq, momentFeedback_sum_sq), assembled with InputFeedback.const_mul and the .mono "
+        "lemmas. Witness: VardimReal.moment_feedback_real_ratio_instance (VardimReal.feedbackSpec at (rho_false, rho_true) "
+        "= (sqrt 2, 1): moment 1 is the class mean square of Z_0 with limit alpha_1 = tanh^2 1, input 2 is moment 1 "
+        "alone, fed through a fresh transposed matrix; the class energy of Z_2 converges in probability to "
+        "(rho_true / rho_false) alpha_1^2 = tanh^4 1 / sqrt 2 > 0). NOT covered: inputs pseudo-Lipschitz in the "
+        "history (e.g. u^2; needs a uniform-moment bound for the finite executions), normalisation without eps. The "
+        "feedback of cdc_moment_feedback_witness ((1 + mu) u, mu a mean square) is in the class; that commensurate "
+        "witness is stated on Blocks programs and not re-derived here."
     ),
     terms=(),
     lean_identity="""
@@ -570,6 +574,11 @@ EXTRA_THEOREMS = (
     "VardimReal.tanh_real_ratio_instance", "VardimReal.real_ratio_limit_exists",
     "VardimReal.netsor_master_vardim_real_energy", "VardimReal.netsor_master_vardim_real_cross",
     "VardimReal.pseudoLipschitz_mul_coord", "VardimReal.moment_feedback_real_ratio_instance",
+    "VardimReal.InputFeedback.mono", "VardimReal.MomentFeedback.mono", "VardimReal.InputFeedback.const_mul",
+    "VardimReal.inputFeedback_one_add_mul", "VardimReal.inputFeedback_mul_bounded", "VardimReal.inputFeedback_scale",
+    "VardimReal.inputFeedback_centre_scale", "VardimReal.invSqrt_abs_le", "VardimReal.invSqrt_lipschitz",
+    "VardimReal.momentFeedback_sq", "VardimReal.momentFeedback_coord_sq", "VardimReal.momentFeedback_centred_sq",
+    "VardimReal.momentFeedback_sum_sq",
     "VardimReal.L2Tendsto.integral_pseudoLipschitz",
     "VardimReal.Spec.profileLimit_eq_realLimit", "VardimReal.integral_canonicalClassRow_eq_realLimit",
     "VardimReal.Spec.realLimit_continuousAt", "VardimReal.Spec.realLimit_smul", "VardimReal.Spec.stage_posSemidef",

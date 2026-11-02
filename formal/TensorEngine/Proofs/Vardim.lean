@@ -1,4 +1,4 @@
-/- Checked CDC-network claims: commensurate rays, and real ratios with and without Lipschitz moment feedback. -/
+/- Checked CDC-network claims: commensurate rays, and real ratios with and without pseudo-Lipschitz moment feedback. -/
 import TensorEngine.Generated.Vardim
 import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite

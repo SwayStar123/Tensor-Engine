@@ -1,11 +1,14 @@
 /- NETSOR⊤+ at real width ratios, by freezing, for pseudo-Lipschitz moment feedback and a degree-1 pseudo-Lipschitz
    test: every moment read by an input is replaced by its deterministic limit α_b, computed causally from the
-   real-ratio recursion of the frozen (moment-free) program. Covered (`FeedbackProgram`): moment maps jointly
-   degree-1 pseudo-Lipschitz in moments and history (the mean square u², centred squares (u - μ)²), and inputs
-   ℓ¹-Lipschitz in the history with a constant affine in the moments, e.g. (1 + μ) u, RMSNorm u / √(max μ 0 + ε) and
-   LayerNorm (u - μ) / √(max ν 0 + ε) with ε > 0. The actual and frozen programs run on the same weights at the same
-   widths; on the operator event their gaps obey a causal recursion quadratic in the running gap, forced by the frozen
-   moment fluctuations, which vanish by the moment-free master theorem; a bootstrap closes it while they are small.
+   real-ratio recursion of the frozen (moment-free) program. Covered (`FeedbackProgram`): inputs satisfying
+   `InputFeedback` (ℓ¹-Lipschitz in the history with a constant affine in the moments) and moment maps satisfying
+   `MomentFeedback` (jointly degree-1 pseudo-Lipschitz). Proved members: (1 + μ_a) u_j (`inputFeedback_one_add_mul`),
+   RMSNorm u_j g(μ_b) and LayerNorm (u_j - μ_a) g(μ_b) for bounded Lipschitz g (`inputFeedback_scale`,
+   `inputFeedback_centre_scale`; g = 1 / √(max μ 0 + ε), ε > 0, by `invSqrt_abs_le`, `invSqrt_lipschitz`), u_j²,
+   (u_j - μ_a)² and Σ u_j² (`momentFeedback_coord_sq`, `momentFeedback_centred_sq`, `momentFeedback_sum_sq`).
+   The actual and frozen programs run on the same weights at the same widths; on the operator event their gaps obey
+   a causal recursion quadratic in the running gap, forced by the frozen moment fluctuations, which vanish by the
+   moment-free master theorem; a bootstrap closes it while they are small.
    Not covered: inputs pseudo-Lipschitz in the history (e.g. u²), since the ℓ² norm of (1 + |h_i|) Δ_i is not
    controlled by class energies without a uniform-moment bound for the finite executions; normalisation without ε. -/
 import TensorEngine.Proofs.VardimReal.Identified
@@ -23,16 +26,193 @@ variable {C : Type} [DecidableEq C] (S : Spec C)
 /-- The frozen program: each input reads the scalars α in place of its moments. -/
 def Spec.freeze (α : ℕ → ℝ) : Spec C := { S with φ := fun k _ u => S.φ k (fun t => α t) u }
 
-/-- Pseudo-Lipschitz moment feedback: inputs are ℓ¹-Lipschitz in the history with a constant affine in the moments,
-    and in the moments with a weight affine in moments and history; moment maps are jointly degree-1
-    pseudo-Lipschitz. -/
-structure FeedbackProgram (T : ℕ) (L : ℝ) : Prop where
-  L_nonneg : 0 ≤ L
-  input : ∀ k < T, ∀ μ μ' u v, |S.σ k * S.φ k μ u - S.σ k * S.φ k μ' v| ≤
+/-- An input map f(μ, u) is ℓ¹-Lipschitz in the history with a constant affine in the moments, and in the moments
+    with a weight affine in moments and history. -/
+def InputFeedback {k : ℕ} (f : (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (L : ℝ) : Prop :=
+  ∀ μ μ' u v, |f μ u - f μ' v| ≤
     L * (1 + ∑ b, |μ b| + ∑ b, |μ' b|) * ∑ j, |u j - v j| +
       L * (1 + ∑ b, |μ b| + ∑ b, |μ' b| + ∑ j, |v j|) * ∑ b, |μ b - μ' b|
-  moment : ∀ b < T, ∀ μ μ' u v, |S.ψ b μ u - S.ψ b μ' v| ≤
+
+/-- A moment map g(μ, u) is jointly pseudo-Lipschitz of degree 1. -/
+def MomentFeedback {b : ℕ} (g : (Fin b → ℝ) → (Fin b → ℝ) → ℝ) (L : ℝ) : Prop :=
+  ∀ μ μ' u v, |g μ u - g μ' v| ≤
     L * (1 + ∑ t, |μ t| + ∑ t, |μ' t| + ∑ j, |u j| + ∑ j, |v j|) * (∑ t, |μ t - μ' t| + ∑ j, |u j - v j|)
+
+/-- Pseudo-Lipschitz moment feedback: every input σ_k φ_k is `InputFeedback`, every moment map `MomentFeedback`. -/
+structure FeedbackProgram (T : ℕ) (L : ℝ) : Prop where
+  L_nonneg : 0 ≤ L
+  input : ∀ k < T, InputFeedback (fun μ u => S.σ k * S.φ k μ u) L
+  moment : ∀ b < T, MomentFeedback (S.ψ b) L
+
+section FeedbackClass
+
+variable {k : ℕ}
+
+theorem InputFeedback.mono {f : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {L L' : ℝ} (h : InputFeedback f L)
+    (hL : L ≤ L') : InputFeedback f L' := fun μ μ' u v => (h μ μ' u v).trans (by gcongr)
+
+theorem MomentFeedback.mono {g : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {L L' : ℝ} (h : MomentFeedback g L)
+    (hL : L ≤ L') : MomentFeedback g L' := fun μ μ' u v => (h μ μ' u v).trans (by gcongr)
+
+theorem InputFeedback.const_mul {f : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} (h : InputFeedback f L) (c : ℝ) :
+    InputFeedback (fun μ u => c * f μ u) (|c| * L) := fun μ μ' u v => by
+  rw [← mul_sub, abs_mul]
+  exact (mul_le_mul_of_nonneg_left (h μ μ' u v) (abs_nonneg c)).trans_eq (by ring)
+
+/-- (1 + μ_a) u_j. -/
+theorem inputFeedback_one_add_mul (a j : Fin k) : InputFeedback (fun μ u => (1 + μ a) * u j) 1 :=
+  fun μ μ' u v => by
+  have hu := single_le_sum (f := fun j => |u j - v j|) (fun j _ => abs_nonneg _) (mem_univ j)
+  have hm := single_le_sum (f := fun b => |μ b - μ' b|) (fun b _ => abs_nonneg _) (mem_univ a)
+  have ha := single_le_sum (f := fun b => |μ b|) (fun b _ => abs_nonneg _) (mem_univ a)
+  have hv := single_le_sum (f := fun j => |v j|) (fun j _ => abs_nonneg _) (mem_univ j)
+  have hA := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ b)
+  have h' := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ' b)
+  have hV := sum_nonneg fun i (_ : i ∈ univ) => abs_nonneg (v i)
+  have he : (1 + μ a) * u j - (1 + μ' a) * v j = (1 + μ a) * (u j - v j) + v j * (μ a - μ' a) := by ring
+  have h1 : |1 + μ a| ≤ 1 + ∑ b, |μ b| + ∑ b, |μ' b| := by
+    have h := abs_add_le (1 : ℝ) (μ a)
+    rw [abs_one] at h
+    linarith
+  rw [he, one_mul, one_mul]
+  calc _ ≤ |1 + μ a| * |u j - v j| + |v j| * |μ a - μ' a| := by
+        rw [← abs_mul, ← abs_mul]
+        exact abs_add_le _ _
+    _ ≤ _ := add_le_add (mul_le_mul h1 hu (abs_nonneg _) (by linarith))
+      (mul_le_mul (by linarith) hm (abs_nonneg _) (by linarith))
+
+/-- h(μ, u) g(μ_b) for h ℓ¹-1-Lipschitz in (history, moments) with h(0, 0) = 0 and g bounded by B and
+    Lg-Lipschitz. -/
+theorem inputFeedback_mul_bounded {h : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {g : ℝ → ℝ} {B Lg : ℝ} (b : Fin k)
+    (hh : ∀ μ μ' u v, |h μ u - h μ' v| ≤ ∑ j, |u j - v j| + ∑ t, |μ t - μ' t|) (h0 : h 0 0 = 0)
+    (hB : ∀ x, |g x| ≤ B) (hg : ∀ x y, |g x - g y| ≤ Lg * |x - y|) :
+    InputFeedback (fun μ u => h μ u * g (μ b)) (B + Lg) := fun μ μ' u v => by
+  have hD := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j - v j)
+  have hM := sum_nonneg fun t (_ : t ∈ univ) => abs_nonneg (μ t - μ' t)
+  have hA := sum_nonneg fun t (_ : t ∈ univ) => abs_nonneg (μ t)
+  have hA' := sum_nonneg fun t (_ : t ∈ univ) => abs_nonneg (μ' t)
+  have hV := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (v j)
+  have hmb := single_le_sum (f := fun t => |μ t - μ' t|) (fun t _ => abs_nonneg _) (mem_univ b)
+  have hB0 := (abs_nonneg _).trans (hB 0)
+  have hL0 : 0 ≤ Lg := by simpa using (abs_nonneg _).trans (hg 1 0)
+  have hhv : |h μ' v| ≤ ∑ j, |v j| + ∑ t, |μ' t| := by simpa [h0] using hh μ' 0 v 0
+  have he : h μ u * g (μ b) - h μ' v * g (μ' b) =
+      (h μ u - h μ' v) * g (μ b) + h μ' v * (g (μ b) - g (μ' b)) := by ring
+  have h1 : |h μ u * g (μ b) - h μ' v * g (μ' b)| ≤
+      (∑ j, |u j - v j| + ∑ t, |μ t - μ' t|) * B + (∑ j, |v j| + ∑ t, |μ' t|) * (Lg * ∑ t, |μ t - μ' t|) := by
+    rw [he]
+    refine (abs_add_le _ _).trans (add_le_add ?_ ?_)
+    · rw [abs_mul]
+      exact mul_le_mul (hh μ μ' u v) (hB _) (abs_nonneg _) (add_nonneg hD hM)
+    · rw [abs_mul]
+      exact mul_le_mul hhv ((hg _ _).trans (mul_le_mul_of_nonneg_left hmb hL0)) (abs_nonneg _)
+        (add_nonneg hV hA')
+  refine h1.trans ?_
+  nlinarith [mul_nonneg hL0 hD, mul_nonneg (add_nonneg hB0 hL0) (mul_nonneg (add_nonneg hA hA') hD),
+    mul_nonneg hB0 (mul_nonneg (add_nonneg (add_nonneg hA hA') hV) hM), mul_nonneg hL0 (mul_nonneg hA hM),
+    mul_nonneg hL0 hM]
+
+private theorem coord_lipschitz (j : Fin k) (μ μ' u v : Fin k → ℝ) :
+    |u j - v j| ≤ ∑ i, |u i - v i| + ∑ t, |μ t - μ' t| :=
+  le_add_of_le_of_nonneg (single_le_sum (f := fun i => |u i - v i|) (fun _ _ => abs_nonneg _) (mem_univ j))
+    (sum_nonneg fun _ _ => abs_nonneg _)
+
+private theorem centred_lipschitz (j a : Fin k) (μ μ' u v : Fin k → ℝ) :
+    |u j - μ a - (v j - μ' a)| ≤ ∑ i, |u i - v i| + ∑ t, |μ t - μ' t| := by
+  have hu := single_le_sum (f := fun i => |u i - v i|) (fun i _ => abs_nonneg _) (mem_univ j)
+  have hm := single_le_sum (f := fun t => |μ t - μ' t|) (fun t _ => abs_nonneg _) (mem_univ a)
+  have he : u j - μ a - (v j - μ' a) = (u j - v j) - (μ a - μ' a) := by ring
+  rw [he]
+  exact (abs_sub _ _).trans (add_le_add hu hm)
+
+/-- RMSNorm-type input u_j g(μ_b), e.g. g = `invSqrt` bounds below. -/
+theorem inputFeedback_scale {g : ℝ → ℝ} {B Lg : ℝ} (j b : Fin k) (hB : ∀ x, |g x| ≤ B)
+    (hg : ∀ x y, |g x - g y| ≤ Lg * |x - y|) : InputFeedback (fun μ u => u j * g (μ b)) (B + Lg) :=
+  inputFeedback_mul_bounded b (fun μ μ' u v => coord_lipschitz j μ μ' u v) rfl hB hg
+
+/-- LayerNorm-type input (u_j - μ_a) g(μ_b). -/
+theorem inputFeedback_centre_scale {g : ℝ → ℝ} {B Lg : ℝ} (j a b : Fin k) (hB : ∀ x, |g x| ≤ B)
+    (hg : ∀ x y, |g x - g y| ≤ Lg * |x - y|) : InputFeedback (fun μ u => (u j - μ a) * g (μ b)) (B + Lg) :=
+  inputFeedback_mul_bounded b (centred_lipschitz j a) (sub_self 0) hB hg
+
+/-- The normalisation x ↦ 1 / √(max x 0 + ε) is bounded by 1 / √ε. -/
+theorem invSqrt_abs_le {ε : ℝ} (hε : 0 < ε) (x : ℝ) : |1 / Real.sqrt (max x 0 + ε)| ≤ 1 / Real.sqrt ε := by
+  rw [abs_of_nonneg (by positivity)]
+  exact one_div_le_one_div_of_le (Real.sqrt_pos.2 hε)
+    (Real.sqrt_le_sqrt (by linarith [le_max_right x 0]))
+
+/-- The normalisation x ↦ 1 / √(max x 0 + ε) is Lipschitz with constant 1 / (2 ε √ε). -/
+theorem invSqrt_lipschitz {ε : ℝ} (hε : 0 < ε) (x y : ℝ) :
+    |1 / Real.sqrt (max x 0 + ε) - 1 / Real.sqrt (max y 0 + ε)| ≤ 1 / (2 * ε * Real.sqrt ε) * |x - y| := by
+  have hx : 0 ≤ max x 0 + ε := by linarith [le_max_right x 0]
+  have hy : 0 ≤ max y 0 + ε := by linarith [le_max_right y 0]
+  have he := Real.sqrt_pos.2 hε
+  have hs : Real.sqrt ε ≤ Real.sqrt (max x 0 + ε) := Real.sqrt_le_sqrt (by linarith [le_max_right x 0])
+  have ht : Real.sqrt ε ≤ Real.sqrt (max y 0 + ε) := Real.sqrt_le_sqrt (by linarith [le_max_right y 0])
+  set s := Real.sqrt (max x 0 + ε)
+  set t := Real.sqrt (max y 0 + ε)
+  have hs0 : 0 < s := he.trans_le hs
+  have ht0 : 0 < t := he.trans_le ht
+  have hsq : t ^ 2 - s ^ 2 = max y 0 - max x 0 := by
+    rw [Real.sq_sqrt hx, Real.sq_sqrt hy]
+    ring
+  have key : 1 / s - 1 / t = (t ^ 2 - s ^ 2) / (s * t * (s + t)) := by
+    field_simp
+    ring
+  have hst : 2 * ε * Real.sqrt ε ≤ s * t * (s + t) := by
+    have h1 : ε ≤ s * t := by
+      calc ε = Real.sqrt ε * Real.sqrt ε := (Real.mul_self_sqrt hε.le).symm
+        _ ≤ s * t := mul_le_mul hs ht he.le hs0.le
+    calc 2 * ε * Real.sqrt ε = ε * (2 * Real.sqrt ε) := by ring
+      _ ≤ s * t * (s + t) := mul_le_mul h1 (by linarith) (by positivity) (mul_pos hs0 ht0).le
+  have hm : |max y 0 - max x 0| ≤ |x - y| := (abs_max_sub_max_le_abs y x 0).trans_eq (abs_sub_comm y x)
+  have hD : 0 < s * t * (s + t) := mul_pos (mul_pos hs0 ht0) (add_pos hs0 ht0)
+  rw [key, hsq, abs_div, abs_of_pos hD, one_div_mul_eq_div]
+  exact div_le_div₀ (abs_nonneg _) hm (mul_pos (mul_pos two_pos hε) he) hst
+
+/-- h(μ, u)² for h ℓ¹-1-Lipschitz with h(0, 0) = 0. -/
+theorem momentFeedback_sq {h : (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
+    (hh : ∀ μ μ' u v, |h μ u - h μ' v| ≤ ∑ j, |u j - v j| + ∑ t, |μ t - μ' t|) (h0 : h 0 0 = 0) :
+    MomentFeedback (fun μ u => h μ u ^ 2) 1 := fun μ μ' u v => by
+  have hD := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j - v j)
+  have hM := sum_nonneg fun t (_ : t ∈ univ) => abs_nonneg (μ t - μ' t)
+  have hhu : |h μ u| ≤ ∑ j, |u j| + ∑ t, |μ t| := by simpa [h0] using hh μ 0 u 0
+  have hhv : |h μ' v| ≤ ∑ j, |v j| + ∑ t, |μ' t| := by simpa [h0] using hh μ' 0 v 0
+  have he : h μ u ^ 2 - h μ' v ^ 2 = (h μ u - h μ' v) * (h μ u + h μ' v) := by ring
+  rw [he, abs_mul, one_mul]
+  calc _ ≤ (∑ j, |u j - v j| + ∑ t, |μ t - μ' t|) * (|h μ u| + |h μ' v|) :=
+        mul_le_mul (hh μ μ' u v) (abs_add_le _ _) (abs_nonneg _) (add_nonneg hD hM)
+    _ ≤ _ := by
+      rw [mul_comm, add_comm (∑ j, |u j - v j|)]
+      exact mul_le_mul_of_nonneg_right (by linarith) (add_nonneg hM hD)
+
+/-- Squared coordinate u_j². -/
+theorem momentFeedback_coord_sq (j : Fin k) : MomentFeedback (fun _ u => u j ^ 2) 1 :=
+  momentFeedback_sq (h := fun _ u => u j) (coord_lipschitz j) rfl
+
+/-- Centred square (u_j - μ_a)². -/
+theorem momentFeedback_centred_sq (j a : Fin k) : MomentFeedback (fun μ u => (u j - μ a) ^ 2) 1 :=
+  momentFeedback_sq (h := fun μ u => u j - μ a) (centred_lipschitz j a) (sub_self 0)
+
+/-- Mean square Σ_j u_j². -/
+theorem momentFeedback_sum_sq : MomentFeedback (fun _ u : Fin k → ℝ => ∑ j, u j ^ 2) 1 := fun μ μ' u v => by
+  have hD := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j - v j)
+  have hμ := sum_nonneg fun t (_ : t ∈ univ) => abs_nonneg (μ t - μ' t)
+  have h1 := sum_nonneg fun t (_ : t ∈ univ) => abs_nonneg (μ t)
+  have h2 := sum_nonneg fun t (_ : t ∈ univ) => abs_nonneg (μ' t)
+  have h3 := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j)
+  have h4 := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (v j)
+  have hsq : |∑ j, u j ^ 2 - ∑ j, v j ^ 2| ≤ (∑ j, |u j - v j|) * (∑ j, |u j| + ∑ j, |v j|) := by
+    rw [← sum_sub_distrib, mul_add, mul_sum, mul_sum, ← sum_add_distrib]
+    refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun j _ => ?_)
+    have hj := single_le_sum (f := fun j => |u j - v j|) (fun j _ => abs_nonneg _) (mem_univ j)
+    have he : u j ^ 2 - v j ^ 2 = (u j - v j) * (u j + v j) := by ring
+    rw [he, abs_mul, ← mul_add]
+    exact mul_le_mul hj (abs_add_le _ _) (abs_nonneg _) hD
+  rw [one_mul]
+  nlinarith [mul_nonneg (add_nonneg h1 h2) hD, mul_nonneg (add_nonneg (add_nonneg (add_nonneg h1 h2) h3) h4) hμ]
+
+end FeedbackClass
 
 private theorem sum_fin_le_range {f : ℕ → ℝ} {k T : ℕ} (hk : k ≤ T) (hf : ∀ j < T, 0 ≤ f j) :
     ∑ j : Fin k, f j ≤ ∑ j ∈ range T, f j := by
@@ -470,6 +650,22 @@ private theorem gap_recursion {T : ℕ} {L K R U : ℝ} (J : FeedbackProgram S T
         (add_le_add (mul_le_mul_of_nonneg_left h2 J.L_nonneg) le_rfl)
     _ = _ := by ring
 
+omit [DecidableEq C] in
+private theorem one_sub_div_self_nonpos (hn : ∀ c, 0 < n c) (c : C) : 1 - (n c : ℝ) / n c ≤ 0 := by
+  rw [div_self (Nat.cast_ne_zero.2 (hn c).ne'), sub_self]
+
+/-- On the operator event the frozen history sizes are within the moment-free norm budget. -/
+private theorem frozen_history_le {T : ℕ} {L K R : ℝ} (J : FeedbackProgram S T L) (hn : ∀ c, 0 < n c)
+    (hK : W ∈ operatorEvent S n K)
+    (hR : ∀ k < T, Real.sqrt (n (S.inputClass k)) ≤ R * Real.sqrt (n (S.outputClass k))) {k : ℕ} (hk : k ≤ T)
+    (j : Fin k) : historySize S n (execute (S.freeze α) n W k) j ≤
+      normBudget (S.freeze α) T K (L * (1 + 2 * ∑ b ∈ range T, |α b|)) R j := by
+  let P : PropagationAssumptions (S.freeze α) n n W T K (L * (1 + 2 * ∑ b ∈ range T, |α b|)) R 0 :=
+    ⟨J.freeze α, fun _ => le_rfl, hn, one_sub_div_self_nonpos hn, by norm_num, hR, hK⟩
+  refine le_of_eq_of_le ?_ (execution_norm_bound (S.freeze α) P (j.isLt.trans_le hk))
+  simp only [historySize, execute_at (S.freeze α) n W j]
+  rfl
+
 /-- On the operator event, while the frozen fluctuations are small, the combined gaps are at most a fixed multiple
     of the frozen fluctuations. -/
 theorem freeze_error_bound {T : ℕ} {L K R : ℝ} (J : FeedbackProgram S T L) (hn : ∀ c, 0 < n c)
@@ -480,19 +676,12 @@ theorem freeze_error_bound {T : ℕ} {L K R : ℝ} (J : FeedbackProgram S T L) (
     ∑ j ∈ range T, (vectorGap S n W α j + momentGap S n W α j) ≤
       (1 + (K * R * L + L) * (1 + 2 * ∑ b ∈ range T, |α b| + 2 * freezeBudget S α T K L R) +
         (K * R * L + L)) ^ T * ∑ j ∈ range T, frozenGap S n W α j := by
-  have hself : ∀ c, 1 - (n c : ℝ) / n c ≤ 0 := fun c => by
-    rw [div_self (Nat.cast_ne_zero.2 (hn c).ne'), sub_self]
-  let P : PropagationAssumptions (S.freeze α) n n W T K (L * (1 + 2 * ∑ b ∈ range T, |α b|)) R 0 :=
-    ⟨J.freeze α, fun _ => le_rfl, hn, hself, by norm_num, hR, hK⟩
   have hb : ∀ j < T, 0 ≤ normBudget (S.freeze α) T K (L * (1 + 2 * ∑ b ∈ range T, |α b|)) R j := fun j hj =>
-    (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans (execution_norm_bound (S.freeze α) P hj)
+    (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans (frozen_history_le W α J hn hK hR le_rfl ⟨j, hj⟩)
   have hU : ∀ k < T, ∑ j : Fin k, historySize S n (execute (S.freeze α) n W k) j ≤
-      freezeBudget S α T K L R := fun k hk => by
-    refine (sum_le_sum fun j _ => ?_).trans ((sum_fin_le_range hk.le hb).trans
+      freezeBudget S α T K L R := fun k hk =>
+    (sum_le_sum fun j _ => frozen_history_le W α J hn hK hR hk.le j).trans ((sum_fin_le_range hk.le hb).trans
       (Fin.sum_univ_eq_sum_range _ T).symm.le)
-    refine le_of_eq_of_le ?_ (execution_norm_bound (S.freeze α) P (j.isLt.trans hk))
-    simp only [historySize, execute_at (S.freeze α) n W j]
-    rfl
   have hU0 : 0 ≤ freezeBudget S α T K L R := sum_nonneg fun j _ => hb j j.isLt
   have hA : 0 ≤ ∑ b ∈ range T, |α b| := sum_nonneg fun _ _ => abs_nonneg _
   have hB : 0 ≤ K * R * L + L := add_nonneg (mul_nonneg (mul_nonneg hK0 hR0) J.L_nonneg) J.L_nonneg
@@ -541,10 +730,10 @@ theorem frozenGap_cvp [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) {T : 
   exact hc
 
 /-- **NETSOR⊤+ master theorem at real ratios, by freezing.** For pseudo-Lipschitz moment feedback
-    (`FeedbackProgram`: mean-square moments, RMSNorm / LayerNorm with ε > 0, (1 + μ) u; no rank hypothesis), a
-    degree-1 pseudo-Lipschitz test ψ and widths n_c(m) / m → ρ_c > 0, the class average of ψ converges in probability
-    to E ψ(Z_ρ) of the program frozen at the limit scalars α, and every moment b < T converges in probability to α_b.
-    Not covered: inputs pseudo-Lipschitz in the history. -/
+    (`FeedbackProgram`, no rank hypothesis; proved members, listed in the header: mean squares, centred squares,
+    RMSNorm / LayerNorm with ε > 0, (1 + μ) u), a degree-1 pseudo-Lipschitz test ψ and widths n_c(m) / m → ρ_c > 0,
+    the class average of ψ converges in probability to E ψ(Z_ρ) of the program frozen at the limit scalars α, and
+    every moment b < T converges in probability to α_b. Not covered: inputs pseudo-Lipschitz in the history. -/
 theorem netsor_plus_master_vardim_real_pl [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
     {T : ℕ} {L Lψ : ℝ} (J : FeedbackProgram S T L) (c : C) (ψ : (Fin T → ℝ) → ℝ)
     (hψ : Limits.PseudoLipschitz ψ Lψ 1) (n : ℕ → C → ℕ)
@@ -590,16 +779,10 @@ theorem netsor_plus_master_vardim_real_pl [Fintype C] (ρ : C → ℝ) (hρ : �
       simp only [add_zero, mul_zero] at hZ'
       refine cvp_zero_of_le_on hZ' hG ((hbound.and (hpos.and hR)).mono fun m hm W hW => ?_)
       obtain ⟨hb, hm, hmR⟩ := hm
-      have hself : ∀ c, 1 - (n m c : ℝ) / n m c ≤ 0 := fun c => by
-        rw [div_self (Nat.cast_ne_zero.2 (hm c).ne'), sub_self]
-      let P : PropagationAssumptions (S.freeze α) (n m) (n m) W T K (L * (1 + 2 * ∑ b ∈ range T, |α b|)) R 0 :=
-        ⟨J.freeze α, fun _ => le_rfl, hm, hself, by norm_num, hmR, hW.1⟩
       have hcmp := empirical_comparison S (fun _ => le_rfl) hm hm (execute S (n m) W T)
-        (execute (S.freeze α) (n m) W T) c ψ hψ (hself c) (by norm_num)
-      have hU : ∑ j, historySize S (n m) (execute (S.freeze α) (n m) W T) j ≤ U := sum_le_sum fun j _ => by
-        refine le_of_eq_of_le ?_ (execution_norm_bound (S.freeze α) P j.isLt)
-        simp only [historySize, execute_at (S.freeze α) (n m) W j]
-        rfl
+        (execute (S.freeze α) (n m) W T) c ψ hψ (one_sub_div_self_nonpos hm c) (by norm_num)
+      have hU : ∑ j, historySize S (n m) (execute (S.freeze α) (n m) W T) j ≤ U :=
+        sum_le_sum fun j _ => frozen_history_le W α J hm hW.1 hmR le_rfl j
       have hE : ∑ j, error S (n m) (n m) (execute S (n m) W T) (execute (S.freeze α) (n m) W T) j ≤ Z m W := by
         simp only [error_eq_vectorGap, Fin.sum_univ_eq_sum_range (vectorGap S (n m) W α)]
         exact (sum_le_sum fun j _ => le_add_of_nonneg_right (abs_nonneg _)).trans (hb W hW)
@@ -643,33 +826,18 @@ def feedbackSpec : Spec Bool where
   momentClass := fun _ => true
 
 private theorem feedbackSpec_feedback (T : ℕ) : FeedbackProgram feedbackSpec T 1 := by
-  refine ⟨zero_le_one, fun k _ μ μ' u v => ?_, fun b _ μ μ' u v => ?_⟩
-  · have hu := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j - v j)
-    have hμ := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ b - μ' b)
-    have h1 := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ b)
-    have h2 := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ' b)
-    have h3 := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (v j)
-    simp only [feedbackSpec, one_mul]
-    split_ifs with h
-    · have hs := single_le_sum (f := fun b => |μ b - μ' b|) (fun b _ => abs_nonneg _) (mem_univ ⟨1, h⟩)
-      nlinarith [mul_nonneg (add_nonneg (add_nonneg h1 h2) h3) hμ, mul_nonneg (add_nonneg h1 h2) hu]
-    · rw [sub_self, abs_zero]
-      positivity
-  · have hD := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j - v j)
-    have hμ := sum_nonneg fun t (_ : t ∈ univ) => abs_nonneg (μ t - μ' t)
-    have h1 := sum_nonneg fun t (_ : t ∈ univ) => abs_nonneg (μ t)
-    have h2 := sum_nonneg fun t (_ : t ∈ univ) => abs_nonneg (μ' t)
-    have h3 := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j)
-    have h4 := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (v j)
-    have hsq : |∑ j, u j ^ 2 - ∑ j, v j ^ 2| ≤ (∑ j, |u j - v j|) * (∑ j, |u j| + ∑ j, |v j|) := by
-      rw [← sum_sub_distrib, mul_add, mul_sum, mul_sum, ← sum_add_distrib]
-      refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun j _ => ?_)
-      have hj := single_le_sum (f := fun j => |u j - v j|) (fun j _ => abs_nonneg _) (mem_univ j)
-      have he : u j ^ 2 - v j ^ 2 = (u j - v j) * (u j + v j) := by ring
-      rw [he, abs_mul, ← mul_add]
-      exact mul_le_mul hj (abs_add_le _ _) (abs_nonneg _) hD
-    simp only [feedbackSpec, one_mul]
-    nlinarith [mul_nonneg (add_nonneg h1 h2) hD, mul_nonneg (add_nonneg (add_nonneg (add_nonneg h1 h2) h3) h4) hμ]
+  refine ⟨zero_le_one, fun k _ μ μ' u v => ?_, fun _ _ => momentFeedback_sum_sq⟩
+  have hu := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j - v j)
+  have hμ := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ b - μ' b)
+  have h1 := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ b)
+  have h2 := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ' b)
+  have h3 := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (v j)
+  simp only [feedbackSpec, one_mul]
+  split_ifs with h
+  · have hs := single_le_sum (f := fun b => |μ b - μ' b|) (fun b _ => abs_nonneg _) (mem_univ ⟨1, h⟩)
+    nlinarith [mul_nonneg (add_nonneg (add_nonneg h1 h2) h3) hμ, mul_nonneg (add_nonneg h1 h2) hu]
+  · rw [sub_self, abs_zero]
+    positivity
 
 /-- Up to instruction 0 the frozen `feedbackSpec` runs the stage recursion of `tanhSpec`. -/
 private theorem feedbackSpec_stage_one (ρ : Bool → ℝ) (β : ℕ → ℝ) :
@@ -735,9 +903,9 @@ private theorem feedbackSpec_energy_limit (ρ : Bool → ℝ) (hρ : ∀ c, 0 < 
   simp only [Spec.realLimit, hrow, ← sq]
   rw [← hcov, ← hm, integral_sq_gaussianReal, Real.coe_toNNReal _ hnn]
 
-/-- **Mean-square moment feedback at real ratios.** At ratios (√2, 1) moment 1 of `feedbackSpec` is the class mean
-    square of Z_0, input 2 is that moment alone and is multiplied by a fresh Bᵀ: the class-false energy of Z_2
-    converges in probability to (ρ_true / ρ_false) α_1² = tanh⁴ 1 / √2 > 0. -/
+/-- **Mean-square moment feedback at real ratios.** At (ρ_false, ρ_true) = (√2, 1) moment 1 of `feedbackSpec` is
+    the class mean square of Z_0, input 2 is that moment alone and is multiplied by a fresh Bᵀ: the class-false energy
+    of Z_2 converges in probability to (ρ_true / ρ_false) α_1² = tanh⁴ 1 / √2 > 0. -/
 theorem moment_feedback_real_ratio_instance (n : ℕ → Bool → ℕ)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (tanhRatio c))) :
     CvP (fun m => law feedbackSpec (n m))
@@ -769,5 +937,18 @@ end Witness
 #print axioms netsor_plus_master_vardim_real_pl
 #print axioms error_eq_vectorGap
 #print axioms moment_feedback_real_ratio_instance
+#print axioms InputFeedback.mono
+#print axioms MomentFeedback.mono
+#print axioms InputFeedback.const_mul
+#print axioms inputFeedback_one_add_mul
+#print axioms inputFeedback_mul_bounded
+#print axioms inputFeedback_scale
+#print axioms inputFeedback_centre_scale
+#print axioms invSqrt_abs_le
+#print axioms invSqrt_lipschitz
+#print axioms momentFeedback_sq
+#print axioms momentFeedback_coord_sq
+#print axioms momentFeedback_centred_sq
+#print axioms momentFeedback_sum_sq
 
 end TensorEngine.VardimReal

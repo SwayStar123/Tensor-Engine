@@ -1354,14 +1354,16 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   condition); `RealContinuity` (ρ ↦ E ψ(Z_ρ) continuous, singular covariances included, rows L²-continuous and
   `L2Tendsto.integral_pseudoLipschitz` for the test); shared layers `RealRecursionLaw`, `RealRecursionStep`, `RealRowLip`.
 - **Proved in Lean:** `VardimReal.netsor_plus_master_vardim_real_pl` (claim `cdc_plus_master_real_ratios`, `Plus`):
-  causal scalar moments with `FeedbackProgram` feedback (inputs ℓ¹-Lipschitz in the history with constant affine in the
-  moments, moment maps jointly degree-1 pseudo-Lipschitz: mean square, (1+μ)u, RMSNorm/LayerNorm with ε > 0), degree-1
-  test, no rank hypothesis. The actual program and the program frozen at deterministic α (`Spec.freeze`, `Spec.alpha`)
-  run on the same weights; on the operator event the gaps obey a causal recursion quadratic in the running gap, forced
-  by the frozen moment fluctuations, which vanish by the moment-free theorem; a bootstrap
-  (`sum_recursion_bound_quadratic`) closes it while they are small. Witness `moment_feedback_real_ratio_instance`
-  (`feedbackSpec`, ρ = (√2, 1)): moment 1 is the mean square of Z_0 (→ α_1 = tanh² 1), input 2 is moment 1 alone, fed
-  through a fresh Bᵀ; the energy of Z_2 → (ρ_true/ρ_false) α_1² = tanh⁴ 1 / √2 > 0.
+  causal scalar moments with `FeedbackProgram` feedback (inputs `InputFeedback`: ℓ¹-Lipschitz in the history with
+  constant affine in the moments; moment maps `MomentFeedback`: jointly degree-1 pseudo-Lipschitz), degree-1 test, no
+  rank hypothesis. Proved members: (1+μ)u, RMSNorm/LayerNorm with ε > 0, u², (u-μ)², Σu² (`inputFeedback_one_add_mul`,
+  `inputFeedback_scale`, `inputFeedback_centre_scale`, `invSqrt_abs_le`, `invSqrt_lipschitz`, `momentFeedback_*_sq`).
+  The actual program and the program frozen at deterministic α (`Spec.freeze`, `Spec.alpha`) run on the same weights; on
+  the operator event the gaps obey a causal recursion quadratic in the running gap, forced by the frozen moment
+  fluctuations, which vanish by the moment-free theorem; a bootstrap (`sum_recursion_bound_quadratic`) closes it while
+  they are small. Witness `moment_feedback_real_ratio_instance` (`feedbackSpec`, (ρ_false, ρ_true) = (√2, 1)): moment 1
+  is the mean square of Z_0 (→ α_1 = tanh² 1), input 2 is moment 1 alone, fed through a fresh Bᵀ; the energy of Z_2 →
+  (ρ_true/ρ_false) α_1² = tanh⁴ 1 / √2 > 0.
 - **Open:** inputs pseudo-Lipschitz in the history (φ = u², moment-free or not) at real ratios, and tests of degree
   above 1: the ℓ² norm of (1 + |h_i|) Δ_i is not controlled by class energies, so both wait on a uniform-moment bound for
   the finite executions. Normalisation without ε is outside the class.
