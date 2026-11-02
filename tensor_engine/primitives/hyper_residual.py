@@ -7,7 +7,8 @@ from .. import provenance, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, GradientScale, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION,
-                      HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
+                      HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT,
+                      WEIGHTED_SUM_ORTHOGONAL)
 from ..claims.core import gradient_of, read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
@@ -37,7 +38,7 @@ class HyperResidual(Primitive):
     assumes = (FIXED_MIXING,)
 
     claims = ("FIXED_SUM_ANNIHILATION", "COLUMN_SUBSTOCHASTIC_TRANSPORT", "HYPER_STREAM_DEVIATION",
-              "HYPER_DEPTH_BOUND", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_COHERENT",
+              "HYPER_DEPTH_BOUND", "HYPER_DEPTH_SUM_COHERENT", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_COHERENT",
               "WEIGHTED_SUM_ORTHOGONAL")   # changes: `rules._product_delta`
 
     builders = ("hyper_residual",)
@@ -93,7 +94,9 @@ class HyperResidual(Primitive):
                          mixing_bound=bound.stated)
 
     def stated(self, op, assumptions=None):
-        return self.assumes + (op.attrs["mixing_bound"],)
+        # the coherent bound of writes read as one vector holds for any transports: it needs no FIXED_MIXING
+        tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
+        return (() if tied else self.assumes) + (op.attrs["mixing_bound"],)
 
     def copy_flow(self, op, copies):
         """Identical streams stay identical when the mixing's columns sum to one and keep that if the
@@ -133,15 +136,17 @@ class HyperResidual(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         # the start transported by the mixings plus the writes summed over depth (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT),
-        # which must stay within the stream's scale (claims.HYPER_DEPTH_BOUND)
+        # which must stay within the stream's scale: orthogonal across blocks (claims.HYPER_DEPTH_BOUND), or coherent
+        # for writes read as one vector (claims.HYPER_DEPTH_SUM_COHERENT)
         stream, _, write, branch = xs
         defect = op.attrs["defect"]
         if defect is not None and not (defect + op.attrs["depth"]).le(ONE):
             raise ValueError(
                 f"hyper_residual {op.output.name}: the mixing {op.inputs[1].name}'s column sums fall short of one at scale "
                 f"{defect}, which leaks the stream over {op.attrs['depth']} blocks: its depth transfer is undetermined")
-        (gap,) = HYPER_DEPTH_BOUND.exponent(factor=ctx.factor(op), depth=op.attrs["depth"], write=write, branch=branch,
-                                            stream=stream)
+        bound = HYPER_DEPTH_SUM_COHERENT if rules.stream_depth_tied(op, ctx.assumptions) else HYPER_DEPTH_BOUND
+        (gap,) = bound.exponent(factor=ctx.factor(op), depth=op.attrs["depth"], write=write, branch=branch,
+                                stream=stream)
         ctx.require_le(gap, ONE,
                        f"writes of {op.output.name} summed over depth stay within the stream's scale at init")
         return [stream]

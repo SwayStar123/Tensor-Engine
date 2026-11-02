@@ -9,6 +9,7 @@ import TensorEngine.Rules.Claims.DepthmixConvexBound
 import TensorEngine.Rules.Claims.DepthmixMean
 import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.HyperDepthBound
+import TensorEngine.Rules.Claims.HyperDepthSumCoherent
 import TensorEngine.Rules.Claims.RouteForward
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
@@ -114,7 +115,9 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     if let some defect := op.defect then
       if !(defect.add depth).le Exp.one then
         throw "ValueError column sums fall short; depth transfer is undetermined"
-    let gap ← nth (← HYPER_DEPTH_BOUND.exponent [("factor", factor), ("depth", depth), ("write", write),
+    let bound := if ctx.assumptions.depthTied.contains op.outputName then HYPER_DEPTH_SUM_COHERENT
+      else HYPER_DEPTH_BOUND
+    let gap ← nth (← bound.exponent [("factor", factor), ("depth", depth), ("write", write),
       ("branch", branch), ("stream", stream)]) 0 "depth bound"
     requireLe gap Exp.one
     return [stream]
