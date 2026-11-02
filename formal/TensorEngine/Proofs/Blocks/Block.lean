@@ -134,7 +134,7 @@ theorem block_moments (hPL : BlockPL S) (K : ℕ)
     simp only [Function.comp]
     rw [hmom, restrictW_extW]
   rw [e]
-  exact (measurable_momF' (jointMeas_of_jointPL hψ) (b * (D * D))).comp
+  exact (measurable_momF_of_meas (jointMeas_of_jointPL hψ) (b * (D * D))).comp
     ((measurable_gvarsTM (eMat S) (eTr S) (eσ S) hX (n := m) (K * (D * D))).comp (measurable_extW S))
 
 /-- The block program does not read the moments in its inputs (the moments may still be computed). -/

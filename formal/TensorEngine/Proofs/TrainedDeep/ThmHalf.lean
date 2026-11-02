@@ -26,18 +26,6 @@ open TensorEngine.Rules Exp
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 variable {d0 n m d3 : ℝ → ℕ} {A : Finset String} {r : String → ℝ}
 
-/-- The normalised inner product Σ u_i w_i / n. -/
-noncomputable def crossN {n : ℕ} (u w : Fin n → ℝ) : ℝ := (∑ i, u i * w i) / n
-
-theorem ms_add_smul (n : ℕ) (k : ℝ) (x b : Fin n → ℝ) :
-    ms n (fun i => x i + k * b i) = ms n x + k ^ 2 * ms n b + 2 * k * crossN x b := by
-  have h1 := ms_add_eq n x (fun i => k * b i)
-  have h2 := ms_smul n k b
-  have h3 : ∑ i, x i * (k * b i) = k * ∑ i, x i * b i := by
-    rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun i _ => by ring
-  simp only [ms] at h2 ⊢
-  rw [h1, h2, h3]; unfold crossN; ring
-
 theorem abs_crossN_le {n : ℕ} (u w : Fin n → ℝ) : |crossN u w| ≤ ms n u + ms n w := by
   have h := dot_div_sq_le n u w
   have hu := ms_nonneg n u

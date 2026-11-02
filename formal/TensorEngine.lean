@@ -66,5 +66,16 @@ import TensorEngine.Axioms.ShiftExp
 import TensorEngine.Axioms.NetLaw
 import TensorEngine.Axioms.LoraOnset
 import TensorEngine.Axioms.Lipschitz
-import TensorEngine.Axioms.UniformInTime
+import TensorEngine.Axioms.NoRank
+import TensorEngine.Axioms.ProgramsAS
+import TensorEngine.Axioms.Universality
+import TensorEngine.Axioms.AdamNet
+import TensorEngine.Axioms.TransformerAdam
+import TensorEngine.Axioms.DepthRay
+import TensorEngine.Axioms.RatesGeneral
+import TensorEngine.Axioms.Soundness
+import TensorEngine.Axioms.AdamSde
+import TensorEngine.Axioms.AdamSdeLimit
+import TensorEngine.Axioms.AdamSdeVariants
 import TensorEngine.Axioms.StreamTransport
+import TensorEngine.Axioms.UniformInTime

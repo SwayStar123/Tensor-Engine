@@ -82,6 +82,8 @@ class UnitRMS(Wrapper):
     def __post_init__(self):
         if self.by not in ("shape", "actual"):
             raise ValueError(f"UnitRMS by={self.by!r}: 'shape' or 'actual'")
+        if self.gamma <= 0:
+            raise ValueError(f"UnitRMS gamma={self.gamma}: a positive target RMS")
         super().__post_init__()
 
     @property
@@ -281,6 +283,8 @@ class Balanced(Transform):
             raise ValueError(f"Balanced iterations {self.iterations}: an odd number (rows first and last)")
         if self.side not in ("in", "out"):
             raise ValueError(f"Balanced side {self.side!r}: 'in' or 'out'")
+        if self.tau < 0:
+            raise ValueError(f"Balanced tau {self.tau}: a relative row-norm threshold (>= 0)")
 
     @property
     def name(self):
@@ -294,6 +298,10 @@ class Balanced(Transform):
     def one_use_direction(self):
         # tau > 0 zeroes the rows of G' under tau x the mean row norm, which a rank-one G can have: not a multiple of Sign(G)
         return OneUseDirection.SIGN if self.tau == 0 and _rank_one_is_sign(self.iterations) else None
+
+    @property
+    def keeps_sign(self):
+        return self.tau == 0        # D_rows G D_cols, positive diagonals, after any number of normalisations
 
     @property
     def _sign_outer_product(self):
@@ -555,6 +563,10 @@ class PostSecondMoment(Wrapper):
     @property
     def keeps_row_space(self):
         return self.inner.keeps_row_space and self.block is SecondMoment.ROWS    # D Q: a left diagonal map
+
+    @property
+    def keeps_sign(self):
+        return self.inner.keeps_sign        # Q over a positive sqrt(V) + eps
 
     @property
     def one_use_direction(self):

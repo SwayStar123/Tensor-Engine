@@ -4,7 +4,21 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-10-31)
+## Current beliefs (summary; updated 2026-11-01)
+
+At a frozen parameter with iid Gaussian innovations, weak force f/s = φ/√K and eps co-scaled with the noise, Adam's
+batch / duration exponents in all three memory classes equal `sde.schedule`'s (Lean, Θ only; explicit bounds for K ≥ φ²:
+drift positive from K ≈ 2.4·10⁴ at φ = 1 (1.4·10⁵ at φ = 0.1), diffusion from 1.4·10⁷ (1.7·10⁵); β-clock exponents and the
+moving-parameter limit not derived); the offset is zero for independent sign-symmetric laws. Var M_K = K + (π²/6 +
+o(1))/(1−β1) with bias correction (paper; D3 open in Lean). The executed Muon susceptibility is indefinite near a
+bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4), so fixed-memory Muon's rule stays underived
+([findings_log](findings_log.md#2026-10-31--adams-batch--duration-exponents-under-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)).
+
+The Lean master theorems hold almost surely (O(n⁻²)) and at an n^-1/2 rate ([a.s.](findings_log.md#2026-10-31--the-master-theorem-holds-almost-surely-in-probability-rank-stability-is-strictly-weaker-than-yangs), [rates](findings_log.md#2026-10-31--proved-finite-width-rates-certify-the-n-12-exponent-not-a-usable-width-beyond-the-first-layers)), but
+proved usable widths exist only for init chains and residual MLPs (`min_width`; [usable](findings_log.md#2026-11-01--usable-proved-widths-come-from-coupling-the-executed-program-to-its-limit-not-from-the-general-master-theorem)), and relu training has no
+n^-1/2 rate from `KinksOK` alone ([relu](findings_log.md#2026-11-01--kinksok-alone-gives-no-n-12-rate-for-relu-programs-a-margin-condition-does)). Hidden-matrix limits are init-law universal, vector-like parameters are not
+([universality](findings_log.md#2026-10-31--hidden-matrices-are-universal-vector-like-parameters-are-not)). x* is the lexicographic maximum of the executed stable set at every depth, not the shipped lr
+([lexicographic](findings_log.md#2026-11-01--the-lexicographic-maximum-does-not-transfer-to-the-shipped-lr)); at α = 1 one trained step forgets the hidden init weights ([forgets](findings_log.md#2026-11-01--at-α--1-one-trained-step-forgets-the-hidden-init-weights-on-joint-widthdepth-rays)).
 
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
 shared-minibatch gradients can make its reported aggregate spread too small.
@@ -75,8 +89,11 @@ initialization by g^1/2, where g is expert granularity; RoPE changes no exponent
 recorded, while preregistered rows remain unchanged.
 
 The α = ½ trained-transformer theorem is conditional on prefix and own-channel bounds that remain unproved for
-gradient histories. Measurements through depth 128 are finite-range evidence, not a depth-uniform result; the formal
-witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement.
+gradient histories. Measurements through depth 128 are consistent with both bounds below but are finite-range evidence, not a depth-uniform
+result; the formal
+witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement. For
+the pre-norm MLP stack the init-map prefix constant stays ≤ 1.2 (seed means) through depth 512, also finite-range
+evidence (findings 2026-10-31).
 
 Post-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
 centring alone supplies neither, and missing or incompatible matching data are undetermined. Scalar sign with Gaussian
@@ -198,7 +215,7 @@ before they are relied on.
   - Every frontier primitive has a conformance case. AttnRes depth changes are whitelisted; its later-step behavior is
     uncalibrated and its detector has no measured power control, so the optimizer-dependent interpretation and earlier
     raw counts are not current beliefs.
-- **Formal verification** (`docs/formalization.md`). About 1,500 Lean theorems, using only propext /
+- **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.
   - **Rules from claims:** the rules compute from single-source claims.
   - **What the Lean verifies** (`formalization_map.md`, 2026-10-04): of the hand-written lines, 7% are single-source
@@ -237,8 +254,9 @@ before they are relied on.
   - **Infinite-width limits** are proved for MLP, batch, Adam / Muon, relu (any β1), norm, residual, pre-norm, several
     heads and a trained embedding. In the μP limit, attention learns one step late (proved for steps 0 and 1). Adam
     (ε > 0) and Muon limits (ε0 > 0, or τ*_w > 0, which at ε0 = 0 is proved only under the `*_pivots` hypotheses) need
-    no pivot, rank or input hypothesis (comparison with the moment-free frozen ideal program; 2026-10-29); open:
-    ε → 0, Muon at ε0 = 0 without τ*_w > 0, degree ≥ 2 tests.
+    no pivot, rank or input hypothesis (comparison with the moment-free frozen ideal program; 2026-10-29); open: Adam
+    ε → 0 for T ≥ 2 (T = 1 holds when ℓ'(0) ≠ 0; degenerate-gradient witnesses have no limit at ε = 0 for Adam and
+    Muon), Muon at ε0 = 0 without τ*_w > 0, Adam h2_t degree ≥ 2 tests without pivots, training under non-Gaussian init.
 - **Depth α.**
   - The tested own/local sums were coherent and init-Jacobian propagation independent, but the preregistered P1/P2
     block-sign null failed and the coherent grown PROP component made P3 fail 3/24 and P4 fail 11/24 cells.
@@ -249,12 +267,12 @@ before they are relied on.
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 12 certified derivations
   have engine-order maxima and one-sided gauge cones and are order independent up to a certified gauge. The
   all-orders claim and the full quotient claim remain open.
-  - α = 1 holds for any training history.
+  - α = 1 upper-bound exponents hold for any SGD / AdamW history on the joint ray; lower bounds at step 1 only, given
+    alignment.
   - α = ½ (depth-independent init; otherwise the derivation is α = 1, 2026-10-13) needs different blocks'
     propagated changes to add incoherently: a prefix bound on the executed prop channel (weaker than κ = O(1), λ_max(B)
     ≤ K/L or per-block cross bounds, which all fluctuate at fixed width), with O(1) own-change depth sums (Lean, AdamW
-    transformer). Finite-range measurements through depth 128 are consistent with both bounds; neither is established
-    depth-uniform. For gradient histories neither is proved. The shipped
+    transformer). For gradient histories neither is proved. The shipped
     α = ½ rules keep κ near one (n = 128, L = 16…256, two steps: slopes −0.008±0.029 pre, 0.008±0.029 post); an
     order-one gain lr instead reproduces an external one-step Θ(L) instance (findings 2026-10-12, 2026-10-13).
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
@@ -405,7 +423,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - **Alignment beyond the structural tied/untied selector:** own-update depth alignment and untied propagated depth
   coherence are a stated policy. The external one-step width-first result does not cover multistep or joint rays (T9).
 - **Trained limits beyond one step with a trained stream / readout:** the rectangular and per-head init theorem
-  and one-layer trained limits are proved (T10), but T ≥ 2 with a trained stream / readout remains open.
+  and one-layer trained limits are proved (T10); T ≥ 2 with a trained stream / readout is done under Adam (ε > 0) for
+  the square regime (task 44). Open: the block regime, SGD, GQA / MQA training.
 - **O(1) per-group constants** from the limit (T11).
 - **Adafactor's β₂ clock** (1 − β₂_t = t^-0.8): no memory class expresses it; the factored moment, update clipping and
   relative step are executed (2026-10-29; todo 13).
@@ -432,10 +451,27 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Depth-tied writes and stack entries are one vector: their depth sums are L, their means O(1)](findings_log.md#2026-11-02--depth-tied-writes-and-stack-entries-are-one-vector-their-depth-sums-are-l-their-means-o1)
+- [KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does](findings_log.md#2026-11-01--kinksok-alone-gives-no-n-12-rate-for-relu-programs-a-margin-condition-does)
+- [Usable proved widths come from coupling the executed program to its limit, not from the general master theorem](findings_log.md#2026-11-01--usable-proved-widths-come-from-coupling-the-executed-program-to-its-limit-not-from-the-general-master-theorem)
+- [At α = 1 one trained step forgets the hidden init weights on joint width–depth rays](findings_log.md#2026-11-01--at-α--1-one-trained-step-forgets-the-hidden-init-weights-on-joint-widthdepth-rays)
+- [The lexicographic maximum does not transfer to the shipped lr](findings_log.md#2026-11-01--the-lexicographic-maximum-does-not-transfer-to-the-shipped-lr)
 - [The width limit holds for all time on a basin, not at a duration-scaled lr](findings_log.md#2026-11-01--the-width-limit-holds-for-all-time-on-a-basin-not-at-a-duration-scaled-lr)
+- [Proved finite-width rates certify the n^-1/2 exponent, not a usable width beyond the first layers](findings_log.md#2026-10-31--proved-finite-width-rates-certify-the-n-12-exponent-not-a-usable-width-beyond-the-first-layers)
+- [In the width limit at fixed ε₀, W_Q and W_K get no first Adam update; every other group does (small lr)](findings_log.md#2026-10-31--in-the-width-limit-at-fixed-ε₀-w_q-and-w_k-get-no-first-adam-update-every-other-group-does-small-lr)
+- [Without rank stability the NETSOR⊤+ gap is bounded moments; TP3's NoRS proof does not close it](findings_log.md#2026-10-31--without-rank-stability-the-netsor-gap-is-bounded-moments-tp3s-nors-proof-does-not-close-it)
+- [Adam's batch / duration exponents under Gaussian innovations; fixed-memory Muon's susceptibility changes sign](findings_log.md#2026-10-31--adams-batch--duration-exponents-under-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)
 - [The score-row law is exact under its tables, key-centred, and covers zero positions](findings_log.md#2026-10-31--the-score-row-law-is-exact-under-its-tables-key-centred-and-covers-zero-positions)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
+- [The Master Theorem holds almost surely; in-probability rank stability is strictly weaker than Yang's](findings_log.md#2026-10-31--the-master-theorem-holds-almost-surely-in-probability-rank-stability-is-strictly-weaker-than-yangs)
+- [Hidden matrices are universal; vector-like parameters are not](findings_log.md#2026-10-31--hidden-matrices-are-universal-vector-like-parameters-are-not)
+- [Depth coherence on the joint ray: α = 1 upper-bound exponents hold for every history; α = ½ coherence stays bounded (κ ≤ 1.6) but untheorised](findings_log.md#2026-10-31--depth-coherence-on-the-joint-ray-α--1-upper-bound-exponents-hold-for-every-history-α--½-coherence-stays-bounded-κ--16-but-untheorised)
+- [The readout's coherent term can vanish for a monotone non-odd activation](findings_log.md#2026-10-31--the-readouts-coherent-term-can-vanish-for-a-monotone-non-odd-activation)
+- [At a nonzero limit gradient the first Adam step has a limit even at ε = 0](findings_log.md#2026-10-30--at-a-nonzero-limit-gradient-the-first-adam-step-has-a-limit-even-at-ε--0)
+- [Act-generic Adam limits need no bounded act; relu Adam needs a no-atom device, disjoint supports give it for batches](findings_log.md#2026-10-30--act-generic-adam-limits-need-no-bounded-act-relu-adam-needs-a-no-atom-device-disjoint-supports-give-it-for-batches)
+- [A zero input breaks batch ReLU's syntactic KinksOK; at one step it is the only obstruction](findings_log.md#2026-10-30--a-zero-input-breaks-batch-relus-syntactic-kinksok-at-one-step-it-is-the-only-obstruction)
+- [Limits at zero ε can fail at a degenerate limit gradient: a Muon and an Adam witness](findings_log.md#2026-10-30--limits-at-zero-ε-can-fail-at-a-degenerate-limit-gradient-a-muon-and-an-adam-witness)
+- [Adam degree-p tests: only h2_t needs structure; δh2_t is dominated](findings_log.md#2026-10-30--adam-degree-p-tests-only-h2_t-needs-structure-δh2_t-is-dominated)
 - [The backward reading rests on independence wherever W0^T g is read; the trained theorems bound the evaluation](findings_log.md#2026-10-30--the-backward-reading-rests-on-independence-wherever-w0t-g-is-read-the-trained-theorems-bound-the-evaluation)
 - [The rectangular Z-dot fixes the coherent gain's constant at fixed ratio, for the innovation only](findings_log.md#2026-10-30--the-rectangular-z-dot-fixes-the-coherent-gains-constant-at-fixed-ratio-for-the-innovation-only)
 - [Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified](findings_log.md#2026-10-30--post-moment-muons-rest-on-attained-step-magnitude-adamuons-capture-is-not-certified)

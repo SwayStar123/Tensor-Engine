@@ -1,7 +1,8 @@
 /- The head's stream bound derived from per-block hypotheses (an induction over the L blocks), replacing the assumed
    `StreamClaims` at the head of nGPT's stream.
 
-   * `gronwall_discrete`: a_{l+1} ≤ (1 + c_l) a_l + b_l (c, b ≥ 0) gives a_m ≤ exp(Σ_{l<m} c_l) (a_0 + Σ_{l<m} b_l).
+   * `gronwall_discrete` (`DiscreteGronwall`): a_{l+1} ≤ (1 + c_l) a_l + b_l (c, b ≥ 0) gives
+     a_m ≤ exp(Σ_{l<m} c_l) (a_0 + Σ_{l<m} b_l).
    * `streamClaims_of_blocks`: the stream's real change (amplitude a_l: the RMS change of the stream after l of the
      L ≤ KL N^d blocks) obeys the per-block recurrence, each block's propagated gain c_l ≤ Kc N^ce and own update
      b_l ≤ Kb N^be; the start a_0 is at most the head's input change; the head's real change is the stream's change
@@ -18,6 +19,7 @@
    nGPT: depth · depth^-1 = 1). The lower bound on the embedding path's change (`hhead_low`) is a nondegeneracy claim
    the rule-level propagation does not provide either. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.DiscreteGronwall
 import TensorEngine.Proofs.RuleCheck.ConcreteNgpt
 
 set_option linter.unusedSimpArgs false
@@ -29,32 +31,6 @@ namespace TensorEngine.Rules
 open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
-
-/-- **Discrete Grönwall.** -/
-theorem gronwall_discrete (a c b : ℕ → ℝ) (n : ℕ) (hc : ∀ l, 0 ≤ c l) (hb : ∀ l, 0 ≤ b l) (ha : 0 ≤ a 0)
-    (h : ∀ l < n, a (l + 1) ≤ (1 + c l) * a l + b l) :
-    ∀ m ≤ n, a m ≤ Real.exp (∑ l ∈ Finset.range m, c l) * (a 0 + ∑ l ∈ Finset.range m, b l) := by
-  intro m
-  induction m with
-  | zero => intro _; simp
-  | succ m ih =>
-    intro hm
-    have ih' := ih (by omega)
-    have hB : 0 ≤ a 0 + ∑ l ∈ Finset.range m, b l := add_nonneg ha (Finset.sum_nonneg fun l _ => hb l)
-    have hE : 0 ≤ Real.exp (∑ l ∈ Finset.range m, c l) := (Real.exp_pos _).le
-    have hS1 : 1 ≤ Real.exp (∑ l ∈ Finset.range (m + 1), c l) :=
-      Real.one_le_exp (Finset.sum_nonneg fun l _ => hc l)
-    rw [Finset.sum_range_succ, Finset.sum_range_succ, Real.exp_add]
-    rw [Finset.sum_range_succ, Real.exp_add] at hS1
-    have h1 : (1 + c m) * a m ≤ Real.exp (c m) * (Real.exp (∑ l ∈ Finset.range m, c l) *
-        (a 0 + ∑ l ∈ Finset.range m, b l)) := by
-      calc (1 + c m) * a m ≤ (1 + c m) * (Real.exp (∑ l ∈ Finset.range m, c l) *
-            (a 0 + ∑ l ∈ Finset.range m, b l)) := mul_le_mul_of_nonneg_left ih' (by linarith [hc m])
-        _ ≤ _ := mul_le_mul_of_nonneg_right (by linarith [Real.add_one_le_exp (c m)]) (mul_nonneg hE hB)
-    have h2 : b m ≤ Real.exp (∑ l ∈ Finset.range m, c l) * Real.exp (c m) * b m :=
-      le_mul_of_one_le_left (hb m) hS1
-    calc a (m + 1) ≤ (1 + c m) * a m + b m := h m (by omega)
-      _ ≤ _ := by nlinarith [h1, h2]
 
 /-- An exponent check `e ≤ g` (componentwise, decided) gives N^val e ≤ N^val g along rays (r ≥ 0, N ≥ 1). -/
 theorem rpow_le_of_le_check (hr : ∀ a, 0 ≤ r a) {e g : Exp} (h : e.le g = true) {N : ℝ} (hN : 1 ≤ N) :

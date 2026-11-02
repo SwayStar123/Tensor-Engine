@@ -30,7 +30,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.Stab
 
-variable {M : ℕ}
+variable {M : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)}
 
 /-! ### Helpers -/
 
@@ -42,7 +42,8 @@ lemma le_of_le_mul_abs {δ c Y : ℝ} (hY : 0 ≤ Y) (h : δ ≤ c * Y) : δ / (
 /-- Domination by a finite sum of vanishing mean squares. -/
 lemma msToZero_of_le_sum {K : ℕ} {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ}
     {U : Fin K → (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} {c : ℝ}
-    (hle : ∀ n Ws, ms (V n Ws) ≤ c * ∑ s, ms (U s n Ws)) (hU : ∀ s, MsToZero (U s)) : MsToZero V := by
+    (hle : ∀ n Ws, ms (V n Ws) ≤ c * ∑ s, ms (U s n Ws)) (hU : ∀ s, MsToZero (U s) P) :
+    MsToZero V P := by
   intro ε hε
   refine tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ ms (V n Ws)) => ?_)
     (sum_msToZero hU (ε / (|c| + 1)) (by positivity))
@@ -71,8 +72,8 @@ lemma ms_rowwise_le {n k : ℕ} (φ : (Fin k → ℝ) → ℝ) {L : ℝ} (hφ : 
 /-- (a) A rowwise Lipschitz input map preserves closeness in mean square. -/
 theorem msToZero_rowwise {k : ℕ} (φ : (Fin k → ℝ) → ℝ) {L : ℝ} (hφ : ∀ u v, |φ u - φ v| ≤ L * ‖u - v‖)
     (G G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ)
-    (hd : ∀ s : Fin k, MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s)) :
-    MsToZero (fun n Ws i => φ (G n Ws i) - φ (G' n Ws i)) :=
+    (hd : ∀ s : Fin k, MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s) P) :
+    MsToZero (fun n Ws i => φ (G n Ws i) - φ (G' n Ws i)) P :=
   msToZero_of_le_sum (fun n Ws => ms_rowwise_le φ hφ (G n Ws) (G' n Ws)) hd
 
 /-! ### A bounded Lipschitz factor times a coordinate -/
@@ -134,9 +135,10 @@ lemma ms_mul_le {n k : ℕ} (b : (Fin k → ℝ) → ℝ) {B L : ℝ} (R : ℝ) 
         rw [sum_comm (f := fun i s => (G i s - G' i s) ^ 2), ← sum_div]
         ring
 
-/-- Empirical uniform integrability (in probability) of a width-indexed random vector. -/
-def EmpUI (A : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ) : Prop :=
-  ∀ η : ℝ, 0 < η → ∃ R : ℝ, Tendsto (fun n => matsLaw M n
+/-- Empirical uniform integrability (in probability under `P`) of a width-indexed random vector. -/
+def EmpUI (A : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ)
+    (P : (n : ℕ) → Measure (Idx M n → ℝ) := fun n => matsLaw M n) : Prop :=
+  ∀ η : ℝ, 0 < η → ∃ R : ℝ, Tendsto (fun n => P n
     {Ws | η ≤ (∑ i, if R < |A n Ws i| then A n Ws i ^ 2 else 0) / n}) atTop (nhds 0)
 
 /-- (b) x_i = b(G_i) G_ic with b bounded and Lipschitz: the input difference → 0 when the column differences
@@ -144,9 +146,9 @@ def EmpUI (A : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ) : Prop :=
 theorem msToZero_bddLip_mul {k : ℕ} (b : (Fin k → ℝ) → ℝ) {B L : ℝ} (hbB : ∀ u, |b u| ≤ B)
     (hbL : ∀ u v, |b u - b v| ≤ L * ‖u - v‖) (c : Fin k)
     (G G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ)
-    (hd : ∀ s : Fin k, MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s))
-    (hui : EmpUI (fun n Ws i => G n Ws i c)) :
-    MsToZero (fun n Ws i => b (G n Ws i) * G n Ws i c - b (G' n Ws i) * G' n Ws i c) := by
+    (hd : ∀ s : Fin k, MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s) P)
+    (hui : EmpUI (fun n Ws i => G n Ws i c) P) :
+    MsToZero (fun n Ws i => b (G n Ws i) * G n Ws i c - b (G' n Ws i) * G' n Ws i c) P := by
   intro ε hε
   set c3 : ℝ := 8 * B ^ 2 with hc3
   have hc30 : 0 ≤ c3 := by positivity
@@ -207,9 +209,9 @@ lemma pseudoLipschitz_cutoff {K : ℕ} (c : Fin K) (R : ℝ) :
 
 /-- `EmpUI` from convergence in probability of the cutoff averages to limits c_R with inf_R c_R = 0. -/
 theorem empUI_of_tendsto (A : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ) (cR : ℝ → ℝ)
-    (h : ∀ R ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n
+    (h : ∀ R ε : ℝ, 0 < ε → Tendsto (fun n => P n
       {Ws | ε ≤ |(∑ i, max (A n Ws i ^ 2 - R ^ 2) 0) / n - cR R|}) atTop (nhds 0))
-    (hc : ∀ η : ℝ, 0 < η → ∃ R, cR R < η) : EmpUI A := by
+    (hc : ∀ η : ℝ, 0 < η → ∃ R, cR R < η) : EmpUI A P := by
   intro η hη
   obtain ⟨R0, hR0⟩ := hc (η / 2) (by positivity)
   refine ⟨2 * |R0|, tendsto_measure_zero_of_subset' (fun n Ws hw => ?_) (h R0 (η / 4) (by positivity))⟩
@@ -266,8 +268,9 @@ variable (mat : ℕ → Fin M) (tr : ℕ → Bool)
 /-- The hypothesis of `hin` (stage-K columns s < k close) gives the stage-k columns close. -/
 lemma cols_restrict (X X' : GenX.InMap) {k K : ℕ} (hk : k ≤ K)
     (hs : ∀ s : Fin K, (s : ℕ) < k → MsToZero (fun n Ws i =>
-      GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s)) :
-    ∀ c : Fin k, MsToZero (fun n Ws i => GenX.gvarsT mat tr X n k Ws i c - GenX.gvarsT mat tr X' n k Ws i c) := by
+      GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) P) :
+    ∀ c : Fin k, MsToZero (fun n Ws i =>
+      GenX.gvarsT mat tr X n k Ws i c - GenX.gvarsT mat tr X' n k Ws i c) P := by
   intro c
   have he : (fun n (Ws : Idx M n → ℝ) i => GenX.gvarsT mat tr X n k Ws i c - GenX.gvarsT mat tr X' n k Ws i c)
       = (fun n Ws i => GenX.gvarsT mat tr X n K Ws i (Fin.castLE hk c)
@@ -287,14 +290,14 @@ lemma xin_self (X : GenX.InMap) {n k : ℕ} (G : Fin n → Fin k → ℝ) : GenX
 /-- `hin` from (1) stability of X's input map along the two programs and (2) X' ≈ X along the second. -/
 theorem hin_of_split (X X' : GenX.InMap) (K : ℕ)
     (hstab : ∀ k < K, (∀ c : Fin k, MsToZero (fun n Ws i =>
-        GenX.gvarsT mat tr X n k Ws i c - GenX.gvarsT mat tr X' n k Ws i c)) →
-      MsToZero (fun n Ws i => X k (GenX.gvarsT mat tr X n k Ws) i - X k (GenX.gvarsT mat tr X' n k Ws) i))
+        GenX.gvarsT mat tr X n k Ws i c - GenX.gvarsT mat tr X' n k Ws i c) P) →
+      MsToZero (fun n Ws i => X k (GenX.gvarsT mat tr X n k Ws) i - X k (GenX.gvarsT mat tr X' n k Ws) i) P)
     (herr : ∀ k < K, MsToZero (fun n Ws i =>
-      X k (GenX.gvarsT mat tr X' n k Ws) i - X' k (GenX.gvarsT mat tr X' n k Ws) i)) :
+      X k (GenX.gvarsT mat tr X' n k Ws) i - X' k (GenX.gvarsT mat tr X' n k Ws) i) P) :
     ∀ k < K, (∀ s : Fin K, (s : ℕ) < k → MsToZero (fun n Ws i =>
-          GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s)) →
+          GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) P) →
         MsToZero (fun n Ws => GenX.xin X (GenX.gvarsT mat tr X n k Ws) k
-          - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k) := by
+          - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k) P := by
   intro k hk hs
   have h := msToZero_add (hstab k hk (cols_restrict mat tr X X' hk.le hs)) (herr k hk)
   have he : (fun n (Ws : Idx M n → ℝ) => GenX.xin X (GenX.gvarsT mat tr X n k Ws) k
@@ -310,16 +313,16 @@ theorem hin_of_split (X X' : GenX.InMap) (K : ℕ)
 
 /-- Non-vacuity witness: X rowwise Lipschitz, x̃^k_i = φ_k(g^0_i, ..., g^(k-1)_i) with φ_k L_k-Lipschitz (sup
     norm), and X' = X along the second program up to an error → 0 in mean square in probability. Then `hin`
-    holds, so (`gvars_msClose'`) every G-var difference → 0. -/
+    holds, so (`gvars_msClose`) every G-var difference → 0. -/
 theorem hin_rowwise (X X' : GenX.InMap) (K : ℕ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (L : ℕ → ℝ)
     (hφ : ∀ k u v, |φ k u - φ k v| ≤ L k * ‖u - v‖)
     (hX : ∀ (n k : ℕ) (G : Fin n → Fin k → ℝ) (i : Fin n), X k G i = φ k (G i))
     (herr : ∀ k < K, MsToZero (fun n Ws i =>
-      φ k (GenX.gvarsT mat tr X' n k Ws i) - X' k (GenX.gvarsT mat tr X' n k Ws) i)) :
+      φ k (GenX.gvarsT mat tr X' n k Ws i) - X' k (GenX.gvarsT mat tr X' n k Ws) i) P) :
     ∀ k < K, (∀ s : Fin K, (s : ℕ) < k → MsToZero (fun n Ws i =>
-          GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s)) →
+          GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) P) →
         MsToZero (fun n Ws => GenX.xin X (GenX.gvarsT mat tr X n k Ws) k
-          - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k) := by
+          - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k) P := by
   refine hin_of_split mat tr X X' K (fun k _ hc => ?_) (fun k hk => ?_)
   · simp only [hX]
     exact msToZero_rowwise (φ k) (hφ k) (fun n Ws => GenX.gvarsT mat tr X n k Ws)

@@ -8,6 +8,7 @@ from .. import rulelang
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
+from ..netsor import Identity, Outside
 from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, broadcast_pick, claim, present
 from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes, stored_std, weight_std
 from .dependence import param_copies, pointwise
@@ -85,6 +86,10 @@ class Bias(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def coherence_sign(self, op, own):
+        # db adds its own update (`Transform.keeps_sign`); a shifted x fed to a trained matrix: no sign rule for x . x'
+        return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]
 
@@ -124,6 +129,11 @@ class Bias(Primitive):
             return no_rule(op, "no bound derived: no layout shows the axes it adds along are the feature axes")
         # every entry of the (sliced) bias is repeated equally often over a slot, so the slot RMS is the bias's RMS
         return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + weight, weight=const(1.0))
+
+    def netsor(self, op, ctx):
+        if not op.param.zero_init:
+            return Outside(f"bias {op.output.name!r}: {op.param.name!r} is randomly initialised")
+        return Identity()
 
     def weight_norm(self, op, w, ctx):
         if op.attrs.get("param_slice") is not None:          # its slice is its block

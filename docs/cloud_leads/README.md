@@ -55,6 +55,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 58 | adjudicate and fix the Lean statement audit (27 must-fix) |
 | 59 | integration train 6, Lean TP: #51, #62–#69 |
 | 60 | moonshots lead (local): tasks 53–57 and the gpt-6-pro proofs, formalised with local sol |
+| 61 | integration train 7, moonshots: #76–#79, #81, #83, #86, #88, #89, #92 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 

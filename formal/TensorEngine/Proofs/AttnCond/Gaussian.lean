@@ -22,7 +22,6 @@ import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
 
 set_option linter.unusedSimpArgs false
-set_option linter.deprecated false
 set_option linter.unusedSectionVars false
 
 open MeasureTheory ProbabilityTheory Finset
@@ -69,12 +68,12 @@ theorem gaussian_row_moments (d n : ℕ) (k : ℝ) (u : Fin n → ℝ) (c c' : F
   rw [e]
   by_cases hcc : c = c'
   · subst hcc
-    simp only [if_true]
+    simp only [ite_true]
     rw [integral_comp_eval (μ := fun _ : Fin d => gaussianReal 0 v) (i := c)
       (f := fun x : ℝ => x * x) (by fun_prop)]
     simp only [← sq]
     rw [integral_sq_gaussianReal_zero, hv]
-  · simp only [hcc, if_false]
+  · simp only [hcc, ite_false]
     have hind : IndepFun (fun z : Fin d → ℝ => z c) (fun z : Fin d → ℝ => z c')
         (Measure.pi fun _ : Fin d => gaussianReal 0 v) :=
       (iIndepFun_pi (μ := fun _ : Fin d => gaussianReal 0 v) (X := fun _ => id)
@@ -101,7 +100,6 @@ theorem contract_init_forward_gaussian {X : Type*} [MeasurableSpace X] (μX : Me
             (fun t c => Ops.linear kk z.2.2 (inp z.1 t) c) i j) ^ 2
           ∂(μX.prod ((Limits.weightLaw d n).prod (Limits.weightLaw d n)))
         = factor ^ 2 * ((d : ℝ) * (kq ^ 2 * kk ^ 2 * ∫ x, (∑ l, inp x i l ^ 2) * ∑ l, inp x j l ^ 2 ∂μX)) := by
-  have : IsProbabilityMeasure (Limits.weightLaw d n) := by unfold Limits.weightLaw; infer_instance
   have hlin : ∀ (k0 : ℝ) (t : Fin T) (c : Fin d),
       Measurable fun z : X × (Fin d → Fin n → ℝ) => Ops.linear k0 z.2 (inp z.1 t) c := by
     intro k0 t c
@@ -209,7 +207,6 @@ theorem contract_gaussian_rows_not_independent (T n d : ℕ) (kq kk : ℝ) (u : 
   set α : ℝ := ∑ l, u i l ^ 2 with hα
   set β : ℝ := ∑ l, u j l ^ 2 with hβ
   set μ := (gaussianReal 0 1).prod ((Limits.weightLaw d n).prod (Limits.weightLaw d n)) with hμ
-  have : IsProbabilityMeasure (Limits.weightLaw d n) := by unfold Limits.weightLaw; infer_instance
   have h2 : ∫ ξ : ℝ, ξ ^ 2 ∂(gaussianReal 0 1) = 1 := by
     have := integral_sq_gaussianReal_zero 1
     simpa using this
@@ -238,13 +235,13 @@ theorem contract_gaussian_rows_not_independent (T n d : ℕ) (kq kk : ℝ) (u : 
   have hUsq : ∀ ξ : ℝ, ∫ p, U ξ p ^ 2 ∂(Limits.weightLaw d n) = (kq * Real.sqrt (ξ ^ 2 * α)) ^ 2 := by
     intro ξ
     have := (gaussian_row_moments d n kq (fun l => ξ * u i l) c c).2
-    simp only [if_true, ← sq] at this
+    simp only [ite_true, ← sq] at this
     simp only [U, this, hexp]
     rw [mul_pow, Real.sq_sqrt (by positivity)]
   have hVsq : ∀ ξ : ℝ, ∫ w, V ξ w ^ 2 ∂(Limits.weightLaw d n) = (kk * Real.sqrt (ξ ^ 2 * β)) ^ 2 := by
     intro ξ
     have := (gaussian_row_moments d n kk (fun l => ξ * u j l) c c).2
-    simp only [if_true, ← sq] at this
+    simp only [ite_true, ← sq] at this
     simp only [V, this, hexp]
     rw [mul_pow, Real.sq_sqrt (by positivity)]
   have hsu : ∀ ξ : ℝ, (kq * Real.sqrt (ξ ^ 2 * α)) ^ 2 = kq ^ 2 * α * ξ ^ 2 := fun ξ => by

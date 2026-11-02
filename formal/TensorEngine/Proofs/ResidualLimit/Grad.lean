@@ -38,11 +38,6 @@ lemma tailF_congr (act : ℝ → ℝ) (c : ℝ) (L : ℕ) (ℓ : ℝ → ℝ) {n
         = tailF act c L ℓ W' v k (blockMap act c (W' (L - (k + 1))) x)
       rw [h (L - (k + 1)) le_rfl (by omega), h1]
 
-lemma linearT_smul' (κ a : ℝ) {n : ℕ} (Wm : Fin n → Fin n → ℝ) (y : Fin n → ℝ) (j : Fin n) :
-    Ops.linearT κ Wm (fun i => a * y i) j = a * Ops.linearT κ Wm y j := by
-  simp only [Ops.linearT_apply, Finset.mul_sum, Finset.sum_mul]
-  exact Finset.sum_congr rfl fun i _ => by ring
-
 /-- Along the forward trajectory the tail loss with k blocks remaining is the loss. -/
 lemma tailF_netX (act : ℝ → ℝ) (c : ℝ) (L : ℕ) (ℓ : ℝ → ℝ) {n : ℕ} (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ) :
     ∀ k, k ≤ L →
@@ -77,7 +72,7 @@ lemma tailG_netX (act dact dl : ℝ → ℝ) (c : ℝ) (L : ℕ) {n : ℕ} (W : 
       rw [hx]
       have hf : tailG act dact dl c L W v k (netX act c W u (L - k))
           = fun i => 1 / (n : ℝ) * netDk act dact dl c L W u v k i := funext fun i => ih (by omega) i
-      rw [hf, linearT_smul']
+      rw [hf, Ops.linearT_smul]
       ring
 
 section Param

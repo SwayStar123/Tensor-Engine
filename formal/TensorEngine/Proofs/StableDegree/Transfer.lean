@@ -75,6 +75,21 @@ lemma avg_diff_le_tail (hf : PseudoLipschitz f L p) {R : ℝ} (hR : 1 ≤ R) {n 
   simp only [sum_add_distrib, ← mul_sum]
   ring
 
+/-- The mean squared row distance is at most the sum of the column mean squares. -/
+lemma avg_normSq_le {n : ℕ} (g g' : Fin n → Fin k → ℝ) :
+    (∑ i, ‖g i - g' i‖ ^ 2) / n ≤ ∑ s, ms (fun i => g i s - g' i s) := by
+  rcases Nat.eq_zero_or_pos n with hn | hn
+  · subst hn
+    simpa using sum_nonneg fun s _ => Stab.ms_nonneg (n := 0) (fun i => g i s - g' i s)
+  have hN : (0 : ℝ) < n := Nat.cast_pos.2 hn
+  have h1 : ∑ i, ‖g i - g' i‖ ^ 2 ≤ ∑ i, ∑ s, (g i s - g' i s) ^ 2 :=
+    sum_le_sum fun i _ => Stab.norm_sq_le_sum_sq (g i - g' i)
+  rw [sum_comm] at h1
+  rw [div_le_iff₀ hN]
+  refine h1.trans (le_of_eq ?_)
+  simp only [Stab.ms, ← sum_div]
+  rw [div_mul_cancel₀ _ hN.ne']
+
 /-- (1/n) Σ ‖d_i‖ squared is at most the sum of the column mean squares. -/
 lemma avg_norm_sq_le {n : ℕ} (g g' : Fin n → Fin k → ℝ) :
     ((∑ i, ‖g i - g' i‖) / n) ^ 2 ≤ ∑ s, ms (fun i => g i s - g' i s) := by
@@ -88,12 +103,8 @@ lemma avg_norm_sq_le {n : ℕ} (g g' : Fin n → Fin k → ℝ) :
     have := sq_sum_le_card_mul_sum_sq (s := (univ : Finset (Fin n))) (f := fun i => ‖g i - g' i‖)
     simpa using this
   have h2 : ∑ i, ‖g i - g' i‖ ^ 2 ≤ n * ∑ s, ms (fun i => g i s - g' i s) := by
-    have : ∑ i, ‖g i - g' i‖ ^ 2 ≤ ∑ i, ∑ s, (g i s - g' i s) ^ 2 :=
-      sum_le_sum fun i _ => Stab.norm_sq_le_sum_sq (g i - g' i)
-    rw [sum_comm] at this
-    refine this.trans (le_of_eq ?_)
-    simp only [Stab.ms, ← sum_div]
-    rw [mul_div_cancel₀ _ hN.ne']
+    rw [← div_le_iff₀' hN]
+    exact avg_normSq_le g g'
   rw [div_pow, div_le_iff₀ (by positivity)]
   nlinarith [h1, h2, hN]
 

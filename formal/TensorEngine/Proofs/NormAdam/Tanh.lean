@@ -32,6 +32,6 @@ include hη hγ hβ₁ hβ₁' hβ₂ hβ₂' hεA hεN
 lemma allPivots_tanhCfg : AllPivots (tanhCfg η β₁ β₂ εA εN γ ηG) T (Fstar (tanhCfg η β₁ β₂ εA εN γ ηG) T)
     (Gstar (tanhCfg η β₁ β₂ εA εN γ ηG) T) := by
   obtain ⟨hinj, hd, hd2, hdl, -⟩ := tanh_logistic_T_hyps
-  exact allPivots_star (reg_tanhCfg hβ₂ hβ₂' hεA hεN) T hη hγ hinj hd hd2 hdl hβ₁ hβ₁'
+  exact allPivots_star (reg_tanhCfg hβ₂ hβ₂' hεA hεN) T hη hγ hinj hd hd2 (fun _ _ => hdl _) hβ₁ hβ₁'
 
 end TensorEngine.Programs.NormAdamExec

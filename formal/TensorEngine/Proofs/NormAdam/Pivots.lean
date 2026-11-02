@@ -6,14 +6,12 @@
    entry. A trained gain is taken at a row whose earlier gain gradients vanish (`zeroRow`) and whose h1 lies where the bounded injective
    act is nearly a nonzero constant (`window_of_inj`): there the newest gain update separates two row values. -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.NormAdam.Consistent
+import TensorEngine.Proofs.NormAdam.Exist
 import TensorEngine.Proofs.NormAdam.Exec
 import TensorEngine.Proofs.NormAdam.PivDefs
 import TensorEngine.Proofs.Programs.Adam.Pivots
 
 open MeasureTheory Finset
-
-set_option linter.deprecated false
 
 noncomputable section
 
@@ -141,28 +139,37 @@ abbrev pRow (u : ℕ) (ξ : Fin u → ℝ) : ℕ → ℝ :=
 
 abbrev pMom (u : ℕ) : ℕ → ℝ := eg fun b : Fin u => GenX.pg (pTh c T Fs Gs u) 4 b b
 
+/-- The limit output f*_t, as the transposed use bI t reads it. -/
+abbrev fLim (t : ℕ) : ℝ := pMom c T Fs Gs (bI t) (oI t)
+
+/-- The output event of an ideal row is the moment f_t it reads. -/
+lemma idealZ_oI (u m : ℕ → ℝ) (t : ℕ) : idealZ c Fs Gs u m (5 * t + 2) = m (oI t) := by
+  rw [idealZ_eq]
+  unfold evIdeal
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega), show (5 * t + 2) / 5 = t by omega]
+
 lemma piv_inp (u : ℕ) (ξ : Fin u → ℝ) :
     GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs u) u u
         (GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) ξ)
       = phiRow c u (pRow c T Fs Gs u ξ) (idealZ c Fs Gs (pRow c T Fs Gs u ξ) (pMom c T Fs Gs u)) := by
   unfold GenX.inpM
-  rw [dif_pos le_rfl, one_mul]
+  rw [dite_eq_left le_rfl, one_mul]
   rfl
 
 lemma piv_phi_lt_two {k : ℕ} (hk : k < 2) (m u : Fin k → ℝ) : idealPhi c Fs Gs k m u = 1 := by
   unfold idealPhi phiRow
-  rw [if_neg (fun h => by omega), if_neg (fun h => by omega)]
+  rw [ite_eq_right (fun h => by omega), ite_eq_right (fun h => by omega)]
 
 lemma piv_gram_one {k : ℕ} (hk : k < 2) :
     GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) k (pTh c T Fs Gs k) k k = 1 := by
   unfold GenX.gramG GenX.inpM
-  simp only [dif_pos le_rfl, piv_phi_lt_two c Fs Gs hk, mul_one]
+  simp only [dite_eq_left le_rfl, piv_phi_lt_two c Fs Gs hk, mul_one]
   simp
 
 /-- The first two G-vars (h1_0 and v_0) are the Gaussian coordinates ξ_0, ξ_1 at every later stage. -/
 lemma piv_row_first {u k : ℕ} (hk : k < 2) (hu : k < u) (ξ : Fin u → ℝ) :
     pRow c T Fs Gs u ξ k = ξ ⟨k, hu⟩ := by
-  simp only [eg, dif_pos hu]
+  simp only [eg, dite_eq_left hu]
   have hfirst : ∀ s < k, aMat T s ≠ aMat T k := fun s hs hm =>
     piv_first_two T hk s hs ((cls_eq_iff _ _).2 ⟨hm, by unfold aTr; simp only [decide_eq_decide]; omega⟩)
   rw [show (⟨k, hu⟩ : Fin u) = ⟨k, Nat.succ_le_of_lt hu⟩ from rfl,
@@ -186,17 +193,17 @@ variable {c : Cfg} (Fs Gs : OuterFns) (u m : ℕ → ℝ) (t : ℕ)
 lemma idealZ_mu : idealZ c Fs Gs u m (5 * t) = m (muI t) := by
   rw [idealZ_eq]
   unfold evIdeal
-  rw [if_pos (by omega), show 5 * t / 5 = t by omega]
+  rw [ite_eq_left (by omega), show 5 * t / 5 = t by omega]
 
 lemma idealZ_out : idealZ c Fs Gs u m (5 * t + 2) = m (oI t) := by
   rw [idealZ_eq]
   unfold evIdeal
-  rw [if_neg (by omega), if_neg (by omega), if_pos (by omega), show (5 * t + 2) / 5 = t by omega]
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega), show (5 * t + 2) / 5 = t by omega]
 
 lemma idealZ_tau : idealZ c Fs Gs u m (5 * t + 4) = m (tauI t) := by
   rw [idealZ_eq]
   unfold evIdeal
-  rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega),
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
     show (5 * t + 4) / 5 = t by omega]
 
 end Mom
@@ -306,13 +313,13 @@ lemma piv_slope_ne (hφ : JointPL (idealPhi c Fs Gs)) {j u : ℕ} (hju : j < u) 
 lemma piv_row_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
     pRow c T Fs Gs u (Function.update ξ j x) i = pRow c T Fs Gs u ξ i := by
   have hiu : i < u := hi.trans j.isLt
-  simp only [eg, dif_pos hiu]
+  simp only [eg, dite_eq_left hiu]
   exact stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
 
 lemma piv_row_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
     pRow c T Fs Gs u (Function.update ξ j x) j
       = pRow c T Fs Gs u ξ j + GenX.pg (pTh c T Fs Gs u) 0 j j * (x - ξ j) := by
-  simp only [eg, dif_pos j.isLt]
+  simp only [eg, dite_eq_left j.isLt]
   exact zG_update_self _ _ _ _ _ ξ j x
 
 lemma mvRow_lt {u t : ℕ} (hj : bI t < u) (ξ : Fin u → ℝ) (y : ℝ) {i : ℕ} (hi : i < bI t) :
@@ -374,7 +381,7 @@ lemma zeroRow_spec {u t : ℕ} (hu : muI t ≤ u) (hP : ∀ r < t, Piv c T Fs Gs
       have hL := piv_slope_ne (T := T) hφ hbt (hP t (by omega))
       have hstep : ∀ l, zeroRow (c := c) (T := T) (Fs := Fs) (Gs := Gs) u l (t + 1) = mvRow c T Fs Gs t hbt
           (zeroRow u l t) (c.η * idealZ c Fs Gs (pRow c T Fs Gs u (zeroRow u l t)) mo (5 * t + 3)) := fun l => by
-        rw [zeroRow, dif_pos hbt]
+        rw [zeroRow, dite_eq_left hbt]
       refine ⟨fun l => ?_, fun l r hr => ?_⟩
       · rw [hstep, mvRow_zero]
         exact h0 l
@@ -393,7 +400,7 @@ lemma zeroRow_spec {u t : ℕ} (hu : muI t ≤ u) (hP : ∀ r < t, Piv c T Fs Gs
 
 variable (hη : c.η ≠ 0) (hγ : c.γ ≠ 0)
   (hinj : Function.Injective c.act) (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2)
-  (hdl : ∀ f, c.dl f ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1)
+  (hdl : ∀ t < T, c.dl (fLim c T Fs Gs t) ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1)
 include hη hγ hinj hdact hdact2 hdl hβ0 hβ1
 
 /-- **Every pivot of a use of W is nonzero**: the forward use at step t ≤ T and the transposed one (t < T). -/
@@ -486,7 +493,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
             funext fun r => by split_ifs <;> first | rfl | (simp only [ym]; field_simp; ring)
           have h4 := mul_left_cancel₀ hη (sub_right_injective h2)
           rw [e1, e2] at h4
-          exact AdamMlp.piv_adS_flip hc.adam hβ0 hβ1 g hDh h4
+          exact AdamMlp.piv_adS_flip hc.adam.regA hβ0 hβ1 g hDh h4
         · -- a trained gain: at a row whose earlier gain gradients vanish (`zeroRow`) and whose h1 stays in a window
           -- where act is nearly a nonzero constant A, the newest gain update takes two values gp ≠ gq while
           -- act(h1_(t'+1)) ≈ A at both row values
@@ -495,11 +502,11 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
           set e : ℝ → Fin (t' + 1) → ℝ := fun q r => if (r : ℕ) = t' then q else 0 with he
           set gp := c.γ - c.ηG * adS c (e 1)
           set gq := c.γ - c.ηG * adS c (e (-1))
-          have hgpq : gp ≠ gq := fun h => AdamMlp.piv_adS_flip hc.adam hβ0 hβ1 (fun _ => 0) one_ne_zero
+          have hgpq : gp ≠ gq := fun h => AdamMlp.piv_adS_flip hc.adam.regA hβ0 hβ1 (fun _ => 0) one_ne_zero
             (mul_left_cancel₀ hG0 (sub_right_injective h))
           have hk : 0 < |gp - gq| := abs_pos.2 (sub_ne_zero.2 hgpq)
-          obtain ⟨B1, hB10, hB1⟩ := AdamMlp.Uf_bound hc.adam t'
-          obtain ⟨B2, hB20, hB2⟩ := AdamMlp.Uf_bound hc.adam (t' + 1)
+          obtain ⟨B1, hB10, hB1⟩ := AdamMlp.Uf_bound hc.adam.regA t'
+          obtain ⟨B2, hB20, hB2⟩ := AdamMlp.Uf_bound hc.adam.regA (t' + 1)
           set ε := |gp - gq| * |A| / (|gp - gq| + 2 * |gp| + 1)
           have hεlt : ε < |A| := by
             rw [div_lt_iff₀ (by positivity)]
@@ -571,8 +578,9 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
   have hjs : ∀ s < bI t, cls (aMat T) aTr s = cls (aMat T) aTr (bI t) → s < fI t := by
     intro s hs hcl
     have hcs := piv_cls_bI T (hs.trans hBK) hcl
-    unfold fI bI at *; omega
-  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.adam t
+    unfold fI bI at *
+    omega
+  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.adam.regA t
   set u := bI t with hu
   set mo := pMom c T Fs Gs u
   set R : ℝ := 1 + |c.η| * B with hR
@@ -617,16 +625,21 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
     ring
   rw [hval]
   intro h
-  exact hya (mul_left_cancel₀ (mul_ne_zero (hdl _) hv0) h)
+  have hl : c.dl (idealZ c Fs Gs r0 mo (5 * t + 2)) ≠ 0 := by
+    rw [idealZ_oI]
+    exact hdl t htT'
+  exact hya (mul_left_cancel₀ (mul_ne_zero hl hv0) h)
 
 end Piv
 
 /-- **The pivots of every use of W for the consistent pair (Fstar, Gstar)** are nonzero. Hypotheses: Reg c; η ≠ 0; γ ≠ 0; act injective; act' never 0 and not constant;
-    ℓ' never 0; 0 ≤ β₁ < 1. -/
+    ℓ' ≠ 0 at the limit outputs; 0 ≤ β₁ < 1. -/
 theorem allPivots_star {c : Cfg} (hc : Reg c) (T : ℕ) (hη : c.η ≠ 0) (hγ : c.γ ≠ 0)
     (hinj : Function.Injective c.act) (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2)
-    (hdl : ∀ f, c.dl f ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) : AllPivots c T (Fstar c T) (Gstar c T) :=
-  have h := piv_all hc (outerPL_star T hc).1 (outerPL_star T hc).2 hη hγ hinj hdact hdact2 hdl hβ0 hβ1
+    (hdl : ∀ t < T, c.dl (fLim c T (Fstar c T) (Gstar c T) t) ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) :
+    AllPivots c T (Fstar c T) (Gstar c T) :=
+  have hF := outerPL_star hc.regA (AdamMlp.lipWF_fnE hc.dact).wf (fun _ => rfl) T
+  have h := piv_all hc hF.1 hF.2 hη hγ hinj hdact hdact2 hdl hβ0 hβ1
   ⟨fun t ht => (h t ht).1, fun t ht => (h t ht.le).2 ht⟩
 
 end TensorEngine.Programs.NormAdamExec

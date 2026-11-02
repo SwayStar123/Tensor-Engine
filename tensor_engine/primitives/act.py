@@ -4,12 +4,13 @@ from __future__ import annotations
 import functools
 from fractions import Fraction
 
-from .. import provenance, rulelang, rules
+from .. import claims, provenance, rulelang, rules
 from ..activations import ACTIVATIONS
 from ..capture import Law
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
+from ..netsor import Nonlin, Outside
 from ..rulelang import Case, Input, Str, Var, claim, present
 from .base import Primitive
 from .dependence import pointwise
@@ -125,6 +126,18 @@ class Act(Primitive):
     def noncancelling(self, op):
         return ACTIVATIONS[op.attrs["fn"]].strictly_positive
 
+    def coherence_sign(self, op, own):
+        """A monotone phi keeps each term's sign. A trained matrix reading its output has an own-update term that
+        reads E[phi(h) phi(h')], >= 0 at every constant for a one-signed phi and for an odd one by pairing (proved at
+        every depth for a strictly increasing C^1 phi, `claims.SOUNDNESS_STAGE1`; `assumptions.readout_coherence`)."""
+        fn = op.attrs["fn"]
+        a = ACTIVATIONS[fn]
+        if not a.monotone:
+            return f"{fn} is not monotone"
+        if own and not (a.odd or a.one_signed):
+            return f"{fn} feeds a trained matrix and is neither odd nor of one sign"
+        return None
+
     def carried(self, op):
         return op.inputs
 
@@ -157,6 +170,16 @@ class Act(Primitive):
             bound = a + b * x.size_in(n)
             return bound if cap is None else least(bound, cap)
         return OpBound((norm,), (const(act.lipschitz),), size(norm), norm, also={"max": size("max")})
+
+    def netsor(self, op, ctx):
+        """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""
+        fn = op.attrs["fn"]
+        claim = getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
+        lipschitz = dict(claim.constants).get(fn)
+        if lipschitz is None:
+            return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")
+        phi0 = abs(float(ACTIVATIONS[fn].numpy(0.0)))
+        return Nonlin(fn, lipschitz, phi0, ACTIVATIONS[fn].homogeneity_claim)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):

@@ -1,18 +1,23 @@
 """Exact network facts needed to transfer program-array limits to iid network weights."""
 from __future__ import annotations
 
-from .adam_batch import lean_ns as adam_batch_ns
+from .adam_batch import RELU_HYP, lean_ns as adam_batch_ns
+from .adam_relu import dl_star
 from .muon_batch import MOM_STAR, TRAINED_LIMIT, lean_ns as muon_batch_ns
+from .batch_limit import FRESH_COVER
 from .core import Claim, claim_exports
-from .norm_adam import EPS0_FLOOR, EPS0_HYPS
+from .stable_degree import all_degrees_identity
+from .norm_adam import EPS0_FLOOR, EPS0_HYPS, RELU_HYP_L, RELU_HYP_L0
 
 AREA = "NetLaw"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.NormNet",
-                "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NetLaw.Batch",
+LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam",
+                "TensorEngine.Proofs.NetLaw.NormNet",
+                "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.AdamBatch.ReluLimit",
+                "TensorEngine.Proofs.NetLaw.Batch",
                 "TensorEngine.Proofs.NetLaw.MuonBatch", "TensorEngine.Proofs.NetLaw.AttentionAdam",
                 "TensorEngine.Proofs.NormAdam.Eps0",
                 "TensorEngine.Proofs.AdamRelu.Cfg", "TensorEngine.Proofs.BatchLimit.ReluDefs",
-                "TensorEngine.Proofs.BatchLimit.Trained")
+                "TensorEngine.Proofs.BatchLimit.ReluFresh", "TensorEngine.Proofs.BatchLimit.Trained")
 # plumbing of the iid-network-law transport: unused input column, initial columns and weight laws, bad-event measurability
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.GenX.netOut_replace_second", "Programs.GenX.sgdRun_replace_second",
@@ -94,15 +99,38 @@ ADAM_MLP_T_STEPS_NETWORK_LAW = Claim(
     used_by="the limit of `adam_mlp_t_steps_limit` for the network's own iid-Gaussian initialization",
     statement=("The conclusions of `adam_mlp_t_steps_limit` under the iid NETWORK law: initial U (n × 2), W (n × n), "
                "v (n) with iid N(0, 1) entries (`netLawD 2`) and zero Adam moments (`AdamMlp.networkState`), trained on "
-               "x0 = (1, 0) by t ≤ T executed μP Adam steps. Same hypothesis (`Reg c`; no pivot condition). Then the "
+               "x0 = (1, 0) by t ≤ T executed μP Adam steps. Same hypotheses (`RegA c`, act' bounded and Lipschitz; act "
+               "need not be bounded; no pivot condition). Then the "
                "output converges in probability to E[v*_t act(h2*_t)] and every degree-1 "
                "pseudo-Lipschitz average of h1_t, act(h1_t), h2_t, v_t, δh2_t (`stateQ`) converges to its limit "
-               "expectation. Non-vacuity: `adam_mlp_tanh_logistic` (tanh meets `Reg`)."),
+               "expectation. Non-vacuity: `adam_mlp_tanh_logistic` (tanh meets `Reg`, hence these)."),
     terms=(),
     lean_identity=f"""
-∀ (c : {_A}Cfg) (T : ℕ), {_A}Reg c →{_ADAM_NETLAW}
+∀ (c : {_A}Cfg) (T : ℕ), {_A}RegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → Programs.GenX.Lip c.dact →{_ADAM_NETLAW}
 """,
 )
+
+_DEGREE_NETLAW = f"""∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L p → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |(∑ i, f fun d =>
+        {_A}stateQ c ({_A}run c ({_A}networkState θ) (sel d).2) (sel d).1 i) / n
+      - ∫ ξ, f (fun d => {_A}trainQ c (sel d).1 (sel d).2 {_STAR}) ∂(Programs.stdPi ({_A}K T))|}})
+      Filter.atTop (nhds 0)"""
+
+ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW = Claim(
+    name="adam_net_avg_all_degrees_network_law",
+    used_by="the degree-p limits of `adam_net_avg_all_degrees` for the network's own iid-Gaussian initialization",
+    statement=("`adam_net_avg_all_degrees` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) "
+               "entries (`netLawD 2`) and zero Adam moments, trained on x0 = (1, 0) by t ≤ T executed μP Adam steps. Same "
+               "four cases and hypotheses (`Reg c` with nonzero transposed pivots before every selected h2_t, t ≥ 1; no "
+               "pivot hypothesis when no selected quantity is h2_t at t ≥ 1; the class of `adam_transposed_pivots`; "
+               "tanh with the logistic loss, for every selection). Conclusion: for every p, every pseudo-Lipschitz f of degree p, "
+               "(1/n) sum_i f(q_sel(i)) of the network (`stateQ`) converges in probability to E f(q_sel at the limit "
+               "row). The program-array statement `ConvDeg p` is exactly this for each f, so it transports through "
+               "`avg_netLaw`; the pivot hypothesis is a proof device, as there."),
+    terms=(),
+    lean_identity=all_degrees_identity(_DEGREE_NETLAW),
+)
+
 
 _N = "Programs.NormAdamExec."
 _NRUN = f"({_N}run c (Programs.NormAdam.netState c θ) t)"
@@ -140,8 +168,9 @@ NORM_MLP_ADAM_T_STEPS_NETWORK_LAW = Claim(
     statement=("The conclusions of `norm_mlp_adam_t_steps_limit` under the iid NETWORK law: initial U (n × 2), "
                "W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`), gain γ and zero Adam moments "
                "(`NormAdam.netState`), trained on x0 = (1, 0) by t ≤ T executed μP Adam steps of the RMS-normalised "
-               "MLP with a trained gain (`NormAdam.run`). Same hypotheses (`AdamMlp.Reg c.adam`: act, act', ℓ' "
-               "Lipschitz, act and act' bounded, 0 < β₂ < 1, ε_Adam > 0; ε_norm > 0; no pivot condition). Then the output "
+               "MLP with a trained gain (`NormAdam.run`). Same hypotheses (`AdamMlp.RegA c.adam`: act, ℓ' Lipschitz, "
+               "0 < β₂ < 1, ε_Adam > 0; act' bounded and Lipschitz; act need not be bounded; ε_norm > 0; no pivot "
+               "condition). Then the output "
                "converges in probability to E[v*_t act(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, "
                "x1_t, h2_t, v_t, δh2_t and the gain g_t (`NormAdamExec.stateQ`) converges to its limit expectation. "
                "Proof: U's second column is unused at x0 (`NormAdamExec.run_replace_second`), the run is measurable, and the read-off "
@@ -149,7 +178,8 @@ NORM_MLP_ADAM_T_STEPS_NETWORK_LAW = Claim(
                "Non-vacuity: `norm_mlp_adam_tanh_logistic`."),
     terms=(),
     lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 < c.εNorm →{_NORM_NETLAW}
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.RegA c.adam → (∃ B, ∀ x, |c.dact x| ≤ B) →
+  Programs.GenX.Lip c.dact → 0 < c.εNorm →{_NORM_NETLAW}
 """,
 )
 
@@ -158,8 +188,8 @@ NORM_MLP_ADAM_EPS0_NETWORK_LAW = Claim(
     used_by="the limit of `norm_mlp_adam_eps0_limit` (ε_norm = 0 included) for the network's own iid-Gaussian initialization",
     statement=("The floor and limit conclusions of `norm_mlp_adam_eps0_limit` (not its bad-event clause, which follows from "
                "the act² average limit > δ) under the iid NETWORK law (`netLawD 2`, gain γ, zero "
-               "Adam moments, `NormAdam.netState`), same hypotheses (Adam part regular, ε_norm ≥ 0, act bounded away "
-               "from 0 on a half-line; no pivot condition): some δ₀ > 0 "
+               "Adam moments, `NormAdam.netState`), same hypotheses (Adam part `RegA`, act' bounded and Lipschitz, "
+               "ε_norm ≥ 0, act bounded away from 0 on a half-line; no pivot condition): some δ₀ > 0 "
                "such that for every δ ∈ (0, δ₀], δ lies below every limit moment μ*_t (t ≤ T) of `clip c δ`, and the "
                "output and every degree-1 "
                "pseudo-Lipschitz average of the trained quantities (`stateQ`) after t ≤ T executed μP Adam steps "
@@ -169,6 +199,35 @@ NORM_MLP_ADAM_EPS0_NETWORK_LAW = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {EPS0_HYPS}
+  {EPS0_FLOOR}{_norm_netlaw(_NCLIP)}
+""",
+)
+
+NORM_MLP_ADAM_RELU_NETWORK_LAW = Claim(
+    name="norm_mlp_adam_relu_network_law",
+    used_by="the limit of `norm_mlp_adam_relu_limit` for the relu normalised network's own iid-Gaussian initialization",
+    statement=("The conclusions of `norm_mlp_adam_relu_limit` under the iid NETWORK law (`netLawD 2`, gain γ, zero Adam "
+               "moments, `NormAdam.netState`, as `norm_mlp_adam_t_steps_network_law`), under the same hypotheses: act = "
+               "relu, act' = `NonSmooth.heav`, ℓ' Lipschitz and nonzero at the limit outputs (t < T), η ≠ 0 or η_G ≠ 0, "
+               "γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0. Proof: `norm_mlp_adam_relu_limit` and `NormAdamExec.out_netLaw` / "
+               "`avg_netLaw` (relu' is measurable, not Lipschitz). Non-vacuity: `norm_mlp_adam_relu_logistic`."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {RELU_HYP_L} 0 < c.εNorm →{_NORM_NETLAW}
+""",
+)
+
+NORM_MLP_ADAM_RELU_EPS0_NETWORK_LAW = Claim(
+    name="norm_mlp_adam_relu_eps0_network_law",
+    used_by=("the limit of `norm_mlp_adam_relu_eps0_limit` (ε_norm = 0 included) for the relu normalised network's own "
+             "iid-Gaussian initialization"),
+    statement=("The floor and limit conclusions of `norm_mlp_adam_relu_eps0_limit` (not its bad-event clause) under the "
+               "iid NETWORK law, as `norm_mlp_adam_eps0_network_law`, under the same hypotheses as "
+               "`norm_mlp_adam_relu_eps0_limit` (ε_norm ≥ 0). Proof: the transport `NormAdamExec.out_netLaw` / "
+               "`avg_netLaw` applied to `norm_mlp_adam_relu_eps0_limit`. Non-vacuity: `norm_mlp_adam_relu_logistic`."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {RELU_HYP_L0} 0 ≤ c.εNorm →
   {EPS0_FLOOR}{_norm_netlaw(_NCLIP)}
 """,
 )
@@ -241,15 +300,15 @@ ADAM_RELU_T_STEPS_NETWORK_LAW = Claim(
                "W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`) and zero Adam moments (`AdamMlp.networkState`), "
                "trained on x0 = (1, 0) by t ≤ T executed μP Adam steps with momentum of the relu MLP "
                "(`AdamRelu.rcfg`: act = relu, act' = 1[· > 0], relu'(0) = 0 as torch). Same hypotheses (ℓ' Lipschitz "
-               "and never 0; η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; ε > 0). Then the output converges in probability to "
-               "E[v*_t relu(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, relu(h1_t), h2_t, v_t, "
+               "and ℓ'(f*_t) ≠ 0 at the limit outputs, t < T; η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; ε > 0). Then the "
+               "output converges in probability to E[v*_t relu(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, relu(h1_t), h2_t, v_t, "
                "δh2_t (`AdamMlp.stateQ`) converges to its limit expectation. Proof: the transport of "
                "`adam_mlp_t_steps_network_law` (`AdamMlp.out_netLaw`, `avg_netLaw`) needs only measurable act, act', "
                "ℓ' (relu' is measurable, not continuous). Non-vacuity (second conjunct): the logistic loss's ℓ' is "
                "Lipschitz and never 0."),
     terms=(),
     lean_identity=f"""
-(∀ (dl : ℝ → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
+(∀ (dl : ℝ → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ), Programs.GenX.Lip dl → {dl_star("e0")} → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
   0 < β₂ → β₂ < 1 → 0 < e0 →
   let c := Programs.AdamRelu.rcfg dl η β₁ β₂ e0{_ADAM_NETLAW}) ∧
 (Programs.GenX.Lip Programs.GenX.dlogistic ∧ ∀ f, Programs.GenX.dlogistic f ≠ 0)
@@ -292,6 +351,8 @@ BATCH_MLP_T_STEPS_NETWORK_LAW = Claim(
 {_BCONCL}""",
 )
 
+_ABATCH_RELU_HYP = adam_batch_ns(RELU_HYP)
+
 _ARUN = "(§run c (§networkStateD θ) t)"
 _ASTAR = "(§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ)"
 
@@ -302,11 +363,12 @@ BATCH_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
     statement=("The output conclusion of `batch_relu_mlp_t_steps` and the conclusions of "
                "`batch_relu_trained_averages` under the iid NETWORK law (`GenX.netLawD`), trained by t ≤ T executed "
                "batch SGD steps from those weights (`BatchLimit.Cfg.netRun`) with act = relu, act' = relu' = "
-               "1[· > 0]. Same hypotheses: every ℓ'_b Lipschitz and no atom at the kinks (`KinksOK`, assumed, not "
-               "proved, as there); no pivot hypothesis. Then on every batch or evaluation input b < B + E the output "
+               "1[· > 0]. Same hypotheses: every ℓ'_b Lipschitz and no atom at the kinks (`KinksOK`, assumed here; "
+               "discharged by `batch_relu_kinks_ok`, see `batch_relu_network_law_fresh`); no `NonDegenerateG` "
+               "hypothesis. "
+               "Then on every batch or evaluation input b < B + E the output "
                "converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first layer, second "
-               "layer and readout weights converge to their Gaussian limits. Conditional: no Lean witness that `KinksOK` "
-               "holds for any `BatchLimit.Cfg`, at any B, so the conclusion may be vacuous."),
+               "layer and readout weights converge to their Gaussian limits."),
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
@@ -314,21 +376,39 @@ BATCH_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
 {_BCONCL}""",
 )
 
-ADAM_BATCH_NETWORK_LAW = Claim(
-    name="adam_batch_network_law",
-    used_by="the limits of `adam_batch_limit` (batch Adam, B ≥ 1) for the network's own iid-Gaussian initialization",
-    statement=("The conclusions of `adam_batch_limit` under the iid NETWORK law: U (n × d), W (n × n), v (n) "
-               "independent with iid N(0, 1) entries (`GenX.netLawD`) and zero Adam moments "
-               "(`AdamBatch.networkStateD`), trained on the batch by t ≤ T executed μP Adam steps (`AdamBatch.run`). "
-               "Same hypothesis (`AdamBatch.Reg c`; no pivot condition). Then the output on every training input "
-               "converges in "
-               "probability to E[v*_t act(h2*_(t,b))] and every degree-1 pseudo-Lipschitz average of the trained "
-               "quantities (`AdamBatch.netQState`) converges to its limit expectation. Proof: `AdamBatch.init` is the "
-               "network read from d + 2 distinct program blocks (`AdamBatch.init_eq`), whose law is `netLawD` "
-               "(`GenX.matsLaw_map_blockNetworkD`); the run is measurable (`AdamBatch.measurable_run`)."),
+BATCH_RELU_NETWORK_LAW_FRESH = Claim(
+    name="batch_relu_network_law_fresh",
+    used_by=("executed batch relu SGD under the engine's μP rules from the network's own iid-Gaussian initialization "
+             "has an infinite-width limit with no `NonDegenerateG` hypothesis"),
+    statement=("`batch_relu_mlp_t_steps_network_law` with KinksOK replaced by hX, FwdFresh and BwdFresh as defined in "
+               "`batch_relu_kinks_ok` (not claimed necessary). " + FRESH_COVER + " Then on every batch or "
+               "evaluation input b < B + E the output converges in probability to f*_(tP+b), and the averages of "
+               "Lipschitz φ of the first layer, second layer and readout weights converge to their Gaussian limits."),
     terms=(),
-    lean_identity=adam_batch_ns(f"""
-∀ {{d : ℕ}} (c : §Cfg d) (T : ℕ), §Reg c →
+    lean_identity=f"""
+∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  (0 < c.T → ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → c.FwdFresh → c.BwdFresh →
+  ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
+{_BCONCL}""",
+)
+
+BATCH_RELU_NETWORK_LAW_ONE_STEP = Claim(
+    name="batch_relu_network_law_one_step",
+    used_by=("executed batch relu SGD under the engine's μP rules after one step (T = 1) from the network's own "
+             "iid-Gaussian initialization has an infinite-width limit with no pivot hypothesis"),
+    statement=("`batch_relu_mlp_t_steps_network_law` at T = 1 with KinksOK replaced by nonzero inputs (hX: every input "
+               "x_b, b < B + E, has a nonzero entry; for an evaluation input a layout artefact), no freshness "
+               "hypothesis (`batch_relu_kinks_ok_one_step`). Then on every batch or evaluation input b < B + E the "
+               "output converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first layer, "
+               "second layer and readout weights converge to their Gaussian limits."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : BatchLimit.Cfg), c.T = 1 → c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  (∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
+{_BCONCL}""",
+)
+
+_ABATCH_NL = adam_batch_ns(f"""
   (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLawD d n {{θ | ε ≤ |BatchLimit.netOut c.act {_ARUN}.W {_ARUN}.U
         {_ARUN}.v (c.xs b)
@@ -339,7 +419,57 @@ ADAM_BATCH_NETWORK_LAW = Claim(
         §netQState c (§run c (§networkStateD θ) (sel e).2.1) (sel e).1 (sel e).2.2 i) / n
       - ∫ ξ, f (fun e => §trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 {_ASTAR}) ∂(Programs.stdPi (§K c.B d T))|}})
       Filter.atTop (nhds 0))
-"""),
+""")
+
+ADAM_BATCH_NETWORK_LAW = Claim(
+    name="adam_batch_network_law",
+    used_by="the limits of `adam_batch_limit` (batch Adam, B ≥ 1) for the network's own iid-Gaussian initialization",
+    statement=("The conclusions of `adam_batch_limit` under the iid NETWORK law: U (n × d), W (n × n), v (n) "
+               "independent with iid N(0, 1) entries (`GenX.netLawD`) and zero Adam moments "
+               "(`AdamBatch.networkStateD`), trained on the batch by t ≤ T executed μP Adam steps (`AdamBatch.run`). "
+               "Same hypotheses as `adam_batch_limit` (`AdamBatch.RegA c`, act' Lipschitz and bounded; no pivot "
+               "condition). Then the output on every training input "
+               "converges in "
+               "probability to E[v*_t act(h2*_(t,b))] and every degree-1 pseudo-Lipschitz average of the trained "
+               "quantities (`AdamBatch.netQState`) converges to its limit expectation. Proof: `AdamBatch.init` is the "
+               "network read from d + 2 distinct program blocks (`AdamBatch.init_eq`), whose law is `netLawD` "
+               "(`GenX.matsLaw_map_blockNetworkD`); the run is measurable (`AdamBatch.measurable_run`)."),
+    terms=(),
+    lean_identity=adam_batch_ns("""
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §RegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → Programs.GenX.Lip c.dact →""") + _ABATCH_NL,
+)
+
+ADAM_BATCH_RELU_NETWORK_LAW = Claim(
+    name="adam_batch_relu_network_law",
+    used_by=("the limits of `adam_batch_relu_limit_disjoint` (relu, batch Adam, nonzero inputs with disjoint supports) "
+             "for the network's own iid-Gaussian initialization"),
+    statement=("The conclusions of `adam_batch_relu_limit_disjoint` under the iid NETWORK law (`GenX.netLawD`, "
+               "`AdamBatch.networkStateD`, as `adam_batch_network_law`), under the same hypotheses: act = relu, act' = "
+               "relu' = `NonSmooth.heav`, ℓ'_b Lipschitz and nonzero at the limit outputs f*_(t,b), η ≠ 0, 0 ≤ β₁ < 1, "
+               "0 < β₂ < 1, ε > 0, every "
+               "input nonzero with pairwise DISJOINT supports (a proof device of unknown necessity; it forces B ≤ d; "
+               "the witness `adam_batch_relu_witness` is one-hot). Proof: `adam_batch_relu_limit_disjoint` and "
+               "`AdamBatch.adam_batch_out_netLaw_of` / `adam_batch_avg_netLaw_of` (relu' is measurable, not "
+               "Lipschitz)."),
+    terms=(),
+    lean_identity=adam_batch_ns("""
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ), """) + _ABATCH_RELU_HYP + _ABATCH_NL,
+)
+
+ADAM_BATCH_RELU_LIMIT_NETWORK_LAW = Claim(
+    name="adam_batch_relu_limit_network_law",
+    used_by=("the limits of `adam_batch_relu_limit` (relu, batch Adam, `NullTop` as a hypothesis, so repeated, "
+             "overlapping or cancelling batches where `NullTop` holds) for the network's own iid-Gaussian initialization"),
+    statement=("The conclusions of `adam_batch_relu_limit` under the iid NETWORK law (`GenX.netLawD`, "
+               "`AdamBatch.networkStateD`, as `adam_batch_network_law`), under its hypotheses: act = relu, act' = "
+               "relu' = `NonSmooth.heav`, ℓ'_b Lipschitz, 0 < β₂ < 1, ε > 0, `NullTop`; no condition on η, β₁, the inputs "
+               "or the labels. Proof: `adam_batch_relu_limit` and `AdamBatch.adam_batch_out_netLaw_of` / "
+               "`adam_batch_avg_netLaw_of` (relu' is measurable, not Lipschitz); "
+               "`adam_batch_relu_network_law` is the instance with `NullTop` from disjoint supports."),
+    terms=(),
+    lean_identity=adam_batch_ns("""
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
+  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε → §NullTop c T →""") + _ABATCH_NL,
 )
 
 _MRUND = "(§muRunD C μ ks act dact dl η lam ε0 θ t)"
@@ -420,6 +550,33 @@ MUON_MLP_T_STEPS_NETWORK_LAW = Claim(
 """,
 )
 
+def _eps0_out(eps0: str) -> str:
+    """The executed output after one step in the witness of `muon_eps0_degenerate_no_limit`, from the network weights θ."""
+    run = f"(Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) id 0 lam {eps0} θ 1)"
+    return f"Programs.GenX.netOut id {run}.2.1 {run}.1 {run}.2.2.1 ![1, 0]"
+
+
+MUON_EPS0_NETWORK_LAW = Claim(
+    name="muon_eps0_network_law",
+    used_by=("`muon_eps0_degenerate_no_limit` for the network's own iid-Gaussian initialization: the hypothesis "
+             "`0 < ε0 ∨ τ*_w > 0` of `muon_mlp_t_steps_network_law` cannot be removed there either (the same witness)"),
+    statement=("The witness of `muon_eps0_degenerate_no_limit` (T = 1, μ = 0, act = id, act' = 1, η = 0, ℓ' = id, x0 = "
+               "(1, 0), any ks, λ ≠ 0) under the iid NETWORK law (`netLawD 2`; initial U, W, v iid N(0, 1), executed "
+               "`Muon.muRun`): at ε0 = 0 the executed output after one step has no limit in probability, and for every "
+               "ε0 > 0 it tends to 0. Proof: `muon_eps0_degenerate_no_limit`'s argument (the output is odd under "
+               "v ↦ −v, `netLawD_flipV`, and moves by |λ| s_ks along sign f_0) carried out directly under `netLawD 2`; "
+               "`muon_eps0_degenerate_no_limit` is the same statement on the program's arrays (`matsLaw`), related by "
+               "`cvP_matsLaw_iff_netLawD`."),
+    terms=(),
+    lean_identity=f"""
+∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 →
+  (∀ c : ℝ, ¬ ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |{_eps0_out("0")} - c|}})
+      Filter.atTop (nhds 0)) ∧
+  (∀ ε0 : ℝ, 0 < ε0 → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤
+      |{_eps0_out("ε0")} - 0|}}) Filter.atTop (nhds 0))
+""",
+)
+
 _RRUN = f"(Programs.GenX.sgdRun Ops.relu {_NS}.heav dl η θ t)"
 _RTH = ("(Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) "
         f"(Programs.GenX.tPhi Ops.relu {_NS}.heav dl η T) (Programs.GenX.tPsi Ops.relu {_NS}.heav dl η T) "
@@ -492,16 +649,24 @@ CLAIMS: tuple[Claim, ...] = (
     ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN,
     NETSOR_MLP_T_STEPS_NETWORK_LAW,
     ADAM_MLP_T_STEPS_NETWORK_LAW,
+    ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW,
     NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
     NORM_MLP_ADAM_EPS0_NETWORK_LAW,
+    NORM_MLP_ADAM_RELU_NETWORK_LAW,
+    NORM_MLP_ADAM_RELU_EPS0_NETWORK_LAW,
     NORM_MLP_T_STEPS_NETWORK_LAW,
     NORM_MLP_TANH_NETWORK_LAW,
     ADAM_RELU_T_STEPS_NETWORK_LAW,
     BATCH_MLP_T_STEPS_NETWORK_LAW,
     BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
+    BATCH_RELU_NETWORK_LAW_FRESH,
+    BATCH_RELU_NETWORK_LAW_ONE_STEP,
     ADAM_BATCH_NETWORK_LAW,
+    ADAM_BATCH_RELU_NETWORK_LAW,
+    ADAM_BATCH_RELU_LIMIT_NETWORK_LAW,
     MUON_BATCH_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,
+    MUON_EPS0_NETWORK_LAW,
     NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
     ATTENTION_ADAM_NETWORK_LAW,
 )
