@@ -452,10 +452,11 @@ def _register_shape_kernels() -> "torch.library.Library":
 
 @contextlib.contextmanager
 def _fast_zero_tangents():
-    """Forward-mode AD pads a missing tangent with an efficient zero tensor, whose add / mul take the result's shape from
-    the Meta kernel: torch's Python reference kernel there costs most of a nested JVP. Meanwhile a shape-only kernel
-    serves equal dtypes (a zero tensor reads only the shape and dtype, so values are unchanged). The override is
-    process-global while active (registered by the outermost use only), so no other thread may run torch ops meanwhile."""
+    """Forward-mode AD pads a missing tangent with an efficient zero tensor, whose add / mul take the result's shape
+    from the Meta kernel: torch's Python reference kernel there costs most of a nested JVP. Meanwhile a shape-only
+    kernel serves equal dtypes (a zero tensor reads only the shape and dtype, so values are unchanged). The override
+    is process-global while active (registered by the outermost use only), so no other thread may run torch ops
+    meanwhile."""
     if _FAST_ZERO["depth"] == 0:
         _FAST_ZERO["library"] = _register_shape_kernels()
     _FAST_ZERO["depth"] += 1

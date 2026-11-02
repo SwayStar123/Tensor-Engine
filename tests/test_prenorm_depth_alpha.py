@@ -45,7 +45,8 @@ def _share_derivations():
 
 def _observed(graph, derivation):
     return repr((derivation.issues, derivation.forward, derivation.delta, derivation.grad, derivation.stated,
-                 derivation.params, derivation.scales, derivation.factors, derivation.assumptions, [op.output.name for op in graph.ops]))
+                 derivation.params, derivation.scales, derivation.factors, derivation.assumptions,
+                 [op.output.name for op in graph.ops]))
 
 
 @pytest.mark.parametrize("fresh, args, others", [

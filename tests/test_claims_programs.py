@@ -720,8 +720,8 @@ def _prog_w3():
 
 
 def _run_m(prog, n, gen, keep=False, w=None):
-    """The executed NETSOR⊤+ program; returns (G-vars, moments m_0..m_K[, matrices]). ``w``: matrices drawn so far, shared
-    with the other programs run on the same draws (`_deg_runs`) and so kept."""
+    """The executed NETSOR⊤+ program; returns (G-vars, moments m_0..m_K[, matrices]). ``w``: matrices drawn so far,
+    shared with the other programs run on the same draws (`_deg_runs`) and so kept."""
     mat, tr, sig, inputs, _ = prog
     K = len(mat)
     shared = w is not None
@@ -1231,8 +1231,9 @@ def _draw_order(mat):
 
 @cache
 def _deg_runs(group, width, seeds, seed0):
-    """Per program of ``group``, ``seeds`` executed runs at ``width``: the programs of a group draw the same matrices in the
-    same order, so one draw serves them all (each program's runs are those of its own generator seeded ``seed0 + width``)."""
+    """Per program of ``group``, ``seeds`` executed runs at ``width``: the programs of a group draw the same matrices in
+    the same order, so one draw serves them all (each program's runs are those of its own generator seeded
+    ``seed0 + width``)."""
     progs = {name: _DEG_PROGS[name]() for name in group}
     assert len({_draw_order(prog[0]) for prog in progs.values()}) == 1
     gen = torch.Generator().manual_seed(seed0 + width)

@@ -2294,9 +2294,10 @@ class _RecordedAttrs:
 
 @contextlib.contextmanager
 def _attribute_accesses(active_reads):
-    """Record every ``attrs`` read of a graph object (`Op` declares ``attrs``, and `Tensor` reads its producer's; the descriptor is
-    installed on every graph class so a test's own ``attrs`` owner is tracked too) while ``active_reads`` is set,
-    through a descriptor only on that name: every other attribute access keeps the interpreter's own path."""
+    """Record every ``attrs`` read of a graph object (`Op` declares ``attrs``, and `Tensor` reads its producer's; the
+    descriptor is installed on every graph class so a test's own ``attrs`` owner is tracked too) while
+    ``active_reads`` is set, through a descriptor only on that name: every other attribute access keeps the
+    interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
@@ -2399,7 +2400,7 @@ def _gc_paused():
 
 
 def _node_numbers() -> dict:
-    """The number of each rule-set node in a fixed walk order: the node's id differs between processes, its number not."""
+    """The number of each rule-set node in a fixed walk order: its id differs between processes, its number not."""
     from tensor_engine.rulelang import walk
     from tensor_engine.rulelang.lean import rule_sets
     numbers: dict = {}
@@ -2900,7 +2901,7 @@ def test_serialization_caches_equal_fresh_formatting():
 
 @pytest.mark.slow
 def test_attribute_witness_search_restores_owner_attributes(monkeypatch):
-    supplemental = _attribute_supplemental_calls()                  # a fresh build per call: pin the one the search uses
+    supplemental = _attribute_supplemental_calls()      # a fresh build per call: pin the one the search uses
     monkeypatch.setattr(importlib.import_module(__name__), "_attribute_supplemental_calls", lambda: supplemental)
     candidates, _ = supplemental
     owners = {op: op.attrs.copy() for _, op in candidates}

@@ -1,4 +1,4 @@
-"""Share the project's Lean build outputs (`formal/.lake/build`) between machines through `lean-cache/<commit>` branches.
+"""Share the Lean build outputs (`formal/.lake/build`) between machines through `lean-cache/<commit>` branches.
 
     python tools/lean_cache.py fetch      # Mathlib cache, then the build of the nearest cached ancestor of HEAD
     python tools/lean_cache.py publish    # after `lake build` at a master commit: push it as `lean-cache/<commit>`
@@ -38,7 +38,8 @@ def cached_commits(remote: str) -> list[str]:
 
 def is_ancestor(commit: str, head: str) -> int:
     """0: an ancestor, 1: not one, otherwise `commit` is not in this clone."""
-    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, head], cwd=ROOT, capture_output=True).returncode
+    status = subprocess.run(["git", "merge-base", "--is-ancestor", commit, head], cwd=ROOT, capture_output=True)
+    return status.returncode
 
 
 def nearest(commits: list[str], head: str) -> str | None:

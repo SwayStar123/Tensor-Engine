@@ -805,7 +805,8 @@ def test_exact_dual_of_a_dependent_support_is_basic():
 
 def _random_forms(rng, count=40):
     value = lambda: F(rng.randint(-40, 40), rng.choice([1, 2, 3, 7, 1000]))
-    return [{i: value() for i in rng.sample(range(8), rng.randint(0, 6))} for _ in range(count)], [value() for _ in range(8)]
+    forms = [{i: value() for i in rng.sample(range(8), rng.randint(0, 6))} for _ in range(count)]
+    return forms, [value() for _ in range(8)]
 
 
 def test_dot_and_combination_equal_the_fraction_sums():

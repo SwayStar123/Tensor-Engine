@@ -62,7 +62,7 @@ _BUILD = ("import hashlib, importlib, json, sys\n"
 
 def payload(name: str, key: str, builder: str, args: tuple = ()) -> memoryview | bytes:
     """The bytes ``module:function(*args)`` returns, shared through the entry ``name`` at ``key``. The builder runs in
-    a fresh interpreter, so no patch of the caller reaches it, and the worker that waited on it keeps no build memory."""
+    a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory."""
     module, function = builder.split(":")
     if ROOT is None:
         return getattr(importlib.import_module(module), function)(*args)

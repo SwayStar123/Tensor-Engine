@@ -439,7 +439,8 @@ def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
     return None
 
 
-@lru_cache(maxsize=1 << 14)       # a DeepSeek derivation makes 16k distinct keys; results are shared: callers must not mutate a ray
+# a DeepSeek derivation makes 16k distinct keys; results are shared: callers must not mutate a ray
+@lru_cache(maxsize=1 << 14)
 def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
     """Return a nonnegative ray positive on every row, or None."""
     if any(not r.powers for r in rows):

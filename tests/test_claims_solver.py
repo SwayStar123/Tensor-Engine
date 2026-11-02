@@ -82,8 +82,8 @@ def test_retained_runtime_searches_are_kernel_checked():
     _, derivation, _, _ = certificates("PrenormTanhHalfSgd")
     searches = [certificate for certificate in derivation.certificates
                 if isinstance(certificate, sc.SearchCertificate)]
-    all_searches = [certificate for _, corpus, _, _ in map(certificates, CERTIFIED) for certificate in corpus.certificates
-                    if isinstance(certificate, sc.SearchCertificate)]
+    all_searches = [certificate for _, corpus, _, _ in map(certificates, CERTIFIED)
+                    for certificate in corpus.certificates if isinstance(certificate, sc.SearchCertificate)]
     text = lean_file("PrenormTanhHalfSgd")
     union_text = lean_file("AttentionUnitScoresAdam")
     for _, corpus, _, _ in map(certificates, CERTIFIED):

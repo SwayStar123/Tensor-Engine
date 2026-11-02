@@ -110,8 +110,8 @@ def test_a_fresh_entry_that_fails_its_checksum_is_an_error(root, monkeypatch):
 
 def test_the_default_sources_are_the_package_the_helpers_and_the_rulecheck_module(tmp_path, monkeypatch):
     for name in ("tensor_engine/rules.py", "tensor_engine/claims/core.py", "tensor_engine/data.json",
-                 "tensor_engine/__pycache__/rules.pyc", "tests/helper.py", "tests/conftest.py", "tests/test_rulecheck.py",
-                 "tests/test_other.py", "docs/note.py"):
+                 "tensor_engine/__pycache__/rules.pyc", "tests/helper.py", "tests/conftest.py",
+                 "tests/test_rulecheck.py", "tests/test_other.py", "docs/note.py"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text("")
     monkeypatch.setattr(disk_cache, "REPO", tmp_path)
@@ -141,7 +141,8 @@ def canonical(payloads):
 def test_a_corpus_hit_equals_a_fresh_build(root):
     fresh = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"]))
     builder = f"{shared.__name__}:_build_corpus_payloads"
-    built = shared._split_corpus_payloads(disk_cache.payload("corpus-test", "k", builder, (["frontier_stop_gradient"],)))
+    built = shared._split_corpus_payloads(
+        disk_cache.payload("corpus-test", "k", builder, (["frontier_stop_gradient"],)))
     hit = shared._split_corpus_payloads(disk_cache.payload("corpus-test", "k", "os:getcwd"))
     assert canonical(hit) == canonical(built) == canonical(fresh)
     assert len(canonical(fresh)[0]) > 1000

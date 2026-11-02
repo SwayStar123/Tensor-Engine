@@ -605,7 +605,7 @@ def _inverse_coherence(branch, experts, top, positions, uniform, seed):
 
 
 def test_the_shared_draws_give_each_case_its_own_measurement():
-    """Cases computed together equal each computed alone (the cache's key is every argument), and a changed seed misses."""
+    """Cases computed together equal each computed alone (the cache's key is every argument); a changed seed misses."""
     args = (4, 2, 3, 11)
     together = _inverse_coherences(*args, trials=200)
     assert together == {case: _inverse_coherences(*args, cases=(case,), trials=200)[case] for case in COHERENCE_CASES}
