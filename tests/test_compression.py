@@ -481,18 +481,35 @@ def test_a_mask_is_capped_by_the_keys_it_restricts():
     assert scores.producer.attrs["keys"] == probs.producer.attrs["keys"] == g.tensors["m"].producer.attrs["keys"] == Mono()
 
 
-def test_a_mask_growing_along_other_axes_than_its_keys_states_it_fits():
-    """A window growing with width over keys growing with seq: its own count, under the stated MASK_WITHIN_KEYS."""
-    from tensor_engine.primitives.keymask import MASK_WITHIN_KEYS
+def test_a_derived_count_growing_along_other_axes_than_its_keys_fails_closed():
+    """A window growing with width over keys growing with seq shows min(w, K) keys: no monomial, so a derived count is
+    refused; counts the caller gives (a traced mask's) are kept, also through the contraction's read."""
     g = Graph(seq=T)
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
-    mask = g.keymask(scores, "m", "window", count=g.dim("w", width=1)).producer
-    assert mask.attrs["keys"] == Mono.of(width=1)
-    assert MASK_WITHIN_KEYS in of(mask).stated(mask)
-    fixed = g.keymask(scores, "n", "window", count=2).producer
-    assert MASK_WITHIN_KEYS not in of(fixed).stated(fixed)
+    window = g.dim("w", width=1)
+    with pytest.raises(ValueError, match="grow differently by direction"):
+        g.keymask(scores, "m", "window", count=window)
+    given = g.keymask(scores, "given", "window", count=window, keys=window.size, queries=window.size)
+    g.softmax(given, "probs", mask="none")
+    assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (window.size, window.size)
+
+
+@pytest.mark.parametrize("given", [False, True], ids=["joined", "explicit"])
+def test_a_read_is_capped_by_each_contractions_own_pairs(given):
+    """A window of seq^1/2 over one key (alone, with explicit keys, or joined with seq memory keys): the one-key
+    contraction still reads one key."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q = g.linear(h, hd, "W_q")
+    local = g.contract(q, g.linear(h, hd, "W_k"), over=hd, name="local", keys=Mono())
+    scores = local if given else g.concat([local, g.contract(q, g.linear(h, hd, "W_m"), over=hd, name="memory")], (),
+                                          "joined", along="positions")
+    window = g.dim("w", seq=F(1, 2))
+    g.softmax(g.keymask(scores, "m", "window", count=window, keys=T if given else None), "probs", mask="none")
+    assert local.producer.attrs["keys"] == Mono()
 
 
 def test_a_mask_over_a_joined_mask_reads_each_parts_fewest_pairs():
@@ -618,7 +635,7 @@ def test_concat_along_positions_runs_on_activations_and_on_keys():
     from tensor_engine.primitives.keymask import conformance_graph
     g = conformance_graph()
     ops = {op.output.name: op for op in g.ops}
-    assert ops["scores"].kind == "concat" and of(ops["scores"]).pair_counts(ops["scores"]) == (Mono(), Mono(), True)
+    assert ops["scores"].kind == "concat" and of(ops["scores"]).pair_counts(ops["scores"])[:3] == (Mono(), Mono(), True)
     run = of(ops["scores"]).run
     a, b = torch.randn(2, 6, 6, 4), torch.randn(2, 6, 3, 4)            # pairwise: (batch, queries, keys, heads)
     assert run(ops["scores"], [a, b], None, None).shape == (2, 6, 9, 4)

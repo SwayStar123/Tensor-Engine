@@ -2869,7 +2869,9 @@ class _Builder:
             # The physical key count remains distinct from the number visible in each row.
         scores.producer.attrs["base_factor"] = float(scales[0])
         if mask == "window":
-            scores = self.g.keymask(scores, prefix + "_mask", "window", count=mask_count, queries=attending)
+            # the traced window's counts (each build's mask), as every traced extent
+            scores = self.g.keymask(scores, prefix + "_mask", "window", count=mask_count, queries=attending,
+                                    keys=mask_count.size if isinstance(mask_count, Dim) else ONE)
             mask = "none"
             keys = None
         probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, queries=attending, key_count=count)

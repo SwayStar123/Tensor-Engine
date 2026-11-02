@@ -712,10 +712,11 @@ def weight_std(op: Op, ctx) -> float:
 
 class PairCounts(NamedTuple):
     """How the keys each query sees (``keys``) and the queries that see each key (``queries``) grow; ``masked``: the
-    hidden pairs are masked scores (-inf, a key restriction), not zero weights."""
+    hidden pairs are masked scores (-inf, a key restriction), not zero weights; ``given``: stated by the caller."""
     keys: Mono
     queries: Mono
     masked: bool = False
+    given: bool = False         # stated by the caller (a traced mask's counts), not derived
 
 
 def pair_counts(t) -> PairCounts | None:
@@ -832,9 +833,9 @@ def read_by(op) -> None:
 
 def read_pairs(t) -> None:
     """Record a read of ``t``: each contraction behind it sums its gradient over the union of the pairs its reads see
-    (the largest counts; through key masks their pairs, `Keymask.keymask` caps them by the contraction's own)."""
+    (the largest counts; through key masks their pairs, capped by the contraction's own, else all of them)."""
     for op, shown in _reached(t):
-        shown = shown or own_counts(op)
+        shown = _capped(shown, own_counts(op), op)
         current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
                                                                 mono_max([op.attrs["queries"], shown.queries]))
         if not isinstance(current.keys, Mono) or not isinstance(current.queries, Mono):
@@ -843,11 +844,25 @@ def read_pairs(t) -> None:
         op.attrs.update(keys=current.keys, queries=current.queries)
 
 
+def _capped(shown: PairCounts | None, own: PairCounts, op) -> PairCounts:
+    """A read's pairs capped by the contraction's ``own``; where they grow along different axes, counts the caller gave
+    are kept and derived ones fail closed."""
+    if shown is None:
+        return own
+    capped = PairCounts(mono_min([shown.keys, own.keys]), mono_min([shown.queries, own.queries]))
+    if isinstance(capped.keys, Mono) and isinstance(capped.queries, Mono):
+        return capped
+    if shown.given:
+        return shown
+    raise ValueError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by direction")
+
+
 def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
     """The pairs both an outer restriction (``shown``) and a mask's ``counts`` show: the fewest."""
     if shown is None:
         return counts
-    tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]), True)
+    tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]), True,
+                         shown.given and counts.given)
     if not isinstance(tighter.keys, Mono) or not isinstance(tighter.queries, Mono):
         raise ValueError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
                          "by direction")
