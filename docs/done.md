@@ -5,11 +5,28 @@
   diagnostics. Lean carries prop and prop_grown separately (`rules.acting_routes`); the differential test compares all
   four channels. The stream's init-map part at alpha = 1 is bounded for Adam and Muon (`prenorm_stream_init_part_one`)
   only for histories independent of the blocks' last init matrices: not a theorem about gradient training.
+- **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
+  uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
+  claims area `UniformInTime`.
+- **Speed bundle (2026-11-01, task 49).** #46 and #60 on trains 4 and 5a, engine output byte-identical to master's
+  at each (both behaviour dumps; 19 frontier and 130 zoo derivations under 26 optimizers). `Claim.restricted` is
+  cached by identity; `rule_memo` records every context call it replays and `_built` hits replay their logs; no memo
+  replays inside a `regimes_read`. Files above 2 GB share one xdist scope, units go out longest first: `-n 4` with Lean
+  fits a 14 GB cgroup (1:20 h; master hung after an OOM); `--expect-failure` refreshes the time table.
 - **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
   only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
+- **Faster derivations, sharded suite (2026-10-31, task 36).** `derive_for` 2.5-3x faster with byte-identical output
+  (every frontier replica x optimizer, both behaviour dumps): a per-derivation memo of the evaluation's change rules
+  (`rule_memo`, replaying issues, claim logs and branches), numeric records once per evaluation, memoized `Mono`
+  arithmetic and claim readings, a per-derive `_build` memo, one sweep per distinct scaled parameterization in
+  `built_parts`, shared feasibility checks.
+  `pytest --shard I/N` splits whole files over N machines by `tests/file_times.json` (`--write-file-times`).
+- **Test suite speed and memory (2026-10-30).** `pytest -n 4 --dist loadfile` completes in ~76 min without Lean
+  where master OOM-hung: threads per worker, sharded frontier tests, shared deep-copied builds (`tests/cached`), blocked
+  Gaussian draws, one rulecheck corpus copy, a `lake` file lock, per-case `SLOW` (fast tier ~12 min). Coverage unchanged.
 - **Attention first steps beyond squares (task 22, 2026-10-29/31).** Single-part fixed masks (visible-key matrix per
   operand extent) and zero key / value / query positions (constant keys) read one two-class, key-centred score-row law,
   exact under its Monte Carlo tables (equicorrelated keys without constant keys; zero with correlated keys reject); a

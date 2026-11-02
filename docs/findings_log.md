@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-01 — The width limit holds for all time on a basin, not at a duration-scaled lr
+
+For the executed μP two-hidden-layer tanh MLP (one input, squared loss, SGD at fixed lr), the width limit holds
+uniformly over all steps in probability (small targets η ≤ 1/784, |y| ≤ 2⁻⁷⁹; order-one targets |y| ≤ 1, η ≤ 2⁻⁹⁶⁰),
+and the first step moves the hidden features order one in width (Lean, claims area `UniformInTime`). So derive's width
+exponents read at any step count at fixed lr on that basin. Unverified (`docs/research/uniform_in_time.md` §5–6): off a
+basin the reading fails at log n steps; with lr η/√T the trajectory collapses on s = t/T, so the result does not back
+`sde`'s duration factors.
+
 ## 2026-10-31 — The score-row law is exact under its tables, key-centred, and covers zero positions
 
 `softmax.RowLaw` evaluates every softmax-row expectation exactly under the stated row law (Gaussian keys and constant

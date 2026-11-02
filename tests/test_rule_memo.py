@@ -1,0 +1,272 @@
+"""`rule_memo`: the memo of change-rule calls inside a derivation or evaluation changes no observable result, and an
+entry is replayed only where everything it read of the context is the same."""
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+import tensor_engine
+from tensor_engine import ADAM, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
+from tensor_engine.calculus import Optimizer
+from tensor_engine.assumptions import Stated
+from tensor_engine.claims.core import claim_terms_used, claims_used, read_under, regimes_read
+from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import Envelope, Mono, ONE
+from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.rulelang import semantics
+from tensor_engine.rules import CHANGE_CHANNELS, Assumptions
+
+L = Mono.of(depth=1)
+# One optimizer per distinct set of rule branches on the two graphs below (measured over every exported optimizer: the
+# others repeat one of these; `test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches`)
+OPTIMIZERS = (SGD, ADAM, LARS)
+
+
+def observed(run):
+    """The derivation or evaluation ``run()`` makes, and every observable of it by representation (so order and printing
+    count), with the claim reads and rule branches it recorded."""
+    with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
+        d = run()
+    return d, repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.evaluated_factors,
+                    d.assumptions.propagation, claims, terms, sorted(map(repr, branches))))
+
+
+def memo_off(monkeypatch):
+    monkeypatch.setattr(rule_memo, "delta_terms",
+                        lambda compute, op, xs, change, live, frozen, ctx: compute(op, xs, change, live, frozen, ctx))
+    monkeypatch.setattr(solve, "_built", solve._build)
+
+
+def free_multiplier_case():
+    """The graph's rules read the copy deviations and the free branch multiplier; the wrong multipliers raise issues
+    (each rule's `require_le`)."""
+    graph = conformance_graph(scale=None)
+    assert [op.output.name for op in graph.free_scales] == ["res"]
+    return graph, lambda derived: [lambda f=f: solve.evaluate(graph, derived.scales, derived.assumptions, {"res": f})
+                                   for f in (ONE, L, L * -1)]
+
+
+def tied_depth_stack_case():
+    """One weight at two sites (the embedding is also the readout) around a depth stack: the tied gradient and the
+    stack's reads; the evaluations shift one weight's init exponent."""
+    graph = Graph()
+    vocab, d = graph.dim("vocab"), graph.dim("d", width=1)
+    stack = graph.depth_stack(graph.linear(graph.input("tokens", vocab), d, "embed"), "stack", depth=L)
+    block = graph.linear(graph.act(graph.linear(graph.norm(graph.depth_read(stack, "read"), "ln"), d, "W_up"),
+                                   "gelu", name="act"), d, "W_down")
+    stack = graph.depth_push(stack, block, "push")
+    graph.loss(graph.linear(graph.norm(graph.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed", shared="embed",
+                            scale=None, free_axes=("width",)))
+
+    def evaluations(derived):
+        def shifted(name, shift):
+            scales = dict(derived.scales)
+            scales[name] = replace(scales[name], sigma=scales[name].sigma + shift)
+            return lambda: solve.evaluate(graph, scales, derived.assumptions, derived.factors)
+        return [shifted("W_down", L), shifted("embed", ONE), shifted("embed", L * -1)]
+    return graph, evaluations
+
+
+def branch_sets(optimizer):
+    """The rule branches ``optimizer``'s derivation reaches on each of the two graphs."""
+    sets = []
+    for case in (free_multiplier_case, tied_depth_stack_case):
+        with semantics.record_branches() as branches:
+            derive_for(case()[0], optimizer)
+        sets.append(frozenset(map(repr, branches)))
+    return tuple(sets)
+
+
+def test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches():
+    exported = {name: getattr(tensor_engine, name) for name in tensor_engine.__all__
+                if isinstance(getattr(tensor_engine, name), Optimizer)}
+    reached, raised = {}, []
+    for name, optimizer in exported.items():
+        try:
+            reached[name] = branch_sets(optimizer)
+        except DerivationError:
+            raised.append(name)
+    assert raised == ["DUAL"]                  # `DerivationError` on these graphs: no rule branches to represent
+    representatives = [branch_sets(optimizer) for optimizer in OPTIMIZERS]
+    assert len(set(representatives)) == len(OPTIMIZERS)
+    assert [name for name, branches in reached.items() if branches not in representatives] == []
+
+
+@pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
+@pytest.mark.parametrize("case", [free_multiplier_case, tied_depth_stack_case])
+def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeypatch, case, optimizer):
+    graph, evaluations_of = case()
+    derived, derivation = observed(lambda: derive_for(graph, optimizer))
+    evaluations = evaluations_of(derived)
+    replays = []
+    replay = rule_memo._Entry.replay
+    monkeypatch.setattr(rule_memo._Entry, "replay", lambda entry, ctx: replays.append(1) or replay(entry, ctx))
+    with_memo = [derivation] + [observed(run)[1] for run in evaluations]
+    assert "violated" in with_memo[1] and replays      # the memo replayed calls in the evaluations compared
+    monkeypatch.undo()
+    memo_off(monkeypatch)
+    assert with_memo == [observed(lambda: derive_for(graph, optimizer))[1]] + [observed(run)[1] for run in evaluations]
+
+
+def built_parts_observed(monkeypatch, d, swept_memo: bool):
+    """`provenance.built_parts` of ``d`` with its sweep memo on or off (keys that never repeat), its parts with the
+    claim reads and rule branches it recorded, and the sweeps it ran."""
+    sweeps = []
+    real = solve._sweep
+    with monkeypatch.context() as patch:
+        patch.setattr(solve, "_sweep", lambda *args, **kwargs: sweeps.append(1) or real(*args, **kwargs))
+        if not swept_memo:
+            patch.setattr(provenance, "rule_memo", SimpleNamespace(
+                param_key=lambda p: object(), recorded=rule_memo.recorded, delta_terms=rule_memo.delta_terms))
+        with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
+            parts = provenance.built_parts(d)
+    return repr((parts, claims, terms, sorted(map(repr, branches)))), len(sweeps)
+
+
+@pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
+def test_the_built_parts_sweep_memo_is_exercised_and_transparent(monkeypatch, optimizer):
+    graph, _ = free_multiplier_case()
+    d = derive_for(graph, optimizer)
+    memoised, memoised_sweeps = built_parts_observed(monkeypatch, d, True)
+    plain, plain_sweeps = built_parts_observed(monkeypatch, d, False)
+    assert memoised_sweeps < plain_sweeps       # a repeated scaled parameterization was swept once
+    assert memoised == plain
+
+
+def test_the_built_parts_sweep_memo_is_not_replayed_while_regimes_are_read(monkeypatch):
+    """(Its derivation's own backward readings do not run inside a real `regimes_read`: the predicate is forced.)"""
+    graph, _ = free_multiplier_case()
+    d = derive_for(graph, ADAM)
+    monkeypatch.setattr(provenance, "regimes_active", lambda: True)
+    _, inside = built_parts_observed(monkeypatch, d, True)
+    assert inside == built_parts_observed(monkeypatch, d, False)[1]     # every sweep ran
+
+
+def fixture():
+    """A free multiplier op, and a rule call that reads it and a copy deviation, raises an issue and counts its runs."""
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", width=1))
+    op = graph.scale(x, None, "s").producer
+    calls = []
+
+    def compute(op, xs, change, live, frozen, ctx):
+        calls.append(1)
+        ctx.emitted = {c: [] for c in CHANGE_CHANNELS}
+        ctx.channel = CHANGE_CHANNELS[0]
+        factor, deviation = ctx.factor(op), ctx.deviation(op.inputs[0], "n")
+        ctx.issue(f"read {factor} and {deviation}")
+        return {c: [factor] for c in CHANGE_CHANNELS}
+
+    def call(factor, deviation):
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None, issues=[],
+                              factor=lambda op: factor, deviation=lambda t, axis: deviation,
+                              issue=lambda message: ctx.issues.append(message))
+        change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
+        terms = rule_memo.delta_terms(compute, op, [ONE], change, None, None, ctx)
+        return terms, ctx.issues
+
+    return calls, call
+
+
+ASSUMPTIONS = Assumptions()
+MONO = Mono.of(width=-1)
+EQUAL_ENVELOPES = (Envelope(((MONO,),)), Envelope(((MONO,), (MONO,))))
+
+
+def test_an_entry_is_replayed_only_where_every_recorded_read_is_the_same():
+    calls, call = fixture()
+    with rule_memo.scope():
+        first = call(L, MONO)
+        assert call(L, MONO) == first and len(calls) == 1               # the same reads: replayed, with its issue
+        assert call(L * -1, MONO)[1] == [f"read {L * -1} and {MONO}"]     # a different multiplier: run again
+        assert call(L, None)[1] == [f"read {L} and None"]                # a different deviation: run again
+        assert len(calls) == 3
+
+
+def test_an_entry_is_not_replayed_for_an_equal_envelope_printed_differently():
+    assert EQUAL_ENVELOPES[0] == EQUAL_ENVELOPES[1] and str(EQUAL_ENVELOPES[0]) != str(EQUAL_ENVELOPES[1])
+    calls, call = fixture()
+    with rule_memo.scope():
+        call(L, EQUAL_ENVELOPES[0])
+        call(L, EQUAL_ENVELOPES[1])
+        assert len(calls) == 2
+
+
+def test_entries_share_equal_terms_but_not_equal_envelopes_printed_differently():
+    _, call = fixture()
+    with rule_memo.scope():
+        call(L, MONO)
+        call(L, None)
+        call(EQUAL_ENVELOPES[0], MONO)
+        call(EQUAL_ENVELOPES[1], MONO)
+        entries = [entry for entries in rule_memo._MEMO.get().values() for entry in entries]
+        assert len(entries) == 4
+        assert entries[0].terms is entries[1].terms and entries[0].emitted is entries[1].emitted
+        assert entries[2].terms is not entries[3].terms
+        assert [str(entry.terms[0][1][0]) for entry in entries[2:]] == [str(e) for e in EQUAL_ENVELOPES]
+
+
+def context_use_fixture():
+    """A rule call that reads the context's saturation and soundness of one scale, and reports a regime; counts its runs
+    and the regimes that reach the context."""
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", width=1))
+    op = graph.scale(x, None, "s").producer
+    calls, regimes = [], []
+
+    def compute(op, xs, change, live, frozen, ctx):
+        calls.append(1)
+        ctx.emitted = {c: [] for c in CHANGE_CHANNELS}
+        ctx.channel = CHANGE_CHANNELS[0]
+        ctx.regime(0, "gate", True, ONE)
+        return {c: [ctx.saturate(op, ONE, L), ctx.sound(ONE)] for c in CHANGE_CHANNELS}
+
+    def call(saturate, sound):
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None,
+                              saturate=lambda op, x, cap: saturate, sound=lambda x: sound,
+                              regime=lambda *args: regimes.append(args))
+        change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
+        return rule_memo.delta_terms(compute, op, [ONE], change, None, None, ctx)
+
+    return calls, regimes, call
+
+
+@pytest.mark.parametrize("changed", ["saturate", "sound"])
+def test_an_entry_is_not_replayed_where_the_context_saturates_or_sounds_differently(changed):
+    calls, _, call = context_use_fixture()
+    reads = {"saturate": MONO, "sound": MONO}
+    with rule_memo.scope():
+        first = call(**reads)
+        assert call(**reads) == first and len(calls) == 1
+        other = call(**{**reads, changed: ONE})
+        assert len(calls) == 2 and other != first
+
+
+def test_a_recorded_regime_reaches_the_context_on_replay():
+    calls, regimes, call = context_use_fixture()
+    with rule_memo.scope():
+        call(MONO, MONO)
+        call(MONO, MONO)
+    assert len(calls) == 1 and regimes == [(0, "gate", True, ONE)] * 2
+
+
+def test_a_call_inside_regimes_read_logs_its_regimes_each_time():
+    """A rule reading `read_under` inside `regimes_read` logs it on every call: the memo does not replay it there."""
+    regime = Stated("regime", "a regime the reading rests on")
+    graph = Graph()
+    op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
+
+    def compute(op, xs, change, live, frozen, ctx):
+        read_under(regime)
+        ctx.emitted = {c: [] for c in CHANGE_CHANNELS}
+        ctx.channel = CHANGE_CHANNELS[0]
+        return {c: [ONE] for c in CHANGE_CHANNELS}
+
+    def call():
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None)
+        change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
+        return rule_memo.delta_terms(compute, op, [ONE], change, None, None, ctx)
+
+    with rule_memo.scope(), regimes_read(1) as log:
+        assert call() == call()
+    assert log == [(0, regime)] * 2

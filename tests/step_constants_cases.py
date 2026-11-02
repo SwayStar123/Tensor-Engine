@@ -8,6 +8,7 @@ and 30% for SGD, plus three standard errors from their finite seed sample. Other
 import collections
 import dataclasses
 import functools
+import inspect
 import itertools
 import math
 
@@ -40,6 +41,10 @@ def predict(graph, optimizer, base, ratios, batch, seq, data=None, init_law="gau
 
 
 def measure(graph, optimizer, base, ratios, batch, seq, seeds, **kw):
+    # the seeds share one derivation (what `measure_first_step` derives by default for each); `_backward_pass` only reads it
+    if "derivation" not in kw:
+        default = inspect.signature(measure_first_step).parameters["init_independent_of"].default
+        kw["derivation"] = derive_for(graph, optimizer, init_independent_of=kw.get("init_independent_of", default))
     return [measure_first_step(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=s, **kw) for s in range(seeds)]
 
 

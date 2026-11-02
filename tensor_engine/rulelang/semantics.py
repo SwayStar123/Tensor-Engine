@@ -33,6 +33,12 @@ def record_branches():
         _recording.pop()
 
 
+def record_taken(taken) -> None:
+    """Record arms taken elsewhere (a recorded rule call's, `rule_memo`) in every active `record_branches`."""
+    for found in _recording:
+        found |= taken
+
+
 @dataclass
 class _Env:
     rule_set: RuleSet | None
