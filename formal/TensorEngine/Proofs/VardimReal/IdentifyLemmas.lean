@@ -3,7 +3,6 @@ import Mathlib.Analysis.InnerProductSpace.Projection.Reflection
 import Mathlib.Analysis.InnerProductSpace.Positive
 import Mathlib.MeasureTheory.Function.L2Space
 import Mathlib.MeasureTheory.Function.LpSeminorm.Prod
-import Mathlib.Tactic
 
 /-! Analytic estimates for identifying the engine's real-ratio CDC limit with its Gaussian recursion. -/
 
