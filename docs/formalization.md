@@ -1343,17 +1343,23 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   checking emitted fan-in exponents, `GrownMatrix.gauss.rho`, dense/stacked forward energy 1/2 and actual tape/autograd
   cotangent energy 1/d. It also checks shipped SiLU on the Rademacher witness.
   These Python comparisons are not a Lean proof of the TP calculator. Initialization only; no trained-limit claim.
-- **Proved in Lean:** `VardimReal.netsor_master_vardim_real_lipschitz` (claim `cdc_master_real_ratios`): for an engine
-  program (`VardimReal.execute`, no external inputs) whose first T inputs ignore the moments, with σφ(0,·) and ψ
-  ℓ¹-Lipschitz, every width sequence with `n_c(m)/m → ρ_c > 0` has its class average of ψ converge in probability to
-  E ψ(Z_ρ) (`Spec.realLimit`, the real-ratio recursion of `RealRecursion`: hat covariance t_B E[XX'], correction
-  γ_B⁻¹C⁺b). Route: `real_ratio_limit_exists` (limit of the commensurate limits at rational profiles, via
-  `VardimReal.Bridge`); `RealBridge` (each commensurate limit is the recursion at its profile s_j/D_j, no rank
-  condition); `RealContinuity` (ρ ↦ E ψ(Z_ρ) continuous, singular covariances included, via
-  `Identify.gaussian_covariance_solution`, `normalEquations_L2`, `psd_sqrt_coupling`); shared layers `RealRecursionLaw`,
-  `RealRecursionStep`, `RealRowLip`.
-- **Open:** pseudo-Lipschitz φ and tests at real ratios; moment-dependent inputs.
-  Energy test x² not covered (ψ must be ℓ¹-Lipschitz).
+- **Proved in Lean:** `VardimReal.netsor_master_vardim_real_deg1_test` (claim `cdc_master_real_ratios`): for an engine
+  program (`VardimReal.execute`, no external inputs) whose first T inputs ignore the moments, with σφ(0,·) ℓ¹-Lipschitz
+  and ψ pseudo-Lipschitz of degree 1 (sup norm; e.g. the energy x², `_energy`, and x_j x_l, `_cross`), every width
+  sequence with `n_c(m)/m → ρ_c > 0` has its class average of ψ converge in probability to E ψ(Z_ρ) (`Spec.realLimit`,
+  the real-ratio recursion of `RealRecursion`: hat covariance t_B E[XX'], correction γ_B⁻¹C⁺b). Route:
+  `real_ratio_limit_exists` (limit of the commensurate limits at rational profiles, via `VardimReal.Bridge`; the
+  pad/crop coupling bounds the degree-1 test by deterministic energies on the operator event, and exchangeable deletion
+  gives E[error·1_G] = O(√δ)); `RealBridge` (each commensurate limit is the recursion at its profile s_j/D_j, no rank
+  condition); `RealContinuity` (ρ ↦ E ψ(Z_ρ) continuous, singular covariances included, rows L²-continuous and
+  `L2Tendsto.integral_pseudoLipschitz` for the test); shared layers `RealRecursionLaw`, `RealRecursionStep`, `RealRowLip`.
+- **Proved in Lean:** `VardimReal.netsor_plus_master_vardim_real_lipschitz` (claim `cdc_plus_master_real_ratios`, `Plus`):
+  causal scalar moments with inputs and moment maps jointly ℓ¹-Lipschitz, degree-1 test, no rank hypothesis. The actual
+  program and the program frozen at deterministic α (`Spec.freeze`, `Spec.alpha`) run on the same weights; on the
+  operator event the gaps obey a causal linear recursion forced by the frozen moment fluctuations, which vanish by the
+  moment-free theorem. Witness `moment_feedback_real_ratio_instance`: an input reads the average of |Z_0| → E|H| > 0.
+- **Open:** pseudo-Lipschitz φ (and moment maps: mean-square moment, RMSNorm/LayerNorm, (1+μ)u feedback) at real
+  ratios; tests of degree above 1. Both wait on a uniform-moment lemma for the finite executions (p7 §2).
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
   separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios
   need uniform-in-ratio moment bounds; the two-use theorem and broadcast stack above are individual instances.
