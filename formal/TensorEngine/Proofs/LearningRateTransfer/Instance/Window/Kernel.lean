@@ -1,9 +1,8 @@
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
-import TensorEngine.Proofs.Programs.Stein
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
 
 /-! `SmoothingFacts` (p4b §2.1): positivity and reflection symmetries of the Gaussian smoothings of d and tanh, the
-sign of k_μ, μ k ≤ m, and the curvature bounds k_v ≥ −k/(1 + 2v), m_v ≥ −m/(1 + 2v), all from Stein's identity in
-the standard Gaussian coordinate z (E[z² d(Y)] ≥ E d(Y)/(1 + 2v), Y = μ + √v z, via tanh's 1-Lipschitz bound). -/
+sign of k_μ, μ k ≤ m, and the curvature bounds k_v ≥ −k/(1 + 2v), m_v ≥ −m/(1 + 2v), all from Stein's identity
+in the standard Gaussian coordinate z (E[z² d(Y)] ≥ E d(Y)/(1 + 2v), Y = μ + √v z, via tanh's 1-Lipschitz bound). -/
 
 open MeasureTheory ProbabilityTheory Set
 
@@ -26,15 +25,6 @@ private lemma d_pos (x : ℝ) : 0 < d x := by
   unfold d
   nlinarith [sq_abs (Real.tanh x), abs_nonneg (Real.tanh x)]
 
-private lemma d_neg (x : ℝ) : d (-x) = d x := by
-  simp only [d, Real.tanh_neg, neg_sq]
-
-private lemma abs_d1_le (x : ℝ) : |-2 * Real.tanh x * d x| ≤ 2 := by
-  rw [abs_mul, abs_mul, abs_of_nonneg (d_bounds x).1]
-  have := mul_le_mul (Real.abs_tanh_lt_one x).le (d_bounds x).2 (d_bounds x).1 zero_le_one
-  norm_num
-  linarith
-
 private lemma abs_d2_le (x : ℝ) : |d2 x| ≤ 6 := by
   have ht := tanh_sq_bounds x
   have hd := d_bounds x
@@ -55,36 +45,13 @@ private lemma d_anti {x y : ℝ} (h : |x| ≤ |y|) : d y ≤ d x := by
   rw [habs x, habs y]
   nlinarith [tanh_mono h]
 
-private lemma hasDerivAt_affine {f f' : ℝ → ℝ} (hf : ∀ x, HasDerivAt f (f' x) x) (μ s z : ℝ) :
-    HasDerivAt (fun z => f (μ + s * z)) (s * f' (μ + s * z)) z := by
-  convert (hf (μ + s * z)).comp z (((hasDerivAt_id z).const_mul s).const_add μ) using 1
-  · rfl
-  · ring
-
-private lemma poly_bound {a B x : ℝ} (hB : 0 ≤ B) (h : |a| ≤ B * (1 + |x|)) : |a| ≤ B * (1 + |x|) ^ 2 :=
-  h.trans (by nlinarith [abs_nonneg x, mul_nonneg hB (abs_nonneg x)])
-
-private lemma const_bound {a B x : ℝ} (hB : 0 ≤ B) (h : |a| ≤ B) : |a| ≤ B * (1 + |x|) ^ 2 :=
-  poly_bound hB (h.trans (le_mul_of_one_le_right hB (by linarith [abs_nonneg x])))
-
-private lemma stein {f f' : ℝ → ℝ} (hf : ∀ x, HasDerivAt f (f' x) x) {C : ℝ}
-    (hfb : ∀ x, |f x| ≤ C * (1 + |x|) ^ 2) (hf'b : ∀ x, |f' x| ≤ C * (1 + |x|) ^ 2) :
-    ∫ x, x * f x ∂γ = ∫ x, f' x ∂γ := by
-  simpa using TensorEngine.Programs.stein_gaussianReal 1 hf hfb hf'b
-
 private lemma integrable_poly {f : ℝ → ℝ} (hf : Continuous f) {C : ℝ}
     (hb : ∀ x, |f x| ≤ C * (1 + |x|) ^ 2) : Integrable f γ :=
   ((TensorEngine.Limits.integrable_one_add_abs_pow 2 1).const_mul C).mono' hf.aestronglyMeasurable
     (Filter.Eventually.of_forall hb)
 
-private lemma integral_reflect {f g : ℝ → ℝ} (h : ∀ z, f (-z) = g z) : ∫ z, f z ∂γ = ∫ z, g z ∂γ := by
-  rw [← gamma_reflection.integral_comp measurableEmbedding_neg f]
-  exact integral_congr_ae (Filter.Eventually.of_forall h)
-
 private lemma integrable_d (μ s : ℝ) : Integrable (fun z => d (μ + s * z)) γ :=
-  integrable_bounded (B := 1) (by fun_prop) fun z => by
-    rw [abs_of_nonneg (d_bounds _).1]
-    exact (d_bounds _).2
+  integrable_bounded (B := 1) (by fun_prop) fun z => abs_d_le _
 
 private lemma integrable_zd (μ s : ℝ) : Integrable (fun z => z * d (μ + s * z)) γ :=
   integrable_poly (by fun_prop) fun z => poly_bound zero_le_one (by
@@ -148,7 +115,8 @@ private lemma stein_d1 (μ s : ℝ) :
     nlinarith [abs_d2_le (μ + s * z), abs_nonneg s, abs_nonneg (d2 (μ + s * z))]
 
 /-- E[Z d(μ + sZ)] ≤ 0 for μ, s ≥ 0, by reflection. -/
-private lemma first_moment_nonpos {μ s : ℝ} (hμ : 0 ≤ μ) (hs : 0 ≤ s) : ∫ z, z * d (μ + s * z) ∂γ ≤ 0 := by
+private lemma first_moment_nonpos {μ s : ℝ} (hμ : 0 ≤ μ) (hs : 0 ≤ s) :
+    ∫ z, z * d (μ + s * z) ∂γ ≤ 0 := by
   have hr : ∫ z, z * d (μ + s * z) ∂γ = -∫ z, z * d (μ + -s * z) ∂γ := by
     rw [← integral_neg]
     exact integral_reflect fun z => by ring_nf
@@ -191,16 +159,17 @@ private lemma curvature {μ s : ℝ} (hμ : 0 ≤ μ) (hs : 0 ≤ s) :
   rw [integral_sub ((integrable_zd μ s).const_mul _) ((integrable_zzd μ s).const_mul _), integral_const_mul,
     integral_const_mul, stein_zd] at hp
   have h1 := first_moment_nonpos hμ hs
-  have ht : 0 ≤ Real.tanh μ := Real.tanh_zero ▸ tanh_mono hμ
+  have ht := tanh_nonneg hμ
   nlinarith [mul_nonneg ht (neg_nonneg.mpr h1)]
 
 /-- Differentiation in μ of E f(μ + sZ) for a bounded f with bounded continuous derivative. -/
 private lemma hasDerivAt_smooth {f f' : ℝ → ℝ} (hf : ∀ x, HasDerivAt f (f' x) x) (hc : Continuous f')
     {B : ℝ} (hfb : ∀ x, |f x| ≤ B) (hf'b : ∀ x, |f' x| ≤ B) (s μ : ℝ) :
     HasDerivAt (fun μ => ∫ z, f (μ + s * z) ∂γ) (∫ z, f' (μ + s * z) ∂γ) μ := by
-  have hfc : Continuous f := continuous_iff_continuousAt.2 fun x => (hf x).continuousAt
+  have hfc : Continuous f := Differentiable.continuous fun x => (hf x).differentiableAt
   refine (hasDerivAt_integral_of_dominated_loc_of_deriv_le (bound := fun _ => B) Filter.univ_mem
-    (Filter.Eventually.of_forall fun t => (hfc.comp (by fun_prop : Continuous fun z => t + s * z)).aestronglyMeasurable)
+    (Filter.Eventually.of_forall fun t =>
+      (hfc.comp (by fun_prop : Continuous fun z => t + s * z)).aestronglyMeasurable)
     (integrable_bounded (hfc.comp (by fun_prop : Continuous fun z => μ + s * z)).aestronglyMeasurable
       fun z => hfb _)
     (hc.comp (by fun_prop : Continuous fun z => μ + s * z)).aestronglyMeasurable
@@ -210,13 +179,10 @@ private lemma hasDerivAt_smooth {f f' : ℝ → ℝ} (hf : ∀ x, HasDerivAt f (
 /-- A function vanishing at 0 with nonnegative derivative on (0, ∞) is nonnegative on [0, ∞). -/
 private lemma nonneg_of_hasDerivAt {f f' : ℝ → ℝ} (hf : ∀ x, HasDerivAt f (f' x) x) (h0 : f 0 = 0)
     (hd : ∀ x, 0 < x → 0 ≤ f' x) {μ : ℝ} (hμ : 0 ≤ μ) : 0 ≤ f μ := by
-  rcases hμ.eq_or_lt with rfl | hpos
-  · rw [h0]
-  obtain ⟨c, hc, hfc⟩ := exists_hasDerivAt_eq_slope f f' hpos
-    (continuous_iff_continuousAt.2 fun x => (hf x).continuousAt).continuousOn fun x _ => hf x
-  rw [h0, sub_zero, sub_zero] at hfc
-  have h := mul_nonneg (hfc ▸ hd c hc.1) hpos.le
-  rwa [div_mul_cancel₀ _ hpos.ne'] at h
+  have hmono := monotoneOn_of_hasDerivWithinAt_nonneg (convex_Ici (0 : ℝ))
+    (Differentiable.continuous fun x => (hf x).differentiableAt).continuousOn
+    (fun x _ => (hf x).hasDerivWithinAt) (fun x hx => hd x (by simpa using hx))
+  simpa [h0] using hmono (mem_Ici.2 le_rfl) (mem_Ici.2 hμ) hμ
 
 theorem smoothing_facts : SmoothingFacts := by
   intro μ v hv
@@ -260,15 +226,9 @@ theorem smoothing_facts : SmoothingFacts := by
     rw [stein_d] at h
     exact nonpos_of_mul_nonpos_right h hs
   have hm (μ : ℝ) : HasDerivAt (fun μ => mS μ v) (kS μ v) μ :=
-    hasDerivAt_smooth hasDerivAt_tanh continuous_d (fun x => (Real.abs_tanh_lt_one x).le)
-      (fun x => by
-        rw [abs_of_nonneg (d_bounds x).1]
-        exact (d_bounds x).2) _ μ
+    hasDerivAt_smooth hasDerivAt_tanh continuous_d abs_tanh_le_one abs_d_le _ μ
   have hk (μ : ℝ) : HasDerivAt (fun μ => kS μ v) (kMu μ v) μ :=
-    hasDerivAt_smooth hasDerivAt_d (by fun_prop)
-      (fun x => by
-        rw [abs_of_nonneg (d_bounds x).1]
-        linarith [(d_bounds x).2]) abs_d1_le _ μ
+    hasDerivAt_smooth hasDerivAt_d (by fun_prop) (fun x => (abs_d_le x).trans (by norm_num)) abs_d1_le _ μ
   have hkm (μ : ℝ) : HasDerivAt (fun μ => kMu μ v) (∫ z, d2 (μ + Real.sqrt v * z) ∂γ) μ :=
     hasDerivAt_smooth hasDerivAt_d1 (by
       unfold d2

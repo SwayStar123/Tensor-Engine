@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
 import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.ErfBridge.Total
@@ -50,7 +50,8 @@ lemma taylor_remainder_left {f f₁ f₂ : ℝ → ℝ} {l a M x : ℝ}
     (h₁ : ∀ y ∈ Icc l a, HasDerivAt f (f₁ y) y) (h₂ : ∀ y ∈ Icc l a, HasDerivAt f₁ (f₂ y) y)
     (hM : ∀ y ∈ Icc l a, |f₂ y| ≤ M) (hx : x ∈ Icc l a) :
     |f x - f a - f₁ a * (x - a)| ≤ M * (x - a) ^ 2 / 2 := by
-  have hmem : ∀ y ∈ Icc a (2 * a - l), 2 * a - y ∈ Icc l a := fun y hy => ⟨by linarith [hy.2], by linarith [hy.1]⟩
+  have hmem : ∀ y ∈ Icc a (2 * a - l), 2 * a - y ∈ Icc l a := fun y hy =>
+    ⟨by linarith [hy.2], by linarith [hy.1]⟩
   have hr : ∀ y, HasDerivAt (fun t => 2 * a - t) (-1) y := fun y => (hasDerivAt_id y).const_sub (2 * a)
   have h := taylor_remainder (f := fun t => f (2 * a - t)) (f₁ := fun t => -f₁ (2 * a - t))
     (f₂ := fun t => f₂ (2 * a - t)) (a := a) (b := 2 * a - l) (M := M) (x := 2 * a - x)
@@ -100,12 +101,8 @@ theorem midpoint_rule : MidpointRule := by
 
 /-! ### The Gaussian tail -/
 
-/-- φ′(x) = −x φ(x). -/
-lemma hasDerivAt_normPdf (x : ℝ) : HasDerivAt normPdf (-(x * normPdf x)) x := by
-  unfold normPdf
-  exact ((((hasDerivAt_pow 2 x).neg.div_const 2).exp).const_mul (Real.sqrt (2 * Real.pi))⁻¹).congr_deriv
-    (by norm_num
-        ring)
+lemma gaussianPDFReal_eq_normPdf : gaussianPDFReal 0 1 = normPdf :=
+  funext fun x => (normPdf_eq_gaussianPDFReal x).symm
 
 /-- φ(x) → 0 at +∞. -/
 lemma tendsto_normPdf : Filter.Tendsto normPdf Filter.atTop (nhds 0) := by
@@ -119,8 +116,10 @@ lemma tendsto_normPdf : Filter.Tendsto normPdf Filter.atTop (nhds 0) := by
 /-- Mills' ratio in integral form: ∫_{R}^∞ x φ(x) dx = φ(R) for R ≥ 0, with the integrand integrable. -/
 lemma integral_mul_normPdf_Ioi {R : ℝ} (hR : 0 ≤ R) :
     IntegrableOn (fun x => x * normPdf x) (Ioi R) ∧ ∫ x in Ioi R, x * normPdf x = normPdf R := by
-  have hd : ∀ x ∈ Ici R, HasDerivAt (fun y => -normPdf y) (x * normPdf x) x := fun x _ =>
-    (hasDerivAt_normPdf x).neg.congr_deriv (neg_neg _)
+  have hd : ∀ x ∈ Ici R, HasDerivAt (fun y => -normPdf y) (x * normPdf x) x := fun x _ => by
+    have h := (gaussian_density_deriv x).neg
+    rw [gaussianPDFReal_eq_normPdf] at h
+    exact h.congr_deriv (by ring)
   have hpos : ∀ x ∈ Ioi R, 0 ≤ x * normPdf x := fun x hx =>
     mul_nonneg (hR.trans (le_of_lt hx)) (normPdf_nonneg x)
   have ht : Filter.Tendsto (fun y => -normPdf y) Filter.atTop (nhds 0) := by
@@ -155,9 +154,8 @@ lemma normPdf_eight_le : 8 * normPdf 8 ≤ 2 ^ (-40 : ℤ) := by
 /-- The Gaussian tail (§4.3): an even continuous integrand bounded by 32 loses at most 2^−40 outside [−8, 8]. -/
 theorem gaussian_tail : GaussianTail := by
   intro g hc he hb
-  have hρ : gaussianPDFReal 0 1 = normPdf := funext fun x => (normPdf_eq_gaussianPDFReal x).symm
   rw [integral_gaussianReal_eq_integral_smul one_ne_zero]
-  simp only [smul_eq_mul, hρ]
+  simp only [smul_eq_mul, gaussianPDFReal_eq_normPdf]
   have hI : Integrable (fun x => normPdf x * g x) :=
     ((integrable_normPdf.const_mul 32)).mono' (continuous_normPdf.mul hc).aestronglyMeasurable
       (Filter.Eventually.of_forall fun x => by
@@ -193,47 +191,32 @@ theorem gaussian_tail : GaussianTail := by
 
 /-! ### Regularity of the integrands -/
 
-private lemma continuous_erf : Continuous fun x : ℝ => (ScalarErf.erf x : ℝ) :=
-  continuous_const.mul (continuous_normCdf.comp (continuous_const.mul continuous_id)) |>.sub continuous_const
-
-private lemma abs_erf_le_one (x : ℝ) : |(ScalarErf.erf x : ℝ)| ≤ 1 := by
-  rw [erf_real, abs_le]
-  constructor <;> linarith [normCdf_nonneg (Real.sqrt 2 * x), normCdf_le_one (Real.sqrt 2 * x)]
-
-private lemma mixK_pos (j : Fin 3) : 0 < (mixK j : ℝ) := by
-  fin_cases j <;> norm_num [mixK]
-
-private lemma mixW_nonneg (j : Fin 3) : 0 ≤ (mixW j : ℝ) := by
-  fin_cases j <;> norm_num [mixW]
-
-private lemma sum_mixW : ∑ j, (mixW j : ℝ) = 1 := by
-  simp [Fin.sum_univ_three, mixW]
-  norm_num
-
 /-- The mixture coefficient a_j = 2 w_j κ_j / √π. -/
 private def coef (j : Fin 3) : ℝ := 2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi
 
 private lemma coef_nonneg (j : Fin 3) : 0 ≤ coef j :=
-  div_nonneg (mul_nonneg (mul_nonneg two_pos.le (mixW_nonneg j)) (mixK_pos j).le) (Real.sqrt_nonneg _)
+  div_nonneg (mul_nonneg (mul_nonneg two_pos.le (mix_facts.1 j).le) (mixK_pos j).le) (Real.sqrt_nonneg _)
 
 /-- Σ a_j κ_j^k ≤ 3/2 for k ≤ 2 (the exact values are about 1). -/
 private lemma sum_coef_le (k : ℕ) (hk : k ≤ 2) : ∑ j, coef j * (mixK j : ℝ) ^ k ≤ 3 / 2 := by
-  have hπ : (3 / 2 : ℝ) ≤ Real.sqrt Real.pi := by
-    rw [Real.le_sqrt' (by norm_num)]
-    nlinarith [Real.pi_gt_three]
-  have hsum : ∑ j, coef j * (mixK j : ℝ) ^ k = (∑ j, 2 * (mixW j : ℝ) * mixK j * (mixK j : ℝ) ^ k) / Real.sqrt Real.pi := by
-    rw [Finset.sum_div]
-    refine Finset.sum_congr rfl fun j _ => ?_
-    unfold coef
-    ring
-  rw [hsum, div_le_iff₀ (by linarith)]
-  have : ∑ j, 2 * (mixW j : ℝ) * mixK j * (mixK j : ℝ) ^ k ≤ 9 / 4 := by
-    interval_cases k <;> simp [Fin.sum_univ_three, mixW, mixK] <;> norm_num
-  linarith
+  have h : ∑ j, coef j * (1 * (mixK j : ℝ) ^ k) ≤ 2 * 1 / Real.sqrt Real.pi := by
+    refine mix_sum_le zero_le_one ?_
+    interval_cases k
+    · simpa using mix_facts.2.2.2.1
+    · simpa using mix_facts.2.2.2.2.1
+    · simpa using mix_facts.2.2.2.2.2
+  have hπ := sqrt_pi_gt
+  calc ∑ j, coef j * (mixK j : ℝ) ^ k = ∑ j, coef j * (1 * (mixK j : ℝ) ^ k) := by simp
+    _ ≤ 2 * 1 / Real.sqrt Real.pi := h
+    _ ≤ 3 / 2 := by
+        rw [div_le_iff₀ (by linarith)]
+        linarith
 
 private lemma abs_mul_exp_le (t : ℝ) : |t * Real.exp (-t ^ 2)| ≤ 1 / 2 := by
-  rw [abs_mul, abs_of_pos (Real.exp_pos _), Real.exp_neg, ← div_eq_mul_inv, div_le_iff₀ (Real.exp_pos _)]
-  nlinarith [Real.add_one_le_exp (t ^ 2), sq_nonneg (|t| - 1), sq_abs t]
+  have h := abs_two_mul_exp_le t
+  rw [abs_mul, abs_two] at h
+  rw [abs_mul, abs_of_pos (Real.exp_pos _)]
+  linarith
 
 private lemma abs_two_sq_sub_one_mul_exp_le (t : ℝ) : |(2 * t ^ 2 - 1) * Real.exp (-t ^ 2)| ≤ 1 := by
   have hu : 0 ≤ t ^ 2 := sq_nonneg t
@@ -248,22 +231,22 @@ private lemma abs_two_sq_sub_one_mul_exp_le (t : ℝ) : |(2 * t ^ 2 - 1) * Real.
   rw [abs_le]
   constructor <;> nlinarith
 
-private lemma mixR_ge_one {v : ℝ} (hv : 0 ≤ v) (j : Fin 3) : 1 ≤ mixR j v := by
-  unfold mixR
-  nlinarith [sq_nonneg (mixK j : ℝ)]
-
 private lemma one_le_sqrt_mixR {v : ℝ} (hv : 0 ≤ v) (j : Fin 3) : 1 ≤ Real.sqrt (mixR j v) :=
   Real.one_le_sqrt.mpr (mixR_ge_one hv j)
 
 private lemma gj_nonneg_le {c κ μ ρ r : ℝ} (hc : 0 ≤ c) (hρ : 1 ≤ ρ) (hr : ρ ^ 2 = r) :
     0 ≤ c / ρ * Real.exp (-(κ ^ 2 * μ ^ 2 / r)) ∧ c / ρ * Real.exp (-(κ ^ 2 * μ ^ 2 / r)) ≤ c := by
   have hρ0 : 0 < ρ := by linarith
-  have he : Real.exp (-(κ ^ 2 * μ ^ 2 / r)) ≤ 1 :=
-    Real.exp_le_one_iff.mpr (by rw [← hr]; have : 0 ≤ κ ^ 2 * μ ^ 2 / ρ ^ 2 := by positivity
-                                linarith)
+  have he : Real.exp (-(κ ^ 2 * μ ^ 2 / r)) ≤ 1 := by
+    refine Real.exp_le_one_iff.mpr ?_
+    rw [← hr]
+    have : 0 ≤ κ ^ 2 * μ ^ 2 / ρ ^ 2 := by positivity
+    linarith
   refine ⟨by positivity, ?_⟩
   calc c / ρ * Real.exp (-(κ ^ 2 * μ ^ 2 / r)) ≤ c / ρ * 1 := by gcongr
-    _ ≤ c := by rw [mul_one]; exact div_le_self hc hρ
+    _ ≤ c := by
+        rw [mul_one]
+        exact div_le_self hc hρ
 
 private lemma gj_mul_le {c κ μ ρ r : ℝ} (hc : 0 ≤ c) (hκ : 0 < κ) (hρ : 1 ≤ ρ) (hr : ρ ^ 2 = r) :
     |c / ρ * Real.exp (-(κ ^ 2 * μ ^ 2 / r)) * (κ ^ 2 * μ / r)| ≤ c * κ / 2 := by
@@ -316,10 +299,13 @@ private lemma abs_mixMv_le {v : ℝ} (hv : 0 ≤ v) (μ : ℝ) : |mixMv μ v| �
     _ ≤ ∑ j, coef j * (mixK j : ℝ) ^ 1 / 2 := Finset.sum_le_sum fun j _ => by
         rw [pow_one]
         exact gj_mul_le (coef_nonneg j) (mixK_pos j) (one_le_sqrt_mixR hv j) (sq_sqrt_mixR hv j)
-    _ ≤ 3 / 4 := by rw [← Finset.sum_div]; linarith
+    _ ≤ 3 / 4 := by
+        rw [← Finset.sum_div]
+        linarith
 
 private lemma abs_mixGv_le {v : ℝ} (hv : 0 ≤ v) (μ : ℝ) : |mixGv μ v| ≤ 3 / 2 := by
-  calc |mixGv μ v| ≤ ∑ j, |mixGj j μ v * (2 * (mixK j : ℝ) ^ 4 * μ ^ 2 / mixR j v ^ 2 - (mixK j : ℝ) ^ 2 / mixR j v)| :=
+  calc |mixGv μ v| ≤ ∑ j, |mixGj j μ v *
+        (2 * (mixK j : ℝ) ^ 4 * μ ^ 2 / mixR j v ^ 2 - (mixK j : ℝ) ^ 2 / mixR j v)| :=
         Finset.abs_sum_le_sum_abs _ _
     _ ≤ ∑ j, coef j * (mixK j : ℝ) ^ 2 := Finset.sum_le_sum fun j _ =>
         gj_sq_le (coef_nonneg j) (mixK_pos j) (one_le_sqrt_mixR hv j) (sq_sqrt_mixR hv j)
@@ -329,9 +315,9 @@ private lemma abs_mixM_le (μ v : ℝ) : |mixM μ v| ≤ 1 := by
   calc |mixM μ v| ≤ ∑ j, |(mixW j : ℝ) * ScalarErf.erf ((mixK j : ℝ) * μ / Real.sqrt (mixR j v))| :=
         Finset.abs_sum_le_sum_abs _ _
     _ ≤ ∑ j, (mixW j : ℝ) := Finset.sum_le_sum fun j _ => by
-        rw [abs_mul, abs_of_nonneg (mixW_nonneg j)]
-        exact mul_le_of_le_one_right (mixW_nonneg j) (abs_erf_le_one _)
-    _ = 1 := sum_mixW
+        rw [abs_mul, abs_of_nonneg (mix_facts.1 j).le]
+        exact mul_le_of_le_one_right (mix_facts.1 j).le (abs_erf_le_one _)
+    _ = 1 := mix_facts.2.2.1
 
 private lemma mixG_neg (μ v : ℝ) : mixG (-μ) v = mixG μ v := by
   simp [mixG, mixGj]
@@ -386,21 +372,11 @@ include hμ hv h0 in
 private lemma continuous_mixGv : Continuous fun x => mixGv (μ x) (v x) :=
   continuous_finsetSum _ fun j _ => (continuous_mixGj hμ hv h0 j).mul
     ((((continuous_const.mul (hμ.pow 2)).div ((continuous_mixR hv j).pow 2) fun x =>
-        (by have := mixR_ge_one (h0 x) j; positivity : (0 : ℝ) < mixR j (v x) ^ 2).ne')).sub
+        (pow_pos (mixR_pos j (h0 x)) 2).ne')).sub
       (continuous_const.div (continuous_mixR hv j) fun x =>
         (by linarith [mixR_ge_one (h0 x) j] : (0 : ℝ) < mixR j (v x)).ne'))
 
 end Continuity
-
-private lemma d_neg (x : ℝ) : d (-x) = d x := by
-  simp [d]
-
-private lemma abs_tanh_le (x : ℝ) : |Real.tanh x| ≤ 1 :=
-  (Real.abs_tanh_lt_one x).le
-
-private lemma abs_d_le (x : ℝ) : |d x| ≤ 1 := by
-  rw [abs_of_nonneg (d_bounds x).1]
-  exact (d_bounds x).2
 
 private lemma abs_sq_d_le (x : ℝ) : |d x ^ 2| ≤ 1 := by
   rw [abs_pow]
@@ -420,10 +396,6 @@ private lemma continuous_innerV' (b s : ℝ) : Continuous (innerV' b s) := by
   have := continuous_d
   fun_prop
 
-private lemma innerV_nonneg {b : ℝ} (hb : 0 ≤ b) (s u : ℝ) : 0 ≤ innerV b s u := by
-  unfold innerV
-  positivity
-
 private lemma innerV_neg (b s u : ℝ) : innerV b s (-u) = innerV b s u := by
   simp [innerV, d_neg]
 
@@ -441,7 +413,8 @@ private lemma abs_innerV'_le {b s : ℝ} (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (hs : |
 
 /-- Every integrand the certificate integrates is `Regular` on the parameter region it is evaluated on. -/
 theorem integrand_regular : IntegrandRegular := by
-  refine ⟨⟨continuous_tanh.pow 2, fun u => by simp [Real.tanh_neg], fun u => ?_⟩, fun p _ => ⟨?_, ?_, ?_⟩, ?_, ?_⟩
+  refine ⟨⟨continuous_tanh.pow 2, fun u => by simp [Real.tanh_neg], fun u => ?_⟩, fun p => ⟨?_, ?_, ?_⟩, ?_,
+    ?_⟩
   · rw [abs_of_nonneg (sq_nonneg _)]
     linarith [(tanh_sq_bounds u).2]
   · exact (continuous_d.comp (continuous_const.mul continuous_id)).pow 2
@@ -463,24 +436,26 @@ theorem integrand_regular : IntegrandRegular := by
       ⟨(hGv.mul (continuous_innerV' b s)).neg, fun u => ?_, fun u => ?_⟩,
       ⟨(continuous_d.mul hGv).mul (continuous_innerV' b s), fun u => ?_, fun u => ?_⟩⟩
     · simp [cInt, innerV_neg, mixM_neg, Real.tanh_neg]
-    · exact (abs_mul_le' (abs_tanh_le u) (abs_mixM_le _ _)).trans (by norm_num)
+    · exact (abs_mul_le' (abs_tanh_le_one u) (abs_mixM_le _ _)).trans (by norm_num)
     · simp [qInt, innerV_neg, mixG_neg]
     · exact (abs_mixG_le (h0 u) u).trans (by norm_num)
     · simp [dInt, innerV_neg, mixG_neg, d_neg]
     · exact (abs_mul_le' (abs_d_le u) (abs_mixG_le (h0 u) u)).trans (by norm_num)
     · simp [cInt', innerV_neg, innerV'_neg, mixMv_neg, Real.tanh_neg]
-    · exact (abs_mul_le' (abs_mul_le' (abs_tanh_le u) (abs_mixMv_le (h0 u) u)) (hi u)).trans (by norm_num)
+    · exact (abs_mul_le' (abs_mul_le' (abs_tanh_le_one u) (abs_mixMv_le (h0 u) u)) (hi u)).trans (by norm_num)
     · simp [qInt', innerV_neg, innerV'_neg, mixGv_neg]
     · unfold qInt'
       rw [abs_neg]
       exact (abs_mul_le' (abs_mixGv_le (h0 u) u) (hi u)).trans (by norm_num)
     · simp [dInt', innerV_neg, innerV'_neg, mixGv_neg, d_neg]
     · exact (abs_mul_le' (abs_mul_le' (abs_d_le u) (abs_mixGv_le (h0 u) u)) (hi u)).trans (by norm_num)
-  · intro s p c dd e hs _ _ hc hd0 hd1 he
+  · intro s p c dd e hs hc hd0 hd1 he
     have hJ : |s * (c + dd)| ≤ 10 := by
       have : |c + dd| ≤ 2 := by
         calc |c + dd| ≤ |c| + |dd| := abs_add_le _ _
-          _ ≤ 2 := by rw [abs_of_nonneg hd0]; linarith
+          _ ≤ 2 := by
+            rw [abs_of_nonneg hd0]
+            linarith
       exact (abs_mul_le' hs this).trans (by norm_num)
     have hh : Continuous fun x : ℝ => Real.sqrt p * x := continuous_const.mul continuous_id
     have hμ : Continuous fun x : ℝ => c / p * (Real.sqrt p * x) := continuous_const.mul hh
@@ -494,7 +469,7 @@ theorem integrand_regular : IntegrandRegular := by
     · unfold outerInt
       have h1 := abs_mul_le' (abs_mul_le' hJ (abs_d_le (Real.sqrt p * x)))
         (abs_mixG_le (h0 x) (c / p * (Real.sqrt p * x)))
-      have h2 := abs_mul_le' (abs_mul_le' hs (abs_tanh_le (Real.sqrt p * x)))
+      have h2 := abs_mul_le' (abs_mul_le' hs (abs_tanh_le_one (Real.sqrt p * x)))
         (abs_mixM_le (c / p * (Real.sqrt p * x)) (e + (s * (c + dd)) ^ 2 * d (Real.sqrt p * x) ^ 2))
       refine (abs_add_le _ _).trans ?_
       have e1 : (10 : ℝ) * 1 * (3 / 2) = 15 := by norm_num

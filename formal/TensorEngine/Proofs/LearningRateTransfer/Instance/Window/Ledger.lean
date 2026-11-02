@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
 import TensorEngine.Proofs.Gelu.Cdf
 
 /-! The replacement-error ledger (p4b (16)–(19)): from the uniform approximation (11) and the convolution identities
@@ -13,12 +13,6 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.Instance.Window
 
 /-! ### Gaussian smoothing of a bounded C¹ function -/
-
-lemma continuous_of_hasDerivAt {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x) : Continuous g :=
-  continuous_iff_continuousAt.mpr fun x => (hg x).continuousAt
-
-lemma integrable_id_gaussian : Integrable (fun z : ℝ => z) γ :=
-  (memLp_id_gaussianReal (μ := 0) (v := 1) 2).integrable one_le_two
 
 /-- (18): E|Z² − 1| = 4 φ(1) ≤ 1. -/
 lemma gaussian_abs_sq_sub_one : (∫ z : ℝ, |z ^ 2 - 1| ∂γ) ≤ 1 := by
@@ -35,7 +29,8 @@ lemma gaussian_abs_sq_sub_one : (∫ z : ℝ, |z ^ 2 - 1| ∂γ) ≤ 1 := by
       ring
     · rw [abs_of_nonneg (by linarith), max_eq_right (by linarith)]
       ring
-  have hpdf : Continuous (gaussianPDFReal 0 1) := continuous_of_hasDerivAt gaussian_density_deriv
+  have hpdf : Continuous (gaussianPDFReal 0 1) :=
+    Differentiable.continuous fun x => (gaussian_density_deriv x).differentiableAt
   have hc : Continuous fun z : ℝ => gaussianPDFReal 0 1 z * (1 - z ^ 2) := hpdf.mul (by fun_prop)
   have hmax : (∫ z : ℝ, max (1 - z ^ 2) 0 ∂γ) = 2 * gaussianPDFReal 0 1 1 := by
     rw [integral_gaussianReal_eq_integral_smul (by norm_num : (1 : NNReal) ≠ 0)]
@@ -67,14 +62,6 @@ lemma gaussian_abs_sq_sub_one : (∫ z : ℝ, |z ^ 2 - 1| ∂γ) ≤ 1 := by
   simp only [integral_const, probReal_univ, one_smul]
   linarith
 
-lemma hasDerivAt_affine {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x) (a c x : ℝ) :
-    HasDerivAt (fun z => g (a + c * z)) (c * g' (a + c * x)) x := by
-  have hi : HasDerivAt (fun z => a + c * z) c x := by
-    simpa using ((hasDerivAt_id' x).const_mul c).const_add a
-  have h := (hg (a + c * x)).comp x hi
-  rw [mul_comm] at h
-  exact h
-
 lemma hasDerivAt_step {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x) (a b z t : ℝ) :
     HasDerivAt (fun t => g (a + t * b * z)) (b * z * g' (a + t * b * z)) t := by
   have hi : HasDerivAt (fun t => a + t * b * z) (b * z) t := by
@@ -87,7 +74,7 @@ lemma hasDerivAt_step {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x) (
 lemma hasDerivAt_smooth {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x) (hc : Continuous g')
     {B : ℝ} (hA : ∀ x, |g x| ≤ B) (hB : ∀ x, |g' x| ≤ B) (a b s : ℝ) :
     HasDerivAt (fun t => ∫ z, g (a + t * b * z) ∂γ) (∫ z, b * z * g' (a + s * b * z) ∂γ) s := by
-  have hgc := continuous_of_hasDerivAt hg
+  have hgc : Continuous g := Differentiable.continuous fun x => (hg x).differentiableAt
   refine (hasDerivAt_integral_of_dominated_loc_of_deriv_le (bound := fun z => |b| * B * |z|) univ_mem
     (Eventually.of_forall fun t => (by fun_prop : Continuous fun z => g (a + t * b * z)).aestronglyMeasurable)
     (integrable_bounded (by fun_prop : Continuous fun z => g (a + s * b * z)).aestronglyMeasurable fun z => hA _)
@@ -99,11 +86,32 @@ lemma hasDerivAt_smooth {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x)
   have h := mul_le_mul_of_nonneg_left (hB (a + t * b * z)) (mul_nonneg (abs_nonneg b) (abs_nonneg z))
   linarith
 
+/-- Stein's identity for an affine argument: E[Z² g(a + cZ)] = E g(a + cZ) + c E[Z g′(a + cZ)]. -/
+lemma stein_affine {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x) {B : ℝ} (hA : ∀ x, |g x| ≤ B)
+    (hB : ∀ x, |g' x| ≤ B) (a c : ℝ) :
+    ∫ z, z ^ 2 * g (a + c * z) ∂γ = ∫ z, (g (a + c * z) + z * (c * g' (a + c * z))) ∂γ := by
+  have hB0 : 0 ≤ B := (abs_nonneg _).trans (hA 0)
+  have hc0 := abs_nonneg c
+  refine Eq.trans (integral_congr_ae (Filter.Eventually.of_forall fun z => by ring)) (stein
+    (f := fun z => z * g (a + c * z)) (f' := fun z => g (a + c * z) + z * (c * g' (a + c * z)))
+    (C := B * (1 + |c|)) (fun x => ?_) (fun z => ?_) (fun z => ?_))
+  · convert (hasDerivAt_id' x).mul (hasDerivAt_affine hg a c x) using 1
+    ring
+  · refine poly_bound (by positivity) ?_
+    rw [abs_mul]
+    nlinarith [mul_nonneg (abs_nonneg z) (sub_nonneg.2 (hA (a + c * z))),
+      mul_nonneg (mul_nonneg hB0 hc0) (add_nonneg zero_le_one (abs_nonneg z))]
+  · refine poly_bound (by positivity) ?_
+    refine (abs_add_le _ _).trans ?_
+    rw [abs_mul, abs_mul]
+    nlinarith [hA (a + c * z), mul_le_mul_of_nonneg_left (hB (a + c * z)) (mul_nonneg (abs_nonneg z) hc0),
+      mul_nonneg hB0 hc0, mul_nonneg hB0 (abs_nonneg z), mul_nonneg (mul_nonneg hB0 hc0) (abs_nonneg z)]
+
 /-- Stein's identity along the step: s E[b Z g′(a + s b Z)] = E[(Z² − 1) g(a + s b Z)]. -/
 lemma stein_smooth {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x) (hc : Continuous g')
     {B : ℝ} (hA : ∀ x, |g x| ≤ B) (hB : ∀ x, |g' x| ≤ B) (a b s : ℝ) :
     s * ∫ z, b * z * g' (a + s * b * z) ∂γ = ∫ z, (z ^ 2 - 1) * g (a + s * b * z) ∂γ := by
-  have hgc := continuous_of_hasDerivAt hg
+  have hgc : Continuous g := Differentiable.continuous fun x => (hg x).differentiableAt
   have hs : Integrable (fun z : ℝ => z ^ 2) γ := (memLp_id_gaussianReal 2).integrable_sq
   have hf : Continuous fun z => g (a + s * b * z) := by fun_prop
   have hf' : Continuous fun z => s * b * g' (a + s * b * z) := by fun_prop
@@ -112,35 +120,10 @@ lemma stein_smooth {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x) (hc 
     rw [Real.norm_eq_abs, abs_mul]
     exact mul_le_mul_of_nonneg_left (hB _) (abs_nonneg _)
   have i0 : Integrable (fun z => g (a + s * b * z)) γ := integrable_bounded hf.aestronglyMeasurable fun z => hA _
-  have i1 : Integrable (fun z => z * g (a + s * b * z)) γ :=
-    integrable_id_gaussian.mul_bdd hf.aestronglyMeasurable hfb
   have i2 : Integrable (fun z => z ^ 2 * g (a + s * b * z)) γ := hs.mul_bdd hf.aestronglyMeasurable hfb
   have i3 : Integrable (fun z => z * (s * b * g' (a + s * b * z))) γ :=
     integrable_id_gaussian.mul_bdd hf'.aestronglyMeasurable hfb'
-  have hibp := integral_mul_deriv_eq_deriv_mul_of_integrable
-    (u := gaussianPDFReal 0 1) (u' := fun x => -x * gaussianPDFReal 0 1 x)
-    (v := fun z => z * g (a + s * b * z))
-    (v' := fun z => g (a + s * b * z) + z * (s * b * g' (a + s * b * z)))
-    (fun x _ => gaussian_density_deriv x)
-    (fun x _ => by
-      convert (hasDerivAt_id' x).mul (hasDerivAt_affine hg a (s * b) x) using 1
-      ring)
-    (integrable_gaussian_density (i0.add i3))
-    (by
-      convert (integrable_gaussian_density i2).neg using 1
-      funext x
-      simp only [Pi.mul_apply, Pi.neg_apply]
-      ring)
-    (integrable_gaussian_density i1)
-  have key : (∫ z, (g (a + s * b * z) + z * (s * b * g' (a + s * b * z))) ∂γ) =
-      ∫ z, z ^ 2 * g (a + s * b * z) ∂γ := by
-    rw [integral_gaussianReal_eq_integral_smul (by norm_num : (1 : NNReal) ≠ 0),
-      integral_gaussianReal_eq_integral_smul (by norm_num : (1 : NNReal) ≠ 0)]
-    simp only [smul_eq_mul]
-    rw [hibp, ← integral_neg]
-    congr 1
-    funext x
-    ring
+  have key := stein_affine hg hA hB a (s * b)
   rw [integral_add i0 i3] at key
   calc
     _ = ∫ z, z * (s * b * g' (a + s * b * z)) ∂γ := by
@@ -178,71 +161,6 @@ lemma smooth_deriv_bound {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x
 
 /-! ### The mixture: derivatives (13)–(15) and bounds -/
 
-lemma hasDerivAt_erf (x : ℝ) :
-    HasDerivAt (ScalarErf.erf : ℝ → ℝ) (2 / Real.sqrt Real.pi * Real.exp (-x ^ 2)) x := by
-  have h := (((Gelu.hasDerivAt_normCdf (Real.sqrt 2 * x)).comp x
-    ((hasDerivAt_id' x).const_mul (Real.sqrt 2))).const_mul 2).sub_const 1
-  convert h using 1
-  · rfl
-  unfold normPdf
-  rw [Real.sqrt_mul (by norm_num : (0 : ℝ) ≤ 2), mul_pow, Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2),
-    show -(2 * x ^ 2) / 2 = -x ^ 2 by ring]
-  have h2 : 0 < Real.sqrt 2 := by positivity
-  have hπ : 0 < Real.sqrt Real.pi := Real.sqrt_pos.mpr Real.pi_pos
-  field_simp
-
-lemma hasDerivAt_phiT (x : ℝ) : HasDerivAt phiT (dT x) x := by
-  have h := HasDerivAt.fun_sum (u := Finset.univ) fun j _ =>
-    ((hasDerivAt_erf ((mixK j : ℝ) * x)).comp x ((hasDerivAt_id' x).const_mul (mixK j : ℝ))).const_mul
-      (mixW j : ℝ)
-  convert h using 1
-  · rfl
-  unfold dT
-  refine Finset.sum_congr rfl fun j _ => ?_
-  rw [mul_pow]
-  ring
-
-/-- d̃′, the derivative of d̃. -/
-def dTd (x : ℝ) : ℝ :=
-  ∑ j, 2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi * Real.exp (-((mixK j : ℝ) ^ 2 * x ^ 2)) *
-    -(2 * (mixK j : ℝ) ^ 2 * x)
-
-lemma hasDerivAt_dT (x : ℝ) : HasDerivAt dT (dTd x) x := by
-  have h := HasDerivAt.fun_sum (u := Finset.univ) fun j _ =>
-    ((((hasDerivAt_id' x).fun_pow 2).const_mul ((mixK j : ℝ) ^ 2)).fun_neg.exp).const_mul
-      (2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi)
-  convert h using 1
-  · rfl
-  unfold dTd
-  refine Finset.sum_congr rfl fun j _ => ?_
-  simp only [Nat.cast_ofNat, Nat.add_one_sub_one, pow_one, mul_one]
-  ring
-
-lemma two_abs_mul_exp_neg_sq_le (y : ℝ) : 2 * |y| * Real.exp (-y ^ 2) ≤ 1 := by
-  have h1 : 2 * |y| ≤ y ^ 2 + 1 := by nlinarith [sq_abs y, sq_nonneg (|y| - 1)]
-  have h2 : y ^ 2 + 1 ≤ Real.exp (y ^ 2) := Real.add_one_le_exp _
-  have h3 : Real.exp (y ^ 2) * Real.exp (-y ^ 2) = 1 := by
-    rw [← Real.exp_add]
-    simp
-  nlinarith [Real.exp_pos (-y ^ 2)]
-
-lemma abs_dTd_le (x : ℝ) :
-    |dTd x| ≤ ∑ j, |2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi * mixK j| := by
-  refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => ?_)
-  set c := 2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi
-  set k := (mixK j : ℝ)
-  calc
-    _ = |c * k| * (2 * |k * x| * Real.exp (-(k * x) ^ 2)) := by
-      rw [show c * Real.exp (-(k ^ 2 * x ^ 2)) * -(2 * k ^ 2 * x) =
-          -(c * k) * (2 * (k * x) * Real.exp (-(k * x) ^ 2)) by rw [mul_pow]; ring,
-        ]
-      simp only [abs_mul, abs_neg, abs_two, Real.abs_exp]
-    _ ≤ _ := mul_le_of_le_one_right (abs_nonneg _) (two_abs_mul_exp_neg_sq_le _)
-
-lemma mixR_pos (j : Fin 3) {v : ℝ} (hv : 0 ≤ v) : 0 < mixR j v := by
-  unfold mixR
-  positivity
-
 lemma hasDerivAt_mixR (j : Fin 3) (v : ℝ) : HasDerivAt (mixR j) (2 * (mixK j : ℝ) ^ 2) v := by
   have h := ((hasDerivAt_id' v).const_mul (2 * (mixK j : ℝ) ^ 2)).const_add 1
   rw [mul_one] at h
@@ -251,7 +169,7 @@ lemma hasDerivAt_mixR (j : Fin 3) (v : ℝ) : HasDerivAt (mixR j) (2 * (mixK j :
 /-- (14): M_v is the variance derivative of M. -/
 lemma hasDerivAt_mixM (μ : ℝ) {v : ℝ} (hv : 0 ≤ v) : HasDerivAt (mixM μ) (mixMv μ v) v := by
   have h := HasDerivAt.fun_sum (u := Finset.univ) fun j _ =>
-    ((hasDerivAt_erf _).comp v ((hasDerivAt_const v ((mixK j : ℝ) * μ)).fun_div
+    ((Check.hasDerivAt_erf _).comp v ((hasDerivAt_const v ((mixK j : ℝ) * μ)).fun_div
       ((hasDerivAt_mixR j v).sqrt (mixR_pos j hv).ne') (Real.sqrt_pos.mpr (mixR_pos j hv)).ne')).const_mul
       (mixW j : ℝ)
   convert h using 1
@@ -262,6 +180,7 @@ lemma hasDerivAt_mixM (μ : ℝ) {v : ℝ} (hv : 0 ≤ v) : HasDerivAt (mixM μ)
   have hr := mixR_pos j hv
   have hs := Real.sqrt_pos.mpr hr
   have hπ : 0 < Real.sqrt Real.pi := Real.sqrt_pos.mpr Real.pi_pos
+  unfold Check.RJ.erf1
   rw [div_pow, mul_pow, Real.sq_sqrt hr.le]
   field_simp
   ring
@@ -360,14 +279,14 @@ lemma column_value_gap {g₁ g₁' g₂ g₂' : ℝ → ℝ} (hp : ApproxPair g�
     |(∫ w, ω w.1 * g₁ (u s w) ∂columnLaw) - ∫ w, ω w.1 * g₂ (u s w) ∂columnLaw| ≤
       tol * ∫ x, |ω x| ∂γ := by
   obtain ⟨B, hB⟩ := hp.bound
-  have hc₁ := continuous_of_hasDerivAt hp.deriv₁
-  have hc₂ := continuous_of_hasDerivAt hp.deriv₂
+  have hc₁ : Continuous g₁ := Differentiable.continuous fun x => (hp.deriv₁ x).differentiableAt
+  have hc₂ : Continuous g₂ := Differentiable.continuous fun x => (hp.deriv₂ x).differentiableAt
   rw [← integral_sub (integrable_column (by fun_prop) fun w => weight_bound hω1 (hB _).1 w.1)
     (integrable_column (by fun_prop) fun w => weight_bound hω1 (hB _).2.1 w.1)]
   calc
     _ ≤ ∫ w, tol * |ω w.1| ∂columnLaw := norm_integral_le_of_norm_le
         (f := fun w => ω w.1 * g₁ (u s w) - ω w.1 * g₂ (u s w))
-        ((integrable_column (by fun_prop) fun w => by rw [abs_abs]; exact hω1 w.1).const_mul tol)
+        ((integrable_column (by fun_prop) fun w => (abs_abs _).le.trans (hω1 w.1)).const_mul tol)
         (Eventually.of_forall fun w => by
           rw [Real.norm_eq_abs, ← mul_sub, abs_mul, mul_comm]
           exact mul_le_mul_of_nonneg_right (hp.close _) (abs_nonneg _))
@@ -416,7 +335,7 @@ lemma column_deriv_gap {g₁ g₁' g₂ g₂' : ℝ → ℝ} (hp : ApproxPair g�
     _ ≤ ∫ x, tol / s * |ω x| ∂γ := by
       refine norm_integral_le_of_norm_le (f := fun x => ω x * I x)
         ((integrable_bounded (B := 1) (by fun_prop : Continuous fun x => |ω x|).aestronglyMeasurable
-          fun x => by rw [abs_abs]; exact hω1 x).const_mul _) (Eventually.of_forall fun x => ?_)
+          fun x => (abs_abs _).le.trans (hω1 x)).const_mul _) (Eventually.of_forall fun x => ?_)
       rw [Real.norm_eq_abs, abs_mul, mul_comm]
       exact mul_le_mul_of_nonneg_right (smooth_deriv_bound (fun y => (hp.deriv₁ y).sub (hp.deriv₂ y))
         (hc₁.sub hc₂) hv hd hp.close x _ hs) (abs_nonneg _)
@@ -433,16 +352,12 @@ lemma abs_le_of_close {a b B : ℝ} (ha : |a| ≤ B) (h : |a - b| ≤ tol) : |b|
   rw [abs_sub_comm] at this
   linarith
 
-lemma abs_d_le (x : ℝ) : |d x| ≤ 1 := by
-  rw [abs_of_nonneg (d_bounds x).1]
-  exact (d_bounds x).2
-
 /-- tanh against φ̃, with derivatives d and d̃. -/
 lemma tanh_pair (hA : ApproxBound) : ApproxPair Real.tanh d phiT dT where
   deriv₁ := hasDerivAt_tanh
   deriv₂ := hasDerivAt_phiT
   cont₁ := continuous_d
-  cont₂ := continuous_of_hasDerivAt hasDerivAt_dT
+  cont₂ := continuous_dT
   bound := ⟨1 + tol, fun x => by
     have ht := (Real.abs_tanh_lt_one x).le
     refine ⟨by linarith [tol_nonneg], abs_le_of_close ht (hA x).1, by linarith [abs_d_le x, tol_nonneg],
@@ -450,37 +365,27 @@ lemma tanh_pair (hA : ApproxBound) : ApproxPair Real.tanh d phiT dT where
   close x := (hA x).1
 
 /-- d against d̃, with derivatives d′ = −2 tanh d and d̃′. -/
-lemma d_pair (hA : ApproxBound) : ApproxPair d (fun x => -2 * Real.tanh x * d x) dT dTd where
+lemma d_pair (hA : ApproxBound) : ApproxPair d (fun x => -2 * Real.tanh x * d x) dT dT1 where
   deriv₁ := hasDerivAt_d
   deriv₂ := hasDerivAt_dT
   cont₁ := by fun_prop
   cont₂ := by
-    unfold dTd
+    unfold dT1
     fun_prop
   bound := by
-    set S := ∑ j, |2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi * mixK j|
-    have hS : 0 ≤ S := Finset.sum_nonneg fun j _ => abs_nonneg _
-    refine ⟨2 + tol + S, fun x => ⟨?_, ?_, ?_, ?_⟩⟩
+    refine ⟨2 + tol + 5 / 4, fun x => ⟨?_, ?_, ?_, ?_⟩⟩
     · linarith [abs_d_le x, tol_nonneg]
     · linarith [abs_le_of_close (abs_d_le x) (hA x).2]
-    · have h : |-2 * Real.tanh x * d x| ≤ 2 := by
-        rw [abs_mul, abs_mul, abs_neg, abs_two]
-        nlinarith [(Real.abs_tanh_lt_one x).le, abs_d_le x, abs_nonneg (Real.tanh x), abs_nonneg (d x)]
-      linarith [tol_nonneg]
-    · linarith [abs_dTd_le x, tol_nonneg]
+    · linarith [abs_d1_le x, tol_nonneg]
+    · linarith [abs_dT1_le x, tol_nonneg]
   close x := (hA x).2
 
 lemma integral_abs_scale (f : ℝ → ℝ) (a c : ℝ) :
     (∫ z, f (a + |c| * z) ∂γ) = ∫ z, f (a + c * z) ∂γ := by
   rcases abs_choice c with h | h
   · rw [h]
-  · rw [h, ← gamma_reflection.integral_comp measurableEmbedding_neg (fun z => f (a + c * z))]
-    simp only [neg_mul, mul_neg]
-
-lemma innerV_nonneg (t x : ℝ) : 0 ≤ innerV beta t x := by
-  have := beta_pos
-  unfold innerV
-  positivity
+  · rw [h]
+    exact integral_reflect fun z => by simp
 
 lemma sqrt_innerV (t x : ℝ) : Real.sqrt (innerV beta t x) = |t * (d x * Real.sqrt beta)| := by
   rw [← Real.sqrt_sq_eq_abs, mul_pow, mul_pow, Real.sq_sqrt beta_pos.le]
@@ -492,21 +397,21 @@ lemma conv_step (hC : ConvIdentities) (x t : ℝ) :
     (∫ z, phiT (x + t * (d x * Real.sqrt beta) * z) ∂γ) = mixM x (innerV beta t x) ∧
       (∫ z, dT (x + t * (d x * Real.sqrt beta) * z) ∂γ) = mixG x (innerV beta t x) := by
   rw [← integral_abs_scale phiT, ← integral_abs_scale dT, ← sqrt_innerV]
-  exact hC x _ (innerV_nonneg t x)
+  exact hC x _ (innerV_nonneg beta_pos.le t x)
 
 lemma hasDerivAt_conv_M (hC : ConvIdentities) (x s : ℝ) :
     HasDerivAt (fun t => ∫ z, phiT (x + t * (d x * Real.sqrt beta) * z) ∂γ)
       (mixMv x (innerV beta s x) * innerV' beta s x) s := by
   rw [show (fun t => ∫ z, phiT (x + t * (d x * Real.sqrt beta) * z) ∂γ) = fun t => mixM x (innerV beta t x)
     from funext fun t => (conv_step hC x t).1]
-  exact (hasDerivAt_mixM x (innerV_nonneg s x)).comp s (hasDerivAt_innerV beta s x)
+  exact (hasDerivAt_mixM x (innerV_nonneg beta_pos.le s x)).comp s (hasDerivAt_innerV beta s x)
 
 lemma hasDerivAt_conv_G (hC : ConvIdentities) (x s : ℝ) :
     HasDerivAt (fun t => ∫ z, dT (x + t * (d x * Real.sqrt beta) * z) ∂γ)
       (mixGv x (innerV beta s x) * innerV' beta s x) s := by
   rw [show (fun t => ∫ z, dT (x + t * (d x * Real.sqrt beta) * z) ∂γ) = fun t => mixG x (innerV beta t x)
     from funext fun t => (conv_step hC x t).2]
-  exact (hasDerivAt_mixG x (innerV_nonneg s x)).comp s (hasDerivAt_innerV beta s x)
+  exact (hasDerivAt_mixG x (innerV_nonneg beta_pos.le s x)).comp s (hasDerivAt_innerV beta s x)
 
 /-! ### The ledger -/
 
@@ -524,8 +429,6 @@ lemma mean_abs_d : (∫ x, |d x| ∂γ) = 1 - q := by
   rw [← integral_d_eq]
   exact integral_congr_ae (Eventually.of_forall fun x => abs_of_nonneg (d_bounds x).1)
 
-lemma abs_tanh_weight (x : ℝ) : |Real.tanh x| ≤ 1 := (Real.abs_tanh_lt_one x).le
-
 lemma abs_tanh_le_abs (x : ℝ) : |Real.tanh x| ≤ |x| := by
   simpa using tanh_lipschitz x 0
 
@@ -538,22 +441,24 @@ theorem ledger_value (hA : ApproxBound) (hC : ConvIdentities) : LedgerValue := b
   intro s
   obtain ⟨Bt, hBt⟩ := (tanh_pair hA).bound
   obtain ⟨Bd, hBd⟩ := (d_pair hA).bound
-  have hφ := continuous_of_hasDerivAt hasDerivAt_phiT
-  have hdT := continuous_of_hasDerivAt hasDerivAt_dT
+  have hφ := continuous_phiT
+  have hdT := continuous_dT
   refine ⟨?_, ?_, ?_⟩
   · have e : Ct beta s = ∫ w, Real.tanh w.1 * phiT (u s w) ∂columnLaw := by
-      rw [column_fubini hφ (fun x => (hBt x).2.1) continuous_tanh abs_tanh_weight s]
+      rw [column_fubini hφ (fun x => (hBt x).2.1) continuous_tanh abs_tanh_le_one s]
       unfold Ct
       exact integral_congr_ae (Eventually.of_forall fun x => by simp only [cInt, (conv_step hC x s).1])
     rw [e]
-    exact (column_value_gap (tanh_pair hA) continuous_tanh abs_tanh_weight s).trans
+    exact (column_value_gap (tanh_pair hA) continuous_tanh abs_tanh_le_one s).trans
       (mul_le_mul_of_nonneg_left mean_abs_tanh_le tol_nonneg)
   · have e1 : Q s = 1 + ∫ w, -1 * d (u s w) ∂columnLaw := by
       have hi : Integrable (fun w => X s w ^ 2) columnLaw := integrable_tanh_sq (continuous_u s).measurable
       have h : (∫ w, -1 * d (u s w) ∂columnLaw) = Q s - 1 := by
         calc
           _ = ∫ w, (X s w ^ 2 - 1) ∂columnLaw :=
-            integral_congr_ae (Eventually.of_forall fun w => by simp only [X, d]; ring)
+            integral_congr_ae (Eventually.of_forall fun w => by
+              simp only [X, d]
+              ring)
           _ = Q s - 1 := by
             rw [integral_sub hi (integrable_const 1)]
             simp [Q]
@@ -591,13 +496,13 @@ theorem ledger_deriv (hA : ApproxBound) (hC : ConvIdentities) : LedgerDeriv := b
     have e2 : Ct' beta s =
         ∫ w, Real.tanh w.1 * (d w.1 * Real.sqrt beta * w.2) * dT (u s w) ∂columnLaw := by
       rw [column_fubini_deriv hasDerivAt_phiT (tanh_pair hA).cont₂ (fun x => (hBt x).2.1)
-        (fun x => (hBt x).2.2.2) continuous_tanh abs_tanh_weight (hasDerivAt_conv_M hC · s)]
+        (fun x => (hBt x).2.2.2) continuous_tanh abs_tanh_le_one (hasDerivAt_conv_M hC · s)]
       unfold Ct'
       exact integral_congr_ae (Eventually.of_forall fun x => by
         simp only [cInt']
         ring)
     rw [e1, e2]
-    exact (column_deriv_gap (tanh_pair hA) continuous_tanh abs_tanh_weight hs).trans
+    exact (column_deriv_gap (tanh_pair hA) continuous_tanh abs_tanh_le_one hs).trans
       (div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left mean_abs_tanh_le tol_nonneg) hs.le)
   · have e1 : Q' s = ∫ w, -1 * (d w.1 * Real.sqrt beta * w.2) * (-2 * Real.tanh (u s w) * d (u s w))
         ∂columnLaw := by
@@ -605,7 +510,7 @@ theorem ledger_deriv (hA : ApproxBound) (hC : ConvIdentities) : LedgerDeriv := b
       exact integral_congr_ae (Eventually.of_forall fun w => by
         simp only [qSlope, uSlope, X]
         ring)
-    have e2 : Qt' beta s = ∫ w, -1 * (d w.1 * Real.sqrt beta * w.2) * dTd (u s w) ∂columnLaw := by
+    have e2 : Qt' beta s = ∫ w, -1 * (d w.1 * Real.sqrt beta * w.2) * dT1 (u s w) ∂columnLaw := by
       rw [column_fubini_deriv (ω := fun _ => (-1 : ℝ)) hasDerivAt_dT (d_pair hA).cont₂
         (fun x => (hBd x).2.1) (fun x => (hBd x).2.2.2) continuous_const abs_neg_one_weight
         (hasDerivAt_conv_G hC · s)]
@@ -622,7 +527,7 @@ theorem ledger_deriv (hA : ApproxBound) (hC : ConvIdentities) : LedgerDeriv := b
       exact integral_congr_ae (Eventually.of_forall fun w => by
         simp only [dSlope, uSlope]
         ring)
-    have e2 : Dt' beta s = ∫ w, d w.1 * (d w.1 * Real.sqrt beta * w.2) * dTd (u s w) ∂columnLaw := by
+    have e2 : Dt' beta s = ∫ w, d w.1 * (d w.1 * Real.sqrt beta * w.2) * dT1 (u s w) ∂columnLaw := by
       rw [column_fubini_deriv hasDerivAt_dT (d_pair hA).cont₂ (fun x => (hBd x).2.1)
         (fun x => (hBd x).2.2.2) continuous_d abs_d_le (hasDerivAt_conv_G hC · s)]
       unfold Dt'
@@ -655,14 +560,14 @@ lemma integrable_outer (s : ℝ) {a b : ℝ → ℝ} (ha : Continuous a) (hb : C
       columnLaw := by
   have hY := continuous_Y s
   exact integrable_column (by fun_prop) fun w => (abs_add_le _ _).trans
-    (add_le_add (abs_mul_mul_le (abs_d_le _) (hab _).1) (abs_mul_mul_le (abs_tanh_weight _) (hab _).2))
+    (add_le_add (abs_mul_mul_le (abs_d_le _) (hab _).1) (abs_mul_mul_le (abs_tanh_le_one _) (hab _).2))
 
 /-- The endpoint replacement error (19). -/
 theorem outer_bound (hA : ApproxBound) (hC : ConvIdentities) : OuterBound := by
   intro s
   obtain ⟨B, hB⟩ := (tanh_pair hA).bound
-  have hφ := continuous_of_hasDerivAt hasDerivAt_phiT
-  have hdT := continuous_of_hasDerivAt hasDerivAt_dT
+  have hφ := continuous_phiT
+  have hdT := continuous_dT
   have hf := integrable_outer s continuous_d continuous_tanh fun x => ⟨(hB x).2.2.1, (hB x).1⟩
   have hg := integrable_outer s hdT hφ fun x => ⟨(hB x).2.2.2, (hB x).2.1⟩
   have hout : Fout s q (C s) (D s) (sigmaSq s) =
@@ -714,9 +619,5 @@ theorem outer_bound (hA : ApproxBound) (hC : ConvIdentities) : OuterBound := by
         have := tol_nonneg
         positivity
       nlinarith [mul_le_mul_of_nonneg_left gaussian_abs_le_one h0]
-
-/-- The replacement-error ledger (16) and (19) from the approximation and the convolution identities. -/
-theorem ledger (hA : ApproxBound) (hC : ConvIdentities) : LedgerValue ∧ LedgerDeriv ∧ OuterBound :=
-  ⟨ledger_value hA hC, ledger_deriv hA hC, outer_bound hA hC⟩
 
 end TensorEngine.LearningRateTransfer.Instance.Window

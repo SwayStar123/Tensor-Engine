@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.OrderOne
 import TensorEngine.OpsReal.Gelu
 
-/-! Interface of the order-one window certificate at target 1 on [1, 5] (p4b §2–§4, regenerated).
+/-! Interface of the order-one window certificate at target 1 on [1, 5] (p4b §2–§4).
 
 The window `OrderOneWindow 1 3 5 (1/20) (1/1024)` rests on two packages that meet only through the propositions
 below:
@@ -102,7 +102,8 @@ def Qt' (b s : ℝ) : ℝ := ∫ u, qInt' b s u ∂γ
 def Dt' (b s : ℝ) : ℝ := ∫ u, dInt' b s u ∂γ
 
 /-- The integrand of F̃ at step s, readout variance p (for q), covariance c, transpose correlation dd and residual
-    variance e: with h = √p x, J = s(c + dd), μ = (c/p) h, v = e + J² d(h)², it is J d(h) G(μ, v) + s tanh(h) M(μ, v). -/
+    variance e: with h = √p x, J = s(c + dd), μ = (c/p) h, v = e + J² d(h)², it is
+    J d(h) G(μ, v) + s tanh(h) M(μ, v). -/
 def outerInt (s p c dd e x : ℝ) : ℝ :=
   s * (c + dd) * d (Real.sqrt p * x) *
       mixG (c / p * (Real.sqrt p * x)) (e + (s * (c + dd)) ^ 2 * d (Real.sqrt p * x) ^ 2) +
@@ -151,7 +152,8 @@ def SmoothingFacts : Prop :=
     mS (-μ) v = -mS μ v ∧ mV (-μ) v = -mV μ v ∧
     (0 ≤ μ → kMu μ v ≤ 0 ∧ μ * kS μ v ≤ mS μ v ∧ 0 ≤ mV μ v + mS μ v / (1 + 2 * v))
 
-/-- The pointwise monotonicity criterion (1): the gate signs at s give F ≥ 0 and F′ ≥ 𝒩 F / (J(1 + 2e + 2J²)). -/
+/-- The pointwise monotonicity criterion (1): the gate signs at s give F ≥ 0 and
+    F′ ≥ 𝒩 F / (J(1 + 2e + 2J²)). -/
 def CriterionStatement : Prop :=
   ∀ s : ℝ, 0 < s → 0 < C s → C' s ≤ 0 → 0 ≤ eD s → 0 ≤ Bb s → 0 < Nn s →
     0 ≤ F s ∧ Nn s * F s / (J s * (1 + 2 * sigmaSq s + 2 * J s ^ 2)) ≤ F' s
@@ -159,7 +161,8 @@ def CriterionStatement : Prop :=
 /-- The node checks (12) of the approximation: at x_j = j/32, 0 ≤ j ≤ 192. -/
 def NodeBounds : Prop :=
   ∀ j : ℕ, j ≤ 192 →
-    |Real.tanh ((j : ℝ) / 32) - phiT ((j : ℝ) / 32)| < 3 / 8192 ∧ |d ((j : ℝ) / 32) - dT ((j : ℝ) / 32)| < 3 / 8192
+    |Real.tanh ((j : ℝ) / 32) - phiT ((j : ℝ) / 32)| < 3 / 8192 ∧
+      |d ((j : ℝ) / 32) - dT ((j : ℝ) / 32)| < 3 / 8192
 
 /-- The uniform approximation (11). -/
 def ApproxBound : Prop := ∀ x : ℝ, |Real.tanh x - phiT x| ≤ tol ∧ |d x - dT x| ≤ tol
@@ -171,7 +174,8 @@ def ConvIdentities : Prop :=
 
 /-- The value column of the ledger (16). -/
 def LedgerValue : Prop :=
-  ∀ s : ℝ, |C s - Ct beta s| ≤ tol * Real.sqrt q ∧ |Q s - Qt beta s| ≤ tol ∧ |D s - Dt beta s| ≤ tol * (1 - q)
+  ∀ s : ℝ, |C s - Ct beta s| ≤ tol * Real.sqrt q ∧ |Q s - Qt beta s| ≤ tol ∧
+    |D s - Dt beta s| ≤ tol * (1 - q)
 
 /-- The derivative column of the ledger (16). -/
 def LedgerDeriv : Prop :=
@@ -201,11 +205,11 @@ def Regular (g : ℝ → ℝ) : Prop := Continuous g ∧ (∀ x, g (-x) = g x) �
 /-- Every integrand the certificate integrates is `Regular` on the parameter region it is evaluated on. -/
 def IntegrandRegular : Prop :=
   Regular (fun u => Real.tanh u ^ 2) ∧
-  (∀ p : ℝ, 0 ≤ p → Regular (fun z => d (Real.sqrt p * z) ^ 2)) ∧
+  (∀ p : ℝ, Regular (fun z => d (Real.sqrt p * z) ^ 2)) ∧
   (∀ b s : ℝ, 0 ≤ b → b ≤ 1 → |s| ≤ 5 →
     Regular (cInt b s) ∧ Regular (qInt b s) ∧ Regular (dInt b s) ∧
     Regular (cInt' b s) ∧ Regular (qInt' b s) ∧ Regular (dInt' b s)) ∧
-  ∀ s p c dd e : ℝ, |s| ≤ 5 → 1 / 4 ≤ p → p ≤ 1 → |c| ≤ 1 → 0 ≤ dd → dd ≤ 1 → 0 ≤ e →
+  ∀ s p c dd e : ℝ, |s| ≤ 5 → |c| ≤ 1 → 0 ≤ dd → dd ≤ 1 → 0 ≤ e →
     Regular (outerInt s p c dd e)
 
 /-- Everything the checker's soundness consumes from the analysis. -/

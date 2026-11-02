@@ -1,6 +1,6 @@
 import Mathlib.Analysis.Convex.Deriv
 import TensorEngine.Proofs.ErfBridge.Total
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
 
 /-! The erf mixture (p4b §3.1–§3.2): from the node checks (12), φ̃ and d̃ approximate tanh and d = sech² within
 δ = 1/1024 everywhere (`approx_bound`: cell interpolation with |g″| ≤ 5 on [0, 6], Mills tails beyond, parity), and
@@ -13,7 +13,7 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window
 
-/-- One side of the interpolation bound: with g'' ≥ −M, g(x) ≤ max(g a, g b) + M (x − a)(b − x)/2 on [a, b]. -/
+/-- One side of the interpolation bound: g'' ≥ −M gives g(x) ≤ max(g a, g b) + M (x − a)(b − x)/2 on [a, b]. -/
 lemma le_max_add_of_deriv2 {g g' g'' : ℝ → ℝ} {M a b x : ℝ} (hg : ∀ t, HasDerivAt g (g' t) t)
     (hg' : ∀ t, HasDerivAt g' (g'' t) t) (hM : ∀ t, -M ≤ g'' t) (hx : x ∈ Icc a b) :
     g x ≤ max (g a) (g b) + M * ((x - a) * (b - x)) / 2 := by
@@ -52,43 +52,12 @@ lemma abs_le_of_deriv2 {g g' g'' : ℝ → ℝ} {M ε a b x : ℝ} (hg : ∀ t, 
 
 /-! ### Derivatives and second-derivative bounds of the mixture -/
 
-/-- (erf(k x))′ = (2k/√π) e^{−k²x²}. -/
-lemma hasDerivAt_erf_mul (k x : ℝ) :
-    HasDerivAt (fun x => (ScalarErf.erf (k * x) : ℝ)) (2 * k / Real.sqrt Real.pi * Real.exp (-(k ^ 2 * x ^ 2))) x := by
-  have h := (((Gelu.hasDerivAt_normCdf (Real.sqrt 2 * (k * x))).comp x
-    (((hasDerivAt_id' x).const_mul k).const_mul (Real.sqrt 2))).const_mul 2).sub_const 1
-  convert h using 1
-  · rfl
-  have h2 : Real.sqrt 2 ^ 2 = 2 := Real.sq_sqrt (by norm_num)
-  unfold normPdf
-  have he : -(Real.sqrt 2 * (k * x)) ^ 2 / 2 = -(k ^ 2 * x ^ 2) := by
-    rw [mul_pow, h2]
-    ring
-  rw [he, Real.sqrt_mul (by norm_num)]
-  field_simp
-
-/-- (e^{−k²x²})′ = −2k²x e^{−k²x²}. -/
-lemma hasDerivAt_gauss (k x : ℝ) :
-    HasDerivAt (fun x => Real.exp (-(k ^ 2 * x ^ 2))) (-(2 * k ^ 2 * x) * Real.exp (-(k ^ 2 * x ^ 2))) x := by
-  convert (((hasDerivAt_pow 2 x).const_mul (k ^ 2)).fun_neg).exp using 1
-  ring
-
 /-- (−2k²x e^{−k²x²})′ = (4k⁴x² − 2k²) e^{−k²x²}. -/
 lemma hasDerivAt_gauss' (k x : ℝ) :
     HasDerivAt (fun x => -(2 * k ^ 2 * x) * Real.exp (-(k ^ 2 * x ^ 2)))
       ((4 * k ^ 4 * x ^ 2 - 2 * k ^ 2) * Real.exp (-(k ^ 2 * x ^ 2))) x := by
   convert (((hasDerivAt_id' x).const_mul (2 * k ^ 2)).fun_neg).fun_mul (hasDerivAt_gauss k x) using 1
   ring
-
-/-- |2y| e^{−y²} ≤ 1. -/
-lemma abs_two_mul_exp_le (y : ℝ) : |2 * y| * Real.exp (-y ^ 2) ≤ 1 := by
-  have he := Real.add_one_le_exp (y ^ 2)
-  have hy : |2 * y| ≤ Real.exp (y ^ 2) := by
-    rw [abs_le]
-    constructor <;> nlinarith [sq_nonneg (y + 1), sq_nonneg (y - 1)]
-  calc |2 * y| * Real.exp (-y ^ 2) ≤ Real.exp (y ^ 2) * Real.exp (-y ^ 2) :=
-        mul_le_mul_of_nonneg_right hy (Real.exp_pos _).le
-    _ = 1 := by rw [← Real.exp_add, add_neg_cancel, Real.exp_zero]
 
 /-- |4y² − 2| e^{−y²} ≤ 2. -/
 lemma abs_quad_exp_le (y : ℝ) : |4 * y ^ 2 - 2| * Real.exp (-y ^ 2) ≤ 2 := by
@@ -103,84 +72,13 @@ lemma abs_quad_exp_le (y : ℝ) : |4 * y ^ 2 - 2| * Real.exp (-y ^ 2) ≤ 2 := b
         mul_le_mul_of_nonneg_right hy (Real.exp_pos _).le
     _ = 2 := by rw [mul_assoc, ← Real.exp_add, add_neg_cancel, Real.exp_zero, mul_one]
 
-/-- The mixture facts used: positive weights summing to one, κ_j > 1/2, and Σ w_j κ_j^r < 1 for r = 1, 2, 3. -/
-lemma mix_facts :
-    (∀ j, 0 < (mixW j : ℝ)) ∧ (∀ j, 1 / 2 < (mixK j : ℝ)) ∧ ∑ j, (mixW j : ℝ) = 1 ∧
-      ∑ j, (mixW j : ℝ) * mixK j < 1 ∧ ∑ j, (mixW j : ℝ) * mixK j ^ 2 < 1 ∧
-      ∑ j, (mixW j : ℝ) * mixK j ^ 3 < 1 := by
-  refine ⟨fun j => ?_, fun j => ?_, ?_, ?_, ?_, ?_⟩
-  · fin_cases j <;> norm_num [mixW]
-  · fin_cases j <;> norm_num [mixK]
-  all_goals simp only [Fin.sum_univ_three, mixW, mixK]
-  all_goals norm_num
-
-/-- 8/5 < √π. -/
-lemma sqrt_pi_gt : 8 / 5 < Real.sqrt Real.pi := by
-  rw [Real.lt_sqrt (by norm_num)]
-  linarith [Real.pi_gt_three]
-
-/-- d̃′. -/
-def dT1 (x : ℝ) : ℝ :=
-  ∑ j, 2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi * (-(2 * (mixK j : ℝ) ^ 2 * x) *
-    Real.exp (-((mixK j : ℝ) ^ 2 * x ^ 2)))
-
 /-- d̃″. -/
 def dT2 (x : ℝ) : ℝ :=
-  ∑ j, 2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi * ((4 * (mixK j : ℝ) ^ 4 * x ^ 2 - 2 * (mixK j : ℝ) ^ 2) *
-    Real.exp (-((mixK j : ℝ) ^ 2 * x ^ 2)))
-
-lemma hasDerivAt_phiT (x : ℝ) : HasDerivAt phiT (dT x) x := by
-  convert HasDerivAt.fun_sum (u := Finset.univ) fun j _ => (hasDerivAt_erf_mul (mixK j) x).const_mul (mixW j : ℝ)
-    using 1
-  · funext y
-    simp [phiT]
-  · simp only [dT]
-    refine Finset.sum_congr rfl fun j _ => ?_
-    ring
-
-lemma hasDerivAt_dT (x : ℝ) : HasDerivAt dT (dT1 x) x :=
-  HasDerivAt.fun_sum fun j _ => (hasDerivAt_gauss (mixK j) x).const_mul _
+  ∑ j, 2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi *
+    ((4 * (mixK j : ℝ) ^ 4 * x ^ 2 - 2 * (mixK j : ℝ) ^ 2) * Real.exp (-((mixK j : ℝ) ^ 2 * x ^ 2)))
 
 lemma hasDerivAt_dT1 (x : ℝ) : HasDerivAt dT1 (dT2 x) x :=
   HasDerivAt.fun_sum fun j _ => (hasDerivAt_gauss' (mixK j) x).const_mul _
-
-/-- A termwise bound |t_j| ≤ b_j bounds the sum Σ (2 w_j κ_j / √π) t_j. -/
-lemma abs_mix_sum_le (t : Fin 3 → ℝ) (b : Fin 3 → ℝ) (ht : ∀ j, |t j| ≤ b j) :
-    |∑ j, 2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi * t j| ≤
-      ∑ j, 2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi * b j := by
-  refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => ?_)
-  have hc : 0 ≤ 2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi := by
-    have := mix_facts.1 j
-    have := mix_facts.2.1 j
-    positivity
-  rw [abs_mul, abs_of_nonneg hc]
-  exact mul_le_mul_of_nonneg_left (ht j) hc
-
-/-- Σ (2 w_j κ_j / √π) c κ_j^r ≤ 2c/√π when Σ w_j κ_j^{r+1} < 1. -/
-lemma mix_sum_le {r : ℕ} {c : ℝ} (hc : 0 ≤ c) (hr : ∑ j, (mixW j : ℝ) * mixK j ^ (r + 1) < 1) :
-    ∑ j, 2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi * (c * mixK j ^ r) ≤ 2 * c / Real.sqrt Real.pi := by
-  have he : ∑ j, 2 * (mixW j : ℝ) * mixK j / Real.sqrt Real.pi * (c * mixK j ^ r) =
-      2 * c / Real.sqrt Real.pi * ∑ j, (mixW j : ℝ) * mixK j ^ (r + 1) := by
-    rw [Finset.mul_sum]
-    refine Finset.sum_congr rfl fun j _ => ?_
-    ring
-  rw [he]
-  exact mul_le_of_le_one_right (by positivity) hr.le
-
-lemma abs_dT1_le (x : ℝ) : |dT1 x| ≤ 5 / 4 := by
-  refine (abs_mix_sum_le _ (fun j => 1 * mixK j ^ 1) fun j => ?_).trans ?_
-  · have hk := (mix_facts.2.1 j).le.trans' (by norm_num : (0 : ℝ) ≤ 1 / 2)
-    have h := abs_two_mul_exp_le (mixK j * x)
-    rw [mul_pow] at h
-    rw [abs_mul, abs_neg, abs_of_pos (Real.exp_pos _)]
-    calc |2 * (mixK j : ℝ) ^ 2 * x| * Real.exp (-((mixK j : ℝ) ^ 2 * x ^ 2)) =
-          mixK j * (|2 * (mixK j * x)| * Real.exp (-((mixK j : ℝ) ^ 2 * x ^ 2))) := by
-          rw [show 2 * (mixK j : ℝ) ^ 2 * x = mixK j * (2 * (mixK j * x)) by ring, abs_mul, abs_of_nonneg hk]
-          ring
-      _ ≤ 1 * mixK j ^ 1 := by nlinarith
-  · refine (mix_sum_le zero_le_one mix_facts.2.2.2.2.1).trans ?_
-    rw [div_le_iff₀ (Real.sqrt_pos.mpr Real.pi_pos)]
-    linarith [sqrt_pi_gt]
 
 lemma abs_dT2_le (x : ℝ) : |dT2 x| ≤ 5 / 2 := by
   refine (abs_mix_sum_le _ (fun j => 2 * mixK j ^ 2) fun j => ?_).trans ?_
@@ -200,9 +98,10 @@ lemma abs_dT2_le (x : ℝ) : |dT2 x| ≤ 5 / 2 := by
 /-! ### The uniform approximation (11) -/
 
 /-- Within [0, 6], an error function with |g''| ≤ 5 and the node checks (12) is at most δ. -/
-lemma le_tol_of_nodes {g g' g'' : ℝ → ℝ} (hg : ∀ t, HasDerivAt g (g' t) t) (hg' : ∀ t, HasDerivAt g' (g'' t) t)
-    (hM : ∀ t, |g'' t| ≤ 5) (hn : ∀ j : ℕ, j ≤ 192 → |g ((j : ℝ) / 32)| < 3 / 8192) {x : ℝ} (hx0 : 0 ≤ x)
-    (hx6 : x ≤ 6) : |g x| ≤ tol := by
+lemma le_tol_of_nodes {g g' g'' : ℝ → ℝ} (hg : ∀ t, HasDerivAt g (g' t) t)
+    (hg' : ∀ t, HasDerivAt g' (g'' t) t) (hM : ∀ t, |g'' t| ≤ 5)
+    (hn : ∀ j : ℕ, j ≤ 192 → |g ((j : ℝ) / 32)| < 3 / 8192) {x : ℝ} (hx0 : 0 ≤ x) (hx6 : x ≤ 6) :
+    |g x| ≤ tol := by
   set j := ⌊32 * x⌋₊
   have hjl : (j : ℝ) ≤ 32 * x := Nat.floor_le (by linarith)
   have hju : 32 * x < j + 1 := Nat.lt_floor_add_one _
@@ -214,8 +113,11 @@ lemma le_tol_of_nodes {g g' g'' : ℝ → ℝ} (hg : ∀ t, HasDerivAt g (g' t) 
     rw [hx]
     exact (hn 192 le_rfl).le.trans (by norm_num [tol])
   · have hj1 : j + 1 ≤ 192 := by omega
+    have hr : x ≤ ((j + 1 : ℕ) : ℝ) / 32 := by
+      push_cast
+      linarith
     have h := abs_le_of_deriv2 (x := x) (a := (j : ℝ) / 32) (b := ((j + 1 : ℕ) : ℝ) / 32) hg hg' hM
-      (hn j (by omega)).le (hn (j + 1) hj1).le ⟨by linarith, by push_cast; linarith⟩
+      (hn j (by omega)).le (hn (j + 1) hj1).le ⟨by linarith, hr⟩
     refine h.trans (le_of_eq ?_)
     push_cast
     norm_num [tol]
@@ -226,13 +128,8 @@ lemma tanh_near {x : ℝ} (h : NodeBounds) (hx0 : 0 ≤ x) (hx6 : x ≤ 6) : |Re
   refine le_tol_of_nodes (g := fun x => Real.tanh x - phiT x) (g' := fun x => d x - dT x)
     (g'' := fun x => -2 * Real.tanh x * d x - dT1 x) (fun t => (hasDerivAt_tanh t).fun_sub (hasDerivAt_phiT t))
     (fun t => (hasDerivAt_d t).fun_sub (hasDerivAt_dT t)) (fun t => ?_) (fun j hj => (h j hj).1) hx0 hx6
-  have ht := (Real.abs_tanh_lt_one t).le
-  have hd := d_bounds t
   have h1 := abs_dT1_le t
-  have h2 : |-2 * Real.tanh t * d t| ≤ 2 := by
-    rw [abs_mul, abs_mul, abs_of_nonneg hd.1]
-    norm_num
-    nlinarith [abs_nonneg (Real.tanh t)]
+  have h2 := abs_d1_le t
   calc |-2 * Real.tanh t * d t - dT1 t| ≤ |-2 * Real.tanh t * d t| + |dT1 t| := abs_sub _ _
     _ ≤ 5 := by linarith
 
@@ -313,7 +210,8 @@ lemma abs_dT_le {x : ℝ} (hx : 6 ≤ x) : |dT x| ≤ 2 * Real.exp (-9) := by
     nlinarith [sqrt_pi_gt, Real.exp_pos (-9)]
 
 /-- (11) on the half-line x ≥ 0. -/
-lemma approx_nonneg (h : NodeBounds) {x : ℝ} (hx : 0 ≤ x) : |Real.tanh x - phiT x| ≤ tol ∧ |d x - dT x| ≤ tol := by
+lemma approx_nonneg (h : NodeBounds) {x : ℝ} (hx : 0 ≤ x) :
+    |Real.tanh x - phiT x| ≤ tol ∧ |d x - dT x| ≤ tol := by
   by_cases h6 : x ≤ 6
   · exact ⟨tanh_near h hx h6, d_near h hx h6⟩
   rw [not_le] at h6
@@ -335,9 +233,6 @@ lemma phiT_neg (x : ℝ) : phiT (-x) = -phiT x := by
 
 lemma dT_neg (x : ℝ) : dT (-x) = dT x := by
   simp only [dT, neg_sq]
-
-lemma d_neg (x : ℝ) : d (-x) = d x := by
-  simp only [d, Real.tanh_neg, neg_sq]
 
 /-- **The uniform approximation (11)**, from the node checks (12). -/
 theorem approx_bound (h : NodeBounds) : ApproxBound := by
@@ -440,12 +335,8 @@ theorem conv_identities : ConvIdentities := by
       integral_finsetSum _ fun j _ => ?_]
     · refine Finset.sum_congr rfl fun j _ => ?_
       rw [integral_const_mul, integral_erf_affine _ _ _ hv, mixR]
-    refine (integrable_bounded (B := 1) (Continuous.aestronglyMeasurable ?_) fun z => ?_).const_mul _
-    · exact (continuous_const.mul (Gelu.continuous_normCdf.comp (by fun_prop))).sub continuous_const
-    · have := Gelu.normCdf_nonneg (Real.sqrt 2 * ((mixK j : ℝ) * (μ + Real.sqrt v * z)))
-      have := Gelu.normCdf_le_one (Real.sqrt 2 * ((mixK j : ℝ) * (μ + Real.sqrt v * z)))
-      rw [erf_real, abs_le]
-      constructor <;> linarith
+    exact (integrable_bounded (B := 1) (continuous_erf.comp (by fun_prop)).aestronglyMeasurable
+      fun z => abs_erf_le_one _).const_mul _
   · rw [show (fun z => dT (μ + Real.sqrt v * z)) = fun z => ∑ j, 2 * (mixW j : ℝ) * mixK j /
         Real.sqrt Real.pi * Real.exp (-((mixK j : ℝ) ^ 2 * (μ + Real.sqrt v * z) ^ 2)) from rfl,
       integral_finsetSum _ fun j _ => ?_]

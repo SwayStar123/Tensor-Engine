@@ -1,6 +1,11 @@
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Criterion
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Kernel
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Ledger
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Mixture
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Quadrature
 
-/-! The window [1, 5] from the certificate gates and the monotonicity criterion (p4b (1), (9), (10)). -/
+/-! The window [1, 5] from the certificate gates and the monotonicity criterion (p4b (1), (9), (10)), and the analytic
+inputs of the checker from the node checks. -/
 
 open Set
 
@@ -46,5 +51,15 @@ theorem window_of_gates (hG : WindowGates) (hC : CriterionStatement) :
     refine le_trans ?_ hle
     rw [le_div_iff₀ hden]
     nlinarith [mul_lt_mul'' hN hF (by norm_num) (by norm_num)]
+
+/-- Every analytic input of the checker follows from the node checks. -/
+theorem analytic_inputs (h : NodeBounds) : AnalyticInputs :=
+  ⟨midpoint_rule, gaussian_tail, integrand_regular, ledger_value (approx_bound h) conv_identities,
+    ledger_deriv (approx_bound h) conv_identities, outer_bound (approx_bound h) conv_identities⟩
+
+/-- The order-one window from the node checks and the gates the checker derives from the analytic inputs. -/
+theorem order_one_window (hN : NodeBounds) (hG : AnalyticInputs → WindowGates) :
+    OrderOneWindow 1 3 5 (1 / 20) (1 / 1024) :=
+  window_of_gates (hG (analytic_inputs hN)) (criterion smoothing_facts)
 
 end TensorEngine.LearningRateTransfer.Instance.Window
