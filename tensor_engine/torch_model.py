@@ -154,8 +154,8 @@ class GraphModel(torch.nn.Module):
         # tensor over the output's feature dims (`score_clip.ScoreClip` adds its scores and reads them after a step)
         self.track: set[Op] = set()
         self.tape: list | None = None       # a list: each executed (op, layer, inputs, output) is appended (`liveness`)
-        # (tensor name, layer) -> a zero tensor added to that output: the loss's gradient with respect to it is the output's,
-        # where retain_grad is unavailable (`validate.measure_signals_batched`, under torch.func transforms)
+        # (tensor name, layer) -> a zero tensor added to that output: the loss's gradient with respect to it is the
+        # output's, where retain_grad is unavailable (under torch.func transforms: `validate.measure_signals_batched`)
         self.probes: dict[tuple[str, int], torch.Tensor] = {}
         self.output_max: dict[tuple[Op, int], torch.Tensor] = {}
 

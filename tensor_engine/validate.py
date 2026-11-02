@@ -849,16 +849,18 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
                             seeds: Sequence[int], base_depth: dict | None = None, data=None,
                             derivation: Derivation | None = None, init_independent_of=("depth",),
                             rules: Mapping[str, Rule] | None = None) -> dict[str, list[np.ndarray]]:
-    """`measure_signals` at every seed of ``seeds`` in one forward and backward vectorised over the seeds (`torch.func.vmap`
-    of the shipped `GraphModel`, its parameters, inputs and targets stacked): per name and layer a (seed, batch, positions,
-    features) array. Seed s's parameters, inputs and targets are drawn exactly as `measure_signals` draws them at seed s;
-    only the batched arithmetic differs (float64 round-off). A forward that draws (dropout) raises (vmap's
-    randomness="error"), as does a loss that draws its targets (`_objective`'s pairwise inputs)."""
+    """`measure_signals` at every seed of ``seeds`` in one forward and backward vectorised over the seeds
+    (`torch.func.vmap` of the shipped `GraphModel`, its parameters, inputs and targets stacked): per name and layer a
+    (seed, batch, positions, features) array. Seed s's parameters, inputs and targets are drawn exactly as
+    `measure_signals` draws them at seed s; only the batched arithmetic differs (float64 round-off). A forward that
+    draws (dropout) raises (vmap's randomness="error"), as does a loss that draws its targets (`_objective`'s pairwise
+    inputs)."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     rules = parameterize(d, optimizer) if rules is None else rules
+    # one pass: which outputs `measure_signals` reports, their shapes and the class count
     _, _, logits, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
                                           base_depth=base_depth, data=data, derivation=d,
-                                          init_independent_of=init_independent_of, rules=rules)        # which outputs `measure_signals` reports, and their shapes
+                                          init_independent_of=init_independent_of, rules=rules)
     signals = [(name, layer, x.shape) for name, values in rec.items() for layer, x in enumerate(values)
                if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
     model = GraphModel(graph, d, rules, Shape(base, _ratios_of(ratios), base_depth or {}))
@@ -869,8 +871,10 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
         inputs = _draw_inputs(model, batch, seq, data)
         drawn.append((params, inputs, _draw_targets(data, batch, seq, logits.shape[-1])))
     model.double()
-    stack = lambda key: {k: torch.stack([draw[key][k] for draw in drawn]) for k in drawn[0][key]}  # noqa: E731
-    params = {f"params.{k.replace('.', _Params.DOT)}": v.detach().double() for k, v in stack(0).items()}
+    params = {f"params.{key.replace('.', _Params.DOT)}": torch.stack([p[key] for p, _, _ in drawn]).detach().double()
+              for key in drawn[0][0]}
+    inputs = {name: torch.stack([x[name] for _, x, _ in drawn]) for name in drawn[0][1]}
+    targets = torch.stack([t for _, _, t in drawn])
     probes = {(name, layer): torch.zeros(len(drawn), *shape, dtype=torch.float64) for name, layer, shape in signals}
 
     def loss(params, inputs, targets, probes):
@@ -878,8 +882,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
         (logits,), _ = torch.func.functional_call(model, params, (None,), {"inputs": inputs})
         return _mean_loss(graph, [logits], targets, batch)
     try:
-        grads = torch.func.vmap(torch.func.grad(loss, argnums=3))(params, stack(1), torch.stack([draw[2] for draw in drawn]),
-                                                                 probes)
+        grads = torch.func.vmap(torch.func.grad(loss, argnums=3))(params, inputs, targets, probes)
     finally:
         model.probes = {}
     out = {name: [] for name in rec}

@@ -21,7 +21,8 @@ def _derived(case):
 
 @pytest.mark.parametrize("data", [None, DataLaw(tokens=(0.4, 0.3, 0.2, 0.1), targets=SKEWED_TARGETS.targets)],
                          ids=["iid", "skewed"])
-@pytest.mark.parametrize("case", ["causal_4q_6k", "window3_6q_4k", "zero_slot_cross_4q_6k", "lookup", "two_layer", "key_bias"])
+@pytest.mark.parametrize("case", ["causal_4q_6k", "window3_6q_4k", "zero_slot_cross_4q_6k", "lookup", "two_layer",
+                                  "key_bias"])
 def test_each_seed_of_the_batch_is_the_single_seed_pass(case, data):
     """Seed i of the batch has `measure_signals`'s outputs at seed i (same names, layers and shapes): its parameters,
     inputs and targets are the same draws (a different draw would move the signals at O(1)), and the batched arithmetic
