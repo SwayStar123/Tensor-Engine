@@ -172,6 +172,21 @@ theorem tanh_argmin_transfer (y a b ηStar : ℝ) {T t : ℕ} (ht : t ≤ T)
   obtain ⟨κ, hκ, ha, hd, hl, hab, hdb, hl0⟩ := tanh_regular y
   exact executed_squared_argmin_transfer hκ ha hd hl hab hdb hl0 ht y a b ηStar eta hmin huniq harg
 
+/-- Without uniqueness, every selected compact argmin of the executed tanh network
+    approaches the set of minimizers of the limiting loss. -/
+theorem tanh_argmin_set_transfer (y a b : ℝ) {T t : ℕ} (ht : t ≤ T)
+    (eta : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ)
+    (harg : ∀ n Ws, IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
+      (fun f => f - y) T t y n Ws) a b (eta n Ws)) :
+    ∀ δ > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
+      (argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
+        (fun f => f - y) T t y) a b)}) atTop (𝓝 0) := by
+  obtain ⟨κ, hκ, ha, hd, hl, hab, hdb, hl0⟩ := tanh_regular y
+  have hc := limitingOutput_continuousOn hκ ha hd hl hab hdb hl0 ht a b
+  exact argmin_set_converges_of_uniform (matsLaw (tK T + 1)) _ _ a b eta
+    (((hc.sub continuousOn_const).pow 2).div_const 2) harg
+    (tanh_uniform_squared_loss y a b ht)
+
 end TensorEngine.LearningRateTransfer
 
 #print axioms TensorEngine.LearningRateTransfer.executed_uniform_output
@@ -179,3 +194,4 @@ end TensorEngine.LearningRateTransfer
 #print axioms TensorEngine.LearningRateTransfer.executed_squared_argmin_transfer
 #print axioms TensorEngine.LearningRateTransfer.tanh_uniform_squared_loss
 #print axioms TensorEngine.LearningRateTransfer.tanh_argmin_transfer
+#print axioms TensorEngine.LearningRateTransfer.tanh_argmin_set_transfer

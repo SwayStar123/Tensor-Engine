@@ -147,21 +147,32 @@ theorem uniform_square_loss_of_uniform {Ω : ℕ → Type*} [∀ n, MeasurableSp
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds
     (hunif d hd) (fun _ => zero_le) (fun n => measure_mono (hsub n))
 
-/-- Uniform convergence in probability transfers every selected compact argmin to
-    the unique minimizer of the continuous limit. -/
-theorem argmin_converges_of_uniform {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+/-- The minimisers of `l` on `[a,b]`. -/
+def argminSet (l : ℝ → ℝ) (a b : ℝ) : Set ℝ := {x | IsArgminOn l a b x}
+
+/-- Uniform convergence in probability puts every selected compact argmin
+    asymptotically inside the set of minimizers of the continuous limit. -/
+theorem argmin_set_converges_of_uniform {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     (μ : ∀ n, Measure (Ω n)) (L : ∀ n, Ω n → ℝ → ℝ) (l : ℝ → ℝ)
-    (a b xStar : ℝ) (eta : ∀ n, Ω n → ℝ)
-    (hc : ContinuousOn l (Icc a b)) (hmin : IsArgminOn l a b xStar)
-    (huniq : ∀ x ∈ Icc a b, l x = l xStar → x = xStar)
+    (a b : ℝ) (eta : ∀ n, Ω n → ℝ)
+    (hc : ContinuousOn l (Icc a b))
     (harg : ∀ n ω, IsArgminOn (L n ω) a b (eta n ω))
     (hunif : ∀ ε > 0,
       Tendsto (fun n => μ n {ω | ∃ x ∈ Icc a b, ε ≤ |L n ω x - l x|}) atTop (𝓝 0)) :
-    ∀ δ > 0, Tendsto (fun n => μ n {ω | δ ≤ |eta n ω - xStar|}) atTop (𝓝 0) := by
+    ∀ δ > 0, Tendsto (fun n => μ n {ω | δ ≤ Metric.infDist (eta n ω) (argminSet l a b)})
+      atTop (𝓝 0) := by
   intro δ hδ
-  let K := Icc a b ∩ {x | δ ≤ |x - xStar|}
+  by_cases hne : (Icc a b).Nonempty
+  swap
+  · refine (tendsto_const_nhds.congr fun n => ?_)
+    have : {ω : Ω n | δ ≤ Metric.infDist (eta n ω) (argminSet l a b)} = ∅ :=
+      eq_empty_of_forall_notMem fun ω _ => hne ⟨_, (harg n ω).1⟩
+    simp [this]
+  obtain ⟨xStar, hxs, hxm⟩ := isCompact_Icc.exists_isMinOn hne hc
+  have hmin : IsArgminOn l a b xStar := ⟨hxs, fun x hx => hxm hx⟩
+  let K := Icc a b ∩ {x | δ ≤ Metric.infDist x (argminSet l a b)}
   have hK : IsCompact K := isCompact_Icc.inter_right
-    (isClosed_le continuous_const (continuous_id.sub continuous_const).abs)
+    (isClosed_le continuous_const (Metric.continuous_infDist_pt _))
   have hcont : ContinuousOn (fun x => l x - l xStar) K :=
     (hc.mono inter_subset_left).sub continuousOn_const
   have hpos : ∀ x ∈ K, 0 < l x - l xStar := by
@@ -169,12 +180,12 @@ theorem argmin_converges_of_uniform {Ω : ℕ → Type*} [∀ n, MeasurableSpace
     apply sub_pos.mpr
     apply lt_of_le_of_ne (hmin.2 x hx.1)
     intro heq
-    have he : x = xStar := huniq x hx.1 heq.symm
-    subst x
-    have hz : δ ≤ 0 := by simpa using hx.2
+    have hmem : x ∈ argminSet l a b :=
+      ⟨hx.1, fun z hz => heq ▸ hmin.2 z hz⟩
+    have hz : δ ≤ 0 := by simpa [Metric.infDist_zero_of_mem hmem] using hx.2
     exact hδ.not_ge hz
   obtain ⟨τ, hτ, hgap⟩ := hK.exists_forall_le' hcont hpos
-  have hsub : ∀ n, {ω : Ω n | δ ≤ |eta n ω - xStar|} ⊆
+  have hsub : ∀ n, {ω : Ω n | δ ≤ Metric.infDist (eta n ω) (argminSet l a b)} ⊆
       {ω | ∃ x ∈ Icc a b, τ / 3 ≤ |L n ω x - l x|} := by
     intro n ω hfar
     by_contra hbad
@@ -188,7 +199,26 @@ theorem argmin_converges_of_uniform {Ω : ℕ → Type*} [∀ n, MeasurableSpace
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds
     (hunif (τ / 3) (by positivity)) (fun _ => zero_le) (fun n => measure_mono (hsub n))
 
+/-- With a unique minimizer, every selected compact argmin converges to it. -/
+theorem argmin_converges_of_uniform {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    (μ : ∀ n, Measure (Ω n)) (L : ∀ n, Ω n → ℝ → ℝ) (l : ℝ → ℝ)
+    (a b xStar : ℝ) (eta : ∀ n, Ω n → ℝ)
+    (hc : ContinuousOn l (Icc a b)) (hmin : IsArgminOn l a b xStar)
+    (huniq : ∀ x ∈ Icc a b, l x = l xStar → x = xStar)
+    (harg : ∀ n ω, IsArgminOn (L n ω) a b (eta n ω))
+    (hunif : ∀ ε > 0,
+      Tendsto (fun n => μ n {ω | ∃ x ∈ Icc a b, ε ≤ |L n ω x - l x|}) atTop (𝓝 0)) :
+    ∀ δ > 0, Tendsto (fun n => μ n {ω | δ ≤ |eta n ω - xStar|}) atTop (𝓝 0) := by
+  have hset : argminSet l a b = {xStar} := by
+    ext x
+    exact ⟨fun hx => huniq x hx.1 (le_antisymm (hx.2 xStar hmin.1) (hmin.2 x hx.1)),
+      fun hx => by rw [mem_singleton_iff.mp hx]; exact hmin⟩
+  intro δ hδ
+  simpa [hset, Metric.infDist_singleton, Real.dist_eq] using
+    argmin_set_converges_of_uniform μ L l a b eta hc harg hunif δ hδ
+
 end TensorEngine.LearningRateTransfer
 
 #print axioms TensorEngine.LearningRateTransfer.uniform_of_high_probability_lipschitz
 #print axioms TensorEngine.LearningRateTransfer.argmin_converges_of_uniform
+#print axioms TensorEngine.LearningRateTransfer.argmin_set_converges_of_uniform
