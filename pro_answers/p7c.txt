@@ -1,0 +1,1367 @@
+**Proved. The width-uniform moment theorem holds for the full pseudo-Lipschitz class, including arbitrary matrix reuse, transposes, SwiGLU-type products, and causal jointly pseudo-Lipschitz scalar moment feedback.** There is a complete route using your allowed tools.
+
+The key is **clipping inside an induction on the instruction number**, with the clipping level chosen as a function of the output tail threshold. The clipped program’s moment constants are allowed to grow polynomially with the clipping level. Earlier instructions’ moments make the approximation error decay by an arbitrarily high polynomial power. These two estimates close the induction.
+
+The actual conditional mean then satisfies
+\[
+\mathbb E\frac1{n_c}\sum_i
+\left|\mathbb E[h_i^k\mid\mathcal F]\right|^q
+\le M_k(q),\qquad q\ge1,
+\]
+by conditional Jensen. This bounds the entire regression mean and preserves the cancellation in your \(\beta h^0\) example.
+
+Below, every mathematical assertion is labelled **proved**. There are no heuristic or numerical steps. The real-ratio deduction uses your supplied Lipschitz master theorem and the rank-change recursion-continuity result you have already checked.
+
+---
+
+# 1. The theorem and its precise hypotheses
+
+## **Proved — Theorem `uniform_moments_pl_netsor_transpose_plus`**
+
+Fix a finite program and \(R\ge1\). At every integer width profile, assume
+\[
+1\le n_{\min}\le n_{\max}\le Rn_{\min}.
+\]
+
+Every original matrix has independent standard Gaussian entries, and the original matrices are independent. Their normalized versions are
+\[
+A_w=\frac{W_w}{\sqrt{n_{\operatorname{source}(w)}}}.
+\]
+An instruction may use either \(A_w\) or \(A_w^\top\), with arbitrary reuse.
+
+Allow two instruction types:
+
+1. **Vector instruction**
+   \[
+   h^k=A_wx^k
+   \quad\text{or}\quad
+   h^k=A_w^\top x^k,
+   \qquad x_i^k=f_k(u_i^k).
+   \]
+
+2. **Scalar instruction**
+   \[
+   s^k=\frac1{n_c}\sum_{i<n_c}f_k(u_i^k).
+   \]
+
+Here \(u_i^k\) contains compatible initial coordinates, compatible earlier vector coordinates, and earlier scalars. Scalar-only postprocessing is included by making the summand independent of \(i\).
+
+Assume, for explicitly supplied \(L_k\ge0\) and \(p_k\in\mathbb N\),
+\[
+|f_k(u)-f_k(v)|
+\le
+L_k(1+\|u\|_\infty+\|v\|_\infty)^{p_k}
+\|u-v\|_\infty.
+\tag{1.1}
+\]
+A nonnegative real exponent can be replaced by its ceiling.
+
+For initial arrays \(\xi^a\), assume:
+
+- the **entire initial-data family is jointly independent of all matrices**;
+- for each integer \(r\ge2\), explicit constants satisfy
+  \[
+  \sup_{\text{profiles},i}\|\xi_i^a\|_{L^r}\le I_a(r)<\infty.
+  \tag{1.2}
+  \]
+
+The initial arrays need not be independent or exchangeable among themselves for the empirical-moment conclusion.
+
+Then recursively computable constants \(M_k(q)<\infty\), defined explicitly in §5, satisfy, at every allowed integer profile,
+\[
+\boxed{
+\mathbb E\frac1{n_{\operatorname{out}(k)}}\sum_i|h_i^k|^q
+\le M_k(q)
+}
+\qquad(q>0),
+\tag{1.3}
+\]
+and, for scalar instructions,
+\[
+\boxed{\mathbb E|s^k|^q\le M_k(q).}
+\tag{1.4}
+\]
+
+These are **unconditional expectation bounds**. No operator-norm event is present in their conclusion.
+
+If the initialization is exchangeable within each class—as with iid coordinate tuples—then the individual output coordinates are exchangeable, and
+\[
+\mathbb E|h_i^k|^q\le M_k(q)
+\tag{1.5}
+\]
+for every coordinate.
+
+For a master theorem, retain the initial-law hypotheses of the supplied Lipschitz master theorem. Thus the real-ratio conclusions below apply directly to the Gaussian initialization in your original formal setting. The moment theorem itself permits the stronger initialization hypothesis (1.2); moment bounds alone do not specify a limiting initial law.
+
+---
+
+# 2. Two Gaussian lemmas
+
+Write
+\[
+\nu=n_{\min},\qquad
+J_*=\max(1,\#\{\text{original matrices}\}),
+\qquad
+V=\max_w\|A_w\|_{\mathrm{op}},
+\]
+with \(V=0\) when there are no matrices.
+
+## **Proved — Lemma `gaussian_operator_tail_and_moments`**
+
+Set
+\[
+K_*=\sqrt{48R+8\log(4J_*)+16}.
+\tag{2.1}
+\]
+For every even integer \(r\ge2\), define
+\[
+o_r=K_*+2\sqrt r,
+\qquad
+o_r^+=1+K_*+2\sqrt r.
+\tag{2.2}
+\]
+
+Then
+\[
+\mathbb P(V>K_*)\le \frac12e^{-2\nu},
+\tag{2.3}
+\]
+and
+\[
+\|V\|_{L^r}\le o_r,\qquad
+\|1+V\|_{L^r}\le o_r^+.
+\tag{2.4}
+\]
+
+### Proof
+
+For an \(a\times b\) standard Gaussian matrix \(W\), take \(1/4\)-nets of the two unit spheres, with cardinalities at most \(9^a\) and \(9^b\).
+
+The two-net approximation gives
+\[
+\|W\|_{\mathrm{op}}
+\le2\max_{u,v\text{ in the nets}}|u^\top Wv|.
+\]
+For fixed unit \(u,v\), \(u^\top Wv\sim N(0,1)\). The scalar Gaussian tail bound and a union bound give
+\[
+\mathbb P\!\left(\left\|\frac W{\sqrt b}\right\|_{\mathrm{op}}>t\right)
+\le
+2\exp\!\left((a+b)\log9-\frac{bt^2}{8}\right).
+\tag{2.5}
+\]
+
+Because \(a+b\le2Rb\) and \(\log9<3\), another union bound gives
+\[
+\mathbb P(V>t)
+\le
+2J_*\exp\!\left[-\nu\left(\frac{t^2}{8}-6R\right)\right],
+\quad t^2\ge48R.
+\tag{2.6}
+\]
+Substitution of \(K_*\) proves (2.3).
+
+For \(Y=(V-K_*)_+\), (2.6) also gives
+\[
+\mathbb P(Y>s)\le e^{-s^2/8}.
+\]
+Consequently, for \(r=2a\),
+\[
+\mathbb EY^{2a}
+\le
+2a\int_0^\infty s^{2a-1}e^{-s^2/8}\,ds
+=8^aa!
+\le8^aa^a.
+\]
+Thus \(\|Y\|_{L^r}\le2\sqrt r\). Minkowski proves (2.4). All integral exchanges here are Tonelli exchanges of nonnegative functions. ∎
+
+---
+
+## **Proved — Lemma `gaussian_lipschitz_centered_moments`**
+
+Let \(G\) be a finite standard Gaussian vector and \(F\) a globally \(\ell\)-Lipschitz scalar function in the Euclidean metric. For every even integer \(q\ge2\),
+\[
+\boxed{
+\|F(G)-\mathbb EF(G)\|_{L^q}\le\frac q2\,\ell.
+}
+\tag{2.7}
+\]
+
+The allowed Gaussian Poincaré inequality is used in its Lipschitz form
+\[
+\operatorname{Var}g(G)
+\le\mathbb E\,\operatorname{lip}(g)(G)^2.
+\tag{2.8}
+\]
+Its use below is confined to globally Lipschitz functions and bounded Lipschitz powers of them. No differentiability of a program primitive is used. This is the standard Lipschitz formulation of Gaussian Poincaré. [math.ucla.edu](https://www.math.ucla.edu/~plopez/These.pdf?utm_source=chatgpt.com)
+
+### Proof
+
+Write \(Y=F-\mathbb EF\), and \(a_r=\|Y\|_{L^r}\). Poincaré gives \(a_2\le\ell\).
+
+Applying Poincaré to \(\min(|Y|,N)^r\), then passing \(N\to\infty\), gives
+\[
+a_{2r}^{2r}
+\le
+a_r^{2r}+r^2\ell^2a_{2r-2}^{2r-2}.
+\tag{2.9}
+\]
+The passage is dominated by a constant times
+\[
+(1+\|G\|_2)^{2r},
+\]
+which is integrable by scalar Gaussian moment formulas.
+
+Induct on \(r\). For \(r\ge2\), \(a_r\le a_{2r-2}\), so the induction hypothesis gives
+\[
+a_{2r}^{2r}
+\le
+\ell^{2r}(r-1)^{2r-2}\big((r-1)^2+r^2\big)
+\le r^{2r}\ell^{2r}.
+\]
+For the last inequality, use
+\[
+\left(1-\frac1r\right)^{r-1}\le\frac12,
+\]
+which follows from
+\[
+\left(1+\frac1{r-1}\right)^{r-1}\ge2.
+\]
+This proves (2.7). ∎
+
+---
+
+## **Proved — Lemma `restricted_event_lipschitz_moments`**
+
+Let \(S\) be a measurable subset of Gaussian seed space with \(\mathbb P(S)\ge1/2\), and let \(f:S\to\mathbb R\) be \(\ell\)-Lipschitz. Put
+\[
+\mu_S=\frac{\mathbb E[1_Sf]}{\mathbb P(S)}.
+\]
+For every even integer \(q\ge2\),
+\[
+\boxed{
+\|1_S(f-\mu_S)\|_{L^q}
+\le\left(\frac q2+\sqrt2\right)\ell.
+}
+\tag{2.10}
+\]
+
+### Proof
+
+Use the scalar McShane extension
+\[
+F(z)=\inf_{y\in S}\bigl(f(y)+\ell\|z-y\|_2\bigr).
+\]
+The Lipschitz inequality for \(f\) shows directly that this is finite, extends \(f\), and is \(\ell\)-Lipschitz.
+
+By Cauchy–Schwarz and (2.7) at \(q=2\),
+\[
+|\mu_S-\mathbb EF|
+\le
+\frac{\|F-\mathbb EF\|_2}{\sqrt{\mathbb P(S)}}
+\le\sqrt2\,\ell.
+\]
+Combine this with (2.7). ∎
+
+---
+
+# 3. Complete Lipschitz moment lemma
+
+This is the only stage requiring Gaussian functional inequalities.
+
+## **Proved — Lemma `lipschitz_program_uniform_moments`**
+
+Suppose every primitive satisfies
+\[
+|f_k(u)-f_k(v)|\le \ell_k\sum_j|u_j-v_j|.
+\]
+Put \(b_k=|f_k(0)|\), and
+\[
+I(r)=1+\sum_a I_a(r).
+\]
+
+The following nonnegative polynomials are defined recursively. Let \(\mathcal V_k\) and \(\mathcal S_k\) denote previous vector and scalar instructions. Including unused predecessors in the sums only enlarges the bounds.
+
+First set
+\[
+X_k(t)=b_k+\ell_k\left(1+\sum_{j<k}E_j(t)\right).
+\tag{3.1}
+\]
+
+For a **vector instruction**, define
+\[
+\begin{aligned}
+E_k(t)&=\sqrt R\,tX_k(t),\\
+H_k(t)&=t\ell_k\left(
+1+\sum_{j\in\mathcal V_k}H_j(t)
++\sqrt R\sum_{j\in\mathcal S_k}H_j(t)
+\right),\\
+D_k(t)&=t\ell_k\left(
+\sum_{j\in\mathcal V_k}D_j(t)
++\sqrt R\sum_{j\in\mathcal S_k}D_j(t)
+\right)+\sqrt R\,X_k(t).
+\end{aligned}
+\tag{3.2}
+\]
+
+For a **scalar instruction**, define
+\[
+\begin{aligned}
+E_k(t)&=X_k(t),\\
+H_k(t)&=\ell_k\left(1+\sum_{j<k}H_j(t)\right),\\
+D_k(t)&=\ell_k\sum_{j<k}D_j(t).
+\end{aligned}
+\tag{3.3}
+\]
+
+Let \(d_k=k+1\). For even \(r\ge2\), define
+\[
+\boxed{
+\begin{aligned}
+\Lambda_k(r)=I(r)\Big[
+&E_k(K_*)+2\sqrt2\,H_k(K_*)\\
+&+\left(\frac r2+\sqrt2\right)D_k(K_*)\\
+&+\sqrt{\frac{Rr}{2}}\,
+ E_k(1)\big(o^+_{2d_kr}\big)^{d_k}
+\Big].
+\end{aligned}}
+\tag{3.4}
+\]
+
+Then every vector coordinate and every scalar output satisfy
+\[
+\|h_i^k\|_{L^r}\le\Lambda_k(r),
+\qquad
+\|s^k\|_{L^r}\le\Lambda_k(r).
+\tag{3.5}
+\]
+
+### Proof, part A: deterministic energy and sensitivity
+
+Set
+\[
+e(\xi)=1+\sum_a\|\xi^a\|_{2,n_a},
+\qquad
+\|v\|_{2,n}=\left(\frac1n\sum_i|v_i|^2\right)^{1/2}.
+\]
+Jensen and Minkowski give
+\[
+\|e(\xi)\|_{L^r}\le I(r),\qquad r\ge2.
+\tag{3.6}
+\]
+
+On \(V\le t\), induction over instructions gives
+\[
+\|h^k\|_{2,n_{\operatorname{out}(k)}}\le E_k(t)e(\xi),
+\qquad
+|s^k|\le E_k(t)e(\xi).
+\tag{3.7}
+\]
+
+For two matrix collections in \(V\le t\), with the same initial data, put
+\[
+\Delta_W=\left(\sum_w\|W_w-W'_w\|_F^2\right)^{1/2}.
+\]
+Measure vector output differences in ordinary Euclidean norm, and scalar differences by \(\sqrt\nu\,|s-s'|\). Then
+\[
+\text{output difference at }k
+\le D_k(t)e(\xi)\Delta_W.
+\tag{3.8}
+\]
+
+For two initial arrays with the same matrices, put
+\[
+\Delta_\xi=\sum_a\|\xi^a-\xi'^a\|_2.
+\]
+Then
+\[
+\text{output difference at }k
+\le H_k(t)\Delta_\xi.
+\tag{3.9}
+\]
+
+Here are the dimensional factors behind these recursions:
+\[
+\|Ax\|_{2,n_{\rm out}}
+\le
+\sqrt R\,\|A\|_{\rm op}\|x\|_{2,n_{\rm in}},
+\tag{3.10}
+\]
+and, in either orientation,
+\[
+\frac{\|\Delta W\|_F}{\sqrt{n_{\rm source}}}\|x\|_2
+\le
+\sqrt R\,\|\Delta W\|_F\|x\|_{2,n_{\rm in}}.
+\tag{3.11}
+\]
+Broadcasting a scalar difference into an input vector costs
+\(\sqrt{n_{\rm in}/\nu}\le\sqrt R\). For scalar averages, Cauchy–Schwarz supplies \(1/\sqrt{n_c}\), which cancels the \(\sqrt\nu\) scaling.
+
+These are deterministic inequalities for the entire execution. Arbitrary reuse is already included.
+
+### Proof, part B: the mean on the operator-norm event
+
+Let
+\[
+S=\{V\le K_*\}.
+\]
+By (2.3), \(\mathbb P(S)\ge1/2\).
+
+Fix the initial arrays and define
+\[
+\mu_i(\xi)=\mathbb E_W[h_i^k\mid S,\xi].
+\]
+
+For two coordinates \(i,j\) in the output class \(c\), let \(P_{ij}\xi\) swap these coordinates in every initial array of class \(c\). Gaussian matrix permutation invariance, invariance of \(S\), and program equivariance give
+\[
+\mu_i(P_{ij}\xi)=\mu_j(\xi).
+\tag{3.12}
+\]
+
+By (3.9),
+\[
+|\mu_i(\xi)-\mu_j(\xi)|
+\le
+\sqrt2\,H_k(K_*)
+\sum_{a:\operatorname{class}(a)=c}|\xi_i^a-\xi_j^a|.
+\tag{3.13}
+\]
+Also, (3.7) implies
+\[
+\frac1{n_c}\sum_j|\mu_j(\xi)|
+\le E_k(K_*)e(\xi).
+\]
+Average (3.13) over \(j\). Using
+\[
+\frac1{n_c}\sum_j|\xi_j^a|\le\|\xi^a\|_{2,n_c},
+\]
+we obtain
+\[
+\|\mu_i(\xi)\|_{L^r(\xi)}
+\le
+\bigl(E_k(K_*)+2\sqrt2\,H_k(K_*)\bigr)I(r).
+\tag{3.14}
+\]
+
+This argument does not require exchangeability of the initial law. It uses permutation invariance of the Gaussian matrices with the initial arrays held fixed.
+
+For scalar outputs, their conditional means are bounded directly by \(E_k(K_*)e(\xi)\).
+
+### Proof, part C: fluctuations on \(S\)
+
+For fixed initial data, (3.8) makes each output coordinate
+\[
+D_k(K_*)e(\xi)
+\]
+Lipschitz in the raw Gaussian entries on \(S\). Apply (2.10), then integrate over the initial arrays:
+\[
+\|1_S(h_i^k-\mu_i)\|_{L^r}
+\le
+\left(\frac r2+\sqrt2\right)D_k(K_*)I(r).
+\tag{3.15}
+\]
+
+No measurable choice of extensions is needed: establish the inequality for each fixed initial array, then integrate the resulting inequality for the original measurable functions.
+
+### Proof, part D: the complement of \(S\)
+
+The polynomial \(E_k(t)\) has nonnegative coefficients and degree at most \(d_k=k+1\). Therefore
+\[
+E_k(t)\le E_k(1)(1+t)^{d_k}.
+\tag{3.16}
+\]
+
+Every output coordinate satisfies
+\[
+|h_i^k|
+\le
+\sqrt{R\nu}\,E_k(1)(1+V)^{d_k}e(\xi).
+\tag{3.17}
+\]
+The same upper bound is valid for a scalar output.
+
+Independence of initialization and matrices, Cauchy–Schwarz, (2.3), and (2.4) give
+\[
+\begin{aligned}
+\mathbb E[1_{S^c}|h_i^k|^r]
+\le {}&
+R^{r/2}\nu^{r/2}E_k(1)^r I(r)^r
+\big(o^+_{2d_kr}\big)^{d_kr}
+\,2^{-1/2}e^{-\nu}.
+\end{aligned}
+\tag{3.18}
+\]
+For \(r=2a\),
+\[
+\nu^ae^{-\nu}\le a!\le a^a,
+\]
+because \(e^\nu\ge\nu^a/a!\). Hence
+\[
+\|1_{S^c}h_i^k\|_{L^r}
+\le
+\sqrt{\frac{Rr}{2}}E_k(1)I(r)
+\big(o^+_{2d_kr}\big)^{d_k}.
+\tag{3.19}
+\]
+
+Combining (3.14), (3.15), and (3.19) proves (3.4)–(3.5). ∎
+
+---
+
+# 4. The scaling property that makes the PL induction work
+
+## **Proved — Lemma `lipschitz_constants_scale_polynomially`**
+
+Suppose the Lipschitz constants in §3 are
+\[
+\ell_j=\lambda_jK^{p_j},\qquad K\ge1,
+\]
+while the offsets \(b_j\) remain fixed. Let
+\[
+P_k=\sum_{j\le k}p_j.
+\]
+Compute \(\Lambda_k(r)\) using the base constants \(\lambda_j\), without the factors \(K^{p_j}\). Then the program with constants \(\lambda_jK^{p_j}\) satisfies
+\[
+\boxed{
+\left(\mathbb E\mu_r(y^k)\right)^{1/r}
+\le \Lambda_k(r)K^{P_k},
+}
+\tag{4.1}
+\]
+where
+\[
+\mu_r(y)=
+\begin{cases}
+n_c^{-1}\sum_i|y_i|^r,&y\text{ vector},\\
+|y|^r,&y\text{ scalar}.
+\end{cases}
+\]
+
+### Proof
+
+Induction in (3.1)–(3.3) gives
+\[
+E_j^{(K)}(t)\le K^{P_j}E_j(t),\quad
+H_j^{(K)}(t)\le K^{P_j}H_j(t),\quad
+D_j^{(K)}(t)\le K^{P_j}D_j(t).
+\]
+Each contribution from a previous instruction is multiplied only by the current instruction’s Lipschitz constant. Since the program is causal, each \(p_j\) occurs at most once along a dependency path.
+
+Every term in (3.4) therefore gains at most \(K^{P_k}\). ∎
+
+**Proved — the important point:** the exponent \(P_k\) in the **root-moment bound** is independent of the moment order \(r\).
+
+---
+
+# 5. Full PL moments by instruction induction
+
+We now prove Theorem 1 and give its promised constants.
+
+Set
+\[
+b_j=|f_j(0)|,\qquad
+\lambda_j=3^{p_j}L_j.
+\tag{5.1}
+\]
+In every occurrence of \(\Lambda_k\) below, use the Lipschitz recursions of §3 with constants \(\ell_j=\lambda_j\).
+
+For \(K\ge1\), define
+\[
+f_j^K(u)=f_j(\operatorname{clip}_K u),
+\tag{5.2}
+\]
+clipping every argument, including scalar arguments and initial coordinates.
+
+Then \(f_j^K(0)=f_j(0)\), and
+\[
+|f_j^K(u)-f_j^K(v)|
+\le
+\lambda_jK^{p_j}\sum_\ell|u_\ell-v_\ell|.
+\tag{5.3}
+\]
+
+## **Proved — Lemma `prefix_clipping_error_from_predecessor_moments`**
+
+Fix a prefix ending at instruction \(k\), and write
+\[
+N=k+1,\qquad
+P=\sum_{j\le k}p_j,\qquad
+B=\prod_{j\le k}(1+\lambda_j).
+\tag{5.4}
+\]
+
+Assume all original predecessors \(i<k\) already have moment bounds \(M_i(r)\) for every integer \(r\ge2\). Define
+\[
+U_j(r)=1+\sum_a I_a(r)+\sum_{i<j}M_i(r)^{1/r}.
+\tag{5.5}
+\]
+Unused or incompatible arguments may be retained in this numerical upper bound.
+
+For an integer \(\beta\ge0\), put
+\[
+d_j(\beta)=p_j+1+\beta
+\]
+and define
+\[
+\boxed{
+\mathsf{Err}_k(\beta)=
+B\,[1+\sqrt R\,o_{4N}]^N
+\sum_{j\le k}
+\lambda_j
+U_j\!\left(4d_j(\beta)\right)^{d_j(\beta)}.
+}
+\tag{5.6}
+\]
+
+Couple the original and fully clipped prefix using the same matrices and initial arrays. Let
+\[
+e_j=
+\begin{cases}
+\|h^j-h^{j,K}\|_{2,n_{\rm out(j)}},&j\text{ vector},\\
+|s^j-s^{j,K}|,&j\text{ scalar}.
+\end{cases}
+\]
+Then
+\[
+\boxed{
+\left\|\sum_{j\le k}e_j\right\|_{L^2}
+\le
+\mathsf{Err}_k(\beta)K^{P-\beta}.
+}
+\tag{5.7}
+\]
+
+### Proof
+
+Evaluate the primitive clipping defect on the **original** history:
+\[
+r_i^j=f_j(u_i^j)-f_j(\operatorname{clip}_K u_i^j).
+\]
+Let
+\[
+\tau_j=\left(\frac1{n_{\rm in(j)}}\sum_i|r_i^j|^2\right)^{1/2},
+\]
+using the averaging class for scalar instructions.
+
+For \(M=\|u\|_\infty>K\ge1\), the PL inequality gives
+\[
+|f_j(u)-f_j(\operatorname{clip}_Ku)|
+\le
+\lambda_jM^{p_j+1}
+\le
+\lambda_jK^{-\beta}(1+M)^{d_j(\beta)}.
+\tag{5.8}
+\]
+For \(M\le K\), the difference is zero.
+
+Empirical Jensen gives
+\[
+\mathbb E\tau_j^4
+\le
+\mathbb E\frac1n\sum_i|r_i^j|^4.
+\]
+Minkowski on the product space consisting of the probability space and a uniform coordinate of the relevant class gives
+\[
+\boxed{
+\|\tau_j\|_{L^4}
+\le
+\lambda_jK^{-\beta}
+U_j(4d_j(\beta))^{d_j(\beta)}.
+}
+\tag{5.9}
+\]
+This uses only empirical moments of compatible predecessor vectors and ordinary moments of predecessor scalars.
+
+Now put
+\[
+\overline V=1+\sqrt R\,V.
+\]
+Adding and subtracting the clipped primitive evaluated on the original history gives, pathwise,
+\[
+e_j\le
+\overline V\left(
+\tau_j+\lambda_jK^{p_j}\sum_{i<j}e_i
+\right).
+\tag{5.10}
+\]
+For scalar averages, use empirical \(L^1\le L^2\).
+
+A finite induction in (5.10) yields
+\[
+\sum_{j\le k}e_j
+\le
+\overline V^N B K^P\sum_{j\le k}\tau_j.
+\tag{5.11}
+\]
+Hölder, (2.4), and (5.9) prove (5.7).
+
+Crucially, every \(u_i^j\) uses original instructions strictly before \(j\). Even when \(j=k\), no moment of the current output \(h^k\) or \(s^k\) is used. ∎
+
+---
+
+## **Proved — Lemma `adaptive_clipping_closes_moments`**
+
+For each integer \(q\ge2\), define
+\[
+a=\max(1,P),\qquad
+\beta_k(q)=P+a(q+1).
+\tag{5.12}
+\]
+Then the following is a valid recursive moment bound:
+\[
+\boxed{
+M_k(q)=
+1+
+2^{4q}\Lambda_k(4q)^{4q}
++\frac{4q}{3}\,
+\mathsf{Err}_k\!\bigl(\beta_k(q)\bigr)^2.
+}
+\tag{5.13}
+\]
+
+### Proof
+
+By (4.1), the fully clipped execution satisfies
+\[
+\mathbb E\mu_{4q}(y^{k,K})
+\le
+\Lambda_k(4q)^{4q}K^{4qP}.
+\tag{5.14}
+\]
+By (5.7),
+\[
+\mathbb Ee_k^2
+\le
+\mathsf{Err}_k(\beta_k(q))^2K^{-2a(q+1)}.
+\tag{5.15}
+\]
+
+For every deterministic \(t\ge1\), choose
+\[
+K=t^{1/(2a)}.
+\tag{5.16}
+\]
+There is no random clipping level and no limiting interchange here.
+
+For a vector output, the inclusion
+\[
+\{|h_i^k|>t\}
+\subseteq
+\{|h_i^{k,K}|>t/2\}
+\cup
+\{|h_i^k-h_i^{k,K}|>t/2\}
+\]
+and Markov give
+\[
+\begin{aligned}
+\mathbb E\frac1{n_c}\sum_i1_{\{|h_i^k|>t\}}
+&\le
+2^{4q}t^{-4q}\mathbb E\mu_{4q}(h^{k,K})
++4t^{-2}\mathbb Ee_k^2\\
+&\le
+2^{4q}\Lambda_k(4q)^{4q}t^{-2q}
++
+4\mathsf{Err}_k(\beta_k(q))^2t^{-q-3}.
+\end{aligned}
+\tag{5.17}
+\]
+The same calculation applies to a scalar output.
+
+Tonelli’s nonnegative layer-cake identity now gives
+\[
+\mathbb E\mu_q(y^k)
+=
+q\int_0^\infty
+t^{q-1}\,
+\mathbb E\mu_0(1_{\{|y^k|>t\}})\,dt.
+\]
+The integral over \([0,1]\) is at most \(1\). The two terms in (5.17) contribute respectively
+\[
+2^{4q}\Lambda_k(4q)^{4q},
+\qquad
+\frac{4q}{3}\mathsf{Err}_k(\beta_k(q))^2.
+\]
+This is (5.13). ∎
+
+---
+
+## **Proved — completion of the induction**
+
+Define \(M_k(q)\) by induction on \(k\), simultaneously for all integers \(q\ge2\).
+
+Every occurrence of \(M_i(r)\) on the right side of (5.13) has \(i<k\). Its moment order \(r\) may be large, but its instruction index is strictly smaller. Thus the recursion is well-founded.
+
+For arbitrary real \(q>0\), set
+\[
+e(q)=\max(2,\lceil q\rceil),
+\qquad
+M_k(q)=M_k(e(q))^{q/e(q)}.
+\tag{5.18}
+\]
+Hölder on the probability-space–uniform-coordinate product proves the required \(q\)-moment bound.
+
+This proves Theorem 1.
+
+For a fixed requested pair \((k,q)\), only finitely many initial moment orders are needed: precisely those reached by expanding (5.6), (5.13), and their predecessor calls. The assumption of all initial moments lets one state all orders at once.
+
+---
+
+# 6. Conditional means and high-probability bounds
+
+## **Proved — Corollary `actual_conditional_mean_moments`**
+
+Let \(\mathcal F_k\) be the sigma-field used in the exact Gaussian conditioning argument, or any other sigma-field. Define
+\[
+m_{k,i}=\mathbb E[h_i^k\mid\mathcal F_k].
+\]
+For every \(q\ge1\),
+\[
+\boxed{
+\mathbb E\frac1{n_c}\sum_i|m_{k,i}|^q
+\le
+\mathbb E\frac1{n_c}\sum_i|h_i^k|^q
+\le M_k(q).
+}
+\tag{6.1}
+\]
+
+### Proof
+
+Apply conditional Jensen to each coordinate and then sum. Integrability follows from the already proved second moment bound. ∎
+
+For \(0<q<1\), the second-moment bound and Hölder give the corresponding bound \(M_k(2)^{q/2}\).
+
+Thus the actual conditional mean is bounded with explicit recursively computed constants. There is no inverse-Gram estimate and no separation of a regression coefficient from its associated vector.
+
+---
+
+## **Proved — Corollary `empirical_moment_high_probability`**
+
+For \(q>0\), \(r\ge1\), and \(t>0\),
+\[
+\boxed{
+\mathbb P\bigl(\mu_q(y^k)>t\bigr)
+\le \frac{M_k(qr)}{t^r}.
+}
+\tag{6.2}
+\]
+
+Indeed, empirical Jensen gives
+\[
+\mu_q(y)^r\le\mu_{qr}(y),
+\]
+and Markov proves (6.2).
+
+For
+\[
+S_0=\{\forall w:\|A_w\|_{\rm op}\le8\sqrt R\},
+\]
+the same net calculation as (2.5) gives
+\[
+\mathbb P(S_0^c)\le2J e^{-2R\nu}.
+\tag{6.3}
+\]
+Consequently, for any finite collection \(\mathcal Q\) of requested moment bounds,
+\[
+\boxed{
+\mathbb P\left(
+S_0\ \text{and}\ 
+\mu_q(y^k)\le t_{k,q}\ \forall(k,q)\in\mathcal Q
+\right)
+\ge
+1-2Je^{-2R\nu}
+-\sum_{(k,q)\in\mathcal Q}
+\frac{M_k(qr)}{t_{k,q}^{\,r}}.
+}
+\tag{6.4}
+\]
+
+If
+\[
+\nu\ge\frac{\log(4J)}{2R},
+\]
+then \(\mathbb P(S_0)\ge1/2\), so each conditional failure probability is at most twice the right side of (6.2). Alternatively, the event \(\{V\le K_*\}\) has probability at least \(1/2\) for every width.
+
+---
+
+# 7. Uniform truncation for the master theorem
+
+The moment induction above used clipping only to establish moments. Now all moments are available, so ordinary fixed-level truncation completes the master theorem.
+
+## **Proved — Lemma `whole_program_and_test_clipping_L1`**
+
+Consider a full prefix of length \(N\), and write
+\[
+P=\sum_{j<N}p_j.
+\]
+Let the terminal test satisfy
+\[
+|\psi(u)-\psi(v)|
+\le
+L_\psi(1+\|u\|_\infty+\|v\|_\infty)^{p_\psi}
+\|u-v\|_\infty,
+\]
+and set
+\[
+\lambda_\psi=3^{p_\psi}L_\psi.
+\]
+
+Let \(A\) be the original empirical test and \(A^K\) the empirical test obtained by clipping every primitive’s arguments and the test’s arguments at \(K\).
+
+Define
+\[
+U_\psi(r)=1+\sum_{j<N}M_j(r)^{1/r},
+\tag{7.1}
+\]
+adding initial moment bounds if initial coordinates appear directly in the test. Set
+\[
+\beta=P+p_\psi+1
+\]
+and
+\[
+\boxed{
+C_{\rm tr}=
+\lambda_\psi U_\psi(p_\psi+2)^{p_\psi+2}
++
+\lambda_\psi\,\mathsf{Err}_{N-1}(\beta).
+}
+\tag{7.2}
+\]
+Then, uniformly over all integer profiles with ratio at most \(R\),
+\[
+\boxed{\mathbb E|A-A^K|\le \frac{C_{\rm tr}}K.}
+\tag{7.3}
+\]
+
+### Proof
+
+Separate the test difference into
+\[
+\psi(H)-\psi(\operatorname{clip}_KH)
+\]
+and
+\[
+\psi(\operatorname{clip}_KH)
+-\psi(\operatorname{clip}_KH^K).
+\]
+
+The first term has expected empirical absolute value at most
+\[
+\lambda_\psi K^{-1}U_\psi(p_\psi+2)^{p_\psi+2},
+\]
+by the same tail estimate as (5.8).
+
+The clipped test is \(\lambda_\psi K^{p_\psi}\)-Lipschitz in the sum norm. Thus the second term has expectation at most
+\[
+\lambda_\psi K^{p_\psi}
+\left\|\sum_{j<N}e_j\right\|_{L^2}
+\le
+\lambda_\psi\mathsf{Err}_{N-1}(\beta)K^{-1}.
+\]
+Add the bounds. ∎
+
+---
+
+# 8. Identification and continuity at singular covariances
+
+## **Proved — the precise previously established recursion lemma needed here**
+
+For the moment-free \(Z_{\rm VarDim}\) recursion in the question, suppose:
+
+- \(\rho\) ranges over a compact subset of \((0,\infty)^C\);
+- the primitives have common PL bounds;
+- primitives converge locally uniformly;
+- the test functions have common PL bounds and converge locally uniformly.
+
+Then the expectations of the tests under the recursion converge, including when covariance ranks change.
+
+In particular, because
+\[
+f_j^K=f_j\circ\operatorname{clip}_K
+\]
+has the **same PL constant and exponent** as \(f_j\), and equals \(f_j\) on every fixed compact set once \(K\) exceeds that set’s radius,
+\[
+\boxed{
+\mathbb E\psi^K(Z_\rho^K)
+\longrightarrow
+\mathbb E\psi(Z_\rho).
+}
+\tag{8.1}
+\]
+
+This is exactly the rank-change continuity result you said checks out. For clarity, its domination and coefficient bounds can be made explicit as follows.
+
+### Explicit domination constants
+
+In the original formal setting with Gaussian vectors generated by constant MatMuls, start with
+\[
+A=D=V_0=1.
+\]
+Let \(R_0\ge1\) bound all dimension-class ratios on the parameter compact set. Define
+\[
+\mathcal G(k,V_0,r)=
+\begin{cases}
+1,&r=0,\\
+(1+2k\sqrt{2rV_0})^r,&r\ge1.
+\end{cases}
+\]
+At instruction \(k\), set
+\[
+\begin{aligned}
+d&=(p_k+1)D,\\
+B&=(1+b_k+L_k)(1+2A)^{p_k+1},\\
+Q&=R_0B\,\mathcal G(k,V_0,d-1),
+\end{aligned}
+\]
+and update
+\[
+\begin{aligned}
+A&\leftarrow\max(A,B,1+\sqrt{k}\,QA),\\
+D&\leftarrow d,\\
+V_0&\leftarrow
+\max\!\left(V_0,R_0B^2\mathcal G(k,V_0,2d)\right).
+\end{aligned}
+\tag{8.2}
+\]
+
+These bounds control the effective PL maps, the actual correction coefficients, and Gaussian hat variances, uniformly over clipping levels and parameter values.
+
+After a common Gaussian coupling, they give
+\[
+|Z_k^K|
+\le
+A\left(1+\sqrt{TV_0}\,\|G\|_2\right)^D,
+\qquad G\sim N(0,I_T).
+\tag{8.3}
+\]
+Every finite power of the right side is integrable by scalar Gaussian moment formulas. This supplies an explicit common domination for every expectation used in the rank-change argument.
+
+### Why the pseudoinverse causes no discontinuity
+
+The coefficient estimate rests on the singular Gaussian shift identity. If \(H\sim N(0,C)\), \(Y\) is independent of \(H\), and \(F\) has a PL bound with constant \(B\) and exponent \(d-1\), then
+\[
+b=\mathbb E[HF(H,Y)]
+\]
+satisfies
+\[
+|u^\top b|
+\le
+B\,\mathbb E(1+2\|(H,Y)\|_\infty)^{d-1}\,\|Cu\|_2.
+\tag{8.4}
+\]
+
+To obtain (8.4), use
+\[
+\mathbb EF(H+tCu,Y)
+=
+\mathbb E\left[
+F(H,Y)e^{tu^\top H-t^2u^\top Cu/2}
+\right].
+\tag{8.5}
+\]
+Differentiate the exponential, while bounding the left difference quotient by the PL inequality. For \(|t|\le1\), a dominating function on the right is
+\[
+|F(H,Y)|\bigl(|u^\top H|+u^\top Cu\bigr)
+e^{|u^\top H|+u^\top Cu/2},
+\]
+which is integrable by Hölder, polynomial moments, and the scalar Gaussian exponential formula.
+
+Equation (8.4) implies \(b\in\operatorname{range}C\) and
+\[
+\|C^+b\|_2
+\le
+B\,\mathbb E(1+2\|(H,Y)\|_\infty)^{d-1}.
+\tag{8.6}
+\]
+For the reverse-history block in your normalization,
+\[
+a_k=\tau_k C_{R_k}^+b_k,
+\]
+so (8.6) gives the bound \(Q\) in (8.2).
+
+Along a convergent subsequence of covariances and bounded coefficients, use your PSD-square-root coupling. Dominated convergence follows from (8.3). The limiting coefficients satisfy the limiting normal equations. Any two solutions differ by an element of \(\ker G_k\), and
+\[
+v\in\ker G_k
+\quad\Longrightarrow\quad
+\mathbb E(v^\top X_{R_k})^2=v^\top G_kv=0.
+\tag{8.7}
+\]
+Thus they produce the same correction random variable. Induction over instructions identifies the limiting law with the stated Moore–Penrose recursion.
+
+This proves the needed identification without rank stability. It also explains precisely why continuity of the coefficient vector itself is unnecessary.
+
+---
+
+# 9. The real-ratio master theorem
+
+## **Proved — Theorem `netsor_master_vardim_real_pseudoLipschitz`**
+
+Under the initialization hypotheses of your supplied real-ratio Lipschitz master theorem, let every primitive and the terminal test be PL. If
+\[
+n_c(m)/m\longrightarrow\rho_c>0,
+\]
+then, with exactly the \(Z_{\rm VarDim}\) recursion in the question,
+\[
+\boxed{
+A_m\longrightarrow\mathbb E\psi(Z_\rho)
+\quad\text{in probability}.
+}
+\tag{9.1}
+\]
+
+In fact, convergence holds in every finite \(L^r\), \(r\ge1\), and
+\[
+\boxed{
+\rho\longmapsto\mathbb E\psi(Z_\rho)
+\text{ is continuous on }(0,\infty)^C.
+}
+\tag{9.2}
+\]
+
+### Proof
+
+For fixed \(K\), the clipped primitives and clipped test are globally Lipschitz. Your supplied theorem therefore gives
+\[
+A_m^K\longrightarrow
+\ell_K(\rho):=\mathbb E\psi^K(Z_\rho^K)
+\quad\text{in probability}.
+\tag{9.3}
+\]
+By §8,
+\[
+\ell_K(\rho)\longrightarrow
+\ell(\rho):=\mathbb E\psi(Z_\rho).
+\]
+
+There is also an explicit bound on the limit approximation. Apply (7.3) to two clipping levels, using any rounded width sequence with ratio limit \(\rho\):
+\[
+\mathbb E|A_m^K-A_m^L|
+\le C_{\rm tr}/K+C_{\rm tr}/L.
+\]
+Convergence in probability, subsequence extraction, and Fatou for the nonnegative absolute difference give
+\[
+|\ell_K(\rho)-\ell_L(\rho)|
+\le C_{\rm tr}/K+C_{\rm tr}/L.
+\]
+Letting \(L\to\infty\), with identification from §8, gives
+\[
+\boxed{
+|\ell_K(\rho)-\ell(\rho)|\le C_{\rm tr}/K.
+}
+\tag{9.4}
+\]
+
+Consequently, for every \(\varepsilon>0\) and
+\[
+K\ge\max(1,3C_{\rm tr}/\varepsilon),
+\]
+the concrete probability inequality is
+\[
+\boxed{
+\mathbb P(|A_m-\ell(\rho)|>\varepsilon)
+\le
+\mathbb P\bigl(|A_m^K-\ell_K(\rho)|>\varepsilon/3\bigr)
++\frac{3C_{\rm tr}}{\varepsilon K}.
+}
+\tag{9.5}
+\]
+First take the limit superior in \(m\), using (9.3), and then send \(K\to\infty\). This proves (9.1).
+
+For the width-ratio bound used in (7.3), one explicit sufficient condition is
+\[
+\max_c|n_c(m)/m-\rho_c|\le\rho_{\min}/2.
+\]
+Whenever this holds,
+\[
+\frac{n_{\max}(m)}{n_{\min}(m)}
+\le1+\frac{2\rho_{\max}}{\rho_{\min}}.
+\tag{9.6}
+\]
+Thus (9.5) applies with that explicit \(R\). No unspecified finite-width probability estimate is hidden in the truncation step; the remaining probability is exactly the one controlled by your already-proved Lipschitz theorem.
+
+### Continuity
+
+On a compact box
+\[
+a\le\rho_c\le b,
+\]
+the rounded profiles \(n_c(m)=\lceil m\rho_c\rceil\) have ratio at most
+\[
+R=(b+1)/a.
+\]
+Hence one common \(C_{\rm tr}\) works throughout the box, and (9.4) is uniform there.
+
+Each \(\ell_K\) is continuous by the supplied Lipschitz theorem. Moreover,
+\[
+|\ell(\rho)-\ell(\rho')|
+\le
+\frac{2C_{\rm tr}}K
++|\ell_K(\rho)-\ell_K(\rho')|.
+\tag{9.7}
+\]
+This proves continuity.
+
+### \(L^r\) convergence
+
+PL growth, empirical Jensen, and Theorem 1 give uniform moments of \(A_m\) of every finite order. For \(Y_m=A_m-\ell(\rho)\),
+\[
+\mathbb E|Y_m|^r
+\le
+\varepsilon^r+
+\bigl(\mathbb E|Y_m|^{2r}\bigr)^{1/2}
+\mathbb P(|Y_m|>\varepsilon)^{1/2}.
+\tag{9.8}
+\]
+The second factor is uniformly bounded and the probability tends to zero. Then send \(\varepsilon\to0\). ∎
+
+---
+
+# 10. NETSOR\({}^{\top+}\): the master theorem with scalar feedback
+
+## **Proved — Theorem `netsor_plus_master_real_pseudoLipschitz`**
+
+The moment theorem already includes arbitrary causal jointly PL scalar feedback.
+
+The corresponding real-ratio master theorem follows from the moment-free theorem by freezing scalar feedback at recursively defined deterministic limits. No extra rank-stability hypothesis is needed.
+
+### Proof
+
+Construct the limiting scalar values causally. At a scalar instruction, freeze earlier scalars at their already-defined limits and set the new scalar limit equal to the expectation of its PL primitive under the resulting moment-free limiting law.
+
+Couple the original execution and this frozen execution using the same matrices and initial arrays.
+
+For a vector difference, write
+\[
+\Delta_v(r)=
+\left(\mathbb E\frac1{n_c}\sum_i|v_i-\widetilde v_i|^r\right)^{1/r}.
+\]
+Use ordinary \(L^r\) norms for scalar differences.
+
+For a PL primitive \(F\) with exponent \(p\), Hölder on the probability-space–coordinate product gives
+\[
+\|F(U)-F(\widetilde U)\|_{L^4}
+\le
+L
+\|1+\|U\|_\infty+\|\widetilde U\|_\infty\|_{L^{8p}}^p
+\|U-\widetilde U\|_{L^8},
+\tag{10.1}
+\]
+with the first factor interpreted as \(1\) when \(p=0\).
+
+The moment theorem bounds the growth factor uniformly. For a MatMul, the operator inequality and Hölder give
+\[
+\boxed{
+\Delta_h(2)
+\le
+\sqrt R\,o_4\,
+\|x-\widetilde x\|_{L^4(\Omega\times\text{uniform coordinate})}.
+}
+\tag{10.2}
+\]
+
+After obtaining \(\Delta_h(2)\to0\), uniform higher moments imply all higher difference moments vanish. Explicitly, for \(r>2\),
+\[
+\Delta_h(r)
+\le
+\Delta_h(2)^{1/(r-1)}
+\Delta_h(2r)^{(r-2)/(r-1)}.
+\tag{10.3}
+\]
+The second factor is uniformly bounded by Theorem 1 for the original and frozen programs.
+
+At a scalar-average instruction, Jensen bounds the difference between the original and frozen empirical averages by the coordinate-space norm in (10.1). The frozen empirical average converges to its deterministic limit by the moment-free PL master theorem, including its \(L^r\) conclusion.
+
+These inequalities close an instruction induction proving convergence of every scalar feedback and asymptotic agreement of original and frozen vector executions. Terminal PL tests follow from the same Hölder estimate.
+
+Continuity in \(\rho\) follows causally as well: earlier scalar limits are continuous; on compact parameter sets they remain bounded; freezing them produces locally uniformly varying primitives with common PL bounds. Apply the recursion-continuity lemma at each successive scalar instruction. ∎
+
+---
+
+# 11. Explicit examples covered
+
+## **Proved — quadratic tests and polynomial primitives**
+
+For
+\[
+\psi(u)=u_j^2
+\quad\text{or}\quad
+\psi(u)=u_ju_\ell,
+\]
+one may take \(p_\psi=1\) and \(L_\psi=1\).
+
+For a polynomial
+\[
+P(u)=\sum_\alpha c_\alpha u^\alpha
+\]
+of degree \(d\), monomial telescoping gives valid constants
+\[
+p=\max(d-1,0),
+\qquad
+L=\sum_{\alpha\ne0}|c_\alpha|\,|\alpha|.
+\tag{11.1}
+\]
+Thus the theorem covers coordinate squares, products, arbitrary fixed polynomials, and their use in scalar feedback.
+
+In particular,
+\[
+\frac1{n_c}\sum_i(h_i^k)^2
+\longrightarrow
+\mathbb E Z_k^2
+\]
+in probability and in every finite \(L^r\) under the real-ratio hypotheses.
+
+## **Proved — SiLU, GELU, and SwiGLU**
+
+For \(s(x)=x/(1+e^{-x})\),
+\[
+|s(x)|\le|x|,
+\qquad
+|s'(x)|\le1+|x|e^{-|x|}\le2.
+\]
+Hence SiLU is globally \(2\)-Lipschitz.
+
+For
+\[
+F(a,b)=s(a)b,
+\]
+\[
+\begin{aligned}
+|F(a,b)-F(a',b')|
+&\le2|b||a-a'|+|a'||b-b'|\\
+&\le
+2(1+\|u\|_\infty+\|u'\|_\infty)\|u-u'\|_\infty.
+\end{aligned}
+\]
+Thus **SwiGLU has valid PL constants \(p=1,L=2\)**.
+
+For exact GELU, \(g(x)=x\Phi(x)\),
+\[
+|g'(x)|\le1+\sup_x|x|\varphi(x)<2,
+\]
+so \(p=0,L=2\) suffices.
+
+Finite products of Lipschitz functions and polynomial functions are PL by the same product-difference expansion.
+
+---
+
+# 12. Formalization dependencies
+
+## **Proved — the proof requires the following finite chain of lemmas**
+
+A suitable dependency order is:
+
+1. `gaussian_operator_tail_and_moments`
+2. `gaussian_lipschitz_centered_moments`
+3. `restricted_event_lipschitz_moments`
+4. `lipschitz_program_energy_and_sensitivity`
+5. `coordinate_swap_restricted_mean`
+6. `lipschitz_program_uniform_moments`
+7. `lipschitz_constants_scale_polynomially`
+8. `prefix_clipping_error_from_predecessor_moments`
+9. `adaptive_clipping_closes_moments`
+10. `actual_conditional_mean_moments`
+11. `whole_program_and_test_clipping_L1`
+12. the real-ratio and scalar-feedback deductions.
+
+The moment constants can be defined by `Nat.rec` on the instruction index, with a function of the moment order as the induction value. Recursive calls increase the moment order but always decrease the instruction index.
+
+The full moment proof uses Gaussian Poincaré only for globally Lipschitz scalar extensions, together with scalar Gaussian moments, finite nets, finite-difference program bounds, Hölder, Markov, Jensen, and Tonelli. **It requires no singular values, Schatten inequalities, Gaussian rotation argument, mollification, inverse-Gram moments, or rank-stability assumption.**
