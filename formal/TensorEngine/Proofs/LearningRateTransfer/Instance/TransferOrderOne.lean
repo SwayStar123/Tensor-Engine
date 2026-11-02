@@ -1,0 +1,48 @@
+/- Unconditional one-step learning-rate transfer at the order-one target 1, on the window [1, 5] that contains the
+   kernel prediction 1/K (the certified window of `Window/`). -/
+import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Assemble
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Gates
+
+open MeasureTheory Set Filter Topology
+open TensorEngine.Programs TensorEngine.Programs.GenX
+
+noncomputable section
+
+namespace TensorEngine.LearningRateTransfer.Instance
+
+/-- The certified window at target 1. -/
+theorem order_one_window_cert : OrderOneWindow 1 3 5 (1 / 20) (1 / 1024) :=
+  Window.order_one_window Window.Check.node_bounds Window.Check.numeric_gates
+
+/-- One-step learning-rate transfer at target 1: the limit output hits 1 at a unique η* ∈ (3, 5) of [1, 5], misses it
+    by at least |η − η*|/1024 on [3, 5] and by at least 1/20 on [1, 3]; η* exceeds the kernel prediction 1/K ∈ [1, 3/2]
+    (the root of the linearisation at η = 0, whose slope is K) by more than 3/2; a measurable argmin selector of the
+    executed loss on [1, 5] exists, and every such selector converges to η* in probability as the width grows. -/
+theorem tanh_one_step_lr_transfer_order_one :
+    ∃ ηStar ∈ Ioo (3 : ℝ) 5,
+      limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 ηStar = 1 ∧
+      (∀ η ∈ Icc (3 : ℝ) 5, (1 / 1024 : ℝ) * |η - ηStar| ≤
+        |limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 η - 1|) ∧
+      (∀ η ∈ Icc (1 : ℝ) 3, (1 / 20 : ℝ) ≤
+        |limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 η - 1|) ∧
+      (∀ η ∈ Icc (1 : ℝ) 5,
+        limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 η = 1 → η = ηStar) ∧
+      (HasDerivAt (fun η => limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 η) K 0 ∧
+        1 / K ∈ Icc (1 : ℝ) (3 / 2) ∧ 3 / 2 < ηStar - 1 / K) ∧
+      (∃ eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ, (∀ n, Measurable (eta n)) ∧ ∀ n Ws,
+        IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
+          (fun f => f - 1) 1 1 1 n Ws) 1 5 (eta n Ws)) ∧
+      ∀ eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ,
+        (∀ n Ws, IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
+          (fun f => f - 1) 1 1 1 n Ws) 1 5 (eta n Ws)) →
+        ∀ δ > 0, Tendsto (fun n => matsLaw (tK 1 + 1) n {Ws | δ ≤ |eta n Ws - ηStar|}) atTop (𝓝 0) := by
+  obtain ⟨ηStar, hStar, hroot, hsep, hcoarse, -, huniq, -, -, hker, hsel⟩ :=
+    order_one_window_root_selector order_one_window_cert
+  obtain ⟨huniq_loss_min, huniq_loss⟩ := unique_root_squared_loss (f := programOutput 1) (a := 1) (b := 5)
+    ⟨by linarith [hStar.1], hStar.2.le⟩ hroot huniq
+  refine ⟨ηStar, hStar, hroot, hsep, hcoarse, huniq,
+    ⟨hker.1, kernel_rate_bounds, by linarith [hStar.1, kernel_rate_bounds.2]⟩, hsel, fun eta harg => ?_⟩
+  exact tanh_argmin_transfer (T := 1) (t := 1) 1 1 5 ηStar le_rfl eta huniq_loss_min huniq_loss harg
+
+end TensorEngine.LearningRateTransfer.Instance
