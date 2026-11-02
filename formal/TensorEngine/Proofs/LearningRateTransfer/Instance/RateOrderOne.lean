@@ -1,6 +1,4 @@
-import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
 import TensorEngine.Proofs.LearningRateTransfer.Instance.RatePivots
-import TensorEngine.Proofs.LearningRateTransfer.RateMonotone
 
 /-! An O_P(n^(-1/3)) rate for every argmin selector of the executed one-step tanh loss at target 1 on [1, 5]: the
     output is η-Lipschitz on the good initialization event (`initialGood`), the n^(-1/2) rate holds with one constant
