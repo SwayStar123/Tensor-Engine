@@ -167,9 +167,9 @@ def coherent_reason(subject: str, p: Mapping, q: Mapping, pretrained: frozenset)
 
 def zero_mean(name: str, out) -> bool:
     """Whether tensor ``name``'s entries have mean zero at init: odd under a random source's flip, a Gaussian of a
-    random matrix (`Primitive.law`), or a sum over a growing dim whose mean is exactly zero (a `Contraction` read
-    independent: its CLT fluctuation, whose parity is the deterministic limit's)."""
-    records = [c.coherent for c in out.contractions if c.op == name]
+    random matrix (`Primitive.law`), or a sum over a growing dim whose mean is exactly zero (a `Contraction` of the
+    output read independent: its CLT fluctuation, whose parity is the deterministic limit's)."""
+    records = [c.coherent for c in out.contractions if c.op == name and c.of_output]
     return (out.law.get(name) == "gaussian" or bool(records) and not any(records)
             or odd_product(without_sources(out.parity[name], out.pretrained), {}))
 
@@ -211,6 +211,7 @@ class Contraction:
     self_contraction: bool = False   # contract(a, a): the engine reads its diagonal whatever init_coherent says
     lineage: bool = False            # the verdict reads the operands' lineages (`apart`), not only their parities
     operands: tuple[int, ...] = (0, 1)  # the op's inputs it sums the products of (a coherent verdict covers them)
+    of_output: bool = True           # the sum is the op's output (False: an intermediate, e.g. delta_rule's scores)
 
     def __str__(self) -> str:
         tag = "coherent (LLN)" if self.coherent else "independent (CLT)"

@@ -94,16 +94,17 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
     """`lint`'s dead findings for ``model`` (``optimizer``, ``rules``: what a cancellation's rounding residue does under
     them; ``sizes``, ``seq``: as for `lint`), and the parameters dead whole in every layer, which `lint` projects out of
     the gauge directions (`rescaling.gauges`, ``ignored``)."""
+    from .graph import Graph
     from .liveness import Unexecuted, executed, liveness, ranges
     from .param_geometry import param_geometry
-    graph = getattr(model, "graph", model)
+    graph, base = (model, {}) if isinstance(model, Graph) else (model.graph, model.base_sizes)
     unused = _unused(model)
     buffers = sorted({op.attrs["buffer"] for op in graph.ops if "buffer" in op.attrs})
     if buffers:
         return [*unused, Finding("unchecked", (), f"liveness: the graph loads module buffers {buffers}, which a trace "
                                  "does not keep", "dead parameters not checked", "none yet: liveness of a graph that "
                                  "loads module buffers is open (docs/todo.md)")], set()
-    executable, inputs = executed(graph, {**getattr(model, "base_sizes", {}), **(sizes or {})}, seq=seq)
+    executable, inputs = executed(graph, {**base, **(sizes or {})}, seq=seq)
     try:
         live = liveness(executable, inputs=inputs)
     except Unexecuted as error:

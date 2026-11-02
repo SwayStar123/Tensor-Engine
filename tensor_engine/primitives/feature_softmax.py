@@ -62,11 +62,11 @@ class FeatureSoftmax(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def local_along(self, op, dim, index):
-        return dim != op.attrs["over"]
-
-    def mixes_through(self, op, dim, index):
-        # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights
-        return SCALE if dim == op.attrs["over"] else None
+        # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights, which
+        # is a `SCALE` (one factor along every feature dim) only when ``over`` is the output's one feature dim
+        if dim != op.attrs["over"]:
+            return True
+        return SCALE if op.output.dims == (dim,) else False
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",

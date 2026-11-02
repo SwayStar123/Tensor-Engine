@@ -5,8 +5,8 @@
   its rounding residue under the optimizer; `onset.zero_params` reads `provenance.zero_params`; rules schema 14.
 - **A softmax router's starvation from its gradient's support (2026-11-02).** `route.carried_selections` keeps a
   selection through an op mixing the group only through an output change the loss is invariant to
-  (`Primitive.mixes_through`): unnormalised top-k weights over a softmax router (Qwen3-MoE, OLMoE) leave it dense; the
-  lint demo grows their experts (findings 2026-11-02).
+  (`Primitive.local_along` returning that kind): unnormalised top-k weights over a softmax router (Qwen3-MoE, OLMoE)
+  leave it dense; the lint demo grows their experts (findings 2026-11-02).
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
   claims area `UniformInTime`.

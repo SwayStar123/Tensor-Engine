@@ -11,8 +11,9 @@ gives every unselected logit -p_j <p, g> at every position. `feature_softmax` cl
 a leak bounded by the supported part, a magnitude reading, not a support. <p, g> is the loss's derivative along a
 common scale of the row's weights, so it vanishes exactly where the consumer is invariant to that scale: normalised
 weights s_e / sum_selected s (Mixtral, `norm_topk_prob=True`). `route.carried_selections` now passes a selection
-through an op mixing the group only through one kind of output change (`Primitive.mixes_through`; feature_softmax:
-`SCALE`) where the loss is invariant to it (`Primitive.invariance` swept from the losses; a normalised route's scores).
+through an op mixing the group only through one kind of output change (`Primitive.local_along` returns it;
+feature_softmax: `SCALE`, when the members are its one feature dim) where the loss is invariant to it
+(`Primitive.invariance` swept from the losses; a normalised route's scores).
 Executed in float64 at 8 experts: unselected logits get 1-33 % of the selected ones' gradient on raw Qwen3-MoE / OLMoE,
 at most 5e-7 (their float32 softmax's rounding) when normalised. Lint on the real models: raw, the router is dense,
 the experts starve and the routed write (~k/N of an expert's output) fades as experts^-1; normalised, the router

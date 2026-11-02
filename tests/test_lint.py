@@ -790,23 +790,51 @@ def test_unselected_logits_get_gradient_exactly_where_the_router_is_read_dense(r
     """The rule (`route.carried_selections`) against the executed graph in float64: the unselected members' logits get
     a gradient (relative to the selected ones', at every position) exactly where it reads the router dense, a softmax
     under unnormalised weights; a sigmoid's per-member scores and a normalised softmax's keep the selection (rounding)."""
-    from tensor_engine.parameterize import parameterize
-    from tensor_engine.primitives.route import DENSE, MOE_BASE, carried_selections
-    from tensor_engine.torch_model import GraphModel, Shape
-    graph = moe_block(router, normalize=normalize)
-    dense = carried_selections(graph, graph.dims["experts"])[id(graph.tensors["W_router"])] == DENSE
+    from tensor_engine.primitives.route import MOE_BASE
+    dense, leak = unselected_leak(moe_block(router, normalize=normalize), MOE_BASE)
     assert dense == (router == "softmax" and not normalize)
+    assert (leak.min() > 1e-3) if dense else (leak.max() < 1e-12)
+
+
+def test_a_softmax_with_another_feature_dim_is_read_dense_under_normalised_weights():
+    """A softmax over the experts of (A, experts) logits, normalised over A alone and summed over A into a normalised
+    route's scores: the route is invariant to one factor per (position, A) row, not to the `SCALE` (one factor per
+    position) the softmax's normaliser would need, so every logit gets a gradient and the router is dense."""
+    from tensor_engine.graph import Reduction
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    experts, topk, a = g.dim("experts", base_size=4, experts=1), g.dim("topk", base_size=2), g.dim("A", base_size=3)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    p = g.feature_softmax(g.linear(x, (a, experts), "W_router"), experts, "p")
+    n = g.norm(p, "n", gain=False, over=Reduction.of(g, (a,), "n", executed=((2,), 4)))
+    scores = g.feature_reduce(n, (a,), (experts,), "scores", "sum", (-2,), False)
+    h = g.add(h, g.route(scores, g.grouped(x, experts, d, "W_e"), experts, topk, "routed", normalize=True), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    dense, leak = unselected_leak(g, {"vocab": 16, "d_model": 16, "experts": 4, "topk": 2, "A": 3})
+    assert dense
+    assert leak.min() > 1e-3
+
+
+def unselected_leak(graph, base):
+    """Whether `route.carried_selections` reads the logits ``W_router`` dense along the experts, and per position the
+    largest executed (float64) gradient of the unselected members' logits relative to the selected ones'."""
+    from tensor_engine.parameterize import parameterize
+    from tensor_engine.primitives.route import DENSE, carried_selections
+    from tensor_engine.torch_model import GraphModel, Shape
+    dense = carried_selections(graph, graph.dims["experts"])[id(graph.tensors["W_router"])] == DENSE
     derivation = derive_for(graph, ADAM)
     torch.manual_seed(0)
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
-                       Shape(MOE_BASE, dict.fromkeys(graph.scaling_axes, 1.0), {})).double()
-    (out,), rec = model(torch.randint(0, MOE_BASE["vocab"], (4, 16)), record=True, retain_grad=True)
+                       Shape(base, dict.fromkeys(graph.scaling_axes, 1.0), {})).double()
+    (out,), rec = model(torch.randint(0, base["vocab"], (4, 16)), record=True, retain_grad=True)
     (out * torch.randn_like(out)).sum().backward()
     logits, scores = rec["W_router"][0], rec["scores"][0].detach()
-    chosen = torch.zeros_like(scores, dtype=torch.bool).scatter(-1, scores.topk(MOE_BASE["topk"], -1).indices, True)
-    selected = logits.grad.abs().where(chosen, 0).amax(-1)
-    leak = (logits.grad.abs().where(~chosen, 0).amax(-1) / selected)
-    assert (leak.min() > 1e-3) if dense else (leak.max() < 1e-12)
+    chosen = torch.zeros_like(scores, dtype=torch.bool).scatter(-1, scores.topk(base["topk"], -1).indices, True)
+    chosen = chosen.reshape(*chosen.shape[:2], *[1] * (logits.dim() - 3), -1).expand_as(logits)
+    features = tuple(range(2, logits.dim()))
+    grad = logits.grad.abs()
+    return dense, grad.where(~chosen, 0).amax(features) / grad.where(chosen, 0).amax(features)
 
 
 @pytest.mark.parametrize("graph", [routed_experts_graph(True), deep_transformer()], ids=["k/N fixed", "dense"])

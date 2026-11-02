@@ -153,7 +153,7 @@ class UnsupportedFirstStepError(NotImplementedError):
 
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
 ANY = "any"                # every change: the loss does not depend on the tensor (contains all the others)
-SCALE = "scale"            # a rescaling by a nonzero factor per position: a normalisation's input
+SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
 KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
 ALL = frozenset({ANY, SCALE, POSITION, KEYS})
@@ -291,20 +291,14 @@ class Primitive:
                 return layouts[0]
         return None
 
-    def local_along(self, op: Op, dim: Dim, index: int) -> bool | None:
+    def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
         and at one position (or a fixed window of positions, which widens a routed count by O(1)), so a gradient
         supported on some (position, coordinate) pairs keeps that support (`route.carried_selections`); None: not
-        determined."""
+        determined. An invariance kind (`invariance`'s): it reaches the other coordinates only through that one kind of
+        output change (a softmax over ``dim``: its normaliser, `SCALE`), so it is local exactly where the loss is
+        invariant to that change (its gradient there is the loss's derivative along it)."""
         return True if self.elementwise else None
-
-    def mixes_through(self, op: Op, dim: Dim, index: int) -> str | None:
-        """For an op not local along ``dim``: the one kind of output change (`invariance`'s) through which input
-        ``index``'s entry at a coordinate of ``dim`` reaches the output's other coordinates, if there is one (a softmax
-        over ``dim``: its normaliser, `SCALE`). Its gradient there is the loss's derivative along that change, so it
-        keeps a selection along ``dim`` exactly where the loss is invariant to that change (`route.carried_selections`).
-        Default: none."""
-        return None
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Operand reads of a hand-written forward, which `rules.forward` applies before it. A rule set declares

@@ -595,8 +595,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - Muon's change of a softmax router's logits along experts is not derived (`feature_softmax.MUON_RANK`; findings
       2026-10-30);
     - the softmax router's parameter gradient sits above its Gaussian-law slope, not derived (findings 2026-10-30);
-    - `norm` over a routed group declares no `Primitive.mixes_through` (an RMS norm mixes it only through `SCALE`, as
-      `feature_softmax`; a centred one also through a common shift, which no invariance kind expresses);
+    - `norm` over a routed group is not local along it (an RMS norm mixes it only through `SCALE` when the group is its
+      one feature dim, as `feature_softmax`; a centred one also through a common shift, which no invariance kind
+      expresses);
   - **Open, mHC:**
     - run the finite-checked `experiments/mhc_grown_coherence.py` measurement over depth;
     - when the depth-audit routing of parameter changes (`decorrelates=True` for `HyperResidual`, branch of the

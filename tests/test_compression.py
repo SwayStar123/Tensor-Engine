@@ -726,16 +726,34 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
         model.predicted_rms(8)
 
 
-def _separate_values_graph(growing_input: bool) -> Graph:
-    """`keymask.conformance_graph` with the values projected apart from the keys (their own block pooling), from a
-    fixed-size input or (``growing_input``) one of the width's i.i.d. coordinates."""
+def test_predicted_rms_rejects_attention_whose_values_are_its_keys_at_attend():
+    """From i.i.d. input coordinates no fixed-size norm couples the selector with its scores: the shared K = V head is
+    the only correlated read, and attend's own init moment rejects it."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = _v4_graph(True, separate_values=False)
+    assert [c.op for c in correlated_operands(g)[0]] == ["attended"]
+    d = derive_for(g, ADAM)
+    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+    with pytest.raises(NotImplementedError, match="^attended: attend .*: its init moment has no rule for correlated "
+                                                  "operands$"):
+        model.predicted_rms(8)
+
+
+def _v4_graph(growing_input: bool, separate_values: bool = True) -> Graph:
+    """`keymask.conformance_graph` from a fixed-size input or (``growing_input``) one of the width's i.i.d.
+    coordinates, with the values projected apart from the keys (their own block pooling) or (not
+    ``separate_values``) equal to them."""
     g = Graph()
     feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
     di, block = g.dim("index_dim"), g.dim("block")
     h = g.linear(g.input("x", d if growing_input else feats, encoding="dense"), d, "W_in")
-    q, kv, v = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv"), g.linear(h, (heads, hd), "W_v")
+    q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
     kv_pooled = g.pool(kv, g.linear(h, (heads, hd), "W_z", zero_init=True), block, "kv_pooled")
-    v_pooled = g.pool(v, g.linear(h, (heads, hd), "W_zv", zero_init=True), block, "v_pooled")
+    values = [kv, kv_pooled]
+    if separate_values:
+        v = g.linear(h, (heads, hd), "W_v")
+        values = [v, g.pool(v, g.linear(h, (heads, hd), "W_zv", zero_init=True), block, "v_pooled")]
     near = g.keymask(g.contract(q, kv, over=hd, name="scores_near"), "near", "window", count=4)
     detached = g.stop_gradient(h, "h_detached")
     qi = g.norm(g.linear(detached, di, "W_qi"), "qi", gain=False)
@@ -745,7 +763,7 @@ def _separate_values_graph(growing_input: bool) -> Graph:
     g.loss(selector)
     far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
     probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
-    values = g.concat([v, v_pooled], (heads, hd), "values", along="positions")
+    values = g.concat(values, (heads, hd), "values", along="positions")
     g.loss(g.linear(g.attend(probs, values, "attended"), g.dim("classes"), "W_out"))
     return g
 
@@ -754,8 +772,8 @@ def test_predicted_rms_runs_through_the_new_primitives():
     """From i.i.d. input coordinates nothing is read through a shared fixed-size norm: the prediction runs; from a
     fixed-size input the selector and its scores share its norm (findings 2026-11-01) and reject."""
     from tensor_engine.torch_model import GraphModel, Shape
-    assert [c.op for c in correlated_operands(_separate_values_graph(False))[0]] == ["far", "attended"]
-    g = _separate_values_graph(True)
+    assert [c.op for c in correlated_operands(_v4_graph(False))[0]] == ["far", "attended"]
+    g = _v4_graph(True)
     assert correlated_operands(g)[0] == []
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
