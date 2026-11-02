@@ -1453,7 +1453,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 - **Nonlinear learning-rate transfer.** Every fixed-T Gaussian tanh uniform loss/conditional argmin transfer,
   one-step zero-readout rates (loss exactly (ηqₙ − 1)²/2: LLN rates for one feature moment, not the T-step network),
   and arbitrary-T stability at a sample-dependent η_n → deterministic η₀ are proved in Lean. Linear SP witness, all
-  groups trained: the smallest compact argmin →P 0, the largest does not →P 0. First missing lemmas:
+  groups trained: the smallest compact argmin →P 0, the largest does not →P 0 (n ≥ 10⁶ eventually). First missing lemmas:
   root-n centered η-sensitivity/increment bound with uniform pivot control for the original Gaussian
   fourth-root rate; limiting response after slowing one group. One-step transfer at y = 1/512 is
   unconditional (`tanh_one_step_lr_transfer`). Open (`docs/research/lr_transfer_instance.md`): order-one
@@ -1461,8 +1461,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   sign-change zero stability are proved (`tanh_argmin_set_transfer`, `tanh_crossing_zero_stability`); the sign
   hypothesis is witnessed only at T = t = 1. Slope tyK at η = 0 holds at every horizon (`tanh_horizon_noncollapse`);
   its explicit non-collapse radius (~1e-25) is vacuous in practice. Only T = t = 1 localises the optimum (1/K).
-  Zero-readout invariance refutes graph-only exponent necessity for the first-step loss from a zero readout (hidden
-  gradients vanish there); its engine bridge is tested. Adam needs optimizer-state continuity/tail bounds; growing T
+  At a zero readout the hidden gradients vanish at step 1, so the first-step loss cannot detect the hidden lrs (a
+  step-1 fact; its engine bridge is tested). Task 53's engine tie (a changed exponent sends η_n to 0/∞) is not done. Adam needs optimizer-state continuity/tail bounds; growing T
   needs uniform-in-T control of the recursion bounds.
 
 - Merge/split under-updating in HDiT with independent level widths.

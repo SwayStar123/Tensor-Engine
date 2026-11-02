@@ -450,6 +450,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [With trained endpoints, SP's argmin collapse depends on the selection](findings_log.md#2026-11-02--with-trained-endpoints-sps-argmin-collapse-depends-on-the-selection)
 - [KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does](findings_log.md#2026-11-01--kinksok-alone-gives-no-n-12-rate-for-relu-programs-a-margin-condition-does)
 - [Usable proved widths come from coupling the executed program to its limit, not from the general master theorem](findings_log.md#2026-11-01--usable-proved-widths-come-from-coupling-the-executed-program-to-its-limit-not-from-the-general-master-theorem)
 - [At α = 1 one trained step forgets the hidden init weights on joint width–depth rays](findings_log.md#2026-11-01--at-α--1-one-trained-step-forgets-the-hidden-init-weights-on-joint-widthdepth-rays)

@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-02 — With trained endpoints, SP's argmin collapse depends on the selection
+
+Refines Hayou's `thm:std-noHP` (`docs/papers/mup_lr_proof.md:96`: SP, every one-step argmin on [0, η̄] →P 0), which
+trains only W_1..W_L with W_0 and V frozen (`mup_lr_proof.md:9`). On the executed linear SP network with all three
+groups trained at one lr (single input, target −1, [0, 2]), the one-step output is cubic in η and the loss can have
+several zeros: `SP.gaussian_sp_argmin_selection_contrast` (Lean) proves the smallest measurable argmin →P 0
+(P(> 1/n) → 0) while the largest stays ≥ 1/100 with probability bounded below, so it does not →P 0. The differing
+assumption is the trained endpoints; the paper's footnote that its results extend to trainable W_0, V
+(`mup_lr_proof.md:9`) does not hold for "every argmin" here. Bounds hold only for n ≥ 10⁶ (`coefficient_bounds`).
+
 ## 2026-11-01 — KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does
 
 `KinksOK` (no atom at the kink) gives limits but no rate: with g0 = W·1, m1 = avg(g0² − 1) and a moment

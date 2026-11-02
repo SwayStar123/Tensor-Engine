@@ -253,27 +253,24 @@ Statement review (what each says; what it does not):
   `test_learning_rate_transfer_instance.py` checks the engine's μP rules execute this network (not a Lean theorem
   about `derive_for`). Open (`docs/research/lr_transfer_instance.md`): order-one targets (§2 interval certificate),
   T ≥ 2 argmin-set transfer (§3; uniqueness reported to fail at t = 2, unverified), the rate.
-- [x] **Proved in Lean:** the one-step output has an explicit width-independent learning-rate Lipschitz bound
-  on an initialization event whose probability tends to one (operator norm ≤ 8, readout mean square ≤ 2).
-  `tExec_lipschitzOn_compact` gives a width- and sample-dependent constant at every T.
-  `tanh_executed_adaptive_limit` covers arbitrary T and sample-dependent η_n converging in probability to a
+- [x] **Proved in Lean:** `tanh_executed_adaptive_limit` covers arbitrary T and sample-dependent η_n converging in probability to a
   deterministic η₀, without independence or pivot assumptions; this does not imply compact-uniform convergence.
 - [x] **Proved in Lean:** Gaussian hidden weights with zero readout (`mlpG`, one step, not the T-step `tState`
-  network) reduce the executed first-step loss to (η qₙ − 1)²/2, a nondegenerate tanh witness:
+  network) reduce the executed first-step loss to (η qₙ − 1)²/2:
   `ZeroReadout.gaussianLoss_uniform_limit`, `gaussian_any_argmin_limit`, and `limitMoment_pos` prove uniform
-  loss convergence and every global argmin → 1/q > 0. Arbitrary hidden learning-rate factors leave this first
-  step unchanged. `gaussianLoss_uniform_rate` proves root-n uniform loss tails; `gaussian_any_argmin_rate`
+  loss convergence and every global argmin → 1/q > 0. At a zero readout both hidden gradients vanish, so the
+  hidden learning rates do not enter this first step (a step-1 fact, not a statement about later steps).
+  `gaussianLoss_uniform_rate` proves root-n uniform loss tails; `gaussian_any_argmin_rate`
   and `gaussian_compact_argmin_rate` prove root-n argmin tails (compact intervals must contain 1/q).
-  `gaussian_compact_argmin_fourth_root` instantiates the
-  bound without a `UniformError` hypothesis. Constants are derived but not practical width certificates.
+  Constants are derived but not practical width certificates.
   The shipped engine supports this initialization and emits exponents (+1, 0, −1);
   `test_learning_rate_transfer_zero_readout.py` checks that bridge, not a Lean theorem about `derive_for`.
 - [x] **Proved in Lean:** on the Gaussian linear SP witness after one step training all three groups (target −1, interval [0,2]),
   `SP.gaussian_sp_argmin_selection_contrast` proves the measurable smallest minimizer → 0 while the measurable
   largest minimizer does not →P 0 (it stays away from 0 with positive probability). `gaussianMinArgmin_reciprocal_bound` gives P(minimizer > 1/n) → 0.
-  Collapse to zero therefore depends on the selection; Hayou's `thm:std-noHP` freezes the endpoints.
-- [x] **Proved in Lean:** uniform loss error plus quadratic growth gives the explicit fourth-root argmin bound
-  (`argmin_fourth_root_rate`); finite-net tails cover the executed T-step output under `TrainingPivots`.
+  The coefficient bounds behind both hold only eventually (n ≥ 10⁶, hard-wired in `coefficient_bounds`).
+  Collapse to zero therefore depends on the selection; Hayou's `thm:std-noHP` (every argmin →P 0) freezes W_0 and V
+  (findings 2026-11-02 "With trained endpoints, SP's argmin collapse depends on the selection").
 - [ ] **Open, original Gaussian rate:** first missing lemma is a root-n quantitative bound for the
   **centered** learning-rate sensitivity or increments of executed output minus its limit, with uniform
   pivot control or rates through degenerate pivots. A common raw Lipschitz bound plus pointwise Chebyshev
@@ -281,8 +278,9 @@ Statement review (what each says; what it does not):
   no shrinking-ε rate. Adam and growing T also remain open; first extend the executed recursion's
   continuity/tail bounds to the optimizer state, or control these bounds uniformly in T, respectively.
 - [ ] **Open, original Gaussian exponent necessity:** first prove the limiting response after slowing a single
-  group. Zero-readout invariance rules out graph-only necessity for the first-step loss from a zero readout; it does not settle the fixed nonzero-Gaussian
-  initialization.
+  group. At a zero readout the hidden gradients vanish at step 1, so the first-step loss cannot detect the hidden
+  learning rates; this says nothing about later steps or the nonzero-Gaussian readout. Task 53's engine tie (a changed
+  exponent sends η_n to 0 or ∞) is not done.
 
 ## L2 — input capture (`claims/capture.py`, `capture.py`; `Proofs/Capture.lean`)
 - [x] Rule A (`capture_frame`): for every g, eps ≥ 0 and step count, the executed `Ops.orthogonalise` has
