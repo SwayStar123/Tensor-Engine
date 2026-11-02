@@ -11,6 +11,7 @@ import functools
 import inspect
 import itertools
 import math
+import sys
 
 import numpy as np
 import pytest
@@ -28,6 +29,7 @@ from tensor_engine.relative import started_matrices
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _ratios_of, measure_first_step
+from tests import cached
 from tensor_engine.model_zoo.models import gpt, mlp
 
 BETAS = (0.9, 0.99)    # a param group's (no first step these tests take reads them)
@@ -621,10 +623,25 @@ SIGNAL_CASES = {
 RMS_MODEL_ERROR = 0.20
 
 
-def _predict_case(case, data=None, batch=4, keywords=None):
-    """The engine's prediction for ``case``; ``keywords``: graph keywords overriding the case's."""
+def _predict_fresh(case, data, batch, keywords):
     base_keywords, base, seq = SIGNAL_CASES[case]
-    return predict(_attention_graph(**{**base_keywords, **(keywords or {})}), ADAM, base, {}, batch, seq, data=data)
+    return predict(_attention_graph(**{**base_keywords, **dict(keywords)}), ADAM, base, {}, batch, seq, data=data)
+
+
+_predicted = cached.copied(_predict_fresh)
+_predictions_patched = False
+
+
+def _fresh_predictions(monkeypatch):
+    """Makes `_predict_case` skip the cache until the test ends: for a test that patches what the prediction reads."""
+    monkeypatch.setattr(sys.modules[__name__], "_predictions_patched", True)
+
+
+def _predict_case(case, data=None, batch=4, keywords=None):
+    """The engine's prediction for ``case`` (cached unless `_fresh_predictions`); ``keywords``: graph keywords overriding
+    the case's."""
+    compute = _predict_fresh if _predictions_patched else _predicted
+    return compute(case, data, batch, tuple(sorted((keywords or {}).items())))
 
 
 @functools.cache
@@ -808,6 +825,7 @@ def test_signal_rms_mutants_fail_on_correlated_operands(monkeypatch, name, targe
     position's input) and the key side without the values' covariance (1.6x high) fail the two-layer RMS check (W_q's
     pin, W_k's budget)."""
     monkeypatch.setattr(ScoreRows, target, mutant)
+    _fresh_predictions(monkeypatch)
     with pytest.raises(AssertionError):
         _check_rms("two_layer", name)
 
@@ -1010,6 +1028,7 @@ def test_signal_kernel_mutants_fail_the_executed_comparison(monkeypatch, name, m
     for owner in owners:
         target = getattr(target, owner)
     monkeypatch.setattr(target, attribute, mutant)
+    _fresh_predictions(monkeypatch)
     delta = _predict_case(case, data).params[(name, 0)].law.delta
     with pytest.raises(AssertionError):
         _assert_matches_executed(delta.uses, _executed_signal_kernels(name, data, case=case),
@@ -1024,6 +1043,7 @@ def test_the_query_sides_cross_row_term_is_resolved_executed(monkeypatch, case):
     11%; T = 16: 40% against 20%)."""
     shipped = _predict_case(case, SKEWED_TARGETS).params[("W_q", 0)].law.delta.uses.within
     monkeypatch.setattr(ScoreRows, "_across", _without_cross_rows)
+    _fresh_predictions(monkeypatch)
     mutant = _predict_case(case, SKEWED_TARGETS).params[("W_q", 0)].law.delta.uses.within
     excess, error = _executed_signal_kernels("W_q", SKEWED_TARGETS, case=case)(
         lambda within, across: np.linalg.norm(mutant - within) - np.linalg.norm(shipped - within))

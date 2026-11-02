@@ -14,16 +14,20 @@ of the budget), every step coherence and W_k's and W_v's RMS within budget, so t
 """
 from types import SimpleNamespace
 
+import pickle
+
 import numpy as np
 import pytest
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.primitives import contract
 from tensor_engine.validate import measure_signals
+from tests import step_constants_cases
 from tests.step_constants_cases import (ATTENTION_BASE, RMS_MODEL_ERROR, SIGNAL_SEEDS, SKEWED_TARGETS,
                                    _assert_matches_executed, _assert_shared_matches_executed, _attention_graph,
                                    _executed_covariances, _executed_passes, _executed_signal_kernels,
-                                   _pooled_leave_groups_out, _predict_case, _query_parts, _rms_ratio)
+                                   _fresh_predictions, _pooled_leave_groups_out, _predict_case, _predict_fresh,
+                                   _query_parts, _rms_ratio)
 
 BLOCKS = [range(i * SIGNAL_SEEDS, (i + 1) * SIGNAL_SEEDS) for i in range(3)]
 BLOCK_IDS = ["seeds0", "seeds1", "seeds2"]
@@ -89,6 +93,46 @@ def test_the_executed_statistics_caches_equal_a_fresh_computation_and_key_every_
     assert cached(*args) is first and _same(first, cached.__wrapped__(*args))
     for changed in variants:
         assert cached(*changed) is not first and not _same(cached(*changed), first)
+
+
+def test_the_prediction_cache_equals_a_fresh_computation_keys_every_input_and_ignores_patched_runs(monkeypatch):
+    """A hit is the fresh prediction (byte-identical) without recomputing; the case, law, batch and graph keywords each miss;
+    a run with a patched engine neither reads nor writes the cache."""
+    calls = []
+    predict = step_constants_cases.predict
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return predict(*args, **kwargs)
+
+    monkeypatch.setattr(step_constants_cases, "predict", counted)
+    base = dict(case="zero_slot_T4", data=None, batch=4, keywords={})
+
+    def fresh(**kw):
+        return pickle.dumps(_predict_fresh(*(kw.get(k, v) for k, v in base.items() if k != "keywords"),
+                                           tuple(kw.get("keywords", {}).items())))
+
+    def cached(**kw):
+        return pickle.dumps(_predict_case(**{**base, **kw}))
+
+    reference = fresh()
+    cached()                                                     # warm (a miss, unless another test cached it)
+    calls.clear()
+    assert cached() == reference and not calls                   # a hit is the fresh computation, without computing
+    for changed in [dict(case="T4"), dict(data=SKEWED_TARGETS), dict(batch=3), dict(keywords={"mask": "causal"})]:
+        expected = fresh(**changed)
+        assert expected != reference, changed                    # the changed input changes the prediction
+        calls.clear()
+        assert cached(**changed) == expected == cached(**changed), changed
+        assert len(calls) <= 1, changed                          # a miss at most, then a hit
+    with monkeypatch.context() as patched:
+        patched.setattr(contract, "_score_classes", lambda *a: None)
+        _fresh_predictions(patched)
+        patched_run = fresh()
+        calls.clear()
+        assert patched_run != reference and cached() == patched_run and len(calls) == 1      # computed, not read
+    calls.clear()
+    assert cached() == reference and not calls                   # nothing patched was written
 
 
 def test_measured_signals_with_shared_rules_equal_those_with_their_own():
@@ -268,6 +312,7 @@ SLOT_NULL_POWERLESS = {("zero_slot_T4", "k"), *((c, n) for c in SLOT_CASES for n
 def test_a_slot_read_as_a_gaussian_key_fails_the_executed_rms(case, target, monkeypatch):
     """The slot's gradient (``target`` "k" / "v") or a projection's, against the executed, with no score classes."""
     monkeypatch.setattr(contract, "_score_classes", lambda *args: None)
+    _fresh_predictions(monkeypatch)
     with pytest.raises(AssertionError, match=r"^\((np\.float64\()?-?[0-9]"):     # the check's (ratio, error)
         _check_rms(case, target, BLOCKS[0])
 
