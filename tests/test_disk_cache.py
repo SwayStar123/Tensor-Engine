@@ -161,3 +161,24 @@ def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):
 
     ids = sources(chunked)
     assert len(ids) == len(sources(whole)) < sum(1 for _ in shared._calls_of(chunked[1]))
+
+
+def exact(payloads):
+    """`canonical`, with the order of the queries and of the branch arms kept and the answers' Lean readings."""
+    queries, failed, arms, rule_arms = shared._loaded(payloads[0])
+    return ([(q, repr(a), repr(getattr(a, "lean", None))) for q, a in queries.items()], failed, arms, rule_arms,
+            canonical(payloads)[4])
+
+
+def test_a_parallel_build_equals_the_serial_build():
+    graphs = ["frontier_stop_gradient", "frontier_keymask"]
+    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, workers=1, per_task=10 ** 6))
+    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, workers=2, per_task=2))
+    assert len(shared._units(graphs, False)) > 2 * 2          # several runs per worker
+    assert exact(parallel) == exact(serial)
+    assert len(exact(serial)[0]) > 1000 and any(taken for _, taken in exact(serial)[2])
+
+    def sources(payloads):
+        return {id(args[2].output.source) for args, _ in shared._calls_of(payloads[1])}
+
+    assert len(sources(parallel)) == len(sources(serial))
