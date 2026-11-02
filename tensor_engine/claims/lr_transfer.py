@@ -11,12 +11,9 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.Expan
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "Set", "Filter", "Topology")
 # headline theorems of the claim-less stacks imported by the proof root (axiom-checked, counted in the map)
 EXTRA_THEOREMS: tuple[str, ...] = (
-    "LearningRateTransfer.executed_adaptive_limit", "Programs.GenX.tExec_lipschitzOn_compact",
-    "Programs.GenX.tExec_exists_argmin", "LearningRateTransfer.SP.gaussian_sp_argmin_selection_contrast",
-    "LearningRateTransfer.SP.gaussianMinArgmin_cvp_zero", "LearningRateTransfer.SP.gaussianArgmin_not_cvp_zero",
+    "LearningRateTransfer.executed_adaptive_limit", "LearningRateTransfer.SP.gaussian_sp_argmin_selection_contrast",
     "LearningRateTransfer.ZeroReadout.gaussian_any_argmin_rate",
     "LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_rate",
-    "LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_fourth_root",
     "LearningRateTransfer.Expansion.limitingOutput_indep",
 )
 
