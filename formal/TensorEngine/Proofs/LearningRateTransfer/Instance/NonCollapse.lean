@@ -31,7 +31,7 @@ theorem one_step_limit_hasDerivAt (y : ℝ) :
   filter_upwards [ball_mem_nhds (0 : ℝ) hd] with h hh
   rw [mem_ball_zero_iff, Real.norm_eq_abs] at hh
   have ht := one_step_limit_taylor y h
-  have e : limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 (0 + h) - 
+  have e : limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 (0 + h) -
       limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 0 - h • (y * K) =
       limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 h - h * y * K := by
     rw [h0, zero_add, smul_eq_mul]; ring
