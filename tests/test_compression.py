@@ -399,7 +399,8 @@ def test_a_softcap_before_the_mask_still_restricts_the_contraction():
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
-    g.keymask(g.act(g.scale(scores, Mono.of(width=-1), "s"), "tanh", "capped"), "masked", "window", count=4)
+    g.softmax(g.keymask(g.act(g.scale(scores, Mono.of(width=-1), "s"), "tanh", "capped"), "masked", "window", count=4),
+              "probs", mask="none")
     assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
 
 
@@ -411,9 +412,24 @@ def test_a_mask_over_a_mask_restricts_the_contraction_not_the_earlier_mask():
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
     first = g.keymask(scores, "wide", "window", count=g.dim("w", seq=1))
-    g.keymask(g.scale(first, Mono.of(width=-1), "s"), "narrow", "window", count=2)
+    g.softmax(g.keymask(g.scale(first, Mono.of(width=-1), "s"), "narrow", "window", count=2), "probs", mask="none")
     assert (first.producer.attrs["keys"], first.producer.attrs["queries"]) == (T, T)
     assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
+
+
+def test_a_contraction_read_by_several_softmaxes_sums_over_the_union_of_their_pairs():
+    """One contraction read by a softmax over a growing window and by one over a window of 2 (in either order): its
+    gradient sums over the wider window's pairs."""
+    for narrow_first in (True, False):
+        g = Graph(seq=T)
+        hd = g.dim("hd")
+        h = g.input("x", g.dim("feats"), encoding="dense")
+        scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+        masks = [("narrow", 2), ("wide", g.dim("w", seq=1))]
+        for name, count in masks if narrow_first else masks[::-1]:
+            g.softmax(g.keymask(scores, name, "window", count=count), name + "_probs", mask="none")
+        assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (T, T), narrow_first
+        assert g.tensors["narrow_probs"].producer.attrs["queries"] == Mono(), narrow_first
 
 
 def test_nested_combinations_of_weights_keep_their_counts():
@@ -440,6 +456,16 @@ def test_a_window_joined_with_unmasked_keys_counts_both():
     memory = g.contract(q, m, over=hd, name="memory")
     probs = g.softmax(g.concat([local, memory], (), "joined", along="positions"), "probs", mask="none")
     assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (T, T)
+
+
+def test_a_concat_of_unrestricted_scores_has_no_pair_counts():
+    from tensor_engine.primitives.base import restriction
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q = g.linear(h, hd, "W_q")
+    parts = [g.contract(q, g.linear(h, hd, name), over=hd, name=name + "_s") for name in ("W_a", "W_b")]
+    assert restriction(g.concat(parts, (), "joined", along="positions")) is None
 
 
 def test_only_a_top_k_mask_states_its_selection_assumptions():

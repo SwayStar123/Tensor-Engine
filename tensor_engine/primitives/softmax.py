@@ -17,7 +17,8 @@ from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from .base import (KEYS, PairCounts, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes, restriction)
+from .base import (KEYS, PairCounts, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes, read_pairs,
+                   restriction)
 from .keymask import Visibility
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
@@ -202,9 +203,11 @@ def row_visibility(op, ctx) -> Visibility:
 def softmax_visible(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:
     """The counts of a softmax over scores ``x`` (`visible_of` their `base.restriction`; a causal mask keeps them in
     exponent). A restricted input already sets which keys each query sees, so its softmax takes no mask of its own."""
-    if not plain_rows(x) and mask != "none":
+    restricted = restriction(x)
+    if restricted is not None and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
-    return visible_of(graph, restriction(x), keys, queries)
+    read_pairs(graph, x, restricted)
+    return visible_of(graph, restricted, keys, queries)
 
 
 def causal_softmax(scores):
