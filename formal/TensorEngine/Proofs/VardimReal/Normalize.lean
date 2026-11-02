@@ -1,5 +1,4 @@
 /- The normalised program of a Lipschitz moment-free spec is a joint pseudo-Lipschitz moment-free block program. -/
-import TensorEngine.Proofs.Blocks.PLx
 import TensorEngine.Proofs.VardimReal.Bridge
 import TensorEngine.Proofs.VardimReal.Propagate
 
