@@ -68,3 +68,4 @@ import TensorEngine.Axioms.LoraOnset
 import TensorEngine.Axioms.Lipschitz
 import TensorEngine.Axioms.Universality
 import TensorEngine.Axioms.Vardim
+import TensorEngine.Axioms.VardimPoincare
