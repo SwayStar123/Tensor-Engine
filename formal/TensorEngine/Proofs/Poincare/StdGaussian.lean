@@ -85,12 +85,16 @@ private lemma integral_le_add_pow {Ω : Type*} [MeasurableSpace Ω] {μ : Measur
   ring
 
 /-- **Restricted-event moment bound**: centred at its conditional mean on `S`, a function `K`-Lipschitz on `S` has
-`‖1_S (f - E[f | S])‖_{2r} ≤ (r + P(S)^(-1/2)) K` under `stdGaussian E`. -/
+`‖1_S (f - E[f | S])‖_{2r} ≤ (r + P(S)^(-1/2)) K` under `stdGaussian E` (trivially when `P(S) = 0`). -/
 theorem integral_indicator_centered_pow_le_of_lipschitzOnWith {S : Set E} (hS : MeasurableSet S)
-    (hS0 : 0 < stdGaussian E S) (hf : LipschitzOnWith K f S) (r : ℕ) (hr : 1 ≤ r) :
+    (hf : LipschitzOnWith K f S) (r : ℕ) (hr : 1 ≤ r) :
     ∫ x, (S.indicator (fun x => f x - ∫ y, f y ∂(stdGaussian E)[|S]) x) ^ (2 * r) ∂stdGaussian E ≤
       ((r + 1 / Real.sqrt ((stdGaussian E).real S)) * K) ^ (2 * r) := by
   set μ := stdGaussian E
+  rcases (zero_le : 0 ≤ μ S).eq_or_lt with h0 | hS0
+  · rw [integral_eq_zero_of_ae ((measure_eq_zero_iff_ae_notMem.1 h0.symm).mono fun x hx => by
+      simp [Set.indicator_of_notMem hx, show 2 * r ≠ 0 by omega])]
+    exact (even_two_mul r).pow_nonneg _
   set P := μ.real S
   have hP : 0 < P := ENNReal.toReal_pos hS0.ne' (measure_ne_top μ S)
   obtain ⟨F, hF, hfF⟩ := hf.extend_real

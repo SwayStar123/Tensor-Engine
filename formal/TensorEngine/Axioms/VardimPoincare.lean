@@ -16,7 +16,7 @@ namespace TensorEngine
 #print axioms Poincare.exists_smooth_euclLip
 #print axioms Poincare.euclLip_gradient_bound
 #print axioms Poincare.EuclLip.memLp
-#print axioms Poincare.gaussian_poincare_lipschitz
+#print axioms Poincare.variance_le_of_smooth
 #print axioms Poincare.gaussian_lipschitz_moment
 
 end TensorEngine

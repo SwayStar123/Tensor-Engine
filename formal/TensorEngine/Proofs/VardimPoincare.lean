@@ -12,7 +12,7 @@ theorem gaussian_lipschitz_moment_identity_holds : gaussian_lipschitz_moment_ide
   fun hf r hr => Poincare.integral_centered_pow_le_of_lipschitzWith hf r hr
 
 theorem restricted_event_lipschitz_moment_identity_holds : restricted_event_lipschitz_moment_identity :=
-  fun hS hS0 hf r hr => Poincare.integral_indicator_centered_pow_le_of_lipschitzOnWith hS hS0 hf r hr
+  fun hS hf r hr => Poincare.integral_indicator_centered_pow_le_of_lipschitzOnWith hS hf r hr
 
 theorem gaussian_poincare_witness_identity_holds : gaussian_poincare_witness_identity :=
   fun he K => Poincare.lipschitzWith_inner_variance_eq he K

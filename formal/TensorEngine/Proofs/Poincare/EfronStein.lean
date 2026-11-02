@@ -13,20 +13,21 @@ noncomputable section
 
 namespace TensorEngine.Poincare
 
-section Moments
+section L2
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {f g : Ω → ℝ}
 
-lemma gvar_eq [IsProbabilityMeasure μ] (hf : MemLp f 2 μ) :
-    gvar μ f = ∫ x, f x ^ 2 ∂μ - (∫ x, f x ∂μ) ^ 2 := by
-  have := variance_eq_sub hf
-  rw [variance_eq_integral hf.aemeasurable] at this
-  simpa [gvar] using this
+/-- The variance as an explicit integral: `E (f - E f)² = E f² - (E f)²`. -/
+lemma integral_centered_sq [IsProbabilityMeasure μ] (hf : MemLp f 2 μ) :
+    ∫ x, (f x - ∫ y, f y ∂μ) ^ 2 ∂μ = ∫ x, f x ^ 2 ∂μ - (∫ x, f x ∂μ) ^ 2 := by
+  simpa using (variance_eq_integral hf.aemeasurable).symm.trans (variance_eq_sub hf)
 
+/-- Jensen for the square: `(E f)² ≤ E f²`. -/
 lemma sq_integral_le [IsProbabilityMeasure μ] (hf : MemLp f 2 μ) :
     (∫ x, f x ∂μ) ^ 2 ≤ ∫ x, f x ^ 2 ∂μ := by
-  have : 0 ≤ gvar μ f := integral_nonneg fun x => sq_nonneg _
-  linarith [gvar_eq hf]
+  have h := variance_eq_sub hf
+  simp only [Pi.pow_apply] at h
+  linarith [variance_nonneg f μ]
 
 lemma integral_add_sq (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
     ∫ x, (f x + g x) ^ 2 ∂μ
@@ -62,7 +63,7 @@ lemma bessel {U A B : Ω → ℝ} (hU : MemLp U 2 μ) (hA : MemLp A 2 μ) (hB : 
   rw [h1, hUA, hUB, hAB] at h0
   linarith
 
-end Moments
+end L2
 
 section Product
 
@@ -73,6 +74,9 @@ lemma ae_slice_memLp (hG : MemLp G 2 (μ.prod ν)) : ∀ᵐ x ∂μ, MemLp (fun 
   filter_upwards [hG.integrable_sq.prod_right_ae, hG.aestronglyMeasurable.prodMk_left]
     with x h1 h2
   exact (memLp_two_iff_integrable_sq h2).2 h1
+
+lemma ae_slice_memLp_snd (hG : MemLp G 2 (μ.prod ν)) : ∀ᵐ y ∂ν, MemLp (fun x => G (x, y)) 2 μ := by
+  simpa using ae_slice_memLp (hG.comp_measurePreserving Measure.measurePreserving_swap)
 
 lemma memLp_rowMean (hG : MemLp G 2 (μ.prod ν)) : MemLp (fun x => ∫ y, G (x, y) ∂ν) 2 μ := by
   have hm : AEStronglyMeasurable (fun x => ∫ y, G (x, y) ∂ν) μ :=
@@ -85,15 +89,15 @@ lemma memLp_rowMean (hG : MemLp G 2 (μ.prod ν)) : MemLp (fun x => ∫ y, G (x,
 
 /-- The mean over `x` of the variance in `y`, and its integrability. -/
 lemma integral_slice_var (hG : MemLp G 2 (μ.prod ν)) :
-    Integrable (fun x => gvar ν fun y => G (x, y)) μ ∧
-      ∫ x, gvar ν (fun y => G (x, y)) ∂μ
+    Integrable (fun x => Var[fun y => G (x, y); ν]) μ ∧
+      ∫ x, Var[fun y => G (x, y); ν] ∂μ
         = ∫ p, G p ^ 2 ∂μ.prod ν - ∫ x, (∫ y, G (x, y) ∂ν) ^ 2 ∂μ := by
   have hS : Integrable (fun x => ∫ y, G (x, y) ^ 2 ∂ν) μ := hG.integrable_sq.integral_prod_left
   have hA : Integrable (fun x => (∫ y, G (x, y) ∂ν) ^ 2) μ := (memLp_rowMean hG).integrable_sq
-  have hae : (fun x => gvar ν fun y => G (x, y))
+  have hae : (fun x => Var[fun y => G (x, y); ν])
       =ᵐ[μ] fun x => ∫ y, G (x, y) ^ 2 ∂ν - (∫ y, G (x, y) ∂ν) ^ 2 := by
     filter_upwards [ae_slice_memLp hG] with x hx
-    exact gvar_eq hx
+    simpa using variance_eq_sub hx
   refine ⟨(hS.sub hA).congr hae.symm, ?_⟩
   rw [integral_congr_ae hae, integral_sub hS hA, ← integral_prod (fun p => G p ^ 2)
     hG.integrable_sq]
@@ -125,12 +129,12 @@ lemma inner_col (hG : MemLp G 2 (μ.prod ν)) :
   simpa using h
 
 lemma integrable_col_var (hG : MemLp G 2 (μ.prod ν)) :
-    Integrable (fun y => gvar μ fun x => G (x, y)) ν := by
+    Integrable (fun y => Var[fun x => G (x, y); μ]) ν := by
   simpa using (integral_slice_var
     (hG.comp_measurePreserving Measure.measurePreserving_swap)).1
 
 theorem es_prod (hG : MemLp G 2 (μ.prod ν)) :
-    gvar (μ.prod ν) G ≤ ∫ x, gvar ν (fun y => G (x, y)) ∂μ + ∫ y, gvar μ (fun x => G (x, y)) ∂ν := by
+    Var[G; μ.prod ν] ≤ ∫ x, Var[fun y => G (x, y); ν] ∂μ + ∫ y, Var[fun x => G (x, y); μ] ∂ν := by
   have hG' : MemLp (fun q : β × α => G q.swap) 2 (ν.prod μ) :=
     hG.comp_measurePreserving Measure.measurePreserving_swap
   have hl := (integral_slice_var hG).2
@@ -161,14 +165,12 @@ theorem es_prod (hG : MemLp G 2 (μ.prod ν)) :
     simpa using integral_fun_snd (μ := μ) (ν := ν) fun y => ((∫ x, G (x, y) ∂μ) - m) ^ 2
   have hA2 : ∫ p, ((∫ y, G (p.1, y) ∂ν) - m) ^ 2 ∂μ.prod ν
       = ∫ x, (∫ y, G (x, y) ∂ν) ^ 2 ∂μ - m ^ 2 := by
-    have := gvar_eq (memLp_rowMean hG)
-    unfold gvar at this
+    have := integral_centered_sq (memLp_rowMean hG)
     rw [hma] at this
     exact hfst.trans this
   have hB2 : ∫ p, ((∫ x, G (x, p.2) ∂μ) - m) ^ 2 ∂μ.prod ν
       = ∫ y, (∫ x, G (x, y) ∂μ) ^ 2 ∂ν - m ^ 2 := by
-    have := gvar_eq hb
-    unfold gvar at this
+    have := integral_centered_sq hb
     rw [hmb] at this
     exact hsnd.trans this
   have hU : MemLp (fun p => G p - m) 2 (μ.prod ν) := hG.sub (memLp_const m)
@@ -178,8 +180,8 @@ theorem es_prod (hG : MemLp G 2 (μ.prod ν)) :
   rw [← hfst] at hUA
   rw [← hsnd] at hUB
   have key := bessel hU hAP hBP hUA hUB hAB
-  have hU2 : ∫ p, (G p - m) ^ 2 ∂μ.prod ν = ∫ p, G p ^ 2 ∂μ.prod ν - m ^ 2 := gvar_eq hG
-  have hg : gvar (μ.prod ν) G = ∫ p, G p ^ 2 ∂μ.prod ν - m ^ 2 := gvar_eq hG
+  have hU2 : ∫ p, (G p - m) ^ 2 ∂μ.prod ν = ∫ p, G p ^ 2 ∂μ.prod ν - m ^ 2 := integral_centered_sq hG
+  have hg : Var[G; μ.prod ν] = ∫ p, G p ^ 2 ∂μ.prod ν - m ^ 2 := by simpa using variance_eq_sub hG
   linarith
 
 end Product
@@ -188,22 +190,15 @@ section Pi
 
 variable {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProbabilityMeasure μ]
 
-lemma gvar_comp {Ω Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω'] {κ : Measure Ω}
-    {κ' : Measure Ω'} {e : Ω ≃ᵐ Ω'} (h : MeasurePreserving e κ κ') (g : Ω' → ℝ) :
-    gvar κ (fun x => g (e x)) = gvar κ' g := by
-  unfold gvar
-  simp only [h.integral_comp' g]
-  exact h.integral_comp' fun z => (g z - ∫ y, g y ∂κ') ^ 2
-
 /-- The variance in coordinate `i` of `F`, the other coordinates frozen at `x`. -/
 def sliceVar (μ : Measure α) {n : ℕ} (F : (Fin n → α) → ℝ) (i : Fin n) (x : Fin n → α) : ℝ :=
-  gvar μ fun t => F (Function.update x i t)
+  Var[fun t => F (Function.update x i t); μ]
 
 omit [IsProbabilityMeasure μ] in
 lemma sliceVar_eq {n : ℕ} (F : (Fin (n + 1) → α) → ℝ) (i : Fin (n + 1)) (x : Fin (n + 1) → α) :
-    sliceVar μ F i x = gvar μ fun t =>
+    sliceVar μ F i x = Var[fun t =>
       F ((MeasurableEquiv.piFinSuccAbove (fun _ => α) i).symm
-        (t, (MeasurableEquiv.piFinSuccAbove (fun _ => α) i x).2)) := by
+        (t, (MeasurableEquiv.piFinSuccAbove (fun _ => α) i x).2)); μ] := by
   simp [sliceVar, Fin.insertNthEquiv]
 
 /-- Slicing along coordinate `i`: integrability of `sliceVar` and its mean as a variance over the
@@ -212,37 +207,37 @@ lemma integral_sliceVar {n : ℕ} {F : (Fin (n + 1) → α) → ℝ}
     (hF : MemLp F 2 (Measure.pi fun _ : Fin (n + 1) => μ)) (i : Fin (n + 1)) :
     Integrable (sliceVar μ F i) (Measure.pi fun _ : Fin (n + 1) => μ) ∧
       ∫ x, sliceVar μ F i x ∂Measure.pi (fun _ : Fin (n + 1) => μ)
-        = ∫ y, gvar μ (fun t => F ((MeasurableEquiv.piFinSuccAbove (fun _ => α) i).symm (t, y)))
+        = ∫ y, Var[fun t => F ((MeasurableEquiv.piFinSuccAbove (fun _ => α) i).symm (t, y)); μ]
             ∂Measure.pi fun _ : Fin n => μ := by
   have hmp : MeasurePreserving (MeasurableEquiv.piFinSuccAbove (fun _ : Fin (n + 1) => α) i)
       (Measure.pi fun _ : Fin (n + 1) => μ) (μ.prod (Measure.pi fun _ : Fin n => μ)) :=
     measurePreserving_piFinSuccAbove (fun _ => μ) i
   have hG := hF.comp_measurePreserving (MeasurePreserving.symm _ hmp)
   have hψ : Integrable (fun q : α × (Fin n → α) =>
-      gvar μ fun t => F ((MeasurableEquiv.piFinSuccAbove (fun _ => α) i).symm (t, q.2)))
+      Var[fun t => F ((MeasurableEquiv.piFinSuccAbove (fun _ => α) i).symm (t, q.2)); μ])
       (μ.prod (Measure.pi fun _ : Fin n => μ)) :=
     measurePreserving_snd.integrable_comp_of_integrable (integrable_col_var hG)
   have hs : sliceVar μ F i = (fun q : α × (Fin n → α) =>
-      gvar μ fun t => F ((MeasurableEquiv.piFinSuccAbove (fun _ => α) i).symm (t, q.2)))
+      Var[fun t => F ((MeasurableEquiv.piFinSuccAbove (fun _ => α) i).symm (t, q.2)); μ])
         ∘ MeasurableEquiv.piFinSuccAbove (fun _ => α) i := funext (sliceVar_eq F i)
   refine ⟨hs ▸ hmp.integrable_comp_of_integrable hψ, ?_⟩
   rw [hs]
   have h := integral_fun_snd (μ := μ) (ν := Measure.pi fun _ : Fin n => μ)
-    (fun y => gvar μ fun t => F ((MeasurableEquiv.piFinSuccAbove (fun _ => α) i).symm (t, y)))
+    (fun y => Var[fun t => F ((MeasurableEquiv.piFinSuccAbove (fun _ => α) i).symm (t, y)); μ])
   simp only [probReal_univ, one_smul] at h
   exact (hmp.integral_comp' _).trans h
 
 /-- Efron-Stein inequality for a product probability measure. -/
 theorem es_pi : ∀ (n : ℕ) (F : (Fin n → α) → ℝ), MemLp F 2 (Measure.pi fun _ : Fin n => μ) →
-    gvar (Measure.pi fun _ : Fin n => μ) F
+    Var[F; Measure.pi fun _ : Fin n => μ]
       ≤ ∑ i : Fin n, ∫ x, sliceVar μ F i x ∂Measure.pi fun _ : Fin n => μ
   | 0, F, _ => by
     have hF : ∀ x, F x = F (fun i => i.elim0) := fun x => congrArg F (Subsingleton.elim _ _)
-    have : gvar (Measure.pi fun _ : Fin 0 => μ) F
-        = gvar (Measure.pi fun _ : Fin 0 => μ) fun _ => F (fun i => i.elim0) :=
-      congrArg _ (funext hF)
-    rw [this]
-    simp [gvar]
+    have : Var[F; Measure.pi fun _ : Fin 0 => μ]
+        = Var[fun _ => F (fun i => i.elim0); Measure.pi fun _ : Fin 0 => μ] :=
+      congrArg (variance · _) (funext hF)
+    rw [this, variance_eq_integral aemeasurable_const]
+    simp
   | n + 1, F, hF => by
     let e := MeasurableEquiv.piFinSuccAbove (fun _ : Fin (n + 1) => α) 0
     have hmp : MeasurePreserving e (Measure.pi fun _ : Fin (n + 1) => μ)
@@ -250,12 +245,12 @@ theorem es_pi : ∀ (n : ℕ) (F : (Fin n → α) → ℝ), MemLp F 2 (Measure.p
     have hmp' := MeasurePreserving.symm e hmp
     let G : α × (Fin n → α) → ℝ := fun q => F (e.symm q)
     have hG : MemLp G 2 (μ.prod (Measure.pi fun _ : Fin n => μ)) := hF.comp_measurePreserving hmp'
-    have hvar : gvar (Measure.pi fun _ : Fin (n + 1) => μ) F
-        = gvar (μ.prod (Measure.pi fun _ : Fin n => μ)) G := by
-      rw [← gvar_comp hmp G]
+    have hvar : Var[F; Measure.pi fun _ : Fin (n + 1) => μ]
+        = Var[G; μ.prod (Measure.pi fun _ : Fin n => μ)] := by
+      rw [← hmp.variance_fun_comp hG.aemeasurable]
       simp [G]
     have hright : ∫ x, sliceVar μ F 0 x ∂Measure.pi (fun _ : Fin (n + 1) => μ)
-        = ∫ y, gvar μ (fun t => G (t, y)) ∂Measure.pi fun _ : Fin n => μ :=
+        = ∫ y, Var[fun t => G (t, y); μ] ∂Measure.pi fun _ : Fin n => μ :=
       (integral_sliceVar hF 0).2
     have hW : ∀ j : Fin n, Integrable (fun q => sliceVar μ F j.succ (e.symm q))
         (μ.prod (Measure.pi fun _ : Fin n => μ)) := fun j =>
@@ -268,7 +263,7 @@ theorem es_pi : ∀ (n : ℕ) (F : (Fin n → α) → ℝ), MemLp F 2 (Measure.p
         (fun s => ∫ y, sliceVar μ (fun z => G (s, z)) j y ∂Measure.pi fun _ : Fin n => μ) μ := by
       intro j
       simpa only [hW_eq] using (hW j).integral_prod_left
-    have hleft : ∫ s, gvar (Measure.pi fun _ : Fin n => μ) (fun y => G (s, y)) ∂μ
+    have hleft : ∫ s, Var[fun y => G (s, y); Measure.pi fun _ : Fin n => μ] ∂μ
         ≤ ∑ j : Fin n, ∫ x, sliceVar μ F j.succ x ∂Measure.pi fun _ : Fin (n + 1) => μ := by
       calc _ ≤ ∫ s, ∑ j : Fin n, ∫ y, sliceVar μ (fun z => G (s, z)) j y
               ∂Measure.pi (fun _ : Fin n => μ) ∂μ :=
@@ -291,8 +286,8 @@ end Pi
 
 /-- Efron-Stein for the standard Gaussian product law: `Var F ≤ Σ_i E[Var_i F]`. -/
 theorem efron_stein {n : ℕ} {F : (Fin n → ℝ) → ℝ} (hF : MemLp F 2 (gaussPi n)) :
-    gvar (gaussPi n) F ≤ ∑ i : Fin n,
-      ∫ x, gvar (gaussianReal 0 1) (fun t => F (Function.update x i t)) ∂gaussPi n :=
+    Var[F; gaussPi n] ≤ ∑ i : Fin n,
+      ∫ x, Var[fun t => F (Function.update x i t); gaussianReal 0 1] ∂gaussPi n :=
   es_pi n F hF
 
 end TensorEngine.Poincare

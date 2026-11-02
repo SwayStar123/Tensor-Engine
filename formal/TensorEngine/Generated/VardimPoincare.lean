@@ -6,7 +6,7 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- For every K-Lipschitz f on any finite-dimensional real inner product space E, Var f <= K^2 under stdGaussian E, with a constant independent of dimension. Proved on the product law by the 1-D Hoeffding covariance kernel, Efron-Stein tensorisation and convolution smoothing (no Rademacher theorem), then transported along an orthonormal basis. NOT covered: non-Gaussian laws, local Lipschitz constants.
+/-- For every K-Lipschitz f on any finite-dimensional real inner product space E, Var f <= K^2 under stdGaussian E, with a constant independent of dimension. Proved on the product law by the 1-D Hoeffding covariance kernel, Efron-Stein tensorisation and convolution smoothing (no Rademacher theorem), then transported along an orthonormal basis; EuclideanSpace / product-law callers reach stdGaussian via Mathlib's map_pi_eq_stdGaussian. NOT covered: non-Gaussian laws, local Lipschitz constants.
     Used by: Research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem; no engine rule yet. -/
 def gaussian_poincare_lipschitz_identity : Prop :=
   ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
@@ -19,16 +19,16 @@ def gaussian_lipschitz_moment_identity : Prop :=
     [BorelSpace E] {K : NNReal} {f : E → ℝ}, LipschitzWith K f → ∀ r : ℕ, 1 ≤ r →
     ∫ x, (f x - ∫ y, f y ∂stdGaussian E) ^ (2 * r) ∂stdGaussian E ≤ (r * K) ^ (2 * r)
 
-/-- For a measurable event S with P(S) > 0 under stdGaussian E and f K-Lipschitz on S only, centred at its conditional mean m = E[f | S]: E (1_S (f - m))^(2r) <= ((r + P(S)^(-1/2)) K)^(2r) for r >= 1, with a constant independent of dimension; P(S) >= 1/2 gives the p7c constant q/2 + sqrt 2. Via the McShane extension of f, Jensen on the conditional law for |E F - m| <= K / sqrt P(S), and the convexity split of (|Y| + c)^(2r). NOT covered: centring at the unconditional mean.
+/-- For a measurable event S under stdGaussian E and f K-Lipschitz on S only, centred at its conditional mean m = E[f | S]: E (1_S (f - m))^(2r) <= ((r + P(S)^(-1/2)) K)^(2r) for r >= 1, with a constant independent of dimension (P(S) = 0 is trivial: the indicator vanishes a.e.); P(S) >= 1/2 gives the pro_answers/p7c (2.10) constant q/2 + sqrt 2. Via the McShane extension of f, Jensen on the conditional law for |E F - m| <= K / sqrt P(S), and the convexity split of (|Y| + c)^(2r). NOT covered: centring at the unconditional mean.
     Used by: Research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem; no engine rule yet. -/
 def restricted_event_lipschitz_moment_identity : Prop :=
   ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
-    [BorelSpace E] {K : NNReal} {f : E → ℝ} {S : Set E}, MeasurableSet S → 0 < stdGaussian E S →
+    [BorelSpace E] {K : NNReal} {f : E → ℝ} {S : Set E}, MeasurableSet S →
     LipschitzOnWith K f S → ∀ r : ℕ, 1 ≤ r →
     ∫ x, (S.indicator (fun x => f x - ∫ y, f y ∂(stdGaussian E)[|S]) x) ^ (2 * r) ∂stdGaussian E ≤
       ((r + 1 / Real.sqrt ((stdGaussian E).real S)) * K) ^ (2 * r)
 
-/-- For a unit vector e of any finite-dimensional real inner product space E, f(x) = K <e, x> is K-Lipschitz with Var f = K^2 under stdGaussian E, so the Poincare bound is attained for every K >= 0 and dimension.
+/-- For a unit vector e of any finite-dimensional real inner product space E, f(x) = K <e, x> is K-Lipschitz with Var f = K^2 under stdGaussian E, so the Poincare bound is attained for every K >= 0 and dimension >= 1.
     Used by: Nondegenerate witness for gaussian_poincare_lipschitz; no engine rule. -/
 def gaussian_poincare_witness_identity : Prop :=
   ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]

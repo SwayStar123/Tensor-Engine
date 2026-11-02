@@ -1,9 +1,13 @@
 /- One-dimensional Gaussian Poincare inequality with the sharp constant 1 (Hoeffding covariance kernel):
    Var g = ½ E (g X - g Y)² ≤ ½ E (X - Y) ∫_Y^X g'² = E g'², since ½ E[kern s X Y] = φ(s). -/
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
+import Mathlib.Probability.Moments.Variance
 import TensorEngine.Proofs.Poincare.Defs
+
 open MeasureTheory ProbabilityTheory
+
 noncomputable section
+
 namespace TensorEngine.Poincare
 
 /-- The standard Gaussian density. -/
@@ -108,6 +112,7 @@ lemma integral_kern (s : ℝ) :
     integral_sub i1 i2, integral_sub i3 i4, e1, e2, e3, e4, hx0, hJ]
   simp
   ring
+
 lemma kern_comm (s x y : ℝ) : kern s x y = kern s y x := by
   unfold kern
   ring
@@ -165,6 +170,7 @@ lemma ofReal_sq_le {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x) (hg'
     ← ofReal_integral_eq_lintegral_ofReal hGi (ae_of_all _ fun s => sq_nonneg _),
     ← ENNReal.ofReal_mul (by positivity), ← intervalIntegral.integral_of_le h, mul_comm]
   exact ENNReal.ofReal_le_ofReal (sq_le_integral hg hg' h)
+
 lemma measurable_kern : Measurable fun q : ℝ × ℝ × ℝ => kern q.1 q.2.1 q.2.2 := by
   unfold kern
   have hA : ∀ f g : ℝ × ℝ × ℝ → ℝ, Measurable f → Measurable g →
@@ -188,25 +194,18 @@ lemma integrable_kern (s : ℝ) :
   have hi : |(if s ≤ p.1 then (1 : ℝ) else 0) - if s ≤ p.2 then 1 else 0| ≤ 1 := by
     split_ifs <;> simp
   exact (mul_le_of_le_one_right (abs_nonneg _) hi).trans (abs_sub _ _)
+
 /-- `Var g = ½ E (g X - g Y)²` for independent copies. -/
-lemma gvar_eq_half {g : ℝ → ℝ} (h2 : MemLp g 2 (gaussianReal 0 1)) :
-    gvar (gaussianReal 0 1) g =
+lemma variance_eq_half {g : ℝ → ℝ} (h2 : MemLp g 2 (gaussianReal 0 1)) :
+    Var[g; gaussianReal 0 1] =
       (∫ p : ℝ × ℝ, (g p.1 - g p.2) ^ 2 ∂(gaussianReal 0 1).prod (gaussianReal 0 1)) / 2 := by
   set γ := gaussianReal 0 1
   have hg : Integrable g γ := h2.integrable (by norm_num)
   have hg2 : Integrable (fun x => g x ^ 2) γ := h2.integrable_sq
   have h1 : Integrable (fun _ : ℝ => (1 : ℝ)) γ := integrable_const 1
   set m := ∫ y, g y ∂γ
-  have hv : gvar γ g = (∫ x, g x ^ 2 ∂γ) - m ^ 2 := by
-    have e : ∀ x, (g x - m) ^ 2 = g x ^ 2 - 2 * m * g x + m ^ 2 := fun x => by ring
-    unfold gvar
-    show ∫ x, (g x - m) ^ 2 ∂γ = _
-    simp_rw [e]
-    rw [integral_add (f := fun x => g x ^ 2 - 2 * m * g x) (g := fun _ => m ^ 2)
-        (hg2.sub (hg.const_mul (2 * m))) (integrable_const _),
-      integral_sub hg2 (hg.const_mul (2 * m)), integral_const_mul]
-    simp
-    ring
+  have hv : Var[g; γ] = (∫ x, g x ^ 2 ∂γ) - m ^ 2 := by
+    simpa using variance_eq_sub h2
   have i1 : Integrable (fun p : ℝ × ℝ => g p.1 ^ 2 * 1) (γ.prod γ) :=
     Integrable.mul_prod (f := fun x => g x ^ 2) (g := fun _ => (1 : ℝ)) hg2 h1
   have i2 : Integrable (fun p : ℝ × ℝ => 1 * g p.2 ^ 2) (γ.prod γ) :=
@@ -222,7 +221,8 @@ lemma gvar_eq_half {g : ℝ → ℝ} (h2 : MemLp g 2 (gaussianReal 0 1)) :
       (g p.1 - g p.2) ^ 2 = g p.1 ^ 2 * 1 + 1 * g p.2 ^ 2 - 2 * (g p.1 * g p.2) := fun p => by ring
   simp_rw [e]
   rw [integral_sub (f := fun p : ℝ × ℝ => g p.1 ^ 2 * 1 + 1 * g p.2 ^ 2)
-      (g := fun p : ℝ × ℝ => 2 * (g p.1 * g p.2)) (i1.add i2) i3, integral_add i1 i2, e1, e2, integral_const_mul, e3, hv]
+      (g := fun p : ℝ × ℝ => 2 * (g p.1 * g p.2)) (i1.add i2) i3, integral_add i1 i2, e1, e2,
+    integral_const_mul, e3, hv]
   simp
   ring
 
@@ -235,7 +235,7 @@ lemma lintegral_kern (s : ℝ) :
 /-- **Gaussian Poincaré inequality** in one dimension, with the sharp constant 1. -/
 theorem gaussian_poincare_one {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) x) (hg' : Continuous g')
     (h2 : MemLp g 2 (gaussianReal 0 1)) (h2' : MemLp g' 2 (gaussianReal 0 1)) :
-    gvar (gaussianReal 0 1) g ≤ ∫ x, (g' x) ^ 2 ∂gaussianReal 0 1 := by
+    Var[g; gaussianReal 0 1] ≤ ∫ x, (g' x) ^ 2 ∂gaussianReal 0 1 := by
   set γ := gaussianReal 0 1
   have hG : Integrable (fun x => g' x ^ 2) γ := h2'.integrable_sq
   have hgc : Continuous g := continuous_iff_continuousAt.2 fun x => (hg x).continuousAt
@@ -267,6 +267,7 @@ theorem gaussian_poincare_one {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g'
     rw [integral_eq_lintegral_of_nonneg_ae (ae_of_all _ fun p => sq_nonneg _) hF.aestronglyMeasurable]
     have := ENNReal.toReal_mono (by finiteness) hle
     rwa [ENNReal.toReal_mul, ENNReal.toReal_ofReal (integral_nonneg fun x => sq_nonneg _)] at this
-  rw [gvar_eq_half h2]
+  rw [variance_eq_half h2]
   linarith
+
 end TensorEngine.Poincare

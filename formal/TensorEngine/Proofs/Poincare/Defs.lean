@@ -1,4 +1,5 @@
-/- Definitions for the Gaussian Poincare inequality in Lipschitz form: the standard Gaussian product law, Euclidean Lipschitz continuity, coordinate partials, variance. -/
+/- Definitions for the Gaussian Poincare inequality in Lipschitz form: the standard Gaussian product law, Euclidean
+   Lipschitz continuity, coordinate partials. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.MeasureTheory.Constructions.Pi
 import Mathlib.Analysis.Calculus.FDeriv.Basic
@@ -23,9 +24,5 @@ def EuclLip {n : ℕ} (K : ℝ) (F : (Fin n → ℝ) → ℝ) : Prop :=
 /-- The `i`-th coordinate partial derivative. -/
 def coordPartial {n : ℕ} (F : (Fin n → ℝ) → ℝ) (i : Fin n) (x : Fin n → ℝ) : ℝ :=
   fderiv ℝ F x (Pi.single i 1)
-
-/-- The variance of `F` under `μ`, as an explicit integral. -/
-def gvar {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (F : Ω → ℝ) : ℝ :=
-  ∫ x, (F x - ∫ y, F y ∂μ) ^ 2 ∂μ
 
 end TensorEngine.Poincare

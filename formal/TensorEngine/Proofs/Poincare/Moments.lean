@@ -63,7 +63,8 @@ private lemma moment_recursion {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ 
           rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
           exact hdP i x))
   have hPoin := poincare_smooth hP1 hMem hdMem
-  have hvar := gvar_eq hMem
+  have hvar : Var[P; gaussPi n] = ∫ x, P x ^ 2 ∂gaussPi n - (∫ x, P x ∂gaussPi n) ^ 2 := by
+    simpa using variance_eq_sub hMem
   have hsum : ∑ i, ∫ x, coordPartial P i x ^ 2 ∂gaussPi n ≤
       ((s + 1) * K) ^ 2 * ∫ x, (G x - m) ^ (2 * s) ∂gaussPi n := by
     rw [← integral_const_mul, ← integral_finsetSum _ fun i _ => (hdMem i).integrable_sq]
@@ -88,7 +89,7 @@ private lemma moment_recursion {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ 
     refine integral_congr_ae (Filter.Eventually.of_forall fun x => ?_)
     simp only [hP]
     ring
-  linarith [hvar ▸ hPoin, hsum]
+  linarith [hPoin, hvar, hsum]
 
 private lemma two_mul_pow_le (s : ℕ) (hs : 1 ≤ s) : 2 * (s : ℝ) ^ s ≤ ((s : ℝ) + 1) ^ s := by
   have hs0 : (0 : ℝ) < s := by exact_mod_cast hs
@@ -128,7 +129,8 @@ private lemma moment_smooth {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ ∞
     (hK : 0 < K) (r : ℕ) (hr : 1 ≤ r) :
     ∫ x, (G x - ∫ y, G y ∂gaussPi n) ^ (2 * r) ∂gaussPi n ≤ (r * K) ^ (2 * r) := by
   set m := ∫ y, G y ∂gaussPi n
-  have hvar : ∫ x, (G x - m) ^ 2 ∂gaussPi n ≤ K ^ 2 := gaussian_poincare_lipschitz hL
+  have hvar : ∫ x, (G x - m) ^ 2 ∂gaussPi n ≤ K ^ 2 :=
+    variance_eq_integral hG.continuous.aemeasurable ▸ variance_le_of_smooth hG hL
   induction r, hr using Nat.le_induction with
   | base => simpa using hvar
   | succ s hs ih =>
