@@ -1,16 +1,8 @@
-"""Share the project's Lean build outputs (`formal/.lake/build`) between machines through git branches.
+"""Share the project's Lean build outputs (`formal/.lake/build`) between machines through `lean-cache/<commit>` branches.
 
     python tools/lean_cache.py fetch      # Mathlib cache, then the build of the nearest cached ancestor of HEAD
     python tools/lean_cache.py publish    # after `lake build` at a master commit: push it as `lean-cache/<commit>`
-
-Each published build is one commit on branch `lean-cache/<source commit>` whose tree is `formal/.lake/build`, without
-the `*.setup.json` Lake rewrites for every compile, and whose parent is the nearest earlier published build: the chain
-holds build trees only, and a publish uploads only the changed artifacts (57 MB after train 5a rebuilt 372 modules; a
-full build packs to 268 MB, which an orphan commit would upload every time). Branches cannot be deleted from cloud
-VMs, so only commits of the remote's master are published; a branch's fetch restores its nearest cached master
-ancestor. Restoring is sound because Lake decides what to rebuild from its traces (hashes of each module's source,
-imports and toolchain), never from file times: after a fetch, `lake build` rebuilds exactly the modules whose inputs
-differ from the cached commit's."""
+"""
 from __future__ import annotations
 
 import argparse
@@ -19,19 +11,23 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
 BUILD = FORMAL / ".lake" / "build"
 PREFIX = "lean-cache/"
-TARGETS = ("TensorEngine", "rulecheck", "primcheck", "primcheck_norm", "primcheck_attention", "primcheck_elementwise",
-           "primcheck_updates", "primcheck_recurrence", "primcheck_sinkhorn", "primcheck_hyper_residual")
+TARGETS = tomllib.loads((FORMAL / "lakefile.toml").read_text())["defaultTargets"]
 
 
 def git(*args: str, env: dict | None = None) -> str:
     return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True,
                           env=None if env is None else {**os.environ, **env}).stdout.strip()
+
+
+def lake(*args: str, **kwargs) -> subprocess.CompletedProcess:
+    return subprocess.run(["lake", *args], cwd=FORMAL, **kwargs)
 
 
 def cached_commits(remote: str) -> list[str]:
@@ -40,27 +36,41 @@ def cached_commits(remote: str) -> list[str]:
     return [line.split("\t")[1].removeprefix(f"refs/heads/{PREFIX}") for line in refs]
 
 
+def is_ancestor(commit: str, head: str) -> int:
+    """0: an ancestor, 1: not one, otherwise `commit` is not in this clone."""
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, head], cwd=ROOT, capture_output=True).returncode
+
+
 def nearest(commits: list[str], head: str) -> str | None:
     """The cached ancestor of `head` (or `head` itself) whose `formal/` differs from `head`'s in the fewest files (what
-    Lake rebuilds from), then with the fewest commits between them."""
-    distance, unknown = {}, []
+    Lake rebuilds from), then with the fewest commits between them. Commits missing from the clone are skipped."""
+    distance = {}
     for commit in commits:
-        status = subprocess.run(["git", "merge-base", "--is-ancestor", commit, head], cwd=ROOT,
-                                capture_output=True).returncode
-        if status == 0:
+        if is_ancestor(commit, head) == 0:
             changed = len(git("diff", "--name-only", commit, head, "--", "formal").splitlines())
             distance[commit] = (changed, int(git("rev-list", "--count", f"{commit}..{head}")))
-        elif status != 1:       # 1: not an ancestor; otherwise the commit is not in this clone
-            unknown.append(commit)
-    if unknown:
-        print(f"{len(unknown)} cached commits are not in this clone's history (shallow clone?); "
-              "`git fetch --unshallow` lets them count", file=sys.stderr)
     return min(distance, key=distance.get) if distance else None
 
 
+def nearest_cached(remote: str, head: str) -> str | None:
+    """`nearest` over the remote's builds, deepening a shallow clone until every cached commit is known."""
+    commits = cached_commits(remote)
+    depth = 100
+    while unknown := [c for c in commits if is_ancestor(c, head) not in (0, 1)]:
+        if git("rev-parse", "--is-shallow-repository") != "true":
+            break               # the history is complete: these commits belong to no ancestry of HEAD
+        before = git("rev-list", "--count", head)
+        print(f"{len(unknown)} cached commits are not in this shallow clone: deepening by {depth}", file=sys.stderr)
+        git("fetch", f"--deepen={depth}", remote)
+        if git("rev-list", "--count", head) == before:
+            raise SystemExit(f"cannot deepen the clone to reach {len(unknown)} cached commits: fetch the full history")
+        depth *= 4
+    return nearest(commits, head)
+
+
 def fetch(remote: str) -> None:
-    subprocess.run(["lake", "exe", "cache", "get"], cwd=FORMAL, check=True)
-    commit = nearest(cached_commits(remote), git("rev-parse", "HEAD"))
+    lake("exe", "cache", "get", check=True)
+    commit = nearest_cached(remote, git("rev-parse", "HEAD"))
     if commit is None:
         print("no published build is an ancestor of HEAD: `lake build` builds the project from scratch")
         return
@@ -81,15 +91,18 @@ def fetch(remote: str) -> None:
 def publish(remote: str) -> None:
     if git("status", "--porcelain", "--", "formal"):
         raise SystemExit("formal/ has uncommitted changes: commit them, rebuild, then publish")
-    if subprocess.run(["lake", "build", "--no-build", *TARGETS], cwd=FORMAL, capture_output=True).returncode:
+    if lake("build", "--no-build", *TARGETS, capture_output=True).returncode:
         raise SystemExit(f"the build is not up to date: run `lake build {' '.join(TARGETS)}` in formal/ first")
     head = git("rev-parse", "HEAD")
     git("fetch", remote, "master")
     if subprocess.run(["git", "merge-base", "--is-ancestor", head, "FETCH_HEAD"], cwd=ROOT).returncode:
         raise SystemExit(f"HEAD is not a commit of {remote}/master: only master builds are published")
-    base = nearest(cached_commits(remote), head)
+    base = nearest_cached(remote, head)
     parents = []
-    if base is not None:      # parent: the push then sends only the artifacts the base build lacks
+    if base is None:
+        print("WARNING: no earlier published build is an ancestor of HEAD: this publish uploads the full build "
+              "(~268 MB)", file=sys.stderr)
+    else:       # parent: the push then sends only the artifacts the base build lacks
         git("fetch", "--depth=1", remote, f"refs/heads/{PREFIX}{base}:refs/remotes/{remote}/{PREFIX}{base}")
         parents = ["-p", f"refs/remotes/{remote}/{PREFIX}{base}"]
     with tempfile.TemporaryDirectory() as tmp:
