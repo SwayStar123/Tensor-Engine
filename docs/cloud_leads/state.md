@@ -79,7 +79,7 @@ Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). 
 - **Running:** tasks 8 (lint part 2), 18 (remove the lr-free research) and the finish of 22 (#56) were launched
   2026-10-31 by the orchestrator (8 and 18 had never started); 15, 16 and 23 (#40, #41, #47) are the user's, still running.
 - **Tasks 49–51** (speed bundle #46 + #60; train 5a #37 #44 #48 #50 #55 #56; train 5b #52 #53 #57 #59): running.
-  Train 6 (Lean TP: #51 #62–#69): task 59, launched 2026-11-01.
+  Train 6 (Lean TP: #51 #62–#69): task 59, launched 2026-11-01. Train 5b (task 51) resumed 2026-11-02 06:32 on bulbasaur after its weekly reset; it merges master (#73 + #72) first.
   Train 6's #51 × train-4 merge: start from #65's resolution (f0a26916) rather than redoing it.
 - **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
   part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
