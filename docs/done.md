@@ -1,4 +1,7 @@
 # Done
+- **LR transfer: argmin sets, crossings, non-collapse (2026-11-02).** Claims `tanh_argmin_set_transfer` (no
+  uniqueness, every T, t ≤ T), `tanh_crossing_zero_stability` (endpoint convergence suffices), `tanh_one_step_noncollapse`
+  (slope yK at η = 0, explicit c₀, executed optima above c₀); general horizon open (todo).
 - **Task 53 instance (2026-11-01).** `tanh_one_step_lr_transfer` (area LrTransfer): unconditional one-step lr
   transfer for the executed Gaussian tanh MLP at y = 1/512, instantiating `tanh_argmin_transfer`;
   `test_learning_rate_transfer_instance.py` checks the engine's μP SGD rules execute that network.
