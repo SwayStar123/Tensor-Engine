@@ -465,7 +465,9 @@ CDC_MASTER_REAL_RATIOS = Claim(
              "(tests/test_claims_vardim_real.py). No rule consumes this claim."),
     statement=(
         "For an engine CDC program (VardimReal.execute) whose first T inputs ignore the moments, with "
-        "sigma_k*phi_k(0,.) and the test psi l1-Lipschitz (pseudo-Lipschitz of degree 1 suffices, e.g. the energy x^2), every width sequence with n_c(m)/m -> rho_c > 0 has its "
+        "sigma_k*phi_k(0,.) l1-Lipschitz and the test psi pseudo-Lipschitz of degree 1 (|psi u - psi v| <= "
+        "L (1 + |u|_inf + |v|_inf) |u - v|_inf, e.g. the energy x^2 and cross moments x_j x_l), every width sequence "
+        "with n_c(m)/m -> rho_c > 0 has its "
         "class-c average of psi converge in probability to E psi(Z_rho) (VardimReal.Spec.realLimit): the real-ratio "
         "Z_VarDim recursion in which instruction k is a MatMul with hat covariance t_B E[X X'] within its oriented "
         "matrix class (t_B = rho_in / rho_source, where source is the original matrix's column class) and "
@@ -477,8 +479,8 @@ CDC_MASTER_REAL_RATIOS = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) (ρ : C → ℝ), (∀ c, 0 < ρ c) →
-  ∀ {T : ℕ} {L Lψ : ℝ} (P : VardimReal.LipschitzProgram S T L), 0 ≤ Lψ →
-  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), (∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) →
+  ∀ {T : ℕ} {L Lψ : ℝ} (P : VardimReal.LipschitzProgram S T L),
+  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Limits.PseudoLipschitz ψ Lψ 1 →
   ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
     Programs.CvP (fun m => VardimReal.law S (n m))
       (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ)
@@ -531,6 +533,8 @@ EXTRA_THEOREMS = (
     "VardimReal.execute_normalize", "VardimReal.execute_eq_natView", "VardimReal.classRows_eq_history",
     "VardimReal.rationalProfile_cvp", "VardimReal.rational_profiles_cvp_cauchy",
     "VardimReal.tanh_real_ratio_instance", "VardimReal.real_ratio_limit_exists",
+    "VardimReal.netsor_master_vardim_real_energy", "VardimReal.netsor_master_vardim_real_cross",
+    "VardimReal.pseudoLipschitz_mul_coord", "VardimReal.L2Tendsto.integral_pseudoLipschitz",
     "VardimReal.Spec.profileLimit_eq_realLimit", "VardimReal.integral_canonicalClassRow_eq_realLimit",
     "VardimReal.Spec.realLimit_continuousAt", "VardimReal.Spec.realLimit_smul", "VardimReal.Spec.stage_posSemidef",
     "VardimReal.Spec.coef_normal",

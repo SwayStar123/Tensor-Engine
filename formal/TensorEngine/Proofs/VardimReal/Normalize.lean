@@ -1,5 +1,4 @@
-/- The normalised program of a Lipschitz moment-free spec is a joint pseudo-Lipschitz moment-free block program, and
-   an ℓ¹-Lipschitz test is pseudo-Lipschitz of degree 0. -/
+/- The normalised program of a Lipschitz moment-free spec is a joint pseudo-Lipschitz moment-free block program. -/
 import TensorEngine.Proofs.Blocks.PLx
 import TensorEngine.Proofs.VardimReal.Bridge
 import TensorEngine.Proofs.VardimReal.Propagate
@@ -19,13 +18,6 @@ private theorem sum_abs_le {ι : Type*} [Fintype ι] {k : ℕ} (e : Fin k → ι
   calc ∑ j, |u (e j) - v (e j)| ≤ ∑ _j : Fin k, ‖u - v‖ :=
         sum_le_sum fun j _ => by simpa [Real.norm_eq_abs] using norm_le_pi_norm (u - v) (e j)
     _ = k * ‖u - v‖ := by simp
-
-/-- An ℓ¹-Lipschitz test is pseudo-Lipschitz of degree 0. -/
-theorem plx_of_lipschitz {k : ℕ} {Lψ : ℝ} {ψ : (Fin k → ℝ) → ℝ} (hLψ : 0 ≤ Lψ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) : PLx ψ :=
-  ⟨Lψ * k, 0, fun u u' => by
-    rw [pow_zero, mul_one, mul_assoc]
-    exact (hψ u u').trans (mul_le_mul_of_nonneg_left (sum_abs_le id u u') hLψ)⟩
 
 theorem Spec.normalize_jointPL_φ {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) :
     GenX.JointPL (S.normalize T).φ := by

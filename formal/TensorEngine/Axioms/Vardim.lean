@@ -95,6 +95,10 @@ namespace TensorEngine
 #print axioms VardimReal.rational_profiles_cvp_cauchy
 #print axioms VardimReal.tanh_real_ratio_instance
 #print axioms VardimReal.real_ratio_limit_exists
+#print axioms VardimReal.netsor_master_vardim_real_energy
+#print axioms VardimReal.netsor_master_vardim_real_cross
+#print axioms VardimReal.pseudoLipschitz_mul_coord
+#print axioms VardimReal.L2Tendsto.integral_pseudoLipschitz
 #print axioms VardimReal.Spec.profileLimit_eq_realLimit
 #print axioms VardimReal.integral_canonicalClassRow_eq_realLimit
 #print axioms VardimReal.Spec.realLimit_continuousAt
