@@ -142,6 +142,18 @@ ASSUMPTION_DISPOSITIONS = {
     "unit_row_moment": "exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
+    "depth bound of one-vector writes": "open soundness gap, stated — the hyper-residual's depth bound "
+                                        "(claims.HYPER_DEPTH_BOUND) reads depth-tied one-vector writes as orthogonal "
+                                        "across blocks; their coherent sum needs a transported-sum claim (docs/todo.md)",
+    "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
+                         "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
+                         "exponent 0; its entry law is not derived",
+    "per-layer buffers differ": "optimistic reading, stated — a per-layer fixed buffer whose values the graph does "
+                                "not hold is read as differing across blocks (CLT, sqrt L); coinciding values add "
+                                "coherently (L), which this under-estimates",
+    "shifted zero weights": "conservative reading — a shift added to attention weights that are zero at hidden keys "
+                            "counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits "
+                            "at its zero init",
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer can grow "
                             "or shrink with the scale; two builds do not determine its entry law",
@@ -316,7 +328,6 @@ ASSUMPTION_DISPOSITIONS = {
                                       "sufficient scalar condition is checked over stated ranges when its inputs are "
                                       "given, else left unchecked"),
     "input law override": "user input — overridden input moments for the first-step constants",
-    "integer-input feature map": "frontend representation — a feature map of integer inputs and fixed tables is read as a dense O(1) input, not derived",
     "norm ball clips at most O(1)": ("derived from the exponents (the column norm is Theta(1) along some axis), so the "
                                      "exponents are unchanged; whether it clips at the base sizes is not determined"),
     "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "
