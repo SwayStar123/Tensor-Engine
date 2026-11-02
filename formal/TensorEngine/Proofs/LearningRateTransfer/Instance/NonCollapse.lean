@@ -1,7 +1,8 @@
 /- The one-step argmin does not collapse to zero: explicit radius and loss gap (cloud build: imports Transfer). -/
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Transfer
 
-open Set Filter Topology Metric
+open MeasureTheory Set Filter Topology Metric
+open TensorEngine.Programs TensorEngine.Programs.GenX
 
 noncomputable section
 
@@ -114,8 +115,28 @@ theorem one_step_argmin_noncollapse {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) :
   have : 0 < y ^ 2 * η₀ := by positivity
   linarith
 
+/-- Executed one-step optima on `[0, b]` stay above every `c < c₀` with probability tending to one. -/
+theorem one_step_executed_noncollapse {y b c : ℝ} (hy : y ≠ 0) (hb : 0 < b)
+    (hc : c < nonCollapseRadius y b) (eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ)
+    (harg : ∀ n Ws, IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
+      (fun f => f - y) 1 1 y n Ws) 0 b (eta n Ws)) :
+    Tendsto (fun n => matsLaw (tK 1 + 1) n {Ws | eta n Ws ≤ c}) atTop (𝓝 0) := by
+  obtain ⟨x, hx, hxm⟩ := isCompact_Icc.exists_isMinOn (nonempty_Icc.mpr hb.le)
+    (tanh_limitingSquaredLoss_continuousOn y 0 b (le_refl 1))
+  have hne : (argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
+      (fun f => f - y) 1 1 y) 0 b).Nonempty := ⟨x, hx, fun z hz => hxm hz⟩
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds
+    (tanh_argmin_set_transfer y 0 b (le_refl 1) eta harg _ (sub_pos.mpr hc))
+    (fun _ => zero_le) (fun n => measure_mono fun Ws hle => ?_)
+  refine (le_infDist hne).mpr fun z hz => ?_
+  have hz' := (one_step_argmin_noncollapse hy hb hz).1
+  rw [Real.dist_eq]
+  linarith [le_abs_self (z - eta n Ws), neg_abs_le (eta n Ws - z), abs_sub_comm (eta n Ws) z,
+    show eta n Ws ≤ c from hle]
+
 end TensorEngine.LearningRateTransfer.Instance
 
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_limit_hasDerivAt
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_loss_gap
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_argmin_noncollapse
+#print axioms TensorEngine.LearningRateTransfer.Instance.one_step_executed_noncollapse
