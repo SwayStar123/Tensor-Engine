@@ -37,7 +37,7 @@ from .parameterize import Rule, parameterize
 from .primitives import of
 from .primitives.keymask import objective, topk_chooser
 from .solve import Derivation, derive_for
-from .torch_model import GraphModel, Shape, param_groups
+from .torch_model import GraphModel, Shape, _Params, param_groups
 from .torch_optim import EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
 
@@ -819,13 +819,16 @@ def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int,
     inputs = _draw_inputs(model, batch, seq, data)
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
-    if data is None or data.targets is None:
-        targets = torch.randint(0, logits.shape[-1], (batch, seq))
-    else:
-        law = torch.as_tensor(data.targets, dtype=torch.float64)
-        targets = torch.multinomial(law, batch * seq, True).view(batch, seq)
-    _mean_loss(graph, [logits], targets, batch).backward()
+    _mean_loss(graph, [logits], _draw_targets(data, batch, seq, logits.shape[-1]), batch).backward()
     return model, inputs, logits, rec, t_out
+
+
+def _draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
+    """Random (batch, seq) targets from ``data.targets`` (uniform over ``classes`` by default)."""
+    if data is None or data.targets is None:
+        return torch.randint(0, classes, (batch, seq))
+    law = torch.as_tensor(data.targets, dtype=torch.float64)
+    return torch.multinomial(law, batch * seq, True).view(batch, seq)
 
 
 def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
@@ -840,6 +843,52 @@ def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     return {name: [x.grad.detach().numpy() for x in values
                    if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
             for name, values in rec.items()}
+
+
+def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int,
+                            seeds: Sequence[int], base_depth: dict | None = None, data=None,
+                            derivation: Derivation | None = None, init_independent_of=("depth",),
+                            rules: Mapping[str, Rule] | None = None) -> dict[str, list[np.ndarray]]:
+    """`measure_signals` at every seed of ``seeds`` in one forward and backward vectorised over the seeds
+    (`torch.func.vmap` of the shipped `GraphModel`, its parameters, inputs and targets stacked): per name and layer a
+    (seed, batch, positions, features) array. Seed s's parameters, inputs and targets are drawn exactly as
+    `measure_signals` draws them at seed s; only the batched arithmetic differs (float64 round-off). A forward that
+    draws (dropout) raises (vmap's randomness="error"), as does a loss that draws its targets (`_objective`'s pairwise
+    inputs)."""
+    d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
+    rules = parameterize(d, optimizer) if rules is None else rules
+    # one pass: which outputs `measure_signals` reports, their shapes and the class count
+    _, _, logits, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
+                                          base_depth=base_depth, data=data, derivation=d,
+                                          init_independent_of=init_independent_of, rules=rules)
+    signals = [(name, layer, x.shape) for name, values in rec.items() for layer, x in enumerate(values)
+               if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
+    model = GraphModel(graph, d, rules, Shape(base, _ratios_of(ratios), base_depth or {}))
+    drawn = []
+    for seed in seeds:                              # `_backward_pass`'s draws, in its order
+        torch.default_generator.manual_seed(int(seed))
+        params = model.initial_params()
+        inputs = _draw_inputs(model, batch, seq, data)
+        drawn.append((params, inputs, _draw_targets(data, batch, seq, logits.shape[-1])))
+    model.double()
+    params = {f"params.{key.replace('.', _Params.DOT)}": torch.stack([p[key] for p, _, _ in drawn]).detach().double()
+              for key in drawn[0][0]}
+    inputs = {name: torch.stack([x[name] for _, x, _ in drawn]) for name in drawn[0][1]}
+    targets = torch.stack([t for _, _, t in drawn])
+    probes = {(name, layer): torch.zeros(len(drawn), *shape, dtype=torch.float64) for name, layer, shape in signals}
+
+    def loss(params, inputs, targets, probes):
+        model.probes = probes
+        (logits,), _ = torch.func.functional_call(model, params, (None,), {"inputs": inputs})
+        return _mean_loss(graph, [logits], targets, batch)
+    try:
+        grads = torch.func.vmap(torch.func.grad(loss, argnums=3))(params, inputs, targets, probes)
+    finally:
+        model.probes = {}
+    out = {name: [] for name in rec}
+    for name, layer, _ in signals:
+        out[name].append(grads[name, layer].numpy())
+    return out
 
 
 def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,

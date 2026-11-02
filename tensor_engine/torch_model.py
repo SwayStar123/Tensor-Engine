@@ -146,20 +146,17 @@ class GraphModel(torch.nn.Module):
             if op.param is not None:
                 self.first_use.setdefault(op.param.name, op)
         self.params = _Params()
-        for op in graph.ops:
-            if op.param is None:
-                continue
-            copies = shape.blocks(graph, self.in_block[op]) if op in self.in_block else 1
-            for layer in range(copies):
-                key = self._key(op, layer)
-                if key not in self.params:   # shared parameters are created at their first use
-                    self.params[key] = self._init(op)
+        for key, value in self.initial_params().items():
+            self.params[key] = value
         if unit and seq_len is not None:
             self.op_scale = self.unit_op_scales(seq_len)
         # ops whose largest |output| per feature coordinate (e.g. per head) training forwards record, (op, layer) ->
         # tensor over the output's feature dims (`score_clip.ScoreClip` adds its scores and reads them after a step)
         self.track: set[Op] = set()
         self.tape: list | None = None       # a list: each executed (op, layer, inputs, output) is appended (`liveness`)
+        # (tensor name, layer) -> a zero tensor added to that output: the loss's gradient with respect to it is the
+        # output's, where retain_grad is unavailable (under torch.func transforms: `validate.measure_signals_batched`)
+        self.probes: dict[tuple[str, int], torch.Tensor] = {}
         self.output_max: dict[tuple[Op, int], torch.Tensor] = {}
 
     @property
@@ -271,6 +268,20 @@ class GraphModel(torch.nn.Module):
         value = torch.zeros(shape) if scale is None else of(op).init(op, shape, scale, self.ctx)
         return torch.nn.Parameter(value, requires_grad=op.param.trainable)
 
+    def initial_params(self) -> dict[str, torch.nn.Parameter]:
+        """Every stored parameter at a fresh engine init (`_init`), drawn in graph order from the global RNG; a shared
+        parameter at its first use."""
+        params = {}
+        for op in self.graph.ops:
+            if op.param is None:
+                continue
+            copies = self.shape.blocks(self.graph, self.in_block[op]) if op in self.in_block else 1
+            for layer in range(copies):
+                key = self._key(op, layer)
+                if key not in params:
+                    params[key] = self._init(op)
+        return params
+
     def use_multiplier(self, op: Op) -> float:
         """The forward multiplier of one use of a parameter: its rule's, times the use's base gain under unit
         scaling (`Primitive.base_gain`)."""
@@ -372,6 +383,8 @@ class GraphModel(torch.nn.Module):
         out = of(op).run(op, xs, w, ctx)
         if (op, layer) in self.op_scale:
             out = out * self.op_scale[(op, layer)]
+        if (op.output.name, layer) in self.probes:
+            out = out + self.probes[op.output.name, layer]
         values[op.output] = out
         if self.tape is not None:
             self.tape.append((op, layer, xs, out))

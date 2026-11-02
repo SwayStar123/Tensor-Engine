@@ -752,7 +752,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        square attention law and its gaps (findings 2026-10-24, 2026-10-31): the query side on correlated operands needs the
        law of the realised position correlations the keys and the values' shared part have with the score gradient
        (E[R o (Pi R Pi)]; lookups and sharp attention repeat positions; centring both reads two_layer's W_q at 0.40);
-       W_q's between-sequence part at a skewed law is a 1/width term not modelled; W_v's covariance is 11-12% off
+       W_q's between-sequence part at a skewed law is a 1/width term not modelled, and W_k's, predicted exactly zero, is
+       0.4-0.5% of its kernel at T = 16 and for a window of 3 over 8 keys (findings 2026-11-02: measure it across widths;
+       the missing piece is the shared loss gradient's mean through fixed weights, W_k C W_v^T m for W_q);
+       at T = 16 (skewed law) W_v's and W_q's within-sequence kernels are d = 0.151 and 0.200 off, over the 10% budget at
+       z >= 20 (findings 2026-11-02; pinned open in `test_attention_mask_signals.OPEN_KERNELS`): the missing term is not
+       identified (candidates, unmeasured: the self-attended score's non-exchangeability that `SIGNAL_MODEL_ERROR`'s
+       comment names, which grows with the causal rows' length; the Gaussian score law at T = 16's sharper rows); W_v's covariance is 11-12% off
        (Frobenius distance) on correlated operands (second layer, lookup) and 8% at T = 4 (hypothesis, from an independent
        review, not re-measured here: ~1.5 points from the executed dO covariance through the transport, ~0.6 from
        score-scale mixing, executed score kurtosis 7.0 against the engine's Gaussian 3, which a fan-in-derived scale
@@ -760,8 +766,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        low (0.75-0.85 in the dense, second-layer, key-bias and slot cases; dense 0.85 / 0.80 / 0.764 at T = 4 / 8 / 16,
        trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.777; the T = 8 values are pinned, as are T =
        16's, with W_v's between-sequence kernel there 22% off at a skewed law; pinned outside the RMS budget too: W_q at
-       0.749 on a second layer, 0.796 under a random key bias, 0.785 / 0.775 in the slot cases, 0.79 / 0.77 / 0.79 for
-       4 x 6 causal, unmasked and windowed; T = 4's key slot gradient 0.776 of the executed); unequal powers from an
+       0.749 on a second layer, 0.796 under a random key bias, 0.76-0.80 in every rectangle and slot case at 10k seeds;
+       T = 4's key slot gradient 0.81 of the executed, at the budget's edge); unequal powers from an
        upstream attention are read at their mean; plain forward `predict` reads zero positions as Gaussian keys and does
        not centre the score RMS (no per-position energies; position concat weights its parts alike), and `attend_out`
        reads the rows' correlation as their mean cosine, not the covariance ratio its consumers read (causal T = 63,
@@ -1010,9 +1016,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       and `helper_only[contains]` (~185 s);
     - replica derivations (Kimi K3 321 s, DeepSeek V4 / V4.1 190-273 s per file): ~230 lexicographic stages on
       4.4k-row LPs with exact duals per stage (about half of each solve), and rule evaluation (18-25%);
-    - `test_attention_mask_signals` (202 s): ~97k executed passes pinned to the RNG stream; a recalibrated statistical
-      bound (one batched block of 10k seeds, z = 5.2 per statistic) awaits the user's decision; four T16 within-
-      sequence kernel rows pass only through the 3 SE term (model errors 14% and 19%);
+    - `test_attention_mask_signals`: recalibrated (one batched block of 10k hashed seeds per (case, law), z = 5.2 per
+      statistic against its jackknife sd; findings 2026-11-02). Other files pooling `range(n)` seeds (the square cases'
+      1,800-seed checks in `step_constants_cases`) inherit the consecutive-seed correlation: their SE can be ~1.5x low;
     - `test_lipschitz` (256 s, the harness's gradient ascent) and the `tp` files (torch jvp/vjp; no bit-identical cut
       found);
     - cross-file stores of `derive_for` results and Muon draws saved nothing on a cold run (dropped);

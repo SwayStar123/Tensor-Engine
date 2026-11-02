@@ -3,6 +3,32 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-02 — Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds
+
+`test_attention_mask_signals` now runs one batched block of 10,000 seeds per (case, law) on the shipped model
+(`validate.measure_signals_batched`, seed-for-seed equal to `measure_signals`) and tests each statistic at z = 5.2 against
+its own jackknife sd, pins and powerless nulls from an independent 10,000-seed block. What the old rule (budget plus three
+jackknife SE at 1,800 seeds, three blocks) hid:
+- T = 16 (square causal, skewed targets), both fields: W_v's within-sequence kernel is d = 0.151 off (Frobenius, relative;
+  budget 0.10; z = 20.7 over it), W_q's 0.200 (z = 27.6); W_v's between-sequence one 0.219. At 1,800 seeds they passed
+  through the SE term (z 1.7 and 6.8 under the old limit). Pinned open, with a check that they stay over the budget.
+- W_k's between-sequence part at the skewed law, which the engine predicts exactly zero, is 0.4-0.5% of the
+  within-sequence part's norm (> 5 sd, the same entries on both blocks) at T = 16 and for a window of 3 over 8 keys
+  (a shared-loss-gradient mean, like W_q's 1/width term: hypothesis, not measured across widths).
+- At the budget's edge (pinned, calibration / test block): W_v's between-sequence kernel for 6 x 4 causal (d 0.117 /
+  0.101) and 4 x 6 with a zero slot (0.089 / 0.080); W_q's RMS ratio 0.76-0.80 in every rectangle and slot case; T = 4's
+  key slot 0.81 / 0.86. The 1,800-seed pins of these moved by up to 0.03.
+- Consecutive integer seeds of torch's CPU generator (`manual_seed(s)`, s = 0, 1, ...) give first-step statistics
+  correlated over thousands of seeds: the variance of a block mean of T = 16 W_v's linearised d is 2.3-2.7x the
+  independent value at 4,000-seed blocks (40k and 80k seeds, about 4 sd), 1.0 with hashed seeds (`SeedSequence`, a
+  multiplicative hash); the per-entry mean square shows none. Between 10k blocks d spread by 0.0088 against a jackknife
+  sd of 0.0040. The file uses hashed seeds; other tests that pool `range(n)` seeds (the square cases' 1,800-seed checks)
+  can understate such statistics' SE by up to ~1.5x. Cause in the generator not identified.
+- New mutants: uncentred score rows (A_t = diag P_t) fail at z >= 48 (W_q's kernels are blind to it at the unmasked
+  rectangles, z 1.4; its RMS is not); a (T_k / T_q)^1/2 or T_k / T_q error of the gradient RMS fails the RMS at z >= 20
+  / 75 (the kernels are normalised, so blind by construction); a (T_k / T_q)^1/2 error of the mean square would be z
+  8.1-26 (power 0.998 at the weakest case).
+
 ## 2026-11-01 — The width limit holds for all time on a basin, not at a duration-scaled lr
 
 For the executed μP two-hidden-layer tanh MLP (one input, squared loss, SGD at fixed lr), the width limit holds

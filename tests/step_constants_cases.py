@@ -613,13 +613,13 @@ SIGNAL_CASES = {
     "zero_slot_cross_4q_6k": ({"mask": "none", "keys": 6, "zero_slot": True}, ATTENTION_BASE, 4),
     "key_bias": ({"mask": "none", "key_bias": True}, ATTENTION_BASE, 4),
 }
-# The approximation budget of the per-entry gradient mean square: an explicit budget, not derived. Inside it (1800 seeds per
-# block): W_q 0.85 dense at T = 4, 0.91 lookup, 0.81-0.83 for causal 6 x 4 and the windows over 8 or 4 keys; W_k 0.95-1.16
-# and W_v 0.86-1.00 below T = 16; the value slots (0.99 / 0.86) and 4 x 6's key slot (0.80, at the edge). Shipped values
-# outside it are pinned two-sided instead of passing through the three-standard-error term: T = 8 (W_q 0.799), the second
-# layer's and the random key bias's W_q (`OPEN_RMS`), and in `test_attention_mask_signals` T = 16's W_q / W_v, W_q of the
-# 4 x 6 causal, unmasked and windowed cases and of the slot cases, and T = 4's key slot. Open: W_q is low (0.75-0.85; dense
-# 0.85 / 0.80 / 0.764 at T = 4 / 8 / 16, trend not resolved at 3 SE), W_v falls with T (0.90 / 0.85 / 0.777).
+# The approximation budget of the per-entry gradient mean square: an explicit budget, not derived. Inside it (1800 seeds):
+# W_q 0.85 dense at T = 4, 0.91 lookup; W_k 0.95-1.16 and W_v 0.86-1.00 below T = 16 (`test_attention_mask_signals`,
+# 10,000 seeds: W_q 0.82 for a window over 8 keys, the slots 0.82-1.00). Shipped values outside it are pinned two-sided
+# instead of passing through the three-standard-error term: T = 8 (W_q 0.799), the second layer's and the random key
+# bias's W_q (`OPEN_RMS`), and in `test_attention_mask_signals` T = 16's W_q / W_v and W_q of every other rectangle and
+# slot case (0.76-0.80). Open: W_q is low (0.75-0.85; dense 0.85 / 0.80 / 0.77 at T = 4 / 8 / 16), W_v falls with T
+# (0.90 / 0.85 / 0.78).
 RMS_MODEL_ERROR = 0.20
 
 
@@ -687,11 +687,11 @@ def _pooled_leave_groups_out(name, laws, case, seeds):
     return pooled(np.arange(count)), [pooled(np.setdiff1d(np.arange(count), g)) for g in groups]
 
 
-def _executed_signal_kernels(name, *laws, case="T4", seeds=range(SIGNAL_SEEDS)):
+def _executed_signal_kernels(name, *laws, case="T4"):
     """``jackknife(stat)``: ``stat(within, across, ...)`` on the executed covariances at ``name``'s output (unit mean
     variance), one pair per law in ``laws`` (default skewed; None: i.i.d.), and its leave-50-groups-out standard error over
     the same seeds for every law."""
-    everything, leave_outs = _pooled_leave_groups_out(name, laws or (SKEWED_TARGETS,), case, seeds)
+    everything, leave_outs = _pooled_leave_groups_out(name, laws or (SKEWED_TARGETS,), case, range(SIGNAL_SEEDS))
 
     def jackknife(stat):
         leave_out = np.array([stat(*pooled) for pooled in leave_outs])
@@ -788,11 +788,10 @@ def test_pins_the_open_rms_deficits(case, name):
     _check_rms(case, name)
 
 
-def _rms_ratio(case, name, seeds=range(SIGNAL_SEEDS), keywords=None):
-    """The engine's per-entry gradient mean square at ``name``'s output over the executed one, and its standard error;
-    ``keywords``: the prediction's graph keywords overriding the case's."""
-    executed = np.array([np.diag(w).mean() for w in _executed_covariances(name, None, case, seeds)[0]])
-    ratio = _predict_case(case, keywords=keywords).backward[name][-1] / executed.mean()
+def _rms_ratio(case, name):
+    """The engine's per-entry gradient mean square at ``name``'s output over the executed one, and its standard error."""
+    executed = np.array([np.diag(w).mean() for w in _executed_covariances(name, None, case, range(SIGNAL_SEEDS))[0]])
+    ratio = _predict_case(case).backward[name][-1] / executed.mean()
     return ratio, ratio * executed.std() / np.sqrt(len(executed)) / executed.mean()
 
 
@@ -830,21 +829,21 @@ def test_signal_rms_mutants_fail_on_correlated_operands(monkeypatch, name, targe
         _check_rms("two_layer", name)
 
 
-def _assert_shared_matches_executed(shared, name, data, iid_mixing, case="T4", seeds=range(SIGNAL_SEEDS)):
+def _assert_shared_matches_executed(shared, name, data, iid_mixing, case="T4"):
     """`Coherence.shared` against the same formula (`use_kernels.coherence`) on the executed covariances at ``data``: this
     tests the covariances the engine feeds it, not the formula (the weight's inputs: independent positions, as many as the
     executed signal has). The Jacobian's Gram matrix is the i.i.d. law's when
     ``iid_mixing`` (W_v, W_q: their Jacobians read the attention output's), else the loss kernel (W_k)."""
     from tensor_engine.use_kernels import Uses, coherence
 
-    positions = _executed_passes(data, case, seeds)[name].shape[2]
+    positions = _executed_passes(data, case, range(SIGNAL_SEEDS))[name].shape[2]
 
     def formula(within, across, *iid):
         kernel = Uses(within, across)
         mixing = Uses(*iid) if iid else None
         return coherence(Uses(np.eye(positions), 0.0), kernel, 4, mixing=mixing, inputs=ATTENTION_BASE["width"], gamma=kernel).shared
     laws = (data, None) if iid_mixing else (data,)
-    measured, error = _executed_signal_kernels(name, *laws, case=case, seeds=seeds)(formula)
+    measured, error = _executed_signal_kernels(name, *laws, case=case)(formula)
     assert abs(shared - measured) <= SIGNAL_MODEL_ERROR * measured + 3 * error, (shared, measured, error)
 
 
