@@ -1,8 +1,9 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.All
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.Nodes
 
 /-! The numeric gates of the order-one window (p4b (20)–(22), extended to [1, 3]) and the node checks (12): interval
 formulas for the gate quantities from the certificate's channel totals, the replacement-error ledger and the mean value
-step (20), proved sound, and the final `node_bounds` and `numeric_gates`. -/
+step (20), proved sound, and the final `node_bounds` (from the certificate's node checks) and `numeric_gates`. -/
 
 open MeasureTheory ProbabilityTheory Set
 
@@ -69,12 +70,12 @@ def BI (IC ID IC1 ID1 : Ival) : Ival := Ival.sub (Ival.mul IC1 ID) (Ival.mul IC 
 /-- The gates (21) on a slab (the strong ones only on [3, 5]). -/
 def slabGate (Iq : Ival) (strong : Bool) (sl : Slab) : Bool :=
   let lg := ledger Iq
-  let IC1 := derI lg.ec sl.a sl.c1.total
-  let IQ1 := derI lg.eq sl.a sl.q1.total
-  let ID1 := derI lg.ed sl.a sl.d1.total
-  let IC := mvtI (valC lg sl.c0.total) sl.a sl.b sl.s0 IC1
-  let IQ := mvtI (valQ lg sl.q0.total) sl.a sl.b sl.s0 IQ1
-  let ID := mvtI (valD lg sl.d0.total) sl.a sl.b sl.s0 ID1
+  let IC1 := derI lg.ec sl.a (sl.der.val 0)
+  let IQ1 := derI lg.eq sl.a (sl.der.val 1)
+  let ID1 := derI lg.ed sl.a (sl.der.val 2)
+  let IC := mvtI (valC lg (sl.pt.val 0)) sl.a sl.b sl.s0 IC1
+  let IQ := mvtI (valQ lg (sl.pt.val 1)) sl.a sl.b sl.s0 IQ1
+  let ID := mvtI (valD lg (sl.pt.val 2)) sl.a sl.b sl.s0 ID1
   let S := Ival.ofRat sl.a sl.b
   let N := NI lg S IC IQ ID IC1 IQ1 ID1
   Iq.invOk && decide (0 < sl.a) && decide (sl.a ≤ sl.s0) && decide (sl.s0 ≤ sl.b) && decide (sl.b ≤ 5) &&
@@ -84,21 +85,15 @@ def slabGate (Iq : Ival) (strong : Bool) (sl : Slab) : Bool :=
 /-- The outer parameters [s, q, C, D, e] at an endpoint. -/
 def outerParams (Iq : Ival) (ep : Endpoint) : List Ival :=
   let lg := ledger Iq
-  let IC := valC lg ep.c.total
-  [Ival.ofRat ep.s ep.s, Iq, IC, valD lg ep.d.total, sigmaI lg IC (valQ lg ep.q.total)]
+  let IC := valC lg (ep.pt.val 0)
+  [Ival.ofRat ep.s ep.s, Iq, IC, valD lg (ep.pt.val 2), sigmaI lg IC (valQ lg (ep.pt.val 1))]
 
 /-- F(s) from the F̃ total and the outer ledger (19). -/
 def endpointF (Iq : Ival) (ep : Endpoint) : Ival :=
   let lg := ledger Iq
   let S := Ival.ofRat ep.s ep.s
-  widen ep.f.total
-    (Ival.mul tolI (Ival.add (absHull (JI S (valC lg ep.c.total) (valD lg ep.d.total))) (Ival.mul S lg.sq)))
-
-/-- Componentwise inclusion of two boxes of the same length. -/
-def boxSub : List Ival → List Ival → Bool
-  | [], [] => true
-  | I :: is, J :: js => I.subset J && boxSub is js
-  | _, _ => false
+  widen (ep.f.val 0)
+    (Ival.mul tolI (Ival.add (absHull (JI S (valC lg (ep.pt.val 0)) (valD lg (ep.pt.val 2)))) (Ival.mul S lg.sq)))
 
 /-- The endpoint is at s and its outer box contains the outer parameters. -/
 def endpointOk (Iq : Ival) (ep : Endpoint) (s : ℚ) : Bool :=
@@ -111,10 +106,10 @@ def slabsCover : ℚ → ℚ → List Slab → Bool
 
 /-- All gates of the certificate. -/
 def Cert.gates (c : Cert) : Bool :=
-  slabsCover 1 3 c.lo && slabsCover 3 5 c.hi && c.lo.all (slabGate c.q.total false) &&
-    c.hi.all (slabGate c.q.total true) && endpointOk c.q.total c.e3 3 && endpointOk c.q.total c.e5 5 &&
-    (endpointF c.q.total c.e3).loGt (9 / 10) && (endpointF c.q.total c.e3).hiLt (19 / 20) &&
-    (endpointF c.q.total c.e5).loGt (27 / 25)
+  slabsCover 1 3 c.lo && slabsCover 3 5 c.hi && c.lo.all (slabGate (c.q.val 0) false) &&
+    c.hi.all (slabGate (c.q.val 0) true) && endpointOk (c.q.val 0) c.e3 3 && endpointOk (c.q.val 0) c.e5 5 &&
+    (endpointF (c.q.val 0) c.e3).loGt (9 / 10) && (endpointF (c.q.val 0) c.e3).hiLt (19 / 20) &&
+    (endpointF (c.q.val 0) c.e5).loGt (27 / 25)
 
 /-! ### Interval lemmas -/
 
@@ -197,26 +192,47 @@ lemma gate_mems {s : ℝ} {lg : Ledger} {S IC IQ ID IC1 IQ1 ID1 : Ival} (hiq : l
 
 /-! ### Channels -/
 
-/-- The inner channels at parameters (β, s). -/
-lemma inner_mem (hM : MidpointRule) (hT : GaussianTail) {Iβ S : Ival} (hb : Iβ.Mem beta) {s : ℝ} (hS : S.Mem s)
-    {g : ℝ → ℝ → ℝ → ℝ} (hg : Regular (g beta s)) {p : List Instr}
-    (hden : ∀ ρ x, denote p ρ x = g (ρ 0) (ρ 1) x * gaussianPDFReal 0 1 x) {ch : Channel}
-    (h : ch.Ok [Iβ, S] p) : ch.total.Mem (∫ x, g beta s x ∂γ) :=
-  Channel.mem hM hT hg (ρ := params [beta, s]) (inBox_params (.cons hb (.cons hS .nil))) (hden _) h
+/-- The total of a certified channel of one integrand. -/
+lemma val_mem1 (hM : MidpointRule) (hT : GaussianTail) {g : ℝ → ℝ} (hg : Regular g) {box : List Ival}
+    {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ} (hρ : InBox box ρ) (hden : Computes p ks ρ [g]) {ch : Channel}
+    (h : ch.Ok box p ks) : (ch.val 0).Mem (∫ x, g x ∂γ) := by
+  have hm := Channel.mem hM hT (by simpa using hg) hρ hden h
+  unfold Channel.val
+  generalize ch.total = T at hm
+  rcases hm with _ | ⟨h0, -⟩
+  exact h0
 
-/-- The true C, Q, D at a point s ∈ (0, 5] lie in the value intervals of its channels. -/
+/-- The totals of a certified channel of three integrands. -/
+lemma val_mem3 (hM : MidpointRule) (hT : GaussianTail) {g₀ g₁ g₂ : ℝ → ℝ} (h₀ : Regular g₀) (h₁ : Regular g₁)
+    (h₂ : Regular g₂) {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ} (hρ : InBox box ρ)
+    (hden : Computes p ks ρ [g₀, g₁, g₂]) {ch : Channel} (h : ch.Ok box p ks) :
+    (ch.val 0).Mem (∫ x, g₀ x ∂γ) ∧ (ch.val 1).Mem (∫ x, g₁ x ∂γ) ∧ (ch.val 2).Mem (∫ x, g₂ x ∂γ) := by
+  have hm := Channel.mem hM hT (by simp [h₀, h₁, h₂]) hρ hden h
+  unfold Channel.val
+  generalize ch.total = T at hm
+  rcases hm with _ | ⟨h0, _ | ⟨h1, _ | ⟨h2, -⟩⟩⟩
+  exact ⟨h0, h1, h2⟩
+
+/-- The inner channels at parameters (β, s) ∈ Iβ × S. -/
+lemma inner_mem (hM : MidpointRule) (hT : GaussianTail) {Iβ S : Ival} (hb : Iβ.Mem beta) {s : ℝ} (hS : S.Mem s)
+    {g₀ g₁ g₂ : ℝ → ℝ → ℝ → ℝ} (h₀ : Regular (g₀ beta s)) (h₁ : Regular (g₁ beta s)) (h₂ : Regular (g₂ beta s))
+    {p : List Instr} {ks : List ℕ} (hden : ∀ ρ, Computes p ks ρ [g₀ (ρ 0) (ρ 1), g₁ (ρ 0) (ρ 1), g₂ (ρ 0) (ρ 1)])
+    {ch : Channel} (h : ch.Ok [Iβ, S] p ks) :
+    (ch.val 0).Mem (∫ x, g₀ beta s x ∂γ) ∧ (ch.val 1).Mem (∫ x, g₁ beta s x ∂γ) ∧
+      (ch.val 2).Mem (∫ x, g₂ beta s x ∂γ) :=
+  val_mem3 hM hT h₀ h₁ h₂ (inBox_params (.cons hb (.cons hS .nil))) (hden (params [beta, s])) h
+
+/-- The true C, Q, D at a point s ∈ (0, 5] lie in the value intervals of its channel. -/
 lemma values_mem (hA : AnalyticInputs) {Iq Iβ : Ival} (hq : Iq.Mem q) (hinv : Iq.invOk = true) (hb : Iβ.Mem beta)
-    {s : ℚ} (hs : |(s : ℝ)| ≤ 5) {c0 q0 d0 : Channel} (hc : c0.Ok (pointBox Iβ s) cIntProg)
-    (hqc : q0.Ok (pointBox Iβ s) qIntProg) (hd : d0.Ok (pointBox Iβ s) dIntProg) :
-    (valC (ledger Iq) c0.total).Mem (C s) ∧ (valQ (ledger Iq) q0.total).Mem (Q s) ∧
-      (valD (ledger Iq) d0.total).Mem (D s) := by
+    {s : ℚ} (hs : |(s : ℝ)| ≤ 5) {pt : Channel} (hc : pt.Ok (pointBox Iβ s) innerProg innerOuts) :
+    (valC (ledger Iq) (pt.val 0)).Mem (C s) ∧ (valQ (ledger Iq) (pt.val 1)).Mem (Q s) ∧
+      (valD (ledger Iq) (pt.val 2)).Mem (D s) := by
   obtain ⟨hM, hT, ⟨-, -, hRin, -⟩, hV, -⟩ := hA
   obtain ⟨hec, heq, hed, -, -⟩ := ledger_mem hq hinv
   obtain ⟨hR0, hR1, hR2⟩ := hV s
   obtain ⟨hrc, hrq, hrd, -⟩ := hRin beta s beta_pos.le beta_le_one hs
-  refine ⟨mem_widen (inner_mem hM hT hb (Ival.mem_rat _) hrc denote_cIntProg hc) hec hR0,
-    mem_widen (Ival.memAt_sub Ival.mem_one (inner_mem hM hT hb (Ival.mem_rat _) hrq denote_qIntProg hqc)) heq hR1,
-    mem_widen (inner_mem hM hT hb (Ival.mem_rat _) hrd denote_dIntProg hd) hed hR2⟩
+  obtain ⟨hC, hQ, hD⟩ := inner_mem hM hT hb (Ival.mem_rat _) hrc hrq hrd computes_innerProg hc
+  exact ⟨mem_widen hC hec hR0, mem_widen (Ival.memAt_sub Ival.mem_one hQ) heq hR1, mem_widen hD hed hR2⟩
 
 /-! ### Slabs and endpoints -/
 
@@ -227,26 +243,25 @@ theorem slab_sound (hA : AnalyticInputs) {Iq Iβ : Ival} (hq : Iq.Mem q) (hb : I
       (strong = true → 1 / 32 < Nn s ∧ sigmaSq s < 3 / 5 ∧ J s < 9 / 4) := by
   simp only [slabGate, Bool.and_eq_true, decide_eq_true_eq] at hg
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hinv, ha0⟩, has⟩, hsb⟩, hb5⟩, hCp⟩, hC1⟩, hE1⟩, hB⟩, hN⟩, hstrong⟩ := hg
-  obtain ⟨hc0, hq0, hd0, hc1, hq1, hd1⟩ := hok
+  obtain ⟨hpt, hder⟩ := hok
   obtain ⟨hec, heq, hed, hiq, -⟩ := ledger_mem hq hinv
   have ha : (0 : ℝ) < sl.a := by exact_mod_cast ha0
   have hs0 : (sl.s0 : ℝ) ∈ Icc (sl.a : ℝ) sl.b := ⟨by exact_mod_cast has, by exact_mod_cast hsb⟩
   have hb5' : (sl.b : ℝ) ≤ 5 := by exact_mod_cast hb5
   have habs {t : ℝ} (ht : t ∈ Icc (sl.a : ℝ) sl.b) : |t| ≤ 5 := abs_le.mpr ⟨by linarith [ht.1], by linarith [ht.2]⟩
-  obtain ⟨hC0, hQ0, hD0⟩ := values_mem hA hq hinv hb (habs hs0) hc0 hq0 hd0
+  obtain ⟨hC0, hQ0, hD0⟩ := values_mem hA hq hinv hb (habs hs0) hpt
   obtain ⟨hM, hT, ⟨-, -, hRin, -⟩, -, hL, -⟩ := hA
   have hder (ξ : ℝ) (hξ : ξ ∈ Icc (sl.a : ℝ) sl.b) :
-      (derI (ledger Iq).ec sl.a sl.c1.total).Mem (C' ξ) ∧ (derI (ledger Iq).eq sl.a sl.q1.total).Mem (Q' ξ) ∧
-        (derI (ledger Iq).ed sl.a sl.d1.total).Mem (D' ξ) := by
+      (derI (ledger Iq).ec sl.a (sl.der.val 0)).Mem (C' ξ) ∧ (derI (ledger Iq).eq sl.a (sl.der.val 1)).Mem (Q' ξ) ∧
+        (derI (ledger Iq).ed sl.a (sl.der.val 2)).Mem (D' ξ) := by
     have hS : (Ival.ofRat sl.a sl.b).Mem ξ := Ival.mem_ofRat hξ.1 hξ.2
     obtain ⟨-, -, -, hrc, hrq, hrd⟩ := hRin beta ξ beta_pos.le beta_le_one (habs hξ)
     obtain ⟨hL0, hL1, hL2⟩ := hL ξ (by linarith [hξ.1])
     have hq1' : (0 : ℝ) ≤ 1 - q := by linarith [q_le_one]
-    exact ⟨mem_derI hec (mul_nonneg (by norm_num [tol]) (Real.sqrt_nonneg _)) ha hξ.1
-        (inner_mem hM hT hb hS hrc denote_cInt'Prog hc1) hL0,
-      mem_derI heq (by norm_num [tol]) ha hξ.1 (inner_mem hM hT hb hS hrq denote_qInt'Prog hq1) hL1,
-      mem_derI hed (mul_nonneg (by norm_num [tol]) hq1') ha hξ.1
-        (inner_mem hM hT hb hS hrd denote_dInt'Prog hd1) hL2⟩
+    obtain ⟨hC1, hQ1, hD1⟩ := inner_mem hM hT hb hS hrc hrq hrd computes_inner'Prog hder
+    exact ⟨mem_derI hec (mul_nonneg (by norm_num [tol]) (Real.sqrt_nonneg _)) ha hξ.1 hC1 hL0,
+      mem_derI heq (by norm_num [tol]) ha hξ.1 hQ1 hL1,
+      mem_derI hed (mul_nonneg (by norm_num [tol]) hq1') ha hξ.1 hD1 hL2⟩
   obtain ⟨hC1s, hQ1s, hD1s⟩ := hder s hs
   obtain ⟨he, hEm, hJ, hNm, hBm⟩ := gate_mems hiq (Ival.mem_ofRat hs.1 hs.2)
     (mvt_mem hasDerivAt_C hs0 hs hC0 fun ξ hξ => (hder ξ hξ).1)
@@ -261,34 +276,25 @@ theorem slab_sound (hA : AnalyticInputs) {Iq Iβ : Ival} (hq : Iq.Mem q) (hb : I
   exact ⟨by simpa using Ival.loGt_sound h1 hNm, by simpa using Ival.hiLt_sound h2 he,
     by simpa using Ival.hiLt_sound h3 hJ⟩
 
-lemma boxSub_forall₂ : ∀ {l box : List Ival} {xs : List ℝ}, boxSub l box = true →
-    List.Forall₂ (fun I x => Ival.Mem I x) l xs → List.Forall₂ (fun I x => Ival.Mem I x) box xs
-  | [], [], _, _, h => h
-  | _ :: _, _ :: _, _, hs, .cons h hl => by
-    simp only [boxSub, Bool.and_eq_true] at hs
-    exact .cons (Ival.subset_sound hs.1 h) (boxSub_forall₂ hs.2 hl)
-  | [], _ :: _, _, hs, _ => by simp [boxSub] at hs
-  | _ :: _, [], _, hs, _ => by simp [boxSub] at hs
-
 /-- F at a checked endpoint s lies in its interval. -/
 theorem endpoint_sound (hA : AnalyticInputs) {Iq Iβ : Ival} (hq : Iq.Mem q) (hb : Iβ.Mem beta) {ep : Endpoint}
     (hok : ep.Ok Iβ) {s : ℚ} (hs0 : 0 < s) (hs5 : s ≤ 5) (hg : endpointOk Iq ep s = true) :
     (endpointF Iq ep).Mem (F s) := by
   simp only [endpointOk, Bool.and_eq_true, decide_eq_true_eq] at hg
   obtain ⟨⟨rfl, hinv⟩, hbox⟩ := hg
-  obtain ⟨hc, hqc, hd, hf⟩ := hok
+  obtain ⟨hpt, hf⟩ := hok
   obtain ⟨-, -, -, hiq, hsq⟩ := ledger_mem hq hinv
   have hs : (0 : ℝ) < ep.s := by exact_mod_cast hs0
   have habs : |(ep.s : ℝ)| ≤ 5 := abs_le.mpr ⟨by linarith, by exact_mod_cast hs5⟩
-  obtain ⟨hC, hQ, hD⟩ := values_mem hA hq hinv hb habs hc hqc hd
+  obtain ⟨hC, hQ, hD⟩ := values_mem hA hq hinv hb habs hpt
   obtain ⟨hM, hT, ⟨-, -, -, hRout⟩, -, -, hO⟩ := hA
   have he := Ival.memAt_sub hQ (Ival.mem_mul (Ival.mem_sq hC) hiq)
   rw [← div_eq_mul_inv] at he
-  have hρ := inBox_params
-    (boxSub_forall₂ hbox (.cons (Ival.mem_rat _) (.cons hq (.cons hC (.cons hD (.cons he .nil))))))
+  have hρ := inBox_params (boxSub_forall₂ (f := id) (as := [_, _, _, _, _])
+    (.cons (Ival.mem_rat _) (.cons hq (.cons hC (.cons hD (.cons he .nil))))) hbox).flip
   have hreg := hRout ep.s q (C ep.s) (D ep.s) (sigmaSq ep.s) habs (C_bound _) (D_bounds _).1
     (D_bounds _).2 (residual_variance_pos hs.ne').le
-  have hF := Channel.mem hM hT hreg hρ (denote_outerProg _) hf
+  have hF := val_mem1 hM hT hreg hρ (computes_outerProg _) hf
   refine mem_widen hF (Ival.mem_mul mem_tol (Ival.memAt_add (mem_absHull (Ival.mem_mul (Ival.mem_rat _)
     (Ival.memAt_add hC hD))) (Ival.mem_mul (Ival.mem_rat _) hsq))) ?_
   have hO := hO ep.s
@@ -314,10 +320,9 @@ theorem cert_sound (hA : AnalyticInputs) {c : Cert} (hc : c.Ok) (hg : c.gates = 
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlo, hhi⟩, hglo⟩, hghi⟩, he3⟩, he5⟩, hG3lo⟩, hG3hi⟩, hG5⟩ := hg
   obtain ⟨hqc, hbc, hslo, hshi, h3, h5⟩ := hc
   obtain ⟨hM, hT, ⟨hRq, hRb, -⟩, -⟩ := id hA
-  have hq : c.q.total.Mem q :=
-    Channel.mem hM hT hRq (ρ := params []) (inBox_params .nil) (denote_qProg _) hqc
-  have hb : c.beta.total.Mem beta :=
-    Channel.mem hM hT (hRb q) (ρ := params [q]) (inBox_params (.cons hq .nil)) (denote_betaProg _) hbc
+  have hq : (c.q.val 0).Mem q := val_mem1 hM hT hRq (inBox_params .nil) (computes_qProg _) hqc
+  have hb : (c.beta.val 0).Mem beta :=
+    val_mem1 hM hT (hRb q) (inBox_params (.cons hq .nil)) (computes_betaProg (params [q])) hbc
   have hlo2 : ∀ s ∈ Icc (1 : ℝ) 3, 0 < C s ∧ C' s < 0 ∧ 0 < eD s ∧ 0 < Bb s ∧ 0 < Nn s := fun s hs => by
     obtain ⟨sl, hsl, hss⟩ := slabsCover_sound hlo s (by exact_mod_cast hs)
     obtain ⟨h1, h2, h3, h4, h5, -⟩ := slab_sound hA hq hb (hslo sl hsl) (hglo sl hsl) hss
@@ -344,41 +349,24 @@ theorem cert_gates : Data.cert.gates = true := by decide +kernel
 /-- The window gates from the analytic inputs (p4b (21), (22) on [3, 5], their extension to [1, 3]). -/
 theorem numeric_gates (h : AnalyticInputs) : WindowGates := cert_sound h Data.cert_ok cert_gates
 
-/-- An evaluation succeeded strictly within ±3/8192. -/
-def within : Option Ival → Bool
-  | some I => I.loGt (-3 / 8192) && I.hiLt (3 / 8192)
-  | none => false
-
-/-- Both node differences at j/32 lie strictly within ±3/8192. -/
-def nodeOk (j : ℕ) : Bool :=
-  let X := Ival.ofRat ((j : ℚ) / 32) ((j : ℚ) / 32)
-  within ((ivalOps [] X).eval nodeTanhProg) && within ((ivalOps [] X).eval nodeDProg)
-
-lemma nodes_ok : (List.range 193).all nodeOk = true := by decide +kernel
-
-lemma node_within {p : List Instr} {x : ℝ} {X : Ival} (hx : X.Mem x)
-    (h : within ((ivalOps [] X).eval p) = true) : |denote p (params []) x| < 3 / 8192 := by
-  cases hI : (ivalOps [] X).eval p with
-  | none => simp [hI, within] at h
-  | some I =>
-  simp only [hI, within, Bool.and_eq_true] at h
-  have hm := ival_mem (inBox_params .nil) hx hI
-  have h1 := Ival.loGt_sound h.1 hm
-  have h2 := Ival.hiLt_sound h.2 hm
-  push_cast at h1 h2
-  exact abs_lt.mpr ⟨by linarith, h2⟩
-
 /-- The node checks (12). -/
 theorem node_bounds : NodeBounds := by
   intro j hj
-  have h := List.all_eq_true.mp nodes_ok j (List.mem_range.mpr (by omega))
-  simp only [nodeOk, Bool.and_eq_true] at h
+  have h := Data.nodes_ok j (by omega)
   have hx : (Ival.ofRat ((j : ℚ) / 32) ((j : ℚ) / 32)).Mem ((j : ℝ) / 32) := by
     simpa using Ival.mem_rat ((j : ℚ) / 32)
-  have h1 := node_within hx h.1
-  have h2 := node_within hx h.2
-  rw [denote_nodeTanhProg] at h1
-  rw [denote_nodeDProg] at h2
-  exact ⟨h1, h2⟩
+  unfold nodeOk at h
+  split at h
+  case h_2 => exact absurd h (by decide)
+  rename_i Is I J hIs
+  obtain ⟨F, hF, hm⟩ := ival_mem (ρ := params []) (inBox_params .nil) hIs
+  have hb := denote_nodeProg (params [])
+  simp only [nodeOuts, List.map_cons, List.map_nil, List.cons.injEq, and_true, List.forall₂_cons] at hF hm hb
+  obtain ⟨rfl, rfl⟩ := hF
+  obtain ⟨hb1, hb2, -⟩ := hb
+  simp only [Bool.and_eq_true] at h
+  refine ⟨?_, ?_⟩
+  · simpa [hb1] using within_sound (hm _ (by simp) _ hx) h.1
+  · simpa [hb2] using within_sound (hm _ (by simp) _ hx) h.2
 
 end TensorEngine.LearningRateTransfer.Instance.Window.Check

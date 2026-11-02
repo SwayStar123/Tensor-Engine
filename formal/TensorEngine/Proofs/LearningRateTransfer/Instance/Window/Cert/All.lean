@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.BaseOk
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.Lo0
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.Lo1
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.Lo2
@@ -8,6 +9,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.Hi0
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.Hi1
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.Hi2
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.Hi3
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.Hi4
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.End3
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.End5
 
@@ -18,7 +20,7 @@ namespace TensorEngine.LearningRateTransfer.Instance.Window.Check.Data
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
 
 /-- The order-one window certificate. -/
-def cert : Cert := ⟨qCh, betaCh, [lo0, lo1, lo2, lo3, lo4, lo5], [hi0, hi1, hi2, hi3], end3, end5⟩
+def cert : Cert := ⟨qCh, betaCh, [lo0, lo1, lo2, lo3, lo4, lo5], [hi0, hi1, hi2, hi3, hi4], end3, end5⟩
 
 theorem cert_ok : cert.Ok := by
   refine ⟨qCh_ok, betaCh_ok, ?_, ?_, end3_ok, end5_ok⟩
@@ -28,7 +30,7 @@ theorem cert_ok : cert.Ok := by
     exacts [lo0_ok, lo1_ok, lo2_ok, lo3_ok, lo4_ok, lo5_ok]
   · intro sl h
     simp only [cert, List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with rfl | rfl | rfl | rfl
-    exacts [hi0_ok, hi1_ok, hi2_ok, hi3_ok]
+    rcases h with rfl | rfl | rfl | rfl | rfl
+    exacts [hi0_ok, hi1_ok, hi2_ok, hi3_ok, hi4_ok]
 
 end TensorEngine.LearningRateTransfer.Instance.Window.Check.Data

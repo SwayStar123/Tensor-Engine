@@ -1,8 +1,10 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Integrands
 
-/-! Midpoint-rule enclosures of Gaussian expectations (p4b §4.2–§4.3): a leaf check per dyadic cell of [0, 8], chunks
-of consecutive cells with claimed partial sums, channels composing chunks over [0, 8] with the Gaussian tail, and the
-certificate format (`Cert`) whose `Cert.Ok` the generated files `Window/Cert/*` prove by `decide +kernel`. -/
+/-! Enclosures of Gaussian expectations (p4b §4.2–§4.3) for all output slots of a program at once: per dyadic cell of
+[0, 8] the midpoint rule (the value at the midpoint, the error from the jet over the cell) or the flat rule (the
+width times an enclosure over the whole cell), chunks of consecutive cells with claimed partial sums, channels
+composing chunks over [0, 8] with the Gaussian tail, the certificate format (`Cert`) whose `Cert.Ok` the generated
+files `Window/Cert/*` prove by `decide +kernel`, and the node check (12) they also prove. -/
 
 open MeasureTheory ProbabilityTheory Set
 
@@ -14,60 +16,117 @@ def G : ℕ := 20
 /-- The grid point n·2^−G at precision P. -/
 def gridPt (n : ℕ) : ℤ := n * Ival.pow2 (P - G)
 
-/-- Enclosure of ∫ over the cell [a, b]·2^−G: h·f(m) ± (h³/24)·2·sup|J2|, J2 the jet's half second derivative. -/
-def cellBound (box : List Ival) (p : List Instr) (a b : ℕ) : Option Ival :=
+/-- Componentwise inclusion of two lists of intervals of the same length. -/
+def boxSub : List Ival → List Ival → Bool
+  | [], [] => true
+  | I :: is, J :: js => I.subset J && boxSub is js
+  | _, _ => false
+
+/-- The midpoint rule on a cell of width w·2^−G: h·V ± (h³/24)·2·sup|J2|, V ∋ f(m), A the jet over the cell. -/
+def midOf (w : ℤ) (V : Ival) (A : IJ) : Ival :=
+  let e := Ival.cdiv (A.d2.mag * (w * w * w)) (12 * Ival.pow2 (3 * G))
+  ⟨(V.lo * w) >>> G - e, Ival.ce G (V.hi * w) + e⟩
+
+/-- The flat rule on a cell of width w·2^−G: h·I, I ∋ f over the cell. -/
+def flatOf (w : ℤ) (I : Ival) : Ival := ⟨(I.lo * w) >>> G, Ival.ce G (I.hi * w)⟩
+
+/-- Enclosures of the integrals of the output slots ks over the cell [a, b]·2^−G by the flat or the midpoint rule. -/
+def cellBound (box : List Ival) (p : List Instr) (ks : List ℕ) (flat : Bool) (a b : ℕ) : Option (List Ival) :=
   if a < b then
-    ((ivalOps box ⟨((a + b : ℕ) : ℤ) * Ival.pow2 (P - G - 1), ((a + b : ℕ) : ℤ) * Ival.pow2 (P - G - 1)⟩).eval
-      p).bind fun V => ((jetIOps box ⟨gridPt a, gridPt b⟩).eval p).map fun A =>
-        let w : ℤ := (b : ℤ) - a
-        let e := Ival.cdiv (A.d2.mag * (w * w * w)) (12 * Ival.pow2 (3 * G))
-        ⟨(V.lo * w) >>> G - e, Ival.ce G (V.hi * w) + e⟩
+    bif flat then ((ivalOps box ⟨gridPt a, gridPt b⟩).outs p ks).map (List.map (flatOf ((b : ℤ) - a)))
+    else ((ivalOps box ⟨((a + b : ℕ) : ℤ) * Ival.pow2 (P - G - 1), ((a + b : ℕ) : ℤ) * Ival.pow2 (P - G - 1)⟩).outs
+      p ks).bind fun Vs => ((jetIOps box ⟨gridPt a, gridPt b⟩).outs p ks).map (List.zipWith (midOf ((b : ℤ) - a)) Vs)
   else none
 
-/-- The sum of the cell enclosures over the consecutive grid points a, pts. -/
-def chunkSum (box : List Ival) (p : List Instr) : ℕ → List ℕ → Option Ival
-  | _, [] => some Ival.zero
-  | a, b :: pts => (cellBound box p a b).bind fun I => (chunkSum box p b pts).map (Ival.add I)
+/-- The sums of the cell enclosures over the consecutive grid points a, pts. -/
+def chunkSum (box : List Ival) (p : List Instr) (ks : List ℕ) (flat : Bool) : ℕ → List ℕ → Option (List Ival)
+  | _, [] => some (ks.map fun _ => Ival.zero)
+  | a, b :: pts =>
+    (cellBound box p ks flat a b).bind fun I => (chunkSum box p ks flat b pts).map (List.zipWith Ival.add I)
 
 /-- The last of a, pts. -/
 def lastPt : ℕ → List ℕ → ℕ
   | a, [] => a
   | _, b :: pts => lastPt b pts
 
-/-- Consecutive cells from `start` through `pts` with a claimed enclosure of their integral. -/
+/-- Consecutive cells from `start` through `pts`, all by the flat or all by the midpoint rule, with claimed enclosures
+of the integrals of the output slots over them. -/
 structure Chunk where
   start : ℕ
   pts : List ℕ
-  claim : Ival
+  flat : Bool
+  claim : List Ival
 
 /-- The leaf check of a chunk. -/
-def Chunk.check (box : List Ival) (p : List Instr) (c : Chunk) : Bool :=
-  match chunkSum box p c.start c.pts with
-  | some I => I.subset c.claim
+def Chunk.check (box : List Ival) (p : List Instr) (ks : List ℕ) (c : Chunk) : Bool :=
+  match chunkSum box p ks c.flat c.start c.pts with
+  | some I => boxSub I c.claim
   | none => false
 
-/-- The sum of the claims of contiguous chunks from a to 8. -/
-def chainSum : ℕ → List Chunk → Option Ival
-  | a, [] => if a = 8 * Nat.pow 2 G then some Ival.zero else none
-  | a, c :: cs => if c.start = a then (chainSum (lastPt c.start c.pts) cs).map (Ival.add c.claim) else none
+/-- The sums of the claims of contiguous chunks from a to 8. -/
+def chainSum (ks : List ℕ) : ℕ → List Chunk → Option (List Ival)
+  | a, [] => if a = 8 * Nat.pow 2 G then some (ks.map fun _ => Ival.zero) else none
+  | a, c :: cs => if c.start = a then (chainSum ks (lastPt c.start c.pts) cs).map (List.zipWith Ival.add c.claim)
+    else none
 
 /-- 2·I ± 2^−40: the Gaussian expectation from ∫_0^8 g φ (`GaussianTail`). -/
 def gaussIval (I : Ival) : Ival := ⟨2 * I.lo - Ival.pow2 (P - 40), 2 * I.hi + Ival.pow2 (P - 40)⟩
 
-/-- Chunks covering [0, 8] and an enclosure of the Gaussian expectation. -/
+/-- Chunks covering [0, 8] and enclosures of the Gaussian expectations of the output slots. -/
 structure Channel where
   chunks : List Chunk
-  total : Ival
+  total : List Ival
+
+/-- The i-th total. -/
+def Channel.val (ch : Channel) (i : ℕ) : Ival := nth Ival.zero ch.total i
 
 /-- The chunks are contiguous over [0, 8] and their claims give `total`. -/
-def Channel.chainOk (ch : Channel) : Bool :=
-  match chainSum 0 ch.chunks with
-  | some I => (gaussIval I).subset ch.total
+def Channel.chainOk (ks : List ℕ) (ch : Channel) : Bool :=
+  match chainSum ks 0 ch.chunks with
+  | some I => boxSub (I.map gaussIval) ch.total
   | none => false
 
-/-- A channel is certified for a program and parameter box. -/
-def Channel.Ok (box : List Ival) (p : List Instr) (ch : Channel) : Prop :=
-  ch.chainOk = true ∧ ∀ c ∈ ch.chunks, c.check box p = true
+/-- A channel is certified for a program, its output slots and a parameter box. -/
+def Channel.Ok (box : List Ival) (p : List Instr) (ks : List ℕ) (ch : Channel) : Prop :=
+  ch.chainOk ks = true ∧ ∀ c ∈ ch.chunks, c.check box p ks = true
+
+/-! ### Lists -/
+
+lemma forall₂_map_same {α β : Type} {R : α → β → Prop} {f : α → β} {l : List α} :
+    List.Forall₂ R l (l.map f) ↔ ∀ a ∈ l, R a (f a) := by
+  rw [List.forall₂_map_right_iff, List.forall₂_same]
+
+lemma forall₂_zipWith {α β γ δ : Type} {P : α → β → Prop} {Q : α → γ → Prop} {R : α → δ → Prop}
+    {f : β → γ → δ} : ∀ {as : List α} {bs : List β} {cs : List γ}, (∀ a ∈ as, ∀ b c, P a b → Q a c → R a (f b c)) →
+      List.Forall₂ P as bs → List.Forall₂ Q as cs → List.Forall₂ R as (List.zipWith f bs cs)
+  | _, _, _, _, .nil, .nil => .nil
+  | _, _, _, H, .cons h1 t1, .cons h2 t2 =>
+    .cons (H _ List.mem_cons_self _ _ h1 h2) (forall₂_zipWith (fun a ha => H a (List.mem_cons_of_mem _ ha)) t1 t2)
+
+/-- Two relations from the same list give one between their right lists. -/
+lemma forall₂_comb {α β γ : Type} {P : α → β → Prop} {Q : α → γ → Prop} {R : β → γ → Prop} :
+    ∀ {as : List α} {bs : List β} {cs : List γ}, (∀ a, ∀ b ∈ bs, ∀ c, P a b → Q a c → R b c) →
+      List.Forall₂ P as bs → List.Forall₂ Q as cs → List.Forall₂ R bs cs
+  | _, _, _, _, .nil, .nil => .nil
+  | _, _, _, H, .cons h1 t1, .cons h2 t2 =>
+    .cons (H _ _ List.mem_cons_self _ h1 h2) (forall₂_comb (fun a b hb => H a b (List.mem_cons_of_mem _ hb)) t1 t2)
+
+lemma forall₂_exists {α β : Type} {R : α → β → Prop} :
+    ∀ {as : List α} {bs : List β}, List.Forall₂ R as bs → ∀ a ∈ as, ∃ b ∈ bs, R a b
+  | _, _, .cons h _, _, .head _ => ⟨_, List.mem_cons_self, h⟩
+  | _, _, .cons _ t, a, .tail _ ha => by
+    obtain ⟨b, hb, h⟩ := forall₂_exists t a ha
+    exact ⟨b, List.mem_cons_of_mem _ hb, h⟩
+
+lemma boxSub_forall₂ {α : Type} {f : α → ℝ} :
+    ∀ {as : List α} {l box : List Ival}, List.Forall₂ (fun a (I : Ival) => I.Mem (f a)) as l →
+      boxSub l box = true → List.Forall₂ (fun a (J : Ival) => J.Mem (f a)) as box
+  | _, [], [], h, _ => h
+  | _, _ :: _, _ :: _, .cons h hl, hs => by
+    simp only [boxSub, Bool.and_eq_true] at hs
+    exact .cons (Ival.subset_sound hs.1 h) (boxSub_forall₂ hl hs.2)
+  | _, [], _ :: _, _, hs => by simp [boxSub] at hs
+  | _, _ :: _, [], _, hs => by simp [boxSub] at hs
 
 /-! ### Soundness -/
 
@@ -82,36 +141,58 @@ lemma mid_div (a b : ℕ) :
   push_cast
   ring
 
-/-- A cell enclosure contains the integral over the cell, on which the program's function is continuous. -/
-theorem cellBound_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {a b : ℕ} {I : Ival}
-    (hρ : InBox box ρ) (h : cellBound box p a b = some I) :
-    a < b ∧ I.Mem (∫ x in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, denote p ρ x) ∧
-      ContinuousOn (denote p ρ) (Icc ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G)) := by
-  unfold cellBound at h
-  split_ifs at h with hab
-  obtain ⟨V, hV, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨A, hA, rfl⟩ := Option.map_eq_some_iff.mp h
+lemma width_div (a b : ℕ) : (b : ℝ) / 2 ^ G - a / 2 ^ G = ((((b : ℤ) - a : ℤ)) : ℝ) / 2 ^ G := by
+  push_cast
+  ring
+
+/-- The rounded multiple of an interval by w·2^−G = h contains what lies between the h-multiples of its ends. -/
+lemma scale_mem {I : Ival} {w : ℤ} {h y : ℝ} (hh : h = (w : ℝ) / 2 ^ G)
+    (hlo : (I.lo : ℝ) / 2 ^ P * h ≤ y) (hhi : y ≤ (I.hi : ℝ) / 2 ^ P * h) :
+    (((I.lo * w) >>> G : ℤ) : ℝ) / 2 ^ P ≤ y ∧ y ≤ (Ival.ce G (I.hi * w) : ℝ) / 2 ^ P := by
+  have hp : (0 : ℝ) < 2 ^ P := Ival.two_pow_pos P
+  constructor
+  · calc _ ≤ ((I.lo * w : ℤ) : ℝ) / 2 ^ G / 2 ^ P := div_le_div_of_nonneg_right (Ival.shiftRight_le _ _) hp.le
+      _ = (I.lo : ℝ) / 2 ^ P * h := by
+          rw [hh, Int.cast_mul]
+          ring
+      _ ≤ y := hlo
+  · calc y ≤ (I.hi : ℝ) / 2 ^ P * h := hhi
+      _ = ((I.hi * w : ℤ) : ℝ) / 2 ^ G / 2 ^ P := by
+          rw [hh, Int.cast_mul]
+          ring
+      _ ≤ _ := div_le_div_of_nonneg_right (Ival.le_ce _ _) hp.le
+
+/-- The flat rule: h times an enclosure over the cell encloses the integral of a continuous function. -/
+theorem flatOf_mem {f : ℝ → ℝ} (hf : Continuous f) {a b : ℕ} (hab : a < b) {I : Ival}
+    (hI : ∀ x ∈ Icc ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G), I.Mem (f x)) :
+    (flatOf ((b : ℤ) - a) I).Mem (∫ x in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, f x) := by
+  set l : ℝ := (a : ℝ) / 2 ^ G
+  set r : ℝ := (b : ℝ) / 2 ^ G
+  have hlr : l ≤ r := div_le_div_of_nonneg_right (by exact_mod_cast hab.le) (Ival.two_pow_pos G).le
+  have hi := hf.intervalIntegrable (μ := volume) l r
+  have h1 := intervalIntegral.integral_mono_on hlr intervalIntegrable_const hi fun x hx => (hI x hx).1
+  have h2 := intervalIntegral.integral_mono_on hlr hi intervalIntegrable_const fun x hx => (hI x hx).2
+  rw [intervalIntegral.integral_const, smul_eq_mul] at h1 h2
+  exact scale_mem (h := r - l) (width_div a b) (by linarith) (by linarith)
+
+/-- The midpoint rule: a cell enclosure contains the integral over the cell. -/
+theorem midOf_mem (hM : MidpointRule) {p : List Instr} {ρ : ℕ → ℝ} {k a b : ℕ} (hab : a < b) {V : Ival} {A : IJ}
+    (hV : V.Mem (denote p k ρ (((a : ℝ) / 2 ^ G + b / 2 ^ G) / 2)))
+    (hA : JetMem p ρ ⟨gridPt a, gridPt b⟩ k A) :
+    (midOf ((b : ℤ) - a) V A).Mem (∫ x in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, denote p k ρ x) := by
   set l : ℝ := (a : ℝ) / 2 ^ G
   set r : ℝ := (b : ℝ) / 2 ^ G
   have hp : (0 : ℝ) < 2 ^ P := Ival.two_pow_pos P
-  have hg : (0 : ℝ) < 2 ^ G := Ival.two_pow_pos G
-  have hlr : l < r := div_lt_div_of_pos_right (by exact_mod_cast hab) hg
+  have hlr : l < r := div_lt_div_of_pos_right (by exact_mod_cast hab) (Ival.two_pow_pos G)
   have hcell : ∀ x ∈ Icc l r, Ival.Mem ⟨gridPt a, gridPt b⟩ x := fun x hx =>
     ⟨by rw [grid_div]; exact hx.1, by rw [grid_div]; exact hx.2⟩
-  have hm := ival_mem hρ (x := (l + r) / 2) ⟨by rw [mid_div], by rw [mid_div]⟩ hV
-  have hjet := fun x hx => jet_mem hρ hA (hcell x hx)
-  have hmid := hM (denote p ρ) (deriv1 p ρ) (fun x => 2 * deriv2 p ρ x) l r (2 * (A.d2.mag / 2 ^ P)) hlr.le
+  have hjet := fun x hx => hA x (hcell x hx)
+  have hmid := hM (denote p k ρ) (deriv1 p k ρ) (fun x => 2 * deriv2 p k ρ x) l r (2 * (A.d2.mag / 2 ^ P)) hlr.le
     (fun x hx => (hjet x hx).2.2.2.1) (fun x hx => (hjet x hx).2.2.2.2) (fun x hx => by
       rw [abs_mul, abs_two]
       exact mul_le_mul_of_nonneg_left (Ival.abs_le_mag (hjet x hx).2.2.1) (by norm_num))
-  refine ⟨hab, ?_, fun x hx => ((hjet x hx).2.2.2.1.continuousAt).continuousWithinAt⟩
-  dsimp only
   set e := Ival.cdiv (A.d2.mag * (((b : ℤ) - a) * ((b : ℤ) - a) * ((b : ℤ) - a))) (12 * Ival.pow2 (3 * G))
-  have hrl : r - l = ((b : ℝ) - a) / 2 ^ G := by
-    simp only [l, r]
-    ring
-  have hrl0 : 0 ≤ r - l := by linarith
-  have hw : ((((b : ℤ) - a : ℤ)) : ℝ) = (b : ℝ) - a := by push_cast; ring
+  have hrl : r - l = ((((b : ℤ) - a : ℤ)) : ℝ) / 2 ^ G := width_div a b
   have he : 2 * ((A.d2.mag : ℝ) / 2 ^ P) * (r - l) ^ 3 / 24 ≤ (e : ℝ) / 2 ^ P := by
     refine le_trans (le_of_eq ?_) (div_le_div_of_nonneg_right (Ival.le_cdiv _ _ (by
       rw [Ival.pow2_eq]; positivity)) hp.le)
@@ -119,106 +200,126 @@ theorem cellBound_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {
     push_cast
     norm_num [G, P]
     ring
-  obtain ⟨hm1, hm2⟩ := hm
-  have hlo : (((V.lo * ((b : ℤ) - a)) >>> G : ℤ) : ℝ) / 2 ^ P ≤ (r - l) * denote p ρ ((l + r) / 2) :=
-    calc _ ≤ ((V.lo * ((b : ℤ) - a) : ℤ) : ℝ) / 2 ^ G / 2 ^ P :=
-          div_le_div_of_nonneg_right (Ival.shiftRight_le _ _) hp.le
-      _ = (V.lo : ℝ) / 2 ^ P * (r - l) := by
-          rw [hrl, Int.cast_mul, hw]
-          ring
-      _ ≤ denote p ρ ((l + r) / 2) * (r - l) := mul_le_mul_of_nonneg_right hm1 hrl0
-      _ = _ := mul_comm _ _
-  have hhi : (r - l) * denote p ρ ((l + r) / 2) ≤ (Ival.ce G (V.hi * ((b : ℤ) - a)) : ℝ) / 2 ^ P :=
-    calc _ = denote p ρ ((l + r) / 2) * (r - l) := mul_comm _ _
-      _ ≤ (V.hi : ℝ) / 2 ^ P * (r - l) := mul_le_mul_of_nonneg_right hm2 hrl0
-      _ = ((V.hi * ((b : ℤ) - a) : ℤ) : ℝ) / 2 ^ G / 2 ^ P := by
-          rw [hrl, Int.cast_mul, hw]
-          ring
-      _ ≤ _ := div_le_div_of_nonneg_right (Ival.le_ce _ _) hp.le
+  obtain ⟨hlo, hhi⟩ := scale_mem hrl (y := (r - l) * denote p k ρ ((l + r) / 2))
+    (by rw [mul_comm (r - l)]; exact mul_le_mul_of_nonneg_right hV.1 (by linarith))
+    (by rw [mul_comm (r - l)]; exact mul_le_mul_of_nonneg_right hV.2 (by linarith))
   rw [abs_le] at hmid
   constructor
-  · rw [Int.cast_sub, sub_div]
+  · simp only [midOf, Int.cast_sub, sub_div]
     linarith [hmid.1]
-  · rw [Int.cast_add, add_div]
+  · simp only [midOf, Int.cast_add, add_div]
     linarith [hmid.2]
 
-/-- A chunk sum contains the integral over the chunk. -/
-theorem chunkSum_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} (hρ : InBox box ρ) :
-    ∀ (pts : List ℕ) (a : ℕ) {I : Ival}, chunkSum box p a pts = some I →
-      I.Mem (∫ x in (a : ℝ) / 2 ^ G..(lastPt a pts : ℝ) / 2 ^ G, denote p ρ x) ∧ a ≤ lastPt a pts ∧
-        IntervalIntegrable (denote p ρ) volume ((a : ℝ) / 2 ^ G) ((lastPt a pts : ℝ) / 2 ^ G)
-  | [], a, I, h => by
+/-- The cell enclosures of the output slots contain their integrals over the cell. -/
+theorem cellBound_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ}
+    (hρ : InBox box ρ) (hc : ∀ k ∈ ks, Continuous (denote p k ρ)) {flat : Bool} {a b : ℕ} {Is : List Ival}
+    (h : cellBound box p ks flat a b = some Is) :
+    a < b ∧ ∃ F : ℕ → Ival, Is = ks.map F ∧
+      ∀ k ∈ ks, (F k).Mem (∫ x in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, denote p k ρ x) := by
+  unfold cellBound at h
+  split_ifs at h with hab
+  refine ⟨hab, ?_⟩
+  have hcell : ∀ x ∈ Icc ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G), Ival.Mem ⟨gridPt a, gridPt b⟩ x := fun x hx =>
+    ⟨by rw [grid_div]; exact hx.1, by rw [grid_div]; exact hx.2⟩
+  cases flat with
+  | true =>
+    obtain ⟨Js, hJs, rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨F, rfl, hF⟩ := ival_mem hρ hJs
+    exact ⟨_, List.map_map, fun k hk => flatOf_mem (hc k hk) hab fun x hx => hF k hk x (hcell x hx)⟩
+  | false =>
+    obtain ⟨Vs, hVs, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨As, hAs, rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨F, rfl, hF⟩ := ival_mem hρ hVs
+    obtain ⟨H, rfl, hH⟩ := jet_mem hρ hAs
+    refine ⟨fun k => midOf ((b : ℤ) - a) (F k) (H k), by rw [List.zipWith_map, List.zipWith_self], fun k hk => ?_⟩
+    exact midOf_mem hM hab (hF k hk _ ⟨by rw [mid_div], by rw [mid_div]⟩) (hH k hk)
+
+/-- A chunk sum contains the integrals over the chunk. -/
+theorem chunkSum_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ}
+    (hρ : InBox box ρ) (hc : ∀ k ∈ ks, Continuous (denote p k ρ)) {flat : Bool} :
+    ∀ (pts : List ℕ) (a : ℕ) {Is : List Ival}, chunkSum box p ks flat a pts = some Is →
+      a ≤ lastPt a pts ∧ ∃ F : ℕ → Ival, Is = ks.map F ∧
+        ∀ k ∈ ks, (F k).Mem (∫ x in (a : ℝ) / 2 ^ G..(lastPt a pts : ℝ) / 2 ^ G, denote p k ρ x)
+  | [], a, Is, h => by
     obtain rfl := (Option.some_inj.mp h).symm
-    exact ⟨by simpa [lastPt] using Ival.mem_zero, le_rfl, IntervalIntegrable.refl⟩
-  | b :: pts, a, I, h => by
+    exact ⟨le_rfl, fun _ => Ival.zero, rfl, fun k _ => by simpa [lastPt] using Ival.mem_zero⟩
+  | b :: pts, a, Is, h => by
     obtain ⟨J, hJ, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨K, hK, rfl⟩ := Option.map_eq_some_iff.mp h
-    obtain ⟨hab, hJm, hcont⟩ := cellBound_mem hM hρ hJ
-    obtain ⟨hKm, hb, hKi⟩ := chunkSum_mem hM hρ pts b hK
-    have hg : (0 : ℝ) < 2 ^ G := Ival.two_pow_pos G
-    have hle : (a : ℝ) / 2 ^ G ≤ b / 2 ^ G := div_le_div_of_nonneg_right (by exact_mod_cast hab.le) hg.le
-    have hJi : IntervalIntegrable (denote p ρ) volume ((a : ℝ) / 2 ^ G) (b / 2 ^ G) :=
-      (hcont.mono (by rw [uIcc_of_le hle])).intervalIntegrable
-    refine ⟨?_, hab.le.trans hb, hJi.trans hKi⟩
-    rw [lastPt, ← intervalIntegral.integral_add_adjacent_intervals hJi hKi]
-    exact Ival.memAt_add hJm hKm
+    obtain ⟨hab, F, rfl, hF⟩ := cellBound_mem hM hρ hc hJ
+    obtain ⟨hb, H, rfl, hH⟩ := chunkSum_mem hM hρ hc pts b hK
+    refine ⟨hab.le.trans hb, fun k => (F k).add (H k), by rw [List.zipWith_map, List.zipWith_self], fun k hk => ?_⟩
+    rw [lastPt, ← intervalIntegral.integral_add_adjacent_intervals ((hc k hk).intervalIntegrable _ _)
+      ((hc k hk).intervalIntegrable _ _)]
+    exact Ival.memAt_add (hF k hk) (hH k hk)
 
-/-- Contiguous checked chunks: the claims sum to an enclosure of the integral from a to 8. -/
-theorem chainSum_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} (hρ : InBox box ρ) :
-    ∀ (cs : List Chunk) (a : ℕ) {I : Ival}, chainSum a cs = some I → (∀ c ∈ cs, c.check box p = true) →
-      I.Mem (∫ x in (a : ℝ) / 2 ^ G..8, denote p ρ x) ∧
-        IntervalIntegrable (denote p ρ) volume ((a : ℝ) / 2 ^ G) 8
-  | [], a, I, h, _ => by
+/-- Contiguous checked chunks: the claims sum to enclosures of the integrals from a to 8. -/
+theorem chainSum_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ}
+    (hρ : InBox box ρ) (hc : ∀ k ∈ ks, Continuous (denote p k ρ)) :
+    ∀ (cs : List Chunk) (a : ℕ) {Is : List Ival}, chainSum ks a cs = some Is → (∀ c ∈ cs, c.check box p ks = true) →
+      List.Forall₂ (fun k (I : Ival) => I.Mem (∫ x in (a : ℝ) / 2 ^ G..8, denote p k ρ x)) ks Is
+  | [], a, Is, h, _ => by
     simp only [chainSum] at h
     split_ifs at h with ha
     obtain rfl := (Option.some_inj.mp h).symm
     have h8 : (a : ℝ) / 2 ^ G = 8 := by
       rw [ha]
       norm_num [G]
-    rw [h8]
-    exact ⟨by simpa using Ival.mem_zero, IntervalIntegrable.refl⟩
-  | c :: cs, a, I, h, hc => by
+    refine forall₂_map_same.mpr fun k _ => ?_
+    rw [h8, intervalIntegral.integral_same]
+    exact Ival.mem_zero
+  | c :: cs, a, Is, h, hcs => by
     simp only [chainSum] at h
     split_ifs at h with ha
     obtain ⟨K, hK, rfl⟩ := Option.map_eq_some_iff.mp h
-    have hchk := hc c (List.mem_cons_self ..)
+    have hchk := hcs c (List.mem_cons_self ..)
     unfold Chunk.check at hchk
     split at hchk
     case h_2 => exact absurd hchk (by decide)
     rename_i J hJ
-    obtain ⟨hJm, -, hJi⟩ := chunkSum_mem hM hρ c.pts c.start hJ
-    obtain ⟨hKm, hKi⟩ := chainSum_mem hM hρ cs _ hK fun c' hc' => hc c' (List.mem_cons_of_mem _ hc')
+    obtain ⟨-, F, rfl, hF⟩ := chunkSum_mem hM hρ hc c.pts c.start hJ
+    have hclaim := boxSub_forall₂ (f := fun k => ∫ x in (c.start : ℝ) / 2 ^ G..(lastPt c.start c.pts : ℝ) / 2 ^ G,
+      denote p k ρ x) (forall₂_map_same.mpr hF) hchk
+    have hrest := chainSum_mem hM hρ hc cs _ hK fun c' hc' => hcs c' (List.mem_cons_of_mem _ hc')
     rw [← ha]
-    refine ⟨?_, hJi.trans hKi⟩
-    rw [← intervalIntegral.integral_add_adjacent_intervals hJi hKi]
-    exact Ival.memAt_add (Ival.subset_sound hchk hJm) hKm
+    refine forall₂_zipWith (fun k hk I J hI hJ => ?_) hclaim hrest
+    rw [← intervalIntegral.integral_add_adjacent_intervals ((hc k hk).intervalIntegrable _ _)
+      ((hc k hk).intervalIntegrable _ _)]
+    exact Ival.memAt_add hI hJ
 
-/-- A certified channel encloses the Gaussian expectation of a regular integrand computed by its program. -/
-theorem Channel.mem (hM : MidpointRule) (hT : GaussianTail) {g : ℝ → ℝ} (hg : Regular g) {box : List Ival}
-    {ρ : ℕ → ℝ} {p : List Instr} (hρ : InBox box ρ) (hden : ∀ x, denote p ρ x = g x * gaussianPDFReal 0 1 x)
-    {ch : Channel} (h : ch.Ok box p) : ch.total.Mem (∫ x, g x ∂γ) := by
+/-- A certified channel encloses the Gaussian expectations of the regular integrands its output slots compute. -/
+theorem Channel.mem (hM : MidpointRule) (hT : GaussianTail) {gs : List (ℝ → ℝ)} (hg : ∀ g ∈ gs, Regular g)
+    {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ} (hρ : InBox box ρ) (hden : Computes p ks ρ gs)
+    {ch : Channel} (h : ch.Ok box p ks) : List.Forall₂ (fun g (I : Ival) => I.Mem (∫ x, g x ∂γ)) gs ch.total := by
   obtain ⟨hc, hk⟩ := h
+  have hφ : Continuous (gaussianPDFReal 0 1) := by
+    unfold gaussianPDFReal
+    fun_prop
+  have hcont : ∀ k ∈ ks, Continuous (denote p k ρ) := fun k hk => by
+    obtain ⟨g, hgm, hkg⟩ := forall₂_exists hden k hk
+    rw [show denote p k ρ = fun x => g x * gaussianPDFReal 0 1 x from funext hkg]
+    exact (hg g hgm).1.mul hφ
   unfold Channel.chainOk at hc
   split at hc
   case h_2 => exact absurd hc (by decide)
   rename_i I hI
-  have hm := (chainSum_mem hM hρ ch.chunks 0 hI hk).1
-  simp only [CharP.cast_eq_zero, zero_div] at hm
-  rw [show denote p ρ = fun x => g x * gaussianPDFReal 0 1 x from funext hden] at hm
-  beta_reduce at hm
-  have ht := abs_le.mp (hT g hg.1 hg.2.1 hg.2.2)
+  refine boxSub_forall₂ (f := fun g : ℝ → ℝ => ∫ x, g x ∂γ) (List.forall₂_map_right_iff.mpr (forall₂_comb
+    (fun k g hgm J hkg hJ => ?_) hden (chainSum_mem hM hρ hcont ch.chunks 0 hI hk))) hc
+  simp only [CharP.cast_eq_zero, zero_div, show denote p k ρ = fun x => g x * gaussianPDFReal 0 1 x from
+    funext hkg] at hJ
+  have ht := abs_le.mp (hT g (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2)
   have h40 : (Ival.pow2 (P - 40) : ℝ) / 2 ^ P = 2 ^ (-40 : ℤ) := by
     simp only [Ival.pow2_eq, P]
     norm_num
   rw [zpow_neg, zpow_ofNat] at ht h40
-  refine Ival.subset_sound hc ⟨?_, ?_⟩
+  constructor
   · simp only [gaussIval, Int.cast_sub, Int.cast_mul, sub_div, h40]
-    have := hm.1
+    have := hJ.1
     push_cast
     rw [mul_div_assoc]
     linarith [ht.1]
   · simp only [gaussIval, Int.cast_add, Int.cast_mul, add_div, h40]
-    have := hm.2
+    have := hJ.2
     push_cast
     rw [mul_div_assoc]
     linarith [ht.2]
@@ -240,24 +341,18 @@ lemma inBox_params : ∀ {box : List Ival} {l : List ℝ}, List.Forall₂ (fun I
 /-- The parameter box (β, s) at one step s. -/
 def pointBox (Iβ : Ival) (s : ℚ) : List Ival := [Iβ, Ival.ofRat s s]
 
-/-- A slab [a, b] with centre s0: channels of C̃, ∫ qInt, D̃ at s0 and of C̃′, Q̃′, D̃′ over the slab. -/
+/-- A slab [a, b] with centre s0: the channel of C̃, ∫ qInt, D̃ at s0 and that of C̃′, Q̃′, D̃′ over the slab. -/
 structure Slab where
   a : ℚ
   b : ℚ
   s0 : ℚ
-  c0 : Channel
-  q0 : Channel
-  d0 : Channel
-  c1 : Channel
-  q1 : Channel
-  d1 : Channel
+  pt : Channel
+  der : Channel
 
-/-- An endpoint s: channels of C̃, ∫ qInt, D̃ at s, the outer parameter box and the channel of F̃. -/
+/-- An endpoint s: the channel of C̃, ∫ qInt, D̃ at s, the outer parameter box and the channel of F̃. -/
 structure Endpoint where
   s : ℚ
-  c : Channel
-  q : Channel
-  d : Channel
+  pt : Channel
   box : List Ival
   f : Channel
 
@@ -272,18 +367,33 @@ structure Cert where
 
 /-- The channels of a slab are certified. -/
 def Slab.Ok (Iβ : Ival) (sl : Slab) : Prop :=
-  sl.c0.Ok (pointBox Iβ sl.s0) cIntProg ∧ sl.q0.Ok (pointBox Iβ sl.s0) qIntProg ∧
-    sl.d0.Ok (pointBox Iβ sl.s0) dIntProg ∧ sl.c1.Ok [Iβ, Ival.ofRat sl.a sl.b] cInt'Prog ∧
-    sl.q1.Ok [Iβ, Ival.ofRat sl.a sl.b] qInt'Prog ∧ sl.d1.Ok [Iβ, Ival.ofRat sl.a sl.b] dInt'Prog
+  sl.pt.Ok (pointBox Iβ sl.s0) innerProg innerOuts ∧ sl.der.Ok [Iβ, Ival.ofRat sl.a sl.b] inner'Prog inner'Outs
 
 /-- The channels of an endpoint are certified. -/
 def Endpoint.Ok (Iβ : Ival) (ep : Endpoint) : Prop :=
-  ep.c.Ok (pointBox Iβ ep.s) cIntProg ∧ ep.q.Ok (pointBox Iβ ep.s) qIntProg ∧
-    ep.d.Ok (pointBox Iβ ep.s) dIntProg ∧ ep.f.Ok ep.box outerProg
+  ep.pt.Ok (pointBox Iβ ep.s) innerProg innerOuts ∧ ep.f.Ok ep.box outerProg outerOuts
 
 /-- Every channel of the certificate is certified. -/
 def Cert.Ok (c : Cert) : Prop :=
-  c.q.Ok [] qProg ∧ c.beta.Ok [c.q.total] betaProg ∧ (∀ sl ∈ c.lo, sl.Ok c.beta.total) ∧
-    (∀ sl ∈ c.hi, sl.Ok c.beta.total) ∧ c.e3.Ok c.beta.total ∧ c.e5.Ok c.beta.total
+  c.q.Ok [] qProg qOuts ∧ c.beta.Ok [c.q.val 0] betaProg betaOuts ∧ (∀ sl ∈ c.lo, sl.Ok (c.beta.val 0)) ∧
+    (∀ sl ∈ c.hi, sl.Ok (c.beta.val 0)) ∧ c.e3.Ok (c.beta.val 0) ∧ c.e5.Ok (c.beta.val 0)
+
+/-! ### The node checks -/
+
+/-- Strictly within ±3/8192. -/
+def within (I : Ival) : Bool := I.loGt (-3 / 8192) && I.hiLt (3 / 8192)
+
+/-- Both node differences at j/32 lie strictly within ±3/8192. -/
+def nodeOk (j : ℕ) : Bool :=
+  match (ivalOps [] (Ival.ofRat ((j : ℚ) / 32) ((j : ℚ) / 32))).outs nodeProg nodeOuts with
+  | some [I, J] => within I && within J
+  | _ => false
+
+lemma within_sound {I : Ival} {x : ℝ} (hm : I.Mem x) (h : within I = true) : |x| < 3 / 8192 := by
+  simp only [within, Bool.and_eq_true] at h
+  have h1 := Ival.loGt_sound h.1 hm
+  have h2 := Ival.hiLt_sound h.2 hm
+  push_cast at h1 h2
+  exact abs_lt.mpr ⟨by linarith, h2⟩
 
 end TensorEngine.LearningRateTransfer.Instance.Window.Check

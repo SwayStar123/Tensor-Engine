@@ -134,4 +134,3 @@ theorem executed_rate_of_abs_le {act dact dl : ℝ → ℝ} {κ lam η b : ℝ} 
 
 end TensorEngine.LearningRateTransfer
 
-#print axioms TensorEngine.LearningRateTransfer.executed_rate_of_abs_le

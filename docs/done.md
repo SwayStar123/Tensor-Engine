@@ -3,8 +3,8 @@
   persists as a zero-loss optimum at every T ≥ 1, set transfer on [1/4, 5], S_T ≠ {1/K} (`frozen_kernel_optimum`);
   measurable selector at every horizon.
 - **lr53-o2: order-one instance (2026-11-02).** `tanh_one_step_lr_transfer_order_one` (LrTransfer): one-step transfer at
-  y = 1 on [1, 5] ∋ 1/K, η* ∈ (3, 5), from p4b's monotonicity criterion and an exact dyadic certificate
-  (`Instance/Window/`, `tools/order_one_cert/`).
+  y = 1 on [1, 5] ∋ 1/K, η* ∈ (3, 5), selectors O_P(n^(−1/3)), from p4b's monotonicity criterion and an exact dyadic
+  certificate (`Instance/Window/`, `tools/order_one_cert/`).
 - **LR transfer: argmin sets, crossings, non-collapse (2026-11-02).** Claims `tanh_argmin_set_transfer` (no
   uniqueness, every T, t ≤ T), `tanh_crossing_zero_stability` (endpoint convergence suffices),
   `tanh_horizon_noncollapse` (slope tyK at η = 0 at every horizon, from a finite-width η^{3/2} expansion on an init

@@ -88,4 +88,3 @@ theorem order_one_pivots : ∃ lam > 0, ∀ η ∈ Icc (1 : ℝ) 5,
 
 end TensorEngine.LearningRateTransfer.Instance
 
-#print axioms TensorEngine.LearningRateTransfer.Instance.order_one_pivots

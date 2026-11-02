@@ -1,17 +1,19 @@
 """Generator of the order-one window certificate (formal/.../Window/Cert/*.lean).
 
-Mirrors bit for bit the checks of `Window/Check/Quad.lean` (midpoint cells, chunks, channels) and
-`Window/Check/Gates.lean` (slab and endpoint gates). It refines dyadic partitions of [0, 8] adaptively per channel,
+Mirrors bit for bit the checks of `Window/Check/Quad.lean` (cells by the midpoint or the flat rule for all output
+slots of a program at once, chunks, channels) and `Window/Check/Gates.lean` (slab and endpoint gates). Per channel it
+refines one dyadic partition of [0, 8] adaptively, picks per cell the rule meeting the budgets at the lower cost,
 evaluates every gate, and writes the Lean data with one `decide +kernel` theorem per chunk.
 
     python -m tools.order_one_cert.generate            # write the Lean files
     python -m tools.order_one_cert.generate --check    # verify the committed files are what it emits
+    python -m tools.order_one_cert.generate --search   # print the loosest budget scales that pass the gates
 
 `tests/test_order_one_cert.py` runs the same check (`stale`).
 """
 import argparse
-import heapq
 import sys
+import textwrap
 from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple, Optional
@@ -27,21 +29,45 @@ TOL = Fraction(1, 1024)
 CERT = Path(__file__).resolve().parents[2] / "formal/TensorEngine/Proofs/LearningRateTransfer/Instance/Window/Cert"
 MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.Window"
 
-CHUNK_CELLS = 48  # most cells per chunk (one `decide +kernel` theorem each)
+# Kernel cost model (measured): a cell costs about its program's length (instructions) times 1 for the midpoint rule
+# and FLAT_COST for the flat rule (one interval evaluation against a point evaluation and a jet); a `decide +kernel`
+# theorem adds THEOREM_COST. One check slows down as it accumulates cells, so a chunk takes consecutive cells of one
+# rule up to CHUNK_COST.
+FLAT_COST = Fraction(1, 3)
+THEOREM_COST = 13
+CHUNK_COST = 120
+# The node checks (12) at j = 0, …, NODES − 1, in blocks of NODE_BLOCK per kernel check.
+NODES = 193
+NODE_BLOCK = 16
 
-# Quadrature half-width budgets per channel kind (p4b §4.2, as a guide; the gates decide).
-BUDGET = {"q": Fraction(1, 20000), "beta": Fraction(1, 20000), "c": Fraction(1, 1500), "q0": Fraction(1, 1000),
-          "d": Fraction(1, 1500), "c1": Fraction(1, 4000), "q1": Fraction(1, 2000), "d1": Fraction(1, 4000),
-          "f": Fraction(1, 1000), "ce": Fraction(1, 5000), "qe": Fraction(1, 3000), "de": Fraction(1, 5000)}
+# Quadrature half-width budgets (p4b §4.2 as a guide; the gates decide): of q and β, of the inner integrals
+# (C̃, ∫ qInt, D̃) at a point and of their s-derivatives over a slab, and of F̃ at an endpoint.
+BUDGET_Q = BUDGET_BETA = Fraction(1, 20000)
+BUDGET_PT = (Fraction(1, 1500), Fraction(1, 1000), Fraction(1, 1500))
+BUDGET_DER = (Fraction(1, 4000), Fraction(1, 2000), Fraction(1, 4000))
+BUDGET_END = (Fraction(1, 5000), Fraction(1, 3000), Fraction(1, 5000))
+BUDGET_F = Fraction(1, 1000)
 
 
-def _slabs(*pts):
-    return [(Fraction(a), Fraction(b)) for a, b in zip(pts, pts[1:])]
+class SlabSpec(NamedTuple):
+    """A slab [a, b] and the scales of its point and slope budgets (`--search` finds the loosest passing ones)."""
+    a: Fraction
+    b: Fraction
+    pt: Fraction = Fraction(1)
+    der: Fraction = Fraction(1)
 
 
-# p4b's half-unit slabs fail the gates below 5/2 (interval dependency over s); these widths pass.
-SLABS_LO = _slabs(1, Fraction(11, 8), Fraction(7, 4), Fraction(17, 8), Fraction(5, 2), Fraction(11, 4), 3)
-SLABS_HI = _slabs(3, Fraction(7, 2), 4, Fraction(9, 2), 5)
+# The cheapest slab layouts and their loosest passing budget scales, as `--search` finds them (1/8 grid, widths up to
+# 3/4; the lower slabs only need positivity, the upper ones carry the strong gates).
+F = Fraction
+SLABS_LO = [SlabSpec(F(1), F(5, 4), F(177147, 2560), F(2187, 160)),
+    SlabSpec(F(5, 4), F(13, 8), F(2187, 160), F(81, 20)), SlabSpec(F(13, 8), F(2), F(2187, 160), F(729, 80)),
+    SlabSpec(F(2), F(9, 4), F(59049, 1280), F(243, 40)), SlabSpec(F(9, 4), F(21, 8), F(6561, 320), F(81, 20)),
+    SlabSpec(F(21, 8), F(3), F(6561, 320), F(243, 40))]
+SLABS_HI = [SlabSpec(F(3), F(27, 8), F(6561, 320), F(27, 10)), SlabSpec(F(27, 8), F(15, 4), F(6561, 320), F(81, 20)),
+    SlabSpec(F(15, 4), F(33, 8), F(6561, 320), F(81, 20)), SlabSpec(F(33, 8), F(9, 2), F(6561, 320), F(243, 40)),
+    SlabSpec(F(9, 2), F(5), F(243, 40), F(81, 20))]
+END_SCALE = {F(3): F(81, 20), F(5): F(9, 5)}  # the endpoints' budget scales, likewise
 
 
 # ---- Quad.lean ----
@@ -50,30 +76,45 @@ def grid_pt(n: int) -> int:
     return n << (dy.P - G)
 
 
-def cell_bound(prog, box, a: int, b: int) -> Optional[Ival]:
-    """`cellBound`: h·f(m) ± (h³/24)·2·sup|J2| for the cell [a, b]·2^-G."""
-    if not a < b:
-        return None
-    m = (a + b) << (dy.P - G - 1)
-    v = eval_ival(prog, box, Ival(m, m))
-    if v is None:
-        return None
-    jet = eval_jet(prog, box, Ival(grid_pt(a), grid_pt(b)))
-    if jet is None:
-        return None
-    w = b - a
+def mid_of(w: int, v: Ival, jet) -> Ival:
+    """`midOf`: h·V ± (h³/24)·2·sup|J2| on a cell of width w·2^-G."""
     e = dy.cdiv(mag(jet.d2) * (w * w * w), 12 << (3 * G))
     return Ival(((v.lo * w) >> G) - e, dy.ce(G, v.hi * w) + e)
 
 
-def chunk_sum(prog, box, start: int, pts: list[int]) -> Ival:
-    """`chunkSum`, the sum of the cell bounds over start, pts (raises on a refused cell)."""
-    total, a = dy.ZERO, start
+def flat_of(w: int, i: Ival) -> Ival:
+    """`flatOf`: h·I on a cell of width w·2^-G."""
+    return Ival((i.lo * w) >> G, dy.ce(G, i.hi * w))
+
+
+def cell_bound(prog, box, flat: bool, a: int, b: int) -> Optional[list[Ival]]:
+    """`cellBound`: the enclosures of the integrals of the output slots over the cell [a, b]·2^-G."""
+    if not a < b:
+        return None
+    cell = Ival(grid_pt(a), grid_pt(b))
+    if flat:
+        ivs = eval_ival(prog, box, cell)
+        return None if ivs is None else [flat_of(b - a, i) for i in ivs]
+    m = (a + b) << (dy.P - G - 1)
+    vs = eval_ival(prog, box, Ival(m, m))
+    if vs is None:
+        return None
+    jets = eval_jet(prog, box, cell)
+    return None if jets is None else [mid_of(b - a, v, j) for v, j in zip(vs, jets)]
+
+
+def add_all(xs: list[Ival], ys: list[Ival]) -> list[Ival]:
+    return [dy.add(x, y) for x, y in zip(xs, ys)]
+
+
+def chunk_sum(prog, box, flat: bool, start: int, pts: list[int]) -> list[Ival]:
+    """`chunkSum`, the sums of the cell bounds over start, pts (raises on a refused cell)."""
+    total, a = [dy.ZERO] * len(prog[1]), start
     for b in pts:
-        c = cell_bound(prog, box, a, b)
+        c = cell_bound(prog, box, flat, a, b)
         if c is None:
             raise ValueError(f"cell [{a}, {b}]·2^-{G} refused (an inv or sqrt argument not bounded away from 0)")
-        total, a = dy.add(c, total), b
+        total, a = add_all(c, total), b
     return total
 
 
@@ -85,7 +126,8 @@ def gauss(i: Ival) -> Ival:
 class Chunk(NamedTuple):
     start: int
     pts: list
-    claim: Ival
+    flat: bool
+    claim: list
 
 
 class Channel(NamedTuple):
@@ -94,54 +136,81 @@ class Channel(NamedTuple):
     box: list
     box_lean: str  # the box as it appears in the `Ok` obligation
     chunks: list
-    total: Ival
+    total: list
 
 
-def refine(prog, box, budget: Fraction) -> list[int]:
-    """Bisects the cell of largest midpoint error until 2·Σ errors ≤ budget; returns the breakpoints after 0.
+def cell_errors(prog, box, a: int, b: int) -> tuple:
+    """Half-widths (units 2^-P) each rule adds per output on [a, b] beyond the midpoint value's own width (which the
+    parameter box causes and no refinement removes); None for a refused rule."""
+    w, cell, m = b - a, Ival(grid_pt(a), grid_pt(b)), (a + b) << (dy.P - G - 1)
+    vs, jets, ivs = eval_ival(prog, box, Ival(m, m)), eval_jet(prog, box, cell), eval_ival(prog, box, cell)
+    mid = None if vs is None or jets is None else [mag(j.d2) * w ** 3 / (12 << (3 * G)) for j in jets]
+    flat = None if vs is None or ivs is None else [
+        max(0, (i.hi - i.lo) - (v.hi - v.lo)) * w / (2 << G) for i, v in zip(ivs, vs)]
+    return mid, flat
 
-    A cell's error is mag(J2)·w³ / (12·2^(3G)) in units of 2^-P; refused cells (no jet) come first and count as
-    unbounded."""
-    def entry(a, b):
-        jet = eval_jet(prog, box, Ival(grid_pt(a), grid_pt(b)))
-        return (0, 0, a, b) if jet is None else (1, -mag(jet.d2) * (b - a) ** 3, a, b)
 
-    heap = [entry(k * UNIT, (k + 1) * UNIT) for k in range(8)]
-    heapq.heapify(heap)
-    total = -sum(e[1] for e in heap)
-    refused = sum(e[0] == 0 for e in heap)
-    limit = budget * (1 << dy.P) * (12 << (3 * G)) / 2
-    while refused or total > limit:
-        kind, err, a, b = heapq.heappop(heap)
-        refused -= kind == 0
-        total += err
+def refine(prog, box, budgets) -> list[tuple[int, int, bool]]:
+    """Cells (a, b, flat) partitioning [0, 8]: bisects, for the output furthest over budget, its cell of largest
+    error, until every output's total half-width 2·Σ errors is within its budget; then moves midpoint cells to the
+    cheaper flat rule while the budgets allow."""
+    limits = [float(bg) * (1 << dy.P) / 2 for bg in budgets]
+    info = {}
+
+    def rule(c):
+        mid, flat = info[c]
+        if mid is None and flat is None:
+            return None, [float("inf")] * len(limits)
+        if mid is None or (flat is not None and max(f / lim for f, lim in zip(flat, limits))
+                           <= max(e / lim for e, lim in zip(mid, limits))):
+            return True, flat
+        return False, mid
+
+    cells = [(0, 8 * UNIT)]
+    while True:
+        for c in cells:
+            if c not in info:
+                info[c] = cell_errors(prog, box, *c)
+        errs = {c: rule(c)[1] for c in cells}
+        totals = [sum(errs[c][i] for c in cells) for i in range(len(limits))]
+        worst = max(range(len(limits)), key=lambda i: totals[i] / limits[i])
+        if totals[worst] <= limits[worst]:
+            break
+        a, b = max(cells, key=lambda c: errs[c][worst])
         if b - a < 2:
             raise RuntimeError(f"cell [{a}, {b}] cannot be split further")
-        m = (a + b) // 2
-        for e in (entry(a, m), entry(m, b)):
-            heapq.heappush(heap, e)
-            refused += e[0] == 0
-            total -= e[1]
-    return sorted(e[3] for e in heap)
+        cells.remove((a, b))
+        cells += [(a, (a + b) // 2), ((a + b) // 2, b)]
+    flats = {c: rule(c)[0] for c in cells}
+    swaps = sorted((max((f - e) / lim for f, e, lim in zip(info[c][1], info[c][0], limits)), c) for c in cells
+                   if not flats[c] and info[c][1] is not None)
+    for _, c in swaps:
+        new = [t - e + f for t, e, f in zip(totals, info[c][0], info[c][1])]
+        if all(t <= lim for t, lim in zip(new, limits)):
+            totals, flats[c] = new, True
+    return [(a, b, flats[(a, b)]) for a, b in sorted(cells)]
 
 
-def channel(name: str, prog: str, box: list, box_lean: str, budget: Fraction) -> Channel:
+def cell_cost(prog, flat: bool) -> Fraction:
+    return len(prog[0]) * (FLAT_COST if flat else 1)
+
+
+def channel(name: str, prog: str, box: list, box_lean: str, budgets) -> Channel:
     p = PROGRAMS[prog]
-    pts = refine(p, box, budget)
-    n = -(-len(pts) // CHUNK_CELLS)
-    chunks, start = [], 0
-    for k in range(n):
-        part = pts[k * len(pts) // n:(k + 1) * len(pts) // n]
-        try:
-            claim = chunk_sum(p, box, start, part)
-        except ValueError as err:
-            raise ValueError(f"channel {name} ({prog}): {err}") from None
-        chunks.append(Chunk(start, part, claim))
-        start = part[-1]
-    total = dy.ZERO
+    chunks, run = [], []
+    for a, b, flat in refine(p, box, budgets) + [(None, None, None)]:
+        if run and (flat != run[0][2] or (len(run) + 1) * cell_cost(p, flat) > CHUNK_COST or a is None):
+            try:
+                claim = chunk_sum(p, box, run[0][2], run[0][0], [c[1] for c in run])
+            except ValueError as err:
+                raise ValueError(f"channel {name} ({prog}): {err}") from None
+            chunks.append(Chunk(run[0][0], [c[1] for c in run], run[0][2], claim))
+            run = []
+        run.append((a, b, flat))
+    total = [dy.ZERO] * len(p[1])
     for c in chunks:
-        total = dy.add(c.claim, total)
-    return Channel(name, prog, box, box_lean, chunks, gauss(total))
+        total = add_all(c.claim, total)
+    return Channel(name, prog, box, box_lean, chunks, [gauss(t) for t in total])
 
 
 # ---- Gates.lean ----
@@ -214,6 +283,10 @@ def endpoint_f(iq: Ival, s: Fraction, tot: list[Ival], f: Ival) -> Ival:
     return widen(f, dy.mul(rat(TOL), dy.add(abs_hull(j), dy.mul(rat(s), lg.sq))))
 
 
+ENDPOINT_GATES = {Fraction(3): lambda f: dy.lo_gt(f, Fraction(9, 10)) and dy.hi_lt(f, Fraction(19, 20)),
+                  Fraction(5): lambda f: dy.lo_gt(f, Fraction(27, 25))}
+
+
 # ---- driver and Lean output ----
 
 class Slab(NamedTuple):
@@ -221,13 +294,14 @@ class Slab(NamedTuple):
     a: Fraction
     b: Fraction
     s0: Fraction
-    channels: list  # c0 q0 d0 c1 q1 d1
+    pt: Channel
+    der: Channel
 
 
 class Endpoint(NamedTuple):
     name: str
     s: Fraction
-    channels: list  # c q d
+    pt: Channel
     box: list
     f: Channel
 
@@ -240,6 +314,11 @@ def cells(ch: Channel) -> int:
     return sum(len(c.pts) for c in ch.chunks)
 
 
+def cost(ch: Channel) -> Fraction:
+    """The modelled kernel cost of a channel."""
+    return sum(cell_cost(PROGRAMS[ch.prog], c.flat) * len(c.pts) + THEOREM_COST for c in ch.chunks)
+
+
 def covers(x: Fraction, y: Fraction, slabs: list[Slab]) -> bool:
     """`slabsCover`."""
     if not slabs:
@@ -248,70 +327,138 @@ def covers(x: Fraction, y: Fraction, slabs: list[Slab]) -> bool:
     return sl.a == x and (sl.b == y or covers(sl.b, y, slabs[1:]))
 
 
+def scaled(budgets, k: Fraction):
+    return [bg * k for bg in budgets]
+
+
+def point_channel(name: str, ib: Ival, s: Fraction, budgets) -> Channel:
+    return channel(name, "innerProg", [ib, rat(s)], f"(pointBox (betaCh.val 0) {lean_rat(s)})", budgets)
+
+
+def make_slab(name: str, iq: Ival, ib: Ival, spec: SlabSpec, strong: bool) -> tuple[Slab, bool, dict]:
+    a, b = spec.a, spec.b
+    s0 = (a + b) / 2
+    pt = point_channel(f"{name}_pt", ib, s0, scaled(BUDGET_PT, spec.pt))
+    der = channel(f"{name}_der", "inner'Prog", [ib, dy.of_rat(a, b)],
+                  f"[betaCh.val 0, Ival.ofRat {lean_rat(a)} {lean_rat(b)}]", scaled(BUDGET_DER, spec.der))
+    ok, g = slab_gate(iq, a, b, s0, pt.total + der.total, strong)
+    return Slab(name, a, b, s0, pt, der), ok, g
+
+
+def make_endpoint(iq: Ival, ib: Ival, s: Fraction, scale: Fraction) -> tuple[Endpoint, bool, Ival]:
+    name = f"end{s}"
+    pt = point_channel(f"{name}_pt", ib, s, scaled(BUDGET_END, scale))
+    box = endpoint_box(iq, s, pt.total)
+    f = channel(f"{name}_f", "outerProg", box, f"{name}_box", [BUDGET_F * scale])
+    fv = endpoint_f(iq, s, pt.total, f.total[0])
+    return Endpoint(name, s, pt, box, f), dy.inv_ok(iq) and ENDPOINT_GATES[s](fv), fv
+
+
+def base():
+    q = channel("qCh", "qProg", [], "[]", [BUDGET_Q])
+    beta = channel("betaCh", "betaProg", [q.total[0]], "[qCh.val 0]", [BUDGET_BETA])
+    return q, beta
+
+
 def build(log):
-    q = channel("qCh", "qProg", [], "[]", BUDGET["q"])
-    log("q", fl(q.total), cells(q))
-    beta = channel("betaCh", "betaProg", [q.total], "[qCh.total]", BUDGET["beta"])
-    log("beta", fl(beta.total), cells(beta))
-    iq, ib = q.total, beta.total
-
-    def point(name, s, keys):
-        box = [ib, rat(s)]
-        return [channel(f"{name}_{k}", prog, box, f"(pointBox betaCh.total {lean_rat(s)})", BUDGET[key])
-                for k, key, prog in zip(("c", "q", "d"), keys, ("cIntProg", "qIntProg", "dIntProg"))]
-
+    q, beta = base()
+    log("q", fl(q.total[0]), cells(q))
+    log("beta", fl(beta.total[0]), cells(beta))
+    iq, ib = q.total[0], beta.total[0]
     groups, ok = [], True
-    for tag, strong, bounds in (("lo", False, SLABS_LO), ("hi", True, SLABS_HI)):
+    for tag, strong, specs in (("lo", False, SLABS_LO), ("hi", True, SLABS_HI)):
         group = []
-        for k, (a, b) in enumerate(bounds):
-            name, s0 = f"{tag}{k}", (a + b) / 2
-            box = [ib, dy.of_rat(a, b)]
-            box_lean = f"[betaCh.total, Ival.ofRat {lean_rat(a)} {lean_rat(b)}]"
-            der = [channel(f"{name}_{k1}", prog, box, box_lean, BUDGET[key])
-                   for k1, key, prog in (("c1", "c1", "cInt'Prog"), ("q1", "q1", "qInt'Prog"),
-                                         ("d1", "d1", "dInt'Prog"))]
-            chans = point(name, s0, ("c", "q0", "d")) + der
-            good, g = slab_gate(iq, a, b, s0, [ch.total for ch in chans], strong)
+        for k, spec in enumerate(specs):
+            sl, good, g = make_slab(f"{tag}{k}", iq, ib, spec, strong)
             ok &= good
-            log("slab", a, b, "OK" if good else "FAIL", {k1: fl(v) for k1, v in g.items()}, [cells(ch) for ch in chans])
-            group.append(Slab(name, a, b, s0, chans))
+            log("slab", sl.a, sl.b, "OK" if good else "FAIL", {k1: fl(v) for k1, v in g.items()},
+                [cells(sl.pt), cells(sl.der)])
+            group.append(sl)
         ok &= covers(*((1, 3) if tag == "lo" else (3, 5)), group)
         groups.append(group)
     ends = []
-    for s, gate in ((Fraction(3), lambda f: dy.lo_gt(f, Fraction(9, 10)) and dy.hi_lt(f, Fraction(19, 20))),
-                    (Fraction(5), lambda f: dy.lo_gt(f, Fraction(27, 25)))):
-        name = f"end{s}"
-        chans = point(name, s, ("ce", "qe", "de"))
-        tot = [ch.total for ch in chans]
-        box = endpoint_box(iq, s, tot)
-        f = channel(f"{name}_f", "outerProg", box, f"{name}_box", BUDGET["f"])
-        fv = endpoint_f(iq, s, tot, f.total)
-        ok &= dy.inv_ok(iq) and gate(fv)
-        log("F", s, fl(fv), [cells(ch) for ch in chans + [f]])
-        ends.append(Endpoint(name, s, chans, box, f))
-    total = cells(q) + cells(beta) + sum(cells(ch) for g in groups for sl in g for ch in sl.channels)
-    total += sum(cells(ch) for e in ends for ch in e.channels + [e.f])
-    log("total cells", total, "gates", "OK" if ok else "FAIL")
+    for s, scale in END_SCALE.items():
+        ep, good, fv = make_endpoint(iq, ib, s, scale)
+        ok &= good
+        log("F", s, fl(fv), [cells(ep.pt), cells(ep.f)])
+        ends.append(ep)
+    chans = [q, beta] + [c for g in groups for sl in g for c in (sl.pt, sl.der)]
+    chans += [c for e in ends for c in (e.pt, e.f)]
+    log("total cells", sum(cells(c) for c in chans), "chunks", sum(len(c.chunks) for c in chans),
+        "cost", float(sum(cost(c) for c in chans)), "gates", "OK" if ok else "FAIL")
     if not ok:
         raise SystemExit("a gate fails: refine the budgets or split the failing slab")
     return q, beta, groups, ends
 
 
+def loosest(passes, fields: list[str], step: Fraction = Fraction(3, 2), back: Fraction = Fraction(5, 4)):
+    """Budget scales by coordinate ascent: from 1, each field in turn grows by `step` while `passes`; then all back off
+    by `back` (a safety margin, kept only if it still passes). None if the unit scales fail."""
+    k = dict.fromkeys(fields, Fraction(1))
+    if not passes(k):
+        return None
+    for f in fields:
+        while passes({**k, f: k[f] * step}):
+            k[f] *= step
+    safe = {f: v / back for f, v in k.items()}
+    return safe if passes(safe) else k
+
+
+def search(log, grid: Fraction = Fraction(1, 8), widths=range(2, 7)):
+    """The cheapest slab layouts of [1, 3] and [3, 5] on `grid` (slab widths in grid units), each slab at its loosest
+    passing budget scales, by dynamic programming over the modelled cost; and the endpoints' loosest scales."""
+    q, beta = base()
+    iq, ib = q.total[0], beta.total[0]
+    for name, strong, lo, hi in (("SLABS_LO", False, 1, 3), ("SLABS_HI", True, 3, 5)):
+        pts = [lo + k * grid for k in range(int((hi - lo) / grid) + 1)]
+        best = {pts[0]: (Fraction(0), [])}
+        for x in pts[1:]:
+            for w in widths:
+                y = x - w * grid
+                if y not in best:
+                    continue
+                k = loosest(lambda k: make_slab("s", iq, ib, SlabSpec(y, x, **k), strong)[1], ["pt", "der"] * 2)
+                if k is None:
+                    continue
+                sl = make_slab("s", iq, ib, SlabSpec(y, x, **k), strong)[0]
+                c = best[y][0] + cost(sl.pt) + cost(sl.der)
+                log(name, y, x, k, float(c))
+                if x not in best or c < best[x][0]:
+                    best[x] = (c, best[y][1] + [SlabSpec(y, x, **k)])
+        print(f"{name} = {best[pts[-1]][1]}  # cost {float(best[pts[-1]][0])}")
+    ends = {s: loosest(lambda k: make_endpoint(iq, ib, s, k["end"])[1], ["end"])["end"] for s in END_SCALE}
+    print(f"END_SCALE = {ends}")
+
+
 HEADER = """import {imports}
 
-/-! Generated by `tools/order_one_cert/generate.py` (do not edit): {what}. -/
+{doc}
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window.Check.Data
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
 
 """
+
+
+def header(imports: str, what: str) -> str:
+    doc = textwrap.fill(f"/-! Generated by `tools/order_one_cert/generate.py` (do not edit): {what}. -/", WIDTH)
+    return HEADER.format(imports=imports, doc=doc)
 FOOTER = "\nend TensorEngine.LearningRateTransfer.Instance.Window.Check.Data\n"
+WIDTH = 120
 
 
-def forall_cons(proofs: list[str], indent: str = "    ") -> str:
-    """A proof of ∀ x ∈ [a₀, …], P x from proofs of P aᵢ."""
-    return "".join(f"List.forall_mem_cons.2 ⟨{pr},\n{indent}" for pr in proofs) + "nofun" + "⟩" * len(proofs)
+def wrap(head: str, items: list[str], tail: str, indent: str = "    ") -> str:
+    """head + items joined by ", " + tail, wrapped at WIDTH."""
+    lines, cur = [], head
+    for k, item in enumerate(items):
+        piece = item + (tail if k == len(items) - 1 else ",")
+        if len(cur) + len(piece) + 1 > WIDTH:
+            lines.append(cur)
+            cur = indent + piece
+        else:
+            cur += ("" if cur == head else " ") + piece
+    return "\n".join(lines + [cur])
 
 
 def forall_cases(proofs: list[str]) -> str:
@@ -320,45 +467,40 @@ def forall_cases(proofs: list[str]) -> str:
             f"    rcases h with {' | '.join(['rfl'] * len(proofs))}\n    exacts [{', '.join(proofs)}]\n")
 
 
-WIDTH = 120
-
-
-def lean_pts(pts: list[int]) -> str:
-    """`  pts := [...]`, wrapped at WIDTH."""
-    lines, cur = [], "  pts := ["
-    for k, n in enumerate(pts):
-        piece = str(n) + ("]" if k == len(pts) - 1 else ",")
-        if len(cur) + len(piece) + 1 > WIDTH:
-            lines.append(cur)
-            cur = "    " + piece
-        else:
-            cur += ("" if cur.endswith("[") else " ") + piece
-    return "\n".join(lines + [cur])
-
-
 def lean_theorem(name: str, stmt: str, proof: str) -> str:
-    """`theorem name : stmt := proof`, broken after `:=` and then after the colon when over WIDTH."""
+    """`theorem name : stmt := proof`, broken after `:=` and then after the colon when over WIDTH (a proof `by`
+    stays on the header line, for tactic lines to follow)."""
     one = f"theorem {name} : {stmt} := {proof}"
-    if len(one) <= WIDTH and "\n" not in proof:
-        return one + "\n"
+    if len(one) <= WIDTH or proof == "by" and len(f"theorem {name} :") <= WIDTH:
+        return (one if len(one) <= WIDTH else f"theorem {name} :\n    {stmt} := by") + "\n"
     head = f"theorem {name} : {stmt} :="
     if len(head) > WIDTH:
         head = f"theorem {name} :\n    {stmt} :="
     return f"{head}\n  {proof}\n"
 
 
-def lean_channel(ch: Channel) -> str:
-    out = []
+def lean_channel(ch: Channel) -> tuple[str, str]:
+    """The Lean data of a channel (its chunks and totals) and its checks (one theorem per chunk, then `Ok`)."""
+    data, checks = [], []
+    outs = ch.prog[:-4] + "Outs"
     for k, c in enumerate(ch.chunks):
         n = f"{ch.name}_{k}"
-        out.append(f"def {n} : Chunk where\n  start := {c.start}\n{lean_pts(c.pts)}\n  claim := {lean_ival(c.claim)}\n")
-        out.append(lean_theorem(f"{n}_ok", f"{n}.check {ch.box_lean} {ch.prog} = true", "by decide +kernel"))
-    chunks = ", ".join(f"{ch.name}_{k}" for k in range(len(ch.chunks)))
-    out.append(f"def {ch.name} : Channel := ⟨[{chunks}], {lean_ival(ch.total)}⟩\n")
+        data.append(f"def {n} : Chunk where\n  start := {c.start}\n{wrap('  pts := [', list(map(str, c.pts)), ']')}\n"
+                    f"  flat := {str(c.flat).lower()}\n{wrap('  claim := [', list(map(lean_ival, c.claim)), ']')}\n")
+        checks.append(lean_theorem(f"{n}_ok", f"{n}.check {ch.box_lean} {ch.prog} {outs} = true", "by decide +kernel"))
+    chunks = [f"{ch.name}_{k}" for k in range(len(ch.chunks))]
+    data.append(wrap(f"def {ch.name} : Channel := ⟨[", chunks, "],") + "\n"
+                + wrap("  [", list(map(lean_ival, ch.total)), "]⟩") + "\n")
     names = [f"{ch.name}_{k}_ok" for k in range(len(ch.chunks))]
-    out.append(lean_theorem(f"{ch.name}_ok", f"{ch.name}.Ok {ch.box_lean} {ch.prog}",
-                            f"⟨by decide +kernel, {forall_cons(names)}⟩"))
-    return "\n".join(out)
+    oks = wrap("  exact ⟨", names + ["nofun"], "⟩")
+    checks.append(lean_theorem(f"{ch.name}_ok", f"{ch.name}.Ok {ch.box_lean} {ch.prog} {outs}", "by")
+                  + f"  refine ⟨by decide +kernel, ?_⟩\n  simp only [{ch.name}, List.forall_mem_cons]\n{oks}\n")
+    return "\n".join(data), "\n".join(checks)
+
+
+def lean_channels(*chs: Channel) -> str:
+    """Data and checks of channels."""
+    return "\n".join(part for ch in chs for part in lean_channel(ch))
 
 
 def module(name: str) -> str:
@@ -367,36 +509,39 @@ def module(name: str) -> str:
 
 def files(q, beta, groups, ends) -> dict[str, str]:
     quad = f"{MODULE}.Check.Quad"
-    out = {"Base": HEADER.format(imports=quad, what="the channels of q and β") + lean_channel(q) + "\n"
-           + lean_channel(beta) + FOOTER}
-    for group in groups:
-        for sl in group:
-            body = "\n".join(lean_channel(ch) for ch in sl.channels)
-            fields = ", ".join(ch.name for ch in sl.channels)
-            bounds = ", ".join(lean_rat(x) for x in (sl.a, sl.b, sl.s0))
-            body += (f"\ndef {sl.name} : Slab := ⟨{bounds}, {fields}⟩\n"
-                     f"\ntheorem {sl.name}_ok : {sl.name}.Ok betaCh.total :=\n  ⟨"
-                     + ", ".join(ch.name + "_ok" for ch in sl.channels) + "⟩\n")
-            what = f"the slab [{sl.a}, {sl.b}]"
-            out[sl.name.capitalize()] = HEADER.format(imports=module("Base"), what=what) + body + FOOTER
+    # the data of q and β, which every other part uses, apart from their checks: the parts need not wait for these
+    (qd, qc), (bd, bc) = lean_channel(q), lean_channel(beta)
+    out = {"Base": header(quad, "the channels of q and β") + qd + "\n" + bd + FOOTER,
+           "BaseOk": header(module("Base"), "the checks of the channels of q and β") + qc + "\n"
+           + bc + FOOTER}
+    for sl in (sl for group in groups for sl in group):
+        bounds = ", ".join(lean_rat(x) for x in (sl.a, sl.b, sl.s0))
+        body = lean_channels(sl.pt, sl.der) + (
+            f"\ndef {sl.name} : Slab := ⟨{bounds}, {sl.pt.name}, {sl.der.name}⟩\n"
+            f"\ntheorem {sl.name}_ok : {sl.name}.Ok (betaCh.val 0) := ⟨{sl.pt.name}_ok, {sl.der.name}_ok⟩\n")
+        out[sl.name.capitalize()] = header(module("Base"), f"the slab [{sl.a}, {sl.b}]") + body + FOOTER
     for e in ends:
         box = "\n".join(f"  {'[' if k == 0 else ' '}{lean_ival(i)}{']' if k == 4 else ','}"
                         for k, i in enumerate(e.box))
-        body = "\n".join(lean_channel(ch) for ch in e.channels)
-        body += f"\ndef {e.name}_box : List Ival :=\n{box}\n\n" + lean_channel(e.f)
-        fields = ", ".join(ch.name for ch in e.channels)
-        body += (f"\ndef {e.name} : Endpoint := ⟨{lean_rat(e.s)}, {fields}, {e.name}_box, {e.f.name}⟩\n"
-                 f"\ntheorem {e.name}_ok : {e.name}.Ok betaCh.total :=\n  ⟨"
-                 + ", ".join(ch.name + "_ok" for ch in e.channels + [e.f]) + "⟩\n")
-        out[e.name.capitalize()] = HEADER.format(imports=module("Base"), what=f"the endpoint s = {e.s}") + body + FOOTER
-    parts = [k for k in out if k != "Base"]
+        body = lean_channels(e.pt) + f"\ndef {e.name}_box : List Ival :=\n{box}\n\n" + lean_channels(e.f) + (
+            f"\ndef {e.name} : Endpoint := ⟨{lean_rat(e.s)}, {e.pt.name}, {e.name}_box, {e.f.name}⟩\n"
+            f"\ntheorem {e.name}_ok : {e.name}.Ok (betaCh.val 0) := ⟨{e.pt.name}_ok, {e.f.name}_ok⟩\n")
+        out[e.name.capitalize()] = header(module("Base"), f"the endpoint s = {e.s}") + body + FOOTER
+    blocks, nb = -(-NODES // NODE_BLOCK), NODE_BLOCK
+    out["Nodes"] = header(quad, "the node checks (12)") + (
+        f"theorem nodes_ok (j : ℕ) (hj : j < {NODES}) : nodeOk j = true := by\n"
+        f"  have h (i : ℕ) (hi : i < {blocks}) : (List.range' ({nb} * i) {nb}).all nodeOk = true := by\n"
+        f"    interval_cases i <;> decide +kernel\n"
+        f"  exact List.all_eq_true.mp (h (j / {nb}) (by omega)) j (List.mem_range'_1.mpr ⟨by omega, by omega⟩)\n"
+    ) + FOOTER
+    parts = [k for k in out if k not in ("Base", "Nodes")]  # `Gates` imports `Nodes` itself
     lo, hi = ([sl.name for sl in g] for g in groups)
     body = (f"/-- The order-one window certificate. -/\ndef cert : Cert := ⟨qCh, betaCh, [{', '.join(lo)}], "
             f"[{', '.join(hi)}], end3, end5⟩\n\ntheorem cert_ok : cert.Ok := by\n"
             f"  refine ⟨qCh_ok, betaCh_ok, ?_, ?_, end3_ok, end5_ok⟩\n"
             + forall_cases([n + "_ok" for n in lo]) + forall_cases([n + "_ok" for n in hi]))
     imports = "\nimport ".join(module(k) for k in parts)
-    out["All"] = HEADER.format(imports=imports, what="the certificate") + body + FOOTER
+    out["All"] = header(imports, "the certificate") + body + FOOTER
     return out
 
 
@@ -412,8 +557,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="verify the committed files are what this emits")
     ap.add_argument("--dry", action="store_true", help="compute and report only")
+    ap.add_argument("--search", action="store_true", help="print the loosest budget scales that pass the gates")
     args = ap.parse_args()
-    out = files(*build(log=lambda *a: print(*a, file=sys.stderr)))
+    log = lambda *a: print(*a, file=sys.stderr)  # noqa: E731
+    if args.search:
+        search(log)
+        return
+    out = files(*build(log))
     if args.dry:
         return
     if args.check:
