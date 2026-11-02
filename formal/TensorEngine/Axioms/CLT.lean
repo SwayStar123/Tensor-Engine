@@ -35,6 +35,8 @@ namespace TensorEngine
 #print axioms layered_gram_statistic_joint_clt_smooth_identity_holds
 #print axioms mlp_gram_statistic_joint_clt_smooth_identity_holds
 #print axioms netsor_clt_identity_holds
+#print axioms linear_netsor_clt_witness_identity_holds
+#print axioms duplicated_mlp_gram_clt_witness_identity_holds
 #print axioms CLT.first_layer_joint_clt
 #print axioms CLT.network_gram_cvp
 #print axioms CLT.network_gram_cvp_free

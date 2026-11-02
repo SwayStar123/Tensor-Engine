@@ -9,6 +9,7 @@ noncomputable section
 
 namespace TensorEngine.CLT
 
+open Blocks (PLx)
 open Limits Programs
 
 local notation "sn" => Fin.snoc (α := fun _ => ℝ)
@@ -25,7 +26,7 @@ variable {k : ℕ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : �
     limit average slope, up to a remainder vanishing in probability. -/
 theorem variance_replacement_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (hG : ∀ n, Measurable (G n))
     (T : ((Fin k → ℝ) → ℝ) → ℝ)
-    (hLLN : ∀ f, IsPL f → CvP μ (fun n ω => (∑ i, f (G n ω i)) / n) (T f))
+    (hLLN : ∀ f, PLx f → CvP μ (fun n ω => (∑ i, f (G n ω i)) / n) (T f))
     {ψ : (Fin (k + 1) → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hψ : PseudoLipschitz ψ L p) {q : ℝ} (hq : 0 < q)
     (vh : ∀ n, Ω n → ℝ) (hvhm : ∀ n, Measurable (vh n)) (hvh : CvP μ vh q)
     {Ξ : Type*} [MeasurableSpace Ξ] {ρ : Measure Ξ} [IsProbabilityMeasure ρ] {Z : Ξ → ℝ}
@@ -34,8 +35,8 @@ theorem variance_replacement_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (
         (∑ i, scaleMean ψ (G n ω i) (Real.sqrt q)) / n) -
       T (slopeTest ψ q) * (Real.sqrt n * (vh n ω - q))) 0 := by
   obtain ⟨K, hK0, hK⟩ := scaleMean_taylor hψ hq
-  have hS : IsPL (slopeTest ψ q) := isPL_slope ⟨L, p, hψ⟩ q
-  have hw : IsPL (fun u : Fin k → ℝ => (1 + ‖u‖) ^ (p + 1)) := isPL_norm_pow p
+  have hS : PLx (slopeTest ψ q) := isPL_slope ⟨L, p, hψ⟩ q
+  have hw : PLx (fun u : Fin k → ℝ => (1 + ‖u‖) ^ (p + 1)) := PLx.norm_pow p
   set d := T (slopeTest ψ q) with hd
   have hD : CvP μ (fun n ω => K * |vh n ω - q| * ((∑ i, (1 + ‖G n ω i‖) ^ (p + 1)) / n) +
       |(∑ i, slopeTest ψ q (G n ω i)) / n - d|) 0 := by

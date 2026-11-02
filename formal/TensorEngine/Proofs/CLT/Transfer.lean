@@ -23,6 +23,17 @@ theorem tendstoInDistribution_of_map_eq
   refine ⟨hY, hX.aemeasurable_limit, ?_⟩
   exact hX.tendsto.congr' (Eventually.of_forall fun n => Subtype.ext (hLaw n).symm)
 
+/-- Convergence to a pushforward law is convergence in distribution to the law itself. -/
+lemma tendstoInDistribution_id_of_map_eq {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {Ξ E : Type*} [MeasurableSpace Ξ]
+    [TopologicalSpace E] [MeasurableSpace E] [OpensMeasurableSpace E]
+    {ν : Measure Ξ} [IsProbabilityMeasure ν] {X : ∀ n, Ω n → E} {Z : Ξ → E}
+    (h : TendstoInDistribution X atTop Z μ ν) {L : Measure E} [IsProbabilityMeasure L]
+    (hZ : ν.map Z = L) : TendstoInDistribution X atTop id μ L := by
+  refine ⟨h.forall_aemeasurable, aemeasurable_id, ?_⟩
+  have ht := h.tendsto
+  simpa only [hZ, Measure.map_id] using ht
+
 /-- Prefixes of an infinite iid sequence have the finite iid law used by network widths. -/
 theorem iid_prefix_law {A : Type*} [MeasurableSpace A] (ν : Measure A) [IsProbabilityMeasure ν]
     (n : ℕ) :

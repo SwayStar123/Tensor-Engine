@@ -8,6 +8,7 @@ import TensorEngine.Proofs.CLT.NetsorCLTStep
 import TensorEngine.Proofs.CLT.ScaledGaussianDerivative
 import TensorEngine.Proofs.CLT.Transfer
 import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Rates.UsedOnceRate
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
@@ -16,6 +17,7 @@ noncomputable section
 
 namespace TensorEngine.CLT
 
+open Blocks (PLx)
 open Limits
 
 variable (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
@@ -49,12 +51,12 @@ section Algebra
 
 variable {σ φ} {k : ℕ}
 
-lemma netsorLift_isPL (hφ : IsPL (φ k)) {ψ : (Fin (k + 1) → ℝ) → ℝ} (hψ : IsPL ψ) :
-    IsPL (netsorLift σ φ k ψ) :=
-  (hψ.condAvg _).add ((IsPL.const _).mul (hφ.sq.smul (σ k ^ 2)))
+lemma netsorLift_isPL (hφ : PLx (φ k)) {ψ : (Fin (k + 1) → ℝ) → ℝ} (hψ : PLx ψ) :
+    PLx (netsorLift σ φ k ψ) :=
+  (hψ.condAvg _).add ((PLx.const _).mul (hφ.sq.const_mul (σ k ^ 2)))
 
 lemma netsorLift_sum {T : Type u} [Fintype T] (c : T → ℝ)
-    {ψ : T → (Fin (k + 1) → ℝ) → ℝ} (hψ : ∀ t, IsPL (ψ t)) :
+    {ψ : T → (Fin (k + 1) → ℝ) → ℝ} (hψ : ∀ t, PLx (ψ t)) :
     netsorLift σ φ k (fun y => ∑ t, c t * ψ t y) = fun u => ∑ t, c t * netsorLift σ φ k (ψ t) u := by
   funext u
   unfold netsorLift
@@ -68,7 +70,7 @@ lemma netsorLift_sum {T : Type u} [Fintype T] (c : T → ℝ)
   exact Finset.sum_congr rfl fun t _ => by ring
 
 lemma netsorFreshCov_sum {T : Type u} [Fintype T] (a b : T → ℝ) {ψ : T → (Fin (k + 1) → ℝ) → ℝ}
-    (hψ : ∀ t, IsPL (ψ t)) :
+    (hψ : ∀ t, PLx (ψ t)) :
     netsorFreshCov σ φ k (fun y => ∑ s, a s * ψ s y) (fun y => ∑ t, b t * ψ t y) =
       ∑ s, ∑ t, a s * b t * netsorFreshCov σ φ k (ψ s) (ψ t) := by
   unfold netsorFreshCov
@@ -87,7 +89,7 @@ lemma netsorFreshCov_sum {T : Type u} [Fintype T] (a b : T → ℝ) {ψ : T → 
       condAvg_sum v b hψ, Finset.sum_mul_sum, Fintype.sum_prod_type]
     simp only [mul_sub, Finset.sum_sub_distrib, Fintype.sum_prod_type]
     refine congrArg₂ _ rfl (Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun t _ => by ring)
-  have hg : ∀ p : T × T, IsPL (fun u => condAvg (fun y => ψ p.1 y * ψ p.2 y) v u -
+  have hg : ∀ p : T × T, PLx (fun u => condAvg (fun y => ψ p.1 y * ψ p.2 y) v u -
       condAvg (ψ p.1) v u * condAvg (ψ p.2) v u) := fun p =>
     ((((hψ p.1).mul (hψ p.2)).condAvg v).sub (((hψ p.1).condAvg v).mul ((hψ p.2).condAvg v)))
   simp_rw [hpt]
@@ -111,8 +113,8 @@ lemma netsorCov_comm (k : ℕ) (ψ χ : (Fin k → ℝ) → ℝ) :
       rw [mul_comm (condAvg ψ _ u)]
       simp only [mul_comm (ψ _)]
 
-lemma netsorCov_sum (hφ : ∀ k, IsPL (φ k)) (k : ℕ) {T : Type u} [Fintype T] (a b : T → ℝ)
-    {ψ : T → (Fin k → ℝ) → ℝ} (hψ : ∀ t, IsPL (ψ t)) :
+lemma netsorCov_sum (hφ : ∀ k, PLx (φ k)) (k : ℕ) {T : Type u} [Fintype T] (a b : T → ℝ)
+    {ψ : T → (Fin k → ℝ) → ℝ} (hψ : ∀ t, PLx (ψ t)) :
     netsorCov σ φ k (fun y => ∑ s, a s * ψ s y) (fun y => ∑ t, b t * ψ t y) =
       ∑ s, ∑ t, a s * b t * netsorCov σ φ k (ψ s) (ψ t) := by
   induction k with
@@ -124,17 +126,17 @@ lemma netsorCov_sum (hφ : ∀ k, IsPL (φ k)) (k : ℕ) {T : Type u} [Fintype T
         netsorFreshCov_sum a b hψ]
       simp only [mul_add, Finset.sum_add_distrib]
 
-lemma netsorCov_diag_nonneg (hφ : ∀ k, IsPL (φ k)) (k : ℕ) {ψ : (Fin k → ℝ) → ℝ} (hψ : IsPL ψ) :
+lemma netsorCov_diag_nonneg (hφ : ∀ k, PLx (φ k)) (k : ℕ) {ψ : (Fin k → ℝ) → ℝ} (hψ : PLx ψ) :
     0 ≤ netsorCov σ φ k ψ ψ := by
   induction k with
   | zero => exact le_rfl
   | succ k ih =>
       simp only [netsorCov]
-      refine add_nonneg (gaussIter_nonneg _ _ _ fun u => condVar_nonneg hψ _ u)
+      refine add_nonneg (Rates.gaussIter_nonneg _ _ _ fun u => condVar_nonneg hψ _ u)
         (ih (netsorLift_isPL (hφ k) hψ))
 
-lemma netsorCov_posSemidef (hφ : ∀ k, IsPL (φ k)) (k : ℕ) {T : Type u} [Fintype T]
-    {ψ : T → (Fin k → ℝ) → ℝ} (hψ : ∀ t, IsPL (ψ t)) :
+lemma netsorCov_posSemidef (hφ : ∀ k, PLx (φ k)) (k : ℕ) {T : Type u} [Fintype T]
+    {ψ : T → (Fin k → ℝ) → ℝ} (hψ : ∀ t, PLx (ψ t)) :
     (Matrix.of fun s t => netsorCov σ φ k (ψ s) (ψ t)).PosSemidef := by
   refine Matrix.posSemidef_iff_dotProduct_mulVec.2 ⟨?_, fun c => ?_⟩
   · ext s t
@@ -154,8 +156,8 @@ section Scalar
 variable {σ φ}
 
 /-- The scalar history CLT, by induction on the number of instructions. -/
-theorem netsor_clt_scalar (hφ : ∀ k, IsPL (φ k)) (k : ℕ) (hv : ∀ m < k, 0 < netsorVar σ φ m)
-    {ψ : (Fin k → ℝ) → ℝ} (hψ : IsPL ψ) :
+theorem netsor_clt_scalar (hφ : ∀ k, PLx (φ k)) (k : ℕ) (hv : ∀ m < k, 0 < netsorVar σ φ m)
+    {ψ : (Fin k → ℝ) → ℝ} (hψ : PLx ψ) :
     TendstoInDistribution
       (fun (n : ℕ) (ω : PSpace n k) => Real.sqrt n *
         ((∑ i, ψ (gvars σ φ n k ω i)) / n - gaussIter k (progVar σ φ k) ψ))
@@ -177,7 +179,7 @@ theorem netsor_clt_scalar (hφ : ∀ k, IsPL (φ k)) (k : ℕ) (hv : ∀ m < k, 
       exact tendsto_const_nhds
   | succ k ih =>
       have hcont : ∀ m, Continuous (φ m) := fun m => (hφ m).continuous
-      have hLLN : ∀ f : (Fin k → ℝ) → ℝ, IsPL f →
+      have hLLN : ∀ f : (Fin k → ℝ) → ℝ, PLx f →
           Programs.CvP (fun n => progLaw n k) (fun n ω => (∑ i, f (gvars σ φ n k ω i)) / n)
             (gaussIter k (progVar σ φ k) f) := by
         intro f hf ε hε
@@ -216,7 +218,7 @@ theorem netsor_clt (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) (k : ℕ)
         ((∑ i, ψ t (gvars σ φ n k ω i)) / n - gaussIter k (progVar σ φ k) (ψ t)) : EuclideanSpace ℝ T))
       atTop id (fun n => progLaw n k)
       (multivariateGaussian 0 (Matrix.of fun s t => netsorCov σ φ k (ψ s) (ψ t))) := by
-  have hcont : ∀ m, Continuous (φ m) := fun m => IsPL.continuous (hφ m)
+  have hcont : ∀ m, Continuous (φ m) := fun m => PLx.continuous (hφ m)
   have hm : ∀ n, AEMeasurable (fun ω : PSpace n k => (WithLp.toLp 2 fun t => Real.sqrt n *
       ((∑ i, ψ t (gvars σ φ n k ω i)) / n - gaussIter k (progVar σ φ k) (ψ t)) :
         EuclideanSpace ℝ T)) (progLaw n k) := by
@@ -224,7 +226,7 @@ theorem netsor_clt (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) (k : ℕ)
     refine ((PiLp.continuous_toLp 2 _).measurable.comp (measurable_pi_iff.2 fun t => ?_)).aemeasurable
     have : Continuous fun rows : Fin n → Fin k → ℝ => Real.sqrt n *
         ((∑ i, ψ t (rows i)) / n - gaussIter k (progVar σ φ k) (ψ t)) := by
-      have := IsPL.continuous (hψ t)
+      have := PLx.continuous (hψ t)
       fun_prop
     exact this.measurable.comp (measurable_gvars σ hcont n k)
   refine gaussian_vector_clt_of_projections (fun n => progLaw n k) hm

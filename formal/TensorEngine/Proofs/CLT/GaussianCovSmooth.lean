@@ -3,6 +3,7 @@
 import Mathlib.Analysis.Calculus.FDeriv.Symmetric
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.CLT.GaussianCovDerivative
+import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.Programs.Stein
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology
@@ -29,53 +30,6 @@ def gaussHessGrad (ψ : (ι → ℝ) → ℝ) (S : Matrix ι ι ℝ) : Euclidean
 /-- The second derivative of `ψ` along two coordinate directions. -/
 private def hessEntry (ψ : (ι → ℝ) → ℝ) (a b : ι) (u : ι → ℝ) : ℝ :=
   fderiv ℝ (fderiv ℝ ψ) u (Pi.single a 1) (Pi.single b 1)
-
-/-- The entrywise ℓ¹ size of a matrix. -/
-private def absSum {κ : Type*} [Fintype κ] (B : Matrix ι κ ℝ) : ℝ := ∑ i, ∑ j, |B i j|
-
-omit [DecidableEq ι] in
-private lemma absSum_nonneg {κ : Type*} [Fintype κ] (B : Matrix ι κ ℝ) : 0 ≤ absSum B := by
-  unfold absSum
-  positivity
-
-omit [DecidableEq ι] in
-private lemma norm_mulVec_le {κ : Type*} [Fintype κ] (B : Matrix ι κ ℝ) (z : κ → ℝ) :
-    ‖B *ᵥ z‖ ≤ absSum B * ‖z‖ := by
-  refine (pi_norm_le_iff_of_nonneg (mul_nonneg (absSum_nonneg B) (norm_nonneg z))).2 fun i => ?_
-  rw [Real.norm_eq_abs]
-  calc |(B *ᵥ z) i| ≤ ∑ j, |B i j| * ‖z‖ := by
-        refine (Finset.abs_sum_le_sum_abs (fun j => B i j * z j) Finset.univ).trans
-          (Finset.sum_le_sum fun j _ => ?_)
-        rw [abs_mul]
-        exact mul_le_mul_of_nonneg_left (by simpa using norm_le_pi_norm z j) (abs_nonneg _)
-    _ = (∑ j, |B i j|) * ‖z‖ := (Finset.sum_mul _ _ _).symm
-    _ ≤ absSum B * ‖z‖ :=
-        mul_le_mul_of_nonneg_right
-          (Finset.single_le_sum (f := fun i => ∑ j, |B i j|) (fun i _ => by positivity)
-            (Finset.mem_univ i)) (norm_nonneg z)
-
-omit [DecidableEq ι] in
-/-- A polynomially bounded function of `B z` is polynomially bounded in `z`. -/
-private lemma growth_mulVec {k : ℕ} {G : (ι → ℝ) → ℝ} {C : ℝ} {p : ℕ}
-    (hG : ∀ u, G u ≤ C * (1 + ‖u‖ ^ p)) {B : Matrix ι (Fin k) ℝ} {M : ℝ} (hM : absSum B ≤ M)
-    (z : Fin k → ℝ) : G (B *ᵥ z) ≤ |C| * (1 + M ^ p) * (1 + ‖z‖) ^ (p + 1) := by
-  have hM0 : 0 ≤ M := (absSum_nonneg B).trans hM
-  have hn : ‖B *ᵥ z‖ ≤ M * ‖z‖ := (norm_mulVec_le B z).trans (by gcongr)
-  have h1 : ‖B *ᵥ z‖ ^ p ≤ M ^ p * (1 + ‖z‖) ^ p :=
-    calc ‖B *ᵥ z‖ ^ p ≤ (M * ‖z‖) ^ p := by gcongr
-      _ = M ^ p * ‖z‖ ^ p := mul_pow _ _ _
-      _ ≤ M ^ p * (1 + ‖z‖) ^ p := by
-          gcongr
-          linarith
-  have h2 : (1 : ℝ) ≤ (1 + ‖z‖) ^ p := one_le_pow₀ (by linarith [norm_nonneg z])
-  have h3 : (1 + ‖z‖) ^ p ≤ (1 + ‖z‖) ^ (p + 1) :=
-    pow_le_pow_right₀ (by linarith [norm_nonneg z]) (Nat.le_succ p)
-  calc G (B *ᵥ z) ≤ |C| * (1 + ‖B *ᵥ z‖ ^ p) :=
-        (hG _).trans (mul_le_mul_of_nonneg_right (le_abs_self C) (by positivity))
-    _ ≤ |C| * ((1 + M ^ p) * (1 + ‖z‖) ^ (p + 1)) := by
-        gcongr
-        nlinarith [pow_nonneg hM0 p]
-    _ = |C| * (1 + M ^ p) * (1 + ‖z‖) ^ (p + 1) := by ring
 
 /-- A vector is the combination of its coordinates. -/
 private lemma eq_sum_single (v : ι → ℝ) : v = ∑ c, v c • (Pi.single c 1 : ι → ℝ) := by
@@ -165,11 +119,6 @@ private lemma stein_comp {ψ : (ι → ℝ) → ℝ} {C : ℝ} {p : ℕ} (hψ : 
           nlinarith [mul_nonneg hK (hz z), mul_nonneg (mul_nonneg hK (hz z)) hM]
 
 
-omit [Fintype ι] [DecidableEq ι] in
-private lemma continuous_mulVec {κ : Type*} [Fintype κ] (B : Matrix ι κ ℝ) :
-    Continuous fun z : κ → ℝ => B *ᵥ z :=
-  (mulVecCLM B).continuous
-
 private lemma abs_hessEntry_le {ψ : (ι → ℝ) → ℝ} (c a : ι) (u : ι → ℝ) :
     |hessEntry ψ c a u| ≤ ‖fderiv ℝ (fderiv ℝ ψ) u‖ :=
   calc |hessEntry ψ c a u|
@@ -203,7 +152,7 @@ omit [DecidableEq ι] in
 private lemma integrable_comp_mulVec {g : (ι → ℝ) → ℝ} (hg : Continuous g) {C : ℝ} {p : ℕ}
     (hb : ∀ u, |g u| ≤ C * (1 + ‖u‖ ^ p)) {k : ℕ} (B : Matrix ι (Fin k) ℝ) :
     Integrable (fun z => g (B *ᵥ z)) (stdPi k) :=
-  integrable_stdPi_of_growth (hg.comp (continuous_mulVec B)).aestronglyMeasurable
+  integrable_stdPi_of_growth (hg.comp (continuous_const.matrix_mulVec continuous_id)).aestronglyMeasurable
     (fun z => by
       have := growth_mulVec hb (le_refl (absSum B)) z
       rwa [← Real.norm_eq_abs] at this ⊢)
@@ -215,7 +164,7 @@ private lemma integrable_coord_mul {g : (ι → ℝ) → ℝ} (hg : Continuous g
     Integrable (fun z => z j * g (B *ᵥ z)) (stdPi k) := by
   refine integrable_stdPi_of_growth (C := |C| * (1 + absSum B ^ p)) (r := p + 2)
     (((measurable_pi_apply j).aestronglyMeasurable).mul
-      (hg.comp (continuous_mulVec B)).aestronglyMeasurable) fun z => ?_
+      (hg.comp (continuous_const.matrix_mulVec continuous_id)).aestronglyMeasurable) fun z => ?_
   have h1 := growth_mulVec hb (le_refl (absSum B)) z
   have h2 : |z j| ≤ 1 + ‖z‖ := by
     have := norm_le_pi_norm z j
@@ -250,9 +199,10 @@ private lemma hasDerivAt_heat {ψ : (ι → ℝ) → ℝ} {C : ℝ} {p : ℕ} (h
   have hM0 : 0 ≤ M := (absSum_nonneg (B' t)).trans (hM t ht).2
   have hD := hasDerivAt_integral_of_dominated_loc_of_deriv_le (μ := stdPi k) (s := s) (x₀ := t)
     (F := fun r z => ψ (B r *ᵥ z)) (F' := fun r z => fderiv ℝ ψ (B r *ᵥ z) (B' r *ᵥ z)) hs
-    (Eventually.of_forall fun r => (hcψ.comp (continuous_mulVec (B r))).aestronglyMeasurable)
+    (Eventually.of_forall fun r => (hcψ.comp (continuous_const.matrix_mulVec continuous_id)).aestronglyMeasurable)
     (integrable_comp_mulVec hcψ (fun u => (hb u).1) (B t))
-    ((hcf.comp (continuous_mulVec (B t))).clm_apply (continuous_mulVec (B' t))).aestronglyMeasurable
+    ((hcf.comp (continuous_const.matrix_mulVec continuous_id)).clm_apply
+      (continuous_const.matrix_mulVec continuous_id)).aestronglyMeasurable
     (bound := fun z => |C| * (1 + M ^ p) * M * (1 + ‖z‖) ^ (p + 2))
     (Eventually.of_forall fun z r hr => ?_)
     ((integrable_one_add_norm_pow_stdPi k (p + 2)).const_mul _)
@@ -334,14 +284,6 @@ private lemma absSum_smul (c : ℝ) (P : Matrix ι ι ℝ) : absSum (c • P) = 
   unfold absSum
   simp [abs_mul, Finset.mul_sum]
 
-
-private lemma sqrt_mul_transpose {S : Matrix ι ι ℝ} (hS : S.PosSemidef) :
-    CFC.sqrt S * (CFC.sqrt S)ᵀ = S := by
-  have hsa : IsSelfAdjoint (CFC.sqrt S) := (CFC.sqrt_nonneg S).isSelfAdjoint
-  rw [← Matrix.conjTranspose_eq_transpose_of_trivial]
-  change CFC.sqrt S * star (CFC.sqrt S) = S
-  rw [hsa.star_eq]
-  exact CFC.sqrt_mul_sqrt_self S (Matrix.nonneg_iff_posSemidef.2 hS)
 
 omit [DecidableEq ι] in
 private lemma smul_mul_smul_transpose (c d : ℝ) (P : Matrix ι ι ℝ) :
@@ -439,22 +381,6 @@ private lemma hasDerivAt_path {ψ : (ι → ℝ) → ℝ} {C : ℝ} {p : ℕ} (h
     ring
 
 
-private lemma continuousOn_sqrt_matrix :
-    ContinuousOn (CFC.sqrt : Matrix ι ι ℝ → Matrix ι ι ℝ) {S | S.PosSemidef} := by
-  have h : {S : Matrix ι ι ℝ | S.PosSemidef} = {S | 0 ≤ S} := by
-    ext S
-    exact Matrix.nonneg_iff_posSemidef.symm
-  rw [h]
-  open scoped Matrix.Norms.L2Operator in exact CFC.continuousOn_sqrt
-
-omit [Fintype ι] [DecidableEq ι] in
-private lemma isClosed_posSemidef : IsClosed {S : Matrix ι ι ℝ | S.PosSemidef} := by
-  have h : {S : Matrix ι ι ℝ | S.PosSemidef} = {S | 0 ≤ S} := by
-    ext S
-    exact Matrix.nonneg_iff_posSemidef.symm
-  rw [h]
-  open scoped Matrix.Norms.L2Operator in exact isClosed_le continuous_const continuous_id
-
 /-- A Gaussian mean of a continuous polynomially bounded test is continuous in the covariance over
     positive semidefinite matrices, singular ones included. -/
 private lemma continuousWithinAt_gaussMean {φ : (ι → ℝ) → ℝ} (hφ : Continuous φ) {C : ℝ} {p : ℕ}
@@ -488,7 +414,7 @@ private lemma continuousWithinAt_gaussMean {φ : (ι → ℝ) → ℝ} (hφ : Co
     (l := 𝓝[{S | S.PosSemidef}] S₀) (μ := stdPi n)
     (F := fun R z => φ (Asq R *ᵥ z)) (f := fun z => φ (Asq S₀ *ᵥ z))
     (fun z => |C| * (1 + M₀ ^ p) * (1 + ‖z‖) ^ (p + 1))
-    (Eventually.of_forall fun R => (hφ.comp (continuous_mulVec _)).aestronglyMeasurable)
+    (Eventually.of_forall fun R => (hφ.comp (continuous_const.matrix_mulVec continuous_id)).aestronglyMeasurable)
     (hM.mono fun R hR => Eventually.of_forall fun z => by
       have := growth_mulVec (G := fun u => |φ u|) hb hR z
       simpa [Real.norm_eq_abs] using this)

@@ -4,6 +4,7 @@ import TensorEngine.Proofs.CLT.GaussianCovSmooth
 import TensorEngine.Proofs.CLT.GramLaw
 import TensorEngine.Proofs.CLT.IndependentLimit
 import TensorEngine.Proofs.CLT.LayeredLaw
+import TensorEngine.Proofs.CLT.Transfer
 import TensorEngine.Proofs.CLT.VectorDelta
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology
@@ -268,17 +269,6 @@ lemma measurable_fluctuation_family {Ω P A : Type*} [MeasurableSpace Ω] [Measu
     ((hint.comp (hX.comp measurable_fst)).const_mul _)) _
   exact hH.comp ((hX.comp measurable_fst).prodMk ((measurable_pi_apply i).comp measurable_snd))
 
-/-- Convergence to a pushforward law is convergence in distribution to the law itself. -/
-lemma tendstoInDistribution_id_of_map_eq {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-    {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {Ξ E : Type*} [MeasurableSpace Ξ]
-    [TopologicalSpace E] [MeasurableSpace E] [OpensMeasurableSpace E]
-    {ν : Measure Ξ} [IsProbabilityMeasure ν] {X : ∀ n, Ω n → E} {Z : Ξ → E}
-    (h : TendstoInDistribution X atTop Z μ ν) {L : Measure E} [IsProbabilityMeasure L]
-    (hZ : ν.map Z = L) : TendstoInDistribution X atTop id μ L := by
-  refine ⟨h.forall_aemeasurable, aemeasurable_id, ?_⟩
-  have ht := h.tendsto
-  simpa only [hZ, Measure.map_id] using ht
-
 /-- **One layer, several inputs, any slope.** If the input Gram matrix has a √n CLT around a covariance K and
     the Gaussian means of the tests have gradient J within the covariance cone, the Gram fluctuation and the
     statistics of the next preactivations converge jointly, with the fluctuation propagated through J. -/
@@ -479,29 +469,8 @@ theorem gaussian_gram_step_joint_clt {Ω : ℕ → Type*} [∀ n, MeasurableSpac
   gaussian_gram_step_joint_clt_of_slope μ d a ha hK.posSemidef hV hQclt hψc hψ
     (hasGradientWithinAt_gramSlope hσ hψc hψ hK)
 
-/-- **One layer, several inputs, smooth tests.** The Gram step CLT for a possibly singular covariance K and
-    any σ, for tests with two polynomially bounded derivatives. -/
-theorem gaussian_gram_step_joint_clt_smooth {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-    (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)] {k : ℕ}
-    (d : ℕ → ℕ) (a : ∀ n, Ω n → Fin k → Fin (d n) → ℝ) (ha : ∀ n, Measurable (a n))
-    {K : Matrix (Fin k) (Fin k) ℝ} (hK : K.PosSemidef)
-    {V : Matrix (Fin k × Fin k) (Fin k × Fin k) ℝ} (hV : V.PosSemidef)
-    (hQclt : TendstoInDistribution
-      (fun (n : ℕ) ω => (WithLp.toLp 2 fun ab => Real.sqrt n * (gram (d n) (a n ω) ab.1 ab.2 - K ab.1 ab.2) :
-        EuclideanSpace ℝ (Fin k × Fin k)))
-      atTop id μ (multivariateGaussian 0 V))
-    (σ : ℝ) {T : Type*} [Fintype T] [DecidableEq T]
-    {ψ : T → (Fin k → ℝ) → ℝ} {C : ℝ} {p : ℕ} (hψ : ∀ t, SmoothGrowth (ψ t) C p) :
-    TendstoInDistribution
-      (fun n (ω : Ω n × (Fin n → Fin (d n) → ℝ)) => gramStepStatistic σ ψ K (d n) n (a n ω.1) ω.2)
-      atTop id (fun n => (μ n).prod (weightLaw n (d n)))
-      (multivariateGaussian 0 (gramStepCovariance V (gramTestCov σ ψ K) (gramHessSlope σ ψ K))) :=
-  gaussian_gram_step_joint_clt_of_slope μ d a ha hK hV hQclt (fun t => (hψ t).1.continuous)
-    (fun t u => (hψ t).2 u |>.1) (hasGradientWithinAt_gramHessSlope hψ hK)
-
 #print axioms gramStepCovariance_posSemidef
 #print axioms gaussian_gram_step_joint_clt_of_slope
 #print axioms gaussian_gram_step_joint_clt
-#print axioms gaussian_gram_step_joint_clt_smooth
 
 end TensorEngine.CLT

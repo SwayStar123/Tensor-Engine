@@ -2,6 +2,7 @@
    G the input Gram matrix, represented exactly as √(σ² G) times fresh standard rows. -/
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.CLT.GaussianCovDerivative
+import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.CLT.IidVector
 import TensorEngine.Proofs.Programs.Master
 
@@ -39,15 +40,6 @@ private lemma measurable_sqrt_matrix {k : ℕ} :
     Measurable (CFC.sqrt : Matrix (Fin k) (Fin k) ℝ → Matrix (Fin k) (Fin k) ℝ) := by
   open scoped Matrix.Norms.L2Operator in exact CFC.measurable_sqrt
 
-private lemma continuousOn_sqrt_matrix {k : ℕ} :
-    ContinuousOn (CFC.sqrt : Matrix (Fin k) (Fin k) ℝ → Matrix (Fin k) (Fin k) ℝ)
-      {S | S.PosSemidef} := by
-  have h : {S : Matrix (Fin k) (Fin k) ℝ | S.PosSemidef} = {S | 0 ≤ S} := by
-    ext S
-    exact Matrix.nonneg_iff_posSemidef.symm
-  rw [h]
-  open scoped Matrix.Norms.L2Operator in exact CFC.continuousOn_sqrt
-
 lemma measurable_sqrt_mulVec {k : ℕ} :
     Measurable (fun p : Matrix (Fin k) (Fin k) ℝ × (Fin k → ℝ) => CFC.sqrt p.1 *ᵥ p.2) := by
   refine measurable_pi_iff.2 fun i => ?_
@@ -55,14 +47,6 @@ lemma measurable_sqrt_mulVec {k : ℕ} :
   exact Finset.measurable_sum _ fun j _ =>
     ((measurable_pi_apply j).comp ((measurable_pi_apply i).comp
       (measurable_sqrt_matrix.comp measurable_fst))).mul ((measurable_pi_apply j).comp measurable_snd)
-
-private lemma sqrt_mul_transpose {k : ℕ} {S : Matrix (Fin k) (Fin k) ℝ} (hS : S.PosSemidef) :
-    CFC.sqrt S * (CFC.sqrt S).transpose = S := by
-  have hsa : IsSelfAdjoint (CFC.sqrt S) := (CFC.sqrt_nonneg S).isSelfAdjoint
-  rw [← Matrix.conjTranspose_eq_transpose_of_trivial]
-  change CFC.sqrt S * star (CFC.sqrt S) = S
-  rw [hsa.star_eq]
-  exact CFC.sqrt_mul_sqrt_self S (Matrix.nonneg_iff_posSemidef.2 hS)
 
 /-- Standard rows through a matrix A have law N(0, A Aᵀ). -/
 private lemma map_mulVec_stdPi {k m : ℕ} (A : Matrix (Fin k) (Fin m) ℝ) :
@@ -160,51 +144,9 @@ lemma testCov_sqrt_stdPi {k : ℕ} {T : Type*} {S : Matrix (Fin k) (Fin k) ℝ} 
   rw [hlaw] at h1
   exact h1.symm.trans h2
 
-private lemma norm_mulVec_le {k : ℕ} (A : Matrix (Fin k) (Fin k) ℝ) (z : Fin k → ℝ) :
-    ‖A *ᵥ z‖ ≤ (∑ i, ∑ j, |A i j|) * ‖z‖ := by
-  refine (pi_norm_le_iff_of_nonneg (mul_nonneg (by positivity) (norm_nonneg z))).2 fun i => ?_
-  rw [Real.norm_eq_abs]
-  calc |(A *ᵥ z) i| ≤ ∑ j, |A i j| * ‖z‖ := by
-        refine (Finset.abs_sum_le_sum_abs (fun j => A i j * z j) Finset.univ).trans
-          (Finset.sum_le_sum fun j _ => ?_)
-        rw [abs_mul]
-        exact mul_le_mul_of_nonneg_left (by simpa using norm_le_pi_norm z j) (abs_nonneg _)
-    _ = (∑ j, |A i j|) * ‖z‖ := (Finset.sum_mul _ _ _).symm
-    _ ≤ (∑ i, ∑ j, |A i j|) * ‖z‖ := by
-        exact mul_le_mul_of_nonneg_right
-          (Finset.single_le_sum (f := fun i => ∑ j, |A i j|) (fun i _ => by positivity) (Finset.mem_univ i))
-          (norm_nonneg z)
-
-private lemma growth_mulVec {k : ℕ} {ψ : (Fin k → ℝ) → ℝ} {C : ℝ} {p : ℕ}
-    (hψ : ∀ u, |ψ u| ≤ C * (1 + ‖u‖ ^ p)) {A : Matrix (Fin k) (Fin k) ℝ} {M : ℝ}
-    (hM : ∑ i, ∑ j, |A i j| ≤ M) (z : Fin k → ℝ) :
-    |ψ (A *ᵥ z)| ≤ |C| * (1 + M ^ p) * (1 + ‖z‖) ^ (p + 1) := by
-  have hM0 : 0 ≤ M := (by positivity : (0 : ℝ) ≤ ∑ i, ∑ j, |A i j|).trans hM
-  have hn : ‖A *ᵥ z‖ ≤ M * ‖z‖ := (norm_mulVec_le A z).trans (by gcongr)
-  have h1 : ‖A *ᵥ z‖ ^ p ≤ M ^ p * (1 + ‖z‖) ^ p := by
-    calc ‖A *ᵥ z‖ ^ p ≤ (M * ‖z‖) ^ p := by gcongr
-      _ = M ^ p * ‖z‖ ^ p := mul_pow _ _ _
-      _ ≤ M ^ p * (1 + ‖z‖) ^ p := by gcongr; linarith
-  have h2 : (1 : ℝ) ≤ (1 + ‖z‖) ^ p := one_le_pow₀ (by linarith [norm_nonneg z])
-  have h3 : (1 + ‖z‖) ^ p ≤ (1 + ‖z‖) ^ (p + 1) :=
-    pow_le_pow_right₀ (by linarith [norm_nonneg z]) (Nat.le_succ p)
-  calc |ψ (A *ᵥ z)| ≤ |C| * (1 + ‖A *ᵥ z‖ ^ p) :=
-        (hψ _).trans (mul_le_mul_of_nonneg_right (le_abs_self C) (by positivity))
-    _ ≤ |C| * ((1 + M ^ p) * (1 + ‖z‖) ^ (p + 1)) := by
-        gcongr
-        nlinarith [pow_nonneg hM0 p]
-    _ = |C| * (1 + M ^ p) * (1 + ‖z‖) ^ (p + 1) := by ring
-
 private lemma memLp_envelope {k : ℕ} (p : ℕ) :
     MemLp (fun z : Fin k → ℝ => (1 + ‖z‖) ^ (p + 1)) 2 (stdPi k) :=
   Programs.memLp_two_of_pl (Limits.pseudoLipschitz_one_add_norm_pow p)
-
-private lemma isClosed_posSemidef {k : ℕ} : IsClosed {S : Matrix (Fin k) (Fin k) ℝ | S.PosSemidef} := by
-  have h : {S : Matrix (Fin k) (Fin k) ℝ | S.PosSemidef} = {S | 0 ≤ S} := by
-    ext S
-    exact Matrix.nonneg_iff_posSemidef.symm
-  rw [h]
-  open scoped Matrix.Norms.L2Operator in exact isClosed_le continuous_const continuous_id
 
 lemma memLp_sqrt_stdPi {k : ℕ} {ψ : (Fin k → ℝ) → ℝ} (hψm : Measurable ψ) {C : ℝ} {p : ℕ}
     (hψ : ∀ u, |ψ u| ≤ C * (1 + ‖u‖ ^ p)) (S : Matrix (Fin k) (Fin k) ℝ) :
@@ -213,7 +155,7 @@ lemma memLp_sqrt_stdPi {k : ℕ} {ψ : (Fin k → ℝ) → ℝ} (hψm : Measurab
     (hψm.comp (Blocks.measurable_mulVec _)).aestronglyMeasurable
     (Eventually.of_forall fun z => by
       rw [Real.norm_eq_abs, Real.norm_eq_abs]
-      exact (growth_mulVec hψ le_rfl z).trans (le_abs_self _))
+      exact (growth_mulVec (G := fun u => |ψ u|) hψ (B := CFC.sqrt S) le_rfl z).trans (le_abs_self _))
 
 /-- The square-root representation is L²-continuous in the covariance over positive semidefinite
     matrices (singular ones included). -/
@@ -244,8 +186,9 @@ theorem continuousWithinAt_sqrt_L2 {k : ℕ} {ψ : (Fin k → ℝ) → ℝ} (hψ
       (((hψc.measurable.comp (Blocks.measurable_mulVec _)).sub
         (hψc.measurable.comp (Blocks.measurable_mulVec _))).pow_const 2).aestronglyMeasurable)
     (hM.mono fun S hS => Eventually.of_forall fun z => by
-      have h1 := growth_mulVec hψ hS z
-      have h2 := growth_mulVec hψ (M := M₀) (by linarith) z
+      have h1 : |ψ (CFC.sqrt S *ᵥ z)| ≤ _ := growth_mulVec (G := fun u => |ψ u|) hψ hS z
+      have h2 : |ψ (CFC.sqrt S₀ *ᵥ z)| ≤ _ :=
+        growth_mulVec (G := fun u => |ψ u|) hψ (B := CFC.sqrt S₀) (M := M₀) (by unfold absSum; linarith) z
       have hd : |ψ (CFC.sqrt S *ᵥ z) - ψ (CFC.sqrt S₀ *ᵥ z)| ≤ 2 * K * (1 + ‖z‖) ^ (p + 1) := by
         linarith [abs_sub (ψ (CFC.sqrt S *ᵥ z)) (ψ (CFC.sqrt S₀ *ᵥ z))]
       rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]

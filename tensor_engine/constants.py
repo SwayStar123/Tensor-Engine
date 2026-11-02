@@ -73,14 +73,16 @@ def gaussian_mean(f, feature: float = 1.0, breaks=(), error: bool = False):
     return value, abs(value - _panel_mean(f, _panel_edges(feature / 2, breaks)))
 
 
-def gaussian_mean_vector(f, covariance, feature: float = 1.0) -> float:
+def gaussian_mean_vector(f, covariance) -> float:
     """E[f(U)] for U ~ N(0, covariance) in dimension k: the `gaussian_mean` rule on each coordinate of a standard
-    vector Z, U = L Z with L Lᵀ = covariance the symmetric square root (singular covariances allowed). Tensor product,
-    cost (panels * GL_ORDER)^k; one slab per first coordinate keeps memory at (panels * GL_ORDER)^(k-1). ``f`` takes
-    an array whose last axis is the k coordinates."""
+    vector Z, U = L Z with L Lᵀ = covariance an eigen-factor (singular covariances allowed). Tensor product, cost
+    (panels * GL_ORDER)^k; one slab per first coordinate keeps memory at (panels * GL_ORDER)^(k-1). ``f`` takes an
+    array whose last axis is the k coordinates."""
     values, vectors = np.linalg.eigh(np.asarray(covariance, dtype=float))
+    if values.min() < -1e-12 * max(abs(values).max(), 1.0):
+        raise ValueError(f"covariance is not positive semidefinite (eigenvalue {values.min()})")
     lower = vectors * np.sqrt(np.clip(values, 0, None))
-    nodes, weights = _panel_nodes(_panel_edges(feature, ()))
+    nodes, weights = _panel_nodes(_panel_edges(1.0, ()))
     rest = lower.shape[0] - 1
     grid, mass = np.zeros((1, 0)), np.ones(1)
     for _ in range(rest):

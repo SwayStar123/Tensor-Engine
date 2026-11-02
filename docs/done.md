@@ -1,4 +1,7 @@
 # Done
+- **Task 55, history and singular kernels (2026-11-02).** `netsor_clt` (history statistics of used-once NETSOR
+  programs, via `conditional_lyapunov_clt`), singular Gram kernels for C² maps (heat equation along the PSD cone), and
+  #76's single-input stack re-derived as the k = 1 case. Checked against the executed residual stack.
 - **Task 55, Gram CLT (2026-11-02).** Multi-input Gram fluctuations of layered programs jointly with the next layer's
   statistics (`layered_gram_statistic_joint_clt`; MLP instance `mlp_gram_statistic_joint_clt`), from the Gaussian density,
   the covariance gradient of a Gaussian mean and a vector delta method. Checked against the executed two-input MLP.

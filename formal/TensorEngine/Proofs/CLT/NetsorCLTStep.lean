@@ -4,6 +4,7 @@
 import TensorEngine.Proofs.CLT.NetsorCLTRemainder
 import TensorEngine.Proofs.CLT.NetsorCLTFresh
 import TensorEngine.Proofs.CLT.CondLyapunov
+import TensorEngine.Proofs.CLT.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -11,6 +12,7 @@ noncomputable section
 
 namespace TensorEngine.CLT
 
+open Blocks (PLx)
 open Limits Programs
 
 local notation "sn" => Fin.snoc (α := fun _ => ℝ)
@@ -40,10 +42,10 @@ lemma condVar_eq_scaleVar {k : ℕ} {ψ : (Fin (k + 1) → ℝ) → ℝ} (hc : C
 
 variable {k : ℕ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
 
-lemma isPL_scaleVar {ψ : (Fin (k + 1) → ℝ) → ℝ} (hψ : IsPL ψ) {q : ℝ} (hq : 0 ≤ q) :
-    IsPL (fun u => scaleVar ψ u (Real.sqrt q)) := by
-  have h := IsPL.sub (IsPL.condAvg (IsPL.mul hψ hψ) q.toNNReal)
-    (IsPL.mul (IsPL.condAvg hψ q.toNNReal) (IsPL.condAvg hψ q.toNNReal))
+lemma isPL_scaleVar {ψ : (Fin (k + 1) → ℝ) → ℝ} (hψ : PLx ψ) {q : ℝ} (hq : 0 ≤ q) :
+    PLx (fun u => scaleVar ψ u (Real.sqrt q)) := by
+  have h := PLx.sub (PLx.condAvg (PLx.mul hψ hψ) q.toNNReal)
+    (PLx.mul (PLx.condAvg hψ q.toNNReal) (PLx.condAvg hψ q.toNNReal))
   have e : (fun u => scaleVar ψ u (Real.sqrt q)) = fun u =>
       condAvg (fun y => ψ y * ψ y) q.toNNReal u - condAvg ψ q.toNNReal u * condAvg ψ q.toNNReal u :=
     funext fun u => (condVar_eq_scaleVar hψ.continuous hq u).symm
@@ -52,7 +54,7 @@ lemma isPL_scaleVar {ψ : (Fin (k + 1) → ℝ) → ℝ} (hψ : IsPL ψ) {q : �
 
 /-- The average conditional variance of the fresh noise converges to its limit. -/
 lemma fresh_variance_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fin k → ℝ) → ℝ) → ℝ)
-    (hLLN : ∀ f, IsPL f → CvP μ (fun n ω => (∑ i, f (G n ω i)) / n) (T f))
+    (hLLN : ∀ f, PLx f → CvP μ (fun n ω => (∑ i, f (G n ω i)) / n) (T f))
     {ψ : (Fin (k + 1) → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hψ : PseudoLipschitz ψ L p) {q : ℝ} (hq : 0 < q)
     (vh : ∀ n, Ω n → ℝ) (hvh : CvP μ vh q) :
     CvP μ (fun n ω => (∑ i, ∫ z, freshNoise ψ (G n ω i, vh n ω) z ^ 2 ∂gaussianReal 0 1) / n)
@@ -71,14 +73,14 @@ lemma fresh_variance_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fi
 
 /-- The fourth moments of the fresh noise are negligible at scale n². -/
 lemma fresh_four_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fin k → ℝ) → ℝ) → ℝ)
-    (hLLN : ∀ f, IsPL f → CvP μ (fun n ω => (∑ i, f (G n ω i)) / n) (T f))
+    (hLLN : ∀ f, PLx f → CvP μ (fun n ω => (∑ i, f (G n ω i)) / n) (T f))
     {ψ : (Fin (k + 1) → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hψ : PseudoLipschitz ψ L p) {q : ℝ}
     (vh : ∀ n, Ω n → ℝ) (hvh : CvP μ vh q) :
     CvP μ (fun n ω => (∑ i, ∫ z, freshNoise ψ (G n ω i, vh n ω) z ^ 4 ∂gaussianReal 0 1) / (n : ℝ) ^ 2)
       0 := by
   set R := Real.sqrt (q + 1) with hR
   set Bc := ((|ψ 0| + |L|) * (1 + R) ^ (p + 1) * (1 + gMom (p + 1))) ^ 4 * gMom (4 * (p + 1)) with hBc
-  have hw := hLLN _ (isPL_norm_pow (k := k) (4 * p + 3))
+  have hw := hLLN _ (PLx.norm_pow (k := k) (4 * p + 3))
   have hU : CvP μ (fun n ω => Bc * ((∑ i, (1 + ‖G n ω i‖) ^ (4 * p + 3 + 1)) / n) * (1 / (n : ℝ))) 0 :=
     (((CvP.const (μ := μ) Bc).mul hw).mul
       (cvp_of_tendsto tendsto_one_div_atTop_nhds_zero_nat)).congr_lim (by simp)
@@ -106,30 +108,20 @@ lemma fresh_four_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fin k 
         div_le_div_of_nonneg_right hsum (by positivity)
     _ = _ := by ring
 
-/-- Convergence to a pushforward law is convergence in distribution to the law itself. -/
-lemma tendstoInDistribution_id_of_map_eq' {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-    {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {Ξ : Type*} [MeasurableSpace Ξ]
-    {ν : Measure Ξ} [IsProbabilityMeasure ν] {X : ∀ n, Ω n → ℝ} {Z : Ξ → ℝ}
-    (h : TendstoInDistribution X atTop Z μ ν) {L : Measure ℝ} [IsProbabilityMeasure L]
-    (hZ : ν.map Z = L) : TendstoInDistribution X atTop id μ L := by
-  refine ⟨h.forall_aemeasurable, aemeasurable_id, ?_⟩
-  have ht := h.tendsto
-  simpa only [hZ, Measure.map_id] using ht
-
 variable [∀ n, IsProbabilityMeasure (μ n)] in
 /-- **One instruction.** The statistic of the averages including the fresh coordinate g = √v̂ z is the
     fresh noise (conditionally Lyapunov), plus the history fluctuation of the lifted test, plus a remainder
     vanishing in probability; the fresh noise is asymptotically independent of the history. -/
 theorem netsor_step_clt (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (hG : ∀ n, Measurable (G n))
     (T C : ((Fin k → ℝ) → ℝ) → ℝ)
-    (hT : ∀ f g (c : ℝ), IsPL f → IsPL g → T (fun u => f u + c * g u) = T f + c * T g)
-    (hLLN : ∀ f, IsPL f → CvP μ (fun n ω => (∑ i, f (G n ω i)) / n) (T f))
-    (hCLT : ∀ f, IsPL f → TendstoInDistribution
+    (hT : ∀ f g (c : ℝ), PLx f → PLx g → T (fun u => f u + c * g u) = T f + c * T g)
+    (hLLN : ∀ f, PLx f → CvP μ (fun n ω => (∑ i, f (G n ω i)) / n) (T f))
+    (hCLT : ∀ f, PLx f → TendstoInDistribution
       (fun (n : ℕ) ω => Real.sqrt n * ((∑ i, f (G n ω i)) / n - T f)) atTop id μ
       (gaussianReal 0 (C f).toNNReal))
-    (hC : ∀ f, IsPL f → 0 ≤ C f)
-    (σ : ℝ) {φ : (Fin k → ℝ) → ℝ} (hφ : IsPL φ) (hq : 0 < σ ^ 2 * T (fun u => φ u ^ 2))
-    {ψ : (Fin (k + 1) → ℝ) → ℝ} (hψ : IsPL ψ) :
+    (hC : ∀ f, PLx f → 0 ≤ C f)
+    (σ : ℝ) {φ : (Fin k → ℝ) → ℝ} (hφ : PLx φ) (hq : 0 < σ ^ 2 * T (fun u => φ u ^ 2))
+    {ψ : (Fin (k + 1) → ℝ) → ℝ} (hψ : PLx ψ) :
     TendstoInDistribution
       (fun (n : ℕ) (p : Ω n × (Fin n → ℝ)) => Real.sqrt n *
         ((∑ i, ψ (sn (G n p.1 i) (Real.sqrt (σ ^ 2 * ((∑ j, φ (G n p.1 j) ^ 2) / n)) * p.2 i))) / n -
@@ -142,7 +134,7 @@ theorem netsor_step_clt (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (hG : ∀ 
           T (slopeTest ψ (σ ^ 2 * T (fun u => φ u ^ 2))) * (σ ^ 2 * φ u ^ 2))).toNNReal) := by
   obtain ⟨L, p, hψ'⟩ := hψ
   have hψc : Continuous ψ := hψ'.continuous
-  have hφ2 : IsPL (fun u => φ u ^ 2) := hφ.sq
+  have hφ2 : PLx (fun u => φ u ^ 2) := hφ.sq
   generalize hqd : σ ^ 2 * T (fun u => φ u ^ 2) = q at hq ⊢
   -- the variance estimate and its fluctuation
   set vh : ∀ n, Ω n → ℝ := fun n ω => σ ^ 2 * ((∑ j, φ (G n ω j) ^ 2) / n) with hvhdef
@@ -166,11 +158,11 @@ theorem netsor_step_clt (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (hG : ∀ 
   -- the lifted test
   set m : (Fin k → ℝ) → ℝ := condAvg ψ q.toNNReal with hmdef
   set d : ℝ := T (slopeTest ψ q) with hd
-  have hm : IsPL m := IsPL.condAvg ⟨L, p, hψ'⟩ _
+  have hm : PLx m := PLx.condAvg ⟨L, p, hψ'⟩ _
   have hmq : ∀ u, m u = scaleMean ψ u (Real.sqrt q) := fun u =>
     condAvg_eq_scaleMean_sqrt hψc hq.le u
   set Lψ : (Fin k → ℝ) → ℝ := fun u => m u + d * (σ ^ 2 * φ u ^ 2) with hLψdef
-  have hLψ : IsPL Lψ := hm.add ((hφ2.smul (σ ^ 2)).smul d)
+  have hLψ : PLx Lψ := hm.add ((hφ2.const_mul (σ ^ 2)).const_mul d)
   have hTL : T Lψ = T m + d * q := by
     have e : Lψ = fun u => m u + (d * σ ^ 2) * φ u ^ 2 := funext fun u => by
       simp only [hLψdef]
@@ -212,7 +204,7 @@ theorem netsor_step_clt (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (hG : ∀ 
       (v₂ := (T (fun u => scaleVar ψ u (Real.sqrt q))).toNNReal)
     rw [add_zero, ← Real.toNNReal_add (hC Lψ hLψ) hs, add_comm] at this
     exact this
-  have hsum' := tendstoInDistribution_id_of_map_eq' hsum hlaw
+  have hsum' := tendstoInDistribution_id_of_map_eq hsum hlaw
   -- the remainder, lifted to the product space
   have hRm : ∀ n : ℕ, Measurable (fun p : Ω n × (Fin n → ℝ) =>
       Real.sqrt n * ((∑ i, scaleMean ψ (G n p.1 i) (Real.sqrt (vh n p.1))) / n -

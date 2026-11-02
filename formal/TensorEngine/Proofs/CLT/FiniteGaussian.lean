@@ -8,18 +8,6 @@ open scoped Topology RealInnerProductSpace
 noncomputable section
 namespace TensorEngine.CLT
 
-lemma finite_test_growth {ι : Type*} [Fintype ι] {ψ : ι → ℝ → ℝ} {C : ℝ} {p : ℕ}
-    (hψ : ∀ i z, |ψ i z| ≤ C * (1 + |z| ^ p)) (t : ι → ℝ) (z : ℝ) :
-    |∑ i, t i * ψ i z| ≤ (∑ i, |t i| * C) * (1 + |z| ^ p) := by
-  calc
-    |∑ i, t i * ψ i z| ≤ ∑ i, |t i * ψ i z| := Finset.abs_sum_le_sum_abs _ _
-    _ ≤ ∑ i, |t i| * (C * (1 + |z| ^ p)) := by
-      apply Finset.sum_le_sum
-      intro i _
-      rw [abs_mul]
-      exact mul_le_mul_of_nonneg_left (hψ i z) (abs_nonneg _)
-    _ = (∑ i, |t i| * C) * (1 + |z| ^ p) := by simp only [Finset.sum_mul, mul_assoc]
-
 /-- Scalar projection CLTs determine a joint Gaussian limit, also for singular covariance. -/
 theorem gaussian_vector_clt_of_projections {ι : Type*} [Fintype ι] [DecidableEq ι]
     {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]

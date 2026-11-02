@@ -104,4 +104,10 @@ theorem mlp_gram_statistic_joint_clt_smooth_identity_holds : mlp_gram_statistic_
 theorem netsor_clt_identity_holds : netsor_clt_identity :=
   fun σ φ hφ k hv _ _ _ _ hψ => CLT.netsor_clt σ φ hφ k hv hψ
 
+theorem linear_netsor_clt_witness_identity_holds : linear_netsor_clt_witness_identity :=
+  CLT.linear_netsor_clt_witness
+
+theorem duplicated_mlp_gram_clt_witness_identity_holds : duplicated_mlp_gram_clt_witness_identity :=
+  CLT.duplicated_mlp_gram_clt_witness
+
 end TensorEngine

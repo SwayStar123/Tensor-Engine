@@ -1016,7 +1016,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   width and scale, continuous polynomial-growth φ, ψ, positive kernels `P_0..P_l`. Validated against the executed
   `GraphModel` (2+tanh and linear, depths 1–3: seed variances and the cross covariance `dV_l`; zero cross
   covariance fails, and so does a recursion without `d²V` for cos and the linear chain, not for the 2+tanh energy,
-  where `d²V` is ~0.1% of `V`).
+  where `d²V` is ~0.1% of `V`). These are now corollaries of the k = 1 Gram theorems.
 - Proved in Lean: multi-input Gram fluctuations of layered programs (k vectors per layer, one fresh Gaussian matrix
   per layer, continuous polynomial-growth layer maps φ_(l,a) of the k preactivation coordinates). With
   `K_(l+1) = E φ_l(U)φ_l(U)ᵀ`, `U ~ N(0, σ²K_l)`: `√n(Gram_l − K_l) ⇒ N(0, V_l)`, `V_(l+1) = C_l + J_l V_l J_lᵀ`
@@ -1025,12 +1025,22 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `∂E ψ(N(0,S))/∂S_ab = ½ Cov(ψ(X), (S⁻¹X)_a (S⁻¹X)_b)`, proved for measurable polynomial-growth ψ at positive
   definite S from the density (`CLT.gaussMean_hasGradientAt`, `CLT.multivariateGaussian_eq_withDensity`). Needs σ ≠ 0
   and `K_0..K_l` positive definite; for the MLP (`CLT.mlp_gram_statistic_joint_clt`) this is discharged by linearly
-  independent inputs and a nonconstant φ. Singular kernels are not covered. Witness: the linear MLP on two
-  orthonormal inputs has off-diagonal Gram variance 2 at depth 2, 1 of it propagated
-  (`CLT.linear_mlp_gram_clt_witness`).
-  Validated against the executed
-  `GraphModel` (two inputs, 2+tanh, l = 1, 2): Gram entries, `cos(t(u_0 − u_1))` (propagation-dominated; the
-  fresh-only control fails) and the cross covariance `V Jᵀ` (zero control fails).
+  independent inputs and a nonconstant φ. Singular kernels (more inputs than d0, collinear or repeated inputs, σ = 0)
+  are covered for C² layer maps and tests with polynomially bounded derivatives: the slope is then ½ E ∂_a∂_bψ
+  (heat equation along the PSD cone, `CLT.gaussMean_hasGradientWithinAt_smooth`; it equals the covariance form at
+  positive definite S), giving `CLT.layered_gram_statistic_joint_clt_smooth` / `CLT.mlp_gram_statistic_joint_clt_smooth`
+  with no kernel or σ hypothesis. Witness: the linear MLP on two orthonormal inputs has off-diagonal Gram variance 2 at
+  depth 2, 1 of it propagated (`CLT.linear_mlp_gram_clt_witness`). The single-input stack above is the k = 1 case
+  (`GramSingle.lean`). Validated against the executed `GraphModel` (2+tanh, l = 1, 2; two independent inputs, and
+  two collinear scalar inputs): Gram entries, `cos(t(u_0 − u_1))` (propagation-dominated; the fresh-only control
+  fails) and the cross covariance `V Jᵀ` (zero control fails).
+- Proved in Lean: history statistics. For used-once NETSOR programs whose instruction m multiplies a fresh matrix by
+  φ_m of all previous G-vars (`Limits.gvars`; residual stacks), pseudo-Lipschitz φ_m and tests and positive limit
+  variances, test averages converge jointly with covariance `netsorCov_(m+1)(ψ, χ) = E Cov(ψ, χ | G_<m+1) +
+  netsorCov_m(Lψ, Lχ)`, Lψ the conditional mean plus its variance slope times σ_m² φ_m² (`CLT.netsor_clt`). The fresh
+  part uses a conditional Lyapunov CLT for independent, non-identically distributed summands jointly with the past
+  (`CLT.conditional_lyapunov_clt`). Validated against the executed two-block tanh residual stack (`cos(t h_2)`:
+  history term 2/3 of the variance; the fresh-only and zero-covariance controls fail).
 - Proved in Lean: fresh scalar/vector readouts of executed `GenX` programs (`CLT.network_joint_readout_clt_free`,
   `CLT.network_layer_clt_free`), including hidden reuse/transposes, singular kernels, and all moment-free programs;
   moment-dependent inputs require `RankStableG`. Covariance is `1[o=p] E[F_a(Z) F_b(Z)]` from `thetaStarG`/`zG`.

@@ -1,5 +1,6 @@
 /- A nondegeneracy witness for the multi-input Gram CLT: two orthonormal inputs through a linear
-   Gaussian MLP, where the propagated term J V Jᵀ of the covariance recursion is nonzero. -/
+   Gaussian MLP, where the propagated term J V Jᵀ of the covariance recursion is nonzero; and the same MLP
+   on two duplicated inputs, where the kernel is singular and the Hessian-slope theorems apply. -/
 import TensorEngine.Proofs.CLT.LayeredGram
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology
@@ -187,6 +188,155 @@ theorem linear_mlp_gram_clt_witness :
   rw [gram_witnessInputs, gramKernel_witness] at h
   exact h
 
+/-! ### Duplicated inputs: a singular kernel -/
+
+/-- The all-ones kernel, the Gram matrix of two identical inputs of dimension 1. -/
+def onesKernel : Matrix (Fin 2) (Fin 2) ℝ := Matrix.of fun _ _ => 1
+
+/-- Two identical scalar inputs equal to 1. -/
+def duplicatedInputs : Fin 2 → Fin 1 → ℝ := fun _ _ => 1
+
+lemma gram_duplicatedInputs : gram 1 duplicatedInputs = onesKernel := by
+  ext i j
+  simp [gram, duplicatedInputs, onesKernel]
+
+/-- Under N(0, 1 1ᵀ) both coordinates are one standard normal. -/
+private lemma gaussMean_onesKernel {f : (Fin 2 → ℝ) → ℝ} (hf : Measurable f) :
+    gaussMean f onesKernel = ∫ z, f (fun _ => z) ∂gaussianReal 0 1 := by
+  have hA : (Matrix.of fun (_ : Fin 2) (_ : Fin 1) => (1 : ℝ)) *
+      (Matrix.of fun (_ : Fin 2) (_ : Fin 1) => (1 : ℝ)).transpose = onesKernel := by
+    ext i j
+    simp [Matrix.mul_apply, onesKernel]
+  rw [gaussMean, ← hA, ← Blocks.integral_mulVec_stdG _ f hf]
+  have hp := measurePreserving_eval (fun _ : Fin 1 => gaussianReal 0 1) (0 : Fin 1)
+  have h : ∀ Z : Fin 1 → ℝ, (Matrix.of fun (_ : Fin 2) (_ : Fin 1) => (1 : ℝ)) *ᵥ Z = fun _ => Z 0 := by
+    intro Z
+    funext i
+    simp [Matrix.mulVec, dotProduct]
+  simp only [h]
+  have hm : AEStronglyMeasurable (fun z : ℝ => f fun _ => z) (gaussianReal 0 1) :=
+    (hf.comp (by fun_prop : Measurable fun z : ℝ => fun _ : Fin 2 => z)).aestronglyMeasurable
+  have h' := integral_map hp.measurable.aemeasurable (f := fun z : ℝ => f fun _ => z)
+    (by rwa [hp.map_eq])
+  rw [hp.map_eq] at h'
+  exact h'.symm
+
+private lemma gaussian_fourth_moment : ∫ z, z ^ 4 ∂gaussianReal 0 1 = 3 := by
+  simpa using Limits.integral_pow_four_gaussianReal 1
+
+private lemma productTests_id (l : ℕ) (p : Fin 2 × Fin 2) :
+    productTests (mlpLayers (id : ℝ → ℝ) l) p = fun u => u p.1 * u p.2 :=
+  rfl
+
+private lemma measurable_productTests_id (l : ℕ) (p : Fin 2 × Fin 2) :
+    Measurable (productTests (mlpLayers (id : ℝ → ℝ) l) p) := by
+  rw [productTests_id]
+  fun_prop
+
+/-- Every Gram entry of the duplicated program is E G² = 1: the kernel recursion is stationary. -/
+lemma gramKernel_duplicated (l : ℕ) :
+    gramKernel 1 (mlpLayers (id : ℝ → ℝ)) onesKernel l = onesKernel := by
+  induction l with
+  | zero => rfl
+  | succ l ih =>
+      ext a b
+      simp only [gramKernel, ih, Matrix.of_apply, one_pow, one_smul]
+      rw [gaussMean_onesKernel (measurable_productTests_id l (a, b))]
+      simpa [productTests_id, onesKernel, ← sq] using gaussian_second_moment
+
+/-- Every pair of products has covariance Var(G²) = 2: the products coincide almost surely. -/
+lemma testCov_duplicated (l : ℕ) (p q : Fin 2 × Fin 2) :
+    gramTestCov 1 (productTests (mlpLayers (id : ℝ → ℝ) l)) onesKernel p q = 2 := by
+  have hm (p : Fin 2 × Fin 2) : MemLp
+      (fun y : EuclideanSpace ℝ (Fin 2) => productTests (mlpLayers (id : ℝ → ℝ) l) p y.ofLp) 2
+        (multivariateGaussian 0 ((1 : ℝ) ^ 2 • onesKernel)) :=
+    memLp_productTests (mlpLayers_id_measurable l)
+      (mlpLayers_growth (φ := id) (Cφ := 1) (pφ := 1) (fun z => by simp) l) onesKernel p
+  simp only [gramTestCov, testCov, one_pow, one_smul]
+  rw [one_pow, one_smul] at hm
+  rw [covariance_eq_sub (hm p) (hm q)]
+  have h1 (p : Fin 2 × Fin 2) :
+      ∫ y : EuclideanSpace ℝ (Fin 2), y.ofLp p.1 * y.ofLp p.2 ∂multivariateGaussian 0 onesKernel = 1 := by
+    have h := gaussMean_onesKernel (f := fun u => u p.1 * u p.2) (by fun_prop)
+    simp only [gaussMean] at h
+    rw [h]
+    simpa [← sq] using gaussian_second_moment
+  have h3 (p q : Fin 2 × Fin 2) : ∫ y : EuclideanSpace ℝ (Fin 2),
+      y.ofLp p.1 * y.ofLp p.2 * (y.ofLp q.1 * y.ofLp q.2) ∂multivariateGaussian 0 onesKernel = 3 := by
+    have h := gaussMean_onesKernel (f := fun u => u p.1 * u p.2 * (u q.1 * u q.2)) (by fun_prop)
+    simp only [gaussMean] at h
+    rw [h]
+    simpa [show ∀ z : ℝ, z * z * (z * z) = z ^ 4 from fun z => by ring] using gaussian_fourth_moment
+  simp only [Pi.mul_apply, productTests_id]
+  rw [h1 p, h1 q, h3 p q]
+  norm_num
+
+/-- The Hessian of u₀u₁ is the constant matrix with ones off the diagonal, so its Gaussian mean is
+    that constant for every covariance, singular ones included. -/
+private lemma gaussHessGrad_product (S : Matrix (Fin 2) (Fin 2) ℝ) (c d : Fin 2) :
+    gaussHessGrad (fun u : Fin 2 → ℝ => u 0 * u 1) S (c, d) = if c = d then 0 else 1 / 2 := by
+  have hD : fderiv ℝ (fun u : Fin 2 → ℝ => u 0 * u 1) = fun u =>
+      u 0 • (ContinuousLinearMap.proj 1 : (Fin 2 → ℝ) →L[ℝ] ℝ) +
+        u 1 • (ContinuousLinearMap.proj 0 : (Fin 2 → ℝ) →L[ℝ] ℝ) := by
+    funext u
+    exact ((hasFDerivAt_apply (0 : Fin 2) u).mul (hasFDerivAt_apply (1 : Fin 2) u)).fderiv
+  have hH : ∀ u : Fin 2 → ℝ, fderiv ℝ (fderiv ℝ (fun u : Fin 2 → ℝ => u 0 * u 1)) u =
+      (ContinuousLinearMap.proj 0 : (Fin 2 → ℝ) →L[ℝ] ℝ).smulRight
+        (ContinuousLinearMap.proj 1 : (Fin 2 → ℝ) →L[ℝ] ℝ) +
+        (ContinuousLinearMap.proj 1 : (Fin 2 → ℝ) →L[ℝ] ℝ).smulRight
+          (ContinuousLinearMap.proj 0 : (Fin 2 → ℝ) →L[ℝ] ℝ) := fun u => by
+    rw [hD]
+    exact (((hasFDerivAt_apply (0 : Fin 2) u).smul_const _).add
+      ((hasFDerivAt_apply (1 : Fin 2) u).smul_const _)).fderiv
+  simp only [gaussHessGrad, hH, gaussMean, integral_const]
+  fin_cases c <;> fin_cases d <;> simp
+
+private lemma gramHessSlope_duplicated (l : ℕ) (c d : Fin 2) :
+    gramHessSlope 1 (productTests (mlpLayers (id : ℝ → ℝ) l)) onesKernel (0, 1) (c, d) =
+      if c = d then 0 else 1 / 2 := by
+  simp only [gramHessSlope, Matrix.of_apply, productTests_id, one_pow, one_mul]
+  exact gaussHessGrad_product _ c d
+
+private lemma variance_duplicated_one (p q : Fin 2 × Fin 2) :
+    gramVarianceWith (gramHessSlope 1) 1 (mlpLayers (id : ℝ → ℝ)) onesKernel 1 p q = 2 := by
+  simpa [gramVarianceWith, gramKernel] using testCov_duplicated 0 p q
+
+private lemma variance_duplicated_two :
+    gramVarianceWith (gramHessSlope 1) 1 (mlpLayers (id : ℝ → ℝ)) onesKernel 2 (0, 1) (0, 1) = 4 := by
+  have h : gramVarianceWith (gramHessSlope 1) 1 (mlpLayers (id : ℝ → ℝ)) onesKernel 2 =
+      gramTestCov 1 (productTests (mlpLayers (id : ℝ → ℝ) 1)) onesKernel +
+        gramHessSlope 1 (productTests (mlpLayers (id : ℝ → ℝ) 1)) onesKernel *
+          gramVarianceWith (gramHessSlope 1) 1 (mlpLayers (id : ℝ → ℝ)) onesKernel 1 *
+            (gramHessSlope 1 (productTests (mlpLayers (id : ℝ → ℝ) 1)) onesKernel)ᵀ := by
+    rw [gramVarianceWith, gramKernel_duplicated]
+  rw [h]
+  simp only [Matrix.add_apply, Matrix.mul_apply, Fintype.sum_prod_type, Fin.sum_univ_two,
+    Matrix.transpose_apply, gramHessSlope_duplicated, variance_duplicated_one,
+    testCov_duplicated]
+  norm_num
+
+/-- The linear MLP on two identical inputs: the kernel is singular and the propagated term is nonzero. -/
+theorem duplicated_mlp_gram_clt_witness :
+    (gramVarianceWith (gramHessSlope 1) 1 (mlpLayers (id : ℝ → ℝ)) onesKernel 1 (0, 1) (0, 1) = 2 ∧
+      gramVarianceWith (gramHessSlope 1) 1 (mlpLayers (id : ℝ → ℝ)) onesKernel 2 (0, 1) (0, 1) = 4) ∧
+    TendstoInDistribution
+      (fun n (ω : Space 1 n 2) => (WithLp.toLp 2 fun ab => Real.sqrt n *
+        (gram (fanIn 1 n 2) (progPost 1 n 1 (mlpLayers (id : ℝ → ℝ)) duplicatedInputs 2 ω) ab.1 ab.2 -
+          onesKernel ab.1 ab.2) : EuclideanSpace ℝ (Fin 2 × Fin 2)))
+      atTop id (fun n => law 1 n 2)
+      (multivariateGaussian 0
+        (gramVarianceWith (gramHessSlope 1) 1 (mlpLayers (id : ℝ → ℝ)) onesKernel 2)) := by
+  refine ⟨⟨variance_duplicated_one _ _, variance_duplicated_two⟩, ?_⟩
+  have hg (z : ℝ) : |id z| ≤ 1 * (1 + |z| ^ 1) ∧ |deriv id z| ≤ 1 * (1 + |z| ^ 1) ∧
+      |deriv (deriv id) z| ≤ 1 * (1 + |z| ^ 1) := by
+    simp
+    positivity
+  have h := layered_gram_clt_smooth (σ := 1) (φ := mlpLayers (id : ℝ → ℝ))
+    (fun l a => ⟨1, 1, mlpLayers_smoothGrowth contDiff_id hg l a⟩) 1 duplicatedInputs 2
+  rw [gram_duplicatedInputs, gramKernel_duplicated] at h
+  exact h
+
 #print axioms linear_mlp_gram_clt_witness
+#print axioms duplicated_mlp_gram_clt_witness
 
 end TensorEngine.CLT

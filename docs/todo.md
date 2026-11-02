@@ -243,10 +243,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      nonzero propagated contribution beyond layer 1; the joint energy/next-statistic CLT is proved at every depth.
      The independence assumption in `moment_fluctuation`'s RMS for deeper-layer, growing-output zero-limit moments
      has neither a proof nor a counterexample.
-     Multi-input Gram fluctuations of layered programs, jointly with the next statistics, are proved
-     (`layered_gram_statistic_joint_clt`, nondegenerate kernels); the single-input stack is its k = 1 case.
-     Open: singular kernels (the covariance gradient needs a density); history statistics (tests reading several
-     layers' rows: a conditional Lindeberg step for independent, non-identical summands, absent from Mathlib);
+     Proved: multi-input Gram fluctuations of layered programs jointly with the next statistics, singular kernels
+     for C² maps and tests, and history statistics of used-once NETSOR programs (`netsor_clt`). Open: singular
+     kernels with non-smooth maps or tests (the finite-width Gram stays in the face ker K ⊆ ker Q_n, so the missing
+     pieces are that invariant and the gradient along the face, ½ Cov(ψ, (K⁺X)_a (K⁺X)_b)); netsor_clt at zero
+     limit variances; multi-input history programs (k vectors per instruction);
      one SGD step (`sgd_fluctuation_expansion`, shared-weight update/readout terms); centered transpose statistics
      (`resampling_fluctuation_expansion`, projection/Ż fluctuations); Berry–Esseen (`conditional_be_step`, conditional
      third moments and smoothing); growing-output moments,

@@ -16,13 +16,13 @@ from .core import Claim, claim_exports
 AREA = "CLT"
 LEAN_IMPORTS = (
     'TensorEngine.OpsReal.Elementwise',
+    'TensorEngine.Proofs.CLT.GramWitness',
     'TensorEngine.Proofs.CLT.Homogeneous',
     'TensorEngine.Proofs.CLT.LayeredVector',
-    'TensorEngine.Proofs.CLT.GramWitness',
     'TensorEngine.Proofs.CLT.LayeredWitness',
+    'TensorEngine.Proofs.CLT.NetsorWitness',
     'TensorEngine.Proofs.CLT.NetworkFinite',
     'TensorEngine.Proofs.CLT.NetworkJointWitness',
-    'TensorEngine.Proofs.CLT.NetsorCLT',
     'TensorEngine.Proofs.CLT.NetworkLayer',
     'TensorEngine.Proofs.NetLaw.Transport',
 )
@@ -95,16 +95,18 @@ def _layered_statistic(constants, *, activation, test, layer, q0=1.0, sigma=1.0,
     return _layer_statistic(test, sigma, energy["mean"], energy["variance"], feature)
 
 
-def _gram_step(tests, sigma, kernel, slope=True):
-    """Tests psi_t of rows U ~ N(0, S), S = sigma^2 K, with index pairs (a, b) in row-major order:
-    "mean" E psi_t(U); "fresh" gramTestCov; "slope" (if asked) gramSlope, sigma^2 ½ Cov(psi_t(U), (S^-1 U)_a (S^-1 U)_b)
-    (E (S^-1 U)_a (S^-1 U)_b = (S^-1)_ab), defined for positive definite S only."""
+def _gram_step(tests, sigma, kernel, hessians=None):
+    """Tests psi_t of rows U ~ N(0, S), S = sigma^2 K, with index pairs (a, b) in row-major order: "mean" E psi_t(U);
+    "fresh" gramTestCov; "slope" gramHessSlope sigma^2 ½ E d_a d_b psi_t(U) when the tests' ``hessians`` (callables
+    returning (..., k, k)) are given, else gramSlope sigma^2 ½ Cov(psi_t(U), (S^-1 U)_a (S^-1 U)_b)
+    (E (S^-1 U)_a (S^-1 U)_b = (S^-1)_ab), which is undefined (None) at a singular S."""
     import numpy as np
 
     from ..constants import gaussian_mean_vector
 
     cov = sigma ** 2 * kernel
     k = len(kernel)
+    pairs = [(a, b) for a in range(k) for b in range(k)]
 
     def mean(f):
         return gaussian_mean_vector(f, cov)
@@ -112,56 +114,78 @@ def _gram_step(tests, sigma, kernel, slope=True):
     means = np.array([mean(t) for t in tests])
     fresh = np.array([[mean(lambda u, s=s, r=r: s(u) * r(u)) - ms * mr for r, mr in zip(tests, means)]
                       for s, ms in zip(tests, means)])
-    reading = {"mean": means, "fresh": fresh}
-    if not slope:
-        return reading
-    if np.linalg.eigvalsh(cov).min() <= 1e-12 * np.abs(cov).max():
-        raise ValueError("the covariance slope at a singular kernel needs the Hessian form (gramHessSlope); "
-                         "only V = 0 is supported there")
-    inv = np.linalg.inv(cov)
+    reading = {"mean": means, "fresh": fresh, "slope": None}
+    if hessians is not None:
+        reading["slope"] = np.array([[sigma ** 2 * mean(lambda u, h=h, a=a, b=b: h(u)[..., a, b]) / 2
+                                      for a, b in pairs] for h in hessians])
+    elif np.linalg.eigvalsh(cov).min() > 1e-12 * np.abs(cov).max():
+        inv = np.linalg.inv(cov)
 
-    def white(u, a, b):
-        w = u @ inv.T
-        return w[..., a] * w[..., b]
+        def white(u, a, b):
+            w = u @ inv.T
+            return w[..., a] * w[..., b]
 
-    pairs = [(a, b) for a in range(k) for b in range(k)]
-    reading["slope"] = np.array([[sigma ** 2 * (mean(lambda u, t=t, a=a, b=b: t(u) * white(u, a, b)) - mt * inv[a, b])
-                                  / 2 for a, b in pairs] for t, mt in zip(tests, means)])
+        reading["slope"] = np.array([[sigma ** 2 * (mean(lambda u, t=t, a=a, b=b: t(u) * white(u, a, b))
+                                                    - mt * inv[a, b]) / 2 for a, b in pairs]
+                                     for t, mt in zip(tests, means)])
     return reading
 
 
-def _layered_gram(_constants, *, activation, inputs, layer, tests, sigma=1.0):
-    """gramKernel K_l and gramVariance V_l of the k inputs (rows of ``inputs``), and the tests' `_gram_step` at layer
-    l+1 with "covariance" the joint gramStepCovariance [[V, V Jᵀ], [J V, C + J V Jᵀ]]. A singular kernel is allowed
-    where the Gram fluctuation V is 0 (the input layer: J V = 0 whatever J)."""
+def _product_hessian(activation, derivatives, a, b, k):
+    """The Hessian of phi(u_a) phi(u_b) over the k coordinates."""
+    import numpy as np
+
+    first, second = derivatives
+    ea, eb = np.eye(k)[a], np.eye(k)[b]
+
+    def hessian(u):
+        ua, ub = u[..., a, None, None], u[..., b, None, None]
+        return (second(ua) * activation(ub) * np.outer(ea, ea) + activation(ua) * second(ub) * np.outer(eb, eb)
+                + first(ua) * first(ub) * (np.outer(ea, eb) + np.outer(eb, ea)))
+    return hessian
+
+
+def _layered_gram(_constants, *, activation, inputs, layer, tests, sigma=1.0, derivatives=None, test_hessians=None):
+    """gramKernel K_l and the Gram variance V_l of the k inputs (rows of ``inputs``), and the tests' `_gram_step` at
+    layer l+1 with "covariance" the joint gramStepCovariance [[V, V Jᵀ], [J V, C + J V Jᵀ]]. With the activation's
+    ``derivatives`` (phi', phi'') and the tests' Hessians the slope is gramHessSlope (gramVarianceWith (gramHessSlope
+    sigma), any kernel); without them it is gramSlope (gramVariance): at a singular kernel it is undefined, which is
+    allowed only where V = 0 (J V = 0 whatever J)."""
     import numpy as np
 
     x = np.asarray(inputs, dtype=float)
     k = len(x)
     kernel = x @ x.T / x.shape[1]
     variance = np.zeros((k * k, k * k))
-    products = [lambda u, a=a, b=b: activation(u[..., a]) * activation(u[..., b]) for a in range(k) for b in range(k)]
+    pairs = [(a, b) for a in range(k) for b in range(k)]
+    products = [lambda u, a=a, b=b: activation(u[..., a]) * activation(u[..., b]) for a, b in pairs]
+    hessians = None if derivatives is None else [_product_hessian(activation, derivatives, a, b, k) for a, b in pairs]
 
-    def step(fs):
-        reading = _gram_step(fs, sigma, kernel, slope=bool(variance.any()))
-        return reading | {"slope": reading.get("slope", np.zeros((len(fs), k * k)))}
+    def propagated(reading):
+        """J V, where a missing (singular-kernel) slope is admissible only against V = 0."""
+        if reading["slope"] is not None:
+            return reading["slope"] @ variance
+        if variance.any():
+            raise ValueError("the covariance slope at a singular kernel needs the Hessian form (gramHessSlope: pass "
+                             "derivatives); only V = 0 is supported there")
+        return np.zeros((len(reading["mean"]), k * k))
 
     for _ in range(layer):
-        reading = step(products)
-        variance = reading["fresh"] + reading["slope"] @ variance @ reading["slope"].T
+        reading = _gram_step(products, sigma, kernel, hessians)
+        jv = propagated(reading)
+        variance = reading["fresh"] + (0 if reading["slope"] is None else jv @ reading["slope"].T)
         kernel = reading["mean"].reshape(k, k)
-    reading = step(tests)
-    cross = variance @ reading["slope"].T
-    joint = np.block([[variance, cross], [cross.T, reading["fresh"] + reading["slope"] @ cross]])
+    reading = _gram_step(tests, sigma, kernel, test_hessians)
+    cross = propagated(reading).T
+    statistics = reading["fresh"] + (0 if reading["slope"] is None else reading["slope"] @ cross)
+    joint = np.block([[variance, cross], [cross.T, statistics]])
     return reading | {"kernel": kernel, "variance": variance, "covariance": joint}
 
 
 def _netsor_cov(_constants, *, sigmas, layers, tests, order=64):
-    """netsorCov of a used-once NETSOR program after k = len(layers) instructions: instruction m multiplies a fresh
-    matrix (factor sigmas[m]/sqrt(n)) by layers[m](G_<m), each callable taking an array whose last axis is the m
-    previous G-vars. Returns "variance" (progVar), "mean" (gaussIter of each test), "fresh" (the top fresh
-    covariance netsorFreshCov) and "covariance" (netsorCov). gaussIter is the nested conditional average, last
-    variable innermost, each by Gauss-Hermite with ``order`` nodes (smooth layers and tests)."""
+    """netsorVar, gaussIter of the tests, the top netsorFreshCov and netsorCov after k = len(layers) instructions
+    (layers[m] reads the last axis of the m previous G-vars; factor sigmas[m]/sqrt(n)). gaussIter is the nested
+    conditional average, last variable innermost, by Gauss-Hermite with ``order`` nodes (smooth layers and tests)."""
     import math
 
     import numpy as np
@@ -186,6 +210,8 @@ def _netsor_cov(_constants, *, sigmas, layers, tests, order=64):
 
     for m, (sigma, phi) in enumerate(zip(sigmas, layers)):
         variances.append(sigma ** 2 * mean(lambda u, phi=phi: phi(u) ** 2, m))
+        if not variances[-1] > 0:
+            raise ValueError(f"netsor_clt needs positive limit variances; instruction {m} has {variances[-1]}")
 
     def lift(m, f):
         """netsorLift: the conditional mean plus the variance slope times sigma_m^2 phi_m^2."""
@@ -776,8 +802,9 @@ LAYERED_GRAM_STATISTIC_JOINT_CLT_SMOOTH = Claim(
 
 MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH = Claim(
     name="mlp_gram_statistic_joint_clt_smooth",
-    used_by=("validation (tests/test_claims_clt.py): the executed GraphModel MLP on collinear inputs (k > d0, singular "
-             "input Gram) against this recursion; no engine rule or sampler computes from it"),
+    used_by=("validation (tests/test_claims_clt.py): the executed GraphModel MLP on collinear and on repeated inputs "
+             "(singular kernels; for repeated inputs at every layer, with V != 0) against this recursion; no engine "
+             "rule or sampler computes from it"),
     statement=("The executed multi-input Gaussian MLP with a C^2 activation (phi, phi', phi'' polynomially bounded) "
                "and C^2 tests: the Gram of post_l over any k inputs (k > d0, collinear or repeated allowed) and the "
                "tests of the layer-(l+1) preactivations converge jointly, for every sigma, with the Hessian-slope "
@@ -809,11 +836,14 @@ NETSOR_CLT = Claim(
              "program whose layers read all previous G-vars; no engine rule or sampler computes from it"),
     statement=("History statistics. For a NETSOR program in which every matrix is used once and instruction m "
                "multiplies a fresh Gaussian matrix (factor sigma_m/sqrt(n)) by phi_m of all previous G-vars "
-               "(Limits.gvars; residual stacks are of this form), with pseudo-Lipschitz phi_m and positive limit "
+               "(Limits.gvars; residual stacks without embedding or readout are of this form in law), with "
+               "pseudo-Lipschitz phi_m and positive limit "
                "variances, finitely many pseudo-Lipschitz test averages of the G-vars, sqrt(n)-centred at their "
                "Gaussian limits, converge jointly to a centred Gaussian with covariance netsorCov: "
                "netsorCov_(m+1)(psi,chi) = E Cov_z(psi,chi | G_<m+1) + netsorCov_m(L psi, L chi), where L psi is the "
-               "conditional mean plus the derivative of the mean in the new variance times sigma_m^2 phi_m^2."),
+               "conditional mean plus the history-averaged derivative of the mean in the new variance times sigma_m^2 "
+               "phi_m^2. The positivity of the limit variances excludes dead G-vars (sigma_m = 0 or phi_m = 0); it is "
+               "needed for non-smooth tests (E|N(0,v)| = sqrt(2v/pi) is not differentiable at v = 0)."),
     terms=(),
     evaluator=_netsor_cov,
     lean_identity="""
@@ -830,6 +860,50 @@ NETSOR_CLT = Claim(
 """,
 )
 
+NETSOR_CLT_WITNESS = Claim(
+    name="linear_netsor_clt_witness",
+    used_by="nondegenerate witness for netsor_clt: the propagated history term is nonzero",
+    statement=("The linear used-once program g0 = W0 1, g1 = W1 g0 (sigma = 1) with test (g1)^2: the fresh "
+               "conditional covariance is 2, the lifted history term netsorCov_1(L psi, L psi) = Var((Z0)^2) = 2, "
+               "so netsorCov_2 = 4 > 2, and netsor_clt holds with limit N(0, 4), every hypothesis discharged."),
+    terms=(),
+    lean_identity="""
+CLT.netsorFreshCov (fun _ => (1 : ℝ)) CLT.witnessφ 1 CLT.witnessψ CLT.witnessψ = 2 ∧
+  CLT.netsorCov (fun _ => (1 : ℝ)) CLT.witnessφ 1 (CLT.netsorLift (fun _ => (1 : ℝ)) CLT.witnessφ 1 CLT.witnessψ)
+    (CLT.netsorLift (fun _ => (1 : ℝ)) CLT.witnessφ 1 CLT.witnessψ) = 2 ∧
+  CLT.netsorCov (fun _ => (1 : ℝ)) CLT.witnessφ 2 CLT.witnessψ CLT.witnessψ = 4 ∧
+  CLT.netsorFreshCov (fun _ => (1 : ℝ)) CLT.witnessφ 1 CLT.witnessψ CLT.witnessψ <
+    CLT.netsorCov (fun _ => (1 : ℝ)) CLT.witnessφ 2 CLT.witnessψ CLT.witnessψ ∧
+  TendstoInDistribution
+    (fun n (ω : Limits.PSpace n 2) => (WithLp.toLp 2 fun _ : Unit => Real.sqrt n *
+      ((∑ i, CLT.witnessψ (Limits.gvars (fun _ => (1 : ℝ)) CLT.witnessφ n 2 ω i)) / n -
+        Limits.gaussIter 2 (Limits.progVar (fun _ => (1 : ℝ)) CLT.witnessφ 2) CLT.witnessψ) : EuclideanSpace ℝ Unit))
+    Filter.atTop id (fun n => Limits.progLaw n 2)
+    (multivariateGaussian 0 (Matrix.of fun _ _ => (4 : ℝ)))
+""",
+)
+
+DUPLICATED_MLP_GRAM_CLT_WITNESS = Claim(
+    name="duplicated_mlp_gram_clt_witness",
+    used_by="nondegenerate witness for the singular-kernel Gram CLT: singular kernel, nonzero propagated term",
+    statement=("The linear MLP (phi=id, sigma=1) on two identical scalar inputs: every kernel is the singular all-ones "
+               "matrix; with the Hessian slope the off-diagonal Gram variance is 2 at depth 1 and 4 at depth 2 (2 of it "
+               "propagated), and the executed depth-2 Gram converges to N(0, that covariance), every hypothesis "
+               "discharged."),
+    terms=(),
+    lean_identity="""
+(CLT.gramVarianceWith (CLT.gramHessSlope 1) 1 (CLT.mlpLayers (id : ℝ → ℝ)) CLT.onesKernel 1 (0, 1) (0, 1) = 2 ∧
+    CLT.gramVarianceWith (CLT.gramHessSlope 1) 1 (CLT.mlpLayers (id : ℝ → ℝ)) CLT.onesKernel 2 (0, 1) (0, 1) = 4) ∧
+  TendstoInDistribution
+    (fun n (ω : Limits.Space 1 n 2) => (WithLp.toLp 2 fun ab => Real.sqrt n *
+      (CLT.gram (Limits.fanIn 1 n 2) (CLT.progPost 1 n 1 (CLT.mlpLayers (id : ℝ → ℝ)) CLT.duplicatedInputs 2 ω)
+        ab.1 ab.2 - CLT.onesKernel ab.1 ab.2) : EuclideanSpace ℝ (Fin 2 × Fin 2)))
+    Filter.atTop id (fun n => Limits.law 1 n 2)
+    (multivariateGaussian 0
+      (CLT.gramVarianceWith (CLT.gramHessSlope 1) 1 (CLT.mlpLayers (id : ℝ → ℝ)) CLT.onesKernel 2))
+""",
+)
+
 CLAIMS = (NETSOR_FIRST_LAYER_JOINT_CLT, NETSOR_FIRST_LAYER_SQUARE_CLT,
           HOMOGENEOUS_ENERGY_CLT, LINEAR_CHAIN_ENERGY_CLT, RELU_HE_ENERGY_CLT,
           NETWORK_JOINT_READOUT_CLT, NETWORK_JOINT_READOUT_CLT_FREE, NETWORK_LAYER_CLT, NETWORK_LAYER_CLT_FREE,
@@ -839,7 +913,7 @@ CLAIMS = (NETSOR_FIRST_LAYER_JOINT_CLT, NETSOR_FIRST_LAYER_SQUARE_CLT,
           LAYERED_ENERGY_CLT, LAYERED_PSEUDOLIPSCHITZ_CLT, LAYERED_FINITE_PSEUDOLIPSCHITZ_CLT,
           SHIFTED_TANH_LAYERED_COS_CLT, LAYERED_GRAM_CLT, LAYERED_GRAM_STATISTIC_JOINT_CLT,
           MLP_GRAM_STATISTIC_JOINT_CLT, LINEAR_MLP_GRAM_CLT_WITNESS, LAYERED_GRAM_STATISTIC_JOINT_CLT_SMOOTH,
-          MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH, NETSOR_CLT)
+          MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH, NETSOR_CLT, NETSOR_CLT_WITNESS, DUPLICATED_MLP_GRAM_CLT_WITNESS)
 
 EXTRA_THEOREMS = ("CLT.first_layer_joint_clt", "CLT.network_gram_cvp", "CLT.network_gram_cvp_free", "CLT.readoutCovariance_posSemidef",
                   "CLT.networkReadout_eq_mulVec", "CLT.networkLayer_eq_mulVec", "CLT.init_readout_eq",

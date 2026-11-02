@@ -10,6 +10,7 @@ noncomputable section
 
 namespace TensorEngine.CLT
 
+open Blocks (PLx)
 open Limits
 
 local notation "sn" => Fin.snoc (α := fun _ => ℝ)
@@ -208,9 +209,9 @@ lemma slope_eq_condAvg {k : ℕ} (ψ : (Fin (k + 1) → ℝ) → ℝ) (q : ℝ) 
   simp only [one_mul, Fin.snoc_last]
   ring
 
-lemma isPL_slope {k : ℕ} {ψ : (Fin (k + 1) → ℝ) → ℝ} (hψ : IsPL ψ) (q : ℝ) :
-    IsPL (fun u => scaledGaussianSlope (fun y => ψ (sn u y)) 1 q) := by
+lemma isPL_slope {k : ℕ} {ψ : (Fin (k + 1) → ℝ) → ℝ} (hψ : PLx ψ) (q : ℝ) :
+    PLx (fun u => scaledGaussianSlope (fun y => ψ (sn u y)) 1 q) := by
   simp_rw [slope_eq_condAvg]
-  exact (hψ.mul (isPL_last.sq.sub (IsPL.const q))).smul (1 / (2 * q ^ 2)) |>.condAvg _
+  exact (hψ.mul (PLx.last.sq.sub (PLx.const q))).const_mul (1 / (2 * q ^ 2)) |>.condAvg _
 
 end TensorEngine.CLT

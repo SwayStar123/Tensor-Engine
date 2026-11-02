@@ -8,6 +8,7 @@ noncomputable section
 
 namespace TensorEngine.CLT
 
+open Blocks (PLx)
 open Limits Programs
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
@@ -28,8 +29,7 @@ lemma cvp_zero_of_dom {X U Z : ∀ n, Ω n → ℝ} {c δ : ℝ} (hδ : 0 < δ) 
 
 /-- A deterministic sequence tending to 0 vanishes in probability. -/
 lemma cvp_of_tendsto {b : ℕ → ℝ} (hb : Tendsto b atTop (𝓝 0)) : CvP μ (fun n _ => b n) 0 := by
-  intro ε hε
-  refine tendsto_const_nhds.congr' ?_
+  refine CvP.of_le (fun _ _ => 0) (fun _ _ => tendsto_const_nhds) fun ε hε => ?_
   obtain ⟨N, hN⟩ := Metric.tendsto_atTop.mp hb ε hε
   filter_upwards [eventually_ge_atTop N] with n hn
   have he : ¬ ε ≤ |b n - 0| := by
@@ -40,12 +40,12 @@ lemma cvp_of_tendsto {b : ℕ → ℝ} (hb : Tendsto b atTop (𝓝 0)) : CvP μ 
 /-- Law of large numbers for rows with a parameter that is random but converges, when the dependence on the
     parameter is Lipschitz with polynomial growth in the row. -/
 lemma cvp_avg_param {k : ℕ} (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fin k → ℝ) → ℝ) → ℝ)
-    (hLLN : ∀ f, IsPL f → CvP μ (fun n ω => (∑ i, f (G n ω i)) / n) (T f))
+    (hLLN : ∀ f, PLx f → CvP μ (fun n ω => (∑ i, f (G n ω i)) / n) (T f))
     (H : (Fin k → ℝ) → ℝ → ℝ) {r : ℝ} (rh : ∀ n, Ω n → ℝ) (hr : CvP μ rh r)
-    (hH : IsPL (fun u => H u r)) {K : ℝ} {q : ℕ}
+    (hH : PLx (fun u => H u r)) {K : ℝ} {q : ℕ}
     (hlip : ∀ u x, |x - r| < 1 → |H u x - H u r| ≤ K * (1 + ‖u‖) ^ (q + 1) * |x - r|) :
     CvP μ (fun n ω => (∑ i, H (G n ω i) (rh n ω)) / n) (T (fun u => H u r)) := by
-  have hw := hLLN _ (isPL_norm_pow (k := k) q)
+  have hw := hLLN _ (PLx.norm_pow (k := k) q)
   have hU : CvP μ (fun n ω => K * |rh n ω - r| * ((∑ i, (1 + ‖G n ω i‖) ^ (q + 1)) / n)) 0 := by
     have h1 := (hr.sub (CvP.const (μ := μ) r)).comp (fun x => |x|) continuous_abs.continuousAt
     have h2 := ((CvP.const (μ := μ) K).mul h1).mul hw

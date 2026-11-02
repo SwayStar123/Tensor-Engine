@@ -159,46 +159,6 @@ lemma covariance_single {σ : ℝ} {ψ₁ ψ₂ : ℝ → ℝ} (h₁ : Measurabl
   rw [e2] at h'
   exact h.symm.trans h'
 
-/-- Selecting an injective family of coordinates of a centred Gaussian gives the submatrix Gaussian. -/
-lemma map_select_multivariateGaussian {I J : Type*} [Fintype I] [Fintype J] [DecidableEq I]
-    [DecidableEq J] {S : Matrix I I ℝ} (hS : S.PosSemidef) {f : J → I} (hf : Function.Injective f) :
-    (multivariateGaussian 0 S).map
-        (fun z : EuclideanSpace ℝ I => (WithLp.toLp 2 fun j => z (f j) : EuclideanSpace ℝ J)) =
-      multivariateGaussian 0 (S.submatrix f f) := by
-  refine Measure.ext_of_charFun (funext fun t => ?_)
-  rw [charFun_multivariateGaussian (hS.submatrix f), charFun_apply,
-    integral_map (by fun_prop) (by fun_prop)]
-  let e : EuclideanSpace ℝ I := WithLp.toLp 2 (Function.extend f t.ofLp 0)
-  have he (i : I) (hi : i ∉ Set.range f) : Function.extend f t.ofLp 0 i = 0 := by
-    simp [Function.extend_apply' _ _ _ (by simpa using hi)]
-  have hef (j : J) : Function.extend f t.ofLp 0 (f j) = t j := hf.extend_apply _ _ j
-  have hinner (z : EuclideanSpace ℝ I) :
-      inner ℝ (WithLp.toLp 2 fun j => z (f j) : EuclideanSpace ℝ J) t = inner ℝ z e := by
-    simp only [PiLp.inner_apply, e, RCLike.inner_apply, conj_trivial]
-    refine (Fintype.sum_of_injective f hf (fun j => t.ofLp j * z.ofLp (f j))
-      (fun i => Function.extend f t.ofLp 0 i * z.ofLp i) (fun i hi => ?_) (fun j => ?_))
-    · simp [he i hi]
-    · simp [hef]
-  simp_rw [hinner]
-  rw [← charFun_apply, charFun_multivariateGaussian hS]
-  have hq : e.ofLp ⬝ᵥ S *ᵥ e.ofLp = t.ofLp ⬝ᵥ (S.submatrix f f *ᵥ t.ofLp) := by
-    have hrow (i : I) : (S *ᵥ e.ofLp) i = ∑ j, S i (f j) * t.ofLp j := by
-      simp only [mulVec, dotProduct, e]
-      refine (Fintype.sum_of_injective f hf (fun j => S i (f j) * t.ofLp j)
-        (fun i' => S i i' * Function.extend f t.ofLp 0 i') (fun i' hi' => ?_) (fun j => ?_)).symm
-      · simp [he i' hi']
-      · simp [hef]
-    calc e.ofLp ⬝ᵥ S *ᵥ e.ofLp
-        = ∑ i, Function.extend f t.ofLp 0 i * ∑ j, S i (f j) * t.ofLp j := by
-          simp only [dotProduct, hrow, e]
-      _ = ∑ j, t.ofLp j * ∑ j', S (f j) (f j') * t.ofLp j' :=
-          Fintype.sum_of_injective f hf (fun j => t.ofLp j * ∑ j', S (f j) (f j') * t.ofLp j')
-            (fun i => Function.extend f t.ofLp 0 i * ∑ j, S i (f j) * t.ofLp j)
-            (fun i hi => by simp [he i hi]) (fun j => by simp [hef]) |>.symm
-      _ = t.ofLp ⬝ᵥ (S.submatrix f f *ᵥ t.ofLp) := by
-          simp [dotProduct, mulVec]
-  simp [hq, e]
-
 /-- A coordinate of a jointly Gaussian limit converges to the Gaussian with that variance. -/
 lemma tendstoInDistribution_eval {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     [∀ n, IsProbabilityMeasure (μ n)] {I : Type*} [Fintype I] [DecidableEq I]
@@ -476,7 +436,6 @@ lemma singleLimit_posSemidef {ι : Type*} [Fintype ι] (hφc : Continuous φ) {C
 end limit
 
 #print axioms gaussCovGrad_single
-#print axioms map_select_multivariateGaussian
 #print axioms gramVariance_single
 #print axioms single_energy_clt
 #print axioms single_statistic_joint_clt
