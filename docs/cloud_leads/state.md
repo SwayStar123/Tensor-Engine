@@ -60,9 +60,16 @@ Running rounds (2026-11-02):
 - `task55-gram` → `cl-clt-gram` (from `cl-clt`): `layered_gram_statistic_joint_clt` plus 55.md goals 1 and 4.
 - `tp-reuse-shape-path` → `cl-tp-reuse` (from `cl-vardim-ident`): tp/program.py forward reuse of Aᵀ outputs; the VarDim real test moves to the shape path.
 - `task52-fast` → PR #87 (`cl-fast`): fast tier 15:33→12:46, full suite 1:03→0:48, a one-module Lean edit 2 h→6:49 (lean-cache branches); targets missed; self-check round sent with the next wins (LP memo on #72, attention-mask test, tail engine hot paths).
+- Formalisation rounds from pro answers (lead triage; all unverified until reviewed):
+  - `task53-order-one-cert` → `cl-lr53-o2` (p4b): unconditional order-one transfer on the wide window [1, 5] via a chunked `decide +kernel` certificate.
+  - `p8-adam-uniform` → `cl-adam-uniform` (master): Adam all-time width limit.
+  - `p6-sp-no-transfer` → `cl-lr53-sp`: tanh SP rate n·η̂_min → 1/K_SP and no transfer. p6's order-one random branch is unproved and goes to findings only once formalised.
+  - `p5-argmin-set` → `cl-lr53-set`: argmin-set transfer at every T, crossing stability, non-collapse. p5 part (b) is skipped: its y = 2^(−2^40) instance is uniqueness by window choice.
+  - `p7-vardim-deg1` → `cl-vardim-pl1`: degree-1 pseudo-Lipschitz tests (x²) plus Lipschitz NETSOR⊤+.
+  - Follow-up pro prompts to paste: P5b_two_step_order_one, P7b_uniform_moments.
 - `hyper-residual-soundness` → `cl-hyperres` (snorlax): fixes or states the #59 depth-tied `hyper_residual` gap.
 - `frontend-query-count` → `cl-frontend-qcount` (queued on snorlax): the train-5a frontend query-count follow-up.
-- Moonshots lead, 53 order-one (y = 1): stage 1 on `cl-lr53-o1` (bda96c41, reviewed). `order_one_window_root_selector` holds conditional on `OrderOneWindow` (a wide window containing 1/K), with `hasDerivAt_F_zero : HasDerivAt F K 0`. gpt-6-pro p4b, p5, p6, p7 and p8 have landed (mirrored to `origin/pro-answers`); the lead is triaging them into cloud briefs.
+- Moonshots lead, 53 order-one (y = 1): stage 1 on `cl-lr53-o1` (bda96c41, reviewed). `order_one_window_root_selector` holds conditional on `OrderOneWindow` (a wide window containing 1/K), with `hasDerivAt_F_zero : HasDerivAt F K 0`. The certificate round `task53-order-one-cert` is running.
 
 Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). Train 5a as #73 (769a9c263, 2026-11-02; Windows golden: 62 rms last-digit lines within the predicted 78). Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
