@@ -49,7 +49,7 @@ class Layout:
                 raise NotImplementedError(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")
             if w == 1 and not (b > 0 and round(b * virtual) >= 1):
                 raise ValueError(f"growing dim {d.name}: base size {b!r} must be positive with at least one particle")
-            if w == 0 and not (isinstance(b, int) and b > 0):
+            if w == 0 and not (isinstance(b, int) and not isinstance(b, bool) and b > 0):
                 raise ValueError(f"fixed dim {d.name}: base size {b!r} must be a positive integer")
 
     @staticmethod

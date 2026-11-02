@@ -24,7 +24,7 @@ from tensor_engine.tp.program import LimitModel
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
-N, DRAWS, SEEDS, VIRTUAL = 256, 600, 64, 200
+N, DRAWS, SEEDS, VIRTUAL = 128, 600, 64, 200
 Z = NormalDist().inv_cdf(1 - 1e-4 / 2)
 BASE = {"F": 2, "T": 3, "H": 1, "scalar": 1, "classes": 2}
 NAMES = ("A", "B", "Bt", "At", "A2")
@@ -93,7 +93,20 @@ def test_tp_limit_matches_finite_width_on_transpose_reuse():
     assert (wrong_difference[2:] > wrong_tolerance[2:]).all(), (wrong_difference, wrong_tolerance)
 
 
-@pytest.mark.parametrize("base", [{"F": 0.0}, {"F": -1.0}, {"F": 1e-4}, {"scalar": 1.5}])
+def test_real_base_sizes_scale_out():
+    """Halving every growing base and doubling virtual keeps the particles and the ratios, so the limit is the same
+    draw: integer and real base sizes mixed (F = 1, T = 1.5, H = 0.5) against the integer run."""
+    graph, derivation, rules = _program()
+
+    def run(base, virtual):
+        values = LimitModel(graph, derivation, rules, SGD, base, virtual=virtual, sample=16).forward(TOKENS, inputs=INPUTS)
+        return [values[(k, 0)].value.coef(0) for k in NAMES]
+    for a, b in zip(run(BASE, VIRTUAL), run({**BASE, "F": 1, "T": 1.5, "H": 0.5}, 2 * VIRTUAL)):
+        torch.testing.assert_close(a, b, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("base", [{"F": 0.0}, {"F": -1.0}, {"F": 1e-4}, {"scalar": 1.5}, {"scalar": 1.0},
+                                  {"classes": True}])
 def test_layout_rejects_base_sizes_without_particles_or_fractional_fixed_sizes(base):
     graph, derivation, rules = _program()
     with pytest.raises(ValueError, match="base size"):

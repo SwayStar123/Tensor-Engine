@@ -7,7 +7,7 @@
   `VardimReal.execute` ↔ `Blocks.bvars` bridge, commensurate limits equal the recursion at their profiles, and
   ρ ↦ E ψ(Z_ρ) is continuous through rank changes. The Lean witness limit (`tanh_real_ratio_limit`) is proved positive
   and ratio-dependent. The engine test runs the three-instruction program as an engine graph through `LimitModel` at
-  base sizes (√2, 1) against a Python transcription of the claim's recursion at the same ratio, both classes.
+  base sizes (√2, 1) and (1, 1) against a Python transcription of the claim's recursion at each ratio, both classes.
 - **Task 41: universality beyond Gaussian init (2026-10-31; findings too).** Hidden n×n matrices i.i.d. from a
   standardised law (PyTorch's uniform, Rademacher, truncated normal) have the Gaussian init's limit: general NETSOR⊤
   with transposes for smooth φ (Lean: tanh; every moment finite) and Lipschitz φ incl. relu (sub-Gaussian), at every test
