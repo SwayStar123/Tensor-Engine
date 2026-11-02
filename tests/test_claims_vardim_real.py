@@ -218,7 +218,8 @@ def test_engine_gaussian_matrix_reproduces_the_certified_values(statistic):
 
 
 SQUARE, INVERTED = {False: 1.0, True: 1.0}, {False: 1.0, True: math.sqrt(2)}
-# cross x square is left out: its gap at (1, 1) is below DISCRIMINATION tolerances (Z_0 Z_2 is insensitive to rho there)
+# cross x square is left out: E[Z_0 Z_2] moves 7% between (sqrt 2, 1) and (1, 1), only 3.6 engine tolerances
+# (< DISCRIMINATION); the cross statistic is discriminated against the inverted ratio only
 DISCRIMINATED = [(s, w) for s in STATISTICS for w in (SQUARE, INVERTED) if (s, w) != ("cross", SQUARE)]
 
 
