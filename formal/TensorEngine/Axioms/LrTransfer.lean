@@ -7,6 +7,7 @@ import TensorEngine.Proofs.LrTransfer
 namespace TensorEngine
 
 #print axioms tanh_one_step_lr_transfer_identity_holds
+#print axioms tanh_one_step_lr_transfer_order_one_identity_holds
 #print axioms LearningRateTransfer.executed_adaptive_limit
 #print axioms Programs.GenX.tExec_lipschitzOn_compact
 #print axioms Programs.GenX.tExec_exists_argmin

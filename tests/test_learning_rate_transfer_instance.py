@@ -1,4 +1,4 @@
-"""`tanh_one_step_lr_transfer`: the shipped Gaussian-init tanh MLP's SGD step matches a torch twin of `Programs.GenX`."""
+"""`tanh_one_step_lr_transfer` (target 1/512) and `tanh_one_step_lr_transfer_order_one` (target 1): the shipped Gaussian-init tanh MLP's SGD step matches a torch twin of `Programs.GenX`."""
 from fractions import Fraction
 
 import pytest
@@ -8,7 +8,7 @@ from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import EngineOptimizer
 
-TARGET = 1 / 512
+TARGETS = (1 / 512, 1.0)
 D = torch.float64
 
 
@@ -28,12 +28,12 @@ def _genx_output(U, W, v, n):
     return (v * torch.tanh(h2)).sum() / n
 
 
-def _genx_step(raw, eta):
+def _genx_step(raw, eta, target):
     """GenX's step by autograd of its forward (lr eta n on every raw weight, loss (f - y)^2 / 2), then netOut;
     `netGradU/W/V` are these gradients (MlpNet.lean)."""
     n = raw[0].shape[0]
     params = [p.clone().requires_grad_(True) for p in raw]
-    ((_genx_output(*params, n) - TARGET).square() / 2).backward()
+    ((_genx_output(*params, n) - target).square() / 2).backward()
     with torch.no_grad():
         return _genx_output(*[p - eta * n * p.grad for p in params], n)
 
@@ -52,14 +52,14 @@ def _engine_output(params):
     return torch_ops.linear(h2, params["W_out"], 1, 1)[0]
 
 
-def _engine_step(raw, eta, rules):
+def _engine_step(raw, eta, rules, target):
     """One EngineOptimizer SGD step, per-group lr = eta (the base constant) * the rule's width monomial."""
     n = raw[0].shape[0]
     params = {k: p.requires_grad_(True) for k, p in _engine_params(raw, rules).items()}
     groups = [dict(params=[p], lr=eta * rules[k].lr.value({"width": n}), direction="sgd", betas=(0.0, 0.0))
               for k, p in params.items()]
     optimizer = EngineOptimizer(groups)
-    ((_engine_output(params) - TARGET).square() / 2).backward()
+    ((_engine_output(params) - target).square() / 2).backward()
     optimizer.step()
     return {k: p.detach() for k, p in params.items()}
 
@@ -75,16 +75,17 @@ def test_engine_exponents_are_genx_parametrization():
     assert all(r.multiplier == Mono() for r in rules.values())
 
 
+@pytest.mark.parametrize("target", TARGETS)
 @pytest.mark.parametrize("seed", [0, 1])
-@pytest.mark.parametrize("eta", [0.5, 1.0, 2.0])
-def test_engine_step_is_genx_step(eta, seed):
+@pytest.mark.parametrize("eta", [0.5, 1.0, 2.0, 4.0])
+def test_engine_step_is_genx_step(eta, seed, target):
     """One shipped SGD step (one base constant eta for all three groups) gives GenX's output after its step."""
     rules = _rules()
     for n in (17, 41, 96):
         raw = _raw(n, seed)
         initial = _engine_params(raw, rules)
         torch.testing.assert_close(_engine_output(initial), _genx_output(*raw, n), rtol=1e-12, atol=1e-14)
-        after = _engine_step(raw, eta, rules)
-        reference = _genx_step(raw, eta)
+        after = _engine_step(raw, eta, rules, target)
+        reference = _genx_step(raw, eta, target)
         assert abs(reference - _genx_output(*raw, n)) > 1e-3
         torch.testing.assert_close(_engine_output(after), reference, rtol=1e-11, atol=1e-13)
