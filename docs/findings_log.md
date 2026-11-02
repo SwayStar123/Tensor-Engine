@@ -27,9 +27,8 @@ The measurements behind PROTOCOL 1a.1's change-log entries of 2026-10-31 and 202
   excess of W₀'s row space (32 of n dims) over a random direction's share of Δx is c² n / 32, measured 0.07 ± 0.05,
   0.01 ± 0.04, 0.11 ± 0.04, 0.28 ± 0.09 at widths 128-1024 (c ≈ 0.085; χ² 2.4 on 3 dof, 9 for a flat excess). So W₀Δx's
   coherent part overtakes its CLT part (-1/2) only near n ≈ 32 / c² ≈ 4400, and the own term's constant is 3× below
-  W₀Δx's at these widths. The reference takes every term's constant equal: c is a ratio of gradient parts (dropped at
-  the structural low end) and the 3× a ratio of constants across parameter groups, neither an exponent, so nothing in
-  it places the crossover.
+  W₀Δx's at these widths. c is a ratio of gradient parts (dropped at the structural low end). The own term's -0.23 is
+  not a constant ratio: the 49-seed paragraph below places it (the sign-coherence law at the run's positions).
 
 **49-seed float64 result** (coord.py's call; experiments/release scratch run, 9.7 h CPU): DeepSeek 2702 of 2703 checks
 conform, the one miss wkv's width delta, -0.41 ± 0.01 against 0; Llama 204 of 204. The own term is the sign update's

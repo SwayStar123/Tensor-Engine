@@ -715,9 +715,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        shuffled-alignment null for Adam, but Muon's boundary contrast needs a larger calibration or widths
        (findings 2026-10-22). (f) A built share whose fixed point jumps inside the cone is read per axis
        (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
-       n = L) instead. (g) Runtime, open: DeepSeek-V4 `derive_for` took 128 s (Adam) / 56 s (Muon) on master 4ec11256 and 395 s for both
-       on this branch before the share-state reuse; an Adam profile put 61 s in propagation sweeps (delta-term
-       construction). Post-change timings are not measured (the cloud profiling runs timed out).
+       n = L) instead. (g) Runtime, open: DeepSeek-V4-Adam `derive_for` takes 479 s on master e247e7aee and 1398 s with
+       the per-axis share retry (item 2); an Adam profile put 61 s in propagation sweeps (delta-term construction).
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
        external/2026-10-16b). The four mHC Sinkhorn reads stay `unknown`: their copied-stream gradient is the defect

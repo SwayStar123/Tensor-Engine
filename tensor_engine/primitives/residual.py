@@ -8,7 +8,7 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, GradientScale, Stated
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..claims import COEFFICIENT_GRADIENT, RADIAL_STREAM_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -87,8 +87,7 @@ class Residual(Primitive):
             # <g, s b> (claims.RADIAL_STREAM_GRADIENT with a unit write coefficient; its gradient
             # claims.COEFFICIENT_GRADIENT) summed over the depth (`hyper_residual.RADIAL_STREAM`, stated)
             count = total_size(op.inputs[0].dims)
-            common = -rules._effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING
-                                             else Coherence.INDEPENDENT) / 2
+            common = rules.gradient_common(count, a)
             coefficient = mono_max(COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=xs[1] + common,
                                                                  noise=xs[1], factor=factor))
             return rules.radial_depth_sum(op, RADIAL_STREAM_GRADIENT.exponent(write=ONE, write_grad=coefficient), a)

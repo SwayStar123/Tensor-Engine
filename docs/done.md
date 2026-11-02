@@ -3,8 +3,9 @@
   reading before the first update, averaged over a use's own positions), a stack at its block average, the first step's
   change in [eps-damped, sign-like] with a structural low end, the res logits' gradients in [attained, bound] over mHC's
   radial mixing gradient, a W^T-built change CLT for other weights; 49 seeds with a per-run family-wise bound, float64;
-  S5b proved in Lean (PROTOCOL change log). At 49 seeds in float64 Llama passes 204 / 204, DeepSeek 2702 / 2703: wkv's
-  width delta misses by 0.01 (sign coherence at the run's positions count; todo P0.10 item 2).
+  S5b (column half) proved in Lean (`docs/research/spectral_view.md` §1.5). At 49 seeds in float64 Llama passes 204 /
+  204; DeepSeek 2702 / 2703, so gate 1a.1 still fails on DeepSeek: wkv's width delta measures −0.41 ± 0.01 against 0
+  (tolerance 0.4), the sign-coherence law read at base constants, not the run's positions (todo P0.10 item 2).
 - **Task 37: routed members' own changes add as √k (2026-10-31).** A routed matrix use's change splits by channel
   (coherent parts "shared"; the CLT action and, on a member-private input, the fluctuations "local"); `Route.delta` sums
   member-private values' local change as uncorrelated and, at the init reading, the weights' change as D^-1/2 coherent

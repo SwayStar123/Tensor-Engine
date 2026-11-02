@@ -421,6 +421,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
 - **Muon's routed weights' factor:** a small base's routed change stays above the rule beyond both stated
   finite-size factors (2026-10-31).
+- **Count-valued evaluation of count-dependent laws** (positions, top-k, members' base fans): the gate's references
+  read them at base constants, not the run's counts; gate 1a.1's one DeepSeek miss (wkv; 2026-11-01, todo P0.10.2).
 - **Rerun the key pre-fix results** with 3 seeds.
 - **Paper conflicts (moved from CLAUDE.md, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not

@@ -171,7 +171,7 @@ class Linear(Primitive):
             structure = rules.param_structure(op, assumptions)
             update = rules.tested_use_stated(structure, semantics.quantity(POSITIONS, op), read_fans(op)[0],
                                              semantics.condition(READS_M, op))
-            if structure == Structure.FLAT and "support_over" in op.attrs:
+            if structure == Structure.FLAT and semantics.condition(ROUTED_MEMBER, op):
                 update += (ROUTED_FLAT_RISE,)
         if op.param.zero_init:
             return self.assumes + update

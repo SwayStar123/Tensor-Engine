@@ -12,6 +12,7 @@ from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
 from .solve import Derivation, _derived_propagation, _evaluate
 
+
 class StepStatus(Enum):
     EXACT = "exact"
     STRUCTURAL_ZERO = "structural_zero"     # onset: the parameter does not update yet
