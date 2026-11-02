@@ -291,8 +291,8 @@ def _depth_writes(tied: bool):
 
 # pairs of derivations differing in one structural fact this train's rules read: writes identical in every block
 # (`roles.identical_writes` -> `Assumptions.depth_tied`), a selection a softmax router's gradient keeps or not
-# (`route.carried_selections` through `Primitive.local_along` returning an invariance kind), operands sharing a lineage, and the zero set the
-# lineage reads (`provenance.memoized`) on one graph
+# (`route.carried_selections` through `Primitive.local_along` returning an invariance kind), operands sharing a
+# lineage, and the zero set the lineage reads (`provenance.memoized`) on one graph
 FACT_PAIRS = {
     "identical writes": [lambda tied=tied: derive_for(_depth_writes(tied), ADAM) for tied in (True, False)],
     "carried selection": [lambda normalize=normalize: derive_for(moe_block(router="softmax", normalize=normalize), ADAM)
