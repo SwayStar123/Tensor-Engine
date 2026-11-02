@@ -132,15 +132,6 @@ theorem exists_measurable_argmin_selector_on (y a b : ℝ) (hab : a ≤ b) :
   · intro n Ws
     exact maxArgmin_isArgmin hab (continuous_executedLoss y n) Ws
 
-/-- Measurable exact minimizers exist at every width for the perturbative transfer instance. -/
-theorem exists_measurable_argmin_selector :
-    ∃ eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ,
-      (∀ n, Measurable (eta n)) ∧
-      ∀ n Ws, IsArgminOn (executedLoss (1 / 512) n Ws) (1 / 2) 2 (eta n Ws) :=
-  exists_measurable_argmin_selector_on (1 / 512) (1 / 2) 2 (by norm_num)
-
 end TensorEngine.LearningRateTransfer.Instance
-
-#print axioms TensorEngine.LearningRateTransfer.Instance.exists_measurable_argmin_selector
 
 #print axioms TensorEngine.LearningRateTransfer.Instance.exists_measurable_argmin_selector_on

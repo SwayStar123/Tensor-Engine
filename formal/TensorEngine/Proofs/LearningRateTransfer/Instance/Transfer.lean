@@ -54,7 +54,8 @@ theorem tanh_one_step_lr_transfer :
     rw [← limitingOutput_eq_F, h, sub_self, abs_zero] at hb
     have h0 : |η - ηStar| = 0 := le_antisymm (by linarith [abs_nonneg (η - ηStar)]) (abs_nonneg _)
     exact sub_eq_zero.mp (abs_eq_zero.mp h0)
-  · obtain ⟨eta, hmeas, harg⟩ := exists_measurable_argmin_selector
+  · obtain ⟨eta, hmeas, harg⟩ :=
+      exists_measurable_argmin_selector_on (1 / 512) (1 / 2) 2 (by norm_num)
     exact ⟨eta, hmeas, fun n Ws => by rw [funext (executedSquaredLoss_eq n Ws)]; exact harg n Ws⟩
   · intro eta harg
     refine tanh_argmin_transfer (T := 1) (t := 1) (1 / 512) (1 / 2) 2 ηStar le_rfl eta

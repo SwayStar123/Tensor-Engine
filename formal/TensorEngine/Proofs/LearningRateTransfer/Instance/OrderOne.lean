@@ -54,41 +54,20 @@ theorem root_of_derivative_lower_bound {f f' : ℝ → ℝ} {a b c y : ℝ}
   have hz : |η - ηStar| = 0 := by nlinarith [abs_nonneg (η - ηStar)]
   exact sub_eq_zero.mp (abs_eq_zero.mp hz)
 
-/-- The linearized optimum lies between one and three halves. -/
-theorem kernel_rate_bounds : 1 ≤ 1 / K ∧ 1 / K ≤ 3 / 2 := by
-  have hK : 0 < K := lt_of_lt_of_le (by norm_num : (0 : ℝ) < 2 / 3) K_bounds.1
-  constructor
-  · exact (le_div_iff₀ hK).mpr (by linarith [K_bounds.2])
-  · exact (div_le_iff₀ hK).mpr (by linarith [K_bounds.1])
-
-/-- Any root beyond the window's left endpoint has an explicit margin over the kernel prediction. -/
-theorem kernel_margin {a ηStar : ℝ} (ha : a ≤ ηStar) : ηStar - 1 / K ≥ a - 3 / 2 := by
-  linarith [kernel_rate_bounds.2]
-
-/-- A linear increment bound at a point implies continuity there. -/
-lemma continuousAt_of_abs_increment {f : ℝ → ℝ} {s L : ℝ} (hL : 0 ≤ L)
-    (hf : ∀ t, |f t - f s| ≤ L * |t - s|) : ContinuousAt f s := by
-  apply Metric.continuousAt_iff.mpr
-  intro ε hε
-  refine ⟨ε / (L + 1), div_pos hε (by linarith), ?_⟩
-  intro t ht
-  rw [Real.dist_eq] at ht ⊢
-  have hd := (lt_div_iff₀ (by linarith : 0 < L + 1)).mp ht
-  nlinarith [hf t, abs_nonneg (t - s)]
-
 lemma continuous_C : Continuous C := by
-  exact continuous_iff_continuousAt.mpr fun s =>
-    continuousAt_of_abs_increment (by norm_num : (0 : ℝ) ≤ 1) (fun t => by simpa using C_lipschitz t s)
+  exact (LipschitzWith.of_dist_le' (K := 1) (fun s t => by
+    simpa only [Real.dist_eq, one_mul] using C_lipschitz s t)).continuous
 
 lemma continuous_D : Continuous D := by
-  exact continuous_iff_continuousAt.mpr fun s =>
-    continuousAt_of_abs_increment (by norm_num : (0 : ℝ) ≤ 2) (fun t => D_lipschitz t s)
+  exact (LipschitzWith.of_dist_le' (fun s t => by
+    simpa only [Real.dist_eq] using D_lipschitz s t)).continuous
 
 lemma continuous_rowD : Continuous rowD := by
   apply continuous_iff_continuousAt.mpr
   intro s
-  apply continuousAt_of_abs_increment (L := 2 * (3 + 3 * |s|)) (by positivity)
-  intro t
+  apply continuousAt_of_locally_lipschitz zero_lt_one (2 * (3 + 3 * |s|))
+  intro t _
+  simp only [Real.dist_eq]
   calc
     _ ≤ 2 * ∫ w, |Hplus t w - Hplus s w| ∂rowLaw := rowD_difference t s
     _ ≤ _ := by nlinarith [Hplus_increment_abs (s := t) (le_refl |s|)]
@@ -96,16 +75,50 @@ lemma continuous_rowD : Continuous rowD := by
 lemma continuous_rowC : Continuous rowC := by
   apply continuous_iff_continuousAt.mpr
   intro s
-  apply continuousAt_of_abs_increment (L := 3 + 3 * |s|) (by positivity)
-  intro t
+  apply continuousAt_of_locally_lipschitz zero_lt_one (3 + 3 * |s|)
+  intro t _
+  simp only [Real.dist_eq]
   exact (rowC_difference t s).trans (Hplus_increment_abs (le_refl |s|))
+
+lemma continuous_A : Continuous A :=
+  (continuous_C.add continuous_D).mul continuous_rowD |>.add continuous_rowC
 
 /-- The closed one-step law is continuous on the entire real line, including zero. -/
 theorem continuous_F : Continuous F := by
-  have hA : Continuous A := (continuous_C.add continuous_D).mul continuous_rowD |>.add continuous_rowC
-  have he : F = fun s => s * A s := funext F_factor
-  rw [he]
-  exact continuous_id.mul hA
+  rw [show F = fun s => s * A s from funext F_factor]
+  exact continuous_id.mul continuous_A
+
+/-- The initial tangent coefficient is the derivative of the closed one-step law at zero. -/
+theorem hasDerivAt_F_zero : HasDerivAt F K 0 := by
+  apply hasDerivAt_iff_tendsto_slope.mpr
+  have hA : Tendsto A (𝓝[≠] (0 : ℝ)) (𝓝 (A 0)) :=
+    continuous_A.continuousAt.tendsto.mono_left nhdsWithin_le_nhds
+  rw [A_zero] at hA
+  apply hA.congr'
+  filter_upwards [self_mem_nhdsWithin] with s hs
+  have hs0 : s ≠ 0 := hs
+  simp [slope_def_field, F_factor, hs0]
+
+/-- The kernel prediction solves the target-one linearisation of the program output at zero. -/
+theorem kernel_root : HasDerivAt (fun η => programOutput 1 η) K 0 ∧ K * (1 / K) = 1 := by
+  constructor
+  · simpa only [programOutput_eq_F, mul_one] using hasDerivAt_F_zero
+  · have hK : 0 < K := lt_of_lt_of_le (by norm_num : (0 : ℝ) < 2 / 3) K_bounds.1
+    field_simp [hK.ne']
+
+/-- The linearisation root identified by `kernel_root` lies between one and three halves. -/
+theorem kernel_rate_bounds : 1 ≤ 1 / K ∧ 1 / K ≤ 3 / 2 := by
+  have hK : 0 < K := lt_of_lt_of_le (by norm_num : (0 : ℝ) < 2 / 3) K_bounds.1
+  constructor
+  · exact (le_div_iff₀ hK).mpr (by linarith [K_bounds.2])
+  · exact (div_le_iff₀ hK).mpr (by linarith [K_bounds.1])
+
+/-- A root beyond the left endpoint has a margin over the linearisation root from `kernel_root`. -/
+theorem kernel_margin {a ηStar : ℝ} (ha : a ≤ ηStar) : ηStar - 1 / K ≥ a - 3 / 2 := by
+  linarith [kernel_rate_bounds.2]
+
+/-- The residual variance in the canonical Cholesky representation. -/
+def sigmaSq (s : ℝ) : ℝ := Q s - C s ^ 2 / q
 
 /-- Gaussian integration by parts gives the crude variance lower bound used by the certificate. -/
 theorem q_ge_quarter : (1 / 4 : ℝ) ≤ q := by
@@ -134,7 +147,8 @@ theorem q_ge_quarter : (1 / 4 : ℝ) ≤ q := by
   linarith
 
 /-- The residual Cholesky variance is positive away from the initial step. -/
-theorem residual_variance_pos {s : ℝ} (hs : s ≠ 0) : 0 < Q s - C s ^ 2 / q := by
+theorem residual_variance_pos {s : ℝ} (hs : s ≠ 0) : 0 < sigmaSq s := by
+  change 0 < Q s - C s ^ 2 / q
   have hnon : 0 ≤ Q s - C s ^ 2 / q := by
     rw [← residualL2_norm_sq]
     positivity
@@ -230,6 +244,22 @@ theorem hasDerivAt_C (s : ℝ) : HasDerivAt C (C' s) s := by
   · intro t w
     simpa only [cSlope, mul_assoc] using (hasDerivAt_X t w).const_mul (Real.tanh w.1)
 
+lemma X_sq_difference (r t : ℝ) (w : ℝ × ℝ) :
+    |X r w ^ 2 - X t w ^ 2| ≤ 2 * |Real.sqrt beta * w.2| * |r - t| := by
+  have hsum : |X r w + X t w| ≤ 2 := by
+    have hr : |X r w| ≤ 1 := (Real.abs_tanh_lt_one (u r w)).le
+    have ht : |X t w| ≤ 1 := (Real.abs_tanh_lt_one (u t w)).le
+    exact (abs_add_le _ _).trans (by linarith)
+  calc
+    _ = |X r w - X t w| * |X r w + X t w| := by
+      rw [← abs_mul]
+      dsimp [X]
+      congr 1
+      ring
+    _ ≤ (|r - t| * |Real.sqrt beta * w.2|) * 2 :=
+      mul_le_mul (X_difference r t w) hsum (abs_nonneg _) (by positivity)
+    _ = _ := by ring
+
 /-- Differentiation of the variance expectation is dominated by twice the absolute backward Gaussian. -/
 theorem hasDerivAt_Q (s : ℝ) : HasDerivAt Q (Q' s) s := by
   apply column_differentiation (L := 2) (by norm_num)
@@ -240,19 +270,7 @@ theorem hasDerivAt_Q (s : ℝ) : HasDerivAt Q (Q' s) s := by
       fun_prop
     exact hm.measurable.aestronglyMeasurable
   · intro r t w
-    have hsum : |X r w + X t w| ≤ 2 := by
-      have hr : |X r w| ≤ 1 := (Real.abs_tanh_lt_one (u r w)).le
-      have ht : |X t w| ≤ 1 := (Real.abs_tanh_lt_one (u t w)).le
-      exact (abs_add_le _ _).trans (by linarith)
-    calc
-      _ = |X r w - X t w| * |X r w + X t w| := by
-        rw [← abs_mul]
-        dsimp [X]
-        congr 1
-        ring
-      _ ≤ (|r - t| * |Real.sqrt beta * w.2|) * 2 :=
-        mul_le_mul (X_difference r t w) hsum (abs_nonneg _) (by positivity)
-      _ = _ := by ring
+    exact X_sq_difference r t w
   · intro t w
     simpa only [qSlope, Pi.pow_apply, X, Nat.cast_ofNat, Nat.reduceSub, pow_one, mul_assoc] using!
       (hasDerivAt_X t w).pow 2
@@ -282,45 +300,30 @@ theorem C'_bound (s : ℝ) : |C' s| ≤ 1 := by
   simpa only [Real.norm_eq_abs, one_mul] using (hasDerivAt_C s).le_of_lip' (by norm_num : (0 : ℝ) ≤ 1)
     (Eventually.of_forall fun t => by simpa only [Real.norm_eq_abs, one_mul] using C_lipschitz t s)
 
-/-- The updated activation variance derivative satisfies the certificate's crude bound. -/
-theorem Q'_bound (s : ℝ) : |Q' s| ≤ 2 := by
-  have hd := (hasDerivAt_Q s).le_of_lip' (by norm_num : (0 : ℝ) ≤ 2)
-  apply hd
-  apply Eventually.of_forall
-  intro t
-  simp only [Real.norm_eq_abs, Q, X]
-  rw [← integral_sub
-    (integrable_tanh_sq (continuous_u t).measurable) (integrable_tanh_sq (continuous_u s).measurable)]
+/-- The updated activation variance has the same coarse Lipschitz constant as the transpose correlation. -/
+theorem Q_lipschitz (s t : ℝ) : |Q s - Q t| ≤ 2 * |s - t| := by
+  have hi (r : ℝ) : Integrable (fun w => X r w ^ 2) columnLaw :=
+    integrable_tanh_sq (continuous_u r).measurable
+  rw [Q, Q, ← integral_sub (hi s) (hi t)]
   apply abs_integral_le_integral_abs.trans
   calc
-    _ ≤ ∫ w : ℝ × ℝ, (2 * |t - s|) * |Real.sqrt beta * w.2| ∂columnLaw := by
-      apply integral_mono
-        ((integrable_tanh_sq (continuous_u t).measurable).sub
-          (integrable_tanh_sq (continuous_u s).measurable)).abs (integrable_abs_B.const_mul _)
+    _ ≤ ∫ w : ℝ × ℝ, (2 * |s - t|) * |Real.sqrt beta * w.2| ∂columnLaw := by
+      apply integral_mono ((hi s).sub (hi t)).abs (integrable_abs_B.const_mul _)
       intro w
-      have hx : |X t w + X s w| ≤ 2 := (abs_add_le _ _).trans (by
-        linarith [show |X t w| ≤ 1 from (Real.abs_tanh_lt_one (u t w)).le,
-          show |X s w| ≤ 1 from (Real.abs_tanh_lt_one (u s w)).le])
-      calc
-        _ = |X t w - X s w| * |X t w + X s w| := by
-          rw [← abs_mul]
-          dsimp [X]
-          congr 1
-          ring
-        _ ≤ (|t - s| * |Real.sqrt beta * w.2|) * 2 :=
-          mul_le_mul (X_difference t s w) hx (abs_nonneg _) (by positivity)
-        _ = _ := by ring
+      simpa only [Pi.sub_apply, X, mul_assoc, mul_comm, mul_left_comm] using X_sq_difference s t w
     _ ≤ _ := by
       rw [integral_const_mul]
       exact mul_le_of_le_one_right (by positivity) mean_abs_B_le_one
+
+/-- The updated activation variance derivative satisfies the certificate's crude bound. -/
+theorem Q'_bound (s : ℝ) : |Q' s| ≤ 2 := by
+  simpa only [Real.norm_eq_abs] using (hasDerivAt_Q s).le_of_lip' (by norm_num : (0 : ℝ) ≤ 2)
+    (Eventually.of_forall fun t => by simpa only [Real.norm_eq_abs] using Q_lipschitz t s)
 
 /-- The transpose correlation derivative satisfies the certificate's crude bound. -/
 theorem D'_bound (s : ℝ) : |D' s| ≤ 2 := by
   simpa only [Real.norm_eq_abs] using (hasDerivAt_D s).le_of_lip' (by norm_num : (0 : ℝ) ≤ 2)
     (Eventually.of_forall fun t => by simpa only [Real.norm_eq_abs] using D_lipschitz t s)
-
-/-- The residual variance in the canonical Cholesky representation. -/
-def sigmaSq (s : ℝ) : ℝ := Q s - C s ^ 2 / q
 
 /-- The variance after combining the fresh forward and readout Gaussians. -/
 def R (s h : ℝ) : ℝ := sigmaSq s + J s ^ 2 * d h ^ 2
@@ -345,6 +348,27 @@ def outerSlope (s : ℝ) (w : ℝ × ℝ) : ℝ :=
 
 /-- The explicit derivative expectation in equation (23). -/
 def F' (s : ℝ) : ℝ := ∫ w, outerSlope s w ∂columnLaw
+
+/-- The explicit derivative expectation agrees with the initial tangent coefficient at zero. -/
+theorem F'_zero : F' 0 = K := by
+  have hσ : sigmaSq 0 = 0 := by
+    simp only [sigmaSq, Q_zero, C_zero]
+    field_simp [q_pos.ne']
+    ring
+  have hY (w : ℝ × ℝ) : Y 0 w = H w.1 := by
+    simp [Y, R, hσ, J, C_zero, q_pos.ne']
+  have hd := (integrable_d_sq (μ := γ) continuous_H.measurable).comp_fst γ
+  have ht := (integrable_tanh_sq (μ := γ) continuous_H.measurable).comp_fst γ
+  simp only [F', outerSlope, J, J', C_zero, D_zero, zero_mul, mul_zero, add_zero, sub_zero, hY]
+  simp only [mul_assoc, ← sq]
+  rw [integral_add (hd.const_mul (q + alpha)) ht, integral_const_mul]
+  rw [integral_fun_fst (μ := γ) (ν := γ) (fun z : ℝ => d (H z) ^ 2),
+    integral_fun_fst (μ := γ) (ν := γ) (fun z : ℝ => Real.tanh (H z) ^ 2)]
+  simp only [probReal_univ, one_smul]
+  change (q + alpha) * beta + chi = K
+  unfold K
+  ring
+
 lemma hasDerivAt_J (s : ℝ) : HasDerivAt J (J' s) s := by
   simpa only [J, J', one_mul, Pi.add_apply, Pi.mul_apply, id_eq] using!
     (hasDerivAt_id s).mul ((hasDerivAt_C s).add (hasDerivAt_D s))
@@ -443,7 +467,7 @@ lemma merge_row_integral (s : ℝ) (k : ℝ → ℝ → ℝ)
       simpa only [f, Y, hv] using h
     _ = _ := (integral_prod _ hiY).symm
 
-/-- The original executed limit has the two-dimensional Stein representation used by the certificate. -/
+/-- The closed law F has the two-dimensional Stein representation used by the certificate. -/
 theorem F_eq_outer (s : ℝ) : F s = ∫ w : ℝ × ℝ,
     J s * d (H w.1) * d (Y s w) + s * Real.tanh (H w.1) * Real.tanh (Y s w) ∂columnLaw := by
   let k := fun h z => J s * d h * d z + s * Real.tanh h * Real.tanh z
@@ -466,11 +490,12 @@ theorem F_eq_outer (s : ℝ) : F s = ∫ w : ℝ × ℝ,
   rw [F_factor]
   dsimp [A, rowD, rowC, J]
   ring
+
 lemma J_bound (s : ℝ) : |J s| ≤ 2 * |s| := by
   rw [J, abs_mul]
   nlinarith [k_bound s, abs_nonneg s]
 
-lemma J'_bound {R s : ℝ} (hs : |s| ≤ R) : |J' s| ≤ 2 + 3 * R := by
+lemma J'_bound {r s : ℝ} (hs : |s| ≤ r) : |J' s| ≤ 2 + 3 * r := by
   have hd : |C' s + D' s| ≤ 3 := (abs_add_le _ _).trans (by linarith [C'_bound s, D'_bound s])
   calc
     _ ≤ |C s + D s| + |s| * |C' s + D' s| := by
@@ -634,31 +659,57 @@ theorem hasDerivAt_F {s : ℝ} (hs : s ≠ 0) : HasDerivAt F (F' s) s := by
   · filter_upwards [] with w t ht
     exact hasDerivAt_outerValue (hδ.trans ht.1) w
 
-/-- The inequalities to be supplied by the separate order-one numerical certificate. -/
-structure OrderOneWindow (a b c : ℝ) : Prop where
-  a_pos : 0 < a
+/-- Coarse exclusion and a positive slope certify a wide window containing the kernel prediction. -/
+structure OrderOneWindow (a₀ a b c₀ c : ℝ) : Prop where
+  a₀_le_one : a₀ ≤ 1
+  kernel_lt_a : 3 / 2 < a
   a_lt_b : a < b
+  c₀_pos : 0 < c₀
   c_pos : 0 < c
-  left : F a < 1
+  coarse : ∀ s ∈ Icc a₀ a, F s ≤ 1 - c₀
   right : 1 < F b
   slope : ∀ s ∈ Ioo a b, c ≤ F' s
 
-/-- Conditional order-one transfer infrastructure; a checked window certificate is still required. -/
-theorem order_one_transfer_of_window {a b c : ℝ} (w : OrderOneWindow a b c) :
+/-- A wide-window certificate gives a separated unique root, kernel margin, and measurable selectors. -/
+theorem order_one_window_root_selector {a₀ a b c₀ c : ℝ} (w : OrderOneWindow a₀ a b c₀ c) :
     ∃ ηStar ∈ Ioo a b, programOutput 1 ηStar = 1 ∧
       (∀ η ∈ Icc a b, c * |η - ηStar| ≤ |programOutput 1 η - 1|) ∧
-      (∀ η ∈ Icc a b, programOutput 1 η = 1 → η = ηStar) ∧
-      ηStar - 1 / K ≥ a - 3 / 2 ∧
+      (∀ η ∈ Icc a₀ a, c₀ ≤ |programOutput 1 η - 1|) ∧
+      (∀ η ∈ Icc a₀ b, min c₀ (c * |η - ηStar|) ≤ |programOutput 1 η - 1|) ∧
+      (∀ η ∈ Icc a₀ b, programOutput 1 η = 1 → η = ηStar) ∧
+      (ηStar - 1 / K ≥ a - 3 / 2 ∧ 0 < a - 3 / 2) ∧
+      1 / K ∈ Icc a₀ b ∧
+      (HasDerivAt (fun η => programOutput 1 η) K 0 ∧ K * (1 / K) = 1) ∧
       (∃ eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ, (∀ n, Measurable (eta n)) ∧
-        ∀ n Ws, IsArgminOn (executedLoss 1 n Ws) a b (eta n Ws)) := by
+        ∀ n Ws, IsArgminOn (executedLoss 1 n Ws) a₀ b (eta n Ws)) := by
+  have ha₀ : a₀ ≤ a := by linarith [w.a₀_le_one, w.kernel_lt_a]
+  have ha : 0 < a := by linarith [w.kernel_lt_a]
+  have hleft : F a < 1 := lt_of_le_of_lt (w.coarse a ⟨ha₀, le_rfl⟩) (by linarith [w.c₀_pos])
   obtain ⟨ηStar, hStar, hroot, hsep, huniq⟩ := root_of_derivative_lower_bound
     w.a_lt_b w.c_pos continuous_F.continuousOn
-    (fun s hs => hasDerivAt_F (ne_of_gt (w.a_pos.trans hs.1))) w.left w.right w.slope
-  refine ⟨ηStar, hStar, ?_, ?_, ?_, kernel_margin hStar.1.le,
-    exists_measurable_argmin_selector_on 1 a b w.a_lt_b.le⟩
+    (fun s hs => hasDerivAt_F (ne_of_gt (ha.trans hs.1))) hleft w.right w.slope
+  have hcoarse (η : ℝ) (hη : η ∈ Icc a₀ a) : c₀ ≤ |F η - 1| := by
+    linarith [w.coarse η hη, neg_le_abs (F η - 1)]
+  have hwide (η : ℝ) (hη : η ∈ Icc a₀ b) : min c₀ (c * |η - ηStar|) ≤ |F η - 1| := by
+    rcases le_total η a with h | h
+    · exact (min_le_left _ _).trans (hcoarse η ⟨hη.1, h⟩)
+    · exact (min_le_right _ _).trans (hsep η ⟨h, hη.2⟩)
+  have hwideuniq (η : ℝ) (hη : η ∈ Icc a₀ b) (heq : F η = 1) : η = ηStar := by
+    rcases le_total η a with h | h
+    · have hc := w.coarse η ⟨hη.1, h⟩
+      rw [heq] at hc
+      linarith [w.c₀_pos]
+    · exact huniq η ⟨h, hη.2⟩ heq
+  refine ⟨ηStar, hStar, ?_, ?_, ?_, ?_, ?_,
+    ⟨kernel_margin hStar.1.le, sub_pos.mpr w.kernel_lt_a⟩, ?_, kernel_root,
+    exists_measurable_argmin_selector_on 1 a₀ b (ha₀.trans w.a_lt_b.le)⟩
   · simpa only [programOutput_eq_F, mul_one] using hroot
   · simpa only [programOutput_eq_F, mul_one] using hsep
-  · simpa only [programOutput_eq_F, mul_one] using huniq
+  · simpa only [programOutput_eq_F, mul_one] using hcoarse
+  · simpa only [programOutput_eq_F, mul_one] using hwide
+  · simpa only [programOutput_eq_F, mul_one] using hwideuniq
+  · exact ⟨w.a₀_le_one.trans kernel_rate_bounds.1,
+      kernel_rate_bounds.2.trans (w.kernel_lt_a.le.trans w.a_lt_b.le)⟩
 
 /-- A unique exact root is the unique compact-window minimizer of squared loss. -/
 theorem unique_root_squared_loss {f : ℝ → ℝ} {a b y ηStar : ℝ}
@@ -677,17 +728,13 @@ theorem unique_root_squared_loss {f : ℝ → ℝ} {a b y ηStar : ℝ}
     rw [hroot] at heq
     nlinarith [sq_nonneg (f η - y)]
 
--- Cloud glue takes hmin and huniq from unique_root_squared_loss applied to the returned root.
+-- Cloud glue obtains hmin and huniq from unique_root_squared_loss on [a₀, b] using the returned root and uniqueness.
 -- The limiting and executed losses at T = t = y = 1 reduce definitionally to these local losses.
--- Cloud glue: exact tanh_argmin_transfer (T := 1) (t := 1) 1 a b ηStar le_rfl eta hmin huniq harg
+-- Cloud glue: exact tanh_argmin_transfer (T := 1) (t := 1) 1 a₀ b ηStar le_rfl eta hmin huniq harg
 
 end TensorEngine.LearningRateTransfer.Instance
 
-#print axioms TensorEngine.LearningRateTransfer.Instance.root_of_derivative_lower_bound
-#print axioms TensorEngine.LearningRateTransfer.Instance.kernel_rate_bounds
-#print axioms TensorEngine.LearningRateTransfer.Instance.continuous_F
-#print axioms TensorEngine.LearningRateTransfer.Instance.q_ge_quarter
-#print axioms TensorEngine.LearningRateTransfer.Instance.residual_variance_pos
-#print axioms TensorEngine.LearningRateTransfer.Instance.F_eq_outer
 #print axioms TensorEngine.LearningRateTransfer.Instance.hasDerivAt_F
-#print axioms TensorEngine.LearningRateTransfer.Instance.order_one_transfer_of_window
+#print axioms TensorEngine.LearningRateTransfer.Instance.hasDerivAt_F_zero
+#print axioms TensorEngine.LearningRateTransfer.Instance.F_eq_outer
+#print axioms TensorEngine.LearningRateTransfer.Instance.order_one_window_root_selector
