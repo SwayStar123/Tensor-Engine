@@ -90,7 +90,7 @@ from .init_law import InitLaw, matrices, orthogonal_
 from .norm_ball import NormBall
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
-from .primitives.base import Visible, visible
+from .primitives.base import Visible, visible as pair_visibility
 from .primitives.stop_gradient import StopGradient
 from .sde import B
 from .torch_bridge import param_groups
@@ -4002,7 +4002,7 @@ class _Builder:
     def pair_counts(self, t: Tensor, query_sizes, key_sizes) -> Visible:
         """The pair counts of a traced pairwise tensor: its own (`Primitive.visible`, e.g. a key mask's), else every
         query sees every key (the traced extents)."""
-        return visible(t) or Visible(self.factor(*key_sizes), self.factor(*query_sizes))
+        return pair_visibility(t) or Visible(self.factor(*key_sizes), self.factor(*query_sizes))
 
     def canonical_operand(self, n, x: Value, suffix: str, positions: int = 1) -> Value:
         if sum(axis.role == "pos" for axis in x.axes) != positions:
