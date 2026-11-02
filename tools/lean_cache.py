@@ -2,6 +2,8 @@
 
     python tools/lean_cache.py fetch      # Mathlib cache, then the build of the nearest cached ancestor of HEAD
     python tools/lean_cache.py publish    # after `lake build` at a master commit: push it as `lean-cache/<commit>`
+
+Sound because Lake rebuilds from its traces (source, import and toolchain hashes), never from file times.
 """
 from __future__ import annotations
 
@@ -54,10 +56,11 @@ def nearest(commits: list[str], head: str) -> str | None:
 
 
 def nearest_cached(remote: str, head: str) -> str | None:
-    """`nearest` over the remote's builds, deepening a shallow clone until every cached commit is known."""
+    """`nearest` over the remote's builds, deepening a shallow clone until some cached commit is a known ancestor."""
     commits = cached_commits(remote)
     depth = 100
-    while unknown := [c for c in commits if is_ancestor(c, head) not in (0, 1)]:
+    while not any(is_ancestor(c, head) == 0 for c in commits) and (
+            unknown := [c for c in commits if is_ancestor(c, head) != 1]):
         if git("rev-parse", "--is-shallow-repository") != "true":
             break               # the history is complete: these commits belong to no ancestry of HEAD
         before = git("rev-list", "--count", head)

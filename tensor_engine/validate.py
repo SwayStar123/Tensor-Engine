@@ -813,7 +813,7 @@ def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int,
     across seeds."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
-    torch.default_generator.manual_seed(seed)       # torch.manual_seed's CPU stream, minus its slow CUDA lazy calls
+    torch.default_generator.manual_seed(int(seed))  # torch.manual_seed's CPU stream, minus its slow CUDA lazy calls
     rules = parameterize(d, optimizer) if rules is None else rules
     model = GraphModel(graph, d, rules, shape, init_law=init_law).double()
     inputs = _draw_inputs(model, batch, seq, data)

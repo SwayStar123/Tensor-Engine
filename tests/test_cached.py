@@ -1,5 +1,7 @@
 """`tests/cached.py`: the key binds arguments with defaults applied, `copied` hands out independent copies, and a
 signature the key cannot be built from is refused."""
+import copy
+
 import pytest
 
 from tests import cached
@@ -105,3 +107,12 @@ def test_deepcopy_of_a_derivation_equals_the_standard_deepcopy():
     derivation = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     assert derivation.certificates
     _walk_alike(derivation, cached.deepcopy(derivation), copy.deepcopy(derivation), {})
+
+
+def test_deepcopy_honours_an_instance_deepcopy_hook_as_the_standard_one_does():
+    class Plain:
+        pass
+
+    hooked = Plain()
+    hooked.__deepcopy__ = lambda memo: "copied by the hook"
+    assert cached.deepcopy(hooked) == copy.deepcopy(hooked) == "copied by the hook"

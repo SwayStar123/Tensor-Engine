@@ -78,7 +78,7 @@ def deepcopy(x, memo=None):
         if found is not memo:
             return found
         y = memo[id(x)] = x if all(a is b for a, b in zip(items, x)) else tuple(items)
-    elif _plain(cls):
+    elif _plain(cls) and "__deepcopy__" not in vars(x):      # `copy.deepcopy` also honours an instance hook
         y = memo[id(x)] = object.__new__(cls)
         y.__dict__.update(deepcopy(x.__dict__, memo))
     else:
