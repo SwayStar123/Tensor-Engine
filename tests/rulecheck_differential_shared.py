@@ -40,6 +40,7 @@ wiring of claims to op inputs, branches, effects and helpers.
 # Imported by topic modules so xdist can distribute the suite by file.
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import copy
 import functools
@@ -47,6 +48,8 @@ import gc
 import importlib
 import io
 import itertools
+import multiprocessing
+import os
 import pickle
 import re
 import random
@@ -1206,121 +1209,168 @@ def _parse_answer(line: str):
     return terms, requires, emits
 
 
+def _grid_unit(unit: tuple, queries: dict, failed: list) -> None:
+    gname, aname, oname = unit
+    try:
+        args = _final_evaluation(GRAPHS[gname](), OPTS[oname], ASSUME[aname])
+    except solve.DerivationError as e:
+        failed.append(f"{gname}/{oname}/{aname}: {type(e).__name__}")
+        return
+    propagation_calls = _record(args, queries)
+    for q, expected in _sweep_queries(args, propagation_calls):
+        assert queries.setdefault(q, expected) == expected, q
+
+
+def _frontier_mix_unit(queries: dict) -> None:
+    graph = mix_graph()
+    mixed = next(op.output for op in graph.ops if op.kind == "mix")
+    args = _final_evaluation(graph, ADAM, Assumptions(init_coherent=(mixed,)))
+    _record(args, queries)
+
+
+def _frontier_depth_read_unit(queries: dict) -> None:
+    graph = partial_depth_read_graph()
+    assumptions = Assumptions(activation_alignment="independent", update_alignment="flat",
+                              update_ranks=(("read", USES_RANK),))
+    xs = [Mono.of(width=Fraction(-2, 7)), Mono.of(depth=Fraction(3, 8))]
+    for dxs, p in (([None, None], rules.ParamScales(None, Mono.of(batch=Fraction(-3, 10)), None)),
+                   ([Mono.of(width=Fraction(2, 9)), None],
+                    rules.ParamScales(None, None, Mono.of(positions=Fraction(-4, 9))))):
+        queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=p, assumptions=assumptions))
+    # a random query on a changed key, in the propagated channels (the init map's logit change)
+    queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=[None, Mono.of(width=Fraction(-1, 5))],
+                                 p=rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None, None),
+                                 assumptions=assumptions, channel="prop"))
+
+
+def _frontier_grouped_routed_unit(queries: dict) -> None:
+    graph = grouped_routed_graph()
+    op = next(op for op in graph.ops if op.kind == "grouped")
+    op.attrs["support_over"] = graph.dim("wrong", experts=1)
+    q, expected = _call({"backward": rules.backward}, "backward", op,
+                        [Mono.of(width=Fraction(-2, 7))], (), Mono.of(batch=Fraction(-1, 7)),
+                        rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, Mono.of(batch=Fraction(-1, 5))),
+                        Mono.of(depth=Fraction(-1, 11)), None, Assumptions(), "shared")
+    assert expected == ERROR
+    queries[q] = expected
+
+
+def _routed_linear_unit(queries: dict) -> None:
+    graph = routed_linear_graph()
+    op = next(op for op in graph.ops if op.kind == "linear")
+    scales = rules.ParamScales(Mono.of(width=-2), None, Mono())
+    for routed in (True, False):
+        if not routed:
+            del op.attrs["support_over"]
+            del op.attrs["support"]
+        q, expected = _call({"backward": rules.backward}, "backward", op, [Mono()], (), Mono(), scales,
+                            Mono(), None, Assumptions(), "shared")
+        queries[q] = expected
+
+
+def _frontier_shortconv_growing_unit(queries: dict) -> None:
+    graph = growing_shortconv_graph()
+    queries.update(_direct_query(
+        graph, "shortconv", "delta", [Mono.of(width=Fraction(-1, 5))],
+        dxs=[Mono.of(batch=Fraction(2, 9))],
+        p=rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None),
+        assumptions=Assumptions(propagation=Propagation(default=None))))
+
+
+def _builtin(queries: dict, name: str, args) -> None:
+    """A sweep the Lean model also defines. Where solve's scales are piecewise, the Lean model's componentwise ones
+    (on its own multi-axis graph) bound them globally; the separate `sweep` comparisons cover only `_rays`."""
+    try:
+        _, expected = _sweep_query(args)
+        if any(op.kind in LEAN_BELOW_MERGED for op in args[0].ops):
+            # the Lean model's reading is what solve's own sweep gives here, not only below it
+            assert _sweep_answer(args)[1] == expected, ("solve's sweep differs from the Lean reading", name)
+    except _Piecewise:
+        expected = ("sweep_bound", _sweep_query(args, values_only=True))
+    queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS)})] = expected
+
+
+def _slow_stream_args():
+    """40 sweeps to converge along width (unconverged at a cap below 40); where depth grows too, the fixed point jumps
+    at width = 4 depth (below it the stream never moves, above it the norm caps it): not one piecewise power law, so
+    solve stops at its cap there and the Lean model's componentwise values are checked as a bound."""
+    slow = (*M.slow_stream(-5), Assumptions(), None)
+    _, expected = _sweep_query(_along_args(slow, {"width": Fraction(1)}))
+    cap = solve.MAX_STREAM_ITERATIONS
+    assert (f" iters={cap} conv=0 " if cap < 40 else " iters=40 conv=1 ") in expected[1]
+    return slow
+
+
+# the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in Lean
+# must be solve's on the derived mlp2_relu, attn_plain and deep / Adam networks; each is one unit
+_BUILTIN_SWEEPS = {
+    "mlp2_relu_adam": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), ADAM, Assumptions()),
+    "attn_plain_adam": lambda: _final_evaluation(GRAPHS["attn_plain"](), ADAM, Assumptions()),
+    "deep_adam": lambda: _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()),
+    # (Rules/AttnHeadDim.lean) the attention block with a fixed number of heads, head_dim growing
+    "attn_head_dim_adam": lambda: _final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()),
+    # (Rules/ExamplesMore.lean) mlp2_relu with Muon, plain and rank-capped, nGPT's normalized stream, a normalised
+    # concatenation, and a hand-written stream needing 40 sweeps (solve stops at 20, not converged)
+    "mlp2_relu_muon": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), MUON, Assumptions()),
+    "mlp2_relu_muon_rank": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), OPTS["muon_rank"], Assumptions()),
+    "ngpt_sphere": lambda: _final_evaluation(GRAPHS["deep_normalized_logit"](), OPTS["ngpt"], Assumptions()),
+    "cat_norm_adam": lambda: _final_evaluation(M.cat_norm(), ADAM, Assumptions()),
+    "slow_stream": _slow_stream_args,
+    # (Rules/PreNormStack.lean, the TrainedDeep theorems) the pre-norm relu-MLP stack with Adam: alpha = 1 derived,
+    # alpha = 1/2 imposed with init independent of depth (Depth-muP)
+    "prenorm_stack_adam": lambda: _final_evaluation(M.prenorm_mlp_stack(None), ADAM, Assumptions(), ()),
+    "prenorm_stack_half_adam": lambda: _final_evaluation(M.prenorm_mlp_stack(Mono.of(depth="-1/2")), ADAM,
+                                                         Assumptions(), ("depth",)),
+}
+_FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the unfiltered build only; the unit)
+    "frontier_mix": (("frontier_mix",), _frontier_mix_unit),
+    "frontier_depth_read": (("frontier_depth_read",), _frontier_depth_read_unit),
+    "frontier_grouped_routed": (("frontier_grouped_routed",), _frontier_grouped_routed_unit),
+    "routed_linear": ((), _routed_linear_unit),
+    "frontier_shortconv_growing": (("frontier_shortconv_growing",), _frontier_shortconv_growing_unit),
+    "frontier_variants": (("frontier_delta_rule", "frontier_hyper_residual"),
+                          lambda queries: queries.update(_frontier_variant_queries())),
+}
+
+
+def _units(graphs=None, builtin: bool = True) -> list:
+    """The independent pieces of `collect`, in its order: a (graph, assumptions, optimizer) cell of the grid, then
+    the named extras."""
+    units: list = [(gname, aname, oname)
+                   for gname in GRAPHS if graphs is None or gname in graphs
+                   for aname in ASSUME if aname == "default" or gname in FULL
+                   for oname in OPTS if oname in SLOW.get(gname, OPTS) and not (oname in RANK_OPTS and gname not in RANKED)]
+    units += [name for name, (selected, _) in _FRONTIER_UNITS.items()
+              if graphs is None or set(selected) & set(graphs)]
+    if builtin:
+        units += [*_BUILTIN_SWEEPS, "helper_queries"]
+    return units
+
+
+def _collect_unit(unit, queries: dict, failed: list) -> None:
+    """Add one unit's queries to ``queries`` (a unit reads none of them: units are independent)."""
+    if isinstance(unit, tuple):
+        _grid_unit(unit, queries, failed)
+    elif unit in _FRONTIER_UNITS:
+        _FRONTIER_UNITS[unit][1](queries)
+    elif unit == "helper_queries":
+        _helper_queries(queries)
+    else:
+        _builtin(queries, unit, _BUILTIN_SWEEPS[unit]())
+
+
+def _collect_units(units) -> tuple[dict, list[str]]:
+    queries: dict = {}
+    failed: list = []
+    for unit in units:
+        _collect_unit(unit, queries, failed)
+    return queries, failed
+
+
 def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
     """All queries (query line -> expected answer) and the derivations that failed (skipped). ``graphs``: only these
     names of `GRAPHS` (default all); ``builtin`` False: leave out the graphs defined in Lean and the helper grid."""
-    queries: dict = {}
-    failed = []
-    for gname, make in GRAPHS.items():
-        if graphs is not None and gname not in graphs:
-            continue
-        for aname, a in ASSUME.items():
-            if aname != "default" and gname not in FULL:
-                continue
-            for oname, opt in OPTS.items():
-                if oname not in SLOW.get(gname, OPTS) or (oname in RANK_OPTS and gname not in RANKED):
-                    continue
-                try:
-                    args = _final_evaluation(make(), opt, a)
-                except solve.DerivationError as e:
-                    failed.append(f"{gname}/{oname}/{aname}: {type(e).__name__}")
-                    continue
-                propagation_calls = _record(args, queries)
-                for q, expected in _sweep_queries(args, propagation_calls):
-                    assert queries.setdefault(q, expected) == expected, q
-    if graphs is None or "frontier_mix" in graphs:
-        graph = mix_graph()
-        mixed = next(op.output for op in graph.ops if op.kind == "mix")
-        args = _final_evaluation(graph, ADAM, Assumptions(init_coherent=(mixed,)))
-        _record(args, queries)
-    if graphs is None or "frontier_depth_read" in graphs:
-        graph = partial_depth_read_graph()
-        assumptions = Assumptions(activation_alignment="independent", update_alignment="flat",
-                                  update_ranks=(("read", USES_RANK),))
-        xs = [Mono.of(width=Fraction(-2, 7)), Mono.of(depth=Fraction(3, 8))]
-        for dxs, p in (([None, None], rules.ParamScales(None, Mono.of(batch=Fraction(-3, 10)), None)),
-                       ([Mono.of(width=Fraction(2, 9)), None],
-                        rules.ParamScales(None, None, Mono.of(positions=Fraction(-4, 9))))):
-            queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=p,
-                                         assumptions=assumptions))
-        # a random query on a changed key, in the propagated channels (the init map's logit change)
-        queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=[None, Mono.of(width=Fraction(-1, 5))],
-                                     p=rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None, None),
-                                     assumptions=assumptions, channel="prop"))
-    if graphs is None or "frontier_grouped_routed" in graphs:
-        graph = grouped_routed_graph()
-        op = next(op for op in graph.ops if op.kind == "grouped")
-        op.attrs["support_over"] = graph.dim("wrong", experts=1)
-        q, expected = _call({"backward": rules.backward}, "backward", op,
-                            [Mono.of(width=Fraction(-2, 7))], (), Mono.of(batch=Fraction(-1, 7)),
-                            rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None,
-                                              Mono.of(batch=Fraction(-1, 5))),
-                            Mono.of(depth=Fraction(-1, 11)), None, Assumptions(), "shared")
-        assert expected == ERROR
-        queries[q] = expected
-    if graphs is None:
-        graph = routed_linear_graph()
-        op = next(op for op in graph.ops if op.kind == "linear")
-        scales = rules.ParamScales(Mono.of(width=-2), None, Mono())
-        for routed in (True, False):
-            if not routed:
-                del op.attrs["support_over"]
-                del op.attrs["support"]
-            q, expected = _call({"backward": rules.backward}, "backward", op, [Mono()], (), Mono(), scales,
-                                Mono(), None, Assumptions(), "shared")
-            queries[q] = expected
-    if graphs is None or "frontier_shortconv_growing" in graphs:
-        graph = growing_shortconv_graph()
-        queries.update(_direct_query(
-            graph, "shortconv", "delta", [Mono.of(width=Fraction(-1, 5))],
-            dxs=[Mono.of(batch=Fraction(2, 9))],
-            p=rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None),
-            assumptions=Assumptions(propagation=Propagation(default=None))))
-    if graphs is None or {"frontier_delta_rule", "frontier_hyper_residual"} & set(graphs):
-        queries.update(_frontier_variant_queries())
-    if not builtin:
-        return queries, failed
-    # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
-    # Lean must be solve's on the derived mlp2_relu, attn_plain and deep / Adam networks
-    def builtin(name: str, args) -> None:
-        """A sweep the Lean model also defines. Where solve's scales are piecewise, the Lean model's componentwise ones
-        (on its own multi-axis graph) bound them globally; the separate `sweep` comparisons cover only `_rays`."""
-        try:
-            _, expected = _sweep_query(args)
-            if any(op.kind in LEAN_BELOW_MERGED for op in args[0].ops):
-                # the Lean model's reading is what solve's own sweep gives here, not only below it
-                assert _sweep_answer(args)[1] == expected, ("solve's sweep differs from the Lean reading", name)
-        except _Piecewise:
-            expected = ("sweep_bound", _sweep_query(args, values_only=True))
-        queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
-
-    cap = str(solve.MAX_STREAM_ITERATIONS)    # the loop's cap, passed to the Lean model
-    builtin("mlp2_relu_adam", _final_evaluation(GRAPHS["mlp2_relu"](), ADAM, Assumptions()))
-    builtin("attn_plain_adam", _final_evaluation(GRAPHS["attn_plain"](), ADAM, Assumptions()))
-    builtin("deep_adam", _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()))
-    # (Rules/AttnHeadDim.lean) the attention block with a fixed number of heads, head_dim growing
-    builtin("attn_head_dim_adam", _final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()))
-    # (Rules/ExamplesMore.lean) mlp2_relu with Muon, plain and rank-capped, nGPT's normalized stream, a normalised
-    # concatenation, and a hand-written stream needing 40 sweeps (solve stops at 20, not converged)
-    for name, gname, opt in (("mlp2_relu_muon", "mlp2_relu", MUON), ("mlp2_relu_muon_rank", "mlp2_relu",
-                                                                      OPTS["muon_rank"]),
-                             ("ngpt_sphere", "deep_normalized_logit", OPTS["ngpt"])):
-        builtin(name, _final_evaluation(GRAPHS[gname](), opt, Assumptions()))
-    builtin("cat_norm_adam", _final_evaluation(M.cat_norm(), ADAM, Assumptions()))
-    # 40 sweeps to converge along width (unconverged at a cap below 40); where depth grows too, the fixed point jumps
-    # at width = 4 depth (below it the stream never moves, above it the norm caps it): not one piecewise power law, so
-    # solve stops at its cap there and the Lean model's componentwise values are checked as a bound
-    slow = (*M.slow_stream(-5), Assumptions(), None)
-    _, expected = _sweep_query(_along_args(slow, {"width": Fraction(1)}))
-    assert (f" iters={cap} conv=0 " if solve.MAX_STREAM_ITERATIONS < 40 else " iters=40 conv=1 ") in expected[1]
-    builtin("slow_stream", slow)
-    # (Rules/PreNormStack.lean, the TrainedDeep theorems) the pre-norm relu-MLP stack with Adam: alpha = 1 derived,
-    # alpha = 1/2 imposed with init independent of depth (Depth-muP)
-    for name, scale, iio in (("prenorm_stack_adam", None, ()),
-                             ("prenorm_stack_half_adam", Mono.of(depth="-1/2"), ("depth",))):
-        builtin(name, _final_evaluation(M.prenorm_mlp_stack(scale), ADAM, Assumptions(), iio))
-    _helper_queries(queries)
-    return queries, failed
+    return _collect_units(_units(graphs, builtin))
 
 
 def recorder_scope() -> tuple[list, set]:
@@ -2333,8 +2383,10 @@ def _replay_attribute_reads(args, reads, active_reads):
     return _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
 
 
-def _build_attribute_corpus(graphs=None):
-    gather = collect if graphs is None else (lambda: collect(graphs, builtin=False))
+def _build_attribute_corpus(units=None):
+    """The corpus of these ``units`` of `collect` (default all): its queries, failures, branch arms, the rule calls
+    with the attributes each read, and the rule-set arms."""
+    gather = collect if units is None else (lambda: _collect_units(units))
     calls = {}
     snapshots = {}
     real = _call
@@ -2413,14 +2465,16 @@ def _node_numbers() -> dict:
 
 
 class _SourcePickler(pickle.Pickler):
-    """Pickles a `_TensorSource` by number: the chunks of one stream then share one object per source."""
+    """Pickles a `_TensorSource` by number: the chunks of one stream then share one object per source. The numbers
+    count from ``first``, so streams of different builds do not meet."""
 
-    def __init__(self, file, numbers):
+    def __init__(self, file, numbers, first=0):
         super().__init__(file)
         self.numbers = numbers
+        self.first = first
 
     def persistent_id(self, obj):
-        return self.numbers.setdefault(id(obj), len(self.numbers)) if type(obj) is _TensorSource else None
+        return self.first + self.numbers.setdefault(id(obj), len(self.numbers)) if type(obj) is _TensorSource else None
 
 
 class _SourceUnpickler(pickle.Unpickler):
@@ -2433,21 +2487,57 @@ class _SourceUnpickler(pickle.Unpickler):
 
 
 CALLS_PER_CHUNK = 5000
+UNITS_PER_TASK = 12             # units of `collect` built in one process (the recorder's setup is paid once)
+TASK_NUMBERS = 1 << 32          # `_TensorSource` numbers of one task
 
 
-def _build_corpus_payloads(graphs=None) -> bytes:
-    """The corpus of these ``graphs`` of `GRAPHS` (default all): its summary and its calls in chunks, each pickled on
-    its own, after a header of the part count and the parts' lengths."""
-    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(graphs)
+def _corpus_task(graphs, lo: int, hi: int):
+    """The corpus of ``_units(graphs, graphs is None)[lo:hi]``: (queries, failures, arms, rule arms by node number,
+    its calls in chunks), each chunk pickled on its own with its sources numbered from ``lo * TASK_NUMBERS``."""
+    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, graphs is None)[lo:hi])
     numbers = _node_numbers()
     rule_arms = frozenset((name, direction, numbers[node_id], arm) for name, direction, node_id, arm in rule_arms)
-    parts = [pickle.dumps((queries, failed, arms, rule_arms))]
-    del queries, failed, arms, rule_arms
-    sources: dict = {}
+    chunks, sources = [], {}
     for start in range(0, len(calls), CALLS_PER_CHUNK):
         out = io.BytesIO()
-        _SourcePickler(out, sources).dump(calls[start:start + CALLS_PER_CHUNK])
-        parts.append(out.getvalue())
+        _SourcePickler(out, sources, lo * TASK_NUMBERS).dump(calls[start:start + CALLS_PER_CHUNK])
+        chunks.append(out.getvalue())
+    return queries, failed, arms, rule_arms, chunks
+
+
+def _merged_arms(arms_lists) -> list | None:
+    """The arms of one recorder over all the units: each arm taken in any list, in the one recorder's order, which
+    counts the functions any list has an arm of."""
+    if arms_lists[0] is None:
+        return None
+    modules, functions = recorder_scope()
+    taken = {arm for arms in arms_lists for arm, was_taken in arms if was_taken}
+    counted = {(arm.file, arm.function) for arms in arms_lists for arm, _ in arms}
+    return [(arm, arm in taken) for arm, _ in BranchRecorder(modules, functions | counted).arms()]
+
+
+def _build_corpus_payloads(graphs=None, workers: int | None = None, per_task: int = UNITS_PER_TASK) -> bytes:
+    """The corpus of these ``graphs`` of `GRAPHS` (default all): its summary and its calls in chunks, each pickled on
+    its own, after a header of the part count and the parts' lengths. The units of `collect` are independent: up to
+    ``workers`` processes (default: the cores available) build runs of ``per_task`` and the results merge in order."""
+    count = len(_units(graphs, graphs is None))
+    runs = [(lo, min(lo + per_task, count)) for lo in range(0, count, per_task)]
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    workers = min(workers or cores, len(runs))
+    if workers <= 1:
+        results = [_corpus_task(graphs, lo, hi) for lo, hi in runs]
+    else:
+        with concurrent.futures.ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            results = list(pool.map(_corpus_task, itertools.repeat(graphs), *zip(*runs)))
+    queries: dict = {}
+    for part, *_ in results:
+        for query, expected in part.items():
+            assert queries.setdefault(query, expected) == expected, query
+    failed = [line for _, part, *_ in results for line in part]
+    arms = _merged_arms([arms for _, _, arms, *_ in results])
+    rule_arms = frozenset().union(*(rule_arms for *_, rule_arms, _ in results))
+    parts = [pickle.dumps((queries, failed, arms, rule_arms)), *(chunk for *_, chunks in results for chunk in chunks)]
+    del queries, failed, arms, rule_arms
     header = b"".join(n.to_bytes(8, "big") for n in (len(parts), *map(len, parts)))
     return b"".join([header, *parts])
 
