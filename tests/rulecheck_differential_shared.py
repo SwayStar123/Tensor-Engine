@@ -55,8 +55,9 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, rules, solve
-from tensor_engine.exponents import Envelope
+from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, rule_memo, rules, solve
+from tensor_engine.exponents import Envelope, exact_key
+from tensor_engine.claims.core import regimes_active
 from tensor_engine.assumptions import USES_RANK, BroadcastMean
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
@@ -439,6 +440,11 @@ class _Piecewise(Exception):
 def _m(m: Mono) -> str:
     if isinstance(m, Envelope):
         raise _Piecewise(str(m))
+    return _mono_token(m)
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def _mono_token(m: Mono) -> str:
     return "1" if not m.powers else ",".join(f"{a}:{p}" for a, p in m.powers)
 
 
@@ -473,6 +479,7 @@ def _parse_opt(s: str):
     return None if s == "_" else _parse_mono(s)
 
 
+@functools.cache
 def _name(name: str) -> str:
     """A tensor or parameter name as one protocol token (names are compared, never interpreted)."""
     return quote(name, safe="")
@@ -730,6 +737,19 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
     real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     owner = {id(op): args[0] for op in args[0].ops}      # the graph of each op (projected graphs included)
     grown: dict = {}
+    along_assumed: dict = {}
+    done: dict = {}         # `once`'s: key -> (the objects whose ids are in it, the logs of its run)
+
+    def once(key, keep, compute) -> None:
+        """``compute()``, the queries of a call with arguments ``key`` (the graph is fixed while it evaluates: a repeat
+        records the same queries), run once: a repeat replays the claim reads and rule branches it logged, which the
+        evaluation under test reads (`solve._propagate`), as `rule_memo` does; inside a `regimes_read` it always runs."""
+        if regimes_active():
+            compute()
+        elif key in done:
+            done[key][1].replay()
+        else:
+            done[key] = keep, rule_memo.recorded(compute)[1]
 
     def along(op, rates):
         """Op's graph grown along ``rates``, op's copy in it, and op's graph."""
@@ -741,6 +761,13 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
             owner.update({id(o): g for o in g.ops})
         g, ops = grown[key]
         return g, ops[id(op)], graph
+
+    def along_assumptions(a, rates, graph, h):
+        """`solve._along_assumptions`, one object per (assumptions, grown graph): `add` keys calls on its id."""
+        key = id(a), id(h)
+        if key not in along_assumed:
+            along_assumed[key] = a, solve._along_assumptions(a, rates, graph, h)
+        return along_assumed[key][1]
 
     def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies):
         axis, devs = copies
@@ -754,7 +781,7 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
                 calls.append(_call(real, fn, hop, [_along(x, rates) for x in xs],
                                    [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
                                    _along(factor, rates), _along(exact, rates),
-                                   solve._along_assumptions(a, rates, graph, h), channel, axis,
+                                   along_assumptions(a, rates, graph, h), channel, axis,
                                    _map_devs(devs, lambda t: _along(t, rates))))
         for q, expected in calls:
             if checked:
@@ -766,18 +793,23 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
             copies=("", None)):
-        (q, _), *_ = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
-        rng = random.Random(q)
-        axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
-        for _ in range(variants):
-            sh = lambda m: _shift(m, rng, axes)       # noqa: E731
-            ps = None if p is None else rules.ParamScales(sh(p.sigma), sh(p.mu), sh(p.grown))
-            sxs = [sh(x) for x in xs]
-            record(fn, op, sxs, [sh(d) for d in dxs], sh(g), ps, sh(factor), sxs[0] if exact is not None else None,
-                   a, channel, False, (copies[0], _map_devs(copies[1], sh)))
-        if p is not None and not (fn == "forward" and _declares_own_parameter_regime_read(op)):
-            # The Lean model cannot represent this malformed missing-scales call.
-            record(fn, op, xs, dxs, g, None, factor, exact, a, channel, False, copies)
+        def calls():
+            (q, _), *_ = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
+            rng = random.Random(q)
+            axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
+            for _ in range(variants):
+                sh = lambda m: _shift(m, rng, axes)       # noqa: E731
+                ps = None if p is None else rules.ParamScales(sh(p.sigma), sh(p.mu), sh(p.grown))
+                sxs = [sh(x) for x in xs]
+                record(fn, op, sxs, [sh(d) for d in dxs], sh(g), ps, sh(factor),
+                       sxs[0] if exact is not None else None, a, channel, False, (copies[0], _map_devs(copies[1], sh)))
+            if p is not None and not (fn == "forward" and _declares_own_parameter_regime_read(op)):
+                # The Lean model cannot represent this malformed missing-scales call.
+                record(fn, op, xs, dxs, g, None, factor, exact, a, channel, False, copies)
+
+        devs = None if copies[1] is None else tuple(None if d is None else exact_key(d) for d in copies[1])
+        once((fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
+              exact_key(factor), exact_key(exact), id(a), channel, copies[0], devs), (op, a), calls)
 
     def factor_of(op, ctx):
         return ctx.factor(op) if "factor" in op.attrs else None
@@ -832,19 +864,27 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
 
     def delta_terms(op, xs, change, live, frozen, ctx):
         out = real_terms(op, xs, change, live, frozen, ctx)
-        try:
-            delta_terms_query(ctx.graph, op, xs, change, live, frozen, ctx.assumptions, ctx.factors)
-        except _Piecewise:
-            axes = _axes(op, *xs, *(v for t in op.inputs for v in change[t].values()),
-                         *((live.sigma, live.mu, live.grown) if live else ()))
-            for rates in _rays(axes):
-                h, hop, graph = along(op, rates)
-                delta_terms_query(h, hop, [_along(x, rates) for x in xs],
-                                  {h.tensors[t.name]: {c: _along(v, rates) for c, v in change[t].items()}
-                                   for t in op.inputs},
-                                  _along_param(live, rates), _along_param(frozen, rates),
-                                  solve._along_assumptions(ctx.assumptions, rates, graph, h),
-                                  {name: _along(m, rates) for name, m in ctx.factors.items()})
+
+        def queries_of():
+            try:
+                delta_terms_query(ctx.graph, op, xs, change, live, frozen, ctx.assumptions, ctx.factors)
+            except _Piecewise:
+                axes = _axes(op, *xs, *(v for t in op.inputs for v in change[t].values()),
+                             *((live.sigma, live.mu, live.grown) if live else ()))
+                for rates in _rays(axes):
+                    h, hop, graph = along(op, rates)
+                    delta_terms_query(h, hop, [_along(x, rates) for x in xs],
+                                      {h.tensors[t.name]: {c: _along(v, rates) for c, v in change[t].items()}
+                                       for t in op.inputs},
+                                      _along_param(live, rates), _along_param(frozen, rates),
+                                      along_assumptions(ctx.assumptions, rates, graph, h),
+                                      {name: _along(m, rates) for name, m in ctx.factors.items()})
+
+        once(("delta_terms", id(ctx.graph), id(op), exact_key(list(xs)),
+              tuple(tuple((c, exact_key(v)) for c, v in change[t].items()) for t in op.inputs),
+              rule_memo.param_key(live), rule_memo.param_key(frozen), id(ctx.assumptions),
+              tuple((name, exact_key(m)) for name, m in ctx.factors.items())), (ctx.graph, op, ctx.assumptions),
+             queries_of)
         return out
 
     wrapped = {"forward": forward, "delta": delta, "backward": backward, "param_activation": param_activation}
