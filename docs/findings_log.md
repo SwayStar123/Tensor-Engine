@@ -3,11 +3,11 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-02 — At an order-one target the one-step loss-minimising lr on [1, 5] ∋ 1/K is more than twice the kernel prediction
+## 2026-11-02 — At an order-one target the one-step loss-minimising lr on [1, 5] ∋ 1/K is more than twice the frozen-kernel optimum
 
 Proved in Lean (`tanh_one_step_lr_transfer_order_one`), for one SGD step of the executed μP tanh MLP on one input at
 target 1, base lr η ∈ [1, 5]: every argmin of the post-step training loss converges to η* ∈ (3, 5) (numerically ≈ 3.70),
-while the linearisation at η = 0 predicts 1/K ∈ [1, 3/2]. Outside [1, 5], other targets and T ≥ 2: not covered. The
+while the frozen-kernel optimum is 1/K ∈ [1, 3/2] (at T = 1 also the root of the linearisation at η = 0). Outside [1, 5], other targets and T ≥ 2: not covered. The
 engine's exponents are unaffected (they fix how η scales with width, not its O(1) value).
 
 ## 2026-11-01 — Usable proved widths come from coupling the executed program to its limit, not from the general master theorem
