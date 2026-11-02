@@ -244,5 +244,3 @@ theorem tanh_one_step_order_one_argmin_rate (w : OrderOneWindow 1 3 5 (1 / 20) (
 
 end TensorEngine.LearningRateTransfer.Instance
 
-#print axioms TensorEngine.LearningRateTransfer.Instance.order_one_uniform_deviation
-#print axioms TensorEngine.LearningRateTransfer.Instance.tanh_one_step_order_one_argmin_rate

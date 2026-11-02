@@ -68,7 +68,8 @@ TANH_ONE_STEP_LR_TRANSFER_ORDER_ONE = Claim(
                "unique root on [1, 5]. The limit output vanishes at η = 0 with slope K, so 1/K ∈ [1, 3/2] is the "
                "root of its linearisation (the kernel prediction), and η* − 1/K > 3/2. A measurable argmin selector of "
                "the executed loss on [1, 5] exists; every argmin selector converges to η* in probability as the width "
-               "grows. No hypothesis (computer-assisted: an exact dyadic interval certificate checked by the kernel)."),
+               "grows, at rate O_P(n^(-1/3)): limsup_n P(n^(1/3)|η̂_n − η*| ≥ t) ≤ C/t³ for one C. No "
+               "hypothesis (computer-assisted: an exact dyadic interval certificate checked by the kernel)."),
     terms=(),
     lean_identity="""
 ∃ ηStar ∈ Ioo (3 : ℝ) 5,
@@ -88,11 +89,16 @@ TANH_ONE_STEP_LR_TRANSFER_ORDER_ONE = Claim(
   (∃ eta : ∀ n, (Programs.Idx (Programs.GenX.tK 1 + 1) n → ℝ) → ℝ, (∀ n, Measurable (eta n)) ∧ ∀ n Ws,
     LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh
       (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 1 n Ws) 1 5 (eta n Ws)) ∧
-  ∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK 1 + 1) n → ℝ) → ℝ,
+  (∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK 1 + 1) n → ℝ) → ℝ,
     (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh
       (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 1 n Ws) 1 5 (eta n Ws)) →
     ∀ δ > 0, Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | δ ≤ |eta n Ws - ηStar|})
-      atTop (𝓝 0)
+      atTop (𝓝 0)) ∧
+  ∃ C : ℝ, ∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK 1 + 1) n → ℝ) → ℝ,
+    (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh
+      (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 1 n Ws) 1 5 (eta n Ws)) →
+    ∀ t > 0, limsup (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n
+      {Ws | t ≤ (n : ℝ) ^ ((1 : ℝ) / 3) * |eta n Ws - ηStar|}) atTop ≤ ENNReal.ofReal (C / t ^ 3)
 """,
 )
 
