@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
-import TensorEngine.Proofs.Gelu.Cdf
 
 /-! The replacement-error ledger (p4b (16)–(19)): from the uniform approximation (11) and the convolution identities
 (13), the true C, Q, D, their step derivatives and the endpoint output F are within the stated errors of their

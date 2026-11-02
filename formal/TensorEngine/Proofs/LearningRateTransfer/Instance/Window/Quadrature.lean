@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
 import Mathlib.Analysis.Complex.ExponentialBounds
-import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.ErfBridge.Total
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
 
 /-! Quadrature inputs of the order-one window certificate: the midpoint rule (`midpoint_rule`), the Gaussian tail
 beyond 8 (`gaussian_tail`) and the regularity of every integrand the certificate integrates (`integrand_regular`). -/
