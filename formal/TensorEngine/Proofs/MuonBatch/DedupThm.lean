@@ -5,7 +5,6 @@
    (`muon_tanh_weighted_output_limit`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Dedup
-import TensorEngine.Proofs.BatchLimit.TanhLogistic
 import TensorEngine.Proofs.MuonBatch.FinalLimit
 import TensorEngine.Proofs.MuonBatch.FrozenLimit
 import TensorEngine.Proofs.Programs.Signs

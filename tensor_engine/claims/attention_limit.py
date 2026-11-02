@@ -18,7 +18,7 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "AttentionLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionLimit.Chain",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionLimit.Chain", "TensorEngine.Proofs.AttentionLimit.Limit",
                                  "TensorEngine.Proofs.UpdateActions.Adam")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.AttnNet.Step2.score2_closed", "Programs.AttnNet.Step2.score2_ne_zero", "Programs.AttnNet.Step2.score2_leading",

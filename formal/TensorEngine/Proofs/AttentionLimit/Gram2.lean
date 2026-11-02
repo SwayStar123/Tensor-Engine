@@ -5,6 +5,7 @@
    (`Gm.Z_gauss`). Stage 0 (`stage0`): no Ż terms. Stage 1 (`stage1`): a step-1 forward use of W_O reads the inputs of
    the step-0 transposed uses, -η (M_G c)_p on the readout (M_G = P G Pᵀ). The step-1 transposed uses are in `Gram3`. -/
 import TensorEngine.Proofs.AttentionLimit.Chain
+import TensorEngine.Proofs.AttentionLimit.Limit
 import TensorEngine.Proofs.AttentionLimit.Pos
 import TensorEngine.Proofs.AttentionLimit.Recon
 

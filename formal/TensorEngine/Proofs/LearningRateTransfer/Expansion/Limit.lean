@@ -1,9 +1,10 @@
 /- Horizon-independence of the limit output and a generic transfer lemma for in-probability limits. -/
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Defs
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Identify
-import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
+import TensorEngine.Proofs.LearningRateTransferNet
 import TensorEngine.Proofs.NetLaw.Sgd
 import TensorEngine.Proofs.NetLaw.Sym
+import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 
 open MeasureTheory Filter Topology
 open TensorEngine.Programs TensorEngine.Programs.GenX

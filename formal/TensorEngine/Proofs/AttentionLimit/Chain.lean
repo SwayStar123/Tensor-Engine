@@ -3,10 +3,10 @@
    form of its two forms against the limit Gram table (`RE.mstar_eq_bil`), evaluated in program order down to the
    step-2 score `Step2G.score2` at G. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AttentionLimit.Limit
+import TensorEngine.Proofs.AttentionLimit.FormsPl
 import TensorEngine.Proofs.AttentionLimit.RowEval
-import TensorEngine.Proofs.AttentionLimit.Step2G
 import TensorEngine.Proofs.AttentionLimit.Step2Forms
+import TensorEngine.Proofs.AttentionLimit.Step2G
 
 open Finset
 
