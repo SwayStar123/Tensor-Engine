@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (11893 of 165275 lines); **claim-count share: 23%** (153 of 656 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 18%** (29426 of 165275 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 25%; 25% including TP. Generated Lean is not counted in those hand-written shares: 31265 lines, of which 19822 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 7%** (11893 of 165277 lines); **claim-count share: 23%** (153 of 656 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 18%** (29428 of 165277 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 25%; 25% including TP. Generated Lean is not counted in those hand-written shares: 31267 lines, of which 19822 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -65,7 +65,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 11578 | 7.0% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 315 | 0.2% | claims -> executor (the training code reads the claim) |
-| rule model | 29426 | 17.8% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 29428 | 17.8% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 62 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
@@ -90,8 +90,8 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | PreNormLimit | 4043 | 0% | research | 0 / 12 | - | 231 (0) |
 | TrainedRules | 3645 | 91% | rule model | 1 / 18 | rules | 279 (0) |
 | MuonBatch | 3618 | 5% | research | 1 / 9 | step_constants | 186 (0) |
+| TrainedDeep | 3598 | 98% | rule model | 0 / 10 | - | 204 (0) |
 | AttentionHeads | 3596 | 0% | extra | 0 / 10 | - | 181 (0) |
-| TrainedDeep | 3596 | 98% | rule model | 0 / 10 | - | 202 (0) |
 | AttentionAdam | 3572 | 0% | research | 0 / 11 | - | 145 (0) |
 | RuleBundles | 2919 | 36% | extra | 1 / 13 | primitives | 179 (0) |
 | NormAdam | 2508 | 0% | research | 0 / 11 | - | 139 (0) |
