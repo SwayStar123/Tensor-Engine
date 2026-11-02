@@ -1,7 +1,7 @@
 /- L² convergence of random variables with the facts the real-ratio continuity proof uses: Lipschitz combinations,
    convergence of products and of degree-1 pseudo-Lipschitz tests, the L² norm of a difference, and the Gram operator
    of a history. -/
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.PseudoLipschitz
 import TensorEngine.Proofs.VardimReal.IdentifyLemmas
 import Mathlib.Algebra.Order.Chebyshev
 
@@ -98,10 +98,6 @@ theorem L2Tendsto.integral_pseudoLipschitz [IsFiniteMeasure μ] {k : ℕ} {u : F
     {v : Fin k → Ω → ℝ} (hu : ∀ i, L2Tendsto μ (u i) (v i)) {ψ : (Fin k → ℝ) → ℝ} {L : ℝ}
     (hψ : Limits.PseudoLipschitz ψ L 1) :
     Tendsto (fun j => ∫ ω, ψ (fun i => u i j ω) ∂μ) atTop (𝓝 (∫ ω, ψ (fun i => v i ω) ∂μ)) := by
-  have hn : ∀ x : Fin k → ℝ, ‖x‖ ≤ ∑ i, |x i| := fun x =>
-    (pi_norm_le_iff_of_nonneg (sum_nonneg fun _ _ => abs_nonneg _)).2 fun i => by
-      rw [Real.norm_eq_abs]
-      exact single_le_sum (f := fun i => |x i|) (fun _ _ => abs_nonneg _) (mem_univ i)
   have habs : ∀ {w : Fin k → Ω → ℝ}, (∀ i, MemLp (w i) 2 μ) → MemLp (fun ω => ∑ i, |w i ω|) 2 μ :=
     fun hw => memLp_finsetSum _ fun i _ => (hw i).abs
   have hint : ∀ {w : Fin k → Ω → ℝ}, (∀ i, MemLp (w i) 2 μ) → Integrable (fun ω => ψ fun i => w i ω) μ := by
@@ -113,7 +109,7 @@ theorem L2Tendsto.integral_pseudoLipschitz [IsFiniteMeasure μ] {k : ℕ} {u : F
     refine hb.mono' (hψ.continuous.comp_aestronglyMeasurable hm.aestronglyMeasurable) (ae_of_all _ fun ω => ?_)
     rw [Real.norm_eq_abs]
     refine (hψ.growth _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) ?_ 2) (by positivity))
-    exact add_le_add le_rfl (hn _)
+    exact add_le_add le_rfl (Limits.pi_norm_le_sum_abs _)
   have hv : ∀ i, MemLp (v i) 2 μ := fun i => (hu i).2.1
   have huj : ∀ j i, MemLp (u i j) 2 μ := fun j i => (hu i).1 j
   have ha : L2Tendsto μ (fun j ω => 1 + ∑ i, |u i j ω| + ∑ i, |v i ω|)
@@ -134,8 +130,9 @@ theorem L2Tendsto.integral_pseudoLipschitz [IsFiniteMeasure μ] {k : ℕ} {u : F
     (((ha.1 j).integrable_mul (hs.1 j)).const_mul _) (ae_of_all _ fun ω => ?_))
   refine (hψ.abs_const _ _).trans ?_
   rw [pow_one, mul_assoc]
-  refine mul_le_mul_of_nonneg_left (mul_le_mul ?_ (hn _) (norm_nonneg _) (by positivity)) (abs_nonneg _)
-  linarith [hn fun i => u i j ω, hn fun i => v i ω]
+  refine mul_le_mul_of_nonneg_left
+    (mul_le_mul ?_ (Limits.pi_norm_le_sum_abs _) (norm_nonneg _) (by positivity)) (abs_nonneg _)
+  linarith [Limits.pi_norm_le_sum_abs fun i => u i j ω, Limits.pi_norm_le_sum_abs fun i => v i ω]
 
 theorem coeFn_sum_smul_toLp {ι : Type*} (s : Finset ι) (c : ι → ℝ) {Y : ι → Ω → ℝ}
     (hY : ∀ i, MemLp (Y i) 2 μ) :

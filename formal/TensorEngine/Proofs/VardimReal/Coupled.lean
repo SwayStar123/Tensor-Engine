@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.VardimReal.Exchange
 import TensorEngine.Proofs.VardimReal.Reduction
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.PseudoLipschitz
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal
@@ -17,23 +17,13 @@ namespace TensorEngine.VardimReal
 theorem pl1_of_lipschitz {k : ℕ} {Lψ : ℝ} {ψ : (Fin k → ℝ) → ℝ} (hLψ : 0 ≤ Lψ)
     (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) : Limits.PseudoLipschitz ψ (Lψ * k) 1 := by
   intro u v
-  have hs : ∑ j, |u j - v j| ≤ k * ‖u - v‖ := by
-    calc ∑ j, |u j - v j| ≤ ∑ _j : Fin k, ‖u - v‖ :=
-          sum_le_sum fun j _ => by simpa [Real.norm_eq_abs] using norm_le_pi_norm (u - v) j
-      _ = k * ‖u - v‖ := by simp
+  have hs : ∑ j, |u j - v j| ≤ k * ‖u - v‖ := Limits.sum_abs_comp_le id u v
   have h1 : (1 : ℝ) ≤ (1 + ‖u‖ + ‖v‖) ^ 1 := by
     rw [pow_one]
     linarith [norm_nonneg u, norm_nonneg v]
   calc |ψ u - ψ v| ≤ Lψ * (k * ‖u - v‖) := (hψ u v).trans (mul_le_mul_of_nonneg_left hs hLψ)
     _ = Lψ * k * 1 * ‖u - v‖ := by ring
     _ ≤ _ := by gcongr
-
-private theorem row_norm_le {T A : ℕ} (u : Fin T → Vec A) (i : Fin A) :
-    ‖fun j => u j i‖ ≤ ∑ j, |u j i| := by
-  apply (pi_norm_le_iff_of_nonneg (sum_nonneg fun j _ => abs_nonneg _)).2
-  intro j
-  rw [Real.norm_eq_abs]
-  exact single_le_sum (f := fun j => |u j i|) (fun j _ => abs_nonneg _) (mem_univ j)
 
 /-- Summing a degree-1 pseudo-Lipschitz test over rows: Cauchy–Schwarz over rows, Minkowski over columns. -/
 private theorem pl_rows_le {T A : ℕ} {ψ : (Fin T → ℝ) → ℝ} {L : ℝ} (hL : 0 ≤ L)
@@ -46,11 +36,11 @@ private theorem pl_rows_le {T A : ℕ} {ψ : (Fin T → ℝ) → ℝ} {L : ℝ} 
   let e : Vec A := WithLp.toLp 2 fun i => ‖(fun j => u j i) - fun j => v j i‖
   have ho : ‖o‖ = Real.sqrt A := by simp [o, EuclideanSpace.norm_eq]
   have ha : ‖a‖ ≤ 1 * ∑ j, ‖u j‖ := norm_le_sum a u zero_le_one fun i => by
-    simpa [a] using row_norm_le u i
+    simpa [a] using Limits.pi_norm_le_sum_abs fun j => u j i
   have hb : ‖b‖ ≤ 1 * ∑ j, ‖v j‖ := norm_le_sum b v zero_le_one fun i => by
-    simpa [b] using row_norm_le v i
+    simpa [b] using Limits.pi_norm_le_sum_abs fun j => v j i
   have he : ‖e‖ ≤ 1 * ∑ j, ‖u j - v j‖ := norm_le_sum e (fun j => u j - v j) zero_le_one fun i => by
-    simpa [e, Pi.sub_def] using row_norm_le (fun j => u j - v j) i
+    simpa [e, Pi.sub_def] using Limits.pi_norm_le_sum_abs fun j => (u j - v j) i
   have hr : ‖o + a + b‖ ≤ Real.sqrt A + ∑ j, ‖u j‖ + ∑ j, ‖v j‖ := by
     linarith [norm_add₃_le (a := o) (b := a) (c := b)]
   have hcs := real_inner_le_norm (o + a + b) e
