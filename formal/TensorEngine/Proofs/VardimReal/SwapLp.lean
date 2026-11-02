@@ -91,7 +91,7 @@ theorem measurable_eventMean {a : ℕ} (h : (WIdx S N → ℝ) → (Fin a → �
 event, from per-coordinate moment bounds on the initial arrays (any joint law). -/
 theorem eventMean_lp {a : ℕ} (cls : Fin a → C) (c : C)
     (h : (WIdx S N → ℝ) → (Fin a → ℕ → ℝ) → ℕ → ℝ) {K H E : ℝ} (hH : 0 ≤ H) (hE0 : 0 ≤ E)
-    (hN : ∀ d, 0 < N d)
+    (hNc : 0 < N c) (hNr : ∀ r, 0 < N (cls r))
     (hE : Equivariant S cls c h) (hL : XiLipschitz S cls c K H h)
     (hM : ∀ i, Measurable fun p : (WIdx S N → ℝ) × (Fin a → ℕ → ℝ) => h p.1 p.2 i)
     (hB : ∀ ξ i, ∃ B, ∀ W ∈ operatorEvent S N K, |h W ξ i| ≤ B)
@@ -123,7 +123,7 @@ theorem eventMean_lp {a : ℕ} (cls : Fin a → C) (c : C)
   have hpt : ∀ ω, ‖eventMean S N K (fun W => h W (X ω) i)‖ ≤ F ω := by
     intro ω
     rw [Real.norm_eq_abs]
-    refine (eventMean_abs_le S cls c h hH (hN c) hE hL hMs hB hP hB7 (X ω) i).trans ?_
+    refine (eventMean_abs_le S cls c h hH hNc hE hL hMs hB hP hB7 (X ω) i).trans ?_
     have hR : ∑ r ∈ R, s r ω ≤ ∑ r, s r ω :=
       sum_le_sum_of_subset_of_nonneg (subset_univ _) fun r _ _ => hs0 r ω
     simp only [F, Real.norm_eq_abs]
@@ -131,7 +131,7 @@ theorem eventMean_lp {a : ℕ} (cls : Fin a → C) (c : C)
     simp only [R, s, ← mul_sum] at hR ⊢
     nlinarith [mul_le_mul_of_nonneg_left hR hc]
   have hsL : ∀ r, eLpNorm (s r) (ENNReal.ofReal p) μ ≤ ENNReal.ofReal (I r) := fun r =>
-    eLpNorm_rowSize_le μ (cls r) (hN _) hp (X · r) (fun j => hX' r j) (hI r)
+    eLpNorm_rowSize_le μ (cls r) (hNr r) hp (X · r) (fun j => hX' r j) (hI r)
   have hXL : ∀ r ∈ R, eLpNorm (fun ω => ‖X ω r i‖) (ENNReal.ofReal p) μ ≤ ENNReal.ofReal (I r) := by
     intro r hr
     have hcr : cls r = c := (mem_filter.1 hr).2

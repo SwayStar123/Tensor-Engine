@@ -1,4 +1,4 @@
-/- Proofs of the generated claims of area VardimUniform (round B of the pseudo-Lipschitz VarDim uniform moments). -/
+/- Proofs of the generated claims of area VardimUniform. -/
 import TensorEngine.Generated.VardimUniform
 import TensorEngine.Proofs.VardimReal.UniformJoint
 
@@ -7,7 +7,7 @@ namespace TensorEngine
 theorem operator_norm_tail_kstar_identity_holds : operator_norm_tail_kstar_identity := by
   intro C S N R ν J hB hJ hJ1
   exact ⟨VardimReal.operatorEvent_compl_Kstar S N hB hJ hJ1,
-    fun s hs => VardimReal.opNormMax_excess_tail S N hB hJ hJ1 hs⟩
+    fun s hs => VardimReal.opNormMax_tail_Kstar S N hB hJ hJ1 hs⟩
 
 theorem gaussian_tail_moments_identity_holds : gaussian_tail_moments_identity := by
   intro Ω _ P _ V hV hV0 K hK htail a ha c hc
@@ -27,8 +27,9 @@ theorem complement_moment_opnorm_identity_holds : complement_moment_opnorm_ident
   exact VardimReal.complement_moment_opNormMax S N he hh he0 hB hJ hJ1 ha hd hEc hIp h317 hen
 
 theorem energy_polynomial_growth_identity_holds : energy_polynomial_growth_identity := by
-  intro b ℓ isVec R hb hℓ k t ht
-  exact VardimReal.energy_le hb hℓ k ht
+  intro b ℓ isVec R hb hℓ k
+  exact ⟨(VardimReal.energy_spec hb hℓ k).1, (VardimReal.energy_spec hb hℓ k).2,
+    fun ht => VardimReal.energy_le hb hℓ k ht⟩
 
 theorem swap_mean_bound_identity_holds : swap_mean_bound_identity := by
   intro C _ S N a cls c h K H hE hL hM hB hP ξ i j

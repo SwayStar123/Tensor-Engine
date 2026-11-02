@@ -16,9 +16,11 @@ def matrixNorm (W : WIdx S N → ℝ) (w : Fin S.M) : ℝ :=
 def opNormMax (W : WIdx S N → ℝ) : ℝ :=
   ((univ.sup fun w : Fin S.M => (matrixNorm S N W w).toNNReal : NNReal) : ℝ)
 
+/-- `opNormMax` is nonnegative. -/
 theorem opNormMax_nonneg (W : WIdx S N → ℝ) : 0 ≤ opNormMax S N W :=
   NNReal.coe_nonneg _
 
+/-- For `K ≥ 0`, `opNormMax ≤ K` iff every fused matrix norm is at most `K`. -/
 theorem opNormMax_le_iff {W : WIdx S N → ℝ} {K : ℝ} (hK : 0 ≤ K) :
     opNormMax S N W ≤ K ↔ ∀ w, matrixNorm S N W w ≤ K := by
   unfold opNormMax
@@ -26,6 +28,7 @@ theorem opNormMax_le_iff {W : WIdx S N → ℝ} {K : ℝ} (hK : 0 ≤ K) :
   exact forall_congr' fun w => by
     simp [Real.toNNReal_le_toNNReal_iff hK]
 
+/-- The evaluator's `linearE` is the scaled rectangular linear map. -/
 theorem linearE_eq_smul {a b : ℕ} (α : ℝ) (A : Fin a → Fin b → ℝ) (v : Vec b) :
     linearE α A v = α • Comp3.rectCLM A v := by
   ext i
@@ -49,6 +52,7 @@ theorem mem_operatorEvent_iff {W : WIdx S N → ℝ} {K : ℝ} (hK : 0 ≤ K) :
     refine forall_congr' fun v => ?_
     rw [div_mul_eq_mul_div, le_div_iff₀ hpos, mul_comm]
 
+/-- `opNormMax` is measurable. -/
 theorem measurable_opNormMax : Measurable (opNormMax S N) := by
   refine measurable_of_Iic fun K => ?_
   rcases lt_or_ge K 0 with hK | hK
@@ -83,8 +87,10 @@ theorem matrixNorm_tail (w : Fin S.M) (hb : 0 < N (S.source w)) {t : ℝ} (ht : 
   have hlaw : ∀ i j, HasLaw (fun W : WIdx S N → ℝ => W ⟨w, i, j⟩) (gaussianReal 0 1) (law S N) :=
     fun i j => ⟨(measurable_pi_apply _).aemeasurable,
       (measurePreserving_eval (fun _ : WIdx S N => gaussianReal 0 1) ⟨w, i, j⟩).map_eq⟩
-  obtain ⟨Np, hNp1, hcovp, hcardp⟩ := Programs.Stab.exists_net (n := N (S.target w)) (by norm_num : (0 : ℝ) < 1 / 4)
-  obtain ⟨Nm, hNm1, hcovm, hcardm⟩ := Programs.Stab.exists_net (n := N (S.source w)) (by norm_num : (0 : ℝ) < 1 / 4)
+  obtain ⟨Np, hNp1, hcovp, hcardp⟩ :=
+    Programs.Stab.exists_net (n := N (S.target w)) (by norm_num : (0 : ℝ) < 1 / 4)
+  obtain ⟨Nm, hNm1, hcovm, hcardm⟩ :=
+    Programs.Stab.exists_net (n := N (S.source w)) (by norm_num : (0 : ℝ) < 1 / 4)
   set b : ℝ := ((N (S.source w) : ℕ) : ℝ) with hbdef
   have hb' : 0 < Real.sqrt b := Real.sqrt_pos.2 (by
     rw [hbdef]
@@ -170,11 +176,13 @@ structure Balanced (R ν : ℝ) : Prop where
   lower : ∀ c, ν ≤ N c
   upper : ∀ c, (N c : ℝ) ≤ R * ν
 
+/-- `log 9 < 3`, the net-cardinality constant of (2.5) against `e³`. -/
 theorem log_nine_lt_three : Real.log 9 < 3 := by
   rw [Real.log_lt_iff_lt_exp (by norm_num), show (3 : ℝ) = 3 / 2 + 3 / 2 by norm_num, Real.exp_add]
   have := Real.quadratic_le_exp_of_nonneg (show (0 : ℝ) ≤ 3 / 2 by norm_num)
   nlinarith
 
+/-- `K_*` is nonnegative. -/
 theorem Kstar_nonneg (R J : ℝ) : 0 ≤ Kstar R J := Real.sqrt_nonneg _
 
 /-- p7c (2.6): tail of V = `opNormMax` beyond sqrt(48R), for J at least the number of matrices.
@@ -260,7 +268,7 @@ theorem opNormMax_tail_Kstar {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : 
         field_simp
         ring
 
-/-- p7c (2.3): P(V > K_*) <= (1/2) e^{-2 nu}, the failure bound of the shared operator event. -/
+/-- p7c (2.3): P(V > K_*) <= (1/2) e^{-2 nu}. -/
 theorem opNormMax_tail_Kstar_zero {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) :
     law S N {W | Kstar R J < opNormMax S N W} ≤ ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν))) := by
   simpa using opNormMax_tail_Kstar S N hB hJ hJ1 le_rfl
@@ -271,7 +279,7 @@ theorem operatorEvent_compl_Kstar {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S
   rw [compl_operatorEvent_eq S N (Kstar_nonneg R J)]
   exact opNormMax_tail_Kstar_zero S N hB hJ hJ1
 
-/-- p7c's tail for Y = (V - K_*)_+, P(Y > s) <= e^{-s^2/8}: the input of the L^r moment bound (2.4). -/
+/-- p7c's tail for Y = (V - K_*)_+: P(Y > s) <= e^{-s^2/8}. -/
 theorem opNormMax_excess_tail {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J)
     {s : ℝ} (hs : 0 ≤ s) :
     law S N {W | Kstar R J + s < opNormMax S N W} ≤ ENNReal.ofReal (Real.exp (-(s ^ 2 / 8))) := by

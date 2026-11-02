@@ -166,23 +166,8 @@ theorem eventMean_swap_bound {a : ℕ} (cls : Fin a → C) (c : C)
   rw [← sub_div, abs_div, abs_of_pos hpos, div_le_iff₀ hpos]
   simpa [Measure.real] using hb
 
-omit [DecidableEq C] in
-/-- Positive event mass (the `P(S) > 0` of p7c (2.3)) once the failure sum of `gaussian_operator_event` is below one. -/
-theorem operatorEvent_pos (N : C → ℕ) (hN : ∀ c, 0 < N c) {Q : ℝ}
-    (hQ : ∀ w, (N (S.target w) : ℝ) / N (S.source w) ≤ Q)
-    (hlt : ∑ w : Fin S.M, ENNReal.ofReal ((9 * Real.exp (-8)) ^ (N (S.source w) + N (S.target w))) < 1) :
-    0 < law S N (operatorEvent S N (8 * Real.sqrt (1 + Q))) := by
-  by_contra h
-  have h0 : law S N (operatorEvent S N (8 * Real.sqrt (1 + Q))) = 0 := nonpos_iff_eq_zero.1 (not_lt.1 h)
-  have hc := prob_compl_eq_one_sub (μ := law S N) (measurableSet_operatorEvent S N (8 * Real.sqrt (1 + Q)))
-  rw [h0, tsub_zero] at hc
-  have := gaussian_operator_event S N hN hQ
-  rw [hc] at this
-  exact absurd hlt (not_lt.2 this)
-
 #print axioms setIntegral_permute
 #print axioms eventMean_swap
 #print axioms eventMean_swap_bound
-#print axioms operatorEvent_pos
 
 end TensorEngine.VardimReal

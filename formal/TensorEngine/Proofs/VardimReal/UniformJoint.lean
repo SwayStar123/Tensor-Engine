@@ -15,36 +15,16 @@ section Product
 variable {Ω₁ Ω₂ : Type*} [MeasurableSpace Ω₁] [MeasurableSpace Ω₂] {P : Measure Ω₁}
   {μ : Measure Ω₂} [IsProbabilityMeasure P] [IsProbabilityMeasure μ]
 
-/-- A function of the first factor is independent of a function of the second. -/
-theorem indepFun_fst_snd_comp {V : Ω₁ → ℝ} {e : Ω₂ → ℝ} (hV : Measurable V) (he : Measurable e) :
-    IndepFun (fun p : Ω₁ × Ω₂ => V p.1) (fun p => e p.2) (P.prod μ) :=
-  indepFun_prod hV he
-
-omit [IsProbabilityMeasure P] in
-/-- Norms of a function of the first factor do not see the second. -/
-theorem eLpNorm_comp_fst {f : Ω₁ → ℝ} (hf : Measurable f) (q : ℝ≥0∞) :
-    eLpNorm (fun p : Ω₁ × Ω₂ => f p.1) q (P.prod μ) = eLpNorm f q P := by
-  rw [show (fun p : Ω₁ × Ω₂ => f p.1) = f ∘ Prod.fst from rfl,
-    ← eLpNorm_map_measure hf.aestronglyMeasurable measurable_fst.aemeasurable,
-    (measurePreserving_fst (μ := P) (ν := μ)).map_eq]
-
-/-- Norms of a function of the second factor do not see the first. -/
-theorem eLpNorm_comp_snd {f : Ω₂ → ℝ} (hf : Measurable f) (q : ℝ≥0∞) :
-    eLpNorm (fun p : Ω₁ × Ω₂ => f p.2) q (P.prod μ) = eLpNorm f q μ := by
-  rw [show (fun p : Ω₁ × Ω₂ => f p.2) = f ∘ Prod.snd from rfl,
-    ← eLpNorm_map_measure hf.aestronglyMeasurable measurable_snd.aemeasurable,
-    (measurePreserving_snd (μ := P) (ν := μ)).map_eq]
-
 omit [IsProbabilityMeasure P] in
 /-- The tail event of the first factor has the same mass on the product. -/
 theorem prod_tail_eq {V : Ω₁ → ℝ} (hV : Measurable V) (K : ℝ) :
-    (P.prod μ) {p : Ω₁ × Ω₂ | K < V p.1} = P {ω | K < V ω} := by
-  exact (measurePreserving_fst (μ := P) (ν := μ)).measure_preimage
+    (P.prod μ) {p : Ω₁ × Ω₂ | K < V p.1} = P {ω | K < V ω} :=
+  (measurePreserving_fst (μ := P) (ν := μ)).measure_preimage
     (measurableSet_lt (f := fun _ => K) measurable_const hV).nullMeasurableSet
 
 /-- p7c (3.19) with the weights and the initial data on separate probability spaces: the bound
 `‖1_{V>K} h‖_{L^{2a}} ≤ √(Rr/2) E I (o⁺)^d` on `P ⊗ μ` from marginal bounds on `V` under `P` and `e` under
-`μ`; this is the form round C of the VarDim uniform-moment theorem composes with (2.3), (2.4). -/
+`μ`. -/
 theorem complement_moment_of_marginals {V : Ω₁ → ℝ} {e : Ω₂ → ℝ} {h : Ω₁ × Ω₂ → ℝ}
     (hV : Measurable V) (he : Measurable e) (hh : Measurable h) (hV0 : ∀ ω, 0 ≤ V ω)
     (he0 : ∀ ω, 0 ≤ e ω) {R ν K Ecoef Ip Op : ℝ} {a d : ℕ} (hR : 0 ≤ R) (hν : 0 ≤ ν)
@@ -57,14 +37,14 @@ theorem complement_moment_of_marginals {V : Ω₁ → ℝ} {e : Ω₂ → ℝ} {
       ENNReal.ofReal (Real.sqrt (R * ((2 * a : ℕ) : ℝ) / 2) * Ecoef * Ip * Op ^ d) := by
   refine eLpNorm_complement_le (P := P.prod μ) (V := fun p : Ω₁ × Ω₂ => V p.1)
     (e := fun p => e p.2) (hV.comp measurable_fst) (he.comp measurable_snd) hh
-    (fun p => hV0 _) (fun p => he0 _) (indepFun_fst_snd_comp hV he) hR hν ha hd hEc hIp hOp
+    (fun p => hV0 _) (fun p => he0 _) (indepFun_prod hV he) hR hν ha hd hEc hIp hOp
     ?_ h317 ?_ ?_
   · rw [prod_tail_eq hV]
     exact hS
-  · rw [eLpNorm_comp_fst (f := fun ω => 1 + V ω) (measurable_const.add hV)]
-    exact hVn
-  · rw [eLpNorm_comp_snd he]
-    exact hen
+  · exact (eLpNorm_comp_measurePreserving (measurable_const.add hV).aestronglyMeasurable
+      (measurePreserving_fst (μ := P) (ν := μ))).le.trans hVn
+  · exact (eLpNorm_comp_measurePreserving he.aestronglyMeasurable
+      (measurePreserving_snd (μ := P) (ν := μ))).le.trans hen
 
 end Product
 
@@ -76,7 +56,7 @@ variable {C : Type} (S : Spec C) (N : C → ℕ) {Ω₂ : Type*} [MeasurableSpac
   {μ : Measure Ω₂} [IsProbabilityMeasure μ]
 
 /-- p7c (3.19) at `V = opNormMax`, `K = K_*` and the facts (2.3), (2.4): `o⁺ = 1 + K_* + 2√(2d·2a)`.
-Round C only supplies the pointwise bound (3.17) and the energy bound `‖e‖_{L^{2a}} ≤ I`. -/
+The pointwise bound (3.17) and `‖e‖_{L^{2a}} ≤ I` are hypotheses. -/
 theorem complement_moment_opNormMax {e : Ω₂ → ℝ} {h : (WIdx S N → ℝ) × Ω₂ → ℝ}
     (he : Measurable e) (hh : Measurable h) (he0 : ∀ ω, 0 ≤ e ω) {R ν J Ecoef Ip : ℝ} {a d : ℕ}
     (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) (ha : 1 ≤ a) (hd : 1 ≤ d)
@@ -97,7 +77,7 @@ theorem complement_moment_opNormMax {e : Ω₂ → ℝ} {h : (WIdx S N → ℝ) 
 
 end Gaussian
 
-end TensorEngine.VardimReal
+#print axioms complement_moment_of_marginals
+#print axioms complement_moment_opNormMax
 
-#print axioms TensorEngine.VardimReal.complement_moment_of_marginals
-#print axioms TensorEngine.VardimReal.complement_moment_opNormMax
+end TensorEngine.VardimReal

@@ -1,4 +1,8 @@
 # Done
+- **Pseudo-Lipschitz uniform-moment building blocks (2026-11-02).** Claim area `VardimUniform`: operator-event constants
+  K_* and Gaussian tail moments for the shipped `operatorEvent`, the complement-of-event moment bound, energy
+  polynomials, and the swap mean bound (equivariance + ξ-Lipschitz) with a hand-built AᵀAξ instance and the executed
+  evaluator's ξ-free case. Research infrastructure; no rule consumes it.
 - **Task 56 real-ratio limit (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: for Lipschitz
   moment-free programs and Lipschitz tests the class average converges to E ψ(Z_ρ) under the real-ratio Z_VarDim
   recursion (`netsor_master_vardim_real_lipschitz`, claim `cdc_master_real_ratios`): the limit exists via the exact

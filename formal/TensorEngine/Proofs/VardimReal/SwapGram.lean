@@ -17,9 +17,8 @@ private theorem linearE_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (
       linearE (factor S N w) (matrix S W w) x (π (S.target w) i) :=
   linear_permute S π W w (fun j => x j) (factor S N w) i
 
-/-- `AᵀAx` for the matrix `A` of instruction matrix `w`, hand-built from the evaluator's primitives
-(`linearE`, `Ops.linearT`) with the fused factor on both passes; the shipped `execute` has no initial arrays,
-so this is not an executed quantity. -/
+/-- `AᵀAx` for the matrix `A` of instruction matrix `w`, built from the evaluator's primitives
+(`linearE`, `Ops.linearT`) with the fused factor on both passes. -/
 def gramE (N : C → ℕ) (w : Fin S.M) (W : WIdx S N → ℝ) (x : Vec (N (S.source w))) :
     Vec (N (S.source w)) :=
   WithLp.toLp 2 (Ops.linearT (factor S N w) (matrix S W w)
@@ -109,13 +108,6 @@ theorem gram_jointMeasurable (w : Fin S.M) (i : ℕ) :
   · exact measurable_const
 
 omit [DecidableEq C] in
-/-- Measurability (M) of `AᵀAξ` in the Gaussian entries, for a fixed initial array. -/
-theorem gram_measurable (w : Fin S.M) (ξ : Fin 1 → ℕ → ℝ) (i : ℕ) :
-    Measurable fun W : WIdx S N → ℝ => gramStat S N w W ξ i := by
-  have h := gram_jointMeasurable (N := N) S w i
-  exact h.comp (f := fun W : WIdx S N → ℝ => (W, ξ)) (measurable_id.prodMk measurable_const)
-
-omit [DecidableEq C] in
 /-- Boundedness (M) of `AᵀAξ` on the event, fixing the initial array. -/
 theorem gram_bounded (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) (ξ : Fin 1 → ℕ → ℝ) (i : ℕ) :
     ∀ W ∈ operatorEvent S N K, |gramStat S N w W ξ i| ≤ K ^ 2 * ‖rowVec N (S.source w) (ξ 0)‖ := by
@@ -151,24 +143,16 @@ theorem gram_swap_bound (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K)
     (hP : 0 < law S N (operatorEvent S N K)) (ξ : Fin 1 → ℕ → ℝ) (i j : Fin (N (S.source w))) :
     |eventMean S N K (fun W => gramStat S N w W ξ i) - eventMean S N K (fun W => gramStat S N w W ξ j)| ≤
       Real.sqrt 2 * K ^ 2 * |ξ 0 i - ξ 0 j| := by
+  have hM : ∀ ξ i, Measurable fun W : WIdx S N → ℝ => gramStat S N w W ξ i := fun ξ i =>
+    (gram_jointMeasurable (N := N) S w i).comp
+      (f := fun W : WIdx S N → ℝ => (W, ξ)) (measurable_id.prodMk measurable_const)
   have h := eventMean_swap_bound S (gramClass S w) (S.source w) (gramStat S N w)
-    (gram_equivariant S w) (gram_xiLipschitz S w hK) (gram_measurable S w)
+    (gram_equivariant S w) (gram_xiLipschitz S w hK) hM
     (fun ξ i => ⟨_, gram_bounded S w hK ξ i⟩) hP ξ i j
   simpa using h
 
-/-- Equation (3.14), pointwise part, for `AᵀAξ` (`E = H = K²`). -/
-theorem gram_mean_bound (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) (hn : 0 < N (S.source w))
-    (hP : 0 < law S N (operatorEvent S N K)) (ξ : Fin 1 → ℕ → ℝ) (i : Fin (N (S.source w))) :
-    |eventMean S N K (fun W => gramStat S N w W ξ i)| ≤
-      K ^ 2 * (1 + rowSize N (S.source w) (ξ 0)) +
-        Real.sqrt 2 * K ^ 2 * (|ξ 0 i| + rowSize N (S.source w) (ξ 0)) := by
-  have h := eventMean_abs_le S (gramClass S w) (S.source w) (gramStat S N w) (sq_nonneg K) hn
-    (gram_equivariant S w) (gram_xiLipschitz S w hK) (gram_measurable S w)
-    (fun ξ i => ⟨_, gram_bounded S w hK ξ i⟩) hP (gram_average_bound S w hK hn) ξ i
-  simpa using h
-
 /-- Equation (3.14) in `L^p(ξ)` for `AᵀAξ`, `(K² + 2√2K²)(1 + I)`, from moments of one initial array. -/
-theorem gram_mean_lp (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) (hN : ∀ d, 0 < N d)
+theorem gram_mean_lp (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) (hN : 0 < N (S.source w))
     (hP : 0 < law S N (operatorEvent S N K))
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
     (X : Ω → Fin 1 → ℕ → ℝ) (hX : AEMeasurable X μ) {p : ℝ} (hp : 2 ≤ p) {I : ℝ} (hI0 : 0 ≤ I)
@@ -176,9 +160,10 @@ theorem gram_mean_lp (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) (hN : ∀ d, 0 < N d
     (i : Fin (N (S.source w))) :
     eLpNorm (fun ω => eventMean S N K (fun W => gramStat S N w W (X ω) i)) (ENNReal.ofReal p) μ ≤
       ENNReal.ofReal ((K ^ 2 + 2 * Real.sqrt 2 * K ^ 2) * (1 + I)) := by
-  have h := eventMean_lp S (gramClass S w) (S.source w) (gramStat S N w) (sq_nonneg K) (sq_nonneg K) hN
+  have h := eventMean_lp S (gramClass S w) (S.source w) (gramStat S N w) (sq_nonneg K) (sq_nonneg K) hN (fun _
+      => hN)
     (gram_equivariant S w) (gram_xiLipschitz S w hK) (gram_jointMeasurable S w)
-    (fun ξ i => ⟨_, gram_bounded S w hK ξ i⟩) hP (gram_average_bound S w hK (hN _)) μ X hX hp
+    (fun ξ i => ⟨_, gram_bounded S w hK ξ i⟩) hP (gram_average_bound S w hK hN) μ X hX hp
     (fun _ => I) (fun _ => hI0)
     (fun r => by
       rw [Fin.fin_one_eq_zero r]
@@ -212,7 +197,6 @@ theorem eventMean_execute {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (K : 
 #print axioms gram_jointMeasurable
 #print axioms gram_xiLipschitz
 #print axioms gram_swap_bound
-#print axioms gram_mean_bound
 #print axioms gram_mean_lp
 #print axioms eventMean_execute
 

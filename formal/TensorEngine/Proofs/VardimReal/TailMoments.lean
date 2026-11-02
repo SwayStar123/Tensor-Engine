@@ -1,7 +1,5 @@
-import Mathlib.Analysis.Complex.Exponential
 import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
 import Mathlib.Analysis.SpecialFunctions.Pow.Integral
-import Mathlib.MeasureTheory.Function.LpSeminorm.TriangleInequality
 import Mathlib.MeasureTheory.Integral.Gamma
 
 open MeasureTheory Set Real
@@ -49,16 +47,22 @@ theorem gaussian_tail_moment_integral (a : ℕ) (ha : 1 ≤ a) :
 
 variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
 
+private theorem measurable_pos_part {V : Ω → ℝ} (hV : Measurable V) (K : ℝ) :
+    Measurable fun ω => max (V ω - K) 0 :=
+  (hV.sub_const K).max measurable_const
+
+private theorem two_mul_pos {a : ℕ} (ha : 1 ≤ a) : (0 : ℝ) < 2 * a := by
+  have : (1 : ℝ) ≤ a := by exact_mod_cast ha
+  linarith
+
 /-- Layer-cake step of p7c (2.4): `E ((V-K)₊)^{2a} ≤ 8^a a!`. -/
 theorem lintegral_pos_part_pow_le {V : Ω → ℝ} (hV : Measurable V) {K : ℝ}
     (htail : ∀ s : ℝ, 0 ≤ s → P {ω | K + s < V ω} ≤ ENNReal.ofReal (rexp (-(s ^ 2 / 8))))
     (a : ℕ) (ha : 1 ≤ a) :
     ∫⁻ ω, ENNReal.ofReal (max (V ω - K) 0 ^ ((2 * a : ℝ))) ∂P ≤
       ENNReal.ofReal (8 ^ a * a.factorial) := by
-  have hY : Measurable fun ω => max (V ω - K) 0 := (hV.sub_const K).max measurable_const
-  have hp : (0 : ℝ) < 2 * a := by
-    have : (1 : ℝ) ≤ a := by exact_mod_cast ha
-    linarith
+  have hY := measurable_pos_part hV K
+  have hp := two_mul_pos ha
   rw [lintegral_rpow_eq_lintegral_meas_lt_mul P (f := fun ω => max (V ω - K) 0)
     (Filter.Eventually.of_forall fun ω => (le_max_right _ _ : (0 : ℝ) ≤ max (V ω - K) 0))
     hY.aemeasurable hp, ← gaussian_tail_moment_integral a ha]
@@ -77,10 +81,8 @@ theorem eLpNorm_pos_part_le {V : Ω → ℝ} (hV : Measurable V) {K : ℝ}
     (htail : ∀ s : ℝ, 0 ≤ s → P {ω | K + s < V ω} ≤ ENNReal.ofReal (rexp (-(s ^ 2 / 8))))
     (a : ℕ) (ha : 1 ≤ a) :
     eLpNorm (fun ω => max (V ω - K) 0) (2 * a : ℕ) P ≤ ENNReal.ofReal (2 * √(2 * a)) := by
-  have hY : Measurable fun ω => max (V ω - K) 0 := (hV.sub_const K).max measurable_const
-  have hpos : (0 : ℝ) < 2 * a := by
-    have : (1 : ℝ) ≤ a := by exact_mod_cast ha
-    linarith
+  have hY := measurable_pos_part hV K
+  have hpos := two_mul_pos ha
   have hne : ((2 * a : ℕ) : ENNReal) ≠ 0 := by
     exact_mod_cast (by lia : 2 * a ≠ 0)
   rw [eLpNorm_eq_lintegral_rpow_enorm_toReal hne (ENNReal.natCast_ne_top _)
@@ -123,7 +125,7 @@ theorem eLpNorm_add_const_le {V : Ω → ℝ} (hV : Measurable V) (hV0 : ∀ ω,
     (htail : ∀ s : ℝ, 0 ≤ s → P {ω | K + s < V ω} ≤ ENNReal.ofReal (rexp (-(s ^ 2 / 8))))
     (a : ℕ) (ha : 1 ≤ a) {c : ℝ} (hc : 0 ≤ c) :
     eLpNorm (fun ω => c + V ω) (2 * a : ℕ) P ≤ ENNReal.ofReal (c + K + 2 * √(2 * a)) := by
-  have hY : Measurable fun ω => max (V ω - K) 0 := (hV.sub_const K).max measurable_const
+  have hY := measurable_pos_part hV K
   have hp : (1 : ENNReal) ≤ ((2 * a : ℕ) : ENNReal) := by exact_mod_cast (by lia : 1 ≤ 2 * a)
   have hle : eLpNorm (fun ω => c + V ω) (2 * a : ℕ) P ≤
       eLpNorm (fun ω => (c + K) + max (V ω - K) 0) (2 * a : ℕ) P := by
@@ -137,19 +139,7 @@ theorem eLpNorm_add_const_le {V : Ω → ℝ} (hV : Measurable V) (hV0 : ∀ ω,
     simp [Real.enorm_of_nonneg (by positivity : 0 ≤ c + K)]
   · exact eLpNorm_pos_part_le hV htail a ha
 
-/-- `ν^a e^{-ν} ≤ a^a`, from `e^ν ≥ ν^a / a!`. -/
-theorem pow_mul_exp_neg_le_pow (a : ℕ) {ν : ℝ} (hν : 0 ≤ ν) : ν ^ a * rexp (-ν) ≤ (a : ℝ) ^ a := by
-  have h1 : ν ^ a ≤ a.factorial * rexp ν := by
-    have := Real.pow_div_factorial_le_exp ν hν a
-    rwa [div_le_iff₀ (by positivity), mul_comm] at this
-  calc ν ^ a * rexp (-ν) ≤ a.factorial * rexp ν * rexp (-ν) := by gcongr
-    _ = a.factorial := by
-        rw [mul_assoc, ← Real.exp_add]
-        simp
-    _ ≤ (a : ℝ) ^ a := by exact_mod_cast Nat.factorial_le_pow a
-
 #print axioms eLpNorm_pos_part_le
 #print axioms eLpNorm_add_const_le
-#print axioms pow_mul_exp_neg_le_pow
 
 end TensorEngine.VardimReal

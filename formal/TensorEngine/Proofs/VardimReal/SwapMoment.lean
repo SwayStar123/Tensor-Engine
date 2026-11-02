@@ -61,7 +61,9 @@ theorem eventMean_abs_le {a : ℕ} (cls : Fin a → C) (c : C)
       have hμ : μ j = (∫ W in operatorEvent S N K, h W ξ j ∂law S N) /
           (law S N (operatorEvent S N K)).toReal := rfl
       rw [hμ, abs_div, abs_of_pos hpos]
-      exact div_le_div_of_nonneg_right (by simpa using norm_integral_le_integral_norm (μ := (law S N).restrict (operatorEvent S N K)) (fun W => h W ξ j)) hpos.le
+      have hn := norm_integral_le_integral_norm (μ := (law S N).restrict (operatorEvent S N K))
+        (fun W => h W ξ j)
+      exact div_le_div_of_nonneg_right (by simpa using hn) hpos.le
     have hsum : ∑ j : Fin (N c), ∫ W in operatorEvent S N K, |h W ξ (j : ℕ)| ∂law S N =
         ∫ W in operatorEvent S N K, ∑ j : Fin (N c), |h W ξ j| ∂law S N :=
       (integral_finsetSum _ fun j _ => hint j).symm

@@ -1,30 +1,27 @@
-"""Research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem (p7c, round B): the operator-norm
-event constants, the L^r moments of the Gaussian tail, the complement part, and the swap mean bound.
-
-No rule computes from these claims and no engine computation consumes them; they are building blocks of a theorem not
-yet proved (round C assembles the uniform moments).
+"""Operator-norm event constants, L^r moments of the Gaussian tail, the complement part, energy polynomials and the
+swap mean bound of the pseudo-Lipschitz VarDim moment argument (p7c). No rule computes from these claims and no engine
+computation consumes them.
 """
 from .core import Claim, claim_exports
 
 AREA = "VardimUniform"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimReal.UniformNet",
-    "TensorEngine.Proofs.VardimReal.ComplementPart",
+    "TensorEngine.Proofs.VardimReal.EnergyPoly",
     "TensorEngine.Proofs.VardimReal.SwapGram",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
-_USED = "Research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem (round C); no rule consumes it."
+_USED = "Research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem; no rule consumes it."
 
 OPERATOR_NORM_TAIL = Claim(
     name="operator_norm_tail_kstar",
     used_by=_USED,
     statement=(
         "For a VarDim Spec with Gaussian seeds and class sizes N c in [nu, R nu], nu >= 1, R >= 1, and J >= max(1, "
-        "#matrices): the shipped operator event {opNormMax <= K_*}, K_* = sqrt(48R + 8 log(4J) + 16), fails with "
-        "probability at most e^(-2 nu) / 2 (p7c 2.3), and opNormMax exceeds K_* + s with probability at most "
-        "e^(-s^2/8) for s >= 0 (p7c 2.5, 2.6 specialised). Two deviations from p7c: the per-matrix tail has "
-        "constant 1 rather than 2, and (2.6) assumes t >= 0 (false for t < 0). The class sizes' ratio bound is the "
-        "only shape hypothesis; matrices of any aspect ratio inside it are covered."),
+        "#matrices): the shipped operator event at K_* = sqrt(48R + 8 log(4J) + 16) fails with probability at most "
+        "e^(-2 nu) / 2 (p7c 2.3), and for s >= 0 opNormMax exceeds K_* + s with probability at most "
+        "e^(-2 nu) / 2 * e^(-nu s^2 / 8). The class sizes' ratio bound is the only shape hypothesis; matrices of any "
+        "aspect ratio inside it are covered."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} (S : VardimReal.Spec C) {N : C → ℕ} {R ν J : ℝ}, VardimReal.Balanced N R ν →
@@ -33,7 +30,7 @@ OPERATOR_NORM_TAIL = Claim(
     ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν))) ∧
   ∀ s : ℝ, 0 ≤ s →
     VardimReal.law S N {W | VardimReal.Kstar R J + s < VardimReal.opNormMax S N W} ≤
-      ENNReal.ofReal (Real.exp (-(s ^ 2 / 8)))
+      ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν)) * Real.exp (-(ν * s ^ 2 / 8)))
 """,
 )
 
@@ -81,12 +78,13 @@ COMPLEMENT_MOMENT = Claim(
         "||1+V||_(L^(2d r)) <= Op and ||e||_(L^r) <= Ip for r = 2a, then ||1_(V>K) h||_(L^r) <= sqrt(R r / 2) E Ip "
         "Op^d. The pointwise bound, the tail and the two moment bounds are hypotheses supplied by the program "
         "induction and by operator_norm_tail_kstar / gaussian_tail_moments; nothing here concerns a particular "
-        "program. Needs d >= 1; nu is real."),
+        "program. Needs a, d >= 1 and nu >= 0, R >= 0, E, Ip, Op >= 0."),
     terms=(),
     lean_identity="""
 ∀ {Ω : Type} [MeasurableSpace Ω] (P : Measure Ω) {V e h : Ω → ℝ},
   Measurable V → Measurable e → Measurable h → (∀ ω, 0 ≤ V ω) → (∀ ω, 0 ≤ e ω) → IndepFun V e P →
-  ∀ {R ν K Ecoef Ip Op : ℝ} {a d : ℕ}, 0 ≤ R → 0 ≤ ν → 1 ≤ a → 1 ≤ d → 0 ≤ Ecoef → 0 ≤ Ip → 0 ≤ Op →
+  ∀ {R ν K Ecoef Ip Op : ℝ} {a d : ℕ}, 0 ≤ R → 0 ≤ ν → 1 ≤ a → 1 ≤ d → 0 ≤ Ecoef → 0 ≤ Ip →
+  0 ≤ Op →
   P {ω | K < V ω} ≤ ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν))) →
   (∀ ω, |h ω| ≤ Real.sqrt (R * ν) * Ecoef * (1 + V ω) ^ d * e ω) →
   eLpNorm (fun ω => 1 + V ω) (2 * (d * (2 * a)) : ℕ) P ≤ ENNReal.ofReal Op →
@@ -100,13 +98,17 @@ ENERGY_POLYNOMIAL = Claim(
     name="energy_polynomial_growth",
     used_by=_USED,
     statement=(
-        "The energy polynomials E_k of p7c (3.1)-(3.3) (vector: sqrt(R) t X_k, scalar: X_k, X_k = b_k + l_k (1 + sum_(j<k) "
-        "E_j)) have nonnegative coefficients and degree at most k+1, so E_k(t) <= E_k(1) (1+t)^(k+1) for t >= 0 "
-        "(3.16). Pure algebra on the recursion; the claim that E_k bounds a program's energy is round C's."),
+        "The energy polynomials E_k of p7c (3.1)-(3.3) (vector: sqrt(R) t X_k, scalar: X_k, "
+        "X_k = b_k + l_k (1 + sum_(j<k) E_j)) have nonnegative coefficients and degree at "
+        "most k+1, so E_k(t) <= E_k(1) (1+t)^(k+1) for t >= 0 "
+        "(3.16). Pure algebra on the recursion; says nothing about a program's energy."),
     terms=(),
     lean_identity="""
-∀ (b ℓ : ℕ → ℝ) (isVec : ℕ → Bool) (R : ℝ), (∀ k, 0 ≤ b k) → (∀ k, 0 ≤ ℓ k) → ∀ (k : ℕ) {t : ℝ}, 0 ≤ t →
-  (VardimReal.energy b ℓ isVec R k).eval t ≤ (VardimReal.energy b ℓ isVec R k).eval 1 * (1 + t) ^ (k + 1)
+∀ (b ℓ : ℕ → ℝ) (isVec : ℕ → Bool) (R : ℝ), (∀ k, 0 ≤ b k) → (∀ k, 0 ≤ ℓ k) → ∀ k : ℕ,
+  VardimReal.NonnegCoeffs (VardimReal.energy b ℓ isVec R k) ∧
+  (VardimReal.energy b ℓ isVec R k).natDegree ≤ k + 1 ∧
+  ∀ {t : ℝ}, 0 ≤ t →
+    (VardimReal.energy b ℓ isVec R k).eval t ≤ (VardimReal.energy b ℓ isVec R k).eval 1 * (1 + t) ^ (k + 1)
 """,
 )
 
@@ -125,8 +127,8 @@ COMPLEMENT_MOMENT_OPNORM = Claim(
 ∀ {C : Type} (S : VardimReal.Spec C) {N : C → ℕ} {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
   [IsProbabilityMeasure μ] {e : Ω → ℝ} {h : (VardimReal.WIdx S N → ℝ) × Ω → ℝ},
   Measurable e → Measurable h → (∀ ω, 0 ≤ e ω) →
-  ∀ {R ν J Ecoef Ip : ℝ} {a d : ℕ}, VardimReal.Balanced N R ν → (S.M : ℝ) ≤ J → 1 ≤ J → 1 ≤ a → 1 ≤ d →
-  0 ≤ Ecoef → 0 ≤ Ip →
+  ∀ {R ν J Ecoef Ip : ℝ} {a d : ℕ}, VardimReal.Balanced N R ν → (S.M : ℝ) ≤ J → 1 ≤ J → 1 ≤ a →
+  1 ≤ d → 0 ≤ Ecoef → 0 ≤ Ip →
   (∀ p : (VardimReal.WIdx S N → ℝ) × Ω, |h p| ≤
     Real.sqrt (R * ν) * Ecoef * (1 + VardimReal.opNormMax S N p.1) ^ d * e p.2) →
   eLpNorm e (2 * a : ℕ) μ ≤ ENNReal.ofReal Ip →
@@ -141,14 +143,15 @@ GRAM_MEAN_MOMENT = Claim(
     name="gram_mean_moment",
     used_by=_USED,
     statement=(
-        "p7c (3.14) for A^T A xi: for K >= 0 with positive event mass, a probability law of the initial array "
-        "(measurable, all N coordinates with L^p norm <= I, p >= 2), the L^p(xi) norm of the event mean mu_i(xi) "
+        "p7c (3.14) for A^T A xi: for K >= 0, 0 < N(source w) and positive event mass, a probability law of the "
+        "initial array (measurable, all N(source w) coordinates with L^p norm <= I, p >= 2), the L^p(xi) norm of the "
+        "event mean mu_i(xi) "
         "of (A^T A xi)_i is at most (K^2 + 2 sqrt 2 K^2)(1 + I). Measurability of xi -> mu_i(xi) is proved, not "
         "assumed. Hand-built instance (the shipped evaluator has no initial arrays); see gram_swap_bound."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} (w : Fin S.M) {K : ℝ}, 0 ≤ K →
-  (∀ d, 0 < N d) → 0 < VardimReal.law S N (VardimReal.operatorEvent S N K) →
+  0 < N (S.source w) → 0 < VardimReal.law S N (VardimReal.operatorEvent S N K) →
   ∀ {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (X : Ω → Fin 1 → ℕ → ℝ),
   AEMeasurable X μ → ∀ {p : ℝ}, 2 ≤ p → ∀ {I : ℝ}, 0 ≤ I →
   (∀ j : Fin (N (S.source w)), eLpNorm (fun ω => X ω 0 j) (ENNReal.ofReal p) μ ≤ ENNReal.ofReal I) →
@@ -165,11 +168,12 @@ SWAP_MEAN = Claim(
     statement=(
         "p7c (3.12)-(3.13) for any statistic h(W, xi) that is equivariant under independent coordinate relabelling "
         "of the Gaussian seeds and the initial arrays (VardimReal.execute_permute proves it for the shipped "
-        "evaluator when there are no initial arrays), xi-Lipschitz with constant H on the operator event {opNormMax <= K} in the un-normalised "
-        "Euclidean norms of the arrays, measurable in W and bounded on the event for each xi: the mean on the event "
-        "satisfies |mu_i(xi) - mu_j(xi)| <= sqrt 2 H sum_(rows r of the class) |xi_r,i - xi_r,j|. The event must "
-        "have positive mass (operatorEvent_pos discharges it from gaussian_operator_event). The Lipschitz "
-        "hypothesis is a deterministic estimate on the program, not proved here for general programs."),
+        "evaluator when there are no initial arrays), xi-Lipschitz with constant H on the operator event "
+        "operatorEvent K in the un-normalised Euclidean norms of the arrays, measurable in W and bounded on the event "
+        "for each xi: the mean on the event satisfies |mu_i(xi) - mu_j(xi)| <= sqrt 2 H sum_(rows r of the class) "
+        "|xi_r,i - xi_r,j|. The event must have positive mass (operator_norm_moments gives positive mass at "
+        "K = K_*). The Lipschitz hypothesis is a deterministic estimate on the program, not proved here for general "
+        "programs."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {a : ℕ} (cls : Fin a → C) (c : C)
@@ -192,7 +196,8 @@ GRAM_SWAP = Claim(
         "applied through Ops.linear / Ops.linearT with the fused factor, one initial array in the source class: "
         "|mu_i - mu_j| <= sqrt 2 K^2 |xi_i - xi_j| on {opNormMax <= K}, K >= 0, with positive event mass. All "
         "hypotheses of swap_mean_bound are proved for it (equivariance, K^2-Lipschitz via transpose_operator_bound, "
-        "measurability, boundedness). Second conjunct: for the shipped evaluator VardimReal.execute (Lipschitz moment-free program), the "
+        "measurability, boundedness). Second conjunct: for the shipped evaluator VardimReal.execute (Lipschitz "
+        "moment-free program), the "
         "coordinates of one class have equal event means, by execute_permute."),
     terms=(),
     lean_identity="""
@@ -209,7 +214,17 @@ GRAM_SWAP = Claim(
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (OPERATOR_NORM_TAIL, TAIL_MOMENTS, OPERATOR_NORM_MOMENTS, COMPLEMENT_MOMENT, COMPLEMENT_MOMENT_OPNORM, ENERGY_POLYNOMIAL, SWAP_MEAN, GRAM_SWAP, GRAM_MEAN_MOMENT)
+CLAIMS: tuple[Claim, ...] = (
+    OPERATOR_NORM_TAIL,
+    TAIL_MOMENTS,
+    OPERATOR_NORM_MOMENTS,
+    COMPLEMENT_MOMENT,
+    COMPLEMENT_MOMENT_OPNORM,
+    ENERGY_POLYNOMIAL,
+    SWAP_MEAN,
+    GRAM_SWAP,
+    GRAM_MEAN_MOMENT,
+)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 __all__ = claim_exports(globals())
