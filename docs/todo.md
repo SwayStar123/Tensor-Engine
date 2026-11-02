@@ -645,7 +645,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - mixers report diluted transpose-reuse coherence to downstream weights. A readout after a read along the head
       dim is measured n^-0.6 against Θ(1);
     - derive the effective memory from the decay's and erasure's scales;
-    - the KV correlation for long memories (scores' coherent part, slope 0.76 for memory = T);
+    - weights and values meeting across positions (findings 2026-11-02 'Weighted reads of one input's maps over a
+      growing count do not average down'): refused over a fixed-size input (delta rule, attention, pool); missed over
+      a growing d, where Linear's lineage drops the input, though the coherent part T / d dominates the CLT one once
+      T ≫ d (the seq exponent off by ½). Needs the weights-values cross moment across positions as a coherence rule;
     - the delta rule's output gradient has a heavy tail: not an engine quantity (P0.5, SGD_PEAK bullet).
   - **Open, compression:**
     - the indexer's auxiliary objective is an O(1)-sensitivity loss input (stated). V4 does not publish its loss;
@@ -705,17 +708,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`provenance.correlated_operands`): exponents rest on the stated non-cancellation, constants read from their
        independence reject, averages of dependent entries over a growing count are refused; a scalar function of a
        tensor Gaussian at init (`Primitive.law`) gets its Gaussian init moment (`scalar_maps`, `GAUSSIAN_SOURCE`
-       stated). Contractions, attention, delta rules and routes read operands given their shared input (`GIVEN_INPUT`,
-       stated): through a fixed-size input's norm a self-score is off by E|x|⁴ / E[|x|²]² (1.40 executed at k = 5); a
-       contraction's coordinates along a fixed `over` are stated uncorrelated where lineage repeats a source
+       stated). Contractions and routes, attention and pools over a fixed count (or with an operand zero at init), read
+       operands given their shared input (`GIVEN_INPUT`, stated): through a fixed-size input's norm a self-score is off
+       by E|x|⁴ / E[|x|²]² (1.40 executed at k = 5); a contraction's coordinates along a fixed `over` are stated
+       uncorrelated where lineage repeats a source
        (`UNCORRELATED_COORDINATES`: lineage cannot tell a copy from a rotation, every RoPE model; needs coordinate
        covariances). Open: a lookup's cross-position correlation read at ρ = 1/V, exact ρ + (1 − ρ) E[F]² / E[F²]
        (needs a pair-identity law); random biases are no lineage / parity source; Wᵀ feeds are not carried across a
        stream's layers; two fixed-size readouts meeting only through a shared norm refuse their init moment; correlated
        operands through a non-elementwise op (`x * rms_norm(x)`, K = V attention), a kink after a non-affine map,
-       first-step constants and update lineage of correlated ops, exact cancellation (`proj(h) - proj(h)`,
-       undetected), random-query tied depth reads (`Primitive.stated` cannot see the found records), unit scaling of
-       tied embeddings (refused).
+       first-step constants and update lineage of correlated ops (a query read from an attention over the key it
+       contracts with refuses: lineage counts a read through softmax weights of scores summed over the growing width,
+       a relative n^-½ effect, as a same-coordinate meeting; `test_frontend` pins it), exact cancellation
+       (`proj(h) - proj(h)`, undetected), random-query tied depth reads (`Primitive.stated` cannot see the found
+       records), unit scaling of tied embeddings (refused).
        Remove opt-outs after exact execution is supported.
        Open rejections of norms over executed axes: their TP limit (physical-axis l2, BatchNorm), the init prediction
        and first-step coefficients of BatchNorm (rms / layer over executed axes), the TP limit of a clamped l2 whose

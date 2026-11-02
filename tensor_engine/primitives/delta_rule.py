@@ -239,11 +239,11 @@ class DeltaRule(Primitive):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
 
     def dependence(self, op):
-        # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores given the values (and the input
-        # they share, as attend's), read over its memory; q . k is a contraction whose coherence provenance derives
-        # (UNCORRELATED_SCORES)
+        # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores, read over its memory; q . k is
+        # a contraction whose coherence provenance derives (UNCORRELATED_SCORES). Not given the input: maps of one
+        # fixed-size input meet across positions through x_s . x_s', so E[o^2] gains a coherent T^2 term
         return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
-                          averaged=op.attrs["memory"], given_input=True)
+                          averaged=op.attrs["memory"])
 
     # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
     def forward_zero(self, op, z, pz):

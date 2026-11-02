@@ -462,7 +462,9 @@ def test_attention_gradient_regimes_over_the_queries_per_key_are_never_dropped(k
     x = g.input("x", d_in, encoding="dense")
     source = x if keys_grow else g.input("source", d_in, encoding="dense")     # cross-attention: its own source
     q = g.linear(x, (heads, head_dim), "W_q")
-    k, v = (g.linear(source, (heads, head_dim), name) for name in ("W_k", "W_v"))
+    k = g.linear(source, (heads, head_dim), "W_k")
+    # growing keys: values of their own input (of the scores' fixed-size input they refuse, `test_lineage`)
+    v = g.linear(g.input("values", d_in, encoding="dense") if keys_grow else source, (heads, head_dim), "W_v")
     probs = g.softmax(g.contract(q, k, over=head_dim, name="scores", keys=keys), "probs", mask="none", keys=keys)
     g.loss(g.linear(g.attend(probs, v, "attn", keys=keys), out, "R"))
     assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == ({"W_q", "W_k"} if keys_grow else {"W_k"})

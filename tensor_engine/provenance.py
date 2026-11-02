@@ -535,9 +535,11 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
 
 
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
+    from .onset import zero_at_init         # cycle: onset reads provenance
     from .primitives import of
     prov = init_provenance(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
+    zeros = zero_at_init(graph, prov.zero)[1]
 
     found, stated, given, rotated = [], [], [], []
     for op in graph.ops:
@@ -552,8 +554,9 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if {i, j} <= coherent:          # read as a coherent sum, not as independent operands: its own record
                 continue
             a, b = op.inputs[i], op.inputs[j]
-            la, lb = (lineage.unnormed(lineages[t.name]) if dependence.given_input else lineages[t.name]
-                      for t in (a, b))
+            given_input = dependence.given_input and not (dependence.over_positions and growing
+                                                          and not (zeros[a.name] or zeros[b.name]))
+            la, lb = (lineage.unnormed(lineages[t.name]) if given_input else lineages[t.name] for t in (a, b))
             if pretrained & (la.keys() | lb.keys()):
                 stated.append(PRETRAINED_SOURCES)
             met = met_sources(a, b, la, lb)

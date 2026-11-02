@@ -131,8 +131,8 @@ class Attend(Primitive):
 
     def dependence(self, op):
         # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and the input they share), averaged over the
-        # keys
-        return Dependence(((0, 1),), averaged=op.attrs["keys"], given_input=True)
+        # keys, positions of one map
+        return Dependence(((0, 1),), averaged=op.attrs["keys"], given_input=True, over_positions=True)
 
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):

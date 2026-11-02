@@ -283,12 +283,14 @@ def test_visible_keys_reach_the_contraction_softmax_and_attend():
 def _window_graph(seq=T):
     """A window key mask (4 keys) over ``seq`` positions (growing), an unrestricted score tensor and values."""
     g = Graph(seq=seq, positions=seq)
-    d, hd, heads = g.dim("d", width=1), g.dim("hd"), g.dim("heads")
-    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+    d, hd, heads, feats = g.dim("d", width=1), g.dim("hd"), g.dim("heads"), g.dim("feats")
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
     project = lambda name: g.linear(h, (heads, hd), name)         # noqa: E731
     masked = g.keymask(g.contract(project("W_q"), project("W_k"), over=hd, name="scores"), "masked", "window", count=4)
     other = g.contract(project("W_c"), project("W_e"), over=hd, name="other")
-    return g, masked, other, project("W_v"), heads
+    # values of their own input: weights over all T keys and values of one fixed-size input refuse (`test_lineage`)
+    values = g.linear(g.linear(g.input("y", feats, encoding="dense"), d, "W_y"), (heads, hd), "W_v")
+    return g, masked, other, values, heads
 
 
 def _shifted_window(shift):

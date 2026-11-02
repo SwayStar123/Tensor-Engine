@@ -17,6 +17,10 @@ For decoupled MLA, paired contracted feature concatenations derive sqrt(eta) for
 for the per-head RoPE query, and no action for the shared RoPE key ([finding](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)).
 
 
+A weighted read over a growing count (delta rule, attention, pool) whose weights and values are maps of one input
+does not average down: they meet across positions. Over a fixed-size input it refuses; over a growing d it is
+missed, off along seq once T ≫ d ([findings_log](findings_log.md#2026-11-02--weighted-reads-of-one-inputs-maps-over-a-growing-count-do-not-average-down)).
+
 Capture follows executed key masking and bounded-logit Sinkhorn. Delta-rule reads, routing, learned pooling and
 products preserve a capture law only under the explicit joint-independence premise; otherwise they remain unknown.
 
@@ -435,6 +439,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Weighted reads of one input's maps over a growing count do not average down](findings_log.md#2026-11-02--weighted-reads-of-one-inputs-maps-over-a-growing-count-do-not-average-down)
 - [A softmax router's gradient is dense under unnormalised top-k weights](findings_log.md#2026-11-02--a-softmax-routers-gradient-is-dense-under-unnormalised-top-k-weights)
 - [A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm](findings_log.md#2026-11-01--a-mean-over-the-width-of-entries-sharing-a-mean-is-θ1-not-n-½-fixed-fan-ins-share-their-inputs-norm)
 - [The width limit holds for all time on a basin, not at a duration-scaled lr](findings_log.md#2026-11-01--the-width-limit-holds-for-all-time-on-a-basin-not-at-a-duration-scaled-lr)

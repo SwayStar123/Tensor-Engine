@@ -235,9 +235,9 @@ def _keymasked_attention(mode, **keymask):
     width = g.dim("width", width=1)
     head_dim = g.dim("head_dim")
     classes = g.dim("classes")
-    # i.i.d. positions (a lookup's repeated tokens correlate them) and no fixed-size input norm that score and selector
-    # share (`Linear.lineage`, refused first): a dense input over a growing dim
-    h = g.linear(g.input("x", g.dim("feats", width=1), encoding="dense"), width, "W_in")
+    # top-k: a dense input over a growing dim, so score and selector share no fixed-size input norm (refused first)
+    features = g.dim("feats", width=1) if mode == "topk" else g.dim("positions")
+    h = g.linear(g.input("x", features, encoding="dense"), width, "W_in")
     query = g.linear(h, head_dim, "W_q")
     key = g.linear(h, head_dim, "W_k")
     score = g.contract(query, key, over=head_dim, name="score")
@@ -253,7 +253,7 @@ def _keymasked_attention(mode, **keymask):
     return g
 
 
-KEYMASK_BASE = {"feats": 8, "width": 8, "head_dim": 4, "classes": 3}
+KEYMASK_BASE = {"positions": 4, "feats": 8, "width": 8, "head_dim": 4, "classes": 3}
 
 
 def test_topk_rejects_and_a_fixed_window_has_first_step_constants():

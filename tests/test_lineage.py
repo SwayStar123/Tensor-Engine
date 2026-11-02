@@ -1390,16 +1390,14 @@ def test_operands_read_given_a_shared_fixed_size_input_are_stated():
     assert stated[0] in derive_for(_attention_graph(), ADAM).stated
 
 
-def _recurrence(values_are_keys: bool):
-    """A delta rule over a memory growing along seq, its q, k, v, beta, decay maps of one fixed-size input h (v = k:
-    the keys read as values)."""
+def _recurrence():
+    """A delta rule over a memory growing along seq, its q, k, v, beta, decay maps of one fixed-size input h."""
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
     g = Graph(seq=Mono.of(seq=1))
     d_in, d, heads, dk, hv, out = (g.dim(s) for s in ("in", "d", "heads", "dk", "hv", "out"))
     h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in"), "h")
-    q, k = (g.linear(h, (heads, dk), f"W_{c}") for c in "qk")
-    v = k if values_are_keys else g.linear(h, (heads, dk), "W_v")
+    q, k, v = (g.linear(h, (heads, dk), f"W_{c}") for c in "qkv")
     beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
     o = g.delta_rule(q, k, v, decay, beta, "o", memory=Mono.of(seq=1), erase=False)
@@ -1420,25 +1418,67 @@ def _routed():
     return g
 
 
-@pytest.mark.parametrize("graph, label", [(lambda: _recurrence(False), "o ('W_in', 'x')"), (_routed, "routed ('x')")],
-                         ids=["delta_rule", "route"])
-def test_an_average_over_a_growing_count_reads_its_operands_given_their_shared_fixed_size_input(graph, label):
-    """claims.DELTA_RULE_READOUT_MOMENT and ROUTE_FORWARD read their weights given the values (and the input): maps of
-    one fixed-size input share only its norm, so their average over a growing count is stated (GIVEN_INPUT), not
+def test_a_route_reads_its_operands_given_their_shared_fixed_size_input():
+    """claims.ROUTE_FORWARD reads the weights given the members (and the input): per position a weighted average of
+    the top k members, maps of one fixed-size input sharing only its norm, so it is stated (GIVEN_INPUT), not
     refused."""
-    found, stated = correlated_operands(graph())
+    found, stated = correlated_operands(_routed())
     assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
-    assert stated[0].statement.startswith(label + ": ")
-    assert stated[0] in derive_for(graph(), ADAM).stated
+    assert stated[0].statement.startswith("routed ('x'): ")
+    assert stated[0] in derive_for(_routed(), ADAM).stated
 
 
-def test_a_delta_rule_whose_values_are_its_keys_refuses_a_growing_memory():
-    """Values that are the keys meet them beyond the shared input's norm: the average over the memory refuses."""
+def test_a_delta_rule_over_maps_of_one_fixed_size_input_refuses_a_growing_memory():
+    """Scores and values of one fixed-size input meet across positions through x_s . x_s', not only its norm: the read
+    over a memory of T positions gains a coherent T^2 term in E[o^2] (executed RMS ~ T, CLT reading T^1/2), so every
+    pair but the contraction q . k refuses."""
+    from itertools import combinations
     from tensor_engine.errors import DerivationError
     with pytest.raises(DerivationError) as error:
-        derive_for(_recurrence(True), ADAM)
-    assert str(error.value) == (_correlated("o", "delta_rule", "W_k", "W_k", "W_k") + ", averaged over a count growing "
-                                "along seq: no exponent rule for an average of correlated operands")
+        derive_for(_recurrence(), ADAM)
+    pairs = [p for p in combinations(("W_q", "W_k", "W_v", "beta", "decay"), 2) if p != ("W_q", "W_k")]
+    expected = "; ".join(f"{_correlated('o', 'delta_rule', a, b, 'W_in', 'x')}, averaged over a count growing along seq"
+                         for a, b in pairs)
+    assert str(error.value) == expected + ": no exponent rule for an average of correlated operands"
+
+
+def _weighted_read(kind: str, zero_logits: bool = False):
+    """Attention over keys growing along seq, or a pool over a block growing along compression; weights and values are
+    maps of one fixed-size input h (``zero_logits``: the pool's logits map starts at zero)."""
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph(seq=Mono.of(seq=1))
+    d_in, d, out = g.dim("in"), g.dim("d"), g.dim("out")
+    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in"), "h")
+    v = g.linear(h, d, "W_v")
+    if kind == "attend":
+        scores = g.contract(g.linear(h, d, "W_q"), g.linear(h, d, "W_k"), over=d, name="scores")
+        read = g.attend(g.softmax(scores, "probs", mask="none"), v, "read")
+    else:
+        read = g.pool(v, g.linear(h, d, "W_z", zero_init=zero_logits), g.dim("block", compression=1), "read",
+                      bias=False)
+    g.loss(g.linear(read, out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("kind, weights, values, axis", [("attend", "probs", "W_v", "seq"),
+                                                          ("pool", "W_v", "W_z", "compression")])
+def test_a_weighted_read_over_maps_of_one_fixed_size_input_refuses_a_growing_count(kind, weights, values, axis):
+    """Given the input, its maps at different positions meet through x_s . x_s': a part of the read that does not
+    average down (executed T^0 against the CLT T^-1/2), so the input is not conditioned on over a growing count."""
+    from tensor_engine.errors import DerivationError
+    with pytest.raises(DerivationError) as error:
+        derive_for(_weighted_read(kind), ADAM)
+    assert str(error.value) == (f"{_correlated('read', kind, weights, values, 'W_in', 'x')}, averaged over a count "
+                                f"growing along {axis}: no exponent rule for an average of correlated operands")
+
+
+def test_a_pool_with_zero_init_logits_reads_its_block_given_the_input():
+    """Logits identically zero at init pool uniformly: no weight meets the values at init, so the block is read given
+    the input (stated) though it grows."""
+    found, stated = correlated_operands(_weighted_read("pool", zero_logits=True))
+    assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
+    assert stated[0].statement.startswith("read ('W_in', 'x'): ")
 
 
 def test_copies_along_a_fixed_contracted_dim_are_stated():

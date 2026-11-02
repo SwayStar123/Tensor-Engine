@@ -8596,7 +8596,7 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
 
         def forward(self, x, source):
             # two attentions share the key projection; their queries read x only (a query read from the first's output
-            # would share k.weight with the key: correlated operands, no first-step constants)
+            # refuses: `test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_step`)
             key = self.k(source).transpose(-2, -1)
             first = torch.softmax(self.q(x) @ key, dim=-1) @ source
             second = torch.softmax(self.q2(x) @ key, dim=-1) @ source
@@ -8609,6 +8609,36 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
     assert step_constants(model, ADAM, batch=2, seq_len=5).params[("k.weight", 0)].law.delta.positions == 3
+
+
+def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_step():
+    """A known over-approximation (`provenance.correlated_operands`): the second query, the first attention's output,
+    reads k.weight only through softmax weights of scores summed over the growing width (a relative n^-1/2 effect on
+    its product with the key), yet lineage counts it a same-coordinate meeting: its first-step constant refuses."""
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q, self.k = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
+            self.head = nn.Linear(width, 5, bias=False)
+
+        def forward(self, x, source):
+            key = self.k(source).transpose(-2, -1)
+            first = torch.softmax(self.q(x) @ key, dim=-1) @ source
+            return self.head(torch.softmax(first @ key, dim=-1) @ source)
+
+    traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
+                                             torch.randn(2, 3, model.q.in_features)),
+                   (8, 16), {"x": "BTF", "source": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
+    with pytest.raises(NotImplementedError, match=r"^matmul_2: contract reads matmul_1 and k\.weight as independent at "
+                                                  r"init, but both read 'k\.weight' at the same coordinates: its "
+                                                  r"first-step constant has no rule for correlated operands$"):
+        step_constants(model, ADAM, batch=2, seq_len=5)
 
 
 def test_coordinate_dropout_first_step_uses_unequal_source_extent():

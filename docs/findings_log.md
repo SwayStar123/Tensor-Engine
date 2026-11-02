@@ -3,6 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-02 — Weighted reads of one input's maps over a growing count do not average down
+
+Review of train 5b. A read o = Σ_s w_s v_s whose weights (delta rule q·k_s, a softmax of scores in attention or
+pool) and values v_s = W_v h_s are maps of one input at T positions: given the input, E[o²] keeps the cross terms
+Σ_(s≠s') w_s w_s' h_s·h_s', and weights correlated with h_s give Σ_s w_s v_s a part that does not average down. Executed
+in float64 (`predicted_rms` against the executed RMS, one fixed-size input of 4 features, d = 64):
+- delta rule without decay, T = 16 / 64 / 256: predicted 23.3 / 45.6 / 90.7 (T^½), executed 81.8 / 312.5 / 1171.9 (T);
+  values of an independent input 24.2 / 48.9 / 106.4;
+- unmasked softmax attention (head 1, scores' std ≈ 1), T = 16 / 64 / 256 / 1024: predicted 0.36 / 0.20 / 0.10 / 0.05,
+  executed 0.36 / 0.47 / 0.39 / 0.42 (T^0);
+- pool over a growing block, r = 4 / 16 / 64 / 256: predicted 0.63 / 0.36 / 0.20 / 0.10, executed 0.62 / 0.57 / 0.37 /
+  0.43; logits of an independent input 0.56 / 0.37 / 0.17 / 0.09.
+`Dependence.given_input` had stated these (lineage reads such maps as meeting only through the input's norm). The delta
+rule now reads no shared input; attend and pool (`Dependence.over_positions`) read it over a growing count only while an
+operand is identically zero at init (zero-init logits: uniform weights), else only over a fixed count (a T-dependent
+constant there). A route keeps it: its members map one position's input through independent weights.
+Not caught, pre-existing: q, k, v projections over a growing d (Linear's lineage over a growing side drops its input)
+find nothing and state only UNCORRELATED_SCORES, yet the delta rule executes 53.7 / 207.2 / 790.5 on i.i.d. inputs over
+a growing dim (63.7 / 203.9 / 812.8 on a fixed-size one) against 23.3 / 45.6 / 90.7: E[h hᵀ] ∝ I / d makes the coherent
+part T / d against the CLT part (T / d)^½, dominant once T ≫ d. Attention likewise: 0.23 / 0.14 / 0.12 / 0.14 against
+0.36 / 0.20 / 0.10 / 0.05. Along seq at T ≫ d both exponents are off by ½; open (todo).
+
 ## 2026-11-02 — A softmax router's gradient is dense under unnormalised top-k weights
 
 #59's lint, on #57's top-k MoE lowering, found Qwen3-MoE's and OLMoE's router starved along the experts (exposure
