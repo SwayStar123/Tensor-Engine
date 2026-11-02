@@ -2,7 +2,7 @@
    Var g = ½ E (g X - g Y)² ≤ ½ E (X - Y) ∫_Y^X g'² = E g'², since ½ E[kern s X Y] = φ(s). -/
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
 import Mathlib.Probability.Moments.Variance
-import TensorEngine.Proofs.Poincare.Defs
+import Mathlib.Probability.Distributions.Gaussian.Real
 
 open MeasureTheory ProbabilityTheory
 

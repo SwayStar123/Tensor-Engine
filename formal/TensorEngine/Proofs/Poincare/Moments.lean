@@ -2,6 +2,7 @@
    `Y^r` gives a moment recursion, which is inducted for smooth `F` and then mollified. -/
 import Mathlib.Probability.Moments.Variance
 import TensorEngine.Proofs.Poincare.Lipschitz
+import TensorEngine.Proofs.Poincare.Mollify
 
 open MeasureTheory ProbabilityTheory
 open scoped ContDiff

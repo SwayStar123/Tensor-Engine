@@ -1,7 +1,7 @@
 /- Gaussian moments of Euclidean-Lipschitz functions are finite; the convexity split of `(x + d)^(m+1)`; the
    Gaussian Poincare inequality `Var G ≤ K²` for smooth Euclidean-Lipschitz `G`. -/
 import Mathlib.MeasureTheory.Function.LpSeminorm.CompareExp
-import TensorEngine.Proofs.Poincare.Mollify
+import TensorEngine.Proofs.Poincare.Gradient
 import TensorEngine.Proofs.Poincare.Smooth
 
 open MeasureTheory ProbabilityTheory
