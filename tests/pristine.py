@@ -17,7 +17,8 @@ import torch
 
 # memos the engine fills in ordinary use, each a pure function of its keys, and its interners (`bitmask.Registry`):
 # their contents are not state
-MEMOS = frozenset({("tensor_engine.sampled_map", "_NULL_MAPS"), ("tensor_engine.constants", "_CORRELATIONS")})
+MEMOS = frozenset({("tensor_engine.sampled_map", "_NULL_MAPS"), ("tensor_engine.constants", "_CORRELATIONS"),
+                   ("tensor_engine.primitives.act", "_Registry")})
 # keys that may appear without a patch (None: any): submodules of lazily importing packages (which may also wrap one
 # of their functions, as torch wraps `manual_seed` once it imports dynamo), an engine object's lazily cached attribute
 # (a `Mono`'s hash), copyreg's cache of a class's slot names, an engine package's submodule (`ModuleType`: one bound
