@@ -237,8 +237,8 @@ class InitProvenance:
     inputs: frozenset = frozenset()                                  # graph inputs (sources of the data law)
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
-    zeros: frozenset = frozenset()                                   # tensors identically zero at init
-    deterministic: frozenset = frozenset()  # tensors reading no source at init: zero, or of such by an op adding none
+    deterministic: frozenset = frozenset()  # tensors reading no lineage source at init: zero, or of such by an op
+                                            # adding none (random biases and dropout masks are no lineage source)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
     moving: list = field(default_factory=list)                       # sources whose parity still changes then
@@ -314,10 +314,10 @@ SWEEP_BUDGET = 16           # sweeps a stream's lineage gets to settle in (the z
 
 
 def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
-    from .onset import zero_at_init         # cycle: onset reads provenance
+    from . import onset                     # cycle: onset reads provenance
     from .primitives import of              # cycle: the primitives import provenance
     from .roles import blocks
-    zeros = frozenset(name for name, flag in zero_at_init(graph, zero)[1].items() if flag)
+    zeros = frozenset(name for name, flag in onset.zero_at_init(graph, zero)[1].items() if flag)
     streams = blocks(graph)
     local = {name: _local(graph, block) for name, block in streams.items()}
     written: dict[str, tuple[dict, dict]] = {}
@@ -380,7 +380,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset,
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name)."""
     from .primitives import of
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
-                         inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None), zeros=zeros)
+                         inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None))
     deterministic = set(zeros)
     par, trans, lin = out.parity, out.transposes, out.lineage
     sweep = Sweep(out)
@@ -547,10 +547,9 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
     `init_coherence` derives coherent), and the assumptions their exponents and the other operands rest on (``init``:
     as for `init_provenance`). A contraction reads every entry of its operands' sources (`lineage.spread`): an
     attention whose scores read its values is correlated even over a growing contracted dim (a deliberate
-    over-approximation). A deterministic operand (`InitProvenance.deterministic`: zero-init queries' uniform softmax
-    weights, zero logits) meets nothing where the output is nonzero at init; this covers the init read only (in training
-    the operands meet through the ops' change rules, `Assumptions.activation_alignment`, aligned by default). Where the
-    output is zero at init, its operands' built parts are read (a zero-init matrix is the source its updates build)."""
+    over-approximation). Every consumer of these records reads the operands at init, where a deterministic operand
+    (`InitProvenance.deterministic`: a zero-init map, zero-init queries' uniform softmax weights) meets nothing; in
+    training they meet through the ops' change rules (`Assumptions.activation_alignment`, aligned by default)."""
     return _cached("correlated", graph, init, lambda given: _correlated_operands(graph, given))
 
 
@@ -572,8 +571,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if {i, j} <= coherent:          # read as a coherent sum, not as independent operands: its own record
                 continue
             a, b = op.inputs[i], op.inputs[j]
-            if {a.name, b.name} & prov.deterministic and op.output.name not in prov.zeros:
-                continue                    # a deterministic operand of a nonzero init read
+            if {a.name, b.name} & prov.deterministic:
+                continue                    # a deterministic operand meets nothing at init
             la, lb = (lineage.unnormed(lineages[t.name]) if dependence.given_input else lineages[t.name]
                       for t in (a, b))
             if pretrained & (la.keys() | lb.keys()):

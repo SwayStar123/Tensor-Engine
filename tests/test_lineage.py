@@ -140,10 +140,18 @@ def test_a_matrix_after_its_transpose_reads_the_vectors_fed_to_it(body, message)
 
 @pytest.mark.parametrize("setup, options", [(_zero, {}), (_frozen_zero, {"pretrained": True})],
                          ids=["trainable", "pretrained"])
-def test_a_zero_initialised_matrix_that_is_not_identically_zero_is_a_source(setup, options):
-    """Trainable, its updates build it; pretrained, the engine reads it as the grown part pretraining gave it."""
+def test_a_zero_initialised_matrix_is_a_source_only_when_pretrained(setup, options):
+    """Trainable, its uses are zero at init and meet nothing there (its updates meet through the change rules);
+    pretrained, the engine reads it as the grown part pretraining gave it."""
     traced = _trace(lambda m, x: m.a(x) * m.a(x), setup, **options)
-    assert _found(traced) == [_correlated("mul", "mul", "a.weight", "a_1", "a.weight")]
+    assert _found(traced) == ([] if setup is _zero else [_correlated("mul", "mul", "a.weight", "a_1", "a.weight")])
+
+
+@pytest.mark.parametrize("body", [lambda m, x: m.a(x) + m.a(x), lambda m, x: torch.sigmoid(m.a(x)) + m.a(x)],
+                         ids=["sum", "gated_sum"])
+def test_operands_of_a_zero_initialised_trainable_matrix_meet_nothing_at_init(body):
+    """Zero, or a function of zero (sigmoid(0) = 1/2): deterministic at init either way."""
+    assert correlated_operands(_trace(body, _zero).graph)[0] == []
 
 
 def test_a_pretrained_weight_rests_on_the_stated_reading_of_its_grown_part():
@@ -1479,9 +1487,10 @@ def test_a_pool_with_zero_init_logits_meets_nothing_at_init():
     assert correlated_operands(_weighted_read("pool", zero_logits=True)) == ([], ())
 
 
-def _mla(zero_queries: bool = False):
+def _mla(*zero: str):
     """Multi-head latent attention: keys and values maps of one latent c = norm(W_a h) of fixed size (DeepSeek-V2 / V3,
-    Kimi K2), queries of h, causal over a sequence growing along seq (``zero_queries``: W_q starts at zero)."""
+    Kimi K2), queries of h, causal over a sequence growing along seq (``zero``: the maps among W_q, W_vb that start at
+    zero)."""
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
     g = Graph(seq=Mono.of(seq=1))
@@ -1489,8 +1498,8 @@ def _mla(zero_queries: bool = False):
     x = g.linear(g.input("idx", g.dim("vocab")), width, "E")
     h = g.norm(x, "h")
     c = g.norm(g.linear(h, latent, "W_a"), "c")
-    k, v = (g.linear(c, (heads, hd), name) for name in ("W_kb", "W_vb"))
-    q = g.linear(h, (heads, hd), "W_q", zero_init=zero_queries)
+    k, v = (g.linear(c, (heads, hd), name, zero_init=name in zero) for name in ("W_kb", "W_vb"))
+    q = g.linear(h, (heads, hd), "W_q", zero_init="W_q" in zero)
     probs = g.softmax(g.contract(q, k, over=hd, name="scores"), "probs", mask="causal")
     g.loss(g.linear(g.add(x, g.linear(g.attend(probs, v, "o"), width, "W_o"), "res"), g.dim("out"), "R"))
     return g
@@ -1506,11 +1515,12 @@ def test_mla_with_a_fixed_size_latent_refuses_a_growing_sequence():
                                 "along seq: no exponent rule for an average of correlated operands")
 
 
-def test_attention_with_zero_init_queries_meets_nothing_at_init():
-    """The muP recipe's zero queries: zero scores, uniform weights reading no source, so the latent's maps meet nothing
-    at init and the attention derives."""
-    assert correlated_operands(_mla(zero_queries=True)) == ([], ())
-    assert derive_for(_mla(zero_queries=True), ADAM).issues == []
+@pytest.mark.parametrize("zero", [("W_q",), ("W_vb",), ("W_q", "W_vb")])
+def test_attention_with_a_zero_init_operand_meets_nothing_at_init(zero):
+    """Zero queries (the muP recipe: zero scores, uniform weights reading no source), zero values, or both: a
+    deterministic operand meets nothing at init, so the attention derives over the growing sequence."""
+    assert correlated_operands(_mla(*zero)) == ([], ())
+    assert derive_for(_mla(*zero), ADAM).issues == []
 
 
 def test_copies_along_a_fixed_contracted_dim_are_stated():

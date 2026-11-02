@@ -3,8 +3,8 @@
   input (a per-position average over the top k), so maps of one fixed-size input are stated (`GIVEN_INPUT`), not
   refused. Over a growing count, a delta rule's, attention's or pool's read of such maps refuses: they meet across
   positions (findings 2026-11-02 'Weighted reads of one input's maps over a growing count do not average down'); over a
-  fixed count they are stated. A deterministic operand (zero-init queries' or logits' uniform weights) meets nothing
-  in a nonzero init read.
+  fixed count they are stated. A deterministic operand (a zero-init map, zero-init queries' uniform weights) meets
+  nothing at init.
 - **Train 5b merges master: train 5a and the speed bundle (2026-11-02).** One visible-key mechanism: masked
   restrictions (`KeyRestriction`) select a softmax's rows, and its predicted visibility is read through ops that keep
   masked logits (`softmax.noted_visibility`); lint's `seeded` sits after `lazy`, and a dead slice's cancellation states

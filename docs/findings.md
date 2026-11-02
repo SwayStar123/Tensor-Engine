@@ -19,7 +19,7 @@ for the per-head RoPE query, and no action for the shared RoPE key ([finding](fi
 
 A weighted read over a growing count (delta rule, attention, pool) whose weights and values are maps of one input
 does not average down: they meet across positions. Over a fixed-size input it refuses (MLA's fixed-size kv latent along
-seq included; zero-init queries derive); over a growing d it is missed, off along seq once T ≫ d ([findings_log](findings_log.md#2026-11-02--weighted-reads-of-one-inputs-maps-over-a-growing-count-do-not-average-down)).
+seq included; zero-init queries or values derive); over a growing d it is missed, off along seq once T ≫ d ([findings_log](findings_log.md#2026-11-02--weighted-reads-of-one-inputs-maps-over-a-growing-count-do-not-average-down)).
 
 Capture follows executed key masking and bounded-logit Sinkhorn. Delta-rule reads, routing, learned pooling and
 products preserve a capture law only under the explicit joint-independence premise; otherwise they remain unknown.
