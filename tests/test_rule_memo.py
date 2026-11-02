@@ -10,7 +10,8 @@ import tensor_engine
 from tensor_engine import ADAM, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Stated
-from tensor_engine.claims.core import _TERMS_USED, _USED, claim_terms_used, claims_used, log_claim_reads, read_under, regimes_read
+from tensor_engine.claims.core import (_TERMS_USED, _USED, claim_terms_used, claims_used, log_claim_reads, read_under,
+                                       regimes_read)
 from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Envelope, Mono, ONE

@@ -28,6 +28,8 @@ fails on them):
 * the mHC Sinkhorn copied-stream defect is exactly zero only at eps = 0 (06c3ddbba): the shared-predictions test.
 Only the full block reproduces the size-driven blow-ups (normal-form Cartesian choices, 200-sweep coupled envelopes),
 so the full tier runs at every integration train."""
+import re
+
 import pytest
 import torch
 
@@ -62,6 +64,37 @@ def rules(model, optimizer, tier):
     d = derive_for(traced(model, tier).graph, opt)
     gauge = PRESETS["hyperp"].gauge if optimizer == "hyperp" else PRESETS["mup"].gauge
     return d, parameterize(d, opt, gauge)
+
+
+_LAYER = re.compile(r"(.*\blayers\.)(\d+)(\..*)")
+
+
+def _layer_kinds(params):
+    """(prefix, layer index) -> (prefix, the layer's parameter suffixes, its rank among the layers of that kind)."""
+    suffixes = {}
+    for name in params:
+        if match := _LAYER.fullmatch(name):
+            suffixes.setdefault((match[1], int(match[2])), set()).add(match[3])
+    count, kinds = {}, {}
+    for (prefix, index), parts in sorted(suffixes.items()):
+        kind = (prefix, frozenset(parts))
+        kinds[prefix, index] = (*kind, count.get(kind, 0))
+        count[kind] = count.get(kind, 0) + 1
+    return kinds
+
+
+def full_counterpart(params, full_params):
+    """The map from a reduced name to the full replica's name for it: a layer's names go to the full layer holding the
+    same parameters that is the same-numbered one of its kind (the reduced replica keeps fewer layers of each kind: its
+    MLA layer is `layers.1`, the full one's `layers.3`); other names are their own."""
+    reduced, full = _layer_kinds(params), _layer_kinds(full_params)
+    index_of = {kind: index for (_, index), kind in full.items()}
+
+    def counterpart(name):
+        if not (match := _LAYER.fullmatch(name)):
+            return name
+        return f"{match[1]}{index_of[reduced[match[1], int(match[2])]]}{match[3]}"
+    return counterpart
 
 
 STREAM = "stream:ancestors:-;outputs:1:write:"
@@ -306,14 +339,20 @@ def define_tests(namespace):
         assert read_snapshot(rules(*key.rsplit("/", 1), "full")[0]) == DERIVED[key]["engine"]
 
     def test_shared_parameters_have_the_frozen_full_predictions(key, replica_tier):
-        """Every parameter and parameter use the tier's replica shares with the full one has its frozen prediction (the
-        tier's counterpart of `test_derived_predictions_are_frozen`), the use's input name aside: functional ops are
-        numbered over the whole graph."""
+        """Every parameter and parameter use of the tier's replica has the frozen prediction of its counterpart in the
+        full replica (the tier's counterpart of `test_derived_predictions_are_frozen`), the use's input name aside:
+        functional ops are numbered over the whole graph."""
         snapshot, frozen = read_snapshot(rules(*key.rsplit("/", 1), replica_tier)[0]), DERIVED[key]["engine"]
-        for part, row in (("params", lambda value: value),
-                          ("uses", lambda value: {field: v for field, v in value.items() if field != "input"})):
-            shared = set(snapshot[part]) & set(frozen[part])
-            assert shared and {n: row(snapshot[part][n]) for n in shared} == {n: row(frozen[part][n]) for n in shared}
+        counterpart = full_counterpart(snapshot["params"], frozen["params"])
+        for part in ("params", "uses"):
+            assert snapshot[part]
+            for name, value in snapshot[part].items():
+                assert counterpart(name) in frozen[part], f"{name} has no counterpart in the full replica"
+                expected = frozen[part][counterpart(name)]
+                if part == "uses":
+                    value = {**value, "param": counterpart(value["param"])}
+                    value, expected = ({f: v for f, v in row.items() if f != "input"} for row in (value, expected))
+                assert value == expected, name
 
     for test in (test_replica_issues_are_exactly_the_known_degenerate_reads,
                  test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate):

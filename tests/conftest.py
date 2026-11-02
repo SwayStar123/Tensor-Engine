@@ -256,8 +256,8 @@ HEAVY_SCOPE = "heavy files"
 
 # files that read the disk-cached rulecheck corpus (`tests.disk_cache`, ~480 s to build): every shard that runs one of
 # them builds it again (measured: +480 s in each of 4 shards), so `--shard` puts them all in one shard
-SHARED_BUILD = frozenset(f"tests/test_rulecheck_differential_attributes_{name}.py" for name in (
-    "core", "helpers_a", "helpers_b", "helpers_c", "helpers_d", "mutation"))
+SHARED_BUILD = frozenset(file.relative_to(ROOT).as_posix()
+                         for file in ROOT.glob("tests/test_rulecheck_differential_attributes_*.py"))
 SHARED_BUILD_UNIT = "shared build"
 
 

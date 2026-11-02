@@ -98,32 +98,23 @@ def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output(repl
 
 
 @pytest.mark.slow
-@pytest.mark.full_replica
-def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
+def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability(replica_tier):
     """The exported certificates apply the propagated input law, not a feedback-name proxy."""
     import json
+    import re
 
     from tensor_engine import export_rules, load_rules
     from tensor_engine.capture import DICTIONARY_GAP, NORMALISATION_FLOOR, Law, Outcome
 
-    feedback = (
-        "blocks.0.csa.hc.fn.weight",
-        "blocks.0.hca.hc.fn.weight",
-        "blocks.0.moe1.hc.fn.weight",
-        "blocks.0.moe2.hc.fn.weight",
-    )
-    controls = (
-        "blocks.0.csa.body.wkv.weight",
-        "blocks.0.csa.body.wgate_c.weight",
-        "blocks.0.hca.body.wkv.weight",
-        "blocks.0.hca.body.wgate_c.weight",
-        "collapse.fn.weight",
-    )
+    names = list(traced("deepseek_v4", replica_tier).graph.params)
+    feedback = tuple(name for name in names if name.endswith(".hc.fn.weight"))
+    controls = (*(name for name in names if re.fullmatch(r"blocks\.0\.(csa|hca)\.body\.(wkv|wgate_c)\.weight", name)),
+                "collapse.fn.weight")
+    assert feedback and len(controls) > 1 and {"collapse.fn.weight"} <= set(names)
 
-    derivation = rules("deepseek_v4", "muon", "full")[0]
-    renamed = traced("deepseek_v4", "full").graph
+    derivation = rules("deepseek_v4", "muon", replica_tier)[0]
+    renamed = traced("deepseek_v4", replica_tier).graph
     targets = feedback + controls
-    names = list(renamed.params)
     ordered = [*targets, *(name for name in names if name not in targets)]
     shift = len(targets)
     if len(ordered) < 2 * shift:
