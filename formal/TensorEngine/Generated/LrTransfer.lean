@@ -31,7 +31,7 @@ def tanh_one_step_lr_transfer_identity : Prop :=
         atTop (𝓝 0)
 
 /-- For every target y, interval [a, b] (a ≤ b), number of steps T and evaluation step t ≤ T of the executed Gaussian-initialised tanh MLP under squared-loss SGD: the limit loss's argmin set on [a, b] is nonempty, an argmin selector of the executed loss exists, and every such selector is within any δ > 0 of the limit argmin set with probability → 1 as the width grows (one-sided, not Hausdorff). No uniqueness hypothesis.
-    Used by: ("learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements",). -/
+    Used by: learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements. -/
 def tanh_argmin_set_transfer_identity : Prop :=
   ∀ (y a b : ℝ) (T t : ℕ), a ≤ b → t ≤ T →
     (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y) a b).Nonempty ∧
@@ -43,7 +43,7 @@ def tanh_argmin_set_transfer_identity : Prop :=
         (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y) a b)}) atTop (𝓝 0)
 
 /-- Same network, any T and t ≤ T. If the limit output minus the target changes sign between ξ − h and ξ + h (h > 0), then with probability → 1 the executed output hits the target inside (ξ − h, ξ + h), so the executed argmin set on any [a, b] ⊇ [ξ − h, ξ + h] meets that interval. Only convergence at the two endpoints is used. The sign hypothesis is witnessed only at T = t = 1 (0 < y < 1/240, bracket [1/2, 2]); for T ≥ 2 no instance is formalised.
-    Used by: ("learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements",). -/
+    Used by: learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements. -/
 def tanh_crossing_zero_stability_identity : Prop :=
   (∀ (y ξ h a b : ℝ) (T t : ℕ), 0 < h → a ≤ ξ - h → ξ + h ≤ b → t ≤ T →
     (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ - h) - y) * (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ + h) - y) < 0 →
@@ -55,7 +55,7 @@ def tanh_crossing_zero_stability_identity : Prop :=
     (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 (1 / 2) - y) * (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 2 - y) < 0
 
 /-- One SGD step (T = t = 1), any target y: the limit output f(η) satisfies |f(η) − ηyK| ≤ 20(ηy)², so f'(0) = yK, with K = A(0) = χ + β(q + α) ∈ [2/3, 1] the one-step tangent coefficient. For y ≠ 0 and b > 0 the limit loss's argmin set on [0, b] is nonempty and lies in (c₀, b] with c₀ = min(b, 1/(60|y|), 1/2)/16, and every executed argmin selector on [0, b] exceeds c₀ with probability → 1. Horizons t ≥ 2 are not covered.
-    Used by: ("learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements",). -/
+    Used by: learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements. -/
 def tanh_one_step_noncollapse_identity : Prop :=
   2 / 3 ≤ LearningRateTransfer.Instance.K ∧ LearningRateTransfer.Instance.K ≤ 1 ∧
   ∀ y : ℝ,

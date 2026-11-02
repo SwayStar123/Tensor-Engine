@@ -56,7 +56,7 @@ TANH_ONE_STEP_LR_TRANSFER = Claim(
 
 _USED_BY = ("learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and "
             "tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these "
-            "statements",)
+            "statements")
 
 TANH_ARGMIN_SET_TRANSFER = Claim(
     name="tanh_argmin_set_transfer",

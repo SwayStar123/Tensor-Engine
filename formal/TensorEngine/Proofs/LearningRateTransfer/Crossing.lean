@@ -1,6 +1,5 @@
 /- Stability of a sign change of the limiting output: the executed output crosses the
    same level in the same open learning-rate interval with probability tending to one. -/
-import TensorEngine.Proofs.LearningRateTransfer.FiniteWidth
 import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
 
 open MeasureTheory Set Filter Topology
