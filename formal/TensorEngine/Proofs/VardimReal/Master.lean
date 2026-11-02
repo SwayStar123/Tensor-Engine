@@ -1,9 +1,10 @@
-/- Variable-dimension master theorem at real width ratios, for Lipschitz moment-free engine programs.
+/- Existence of the variable-dimension limit at real width ratios, for Lipschitz moment-free engine programs.
 
    The large programs at the chosen rational profiles are CDC block programs (`Bridge`), so
    `netsor_master_vardim_commensurate` supplies the convergence that `rational_profiles_cvp_cauchy` assumes. The
    real-ratio limit is the limit of those commensurate limits; `Identified` identifies it with E ψ(Z_ρ). -/
 import TensorEngine.Proofs.VardimReal.Bridge
+import TensorEngine.Proofs.VardimReal.Normalize
 import TensorEngine.Proofs.VardimReal.Coupled
 import TensorEngine.Proofs.Blocks.CDCMaster
 
@@ -16,35 +17,6 @@ namespace TensorEngine.VardimReal
 open Blocks Blocks.CDC Programs
 
 variable {C : Type} (S : Spec C)
-
-private theorem sum_abs_le {ι : Type*} [Fintype ι] {k : ℕ} (e : Fin k → ι) (u v : ι → ℝ) :
-    ∑ j, |u (e j) - v (e j)| ≤ k * ‖u - v‖ := by
-  calc ∑ j, |u (e j) - v (e j)| ≤ ∑ _j : Fin k, ‖u - v‖ :=
-        sum_le_sum fun j _ => by simpa [Real.norm_eq_abs] using norm_le_pi_norm (u - v) (e j)
-    _ = k * ‖u - v‖ := by simp
-
-/-- An ℓ¹-Lipschitz test is pseudo-Lipschitz of degree 0. -/
-theorem plx_of_lipschitz {k : ℕ} {Lψ : ℝ} {ψ : (Fin k → ℝ) → ℝ} (hLψ : 0 ≤ Lψ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) : PLx ψ :=
-  ⟨Lψ * k, 0, fun u u' => by
-    rw [pow_zero, mul_one, mul_assoc]
-    exact (hψ u u').trans (mul_le_mul_of_nonneg_left (sum_abs_le id u u') hLψ)⟩
-
-theorem Spec.normalize_jointPL_φ {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) :
-    GenX.JointPL (S.normalize T).φ := by
-  intro a
-  by_cases ha : a < T
-  · refine ⟨L * a, 0, fun v v' => ?_⟩
-    simp only [Spec.normalize, ite_eq_left ha, pow_zero, mul_one, mul_assoc]
-    exact (P.lipschitz a ha _ _).trans
-      (mul_le_mul_of_nonneg_left (sum_abs_le (Fin.natAdd a) v v') P.L_nonneg)
-  · exact ⟨0, 0, fun v v' => by simp [Spec.normalize, ite_eq_right ha]⟩
-
-theorem Spec.normalize_jointPL_ψ (T : ℕ) : GenX.JointPL (S.normalize T).ψ :=
-  fun _ => ⟨0, 0, fun _ _ => by simp [Spec.normalize]⟩
-
-theorem Spec.normalize_momentFree (T : ℕ) : GenX.MomentFree (S.normalize T).φ :=
-  fun _ _ _ _ => rfl
 
 /-- The channel bound of a size profile: max_c s c (1 when C is empty). -/
 def channels [Fintype C] (s : C → ℕ) : ℕ := max 1 (univ.sup s)
@@ -144,11 +116,7 @@ theorem real_ratio_limit_exists [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < �
     (rationalProfile_cvp S ρ hρ P hLψ c ψ hψ)
   exact ⟨F, hF, hall⟩
 
-/-- tanhSpec (forward use, then transposed reuse) is a Lipschitz moment-free program of horizon 2. -/
-theorem tanh_lipschitzProgram : LipschitzProgram tanhSpec 2 1 :=
-  tanh_propagation_witness.2.2.2.2.2.2.choose.toLipschitzProgram
-
-/-- The irrational class ratios ρ_false = √2, ρ_true = 1. -/
-def tanhRatio (c : Bool) : ℝ := if c then 1 else Real.sqrt 2
+#print axioms rationalProfile_cvp
+#print axioms real_ratio_limit_exists
 
 end TensorEngine.VardimReal

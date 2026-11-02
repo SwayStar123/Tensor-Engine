@@ -1,11 +1,11 @@
 # Done
-- **Task 56 identification (2026-11-01).** The real-ratio limit is E ψ(Z_ρ) under the real-ratio Z_VarDim recursion
-  (`netsor_master_vardim_real_lipschitz`, claim `cdc_master_real_ratios`): commensurate limits equal the recursion at
-  their profiles, and ρ ↦ E ψ(Z_ρ) is continuous through rank changes. Tested against `GaussianMatrix` at ρ = (√2, 1).
-- **Task 56 P3 bridge (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: the class average of a
-  Lipschitz test converges to a limit that exists and is independent of the width sequence, for Lipschitz moment-free
-  programs (`netsor_master_vardim_real_lipschitz`, claim `cdc_master_real_ratios`), via the exact `VardimReal.execute` ↔
-  `Blocks.bvars` bridge. The limit is not identified with E ψ(Z_ρ).
+- **Task 56 real-ratio limit (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: for Lipschitz
+  moment-free programs and Lipschitz tests the class average converges to E ψ(Z_ρ) under the real-ratio Z_VarDim
+  recursion (`netsor_master_vardim_real_lipschitz`, claim `cdc_master_real_ratios`): the limit exists via the exact
+  `VardimReal.execute` ↔ `Blocks.bvars` bridge, commensurate limits equal the recursion at their profiles, and
+  ρ ↦ E ψ(Z_ρ) is continuous through rank changes. The Lean witness limit (`tanh_real_ratio_limit`) is proved positive
+  and ratio-dependent. The engine test compares `GaussianMatrix` at shapes 99/70 ≈ √2 with a Python transcription of
+  the recursion (three-instruction program, both classes).
 - **Task 41: universality beyond Gaussian init (2026-10-31; findings too).** Hidden n×n matrices i.i.d. from a
   standardised law (PyTorch's uniform, Rademacher, truncated normal) have the Gaussian init's limit: general NETSOR⊤
   with transposes for smooth φ (Lean: tanh; every moment finite) and Lipschitz φ incl. relu (sub-Gaussian), at every test

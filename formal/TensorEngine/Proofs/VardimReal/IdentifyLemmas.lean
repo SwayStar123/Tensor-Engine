@@ -254,7 +254,7 @@ private lemma fitted_basis {K : ℕ} (Y : Fin K → H) (i : Fin K) :
   rw [fitted_apply]
   simp [EuclideanSpace.basisFun_apply]
 
-/-- Equation (5.10) holds for Hilbert histories, including scalar random variables in L². -/
+/-- The normal-equation estimate holds for Hilbert histories, including scalar random variables in L². -/
 theorem normalEquations_L2 {K : ℕ} (Y₁ Y₀ : Fin K → H)
     (d₁ d₀ a₁ a₀ : EuclideanSpace ℝ (Fin K)) (M : ℝ) (hM : 0 ≤ M)
     (h₁ : historyGram Y₁ a₁ = d₁) (h₀ : historyGram Y₀ a₀ = d₀)

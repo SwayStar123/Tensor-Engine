@@ -1,7 +1,7 @@
 /- The real-ratio limit of `tanhSpec` (A·tanh 1, then Aᵀ·tanh(1 + Z_0)) averaged by ψ = Σu, in closed form:
    (ρ_true / ρ_false) E[H tanh(1 + H)] / tanh 1 with H ~ N(0, tanh² 1). It is positive and depends on the ratios. -/
 import Mathlib.Analysis.SpecialFunctions.Artanh
-import TensorEngine.Proofs.VardimReal.Master
+import TensorEngine.Proofs.VardimReal.CfcPinv
 import TensorEngine.Proofs.VardimReal.RealRecursionStep
 
 open MeasureTheory ProbabilityTheory
@@ -57,11 +57,18 @@ theorem tanhCross_pos : 0 < tanhCross := by
 
 variable (ρ : Bool → ℝ)
 
+/-- tanhSpec (forward use, then transposed reuse) is a Lipschitz moment-free program of horizon 2. -/
+theorem tanh_lipschitzProgram : LipschitzProgram tanhSpec 2 1 :=
+  tanh_propagation_witness.2.2.2.2.2.2.choose.toLipschitzProgram
+
+/-- The irrational class ratios ρ_false = √2, ρ_true = 1. -/
+def tanhRatio (c : Bool) : ℝ := if c then 1 else Real.sqrt 2
+
 theorem tanh_rowInput_zero {k : ℕ} (z : Fin k → ℝ) : tanhSpec.rowInput z 0 = Real.tanh 1 := by
   simp [Spec.rowInput, tanhSpec]
 
-theorem tanh_stageInput_one (h : ℕ → ℝ) : tanhSpec.stageInput ρ 1 1 h = Real.tanh (1 + h 0) := by
-  simp [Spec.stageInput, Spec.rowInput, Spec.row, tanhSpec, Spec.outputClass, Spec.inputClass]
+theorem tanh_stageInput_one (h : ℕ → ℝ) : (tanhSpec.stage ρ 1).input tanhSpec 1 1 h = Real.tanh (1 + h 0) := by
+  simp [Stage.input, Spec.rowInput, Spec.row, tanhSpec, Spec.outputClass, Spec.inputClass]
   rfl
 
 theorem tanh_stage_one_hatCov (hρ : ∀ c, 0 < ρ c) :
@@ -71,7 +78,7 @@ theorem tanh_stage_one_hatCov (hρ : ∀ c, 0 < ρ c) :
   obtain rfl := Subsingleton.elim j 0
   change (tanhSpec.stage ρ (0 + 1)).cov 0 0 = _
   rw [tanhSpec.stage_succ_cov_new ρ 0 (Or.inl ⟨rfl, le_rfl⟩)]
-  simp only [Stage.expect, Spec.stageInput, tanh_rowInput_zero, integral_const, probReal_univ, one_smul]
+  simp only [Stage.expect, Stage.input, tanh_rowInput_zero, integral_const, probReal_univ, one_smul]
   simp [Spec.sameClass, Spec.hatScale, Spec.inputClass, tanhSpec, (hρ false).ne', sq]
 
 /-- A function of the first hat, averaged at stage 1, is its average under N(0, tanh² 1). -/
@@ -91,27 +98,29 @@ theorem tanh_reverse_one_zero : tanhSpec.reverse 1 0 := by
 
 /-- The correction coefficient of the transposed instruction: (ρ_true / ρ_false) E[H tanh(1 + H)] / tanh² 1. -/
 theorem tanh_coefVec (hρ : ∀ c, 0 < ρ c) :
-    tanhSpec.coefVec ρ 1 0 = ρ true / ρ false * tanhCross / Real.tanh 1 ^ 2 := by
+    (tanhSpec.stage ρ 1).coefVec tanhSpec ρ 1 0 = ρ true / ρ false * tanhCross / Real.tanh 1 ^ 2 := by
   have hv : Real.tanh 1 ^ 2 ≠ 0 := pow_ne_zero 2 tanh_one_pos.ne'
-  have hG : tanhSpec.gram ρ 1 = Matrix.of fun _ _ => Real.tanh 1 ^ 2 := by
+  have hG : (tanhSpec.stage ρ 1).gram tanhSpec 1 = Matrix.of fun _ _ => Real.tanh 1 ^ 2 := by
     ext i j
     obtain rfl := Subsingleton.elim i 0
     obtain rfl := Subsingleton.elim j 0
-    simp only [Spec.gram, Matrix.of_apply, Fin.val_zero, tanh_reverse_one_zero, and_self, ite_true,
-      Spec.stageInput, tanh_rowInput_zero]
+    simp only [Stage.gram, Matrix.of_apply, Fin.val_zero, tanh_reverse_one_zero, and_self, ite_true,
+      Stage.input, tanh_rowInput_zero]
     rw [tanh_expect_one ρ hρ (fun _ => Real.tanh 1 * Real.tanh 1) continuous_const]
     simp [sq]
-  have hb : tanhSpec.cross ρ 1 = fun _ => tanhCross := by
+  have hb : (tanhSpec.stage ρ 1).cross tanhSpec 1 = fun _ => tanhCross := by
     funext i
     obtain rfl := Subsingleton.elim i 0
-    simp only [Spec.cross, Fin.val_zero, tanh_reverse_one_zero, ite_true, tanh_stageInput_one]
+    simp only [Stage.cross, Fin.val_zero, tanh_reverse_one_zero, ite_true, tanh_stageInput_one]
     exact tanh_expect_one ρ hρ (fun x => x * Real.tanh (1 + x))
       (continuous_id.mul (tanh_continuous.comp (continuous_const.add continuous_id)))
-  have hw : tanhSpec.cross ρ 1 = tanhSpec.gram ρ 1 *ᵥ fun _ => tanhCross / Real.tanh 1 ^ 2 := by
+  have hw : (tanhSpec.stage ρ 1).cross tanhSpec 1 =
+      (tanhSpec.stage ρ 1).gram tanhSpec 1 *ᵥ fun _ => tanhCross / Real.tanh 1 ^ 2 := by
     funext i
     simp [hb, hG, Matrix.mulVec, dotProduct, mul_div_cancel₀ _ hv]
-  have hn := congrFun (mulVec_cfc_inv_normal (tanhSpec.gram_isSelfAdjoint ρ 1) hw (tanhSpec.aspect ρ 1)⁻¹) 0
-  rw [← Spec.coefVec] at hn
+  have hn := congrFun
+    (mulVec_cfc_inv_normal ((tanhSpec.stage ρ 1).gram_isSelfAdjoint tanhSpec 1) hw (tanhSpec.aspect ρ 1)⁻¹) 0
+  rw [← Stage.coefVec] at hn
   simp only [hG, hb, Matrix.mulVec, dotProduct, Matrix.of_apply, Finset.univ_unique, Finset.sum_singleton,
     Pi.smul_apply, smul_eq_mul] at hn
   rw [eq_div_iff hv, mul_comm]
@@ -122,14 +131,14 @@ theorem tanh_coefVec (hρ : ∀ c, 0 < ρ c) :
 theorem tanh_realLimit (hρ : ∀ c, 0 < ρ c) :
     tanhSpec.realLimit (T := 2) ρ false (fun u => ∑ j, u j) = ρ true / ρ false * tanhCross / Real.tanh 1 := by
   have hrow : ∀ h : EuclideanSpace ℝ (Fin 2), ∑ j, tanhSpec.realRow ρ 2 false h j =
-      h 1 + tanhSpec.coefVec ρ 1 0 * Real.tanh 1 := fun h => by
+      h 1 + (tanhSpec.stage ρ 1).coefVec tanhSpec ρ 1 0 * Real.tanh 1 := fun h => by
     simp only [Spec.realRow, Fin.sum_univ_two, Spec.row, padHats, Spec.stage_succ_coef, Fin.isValue,
       Fin.val_zero, Finset.univ_unique, Finset.sum_singleton, Fin.default_eq_zero, tanh_rowInput_zero]
     simp [Spec.outputClass, tanhSpec]
     rfl
   have hmp := measurePreserving_eval_multivariateGaussian (μ := 0) (i := 1)
     (tanhSpec.stage_posSemidef ρ tanh_lipschitzProgram hρ (k := 2) le_rfl)
-  have hg : Continuous fun x : ℝ => x + tanhSpec.coefVec ρ 1 0 * Real.tanh 1 := by fun_prop
+  have hg : Continuous fun x : ℝ => x + (tanhSpec.stage ρ 1).coefVec tanhSpec ρ 1 0 * Real.tanh 1 := by fun_prop
   have hm := integral_map (μ := multivariateGaussian 0 ((tanhSpec.stage ρ 2).hatCov 2))
     hmp.measurable.aemeasurable hg.aestronglyMeasurable
   simp only [hmp.map_eq, WithLp.ofLp_zero, Pi.zero_apply] at hm
@@ -163,10 +172,7 @@ theorem tanh_real_ratio_limit :
   · rw [tanh_realLimit _ fun _ => one_pos, hlim]
     field_simp
 
-#print axioms tanh_strictMono
 #print axioms tanhCross_pos
-#print axioms tanh_coefVec
-#print axioms tanh_realLimit
 #print axioms tanh_real_ratio_limit
 
 end TensorEngine.VardimReal

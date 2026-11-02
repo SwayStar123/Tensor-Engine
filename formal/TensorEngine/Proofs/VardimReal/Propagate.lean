@@ -178,6 +178,13 @@ structure LipschitzProgram (T : ℕ) (L : ℝ) : Prop where
   lipschitz : ∀ k < T, ∀ u v,
     |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|
 
+omit [DecidableEq C] in
+variable {S} in
+/-- A program over a horizon T has the same assumptions over every shorter horizon. -/
+theorem LipschitzProgram.mono {T T' : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (h : T' ≤ T) :
+    LipschitzProgram S T' L :=
+  ⟨P.L_nonneg, fun k hk => P.momentFree k (hk.trans_le h), fun k hk => P.lipschitz k (hk.trans_le h)⟩
+
 /-- The finite-horizon assumptions use one operator bound for each original matrix. -/
 structure PropagationAssumptions (n N : C → ℕ) (W : WIdx S N → ℝ) (T : ℕ) (K L R δ : ℝ)
     extends LipschitzProgram S T L where

@@ -221,7 +221,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      ReLU MLP/broadcast-stack forward and transpose-cotangent limits, genuine moment feedback, and nonlinear SiLU
      universality (`claims/vardim.py`). Real ratios `n_c(m)/m → ρ_c > 0`: limit E ψ(Z_ρ) for Lipschitz moment-free
      programs and Lipschitz tests (`cdc_master_real_ratios`). Open there: pseudo-Lipschitz φ and tests (needs uniform
-     all-order moment tightness, p3b §2), moment-dependent inputs (p3b §6).
+     all-order moment tightness), moment-dependent inputs.
      Layered Stiefel: rectangular Gaussian–Stiefel coupling;
      transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

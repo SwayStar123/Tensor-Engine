@@ -11,12 +11,6 @@ namespace TensorEngine.VardimReal
 
 variable {C : Type} [DecidableEq C] (S : Spec C)
 
-omit [DecidableEq C] in
-variable {S} in
-theorem LipschitzProgram.mono {T T' : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (h : T' ≤ T) :
-    LipschitzProgram S T' L :=
-  ⟨P.L_nonneg, fun k hk => P.momentFree k (hk.trans_le h), fun k hk => P.lipschitz k (hk.trans_le h)⟩
-
 private theorem sum_fin_le_of_le {i k : ℕ} (hik : i ≤ k) (g : ℕ → ℝ) (hg : ∀ n, 0 ≤ g n) :
     ∑ t : Fin i, g t ≤ ∑ t : Fin k, g t := by
   rw [Fin.sum_univ_eq_sum_range g, Fin.sum_univ_eq_sum_range g]

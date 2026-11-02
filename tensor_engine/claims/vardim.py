@@ -457,8 +457,8 @@ Blocks.blockLimit Blocks.CDC.fourExpansion.blocks 1
 CDC_MASTER_REAL_RATIOS = Claim(
     name="cdc_master_real_ratios",
     used_by=("The value tp/gaussian.py GaussianMatrix (rho = n_out / n_in, so t_B and gamma_B) computes for the VarDim "
-             "limit at non-commensurate shapes; tests/test_claims_vardim_real.py compares it with this claim's "
-             "recursion. No rule consumes this claim."),
+             "limit at non-commensurate shapes; tests/test_claims_vardim_real.py compares it with a Python "
+             "transcription of this claim's recursion. No rule consumes this claim."),
     statement=(
         "For an engine CDC program (VardimReal.execute) whose first T inputs ignore the moments, with "
         "sigma_k*phi_k(0,.) and the test psi l1-Lipschitz, every width sequence with n_c(m)/m -> rho_c > 0 has its "
@@ -531,7 +531,7 @@ EXTRA_THEOREMS = (
     "VardimReal.Spec.coef_normal",
     "VardimReal.Identify.gaussian_covariance_solution", "VardimReal.Identify.normalEquations_L2",
     "VardimReal.Identify.psd_sqrt_coupling", "VardimReal.Identify.singular_gaussian_witness",
-    "VardimReal.Identify.rank_change_witness",
+    "VardimReal.Identify.rank_change_witness", "VardimReal.tanh_real_ratio_limit", "VardimReal.tanhCross_pos",
 )
 
 __all__ = claim_exports(globals())

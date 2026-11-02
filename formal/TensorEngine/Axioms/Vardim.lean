@@ -106,5 +106,7 @@ namespace TensorEngine
 #print axioms VardimReal.Identify.psd_sqrt_coupling
 #print axioms VardimReal.Identify.singular_gaussian_witness
 #print axioms VardimReal.Identify.rank_change_witness
+#print axioms VardimReal.tanh_real_ratio_limit
+#print axioms VardimReal.tanhCross_pos
 
 end TensorEngine
