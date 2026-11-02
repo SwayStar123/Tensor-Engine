@@ -107,8 +107,8 @@ def test_corrupted_returned_gradient_is_rejected(monkeypatch):
     the certified ray solves record."""
     original = solver._at_returned_rules
 
-    def corrupt(graph, d):
-        d = original(graph, d)
+    def corrupt(graph, d, refuse=False):
+        d = original(graph, d, refuse)
         d.params["W_in"].grad_out = d.params["W_in"].grad_out + Mono.of(width=1)
         return d
 
