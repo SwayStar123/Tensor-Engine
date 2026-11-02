@@ -513,7 +513,7 @@ class Horizon:
         groups = param_groups(model, 1.0, 1e-12, optimizer=self.optimizer, base_betas=(0.9, 0.99))
         cls_of = {n: c for c, names in self.groups.items() for n in names}
         peak = [g["lr"] * lr * multipliers.get(cls_of.get(g["name"].rsplit("__", 1)[0]), 1.0) for g in groups]
-        opt = EngineOptimizer(groups, betas=(0.9, 0.99))
+        opt = EngineOptimizer(groups)
         rng = torch.Generator().manual_seed(seed)
         warmup = max(1, steps // 20)
 

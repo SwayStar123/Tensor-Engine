@@ -168,7 +168,8 @@ def test_kimi_k2_mla_qk_clip_follows_the_decoupled_split():
     before = {name: model.params[model.key(f"{name}.weight", 0)].clone()
               for name in KIMI_K2_MLA_QK_CLIP}
     model(tokens)[0][0].sum().backward()
-    optimizer = EngineOptimizer([{"params": list(model.parameters()), "lr": 0.0, "direction": "sgd"}],
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": list(model.parameters()), "lr": 0.0,
+                                  "direction": "sgd"}],
                                 score_clip=clip)
     optimizer.step()
 

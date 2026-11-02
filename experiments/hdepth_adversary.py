@@ -82,7 +82,7 @@ def _engine(depth: int, width: int, seed: int, cfg: SearchConfig, *, tied: bool 
         weights = (weights[0],) * depth
         shared = {id(parameter) for parameter in weights[0]}
         groups = [group for group in groups if id(group["params"][0]) in shared]
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99), eps=cfg.adam_eps)
+    optimizer = EngineOptimizer(groups, eps=cfg.adam_eps)
     return model, optimizer, weights, model.factor(residual)
 
 

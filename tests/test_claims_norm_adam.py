@@ -144,8 +144,8 @@ def _train(U, W, v, n, eps_n=EPS_N):
     the gain and n times the autograd gradients at h2, x1 and act(h1)."""
     act = torch.tanh
     params = [p.clone().requires_grad_(True) for p in (U, W, v, torch.full((n,), GAMMA, dtype=D))]
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(n) + [_gain_group(n)], params)],
-                          betas=BETAS)
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS)
+                           for g, p in zip(groups(n) + [_gain_group(n)], params)])
     x0 = torch.tensor([1.0, 0.0], dtype=D)
     out = []
     for t in range(T + 1):

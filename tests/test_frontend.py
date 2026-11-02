@@ -3790,12 +3790,40 @@ class GroupedConv(nn.Module):
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_checks_grouped_convolution_channels_through_the_merged_storage(setup):
     """The stored out-channel dim is (groups x out per group): it is compared as that product, and the group count
-    that splits it is the scaling one."""
+    that splits it is the scaling one. Storage of the right entry count split differently across the dims, (64, 2)
+    where (128, 1) is built, is refused (a total-entry comparison accepted it)."""
     t = trace(GroupedConv, lambda m: (torch.randn(2, m.conv.in_channels, 6, 6),), (16, 32), {"x": "BCHW"})
     rules = parameterize(derive(t.graph), ADAM, UnitInit())
     SETUPS[setup](t, GroupedConv(64), rules, {"width": 64})
     with pytest.raises(ValueError, match=re.escape("conv.weight: (128, 2, 3, 3) is not its shape at scale")):
         SETUPS[setup](t, GroupedConv(64, groups=32), rules, {"width": 64})
+    resplit = GroupedConv(64)
+    resplit.conv.weight = nn.Parameter(resplit.conv.weight.detach().reshape(64, 2, 3, 3))
+    with pytest.raises(ValueError, match=re.escape("conv.weight: (64, 2, 3, 3) is not its shape at scale")):
+        SETUPS[setup](t, resplit, rules, {"width": 64})
+
+
+class PerBlockReadout(nn.Module):
+    """A readout of width / 16 block means: its input dim has base size 1 at width 16 and scales."""
+    def __init__(self, width, blocks=None):
+        super().__init__()
+        self.inp = nn.Linear(8, width)
+        self.out = nn.Linear(blocks or width // 16, 4)
+
+    def forward(self, x):
+        h = self.inp(x)
+        return self.out(h.view(h.shape[0], -1, 16).mean(-1))
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_setup_checks_a_scaling_dim_whose_base_size_is_one(setup):
+    """The readout's stored (4, 1) at base: the 1 is the scaling block count, so (4, 4) at width 64 is its shape and
+    (4, 8) is not."""
+    t = trace(PerBlockReadout, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    SETUPS[setup](t, PerBlockReadout(64), rules, {"width": 64})
+    with pytest.raises(ValueError, match=re.escape("out.weight: (4, 8) is not its shape at scale")):
+        SETUPS[setup](t, PerBlockReadout(64, blocks=8), rules, {"width": 64})
 
 
 def test_codegen_accepts_a_hidden_width_the_builder_floors():

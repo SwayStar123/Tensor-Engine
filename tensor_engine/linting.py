@@ -65,8 +65,11 @@ FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
 
 
 def _unused(model) -> list[Finding]:
+    """A trace's module parameters its forward never reads (a `Graph` has none outside it)."""
+    from .graph import Graph
+    unused = () if isinstance(model, Graph) else model.unused
     return [Finding("dead", (name,), "the traced forward never reads it", "no gradient at all",
-                    "remove it, or use it in forward") for name in getattr(model, "unused", ())]
+                    "remove it, or use it in forward") for name in unused]
 
 
 def _dead(graph, sizes, seq: int | None) -> list[Finding]:

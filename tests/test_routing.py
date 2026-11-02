@@ -904,7 +904,8 @@ def test_values_gradient_carries_the_exposure():
 
 def _muon_group(param, rows_ndim=1, group_ndim=1, sphere=False):
     from tensor_engine.torch_optim import EngineOptimizer
-    return EngineOptimizer([{"params": [param], "lr": 0.1, "transform": MUON.transform, "out_ndim": rows_ndim,
+    return EngineOptimizer([{"betas": (0.9, 0.99), "params": [param], "lr": 0.1, "transform": MUON.transform,
+                             "out_ndim": rows_ndim,
                              "group_ndim": group_ndim, "sphere": sphere, "per": "matrix", "step": "normalized",
                              "eps": 1e-7}], momentum=0.0)
 

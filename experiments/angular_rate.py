@@ -45,7 +45,7 @@ def noise_walk(shape, windows=WINDOWS, eta: float = 1e-3, steps: int = 600, seed
     orthogonalisation are not a plain EMA, so `momentum_walk` need not apply)."""
     torch.manual_seed(seed)
     w = torch.nn.Parameter(torch.randn(*shape, device="cuda") / math.sqrt(shape[1]))
-    group = {"params": [w], "lr": eta, "direction": "muon", "sphere": True, "per": "matrix",
+    group = {"betas": (0.9, 0.99), "params": [w], "lr": eta, "direction": "muon", "sphere": True, "per": "matrix",
              "step": "normalized", "out_ndim": 1}
     opt = EngineOptimizer([group])
     snaps = []

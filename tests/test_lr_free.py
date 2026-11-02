@@ -88,7 +88,8 @@ def test_lr_free_rejects_raw_sphere_steps():
         EngineOptimizer(groups, lr_free=True)
     EngineOptimizer(groups)                                   # with a learning rate they are fine
     w = torch.nn.Parameter(torch.randn(8, 8))
-    opt = EngineOptimizer([{"params": [w], "lr": 1.0, "sphere": True, "direction": "adam"}], lr_free=True)
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 1.0, "sphere": True, "direction": "adam"}],
+                          lr_free=True)
     assert opt.param_groups[0]["step"] == "normalized"
 
 
@@ -137,11 +138,11 @@ def test_anytime_betas_use_each_groups_resolved_memory_class():
     sphere = torch.nn.Parameter(torch.eye(2))
     raw = torch.nn.Parameter(torch.ones(2))
     groups = [
-        {"params": [sphere], "lr": 1.0, "transform": transform_named("adam"),
+        {"betas": (0.8, 0.6), "params": [sphere], "lr": 1.0, "transform": transform_named("adam"),
          "sphere": True, "step": "normalized"},
-        {"params": [raw], "lr": 1.0, "transform": transform_named("adam"), "sphere": False},
+        {"betas": (0.8, 0.6), "params": [raw], "lr": 1.0, "transform": transform_named("adam"), "sphere": False},
     ]
-    opt = EngineOptimizer(groups, betas=(0.8, 0.6), lr_free=True, anytime=True,
+    opt = EngineOptimizer(groups, lr_free=True, anytime=True,
                           window=2, check_every=1)
     assert [group["memory_class"] for group in opt.param_groups] == ["fixed", "slow"]
     opt.t = opt.t0 = 1
@@ -156,7 +157,7 @@ def test_anytime_betas_use_each_groups_resolved_memory_class():
 def test_adam_bias_correction_tracks_varying_beta_products():
     """A constant gradient stays a unit Adam direction as both EMA clocks change between steps."""
     parameter = torch.nn.Parameter(torch.zeros((), dtype=torch.float64))
-    opt = EngineOptimizer([{"params": [parameter], "lr": 1.0, "direction": "adam"}], eps=0.0)
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": 1.0, "direction": "adam"}], eps=0.0)
     beta_pairs = ((0.8, 0.6), (0.9, 0.8), (0.9333, 0.8667))
     updates = []
     for betas in beta_pairs:

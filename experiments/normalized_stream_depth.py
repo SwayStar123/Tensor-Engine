@@ -122,7 +122,7 @@ def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, ba
     model, x, groups, _ = build_case(n, depth, seed, arm, base_lr)
     for group in groups:
         group["lr"] *= lr_factor
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    optimizer = EngineOptimizer(groups)
     initial, after_one, own_change, coherence = _one_step(model, x, optimizer)
     _, after_two, _, _ = _one_step(model, x, optimizer)
     return {

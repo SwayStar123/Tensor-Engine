@@ -162,7 +162,7 @@ def _batch_loss(fs):
 def _train(U, W, v, group_list):
     """T steps of the shipped optimizer on the batch-mean loss; returns f_(t,b), h1_(t,b) and v_t for t = 0..T."""
     params = [p.clone().requires_grad_(True) for p in (U, W, v)]
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(group_list, params)], betas=BETAS)
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS) for g, p in zip(group_list, params)])
     fs, h1s, vs = [], [], []
     for t in range(T + 1):
         h1, f = _net(*params)
@@ -204,8 +204,8 @@ def _weighted_init(n):
 def _run(init, loss, steps):
     """`steps` shipped Adam steps on `loss` (a function of the weights U, W, v)."""
     params = [p.clone().requires_grad_(True) for p in init]
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(init[2].shape[0]), params)],
-                          betas=BETAS)
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS)
+                           for g, p in zip(groups(init[2].shape[0]), params)])
     for _ in range(steps):
         opt.zero_grad()
         loss(*params).backward()
@@ -332,7 +332,7 @@ def test_engine_adam_rules_are_this_network():
               (v / n).reshape(1, n).requires_grad_(True)]
     engine_groups = [{"params": [params[i]], "lr": ETA * val(rules[name].lr, n), "eps": EPS0 * val(rules[name].eps, n)}
                      for i, name in enumerate(("W_in", "W_h1", "W_out"))]
-    opt = EngineOptimizer([dict(g, direction="adam") for g in engine_groups], betas=BETAS)
+    opt = EngineOptimizer([dict(g, direction="adam", betas=BETAS) for g in engine_groups])
     for t in range(T + 1):
         fs = []
         for x in XS:

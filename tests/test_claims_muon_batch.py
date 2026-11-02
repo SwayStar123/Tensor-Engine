@@ -185,7 +185,8 @@ def _train_shipped_run(g, w, T, X):
     v, W = g[d].clone().requires_grad_(True), w.clone().requires_grad_(True)
     Xt = torch.tensor(X, dtype=D)
     opt = EngineOptimizer([
-        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=EPS0 / math.sqrt(n), momentum=MU),
+        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=EPS0 / math.sqrt(n), momentum=MU,
+             betas=(0.9, 0.99)),
         dict(params=[U, v], lr=ETA * n, direction="sgd", betas=(0.0, 0.0))])
     outs = []
     for t in range(T + 1):

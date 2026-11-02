@@ -56,7 +56,8 @@ def build_matrices(kinds: list[str], shape: tuple[int, int], seed: int, **kwargs
     groups = []
     for i, kind in enumerate(kinds):
         p = torch.nn.Parameter(torch.randn(*shape, generator=gen) / math.sqrt(shape[1]))
-        groups.append({"params": [p], "lr": 1.0, "transform": transform_named(kind), "sphere": True,
+        groups.append({"betas": (0.9, 0.99), "params": [p], "lr": 1.0, "transform": transform_named(kind),
+                       "sphere": True,
                        "name": f"{kind}__{i}"})
     return EngineOptimizer(groups, lr_free=True, anytime=True, **kwargs)
 

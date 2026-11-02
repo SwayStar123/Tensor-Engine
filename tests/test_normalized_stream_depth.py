@@ -35,7 +35,7 @@ def test_embedding_and_readout_stay_frozen(arm):
     for name, group in frozen.items():
         assert group["lr"] == 0
         before[name] = [param.detach().clone() for param in group["params"]]
-    optimizer = experiment.EngineOptimizer(groups, betas=(0.9, 0.99))
+    optimizer = experiment.EngineOptimizer(groups)
     experiment._one_step(model, x, optimizer)
     for name, group in frozen.items():
         for old, param in zip(before[name], group["params"], strict=True):

@@ -23,10 +23,11 @@ SEEDS = (0, 1, 2)
 
 
 def make_optimizer(W, direction, beta):
-    group = dict(params=[W], lr=ETA, direction=direction, weight_decay=ETA_WD / ETA, eps=1e-12)
+    betas = (0.9, 0.99) if direction == "muon" else (beta, 0.99)       # Muon takes beta as its momentum
+    group = dict(params=[W], lr=ETA, direction=direction, weight_decay=ETA_WD / ETA, eps=1e-12, betas=betas)
     if direction == "muon":
         return EngineOptimizer([group], momentum=beta)
-    return EngineOptimizer([group], betas=(beta, 0.99))
+    return EngineOptimizer([group])
 
 
 def predicted_factor(direction, beta):

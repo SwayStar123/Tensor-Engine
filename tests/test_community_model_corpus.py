@@ -305,8 +305,8 @@ LAYER_DROP = ("the forward branches on a random draw (e.g. LayerDrop: `if torch.
               "with the branch off, e.g. in eval mode, or write it without Python control flow)")
 
 ROPE_LINT = ("unchecked", "vanishing")       # the rope tables are module buffers a trace does not keep
-T5_LINT = ("dead",) * 5 + ("vanishing",)    # two bias tables with unread buckets, three tied-embedding aliases
-WHISPER_LINT = ("unchecked", "dead", "vanishing", "vanishing", "vanishing")   # fixed position table, tied proj_out
+T5_LINT = ("dead", "dead", "vanishing")     # two bias tables with unread buckets (tied embeddings are read)
+WHISPER_LINT = ("unchecked", "vanishing", "vanishing", "vanishing")   # fixed position table (tied proj_out is read)
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
@@ -373,16 +373,21 @@ def _pinned(package: str) -> str:
         return dict(line.strip().split("==") for line in pins if "==" in line)[package]
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
-def test_community_model_corpus(case, record_property):
-    """Each model traces and derives Adam coefficients for every parameter, or rejects with its exact reason."""
+def _require_pinned(case: CorpusCase) -> None:
+    """Skip without the case's package; fail unless it and torch are at their pins."""
     pytest.importorskip(case.package, reason=f"community corpus requires {case.package}")
     for package in (case.package, "torch"):
         installed = importlib.metadata.version(package).split("+")[0]
         assert installed == _pinned(package), \
             f"outcomes are recorded at {package}=={_pinned(package)}, installed {installed}: install " \
             "tests/requirements-corpus.txt"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
+def test_community_model_corpus(case, record_property):
+    """Each model traces and derives Adam coefficients for every parameter, or rejects with its exact reason."""
+    _require_pinned(case)
     try:
         traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
     except FrontendError as error:
@@ -403,7 +408,8 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     """A weight tied to the input embedding (the output head) is the traced parameter under its other name: setup of a
     fresh model at another width neither refuses it as unread nor misses its rule."""
     case = next(case for case in CASES if case.name == name)
-    traced = trace(case.build, case.example, (8, 16), case.layouts)
+    _require_pinned(case)
+    traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     scale, model = {"width": 32}, case.build(32)

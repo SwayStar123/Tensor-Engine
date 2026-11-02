@@ -40,6 +40,7 @@ def test_stable_rank_is_number_of_equal_singular_values():
 def _optimizer(cls, parameter, sphere):
     return cls([{
         "params": [parameter],
+        "betas": (0.9, 0.99),
         "lr": 0.25,
         "transform": Identity(),
         "sphere": sphere,

@@ -131,7 +131,7 @@ def run_case(n: int, depth: int, alpha: float, arm: str, seed: int, steps: int =
     if arm not in {"engine", "scaled", "frozen"}:
         raise ValueError(f"unknown gain arm {arm!r}")
     model, x = build_case(alpha, n, depth, seed)
-    optimizer = EngineOptimizer(_groups(model, depth, alpha, arm), betas=(0.9, 0.99))
+    optimizer = EngineOptimizer(_groups(model, depth, alpha, arm))
     result = None
     for _ in range(steps):
         old_model = copy.deepcopy(model)
@@ -292,7 +292,7 @@ def run_external_case(
         adam_beta2=adam_beta2, rates=rates,
     )
     model, x = setup.model, setup.x
-    optimizer = EngineOptimizer(setup.groups, betas=setup.betas)
+    optimizer = EngineOptimizer(setup.groups)
     old_model = copy.deepcopy(model)
     logits, old_recorded = model(None, inputs={"x": x}, record=True)
     old_states = [value.detach().clone() for value in _states(old_recorded)]

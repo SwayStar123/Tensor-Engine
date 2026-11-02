@@ -33,7 +33,7 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
     model = GraphModel(graph, derivation, rules, Shape(base, _Ones(ratios), base_depth or {}))
     groups = param_groups(model, base_lr, DEFAULT_EPS if base_eps is None else base_eps, optimizer=optimizer,
                           base_betas=betas)
-    opt = EngineOptimizer(groups, betas=betas, momentum=momentum)
+    opt = EngineOptimizer(groups, momentum=momentum)
     values, grads, params = [], [], []
     for t in range(steps + 1):
         logits, rec = model(tokens, record=True, retain_grad=t < steps, inputs=inputs)

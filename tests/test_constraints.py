@@ -33,7 +33,8 @@ def _singular_values(p):
 
 def _group(p, constraint, direction="adam", lr=0.05, step="raw", **extra):
     sphere = constraint == "stiefel"
-    return {"params": [p], "lr": lr, "direction": direction, "sphere": sphere, "step": step, "constraint": constraint,
+    return {"betas": (0.9, 0.99), "params": [p], "lr": lr, "direction": direction, "sphere": sphere, "step": step,
+            "constraint": constraint,
             **extra}
 
 
@@ -163,7 +164,7 @@ def test_ball_stacked_members_are_clipped_separately():
     ({"constraint": "oblique"}, "unknown constraint 'oblique'"),
 ])
 def test_invalid_constraint_combinations_raise(config, match):
-    group = {"params": [_param(4, 3)], "lr": 0.1, "direction": "adam", **config}
+    group = {"betas": (0.9, 0.99), "params": [_param(4, 3)], "lr": 0.1, "direction": "adam", **config}
     with pytest.raises(ValueError, match=match):
         EngineOptimizer([group])
 
@@ -171,7 +172,7 @@ def test_invalid_constraint_combinations_raise(config, match):
 @pytest.mark.parametrize("constraint", ["stiefel", "spectral_ball"])
 def test_lr_free_refuses_constrained_groups(constraint):
     groups = [_group(_param(4, 3), constraint, step="normalized" if constraint == "stiefel" else "raw"),
-              {"params": [_param(5, 3, seed=1)], "lr": 1.0, "direction": "adam", "sphere": True}]
+              {"betas": (0.9, 0.99), "params": [_param(5, 3, seed=1)], "lr": 1.0, "direction": "adam", "sphere": True}]
     with pytest.raises(ValueError, match="constrained"):
         EngineOptimizer(groups, lr_free=True)
 

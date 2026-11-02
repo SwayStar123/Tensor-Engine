@@ -111,7 +111,7 @@ def _interpolate(before, after, t: float):
 
 def run_case(width: int, depth: int, seed: int, base_lr: float):
     model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    optimizer = EngineOptimizer(groups)
     snapshots = [copy.deepcopy(model)]
     for _ in range(2):
         objective, _ = _forward(model, x)

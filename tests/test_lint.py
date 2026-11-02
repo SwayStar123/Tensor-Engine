@@ -113,6 +113,23 @@ def test_parameters_the_forward_never_reads():
     assert [(f.kind, f.params) for f in lint(traced)] == [("dead", ("spare.bias",)), ("dead", ("spare.weight",))]
 
 
+def test_a_tied_head_is_read_under_its_other_name():
+    """An output head tied to the embedding is the traced parameter under another name: not reported as never read."""
+    class Tied(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed, self.head = nn.Embedding(16, width), nn.Linear(width, 16, bias=False)
+            self.head.weight = self.embed.weight
+            self.spare = nn.Linear(width, 3, bias=False)
+
+        def forward(self, ids):
+            return self.head(torch.tanh(self.embed(ids)))
+
+    traced = trace(Tied, lambda model: (torch.randint(0, 16, (2, 5)),), widths=(4, 8), layouts={"ids": "BT"})
+    assert traced.unused == ("spare.weight",)
+    assert [(f.kind, f.params) for f in lint(traced) if f.kind == "dead"] == [("dead", ("spare.weight",))]
+
+
 def test_positions_exceed_every_block():
     """Blocks of 16 positions are complete at the default executed length, so no pooled branch looks dead."""
     assert [f for f in lint(window_blocks_graph(), sizes={"d": 16, "block": 16, "half": 2}) if f.kind == "dead"] == []

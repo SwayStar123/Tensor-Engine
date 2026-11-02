@@ -183,7 +183,8 @@ def _train_shipped(g0, v0, w0, T, act=torch.tanh, loss=_logistic, eps0=EPS0):
     n = g0.shape[0]
     U, v, W = (x.clone().requires_grad_(True) for x in (g0, v0, w0))
     opt = EngineOptimizer([
-        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=MU),
+        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=MU,
+             betas=(0.9, 0.99)),
         dict(params=[U, v], lr=ETA * n, direction="sgd", betas=(0.0, 0.0))])
     outs, dh2 = [], None
     for t in range(T + 1):

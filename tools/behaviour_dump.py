@@ -463,9 +463,10 @@ def _grads(params, step: int):
 def _engine_groups(cfg):
     """The matrices updated as ``cfg`` says, the vector by its transform's vector rule."""
     w, w3, b = _params()
-    groups = [{"params": [w], "lr": 0.05, "eps": 1e-8, "out_ndim": 1, **cfg},
-              {"params": [w3], "lr": 0.03, "eps": 1e-8, "out_ndim": 2, **cfg},
-              {"params": [b], "lr": 0.02, "eps": 1e-8, "out_ndim": 1, "transform": cfg["transform"].vectors(),
+    groups = [{"betas": (0.9, 0.99), "params": [w], "lr": 0.05, "eps": 1e-8, "out_ndim": 1, **cfg},
+              {"betas": (0.9, 0.99), "params": [w3], "lr": 0.03, "eps": 1e-8, "out_ndim": 2, **cfg},
+              {"betas": (0.9, 0.99), "params": [b], "lr": 0.02, "eps": 1e-8, "out_ndim": 1,
+               "transform": cfg["transform"].vectors(),
                "sphere": False, "per": "matrix", "step": "raw"}]
     return (w, w3, b), groups
 
@@ -532,9 +533,10 @@ def optimizer_section() -> list[str]:
     ):
         torch.manual_seed(0)
         w, w3, b = _params()
-        groups = [{"params": [w], "lr": 1.0, "eps": 1e-8, "out_ndim": 1, **cfgs[0]},
-                  {"params": [w3], "lr": 0.5, "eps": 1e-8, "out_ndim": 2, **cfgs[1]},
-                  {"params": [b], "lr": 2.0, "eps": 1e-8, "out_ndim": 1, "transform": adam, "sphere": False,
+        groups = [{"betas": (0.9, 0.99), "params": [w], "lr": 1.0, "eps": 1e-8, "out_ndim": 1, **cfgs[0]},
+                  {"betas": (0.9, 0.99), "params": [w3], "lr": 0.5, "eps": 1e-8, "out_ndim": 2, **cfgs[1]},
+                  {"betas": (0.9, 0.99), "params": [b], "lr": 2.0, "eps": 1e-8, "out_ndim": 1, "transform": adam,
+                   "sphere": False,
                    "per": "matrix", "step": "raw"}]
         try:
             opt = EngineOptimizer(groups, lr_free=True, **kwargs)
@@ -567,10 +569,10 @@ def optimizer_section() -> list[str]:
             torch.manual_seed(0)
             w, w3, b = _params()
             transform = transform_named(kind, **{**default_settings, **settings})
-            groups = [{"params": [w], "lr": 0.05, "eps": 1e-8, "transform": transform, "out_ndim": 1},
-                      {"params": [w3], "lr": 0.03, "eps": 1e-6, "transform": transform, "out_ndim": 2},
-                      {"params": [b], "lr": 0.02, "eps": 1e-8, "transform": transform.vectors()}]
-            opt = EngineOptimizer(groups, betas=betas, momentum=None)
+            groups = [{"betas": betas, "params": [w], "lr": 0.05, "eps": 1e-8, "transform": transform, "out_ndim": 1},
+                      {"betas": betas, "params": [w3], "lr": 0.03, "eps": 1e-6, "transform": transform, "out_ndim": 2},
+                      {"betas": betas, "params": [b], "lr": 0.02, "eps": 1e-8, "transform": transform.vectors()}]
+            opt = EngineOptimizer(groups, momentum=None)
             for s in range(5):
                 _grads((w, w3, b), s)
                 opt.step()

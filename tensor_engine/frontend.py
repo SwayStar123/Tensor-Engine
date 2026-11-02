@@ -472,6 +472,36 @@ def _storage_blocks(extents: Sequence[int], stored: Sequence[int]) -> list[tuple
     return blocks if a == len(left) and b == len(right) else None
 
 
+def _singleton_placements(blocks, extents: Sequence[int], stored: Sequence[int], dims) -> list[list]:
+    """``blocks`` (`_storage_blocks`) with each scaling extent of base size 1 placed where it may be stored: inside
+    the block around it, in the block before or after it, or as its own size-1 stored dim between them."""
+    choices = []
+    for i, extent in enumerate(dims):
+        if extents[i] != 1 or not (isinstance(extent, Dim) and extent.size.axes):
+            continue
+        around = [k for k, (owners, _) in enumerate(blocks) if min(owners) < i < max(owners)]
+        before = [k for k, (owners, _) in enumerate(blocks) if max(owners) < i][-1:]
+        after = [k for k, (owners, _) in enumerate(blocks) if min(owners) > i][:1]
+        low = max(blocks[before[0]][1]) if before else -1
+        high = min(blocks[after[0]][1]) if after else len(stored)
+        own = [("dim", j) for j in range(low + 1, high) if stored[j] == 1]
+        choices.append([(i, place) for place in (around and [("block", around[0])]
+                                                 or [("block", k) for k in before + after] + own)])
+    placements = []
+    for combo in itertools.product(*choices):
+        own = [place[1] for _, place in combo if place[0] == "dim"]
+        if len(own) != len(set(own)):
+            continue
+        placed = [(list(owners), list(dims_)) for owners, dims_ in blocks]
+        for i, (kind, where) in combo:
+            if kind == "block":
+                placed[where][0].append(i)
+            else:
+                placed.append(([i], [where]))
+        placements.append(placed)
+    return placements
+
+
 @dataclass
 class Traced:
     graph: Graph
@@ -496,6 +526,7 @@ class Traced:
     integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX ids node
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
+    unused: tuple[str, ...] = ()                 # module parameters the traced forward never reads (tied names read)
     # base-build FX node of a returned or `objective`-marked value -> its torch axes' roles (`Value.loss_roles`; absent
     # where they are not located: module conformance then raises)
     loss_roles: dict[str, tuple[str, ...]] = field(default_factory=dict)
@@ -573,15 +604,32 @@ class Traced:
         if blocks is None:
             raise ValueError(f"{param.name}: its stored shape {base_stored} in the traced build does not factor into "
                              f"its dims {tuple(base)}, so the size at another scale cannot be checked per dim")
-        if len(shape) != len(base_stored) or any(shape[j] != 1 for j in range(len(shape)) if base_stored[j] == 1):
+        if len(shape) != len(base_stored):
+            return None
+        found, unclear = set(), set()
+        for placed in _singleton_placements(blocks, base, base_stored, extents):
+            outcome = self._block_sizes(param, placed, base_stored, extents, options, shape)
+            if isinstance(outcome, str):
+                unclear.add(outcome)
+            elif outcome is not None:
+                found.add(tuple(sorted(outcome.items())))
+        if unclear or len(found) > 1:
+            raise ValueError(f"{param.name}: {'; '.join(sorted(unclear)) or 'its stored dims'} at {tuple(shape)}: "
+                             "the dims' sizes cannot be told apart")
+        return sizes | dict(found.pop()) if found else None
+
+    @staticmethod
+    def _block_sizes(param: Param, blocks, base_stored, extents, options, shape) -> dict[str, int] | str | None:
+        """Each dim's built size where ``shape`` matches ``blocks`` (`_singleton_placements`; a stored dim in none
+        must stay 1); None where it does not; why not, where the sizes cannot be told apart."""
+        covered = {j for _, stored in blocks for j in stored}
+        if any(shape[j] != 1 for j in range(len(shape)) if j not in covered):
             return None
         built: dict[str, int] = {}
         for owners, stored in blocks:
-            scaling = [isinstance(extents[i], Dim) and extents[i].size.axes for i in owners]
             if len(stored) > 1:
-                if any(scaling):
-                    raise ValueError(f"{param.name}: stored dims {tuple(base_stored[j] for j in stored)} hold a dim "
-                                     "that scales; their sizes cannot be told apart at another scale")
+                if any(isinstance(extents[i], Dim) and extents[i].size.axes for i in owners):
+                    return f"stored dims {tuple(base_stored[j] for j in stored)} hold a dim that scales"
                 if tuple(shape[j] for j in stored) != tuple(base_stored[j] for j in stored):
                     return None
                 continue
@@ -590,12 +638,11 @@ class Traced:
             if not fits:
                 return None
             if len(fits) > 1:
-                raise ValueError(f"{param.name}: stored dim of size {shape[stored[0]]} could be several merged dims "
-                                 f"{[tuple(choice) for choice in fits]}, which cannot be told apart")
+                return f"a stored dim of size {shape[stored[0]]} could be several merged dims {fits}"
             for i, size in zip(owners, fits[0]):
                 if isinstance(extents[i], Dim) and built.setdefault(extents[i].name, size) != size:
                     return None
-        return sizes | built
+        return built
 
     def _check_built_at(self, model: nn.Module, scale: Mapping[str, float],
                         required: frozenset[str]) -> tuple[dict[str, dict[str, int]], dict[str, float]]:
@@ -909,6 +956,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             raise FrontendError(f"stack {prefix!r}: no parameterized sibling blocks found")
     builder.result.stack_members = stack_members
     builder.result._alias_tied_names(models[0])
+    builder.result.unused = tuple(name for name, _ in models[0].named_parameters(remove_duplicate=False)
+                                  if builder.result.engine_name(name) not in builder.g.params)
     builder.result.stored_shapes = {builder.result.engine_name(name): tuple(p.shape)
                                     for name, p in models[0].named_parameters(remove_duplicate=False)}
     stack_bases = {axis: 1 for axis in stacks.values()}

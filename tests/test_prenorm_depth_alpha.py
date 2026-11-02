@@ -33,7 +33,6 @@ def _reference_kappas():
     model, x = build_case(0.5, 3, 3, 19)
     optimizer = EngineOptimizer(
         param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99)),
-        betas=(0.9, 0.99),
     )
 
     def block_output(selected_model, layer, value):

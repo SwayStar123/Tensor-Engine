@@ -408,8 +408,8 @@ def _adam_step(U, v, act, eps0=EPS0):
     n = v.shape[0]
     U = U.clone().requires_grad_(True)
     v = v.clone().requires_grad_(True)
-    opt = EngineOptimizer([{"params": [U], "lr": ETA, "eps": eps0 / n, "direction": "adam"},
-                           {"params": [v], "lr": ETA, "eps": eps0 / n, "direction": "adam"}], betas=BETAS)
+    opt = EngineOptimizer([{"betas": BETAS, "params": [U], "lr": ETA, "eps": eps0 / n, "direction": "adam"},
+                           {"betas": BETAS, "params": [v], "lr": ETA, "eps": eps0 / n, "direction": "adam"}])
     h, f = _forward(U, v, act, 1 / n, XI)
     chi = float(f.detach() - Y)
     (0.5 * (f - Y) ** 2).backward()
@@ -437,7 +437,7 @@ def test_shipped_adam_first_step_is_lean_adam_dir(betas):
     parameter = initial.clone().requires_grad_(True)
     parameter.grad = gradient.clone()
     optimizer = EngineOptimizer(
-        [{"params": [parameter], "lr": lr, "eps": eps, "direction": "adam"}], betas=betas)
+        [{"betas": betas, "params": [parameter], "lr": lr, "eps": eps, "direction": "adam"}])
 
     optimizer.step()
 
@@ -456,8 +456,8 @@ def test_adam_self_input_feature_change_is_coordinatewise_formula(act, xi):
     U_exec = U.clone().requires_grad_(True)
     v_exec = v.clone().requires_grad_(True)
     optimizer = EngineOptimizer([
-        {"params": [U_exec], "lr": ETA, "eps": EPS0 / n, "direction": "adam"},
-        {"params": [v_exec], "lr": ETA, "eps": EPS0 / n, "direction": "adam"}], betas=BETAS)
+        {"betas": BETAS, "params": [U_exec], "lr": ETA, "eps": EPS0 / n, "direction": "adam"},
+        {"betas": BETAS, "params": [v_exec], "lr": ETA, "eps": EPS0 / n, "direction": "adam"}])
     h0, f0 = _forward(U_exec, v_exec, act, 1 / n, xi)
     chi = f0.detach() - Y
     (0.5 * (f0 - Y) ** 2).backward()
@@ -483,8 +483,8 @@ def test_adam_self_input_zero_update_controls(act, control):
     h0, f0 = _forward(U_exec, v_exec, act, 1 / len(v), xi)
     target = float(f0.detach()) if control == "zero_loss_derivative" else Y
     optimizer = EngineOptimizer([
-        {"params": [U_exec], "lr": ETA, "eps": EPS0 / len(v), "direction": "adam"},
-        {"params": [v_exec], "lr": ETA, "eps": EPS0 / len(v), "direction": "adam"}], betas=BETAS)
+        {"betas": BETAS, "params": [U_exec], "lr": ETA, "eps": EPS0 / len(v), "direction": "adam"},
+        {"betas": BETAS, "params": [v_exec], "lr": ETA, "eps": EPS0 / len(v), "direction": "adam"}])
     (0.5 * (f0 - target) ** 2).backward()
     optimizer.step()
 
@@ -544,11 +544,10 @@ def test_engine_adam_rules_run_the_same_step():
     w_in = (U / math.sqrt(D_IN) * val(rules["W_in"].init_std)).requires_grad_(True)
     w_out = (v * val(rules["W_out"].init_std)).reshape(1, n).requires_grad_(True)
     opt = EngineOptimizer([
-        {"params": [w_in], "lr": ETA / math.sqrt(D_IN) * val(rules["W_in"].lr),
+        {"betas": BETAS, "params": [w_in], "lr": ETA / math.sqrt(D_IN) * val(rules["W_in"].lr),
          "eps": math.sqrt(D_IN) * EPS0 * val(rules["W_in"].eps), "direction": "adam"},
-        {"params": [w_out], "lr": ETA * val(rules["W_out"].lr), "eps": EPS0 * val(rules["W_out"].eps),
-         "direction": "adam"}],
-        betas=BETAS)
+        {"betas": BETAS, "params": [w_out], "lr": ETA * val(rules["W_out"].lr), "eps": EPS0 * val(rules["W_out"].eps),
+         "direction": "adam"}])
     f = torch_ops.linear(torch.tanh(torch_ops.linear(XI, w_in, 1, 1)), w_out, 1, 1)[0]
     (0.5 * (f - Y) ** 2).backward()
     opt.step()
@@ -637,8 +636,8 @@ def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS,
     v = v.clone().requires_grad_(True)
     optim = None
     if opt == "adam":
-        optim = EngineOptimizer([{"params": [U], "lr": eta, "eps": eps0 / n, "direction": "adam"},
-                                 {"params": [v], "lr": eta, "eps": eps0 / n, "direction": "adam"}], betas=betas)
+        optim = EngineOptimizer([{"betas": betas, "params": [U], "lr": eta, "eps": eps0 / n, "direction": "adam"},
+                                 {"betas": betas, "params": [v], "lr": eta, "eps": eps0 / n, "direction": "adam"}])
     weights = sample_weights if sample_weights is not None else [1.0] * len(XIS)
     chis = []
     for _ in range(steps):
@@ -747,8 +746,8 @@ def _theta_features(U, v, act, thetas, betas):
     n = v.shape[0]
     U = U.clone().requires_grad_(True)
     v = v.clone().requires_grad_(True)
-    optim = EngineOptimizer([{"params": [U], "lr": ETA_T, "eps": EPS0 / n, "direction": "adam"},
-                             {"params": [v], "lr": ETA_T, "eps": EPS0 / n, "direction": "adam"}], betas=betas)
+    optim = EngineOptimizer([{"betas": betas, "params": [U], "lr": ETA_T, "eps": EPS0 / n, "direction": "adam"},
+                             {"betas": betas, "params": [v], "lr": ETA_T, "eps": EPS0 / n, "direction": "adam"}])
     feats = []
     for theta in thetas:
         h, f = _forward(U, v, act, 1 / n, XI)
@@ -819,11 +818,10 @@ def test_engine_adam_rules_run_the_same_multistep_run():
     w_in = (U / math.sqrt(D_IN) * val(rules["W_in"].init_std)).requires_grad_(True)
     w_out = (v * val(rules["W_out"].init_std)).reshape(1, n).requires_grad_(True)
     opt = EngineOptimizer([
-        {"params": [w_in], "lr": ETA_T / math.sqrt(D_IN) * val(rules["W_in"].lr),
+        {"betas": BETAS, "params": [w_in], "lr": ETA_T / math.sqrt(D_IN) * val(rules["W_in"].lr),
          "eps": math.sqrt(D_IN) * EPS0 * val(rules["W_in"].eps), "direction": "adam"},
-        {"params": [w_out], "lr": ETA_T * val(rules["W_out"].lr), "eps": EPS0 * val(rules["W_out"].eps),
-         "direction": "adam"}],
-        betas=BETAS)
+        {"betas": BETAS, "params": [w_out], "lr": ETA_T * val(rules["W_out"].lr), "eps": EPS0 * val(rules["W_out"].eps),
+         "direction": "adam"}])
     for _ in range(T_STEPS):
         fs = [torch_ops.linear(torch.tanh(torch_ops.linear(xi, w_in, 1, 1)), w_out, 1, 1)[0] for xi in XIS]
         loss = sum(0.5 * (f - y) ** 2 for f, y in zip(fs, YS)) / len(XIS)

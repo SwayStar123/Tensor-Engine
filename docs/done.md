@@ -13,7 +13,8 @@
   projection of a learned value, non-float casts, parametrized modules, unknown layout letters, stacks with other than
   one block, nested stacks); a block's uses of raw inputs are per layer; the `multiplier` marker needs no `fx.wrap`.
   Setup refuses a model not built at its scale (per dim, floor or ceil), `param_groups` requires `base_eps` where a rule
-  scales eps and states `weight_decay` 0 when none is given, `export_rules` carries the diagnostics (schema 13). The
+  scales eps and `base_betas` always, `EngineOptimizer` a group's betas (no default), and states `weight_decay` 0 when
+  none is given; tied names alias at trace; `export_rules` carries the diagnostics (schema 13). The
   `F.linear(x, W.t())` and multi-block transposed-load entries were not bugs (pinned by tests). `trace` reads the base
   build's init std (the user's base constant) under a fixed RNG state, so `init_` is bit-identical across processes.
 - **DUAL for tied and packed parameters (2026-10-30).** A parameter whose uses read it differently or in slices takes

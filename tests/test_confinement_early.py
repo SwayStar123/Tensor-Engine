@@ -226,7 +226,8 @@ def _noise_optimizer(kinds, seed, window=40, check_every=10, size=24):
     groups = []
     for kind in kinds:
         p = torch.nn.Parameter(torch.randn(size, size, generator=gen) / 5)
-        groups.append({"params": [p], "lr": 1.0, "transform": transform_named(kind), "sphere": True})
+        groups.append({"betas": (0.9, 0.99), "params": [p], "lr": 1.0, "transform": transform_named(kind),
+                       "sphere": True})
     return EngineOptimizer(groups, lr_free=True, anytime=True, window=window, check_every=check_every), gen
 
 

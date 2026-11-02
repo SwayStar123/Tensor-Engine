@@ -515,7 +515,7 @@ def test_parameterize_passes_normalised_sphere_rule_data(inner):
                                         Elementwise(damped=False), MUON.transform])
 def test_engine_optimizer_schedules_normalised_sphere_rule_data(transform):
     parameter = torch.nn.Parameter(torch.ones(4, 4))
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.1, "transform": transform,
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": 0.1, "transform": transform,
                                   "sphere": True, "step": "normalized"}])
     rule = optimizer.beta_duration_rules[0]
     assert optimizer.param_groups[0]["memory_class"] == "fixed"
@@ -526,7 +526,7 @@ def test_engine_optimizer_schedules_normalised_sphere_rule_data(transform):
 
 def test_engine_optimizer_anytime_uses_explicit_weak_force_scale():
     parameter = torch.nn.Parameter(torch.ones(4, 4))
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.1, "transform": Elementwise(),
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": 0.1, "transform": Elementwise(),
                                   "sphere": True, "step": "normalized"}],
                                 lr_free=True, anytime=True, window=10, check_every=5)
     assert optimizer.duration_rules.lr == Mono.of(batch="1/2", tokens="-1/2")
@@ -539,9 +539,9 @@ def test_engine_optimizer_anytime_uses_explicit_weak_force_scale():
 def test_engine_optimizer_beta_duration_rules_cover_memory_classes():
     parameters = [torch.nn.Parameter(torch.ones(2, 2)) for _ in range(3)]
     optimizer = EngineOptimizer([
-        {"params": [parameters[0]], "lr": 0.1, "transform": Elementwise()},
-        {"params": [parameters[1]], "lr": 0.1, "transform": Elementwise(memory_class="hybrid")},
-        {"params": [parameters[2]], "lr": 0.1, "transform": Elementwise(memory_class="fixed")},
+        {"betas": (0.9, 0.99), "params": [parameters[0]], "lr": 0.1, "transform": Elementwise()},
+        {"betas": (0.9, 0.99), "params": [parameters[1]], "lr": 0.1, "transform": Elementwise(memory_class="hybrid")},
+        {"betas": (0.9, 0.99), "params": [parameters[2]], "lr": 0.1, "transform": Elementwise(memory_class="fixed")},
     ])
     h = Mono.of(batch=1, tokens=-1)
     clocks = [(rule.one_minus_beta1, rule.one_minus_beta2) for rule in optimizer.beta_duration_rules]

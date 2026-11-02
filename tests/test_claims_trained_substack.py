@@ -58,8 +58,8 @@ def test_engine_rules_are_the_theorems_scales(qk_norm):
 
 def test_adam_positive_epsilon_executes_zero_gradient_without_nan():
     parameter = torch.nn.Parameter(torch.tensor([2.0], dtype=D))
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.3, "eps": 0.1,
-                                  "weight_decay": 0.2, "direction": "adam"}], betas=BETAS)
+    optimizer = EngineOptimizer([{"betas": BETAS, "params": [parameter], "lr": 0.3, "eps": 0.1,
+                                  "weight_decay": 0.2, "direction": "adam"}])
     parameter.grad = torch.zeros_like(parameter)
     optimizer.step()
     assert torch.equal(parameter, torch.tensor([1.88], dtype=D))
