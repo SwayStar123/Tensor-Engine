@@ -364,8 +364,8 @@ private lemma phase_step (hn : 0 < n) (hT : IsTraj η β₁ β₂ ε y θ) (hε 
       have hstep := norm₂_add (a (θ t)) (a (θ (t + 1)) - a (θ t))
       rw [add_sub_cancel] at hstep
       have hft : 0 < out (θ t) := by linarith
-      have hb := bernoulli_step hε hD hft (norm₂_nonneg _) hℓ (norm₂_nonneg _) (out_le (θ t)) hlo
-        (by linarith) hm
+      have hb := bernoulli_step (N' := norm₂ (a (θ (t + 1)))) hε hD hft (norm₂_nonneg _) hℓ (norm₂_nonneg _)
+        (out_le (θ t)) hlo (by linarith) hm
       have he : (out (θ t) / alpha ε Y) ^ mstar ε Y * (out (θ (t + 1)) / out (θ t)) ^ mstar ε Y =
           (out (θ (t + 1)) / alpha ε Y) ^ mstar ε Y := by
         rw [← mul_pow]
