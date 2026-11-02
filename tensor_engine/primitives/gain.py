@@ -61,6 +61,9 @@ class Gain(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # x * w
 
+    def linear_inputs(self, op):
+        return (0, "param")
+
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
 

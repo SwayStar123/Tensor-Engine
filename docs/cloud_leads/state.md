@@ -26,29 +26,69 @@ every line as predicted).
 ## Open PRs
 | PR | Task | What | Next step |
 |---|---|---|---|
-| #37 | 14 | normalised-stream leftovers | reviewed and fixed; train 5 with the leftovers below |
-| #44 | 17 | pathwise precision effects (no longer needs #41) | reviewed, fixed, re-reviewed (head 8ad855f); train 5 |
-| #46 | 20 | test suite speed and memory | reviewed and fixed (head c12bcd3); after #54: lands with #60 (one full verify incl. Lean differential) |
-| #48 | 25 | open coefficient certificates (105/121) | reviewed, two fix rounds (head 5c99976); train 5 |
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
-| #50 | 31 | cited trained-network theorems tied to rules | self-check done (head 152600c5); train 5 |
 | #51 | 32 | TP Master Theorem part 2 (stacked on #35) | lead self-check; train 5 after #54 |
 | #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | reviewed, fix round done (head 5ec70f85); tied lr ∝ n accepted; train 5 |
 | #53 | 35 | CPU transfer evidence (HF Llama, ViT) | reviewed, fixed (head f2f302c); train 5 |
 | #40, #41 | 15, 16 | Newton–Schulz linear branch; precision theory | tasks still running |
-| #55 | 33 | rectangular-class Z-dot, read by `rules.propagation_gain` (touches one `Rules/` arm: reconcile with task 29) | self-check done (head d0a4ce1); train 5 |
 | #59 | 8 | lint part 2 (gauge, starvation, fading; per-entry liveness; identical-writes engine fix) | self-check done (head 2f3fe63e); train 5; resolve with #57: router flagged starved under `norm_topk_prob=False` |
-| #60 | 36 | derive_for 2.5–3× faster (byte-identical), `pytest --shard` | self-check done (head 9b5735e); lands with #46 after #54 (Lean differential tests must run: it memoises rule computations) |
-| #56 | 22 | attention first-step statistics under masks | finished, self-check done (head a70ed24d); train 5 (execution dump: 78 last-digit summation-order changes) |
 | #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | self-check done (head 9f3254af); 4 tradeoffs accepted as recommended; train 5 |
+| #58 | 18 | remove the lr-free research (coverage-checked; a kept rule regained a direct test) | self-check done (head 3c4bea04); lands after trains 5a and 5b: merge master, then the full suite once (it deletes widely) and the Windows golden (−sf=False ×304, two lr-free blocks deleted) |
+| #61 | 28 | library silent failures | train 5b |
+| #62 | 41 | TP universality (iid every degree, three classes; square Haar layered; rectangular open) | self-check done (head 2f04a8f9); train 6 |
+| #63 | 39 | TP almost-sure convergence (rank-free for `StableLipAt` nonlinearities; in-probability chain now a special case, −660 lines) | self-check done (head 89b955f); train 6 |
+| #64 | 44 | trained L-layer pre-norm transformer under Adam (every group but W_Q/W_K at step 1; QK later steps open: `AdamNet.lr_deriv`) | self-check done (head 9195104); train 6 |
+| #65 | 40 | TP moments without rank stability (transposed case reduced to one stated Prop, `ZdotMom`) | self-check done (head f0a26916); train 6; already merged train 4 + master into #51 (17 real conflicts: merge train 4's branch first so #35's head is the base): reuse it |
+| #66 | 45 | joint width–depth limit: α = 1 one-step trained limit proved along joint rays (log L = O(n)) via `netDk_loo_L2`; α = ½ prefix bound for linear ResNet; T ≥ 2 open | self-check done (head 6342f965); stacked on #51; train 6 |
+| #67 | 46 | finite-width TP rates: general n^-1/2 (exponent only); usable proved init widths for relu chains / residual MLPs (15, 52, 89, 127; residual 624–874); relu training rate refuted via KinksOK (n^-1/4 counterexample) | self-check done (head a9312de9); stacked on #51; train 6 |
+| #68 | 47 | Adam SDE theorem: chain to the exponents closed in Lean (`adam_sde_limit_classes`; diffusion bound explicit only for large K); Adam / AdamW / AdEMAMix covered; Muon trace positive (isotropic), counterexample recorded; innovations a stated default (derivation golden: 780 header lines) | self-check done (head 8c398e6b); train 6 |
+| #69 | 43 | engine soundness: x* is the lexicographic max of the executed stable set, every depth (`stage1_all`); odd or one-signed increasing activations; readout-coherence stated assumption in the engine | self-check done (head b9a3df19); based on #51; train 6 |
+| #70 | 42 | ViT per-group diagnostic: per-role base constants, not exponents; Llama norm-gain lr is a theory lead (todo 10.7); undocumented lr·wd coupling under torch AdamW | self-check done (head 1e4a985); stacked on #53; lands after train 5b |
+| #71 | 37 | route √k: experts' own changes add as √k; routed output 0 along granularity; engine an asymptotic upper bound for SGD / Adam / Muon, with finite-size shares stated (`selected-mean centering`, `row-space share`, `routed flat-update rise`); shared-input correlation in closed form | self-check done (head 8382f938); builds on #49: lands with or after it |
+| #74 | 29 | rule language 2: 4-channel Lean model, 36/40 kinds from one source (mix being ported), 0 differences on 360k cases, derivation golden identical | lead self-check; lands after #73 and train 5b (port #55's `Rules/` arm and #57's new kinds), own full suite |
+| #83 | 53/P4 | **unconditional nonlinear lr transfer** `tanh_one_step_lr_transfer` with the |η − η*|/1024 separation bound (standard axioms; LrTransfer claim + engine bridge test; 9 research headlines in `EXTRA_THEOREMS`) | code + statement reviews clean, doc qualifiers in 73eb623f; ready for the train after cl-rates/#67 (fast tier + `test_frontier_replicas.py` in that train) |
+| #75 | 57 | long training: proofs real, value low | to be folded into #80 and closed by the moonshots lead |
+| #76 | 55 | TP CLT: depth-l joint energy/statistic CLT, single-input MLPs, kernel randomness kept; shipped-GraphModel variance test with a correct pre-sampling band | **ready** (943bda2d, re-reviewed); lands in the train after train 6 (base cl-rates). Follow-up: the multi-input Gram CLT |
+| #77 | 54 | block depth 2, round 3: sound; α = 1 has a Θ(1) relative gap at an explicit point; α = ½ is absolute O(L^-½) | fixed at 1371042f9 (Norm-free DepthRay lemmas split out, Norm budgets 184/190 and 122/130); lands with #81 after train 6 |
+| #78 | 56 | VarDim, commensurate Master Theorem (ρ on transposes, moment feedback, Ż = d·X, SiLU universality witnesses) | re-review passed (6c1d2e26); two nits to the moonshots lead; lands after train 6 (base `cl-tp-universal`) |
+| #79 | 56/P3 | VarDim real ratios: unconditional, one deterministic limit F (bridge reviewed, correct) | identification round running (`task56-identify`): witness + doc wording on #79, then F = E ψ(Z_ρ) on cl-vardim-ident |
+| #81 | 54 | symmetric block-depth-2 separation (statements sound) | fixed at 1d6ddbf73, code review clean; post-train-6 train with #77. Fold in: delete `wOf_meas` (StreamScale:380, callers → `measurable_wOf k i j`: StreamScale:402, InitLimit:1577, InitCausal:19/23, MeanLower:28); drop `DepthRay.SuffixBound` from HalfLinearTail:5 (confirm with `lean_imports --write`); move `opNormLe_neg` Trunc:103 → OpNorm |
+| #82 | 58 | Lean audit fixes: 14 real must-fix + 2 spot-check misses fixed; self-check closed 4 more (product change moments, moving-beta step bound, Adafactor/Adam-mini damping Lean); derivation golden unchanged | self-check done (1c032122); fresh review of its follow-up commits running; lands after #74 (HDEPTH Lean overlap) |
+| #86 | 56/P3b | **real-ratio VarDim Master Theorem with the limit identified**: `netsor_master_vardim_real_lipschitz` → E ψ(Z_ρ) (exact agreement at rational ρ, continuity incl. singular covariances, tanh witness at (√2, 1), engine test at an irrational shape) | statement review clean (should-fixes in eb7d8a1c: evaluator moved into the claim); #78 → #79 → #86 one train after train 6 |
 
-Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
+Running rounds (2026-11-02):
+- `task54-cleanups` on `cl-bd2-sym`: the three #81 cleanups, applied before the train.
+- `task56-dedupe` on `cl-vardim-ident`: the `tanh_continuous` dedupe.
+- `task55-gram` → `cl-clt-gram` (from `cl-clt`): `layered_gram_statistic_joint_clt` plus 55.md goals 1 and 4.
+- `tp-reuse-shape-path` → `cl-tp-reuse` (from `cl-vardim-ident`): tp/program.py forward reuse of Aᵀ outputs; the VarDim real test moves to the shape path.
+- `task52-fast` → PR #87 (`cl-fast`): fast tier 15:33→12:46, full suite 1:03→0:48, a one-module Lean edit 2 h→6:49 (lean-cache branches); targets missed; self-check round sent with the next wins (LP memo on #72, attention-mask test, tail engine hot paths).
+- `hyper-residual-soundness` → `cl-hyperres` (snorlax): fixes or states the #59 depth-tied `hyper_residual` gap.
+- `frontend-query-count` → `cl-frontend-qcount` (queued on snorlax): the train-5a frontend query-count follow-up.
+- Moonshots lead, 53 order-one (y = 1): stage 1 runs locally on `cl-lr53-o1`; the certificate waits on gpt-6-pro P4b.
+
+Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). Train 5a as #73 (769a9c263, 2026-11-02; Windows golden: 62 rms last-digit lines within the predicted 78). Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
 ## Not yet landed
+- **Moonshots (tasks 53–57, gpt-6-pro P1–P3):** owned by the local moonshots lead (task 60, an Agent subagent of the CTO session). Forward pasted astra / pro results to it; it opens draft PRs and reports when one is ready for a train.
+  Train placement (lead's proposal, accepted):
+  - #79 lands with #78; #78's two nits are on #79's branch (fd23e3b2).
+  - #83 lands after `cl-rates` / #67 (train 6).
+  - #77 and `cl-bd2-sym` land after train 6.
+  - `cl-vardim-ident` follows #79.
+
+  Session 1 finished on 2026-11-02. Resume the lead (SendMessage to its agent) with each cloud result: #77 round 4, the #79 bridge and #83.
+- **Astra stretch goals 53–57** (Codex Cloud, `gpt-6-astra` at `ultra`, launched 2026-11-01; prompt =
+  `astra_preamble.md` + the task file): 53 `task_e_6ae7357bad888333aa1a0269dc1d7b64` (on `cl-rates`), 54
+  `task_e_6ae7358a84fc8333a6872d5fed5205ea` (`cl-depth-limit`), 55 `task_e_6ae73592d74883339759f08aed6b5e55`
+  (`cl-rates`), 56 `task_e_6ae73599d0488333ad877fff795fa05e` (`cl-tp-universal`), 57
+  `task_e_6ae735a19d648333b50e3dfd0a5a6ad0` (`cl-rates`). When one finishes: `codex cloud diff`, apply it in a worktree
+  on its base, push as `cl-astra-<N>`, then a Claude cloud lead verifies it (Lean build, statement review) and opens
+  the PR stacked on its base. They land after train 6.
 - **Running:** tasks 8 (lint part 2), 18 (remove the lr-free research) and the finish of 22 (#56) were launched
   2026-10-31 by the orchestrator (8 and 18 had never started); 15, 16 and 23 (#40, #41, #47) are the user's, still running.
 - **Tasks 49–51** (speed bundle #46 + #60; train 5a #37 #44 #48 #50 #55 #56; train 5b #52 #53 #57 #59): running.
-  Train 6 (Lean TP: #51 #62 #63 #64, later #40 #43 #45 #46 #47) when their self-checks are back.
+  Train 6 (Lean TP: #51 #62–#69): task 59, launched 2026-11-01. Train 5b (task 51) resumed 2026-11-02 06:32 on bulbasaur after its weekly reset; it merges master (#73 + #72) first.
+  Train 6's #51 × train-4 merge: start from #65's resolution (f0a26916) rather than redoing it.
 - **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
   part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
 - **DeepSeek in the release (user, 2026-10-31):** gate 1a.1 must pass on its merits, no loosened gate: task 37 (route √k)
@@ -74,10 +114,14 @@ Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in
 - The fixer hand-inserted one `docs/formalization_map.md` line; the train's map regeneration must confirm it.
 
 ## Follow-ups after train 5
-- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (stated, not fixed).
+- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (round `hyper-residual-soundness` running).
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
 - **"Beat Modula" release-protocol arms** (not approved): a Modula arm, a one-tune every-axis grid, AdamW at zero
   overhead, the MoE exposure test, an HF drop-in demo, fine-tuning/LoRA, and a public verification table.
 - **JUPITER Stage 1a / 1b:** the user submits them from `experiments/release/`.
+
+## Follow-ups from train 5a (#73)
+- **Frontend query count:** the frontend should record a query count and each key mask's transposed visible count, so the two attention regimes now always stated stop being overstated on fixed-sequence zoo transformers.
+- **The ρ = 1 sink xfail:** `attend_out` averages per-pair cosines where consumers read a covariance ratio. Switch it in a train that regenerates the Windows golden.

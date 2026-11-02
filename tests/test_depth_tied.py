@@ -18,10 +18,16 @@ from tensor_engine.solve import DerivationError
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tests.patching import patch_depth_coherence
+from tests.cached import copied
 
 HALF = Mono.of(depth="-1/2")
 ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
               "depth-tied blocks' near-identical ones, stated)")
+
+
+@copied
+def _deep(tied, optimizer=ADAM, assumptions=Assumptions()):
+    return derive_for(M.deep_transformer(tied_depth=tied), optimizer, assumptions, init_independent_of=("depth",))
 
 
 def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():
@@ -37,9 +43,8 @@ def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():
 @pytest.mark.parametrize("opt", [ADAM, SGD])
 def test_depth_tied_is_derived_from_the_tie_per_stream(opt):
     for tied, expected in ((False, ()), (True, ("res_attn", "res_mlp"))):
-        d = derive_for(M.deep_transformer(tied_depth=tied), opt, init_independent_of=("depth",))
-        assert d.assumptions.depth_tied == expected
-    d = derive_for(M.deep_transformer(tied_depth=True), opt, Assumptions(depth_tied=()), init_independent_of=("depth",))
+        assert _deep(tied, opt).assumptions.depth_tied == expected
+    d = _deep(True, opt, Assumptions(depth_tied=()))
     assert d.assumptions.depth_tied == ()                             # given: not derived
 
 
@@ -49,7 +54,7 @@ def test_a_tied_graph_derives_what_the_hand_set_worst_case_gave(monkeypatch):
     patch_depth_coherence(monkeypatch, prop="aligned")
     by_hand = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",))
     monkeypatch.undo()
-    derived = derive_for(M.deep_transformer(tied_depth=True), ADAM, init_independent_of=("depth",))
+    derived = _deep(True)
     assert {n: (r.sigma, r.mu) for n, r in derived.params.items()} == {n: (r.sigma, r.mu) for n, r in by_hand.params.items()}
     assert derived.delta == by_hand.delta and derived.factors == by_hand.factors
 
@@ -86,8 +91,7 @@ def test_the_executor_shares_a_tied_weight_across_layers():
 def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is_stated():
     """A weight shared by every layer of a tied block sums the L layers' gradients coherently: L times the per-layer
     gradient, so its gradient exponent loses the untied stack's L^-1 (the branch multiplier). The assumption is stated."""
-    tied = derive_for(M.deep_transformer(tied_depth=True), ADAM, init_independent_of=("depth",))
-    untied = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",))
+    tied, untied = _deep(True), _deep(False)
     for name in ("W_q", "W_o"):
         assert untied.params[name].grad == Mono.of(depth=-1, width=-1)
         assert tied.params[name].grad == Mono.of(width=-1)
@@ -96,7 +100,7 @@ def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is
     assert not any(s.name == "depth-tied blocks" for s in untied.stated)
     # the tie declared but the coherence assumption turned off: the shared weight still sums L layers' gradients, as a CLT
     # sum (sqrt L) between the untied L^-1 and the coherent L^0 (the reading is a derived assumption, not a code path)
-    off = derive_for(M.deep_transformer(tied_depth=True), ADAM, Assumptions(depth_tied=()), init_independent_of=("depth",))
+    off = _deep(True, ADAM, Assumptions(depth_tied=()))
     assert off.params["W_q"].grad == Mono.of(depth="-1/2", width=-1)
     assert not any(s.name == "depth-tied blocks" for s in off.stated)
 

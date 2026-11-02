@@ -19,8 +19,8 @@ import torch
 
 from tensor_engine import Mono, Propagation, rules, torch_ops
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_FORWARD,
-                                  PROPAGATION_SPLIT, SGD_STEP_CORRELATION, SGD_STEP_TWO_LAYER, SIGN_RANK_ONE_ACTION,
-                                  SIGN_UPDATE_COHERENCE, TRANSPOSE_REUSE_ACTION)
+                                  PROPAGATION_SPLIT, PROPAGATION_ZDOT, SGD_STEP_CORRELATION, SGD_STEP_TWO_LAYER,
+                                  SIGN_RANK_ONE_ACTION, SIGN_UPDATE_COHERENCE, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.model_zoo.models import transformer
 from tests.patching import patch_claim
@@ -274,12 +274,29 @@ def test_deterministic_claims_have_no_reading():
 def test_propagation_gain_uses_its_claim(monkeypatch):
     n, m = Mono.of(width=2), Mono.of(width=1)
     assert rules.propagation_gain(n, m, ONE) == n - m / 2
+    assert rules.propagation_gain(n, n, Mono.of(width="-1/2")) == n / 2
     changed = _with_terms(PROPAGATION_SPLIT, (
         (("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 4)), ("dx", F(1)), ("factor", F(1)), ("share", F(1))),
-        (("sigma", F(1)), ("fan_in", F(1, 2)), ("dx", F(1)), ("factor", F(1)))))
+        (("sigma", F(1)), ("fan_in", F(3, 5)), ("dx", F(1)), ("factor", F(1)))))
     patch_claim(monkeypatch, rules, "PROPAGATION_SPLIT", changed)
     assert rules.propagation_gain(n, m, ONE) == n - m / 4
     assert rules.propagation_gain(n, m, Mono.of(width="-1/2")) == n - m / 4 - Mono.of(width="1/2")
+    # the CLT term of a share is the split's term 1, not linear_init_forward's
+    assert rules.propagation_gain(n, n, Mono.of(width="-1/2")) == n * F(3, 5)
+
+
+def test_propagation_gain_reads_the_split_and_not_its_fixed_ratio_special_case():
+    """`propagation_zdot` is the fixed-ratio limit case of the split's coherent term (the same term object), read by
+    no rule: at a fixed ratio it never exceeds the CLT term, so it never decides the rule's max."""
+    from tensor_engine.claim_readers import readers
+    read = readers()
+    assert "rules.propagation_gain" in read[PROPAGATION_SPLIT.name]
+    assert PROPAGATION_ZDOT.name not in read
+    assert PROPAGATION_ZDOT.terms == (PROPAGATION_SPLIT.terms[0],)
+    for fi in FANS:
+        for share in (ONE, Mono.of(width="-1/4"), Mono.of(depth="-1")):
+            (coherent,) = PROPAGATION_ZDOT.exponent(sigma=ONE, fan_in=fi, fan_out=fi, dx=ONE, factor=ONE, share=share)
+            assert mono_max([coherent, fi / 2]) == fi / 2 == rules.propagation_gain(fi, fi, share)
 
 
 def test_independent_propagation_uses_init_claim(monkeypatch):

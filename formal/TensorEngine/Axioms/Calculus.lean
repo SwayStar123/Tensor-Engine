@@ -38,6 +38,7 @@ namespace TensorEngine
 #print axioms graft_norm_identity_holds
 #print axioms graft_norm_scaling_holds
 #print axioms rotated_rank_one_identity_holds
+#print axioms rotated_rank_one_own_eigenbasis_sign_step_is_unit_rank_one_holds
 #print axioms rotated_damping_identity_holds
 #print axioms rotated_damping_scaling_holds
 

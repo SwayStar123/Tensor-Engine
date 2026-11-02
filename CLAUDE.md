@@ -83,6 +83,25 @@ or stated, never filled in empirically. Results resting on an approximation say 
   - Prompts are self-contained, state the binding rules (this file), ask for the real pytest summary line, and forbid
     regenerating the execution golden (it is regenerated on the Windows reference machine). Never trust an agent's
     test claims: merge only on raw logs.
+- **Codex is the workhorse** for tightly scoped work: implementation to a spec, fixes, intermediate reviews,
+  verification runs, and research with a stated goal (e.g. prove this lemma). Never open-ended or taste work (what to
+  build next, design choices): that stays with Claude. It is logged in on this PC only, so cloud Claude agents can't use
+  it; a Codex-backed lead is a local Opus pool task (`mode: local`, own worktree) driving cloud Codex tasks.
+  - Models: local `gpt-6.1-sol` for implementation and formalisation (best usage). No `ultra` or astra by default:
+    `ultra` launches ~10 subagents per task and eats the plan's limits. Hard mathematics goes to gpt-6-pro (the user
+    pastes one self-contained problem per message; prompts in `results/pro_prompts/`). Its answers are unverified until
+    formalised and statement-reviewed.
+  - Lean in local Codex runs stays thin: `lake env lean <file>` against already-built imports, plus `lake build` of
+    only the touched leaf modules. No closure or full builds; those go to a cloud verification lead.
+  - Cloud first, so execution and verification stay off this PC: `codex cloud exec --env "SwayStar123/Tensor-Engine"
+    --branch <pushed branch> "<prompt>"`, then `codex cloud status|diff|apply <id>` (apply leaves an `error.log`;
+    delete it). Cloud tasks run the account's Codex default model and effort; the CLI can't choose them per task (no
+    model field in the request; `-c model` is ignored). Batch cloud work by the model it needs and ask the user to set
+    the default.
+  - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
+  - Local: `codex exec -m gpt-6.1-sol -s workspace-write|read-only -C <worktree> -o <file> "<prompt>" < /dev/null`
+    (without `< /dev/null` a background run waits on stdin forever).
+  - Same prompt rules as pool agents, and the same review before merge.
 - **A separate agent reviews every change** (branch, PR) before it merges, without the author's reasoning, prompted to
   be ruthless about correctness, shortcuts and silent fallbacks, generality, code quality and bloat, including
   overlong docs. Must-fix items are fixed and re-reviewed before merging. Review items whose only concern is breakage
@@ -133,7 +152,7 @@ paper's rule from memory.
 - Generators (tests check staleness): `python -m tensor_engine.claims --write`,
   `python -m tensor_engine.claims.solver_certificates --write`, `python -m tensor_engine.claims.coefficient_certificates
   --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`; behaviour goldens: `python tools/behaviour_dump.py <section> --update`.
-- Tests: `python -m pytest -n 8 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow`, `reference` (README).
+- Tests: `python -m pytest -n 4 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow`, `reference` (README).
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.
 - Docs: `docs/todo.md` (prioritised, keep current), `docs/done.md`, `docs/findings.md` (current beliefs and open
   questions, with an index into `docs/findings_log.md`, newest first: add an entry when validation contradicts or

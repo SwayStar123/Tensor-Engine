@@ -16,7 +16,8 @@ from .base import Dependence, Primitive, passes, rescaled
 ALIGNED_CHANGES = Stated(
     "feature-reduction trained-change coherence",
     "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
-    "bound, not derived; its init sum's coherence is derived, `FeatureReduce.init_parity`)")
+    "bound, not derived; its init sum's coherence is derived, `FeatureReduce.init_parity`)",
+    consequence=("equicorrelated_sum",))
 
 
 def linear_reduction_forward(x, size, factor, how="independent"):
@@ -33,6 +34,7 @@ class FeatureReduce(Primitive):
     kind = "feature_reduce"
     claims = ("EQUICORRELATED_SUM",)
     affine = True
+    equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (ALIGNED_CHANGES,)
@@ -120,6 +122,10 @@ class FeatureReduce(Primitive):
             if axis in reduced:
                 centered[0][axis] = None
         return grads, centered
+
+    def copy_flow(self, op, copies):
+        # a keepdim's new singleton dim is no copy axis
+        return super().copy_flow(op, copies) & {dim.name for dim in op.inputs[0].dims}
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean

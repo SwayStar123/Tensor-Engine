@@ -144,6 +144,9 @@ theorem MlpMuon.evaluate_eq :
     evaluateStreams true MlpMuon.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0 = some (Mlp2.vals, [], true, 1) := by
   decide +kernel
 
+theorem MlpMuon.evaluates : EvaluatesTo 1 MlpMuon.ops Mlp2.vals :=
+  evaluatesTo_of_run (S := []) (k := 1) (by decide +kernel)
+
 /-- Rank-capped Muon: the same exponents (the hidden matrix's smaller step compensating the capped rank). -/
 theorem MlpMuon.evaluate_eq_rank :
     evaluateStreams true MlpMuon.opsRank (inputVals 1) MAX_STREAM_ITERATIONS [] 0

@@ -11,17 +11,22 @@ import pytest
 import torch
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import USES_RANK, Assumptions
-from tensor_engine.calculus import ADAM, MUON, Chain, Elementwise, Orthogonal, executed_transforms, transform_named
+from tensor_engine.assumptions import USES_RANK, Assumptions, Structure
+from tensor_engine.calculus import (ADAM, MUON, Chain, Elementwise, OneUseDirection, Orthogonal, executed_transforms,
+                                   transform_named)
+from tensor_engine.claims import update_norms as update_norm_claims
+from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
 from tensor_engine.linear_filter import Filter
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
 from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
-                                        ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON, POST_MOMENT_SHARED_DAMPING,
-                                        SIGN_FULL_RANK, SIGN_RANK_ONE_STEP, SIGN_SHARED_INPUT, Balanced,
-                                        Clipped, PostSecondMoment, SignOrthogonal, UnitRMS, clip_factor,
-                                        score_clip_factors)
+                                        DENSE_RANK_ONE_FACTOR, ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON,
+                                        POST_MOMENT_SHARED_DAMPING, SIGN_FULL_RANK, SIGN_RANK_ONE_STEP,
+                                        SIGN_SHARED_INPUT, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS,
+                                        clip_factor, score_clip_factors)
+from tests.patching import patch_claim, with_constants, without_facts
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -238,7 +243,10 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
     matrix is diluted to fan_in - min(fans)/2 (as Adam's sign), but a matrix with a fixed fan is not diluted at all
     (the readout keeps n^-1 where Adam's sign drops to n^-1/2)."""
     assert Balanced().cap == USES_RANK and BALANCED_FLAT_SPECTRUM in Balanced().assumes
-    assert BALANCED_FLAT_SPECTRUM not in Balanced(rank="one").assumes and Balanced(rank="full").cap is None
+    assert Balanced(rank="one").assumes == (DENSE_RANK_ONE_FACTOR,) and Balanced(rank="full").cap is None
+    one_pass = Balanced(rank="one", iterations=1)      # the sign fact is proved for three normalisations or more
+    assert one_pass.structure == Structure.FLAT and one_pass.assumes == (BALANCED_FLAT_SPECTRUM,)
+    assert Balanced(tau=0, iterations=1).one_use_direction is None
     for pos in (ONE, n):
         graph = mlp(pos)
         rules = parameterize(derive_for(graph, BALANCED), BALANCED)
@@ -253,12 +261,86 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
     assert lrs(mlp(), BALANCED) == lrs(mlp(), Chain(Balanced(rank="one")))
 
 
+def test_balanced_rules_read_their_proved_facts(monkeypatch):
+    """The rank cap is `step_rank_at_most_gradient_rank`; the rank-one aligned structure with its exact flat spectrum,
+    and the first step on a one-use gradient (a sign step, its declared one-use direction at tau = 0), are
+    `rank_one_step_is_sign_outer_product`: without a fact the rule does not assume what it proves (the first step is
+    read on the gradient's draw)."""
+    graph, one = mlp(), Balanced(rank="one")
+    x = Stat(1.0)
+    one_use = GradientLaw(16, dense_columns(16, 1, x), 1.0, Stat(0.1), 1.0, True, x)
+    assert (Balanced(rank=n).cap, one.cap, one.structure) == (n, ONE, Structure.ALIGNED)
+    assert one.assumes == (DENSE_RANK_ONE_FACTOR,)
+    assert Balanced().first_step(one_use, BETAS) == Elementwise().first_step(one_use, BETAS)
+    assert Balanced(tau=0).one_use_direction is OneUseDirection.SIGN
+    capped = lrs(graph, BALANCED)
+    patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
+                without_facts(BALANCED_RANK_ONE_SIGN, "rank_one_step_is_sign_outer_product"))
+    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (BALANCED_FLAT_SPECTRUM,))
+    assert Balanced().first_step(one_use, BETAS) == drawn_step(one_use, Balanced(), BETAS)
+    assert Balanced(tau=0).one_use_direction is None
+    patch_claim(monkeypatch, update_norm_claims, "BALANCED_DIAGONAL",
+                without_facts(BALANCED_DIAGONAL, "step_rank_at_most_gradient_rank"))
+    assert Balanced(rank=n).cap is None and one.cap is None and Balanced().cap is None
+    assert lrs(graph, BALANCED) != capped
+
+
+def test_balanced_reads_its_sign_iterations_from_the_claim(monkeypatch):
+    """The sign outer product holds from claim `balanced_rank_one_sign`'s ``sign_iterations`` normalisations on."""
+    one = Balanced(rank="one", iterations=3)
+    assert BALANCED_RANK_ONE_SIGN.value("sign_iterations") == 3 and one.structure == Structure.ALIGNED
+    patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
+                with_constants(BALANCED_RANK_ONE_SIGN, sign_iterations=5))
+    assert (one.structure, one.assumes) == (Structure.FLAT, (BALANCED_FLAT_SPECTRUM,))
+
+
+@pytest.mark.parametrize("graph", [mlp(), deep_transformer()], ids=["mlp", "deep_transformer"])
+def test_balanced_rank_one_coefficients_do_not_depend_on_reaching_the_sign_outer_product(graph):
+    """One normalisation leaves sign(a) (b / RMS b)^T, rank one, read flat with cap 1, whose gain fan_in is the aligned
+    one (`rules.update_gains`, claims.FLAT_UPDATE_ACTION): every coefficient (multiplier, init std, lr, eps, weight
+    decay, betas, exposure) equals the sign outer product's; only what they rest on (`Rule.assumes`) differs."""
+    import dataclasses
+    rules = {k: parameterize(derive_for(graph, opt), opt)
+             for k, opt in ((k, Chain(Balanced(rank="one", iterations=k))) for k in (1, 3))}
+    assert Balanced(rank="one", iterations=1).structure == Structure.FLAT
+    assert rules[1].keys() == rules[3].keys()
+    for name, rule in rules[1].items():
+        assert dataclasses.replace(rule, assumes=()) == dataclasses.replace(rules[3][name], assumes=()), name
+    assert any(rule.assumes != rules[3][name].assumes for name, rule in rules[1].items())
+
+
 def test_balanced_settings_validation_and_sides():
     assert Balanced().transposed() == Balanced(side="out") and Balanced(side="out").transposed() == Balanced()
     assert Balanced().vectors() == Elementwise(memory_class="fixed")
     for bad in (dict(iterations=4), dict(side="rows"), dict(rank="many"), dict(rank=Mono.of(width=-1))):
         with pytest.raises(ValueError):
             Balanced(**bad)
+
+
+@pytest.mark.parametrize("side", ["in", "out"])
+def test_balanced_rank_one_dilution_follows_the_last_normalised_side_and_the_tau_mask(side):
+    """`DENSE_RANK_ONE_FACTOR` on the executed step of a rank-one a b^T: a zero of the factor along the last-normalised
+    side (b for "in", a for "out") leaves unit RMS (sqrt(n / n_b) sign(a) sign(b)^T), while an entry of the other factor
+    below tau x its mean masks a row and dilutes the step's mean square to kept / m."""
+    last, other = (torch.tensor([1.0, 2.0, -1.0]), torch.tensor([1.0, -2.0, 0.5, 3.0]))
+    last, other = (last, other) if side == "in" else (other, last)
+
+    def step(last, other):
+        a, b = (other, last) if side == "in" else (last, other)
+        return Balanced.balance(torch.outer(a, b), side=side), torch.outer(torch.sign(a), torch.sign(b))
+
+    sparse = last.clone()
+    sparse[1] = 0.0
+    out, sign = step(sparse, other)
+    assert torch.allclose(out, math.sqrt(last.numel() / (last.numel() - 1)) * sign)
+    assert out.pow(2).mean().item() == pytest.approx(1.0)
+    tiny = other.clone()
+    tiny[1] = 1e-6
+    out, sign = step(last, tiny)
+    keep = torch.ones_like(other)
+    keep[1] = 0.0
+    assert torch.allclose(out, sign * (keep[:, None] if side == "in" else keep[None, :]))
+    assert out.pow(2).mean().item() == pytest.approx((other.numel() - 1) / other.numel())
 
 
 # ----- Balanced: execution and its walk pieces -------------------------------------------------------------------------
@@ -709,6 +791,7 @@ def test_score_clip_coalesces_shared_component_parameters_and_clips_exactly():
     from tensor_engine.score_clip import ScoreClip, clip_plan
     from tensor_engine.torch_model import GraphModel, Shape
 
+    torch.manual_seed(0)       # the model's init draws from the global generator
     graph, score = _concatenated_score(shared_parts=True)
     plan = clip_plan(graph, score)
     assert [(name, share) for name, _, share, _ in plan.entries] == [("W_q", 0.5), ("W_k", 0.5)]
@@ -722,7 +805,8 @@ def test_score_clip_coalesces_shared_component_parameters_and_clips_exactly():
     model(None, inputs={"x": values})
     assert clip.apply() == {"score": 1}
     after = model(None, inputs={"x": values}, record=True)[1]["score"][0]
-    assert torch.allclose(after, before * (tau / before.abs().max()), rtol=1e-5, atol=1e-8)
+    # exact up to float32 rounding of the rescaled weights' sums, whose error scales with the score scale, not entrywise
+    assert torch.allclose(after, before * (tau / before.abs().max()), rtol=0, atol=8 * torch.finfo(torch.float32).eps * tau)
 
 
 def test_score_clip_rejects_conflicting_shared_component_actions():
@@ -945,6 +1029,10 @@ def test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier
     assert clip_factor(Mono.of(width=-1)) == ONE
     from tensor_engine.score_clip import ScoreClip
     assert ScoreClip.assumes == (CLIP_AS_MULTIPLIER,)
+
+
+def test_clip_factors_are_empty_without_a_score():
+    assert score_clip_factors(derive_for(mlp(), MUON)) == {}
 
 
 def test_deepseek_v41_assignment_conforms_on_the_transformer():

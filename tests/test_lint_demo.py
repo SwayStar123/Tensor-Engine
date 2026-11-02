@@ -9,11 +9,11 @@ import pytest
 import torch
 
 from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
-from tensor_engine import ADAM, lint, linting
+from tensor_engine import ADAM, lint
 from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
 from tests.test_community_model_corpus import require_pinned
-from tests.test_lint import rounding_bounds
+from tests.test_lint import dead_whole, rounding_bounds
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -126,7 +126,7 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
     alone, or any one parameter of a direction alone, does not."""
     require_pinned("transformers")
     model = traced("hf_llama")
-    _, whole = linting.dead(model)
+    whole = dead_whole(model)
     directions = [(vector, scope) for g in gauges(model.graph, ADAM, ignored=whole)
                   for vector, scope in zip(g.basis, g.scopes)]
     assert len(directions) == 7 and {scope for _, scope in directions} == {None, "layer", STREAM}

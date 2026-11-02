@@ -1,0 +1,17 @@
+import TensorEngine.Generated.UniformInTime
+import TensorEngine.Proofs.UniformInTime.Final
+
+/-! The long-training headlines as the engine's claims. -/
+
+namespace TensorEngine
+
+theorem uniform_in_time_identity_holds : uniform_in_time_identity :=
+  UniformInTime.Tanh.uniform_in_time
+
+theorem uniform_in_time_order_one_identity_holds : uniform_in_time_order_one_identity :=
+  UniformInTime.Tanh.uniform_in_time_order_one
+
+theorem feature_learning_identity_holds : feature_learning_identity :=
+  UniformInTime.Tanh.feature_learning_first_step
+
+end TensorEngine

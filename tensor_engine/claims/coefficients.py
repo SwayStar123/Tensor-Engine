@@ -404,8 +404,9 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     for fact in (activation.readout_bracket.measurable, activation.readout_bracket.reflection,
                  activation.readout_bracket.nonnegative_halfline, activation.readout_bracket.abs_bound)
 )) + tuple(
-    f"Coefficients.{name}.nonzero" for name in ("MlpSgd", "MlpAdam", "MlpMuon", "DeepTransformerAdam", "MlpTanhAdam",
-                                                "MlpSiluSgd", "MlpSigmoidMuon", "MlpGeluAdam")
+    f"Coefficients.{name}.nonzero" for name in ("MlpSgd", "MlpAdam", "MlpMuon", "DeepTransformerAdam",
+                                                "DeepTransformerSgd", "MlpTanhAdam", "MlpSiluSgd", "MlpSigmoidMuon",
+                                                "MlpGeluAdam")
 )
 
 # the claims, exported by name from `tensor_engine.claims`

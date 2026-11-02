@@ -151,6 +151,20 @@ def test_pool_delta_channels():
     assert rules.delta(op, [Mono(), Mono()], [None, None], None, ctx) == []
 
 
+def test_pool_value_change_keeps_the_values_common_part():
+    """Without aligned activations the weights average the values' change like the values (beta = 1/2: r^-1/4), not
+    as a CLT sum (beta = 1: r^-1/2), and say so."""
+    g, op = _pool_graph()
+    dx = Mono.of(width=F(-1, 2))
+    clt, kept = (rules.delta(op, [Mono(), Mono()], [dx, None], None,
+                             _Ctx(Assumptions(activation_alignment="independent", value_independence=beta)))
+                 for beta in ("1", "1/2"))
+    assert clt == [dx - R / 2] and kept == [dx - R / 4]
+    assert of(op).stated(op, Assumptions(activation_alignment="independent", value_independence="1/2"))[-1].name == (
+        "value-change coherence")
+    assert of(op).stated(op, Assumptions(value_independence="1/2")) == of(op).assumes
+
+
 def test_pool_builder_checks_overlap_dims():
     g = Graph()
     d, d2, block = g.dim("d", width=1), g.dim("d2", width=1), g.dim("block")
@@ -684,12 +698,11 @@ def test_stop_gradient_blocks_the_gradient_only():
 
 # ----- predictions (unit scaling) --------------------------------------------------------------------------------------
 
-def test_visibility_moments_reduce_to_the_plain_masks():
-    S0, M0 = attend_moments(6, 1.0, "causal")
-    S1, M1 = Visibility("causal").moments(6, 1.0)
-    assert abs(S0 - S1).max() < 1e-12 and abs(M0 - M1).max() < 1e-12
-    S, M = Visibility("window", count=2).moments(6, 0.0)
-    assert S[0] == 1.0 and abs(S[3] - 0.5) < 1e-12                    # 1 then 2 equal keys
+def test_visibility_moments_read_each_rows_visible_keys():
+    S, M, _ = attend_moments(6, 6, 0.0, Visibility("causal"))
+    assert all(abs(S[t] - 1 / (t + 1)) < 1e-12 for t in range(6)) and M[1, 4] == 1 / 5     # rows 1, 4 share 2 of 2 x 5
+    S, M, _ = attend_moments(6, 6, 0.0, Visibility("window", count=2))
+    assert S[0] == 1.0 and abs(S[3] - 0.5) < 1e-12 and M[0, 3] == 0      # 1 then 2 equal keys; disjoint windows
     joint = Visibility.join([Visibility("window", count=2), Visibility("blocks", block=2)])
     assert joint.keys(8) == 8 + 4 and joint.mask(8)[5].sum() == 2 + 2
 
@@ -918,3 +931,29 @@ def test_the_compressed_block_derives_without_issues(traced, optimizer):
     # the sink, the positional bias and the norms' gains are vector parameters: a width-independent lr under Adam
     for name in ("blocks.0.attn.sink", "blocks.0.attn.ape"):
         assert r[name].init_std is None and r[name].lr.get("width") == 0
+
+
+def _scaled_window_attention(scaled: bool):
+    g = Graph()
+    d, hd = g.dim("d", width=1), g.dim("hd")
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+    masked = g.keymask(g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores"), "masked",
+                       "window", count=2)
+    if scaled:
+        masked = g.scale(masked, Mono(), "scaled")
+    probs = g.softmax(masked, "probs", mask="none")
+    g.loss(g.linear(g.attend(probs, g.linear(h, hd, "W_v"), "att"), g.dim("c"), "out"))
+    return g
+
+
+def test_a_softmax_reads_the_key_mask_visibility_through_ops_that_keep_masked_logits():
+    """The visibility the key mask notes reaches the softmax through a positive scale (`Primitive.hidden_after` KEPT,
+    `softmax.noted_visibility`): at a unit factor the attention's prediction is the unscaled one's."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    predicted = []
+    for scaled in (False, True):
+        g = _scaled_window_attention(scaled)
+        d = derive_for(g, ADAM)
+        model = GraphModel(g, d, parameterize(d, ADAM), Shape({"feats": 8, "d": 16, "hd": 8, "c": 4}, {"width": 1.0}, {}))
+        predicted.append(model.predicted_rms(6)["att"])
+    assert predicted[0] == predicted[1]

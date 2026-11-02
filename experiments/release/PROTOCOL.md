@@ -91,6 +91,60 @@ minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the b
   3-seed ranges. Otherwise the sign and size of the gap are reported.
 - A diverged run counts as loss = ∞.
 
+## Noise floor and power (derived; changes no arm, gate, grid or seed count)
+
+Notation: x = log₂ lr, h = ½ octave, L(x) ≈ L* + κ(x − x*)²/2 near the optimum, d = x* − (fit centre), s seeds per
+fitted point, σ = std of final val loss across seeds at fixed lr after removing each seed's common shift (a seed sets
+init and data order, so its lrs share a shift, which cancels in a vertex fit with the same seeds at every point, and a
+tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over twice the loss rise one grid step away.
+
+- **Vertex SE (small noise).** δx̂ = [(ε₋ − ε₊) − (2d/h)(ε₋ − 2ε₀ + ε₊)]/(2κh), so
+  SE(x̂)² = σ²(1 + 12d²/h²)/(2sκ²h²) = r²h²(1 + 12d²/h²)/(2s). Valid while the second difference's noise
+  √(6/s)·σ ≪ κh² (Monte Carlo, `python -m experiments.optimum_power`: within 5 % at r ≤ 0.1, about +25–45 % at
+  r = 0.25, ×2–3 at 0.5).
+- **Seeds to separate two optima Δ octaves apart** (size α, power 1 − β, equal σ, κ):
+  s ≥ (z₁₋α/₂ + z₁₋β)² r²h²(1 + 12d²/h²)/Δ²; at 5 % / 80 %, h = ½, d = 0: s ≥ 1.96 r²/Δ².
+- **The protocol's estimator** (seeds 2, 3 run at seed 1's best ± 1; the fit takes best ± 1 of the seed-averaged
+  curve, whose other points carry seed 1 only) is outside the small-noise regime at realistic r. Monte Carlo SE
+  (octaves, per-seed shift 1σ): r = 0.25 / 0.5 / 1 → 0.075 / 0.17 / 0.32 at s = 3; 0.042 / 0.12–0.16 / 0.31 at
+  s = 16. Extra seeds at best ± 1 buy little once r ≳ 0.5, because the fit mixes in seed-1-only points. At s = 3,
+  the Δ resolvable at 5 % / 80 % is 2.8·√2·SE ≈ 1.2 r octaves.
+- **Gate 2.1 under its null** (optimum truly fixed, σ of the narrowest width at all four), per architecture, at
+  r = 0.25 / 0.5 / 0.75 / 1: P(range > 0.75) = 0 / 1–4 % / 14–19 % / 33–36 %, P(|slope| > 0.25) =
+  0 / 0.3 % / 3 % / 8 %. **At r ≳ 0.75 the 3 pre-registered seeds make gate 2.1 fail by noise alone** in about
+  1 of 3 pilots (two architectures); the decision is the user's.
+- **Claim rule** (gate 2.3 is its one-sided form): "match" iff |mean gap| ≤ larger 3-seed range, E[range₃] = 1.69σ.
+  P(match) at a true gap δ = 0 / 1 / 2 / 3 / 4 σ: 0.95 / 0.85 / 0.55 / 0.24 / 0.06 (s = 3);
+  1.00 / 1.00 / 0.98 / 0.73 / 0.27 (s = 10). The rule cannot resolve δ ≲ 3σ, and **more seeds make it more
+  lenient** (E[range_s] grows with s), so no seed count fixes it; a standard-error rule would. Decision for the user.
+- **Blur of a measured optimum in loss.** Excess loss κ·E(x̂ − x*)²/2 = σ·SE²/(2rh²): ≈ 0.18 σ·r at s = 3, so
+  misplacing the lr by its own noise costs < σ for r ≤ 1. The Engine target uses P's seed-1 grid argmin
+  (`sweep.proxy_lr`), not the fitted optimum: quantisation alone costs ≤ κh²/8 = σ/(8r).
+
+**Where σ comes from** (task 17 parts 1–3, `experiments/width_butterfly.py`; toy-sized, stated not proven here).
+σ² = σ²_init + σ²_data + σ²_prec.
+- Loss noise is first order in function divergence: L(f_a) − L(f_b) = ⟨∇_f L, f_a − f_b⟩ + O(D_f²), and ∇_f L ≠ 0 at
+  a trained net's val loss (softmax − label ≠ 0), so σ_L = c·D_f with c a task statistic (assumption: smooth L,
+  generic direction); only the mean shift is O(D_f²).
+- σ_init: engine ∝ n^-½ at step 300 (same-data seed null D_f slope −0.45), SP not (−0.15 fixed lr); at saturation it
+  fell like n^-0.38 (64-512), not n^-½, so σ²_init ∝ n^-0.76. σ_data: the TP limit is deterministic given the data,
+  not across data orders, so σ_data has no width taming (prediction). Engine: σ²(n) = σ²_data + a²·n^-0.76 (measured
+  exponent, 64-512; the rate after init is assumed, not computed by the engine), so the narrowest W width still sets
+  gate 2.1's noise; κ width-independent is the transfer assumption itself.
+- σ_prec: every release run is non-deterministic bf16 (`deterministic: False` outside 0.2 / 1a.3). Rounding seeds a
+  divergence (~√K·u for reordered K-term sums, ~2√u after Adam's first step) that grows: on the toy, bf16-vs-fp32 D_f
+  was 0.09 of the seed null at step 300 and saturated at 0.79 of it by step ~3000 at every width (10k-step addendum),
+  so over a release horizon σ_prec ≈ 0.8 σ_init: a rerun of the same seed is a nearly independent draw, not a
+  replicate. Gate 1a.3's 1e-3 tolerance over 60 steps is predicted to hold unless an fp32 escape fires; unmeasured
+  at release widths (the CPU toy's escapes grow with width).
+
+**Plugging in the pilot.** σ and κ are task statistics; the engine does not supply them. κ̂ = 2a of the parabola fit
+(1a.2 gives it, seed 1 only, so no σ̂). σ̂ first comes from Stage 2: the lr × seed two-way residuals of P's 9 × 3 grid
+(16 df) and of each W landscape at best ± 1 (4 df). With r̂ = σ̂/(κ̂h²), read SE, gate 2.1's false-fail rate and seeds
+from above, or rerun the Monte Carlo at r̂. Illustration only, not a
+measurement: σ = 0.005 nats and +0.02 nats one octave off (κ = 0.04) give r = 0.5, SE ≈ 0.17 octaves, gate 2.1
+false-fail 1–4 %, Δ ≈ 0.65 octaves resolvable with 3 seeds.
+
 ## Exploratory arm: cross-architecture constants (not part of the headline claim)
 
 **Question.** Can base constants tuned on the Llama proxy be used directly on the DeepSeek proxy? Both use the same
@@ -310,6 +364,12 @@ array element when any trainer exits with the checkpoint code.
   measure the model. On both release models it raises today: Llama's fused SDPA internals are unobservable, and
   DeepSeek fails with "delta keymask: non-finite or negative RMS". That is reported to the engine (P0.10) and
   recorded in the coord JSON. The RMS-slope criteria are unchanged.
+- 2026-10-29: added "Noise floor and power", a power analysis derived from task 17 (pathwise precision) and checked by
+  `experiments/optimum_power.py`. Reason: the seed count behind gates 2.1 / 2.3 had no stated power. It changes no
+  arm, gate, grid or seed count; where it finds them under-powered it says so for the user to decide.
+- 2026-10-31, before any stage ran: the σ_init law in "Where σ comes from" now carries the measured n^-0.38 (σ² ∝
+  n^-0.76) instead of n^-½, says the rate after init is assumed, and marks the gate 1a.3 fp32-escape prediction
+  unmeasured at release widths. Changes no arm, gate, grid or seed count.
 - 2026-10-31, before any stage ran: the μP arm's code is corrected to its registered definition (TP5 Table 3,
   base-width form). Against the constant-std SP init, hidden init variance ÷ ñ and output ÷ ñ²; the code had kept
   hidden constant and divided the output variance by ñ only. The arm row said "output init var ÷ ñ", which is Table 3

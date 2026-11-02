@@ -70,10 +70,12 @@ from .. import lineage
 from ..rulelang import semantics
 from ..assumptions import LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, Stated
 from ..capture import Law
+from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, mono_max
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
+    from ..provenance import Parity
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
@@ -208,6 +210,30 @@ def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None 
 
 
 @dataclass(frozen=True)
+class Averaging:
+    """One input x of an op read as x_bar = sum_j p_j x_j over ``keys`` positions, p_j >= 0 summing to 1, one shared
+    vector per entry of ``rows`` (dims; empty: one row). ``energy_claim`` bounds ms(x_bar) (under ``correlation``),
+    ``gradient_claim`` gives the gradient at x_j as p_j times the output's; both carry `PROBABILITY_WEIGHTS`, which an
+    op whose weights need not sum to 1 (a sink, a sigmoid, a per-coordinate weight) cannot claim. ``law`` is the
+    centred Gaussian law of x_bar; ``weights`` and ``positions`` name p and j in reports."""
+    producer: str
+    keys: Mono
+    rows: tuple
+    gradient_claim: Claim
+    energy_claim: Claim
+    correlation: str
+    law: str
+    weights: str
+    positions: str
+
+    def __post_init__(self):
+        for claim in (self.gradient_claim, self.energy_claim):
+            if PROBABILITY_WEIGHTS not in claim.facts:
+                raise ValueError(f"averaging of {self.producer}: claim {claim.name} is not stated for weights that sum "
+                                 f"to 1 (fact {PROBABILITY_WEIGHTS!r})")
+
+
+@dataclass(frozen=True)
 class MixingBound:
     """An executed stream mixing's transport, column defect, and whether copy contraction is quantified."""
     stated: Stated
@@ -307,6 +333,18 @@ class Primitive:
 
     def eps_moment(self, op: Op, ins: list[Mono]) -> Mono | None:
         """The scale of the quantity this op adds a fixed epsilon to, from its inputs' scales (None: no epsilon)."""
+        return None
+
+    def renormalises_output(self, op: Op) -> bool:
+        """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
+        by (so mean square c^2 m / (m + eps)): at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). Every
+        primitive with this property answers (the RMS norm, a residual that renormalises its sum);
+        `attainment.InitStructure` also requires m not identically zero; m >= eps beyond that is the stated
+        `norm eps dominance`."""
+        return False
+
+    def averaging(self, op: Op, i: int) -> Averaging | None:
+        """How input i enters the output when the op weights and sums it over positions (None: it does not)."""
         return None
 
     def numeric_scales(self, op: Op, graph) -> dict[str, tuple[Mono, str]]:
@@ -415,6 +453,12 @@ class Primitive:
         (`rescaling.gauges`) and, through `Rescaling.homogeneous`, the score clip (`score_clip.scaling_param`).
         Default: every slot pinned, so an op without a rule of its own can hide a gauge but never invent one."""
         return rescaled(op, {})
+
+    def linear_inputs(self, op: Op) -> tuple:
+        """Where the output is linear (additive and homogeneous), the rest fixed: `Rescaling` slots (input indices,
+        `PARAM`); no second derivative there. Read by `seeded` (a pair's factors and path curvature). Default:
+        nowhere."""
+        return ()
 
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
         """Input whose independent ``dims`` scales remain independent at the output; default: none."""
@@ -691,7 +735,7 @@ class Primitive:
         return False
 
     # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
-    def init_parity(self, op: Op, xs: list[dict], sweep) -> dict:
+    def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
         raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
@@ -817,12 +861,15 @@ def base_std(op: Op, ctx) -> float:
     return ctx.base_std.get(op.param.name, 1.0 if ctx.unit else of(first).base_gain(first, ctx))
 
 
+def stored_std(op: Op, ctx) -> float:
+    """Entry std of an op's stored parameter at init, from the rules (0: a zero init)."""
+    scale = ctx.init_scale(op)
+    return 0.0 if scale is None else base_std(op, ctx) * scale
+
+
 def weight_std(op: Op, ctx) -> float:
     """Entry std of an op's effective weight (multiplier x stored) at init, from the rules."""
-    scale = ctx.init_scale(op)
-    if scale is None:
-        return 0.0
-    return base_std(op, ctx) * scale * ctx.multiplier(op)
+    return stored_std(op, ctx) * ctx.multiplier(op)
 
 
 def every_entry(table, test) -> bool:
@@ -899,12 +946,14 @@ def finite_keys(op, ctx) -> int:
     return ctx.position_count(op.attrs.get("position_count"))
 
 
-def require_square_first_step(op, keys: int, seq_len: int) -> None:
-    """Reject attention whose source axis has a different extent than its queries (unequal extents, windows, appended keys):
-    no source-axis covariance is derived for it."""
-    if keys != seq_len:
+def first_step_keys(op, sc, source) -> int:
+    """An attention op's key count (`finite_keys`), checked against its key-side operand's position extent (``source``, a
+    `step_constants.Stat`)."""
+    keys = finite_keys(op, sc.ctx)
+    if sc.extent(source) != keys:
         raise UnsupportedFirstStepError(
-            op.kind, op, f"unequal query/source extents ({seq_len} queries, {keys} keys) have no derived first-step constants")
+            op.kind, op, f"its key-side operand has {sc.extent(source)} positions but the op counts {keys} keys")
+    return keys
 
 
 def mix(a: Moments, b: Moments) -> Moments:

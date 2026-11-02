@@ -6,8 +6,9 @@ import math
 from fractions import Fraction
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
+from ..assumptions import LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
+from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
@@ -85,7 +86,7 @@ class Norm(Primitive):
         # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES,
                                               x=L2_SHIFT, mean=ONE_, noise=ONE_)))
-    claims = rule_set.claims()
+    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)     # LayerNorm's centring (predict, first_step)
 
     builders = ("norm",)
 
@@ -110,7 +111,7 @@ class Norm(Primitive):
         return grads, centered
 
     def stated(self, op, assumptions=None):
-        return self.assumes + ((LAYER_NORM_IID,) if op.attrs.get("norm_kind", "rms") == "layer" else ())
+        return self.assumes + ((LAYER_NORM_UNCORRELATED,) if op.attrs.get("norm_kind", "rms") == "layer" else ())
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
@@ -165,7 +166,8 @@ class Norm(Primitive):
 
     def dependence(self, op):
         # the gain's RMS by construction, eps's attenuation reading the centred moment as of uncorrelated entries; a
-        # layer norm passes its input's cross-position correlation, which centring changes (LAYER_NORM_IID, stated)
+        # layer norm passes its input's cross-position correlation, which centring changes
+        # (LAYER_NORM_UNCORRELATED, stated)
         return Dependence()
 
     def lineage(self, op, ins, sweep):
@@ -199,6 +201,10 @@ class Norm(Primitive):
 
     def eps_dominated(self, op, z):
         return z[0]
+
+    def renormalises_output(self, op):
+        fresh = op.param is None or not (op.param.zero_init or op.param.pretrained)     # a gain starts at a constant
+        return op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
 
     def eps_moment(self, op, ins):
         # a clamp at eps binds where ||x||^2 ~ eps^2: the same exponent test as an added eps (both are constants)
@@ -269,7 +275,7 @@ class Norm(Primitive):
         if kind != "l2":
             _feature_statistics(op)
         n = reduction_count(op, ctx)
-        ms = xs[0][0] ** 2 * (1 - 1 / n) if kind == "layer" else xs[0][0] ** 2
+        ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
         eps = _eps(op, ctx)
         if op.attrs.get("clamp"):      # x / max(||x||, eps): ||x||^2 = n ms
             attenuation = math.sqrt(ms) / max(math.sqrt(n * ms), eps) if ms else 0.0
@@ -298,9 +304,8 @@ class Norm(Primitive):
         _feature_statistics(op)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
-        # LayerNorm centres n iid coordinates, so its expected centred second
-        # moment is E[x^2](1 - 1/n); RMSNorm uses the uncentred moment.
-        ms = x.rms ** 2 * (1 - 1 / n) if kind == "layer" else x.rms ** 2
+        # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
+        ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
         r = ms / (ms + eps)
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
         parameter_map = op.attrs.get("parameter_map")
@@ -314,9 +319,10 @@ class Norm(Primitive):
         # y includes epsilon attenuation.  The input Jacobian needs the gains,
         # not that attenuation a second time.
         gain = fixed_gain * mapped_gain
-        # RMSNorm removes r(2-r)/n of an independent gradient's energy.  LayerNorm
-        # additionally projects out the constant direction, giving
-        # (1 + r(2-r))/n.  Here r = ms/(ms+eps), with centred ms for LayerNorm.
+        # RMSNorm removes r(2-r)/n of an uncorrelated gradient's energy (claim `rms_norm_backward_lower_init`);
+        # LayerNorm also projects out the constant direction: its (1 + r(2-r))/n is NOT derived from a claim.
+        # r = ms/(ms+eps) and 1/sqrt(ms+eps) take the expected (centred) ms: a concentration step, O(1/sqrt n) at
+        # fixed width.
 
         def backward(g):
             removed = (1 + r * (2 - r)) / n if kind == "layer" else r * (2 - r) / n
