@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.VardimReal.Exchange
 import TensorEngine.Proofs.VardimReal.Reduction
+import TensorEngine.Proofs.Limits.Defs
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal
@@ -19,6 +20,21 @@ private theorem abs_sum_le_norm {d : ℕ} (v : Vec d) :
   rw [← EuclideanSpace.real_norm_sq_eq] at hh
   apply (sq_le_sq₀ (abs_nonneg _) (mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _))).1
   simpa only [sq_abs, mul_pow, Real.sq_sqrt (Nat.cast_nonneg d)] using hh
+
+/-- An ℓ¹-Lipschitz test is pseudo-Lipschitz of degree 1 (sup norm). -/
+theorem pl1_of_lipschitz {k : ℕ} {Lψ : ℝ} {ψ : (Fin k → ℝ) → ℝ} (hLψ : 0 ≤ Lψ)
+    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) : Limits.PseudoLipschitz ψ (Lψ * k) 1 := by
+  intro u v
+  have hs : ∑ j, |u j - v j| ≤ k * ‖u - v‖ := by
+    calc ∑ j, |u j - v j| ≤ ∑ _j : Fin k, ‖u - v‖ :=
+          sum_le_sum fun j _ => by simpa [Real.norm_eq_abs] using norm_le_pi_norm (u - v) j
+      _ = k * ‖u - v‖ := by simp
+  have h1 : (1 : ℝ) ≤ (1 + ‖u‖ + ‖v‖) ^ 1 := by
+    rw [pow_one]
+    linarith [norm_nonneg u, norm_nonneg v]
+  calc |ψ u - ψ v| ≤ Lψ * (k * ‖u - v‖) := (hψ u v).trans (mul_le_mul_of_nonneg_left hs hLψ)
+    _ = Lψ * k * 1 * ‖u - v‖ := by ring
+    _ ≤ _ := by gcongr
 
 /-- Centering cancels ψ(0); the two terms control coordinate errors and the denominator change. -/
 theorem vector_average_comparison {a A T : ℕ} (h : a ≤ A) (ha : 0 < a) (hA : 0 < A)
@@ -656,6 +672,7 @@ theorem tanh_coupling_witness :
     (by norm_num : (0 : ℝ) ≤ 1) P.toLipschitzProgram η hη hhalf hηlim false (fun u => ∑ j, u j) hψ
   exact ⟨irrational_sqrt_two, by norm_num, he, hc⟩
 
+#print axioms pl1_of_lipschitz
 #print axioms measurable_empiricalAverage
 #print axioms cropSeed_measurePreserving
 #print axioms vector_average_comparison
