@@ -458,19 +458,21 @@ Blocks.blockLimit Blocks.CDC.fourExpansion.blocks 1
 
 CDC_MASTER_REAL_RATIOS = Claim(
     name="cdc_master_real_ratios",
-    used_by=("tp/gaussian.py GaussianMatrix's VarDim limit (rho = n_out / n_in, so t_B and gamma_B), checked at one "
-             "three-instruction program at rho = (sqrt 2, 1) (float 1/sqrt 2) against the claim's evaluator, both "
-             "classes (tests/test_claims_vardim_real.py). No rule consumes this claim."),
+    used_by=("tp/gaussian.py GaussianMatrix's VarDim limit (rho = n_out / n_in, so t_B and gamma_B): its hat variances "
+             "t_B E[X^2], Gram entries E[x x'] and the energies tp/series.py reads as RMS, checked at one "
+             "three-instruction program at rho = (sqrt 2, 1) (float 1/sqrt 2) against the claim's evaluator on the "
+             "tanh and energy tests, both classes, with a wrong-ratio control "
+             "(tests/test_claims_vardim_real.py). No rule consumes this claim."),
     statement=(
         "For an engine CDC program (VardimReal.execute) whose first T inputs ignore the moments, with "
-        "sigma_k*phi_k(0,.) and the test psi l1-Lipschitz, every width sequence with n_c(m)/m -> rho_c > 0 has its "
+        "sigma_k*phi_k(0,.) and the test psi l1-Lipschitz (pseudo-Lipschitz of degree 1 suffices, e.g. the energy x^2), every width sequence with n_c(m)/m -> rho_c > 0 has its "
         "class-c average of psi converge in probability to E psi(Z_rho) (VardimReal.Spec.realLimit): the real-ratio "
         "Z_VarDim recursion in which instruction k is a MatMul with hat covariance t_B E[X X'] within its oriented "
         "matrix class (t_B = rho_in / rho_source, where source is the original matrix's column class) and "
         "correction coefficients gamma_B^-1 C^+ b (gamma_B = rho_out / rho_in); initial vectors are constants "
         "(sigma_0 phi_0 of the empty history). NOT covered: products of history entries (gating, attention scores) "
-        "and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz maps or tests (e.g. the energy test "
-        "x^2), moment-dependent inputs."
+        "and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz maps or tests of degree above 1, "
+        "moment-dependent inputs."
     ),
     terms=(),
     lean_identity="""
