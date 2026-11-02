@@ -68,6 +68,11 @@ theorem mxs_sum_range_le (j : ℕ) (v : ℕ → Fin T → Fin n → ℝ) :
   exact (ms_sum_range_le n j (fun l => v l i)).trans
     (mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun l _ => ms_le_mxs (v l) i) (Nat.cast_nonneg _))
 
+theorem mxs_smul {k : ℝ} (X : Fin T → Fin n → ℝ) : mxs T n (fun i a => k * X i a) = k ^ 2 * mxs T n X := by
+  simp only [mxs]
+  rw [Real.mul_iSup_of_nonneg (sq_nonneg k)]
+  exact iSup_congr fun i => ms_smul n k (X i)
+
 theorem mxs_split2 (x y : Fin T → Fin n → ℝ) (k : ℝ) :
     mxs T n (fun i a => x i a + k * y i a) ≤ 2 * mxs T n x + 2 * (k ^ 2 * mxs T n y) := by
   refine mxs_le (fun i => ?_) (by have := mxs_nonneg x; have := mxs_nonneg y; positivity)
@@ -149,6 +154,15 @@ theorem subs_eq (j : ℕ) :
     show subs S k x0 s0 j i a + k * ((S j).db (subx S k x0 s0 j) (subs S k x0 s0 j) 0 i a
       + (S j).db (subx S k x0 s0 j) (subs S k x0 s0 j) 1 i a + (S j).db (subx S k x0 s0 j) (subs S k x0 s0 j) 2 i a) = _
     rw [congrFun (congrFun ih i) a]; simp only [subsum, Finset.sum_range_succ]; ring
+
+/-- Sublayer l's base map on the moved input: b_l(x_l + s_l) − b_l(x_l). -/
+noncomputable def initProp (l : ℕ) : Fin T → Fin n → ℝ := fun i a =>
+  (S l).b (fun j c => subx S k x0 s0 l j c + subs S k x0 s0 l j c) i a - (S l).b (subx S k x0 s0 l) i a
+
+/-- The rest of sublayer l's prop channel: its change minus γ times the base map's (γ = 1 without decay; a decay that
+    scales the sublayer's output by γ leaves the rest small). -/
+noncomputable def remProp (γ : ℝ) (l : ℕ) : Fin T → Fin n → ℝ := fun i a =>
+  (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2 i a - γ * initProp S k x0 s0 l i a
 
 end
 

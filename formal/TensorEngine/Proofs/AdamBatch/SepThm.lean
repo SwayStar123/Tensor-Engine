@@ -1,6 +1,7 @@
 /- The pivots of all uses of W for a batch whose inputs act' separates (`RidgeSep`), with no rank condition on the
    inputs; for tanh with the logistic loss every batch of nonzero inputs with x_a ≠ ±x_b (a ≠ b) qualifies, including
    B > d (`sep_pivots_tanhCfg`). -/
+import TensorEngine.Proofs.AdamBatch.Exist
 import TensorEngine.Proofs.AdamBatch.FwdRel
 import TensorEngine.Proofs.AdamBatch.Ridge
 import TensorEngine.Proofs.AdamBatch.TanhBatch
@@ -71,8 +72,8 @@ lemma sep_pivots_tanhCfg : ∀ t ≤ T, ∀ b < B,
     pPiv (tanhCfg B hB ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
       (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T) (bI B d t b) := by
   obtain ⟨-, hd, -, -, -⟩ := tanh_logistic_T_hyps
-  exact sep_pivots (reg_tanhCfg hβ₂ hβ₂' hε) (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).1
-    (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη hd dact_tanhCfg
+  exact sep_pivots (reg_tanhCfg hβ₂ hβ₂' hε) ((reg_tanhCfg hβ₂ hβ₂' hε).outerPL_star T).1
+    ((reg_tanhCfg hβ₂ hβ₂' hε).outerPL_star T).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη hd dact_tanhCfg
     (fun _ _ b hb => dl_tanhCfg hys b hb _) hβ₁ hβ₁'
 
 end Tanh

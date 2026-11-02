@@ -4,19 +4,17 @@
    parameters `thStar`, limit G-var row `uStar ξ` (ξ ~ N(0, I_K)), stored limit moments `mStar`, limit events
    `zStar ξ` and limit rows `PhiF t ξ`, `PhiG t ξ`. The pair is CONSISTENT when Fs t, Gs t are the limits of the
    outer averages under this limit law: Fs t a = E QF(a, PhiF t) and Gs t b = E QG(b, PhiG t) (`Outer.outerLim`,
-   `Fform`, `Gform`). A consistent pair with Lipschitz components exists (`exists_consistent`): Fs t and Gs t are
-   defined by recursion over the events (`AdamMlp.recF`, `recG`), each from the limit of the program whose earlier outer
-   functions are already defined, using that the limit of the instructions an event reads depends only on the
-   earlier outer functions (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). -/
+   `Fform`, `Gform`). The constructed pair (`Fstar`, `Gstar`) is defined by recursion over the events
+   (`AdamMlp.recF`, `recG`), each from the limit of the program whose earlier outer functions are already defined, and
+   is consistent (`consistent_star`), using that the limit of the instructions an event reads depends only on the
+   earlier outer functions (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`); it is Lipschitz
+   (`Exist.lean`). -/
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
 import TensorEngine.Proofs.Programs.Adam.OuterRec
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
 import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
-import TensorEngine.Proofs.Programs.Outer.Basic
 
 open MeasureTheory Finset
-
-set_option linter.deprecated false
 
 noncomputable section
 
@@ -92,15 +90,15 @@ lemma idealZ_pair (u m : ℕ → ℝ) : ∀ e < E, idealZ c Fs Gs u m e = idealZ
   have := Nat.div_mul_le_self e 3
   have := Nat.mod_add_div e 3
   by_cases h0 : e % 3 = 0
-  · rw [if_pos h0, if_pos h0, h.1 (e / 3) (by omega)]
+  · rw [ite_eq_left h0, ite_eq_left h0, h.1 (e / 3) (by omega)]
     congr 1
     funext r
     have := r.isLt
     exact dd_congr _ _ _ _ _ (fun _ _ => rfl) fun e' he' => ih e' (by omega) (by omega)
-  rw [if_neg h0, if_neg h0]
+  rw [ite_eq_right h0, ite_eq_right h0]
   by_cases h1 : e % 3 = 1
-  · rw [if_pos h1, if_pos h1]
-  rw [if_neg h1, if_neg h1, h.2 (e / 3) (by omega)]
+  · rw [ite_eq_left h1, ite_eq_left h1]
+  rw [ite_eq_right h1, ite_eq_right h1, h.2 (e / 3) (by omega)]
   congr 1
   funext r
   have := r.isLt
@@ -127,7 +125,8 @@ lemma thStar_agree (s t : Fin (K T)) (hs : (s : ℕ) < min (E + 3) (K T)) (ht : 
   have hkE : k ≤ E + 3 := min_le_left _ _
   funext q
   have hpg : ∀ θ : GenX.ParG (K T), GenX.pg θ q s t = θ s t q := fun θ => by
-    unfold GenX.pg; rw [dif_pos s.isLt, dif_pos t.isLt]
+    unfold GenX.pg
+    rw [dite_eq_left s.isLt, dite_eq_left t.isLt]
   rw [← hpg (thStar c T Fs Gs), ← hpg (thStar c T Fs' Gs')]
   unfold thStar
   rw [pg_thetaStarGM_stage (aMat T) aTr _ _ _ hk q hs ht, pg_thetaStarGM_stage (aMat T) aTr _ _ _ hk q hs ht,
@@ -142,16 +141,16 @@ lemma star_agree (ξ : Fin (K T) → ℝ) :
     intro b hb
     unfold uStar eg
     by_cases hK : b < K T
-    · rw [dif_pos hK, dif_pos hK]
+    · rw [dite_eq_left hK, dite_eq_left hK]
       exact zG_lt_congr (aMat T) aTr _ (min_le_right _ _) (fun j hj => idealPhi_agree h j (by omega)) _ _
         (fun s t hs ht => thStar_agree h T s t hs ht) ξ ⟨b, hK⟩ (lt_min hb hK)
-    · rw [dif_neg hK, dif_neg hK]
+    · rw [dite_eq_right hK, dite_eq_right hK]
   have hm : ∀ b < E + 3, mStar c T Fs Gs b = mStar c T Fs' Gs' b := by
     intro b hb
     unfold mStar GenX.pg
     by_cases hK : b < K T
-    · rw [dif_pos hK, dif_pos hK, dif_pos hK, dif_pos hK, thStar_agree h T ⟨b, hK⟩ ⟨b, hK⟩ (lt_min hb hK) (lt_min hb hK)]
-    · rw [dif_neg hK, dif_neg hK]
+    · rw [dite_eq_left hK, dite_eq_left hK, dite_eq_left hK, dite_eq_left hK, thStar_agree h T ⟨b, hK⟩ ⟨b, hK⟩ (lt_min hb hK) (lt_min hb hK)]
+    · rw [dite_eq_right hK, dite_eq_right hK]
   refine ⟨hu, hm, fun e he => ?_⟩
   unfold zStar
   rw [idealZ_congr Fs Gs _ (uStar c T Fs' Gs' ξ) _ (mStar c T Fs' Gs') e (fun b hb => hu b (by omega))
@@ -180,19 +179,25 @@ lemma PhiG_agree {c : Cfg} (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree
   · exact x1_congr _ _ _ _ _ (fun b hb => hu b (by unfold fI at hb; omega)) fun e he => hz e (by omega)
   · exact dd_congr _ _ _ _ _ (fun b hb => hu b (by unfold oI at hb; omega)) fun e he => hz e (by omega)
 
-/-! ### Regularity of the limit rows and of the limit outer functions -/
+/-! ### Regularity of the limit rows -/
 
 lemma embA_pl (t : ℕ) (d : Fin (t + t + 1)) : PseudoLipschitz (fun a : Fin t → ℝ => embA t a d) 1 0 := by
   unfold embA
   by_cases hd : (d : ℕ) < t
-  · simp only [dif_pos hd]; exact Programs.pseudoLipschitz_coord _
-  · simp only [dif_neg hd]; intro u u'; simp
+  · simp only [dite_eq_left hd]
+    exact Programs.pseudoLipschitz_coord _
+  · simp only [dite_eq_right hd]
+    intro u u'
+    simp
 
 lemma embB_pl (t : ℕ) (d : Fin (t + t + 1)) : PseudoLipschitz (fun b : Fin t → ℝ => embB t b d) 1 0 := by
   unfold embB
   by_cases hd : t ≤ (d : ℕ) ∧ (d : ℕ) < t + t
-  · simp only [dif_pos hd]; exact Programs.pseudoLipschitz_coord _
-  · simp only [dif_neg hd]; intro u u'; simp
+  · simp only [dite_eq_left hd]
+    exact Programs.pseudoLipschitz_coord _
+  · simp only [dite_eq_right hd]
+    intro u u'
+    simp
 
 section Reg
 
@@ -205,24 +210,6 @@ lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Fs Gs ξ b :=
 lemma plx_zStar (e : ℕ) : Plx fun ξ => zStar c T Fs Gs ξ e :=
   plx_idealZ hc hF hG (U := uStar c T Fs Gs) (M := fun _ => mStar c T Fs Gs) (plx_uStar hc T hF hG)
     (fun b => plx_const _) e
-
-lemma PhiF_pl (t : ℕ) (d : Fin (t + t + 1)) : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => PhiF c T Fs Gs t ξ d) L p :=
-  (plx_rowF hc (plx_uStar hc T hF hG) (plx_zStar hc T hF hG) t d).pl
-
-lemma PhiG_pl (t : ℕ) (d : Fin (t + t + 1)) : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => PhiG c T Fs Gs t ξ d) L p :=
-  (plx_rowG hc (plx_uStar hc T hF hG) (plx_zStar hc T hF hG) t d).pl
-
-lemma Fform_pl (t : ℕ) : ∃ L, PseudoLipschitz (Fform c T Fs Gs t) L 0 := by
-  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiF_pl hc T hF hG t)
-  obtain ⟨B, L, -, hQ⟩ := regular_QF hc t
-  have h1 := Outer.outerLim_pl (stdPi (K T)) (PhiF c T Fs Gs t) hcont.measurable.aemeasurable hmom hQ
-  exact ⟨_, Outer.pl_comp_lip h1 (embA_pl t)⟩
-
-lemma Gform_pl (t : ℕ) : ∃ L, PseudoLipschitz (Gform c T Fs Gs t) L 0 := by
-  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiG_pl hc T hF hG t)
-  obtain ⟨B, L, -, hQ⟩ := regular_QG hc t
-  have h1 := Outer.outerLim_pl (stdPi (K T)) (PhiG c T Fs Gs t) hcont.measurable.aemeasurable hmom hQ
-  exact ⟨_, Outer.pl_comp_lip h1 (embB_pl t)⟩
 
 end Reg
 
@@ -250,16 +237,6 @@ def Gstar : OuterFns := recG (Fform c T) (Gform c T)
 theorem consistent_star : Consistent c T (Fstar c T) (Gstar c T) :=
   have h := rec_consistent (Fform c T) (Gform c T) (Fform_causal c T) (Gform_causal c T)
   ⟨fun t a => congrFun (h.1 t) a, fun t b => congrFun (h.2 t) b⟩
-
-variable {c}
-
-/-- **The constructed outer functions are Lipschitz.** -/
-theorem outerPL_star (hc : Reg c) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) :=
-  rec_outerPL _ _ (fun _ _ hF hG => Fform_pl hc T hF hG) (fun _ _ hF hG => Gform_pl hc T hF hG)
-
-/-- **A consistent pair of Lipschitz limit outer functions exists.** -/
-theorem exists_consistent (hc : Reg c) : ∃ Fs Gs, OuterPL Fs ∧ OuterPL Gs ∧ Consistent c T Fs Gs :=
-  ⟨Fstar c T, Gstar c T, (outerPL_star T hc).1, (outerPL_star T hc).2, consistent_star c T⟩
 
 end Construct
 

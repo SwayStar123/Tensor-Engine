@@ -5,7 +5,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.NormLimit.Scale
+import TensorEngine.Proofs.NormLimit.ScaleFn
 import TensorEngine.Proofs.PreNormLimit.ExecInv
 import TensorEngine.Proofs.PreNormLimit.Limit
 

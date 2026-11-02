@@ -39,6 +39,11 @@ lemma eval_step (e : PExpr d) : (PExpr.step e).eval x = heav (e.eval x) := rfl
 
 end Eval
 
+/-- relu' = 1[· > 0] is the expression step(var 0). -/
+lemma eval_step_var {f : ℝ → ℝ} (hf : f = heav) (x : ℝ) : (PExpr.step (.var 0) : PExpr 1).eval ![x] = f x := by
+  rw [hf]
+  rfl
+
 lemma eval_rowE_eg {a : ℕ} (c : ℕ) (m u : Fin a → ℝ) : (rowE a c).eval (Fin.append m u) = eg u c := by
   by_cases h : c < a
   · rw [eval_rowE h]
@@ -141,10 +146,6 @@ lemma pl_sum (n : ℕ) : PseudoLipschitz (fun v : Fin n → ℝ => ∑ i, v i) n
   calc ∑ i, |u i - u' i| ≤ ∑ _i : Fin n, ‖u - u'‖ :=
         Finset.sum_le_sum fun i _ => by simpa [Real.norm_eq_abs] using norm_le_pi_norm (u - u') i
     _ = n * ‖u - u'‖ := by simp
-
-lemma lip_relu : Lip Ops.relu :=
-  ⟨1, zero_le_one, fun x y => by
-    simpa [Ops.relu_real] using abs_max_sub_max_le_abs x y 0⟩
 
 lemma pl_fn {g : ℝ → ℝ} (hg : Lip g) : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun v : Fin 1 → ℝ => g (v 0)) L p := by
   obtain ⟨L, hL, h⟩ := hg

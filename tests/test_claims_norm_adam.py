@@ -25,8 +25,8 @@ import torch
 from tensor_engine import ADAM, Graph, derive_for, parameterize, torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .adam_programs import (BETAS, EPS0, ETA, adam_hist, check_limit, groups, mc_limit, outer_avg, outer_avg_T,
-                            run_program)
+from .adam_programs import (BETAS, EPS0, ETA, adam_hist, check_concentration, check_limit, groups, mc_limit, outer_avg,
+                            outer_avg_T, run_program)
 from .cached import copied
 
 D = torch.float64
@@ -140,10 +140,9 @@ def _gain_group(n):
     return {"lr": ETA_G * _gain_rule().lr.value(point), "eps": EPS0 * _gain_rule().eps.value(point)}
 
 
-def _train(U, W, v, n, eps_n=EPS_N):
+def _train(U, W, v, n, eps_n=EPS_N, act=torch.tanh):
     """T steps of the shipped optimizer on the normalised network with a trained gain; per step the forward rows,
     the gain and n times the autograd gradients at h2, x1 and act(h1)."""
-    act = torch.tanh
     params = [p.clone().requires_grad_(True) for p in (U, W, v, torch.full((n,), GAMMA, dtype=D))]
     opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(n) + [_gain_group(n)], params)],
                           betas=BETAS)
@@ -243,3 +242,41 @@ def test_norm_adam_t_steps_limit():
     assert abs(lim[1] - lim[0]) > 0.1                                 # Θ(1) change of the output along training
     assert np.all(np.abs(mean - mut) > bound), (mean, mut, bound)     # a wrong limit is rejected
     assert np.all(np.abs(mean - frozen) > bound), (mean, frozen, bound)   # and so is the frozen-gain one
+
+
+def _relu_fns(lib=torch):
+    relu = torch.relu if lib is torch else (lambda v: np.maximum(v, 0))
+    return relu, (lambda v: (v > 0) * 1.0), (lambda f: -1.0 / (1.0 + math.exp(f)))
+
+
+def test_relu_outputs_concentrate(monkeypatch):
+    """`norm_mlp_adam_relu_limit` on the shipped optimizer: relu with the RMS norm (eps inside the root, ε_norm = EPS_N) and
+    the trained gain, x0 = (1, 0), logistic loss: the output f_T after T shipped Adam steps
+    (a) concentrates as the width grows: its spread across seeds falls at the slope of `check_concentration` (null:
+    spread independent of the width; control: a hidden coordinate h1_T, whose spread is width independent), and
+    (b) approaches the Monte Carlo limit of the ideal program (`_limit_m` with act' = 1[. > 0]): the root mean square
+    error over seeds falls with the width like n^(-1/2), plus the limit's Monte Carlo error; the limit has moved
+    from f_0 ~ 0."""
+    monkeypatch.setitem(globals(), "_fns", _relu_fns)
+    lim, _ = mc_limit(_prog, lambda k: idx(*k), [("o", T)], 4, 4000)
+    assert abs(lim[0]) > 0.1, lim
+    cache = {}
+
+    def run(n, seed):
+        if (n, seed) not in cache:
+            gen = torch.Generator().manual_seed(1000 * n + seed)
+            U = torch.stack([torch.randn(n, generator=gen, dtype=D), torch.zeros(n, dtype=D)], dim=1)
+            W, v = torch.randn(n, n, generator=gen, dtype=D), torch.randn(n, generator=gen, dtype=D)
+            last = _train(U, W, v, n, act=torch.relu)[T]
+            cache[n, seed] = (last["f"], float(last["h1"][0]))
+        return cache[n, seed]
+
+    widths, seeds = (128, 512, 2048), 16
+    check_concentration(lambda n, s: run(n, s)[0], widths, seeds, lambda n, s: run(n, s)[1])
+    errs = [np.sqrt(np.mean([(run(n, s)[0] - lim[0]) ** 2 for s in range(seeds)])) for n in widths]
+    assert errs[-1] < errs[0], errs
+    slope = np.polyfit(np.log(widths), np.log(errs), 1)[0]
+    assert -0.9 < slope < -0.3, (errs, slope)
+    # heuristic: the slope window brackets −1/2; the bound extrapolates n^(-1/2) from the smallest width,
+    # with a factor 2 for the seed noise of the RMS estimates and the Monte Carlo error of the limit
+    assert np.all(errs[-1] < 2 * errs[0] * np.sqrt(widths[0] / widths[-1])), (errs, lim)

@@ -1061,7 +1061,7 @@ BLOCK_MASTER_PIECEWISE = Claim(
                "(`Blocks.BlockKinksOK`: for every block instruction k < K, input channel b < dI and every block moment k <= K, "
                "every step of the expression has P(κ = 0) = 0 when evaluated at the limit block moments and the limit block rows "
                "`Blocks.blockPt`, under ξ ~ N(0, I)) implies the embedded no-atom hypothesis `NonSmooth.KinksOK` (marginals of the "
-               "limit row map, `Blocks.kink_lift_iff`; the coordinate-sum map of the evaluation point is the limit block point, "
+               "limit row map, `NonSmooth.kink_lift`; the coordinate-sum map of the evaluation point is the limit block point, "
                "`Blocks.asmMap_ptAt`). (3) Under rank stability of the embedded program and (2): for every well-formed piecewise "
                "test expression f of the K block rows (flat, `Blocks.flatB`) without atoms at its kinks under the limit law, "
                "(1/m) Σ_j f(block j) → E f(blockZ) in probability (from `netsor_piecewise_master_theorem` on the embedded "
@@ -1611,12 +1611,12 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.head_hasDerivAt", "Blocks.head_adj", "Blocks.adjointA", "Blocks.adjointE",
     "Blocks.rows_gauss", "Blocks.map_rows_eq", "Blocks.gram_chol", "Blocks.integral_mulVec_stdG", "Blocks.gaussInt_tendsto",
     "Blocks.cond_rows", "Blocks.cond_rows_limit", "Blocks.gramX_cvp", "Blocks.cholX_cvp", "Blocks.chol_idG",
-    "Blocks.CvP.comp_pi", "Blocks.CvP.comp_within", "Blocks.CvP.nonneg", "Blocks.rg_joint_law", "Blocks.rg_rows",
+    "Blocks.CvP.comp_pi", "Blocks.CvP.comp_within", "Programs.CvP.nonneg", "Blocks.rg_joint_law", "Blocks.rg_rows",
     "Blocks.rg_qkv", "Blocks.rg_block_integral", "Blocks.rg_block_limit", "Blocks.rg_block_limit_gauss",
     "Blocks.rg_kernel_limit", "Blocks.rg_y", "Blocks.oF_maskO", "Blocks.ro_joint_law", "Blocks.ro_rows",
     "Blocks.condX_oFX", "Blocks.ro_block_integral", "Blocks.gramO_cvp", "Blocks.Ko_posSemidef", "Blocks.kronK_posSemidef",
     "Blocks.rg_out_limit", "Blocks.int_pair_sel", "Blocks.gqaG_witness", "Blocks.plx_gqHead",
-    "Blocks.block_master_pw", "Blocks.kinksOK_of_block", "Blocks.kink_lift_iff", "Blocks.asmMap_ptAt",
+    "Blocks.block_master_pw", "Blocks.kinksOK_of_block", "Programs.GenX.NonSmooth.kink_lift", "Blocks.asmMap_ptAt",
     "Blocks.pwFun_eE", "Blocks.pwFun_eEψ", "Blocks.eval_psubst", "Blocks.noKink_psubst", "Blocks.zG_singleUse",
     "Blocks.singleUse_rankStable", "Blocks.diag_noTie", "Blocks.bell_embed", "Blocks.bell_router",
     "Blocks.gateMix_sel", "Blocks.chiA_ind", "Blocks.normGate_lip", "Blocks.log_sigm_lip", "Blocks.moeTop_kinks",
@@ -1628,7 +1628,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.mt_exec_r1", "Blocks.mt_exec_u1", "Blocks.mt_exec_a1", "Blocks.mt_exec_f1", "Blocks.moe_train_exec_f1",
     "Blocks.moe_train_exec_sel", "Blocks.mx_r1", "Blocks.mx_u1", "Blocks.mx_a1", "Blocks.mx_f",
     "Blocks.topSet_eventually", "Blocks.normGate_hasDerivAt", "Blocks.adjointM", "Blocks.mxStep_grad",
-    "Blocks.pi_null_of_sections", "Blocks.mt_tie_null", "Blocks.mt_preact_null", "Blocks.moe_step_grad_ae",
+    "Programs.GenX.NonSmooth.pi_null_of_sections", "Blocks.mt_tie_null", "Blocks.mt_preact_null", "Blocks.moe_step_grad_ae",
 )
 
 # the claims, exported by name from `tensor_engine.claims`

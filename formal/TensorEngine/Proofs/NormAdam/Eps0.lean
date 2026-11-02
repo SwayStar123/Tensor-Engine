@@ -9,7 +9,6 @@
    act(h1_t)² (`ramp_le_aa`), which converges to I = E φ(±ξ₀) > 0 for every clip. For every δ ≤ I/2,
    P(some μ_t < δ) → 0 and the network's output and degree-1 averages converge to the limit of `clip c δ`, whose
    moments μ*_t ≥ I exceed δ (`norm_adam_eps0_limit`). -/
-import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.NormAdam.Limit
 import TensorEngine.Proofs.NormAdam.Tanh
 
@@ -28,11 +27,9 @@ def clip (c : NormAdam.Cfg) (δ : ℝ) : Cfg := ⟨c, fun m => NormNet.sN (c.εN
 
 variable {c : NormAdam.Cfg} {δ : ℝ}
 
-@[simp] lemma clip_toCfg : (clip c δ).toCfg = c := rfl
-
-lemma reg_clip (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm) (hδ : 0 < δ) : Reg (clip c δ) := by
+lemma reg_clip (hc : AdamMlp.RegA c.adam) (hε : 0 ≤ c.εNorm) (hδ : 0 < δ) : RegA (clip c δ) := by
   obtain ⟨L, hL, hlip⟩ := NormNet.sN_lip (add_pos_of_nonneg_of_pos hε hδ)
-  exact ⟨hc.act, hc.dact, hc.dl, hc.actB, hc.dactB, hc.β₂pos, hc.β₂lt, hc.εpos,
+  exact ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos,
     ⟨L, hL, fun x y => by
       show |NormNet.sN _ (x - δ) - NormNet.sN _ (y - δ)| ≤ L * |x - y|
       simpa only [sub_sub_sub_cancel_right] using hlip (x - δ) (y - δ)⟩,
@@ -53,7 +50,7 @@ lemma scaleOK_clip {T n : ℕ} {Ws : Idx (K T + 1) n → ℝ}
 
 /-- Adam moves h1 a bounded distance: |h1_t − h1_0| ≤ R (t ≤ T) for every program of the network c and every
     row. -/
-lemma h1_sub_le (hc : AdamMlp.Reg c.adam) (T : ℕ) :
+lemma h1_sub_le (hc : AdamMlp.RegA c.adam) (T : ℕ) :
     ∃ R, ∀ p : Cfg, p.toCfg = c → ∀ t ≤ T, ∀ u z, |h1 p u z t - u 0| ≤ R := by
   choose B hB0 hB using fun t => AdamMlp.Uf_bound hc t
   refine ⟨|c.η| * ∑ t ∈ range (T + 1), B t, fun p hp t ht u z => ?_⟩
@@ -127,48 +124,65 @@ lemma trainQ_h1_zero (p : Cfg) (u z : ℕ → ℝ) : trainQ p 0 0 u z = u 0 := b
 
 /-! ### The limit at ε_norm ≥ 0 -/
 
-/-- **The network's limit at ε_norm ≥ 0 (in particular ε_norm = 0).** For a network whose Adam part is regular,
-    ε_norm ≥ 0 and act bounded away from 0 on a half-line, there is
+/-- The conclusion of the limit at ε_norm ≥ 0 for the floor δ: δ lies below every limit moment μ*_t of `clip c δ`
+    (t ≤ T), the network's moments are all ≥ δ with probability → 1, and the output and every degree-1
+    pseudo-Lipschitz average of the trained quantities converge in probability to the limit of `clip c δ`. -/
+def Eps0Limit (c : NormAdam.Cfg) (T : ℕ) (δ : ℝ) : Prop :=
+  (∀ t ≤ T, ∀ ξ, δ < zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ (5 * t) ∧
+    zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ (5 * t)
+      = ∫ ξ', aa (clip c δ) (uStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ')
+        (zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ') t ^ 2 ∂(stdPi (K T))) ∧
+  Tendsto (fun n => matsLaw (K T + 1) n
+    {Ws | ∃ t ≤ T, Ops.meanSquare n (NormAdam.actN c (run c (init c T Ws) t)) < δ}) atTop (𝓝 0) ∧
+  (∀ t ≤ T, ToConst (M := K T + 1) (fun _ Ws => NormAdam.outN c (run c (init c T Ws) t))
+    (∫ ξ, vv (clip c δ) (uStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ)
+        (zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ) t
+      * c.act (h2 (clip c δ) (uStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ)
+        (zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ) t) ∂(stdPi (K T)))) ∧
+  (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) →
+    ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, PseudoLipschitz f L 1 →
+    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
+      (∫ ξ, f (fun d => trainQ (clip c δ) (sel d).1 (sel d).2
+        (uStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ)
+        (zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ)) ∂(stdPi (K T))))
+
+/-- **The network's limit at ε_norm ≥ 0 (in particular ε_norm = 0).** For a network whose Adam part is regular
+    (act' a bounded Lipschitz piecewise expression e), ε_norm ≥ 0 and act bounded away from 0 on a half-line, if e
+    has no atom along the limit pre-activations of the clipped programs `clip c δ`, δ ∈ (0, δ₁], there is
     δ₀ > 0 such that for every floor δ ∈ (0, δ₀]: δ lies below every limit moment μ*_t = E[act(h1*_t)²] (t ≤ T)
     that the limit of `clip c δ` reads, the network's moments ms(act(h1_t)) (t ≤ T) are all ≥ δ with probability
     → 1, and the executed output and every degree-1 pseudo-Lipschitz average of the trained quantities after t ≤ T
     executed Adam steps converge in probability to the limit of `clip c δ`. -/
-theorem norm_adam_eps0_limit (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm)
-    (hact : ∃ y₀ m, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)) (T : ℕ) :
-    ∃ δ₀, 0 < δ₀ ∧ ∀ δ, 0 < δ → δ ≤ δ₀ →
-      (∀ t ≤ T, ∀ ξ, δ < zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ (5 * t) ∧
-        zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ (5 * t)
-          = ∫ ξ', aa (clip c δ) (uStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ')
-            (zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ') t ^ 2 ∂(stdPi (K T))) ∧
-      Tendsto (fun n => matsLaw (K T + 1) n
-        {Ws | ∃ t ≤ T, Ops.meanSquare n (NormAdam.actN c (run c (init c T Ws) t)) < δ}) atTop (𝓝 0) ∧
-      (∀ t ≤ T, ToConst (M := K T + 1) (fun _ Ws => NormAdam.outN c (run c (init c T Ws) t))
-        (∫ ξ, vv (clip c δ) (uStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ)
-            (zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ) t
-          * c.act (h2 (clip c δ) (uStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ)
-            (zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ) t) ∂(stdPi (K T)))) ∧
-      (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) →
-        ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, PseudoLipschitz f L 1 →
-        ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
-          (∫ ξ, f (fun d => trainQ (clip c δ) (sel d).1 (sel d).2
-            (uStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ)
-            (zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ)) ∂(stdPi (K T)))) := by
+theorem norm_adam_pw_eps0_limit {e : NonSmooth.PExpr 1} (hc : AdamMlp.RegA c.adam)
+    (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF) (hde : ∀ x, e.eval ![x] = c.dact x) (hε : 0 ≤ c.εNorm)
+    (hact : ∃ y₀ m, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)) (T : ℕ)
+    (hk : ∃ δ₁, 0 < δ₁ ∧ ∀ δ, 0 < δ → δ ≤ δ₁ →
+      KinkFree (clip c δ) T e (Fstar (clip c δ) T) (Gstar (clip c δ) T)) :
+    ∃ δ₀, 0 < δ₀ ∧ ∀ δ, 0 < δ → δ ≤ δ₀ → Eps0Limit c T δ := by
+  obtain ⟨δ₁, hδ₁, hkf⟩ := hk
   obtain ⟨y₁, m, hm, hy₁⟩ := hact
   obtain ⟨y₀, s, hs, hy⟩ : ∃ y₀ s, |s| = 1 ∧ ∀ y, y₀ ≤ s * y → m ≤ |c.act y| := by
     rcases hy₁ with h | h
     · exact ⟨y₁, 1, abs_one, fun y hy => h y (by linarith)⟩
     · exact ⟨-y₁, -1, by simp, fun y hy => h y (by linarith)⟩
   obtain ⟨R, hR⟩ := h1_sub_le hc T
-  have hK : 0 < K T := by unfold K; omega
+  have hK : 0 < K T := by
+    unfold K
+    omega
   set I := ∫ ξ, ramp m (y₀ + R) (s * ξ ⟨0, hK⟩) ∂(stdPi (K T)) with hIdef
   have hI : 0 < I := ramp_integral_pos hm hs _
-  refine ⟨I / 2, half_pos hI, fun δ hδ hδI => ?_⟩
+  refine ⟨min (I / 2) δ₁, lt_min (half_pos hI) hδ₁, fun δ hδ hδm => ?_⟩
+  have hδI : δ ≤ I / 2 := hδm.trans (min_le_left _ _)
+  unfold Eps0Limit
   set p := clip c δ with hp
   have hpc : p.toCfg = c := rfl
-  have hreg : Reg p := reg_clip hc hε hδ
+  have hreg : RegA p := reg_clip hc hε hδ
+  have hkδ := hkf δ hδ (hδm.trans (min_le_right _ _))
+  have hH : PwHyp p T e (Fstar p T) (Gstar p T) := pwHyp hreg hb he hde hkδ
   -- the ramp average of ±h1_0 converges to I and bounds every moment μ_t from below
   have hY : ToConst (M := K T + 1) (fun n Ws => (∑ i, ramp m (y₀ + R) (s * aA p T Ws i 0)) / n) I := by
-    have h := prog_avg_limit hreg (D := 1) (fun _ => (0, 0)) (fun _ => Nat.zero_le T) (ramp_pl m (y₀ + R) hs)
+    have h := prog_pw_avg_limit hreg hb he hde hkδ (D := 1) (fun _ => (0, 0))
+      (fun _ => Nat.zero_le T) (ramp_pl m (y₀ + R) hs)
     simp only [trainQ_h1_zero] at h
     have hu : ∀ ξ, uStar p T (Fstar p T) (Gstar p T) ξ 0 = ξ ⟨0, hK⟩ := fun ξ =>
       piv_row_first p T (Fstar p T) (Gstar p T) (show 0 < 2 by omega) hK ξ
@@ -201,10 +215,9 @@ theorem norm_adam_eps0_limit (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm)
   refine ⟨fun t ht ξ => ?_, ?_, fun t ht => ?_, fun sel hsel f L hf => ?_⟩
   · have hz : zStar p T (Fstar p T) (Gstar p T) ξ (5 * t) = mStar p T (Fstar p T) (Gstar p T) (muI t) :=
       idealZ_mu _ _ _ _ t
-    have hμ := ToConst.of_toZero (momI_lim hreg (outerPL_star T hreg).1 (outerPL_star T hreg).2 (muI t))
-      (fwd_close_star hreg ht).2.2.2.1
+    have hμ := ToConst.of_toZero (momI_lim hH (muI_lt_K ht).le) (fwd_close hH (consistent_star p T) ht).2.2.2.1
     simp_rw [psiRow_muI] at hμ
-    rw [hz, mStar_mu hreg ht]
+    rw [hz, mStar_mu hreg hb he hde hkδ ht]
     exact ⟨by linarith [le_of_toConst hY hμ (hge t ht)], rfl⟩
   · refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hbad (Eventually.of_forall fun _ => zero_le)
       (eventually_atTop.2 ⟨1, fun n hn => measure_mono fun Ws hw => ?_⟩)
@@ -213,13 +226,24 @@ theorem norm_adam_eps0_limit (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm)
     rw [(hrun n Ws hgood t ht).2 ⟨0, hn⟩, aZ_mom (Or.inl (by omega)), show 5 * t + 2 = muI t by unfold muI; omega]
       at hlt
     linarith [hgood t ht]
-  · exact toConst_of_eq_off (prog_out_limit hreg ht) hbad fun n Ws hWs => (hrun n Ws (not_not.1 hWs) t ht).1
-  · refine toConst_of_eq_off (prog_avg_limit hreg sel hsel hf) hbad fun n Ws hWs => ?_
+  · exact toConst_of_eq_off (prog_pw_out_limit hreg hb he hde hkδ ht) hbad
+      fun n Ws hWs => (hrun n Ws (not_not.1 hWs) t ht).1
+  · refine toConst_of_eq_off (prog_pw_avg_limit hreg hb he hde hkδ sel hsel hf)
+      hbad fun n Ws hWs => ?_
     congr 1
     exact sum_congr rfl fun i _ =>
       congrArg f (funext fun d => netQ_eq (scaleOK_clip (not_not.1 hWs)) (hsel d) _ i)
 
-/-- tanh with the logistic loss meets every hypothesis of `norm_adam_eps0_limit` under hyperparameter ranges. -/
+/-- **The network's limit at ε_norm ≥ 0 for a Lipschitz act'** (the step-free expression, no kink): the instance of
+    `norm_adam_pw_eps0_limit` with no atom condition. -/
+theorem norm_adam_eps0_limit (hc : AdamMlp.RegA c.adam) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (hd : Lip c.dact)
+    (hε : 0 ≤ c.εNorm)
+    (hact : ∃ y₀ m, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)) (T : ℕ) :
+    ∃ δ₀, 0 < δ₀ ∧ ∀ δ, 0 < δ → δ ≤ δ₀ → Eps0Limit c T δ :=
+  norm_adam_pw_eps0_limit hc hb (AdamMlp.lipWF_fnE hd) (fun _ => rfl) hε hact T
+    ⟨1, one_pos, fun _ _ _ => kinkFree_fnE _ _⟩
+
+/-- tanh with the logistic loss meets the hypotheses of `norm_adam_eps0_limit` under hyperparameter ranges. -/
 lemma tanh_eps0_hyps {η β₁ β₂ εA εN γ ηG : ℝ} (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hεA : 0 < εA) :
     AdamMlp.Reg (tanhCfg η β₁ β₂ εA εN γ ηG).adam ∧
       ∃ y₀ m, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |(tanhCfg η β₁ β₂ εA εN γ ηG).act y|) ∨
