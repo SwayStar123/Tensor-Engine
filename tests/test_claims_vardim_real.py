@@ -1,7 +1,7 @@
 """The real-ratio VarDim limit certified by `cdc_master_real_ratios` against the TP calculator's GaussianMatrix.
 
 The Lean witness program `VardimReal.tanhSpec` extended by a third instruction, A from class false (columns) to class
-true (rows) at the shapes n_false = 99, n_true = 70 (ratio 1.41429, within 1e-4 of sqrt 2, irrational in the limit):
+true (rows), at the irrational class ratio rho_false / rho_true = sqrt 2 (the Lean witness `tanhRatio`, rho = (sqrt 2, 1)):
   0: A tanh(1)            forward, Z_0 in class true;
   1: A^T tanh(1 + Z_0)    transposed, Z_1 in class false; its reverse history is instruction 0;
   2: A tanh(Z_1)          forward, Z_2 in class true; its reverse history is instruction 1, so gamma_A^-1 = 1 / rho_1
@@ -15,14 +15,16 @@ program, with Gaussian expectations by Gauss-Hermite quadrature (correlated hats
 covariance). The engine value is the particle mean of `GaussianMatrix`. `LimitModel` cannot express this program: a
 graph reuses a weight transposed only in the backward pass, on cotangents, never on a forward tanh of its own output. So
 only GaussianMatrix's ratio convention is tested: the engine builds it as `rho = base_out / base_in`
-(`tp/program.py`, `GrownMatrix`), and the test builds it from the same integer shapes; the claim is evaluated at the
-same ratios (its recursion is continuous in them, `realLimit_continuousAt`).
+(`tp/program.py`, `GrownMatrix`) and only ever receives that ratio as a float, here the float of rho_true / rho_false =
+1/sqrt 2; the claim's recursion is evaluated at exactly rho = (sqrt 2, 1).
 
 Tolerances, fixed from theory before the comparison:
   * quadrature: the integrands are smooth and analytic in a strip (tanh has poles at +-i pi / 2), so the Gauss-Hermite
     error decays geometrically in the node count. NODES gives an error far below the bound; `test_quadrature_converged`
     checks it by comparing with fewer nodes.
   * claim vs a hand derivation (two or one dimensional integrals, no recursion machinery): 1e-9.
+  * ratio discrimination: the claim's value on class false at rho = (1, 1) differs from its value at (sqrt 2, 1) by at
+    least DISCRIMINATION engine tolerances, so the comparison can tell the ratio apart.
   * engine vs claim: the engine's statistics are smooth functions of particle means (Z-hat is conditionally Gaussian, Z-dot
     a regression slope), so by the delta method the class averages are asymptotically normal about the claim's value
     with variance (grad_T' Sigma_T grad_T + grad_F' Sigma_F grad_F) / N, Sigma the covariance of the per-coordinate
@@ -47,6 +49,7 @@ from tensor_engine.tp.gaussian import GaussianMatrix
 D = torch.float64
 FALSE_FAILURE_RATE = 1e-6
 NODES = 80
+DISCRIMINATION = 5
 
 
 @dataclass(frozen=True)
@@ -144,9 +147,8 @@ class Recursion:
         return float(w @ psi(row))
 
 
-WIDTH = {False: 99, True: 70}                    # n_c; GaussianMatrix rho = n_out / n_in = WIDTH[True] / WIDTH[False]
-RHO = {c: n / WIDTH[True] for c, n in WIDTH.items()}
-RHO_A = WIDTH[True] / WIDTH[False]
+RHO = {False: math.sqrt(2), True: 1.0}           # class ratios rho_c of the claim, exactly
+RHO_A = RHO[True] / RHO[False]                   # GaussianMatrix rho = n_out / n_in, the float of 1 / sqrt 2
 PROGRAM = Program(
     source={0: False}, target={0: True},
     instructions=(Instruction(0, False, 1.0, lambda u: np.tanh(1 + u.sum(-1))),
@@ -154,8 +156,8 @@ PROGRAM = Program(
                   Instruction(0, False, 1.0, lambda u: np.tanh(u.sum(-1)))))
 
 
-def _certified(nodes=NODES):
-    recursion = Recursion(PROGRAM, RHO, nodes)
+def _certified(nodes=NODES, rho=RHO):
+    recursion = Recursion(PROGRAM, rho, nodes)
     return tuple(recursion.limit(c, lambda u: np.tanh(u).sum(-1)) for c in (False, True))
 
 
@@ -250,9 +252,21 @@ def _delta_variance(nodes: int = NODES):
     return np.array(variances)
 
 
-def test_engine_gaussian_matrix_reproduces_the_certified_values():
-    particles, seeds = 40000, 8
+PARTICLES, SEEDS = 40000, 8
+
+
+def _tolerance():
     quantile = NormalDist().inv_cdf(1 - FALSE_FAILURE_RATE / 4)
-    tolerance = quantile * np.sqrt(_delta_variance() / (particles * seeds))
+    return quantile * np.sqrt(_delta_variance() / (PARTICLES * SEEDS))
+
+
+def test_the_ratio_is_discriminated():
+    gap = abs(_certified(rho={False: 1.0, True: 1.0})[0] - _certified()[0])
+    assert gap >= DISCRIMINATION * _tolerance()[0], (gap, _tolerance())
+
+
+def test_engine_gaussian_matrix_reproduces_the_certified_values():
+    particles, seeds = PARTICLES, SEEDS
+    tolerance = _tolerance()
     difference = np.abs(_engine_means(particles, seeds).mean(0) - np.array(_certified()))
     assert (difference <= tolerance).all(), (difference, tolerance)
