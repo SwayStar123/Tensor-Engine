@@ -124,13 +124,13 @@ private theorem next_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ)
     simp only [Bool.false_eq_true, ite_false]
     by_cases hi : i < N (S.target (S.mat k))
     · simp only [coordinateMap, dite_eq_left hi]
-      simp only [extend, dite_eq_left hi, dite_eq_left (π _ ⟨i, hi⟩).isLt]
+      simp only [Programs.eg, dite_eq_left hi, dite_eq_left (π _ ⟨i, hi⟩).isLt]
       convert linear_permute S π W (S.mat k) (fun q => input S N H q)
         (factor S N (S.mat k)) ⟨i, hi⟩ using 1
       congr 1
       funext q
       exact hinput q
-    · simp [coordinateMap, extend, hi]
+    · simp [coordinateMap, Programs.eg, hi]
   · have hin : S.inputClass k = S.target (S.mat k) := by
       unfold Spec.inputClass
       rw [ht]
@@ -146,13 +146,13 @@ private theorem next_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ)
     simp only [ite_true]
     by_cases hi : i < N (S.source (S.mat k))
     · simp only [coordinateMap, dite_eq_left hi]
-      simp only [extend, dite_eq_left hi, dite_eq_left (π _ ⟨i, hi⟩).isLt]
+      simp only [Programs.eg, dite_eq_left hi, dite_eq_left (π _ ⟨i, hi⟩).isLt]
       convert linearT_permute S π W (S.mat k) (fun q => input S N H q)
         (factor S N (S.mat k)) ⟨i, hi⟩ using 1
       congr 1
       funext q
       exact hinput q
-    · simp [coordinateMap, extend, hi]
+    · simp [coordinateMap, Programs.eg, hi]
 
 /-- Equivariance of the actual evaluator, with adaptive matrix reuse, transposes and moments. -/
 theorem execute_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (T : ℕ) :
@@ -222,7 +222,7 @@ theorem continuous_execute (N : C → ℕ) {T : ℕ} {L : ℝ}
     · simp only [execute, Fin.snoc_last]
       unfold next
       split_ifs
-      all_goals unfold extend
+      all_goals unfold Programs.eg
       all_goals split_ifs
       all_goals first | exact continuous_const | skip
       all_goals simp only [Ops.linear_apply, Ops.linearT_apply]

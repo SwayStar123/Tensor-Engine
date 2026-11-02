@@ -63,13 +63,13 @@ theorem next_norm_bound_event (W : WIdx S N → ℝ) {k : ℕ} (H : Fin k → �
   · convert hK (WithLp.toLp 2 fun i => input S N H i) using 1
     · congr 1
       ext i
-      simp [next, ht, extend, linearE]
+      simp [next, ht, Programs.eg, linearE]
     · rfl
   · convert transpose_operator_bound (factor S N (S.mat k)) (matrix S W (S.mat k))
       hK0 hK (WithLp.toLp 2 fun i => input S N H i) using 1
     · congr 1
       ext i
-      simp [next, ht, extend]
+      simp [next, ht, Programs.eg]
     · rfl
 
 /-- Bias budget for the evaluator's empty initial history. -/

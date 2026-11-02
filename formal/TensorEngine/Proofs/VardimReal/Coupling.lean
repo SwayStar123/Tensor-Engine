@@ -4,8 +4,8 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
+import TensorEngine.Proofs.Programs.General.RowBasic
 import TensorEngine.Proofs.VardimReal.Profile
-import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory
 
@@ -309,9 +309,6 @@ def inputE (n : C → ℕ) {k : ℕ} (G : Fin k → ℕ → ℝ) : Vec (n (S.inp
 def nextE (n : C → ℕ) (W : WIdx S n → ℝ) {k : ℕ} (G : Fin k → ℕ → ℝ) :
     Vec (n (S.outputClass k)) := WithLp.toLp 2 fun i => next S n W G i
 
-private theorem extend_fin {d : ℕ} (x : Fin d → ℝ) (i : Fin d) : extend x i = x i :=
-  dite_eq_left i.isLt
-
 omit [DecidableEq C] in
 @[simp] theorem matrix_crop (h : ∀ c, n c ≤ N c) (W : WIdx S N → ℝ) (w : Fin S.M) :
     matrix S (crop S h W) w =
@@ -341,7 +338,7 @@ theorem next_forward_identity (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
   simp only [linearE] at he
   unfold Ops.linear Ops.dot at he
   simp only [Ops.sumFin_eq_sum] at he
-  simp only [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, Bool.false_eq_true, ite_false, extend_fin,
+  simp only [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, Bool.false_eq_true, ite_false, Programs.eg_of_lt,
     factor, matrix_crop, linearE, PiLp.toLp_apply]
   unfold Ops.linear Ops.dot
   simpa only [Ops.sumFin_eq_sum, one_div, WithLp.ofLp_sub, Pi.sub_apply, PiLp.toLp_apply] using he
@@ -368,7 +365,7 @@ theorem next_transpose_identity (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
     (WithLp.toLp 2 fun i => input S n G i) (WithLp.toLp 2 fun i => input S N H i)
   unfold Ops.linearT Ops.dot at he
   simp only [Ops.sumFin_eq_sum] at he
-  simp only [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, ite_true, extend_fin,
+  simp only [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, ite_true, Programs.eg_of_lt,
     factor, matrix_crop, PiLp.toLp_apply]
   unfold Ops.linearT Ops.dot
   simpa only [Ops.sumFin_eq_sum, one_div, WithLp.ofLp_sub, Pi.sub_apply, PiLp.toLp_apply] using he
@@ -391,14 +388,14 @@ theorem next_norm_bound (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
     simp only [linearE] at he
     unfold Ops.linear Ops.dot at he
     simp only [Ops.sumFin_eq_sum] at he
-    simpa [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, extend_fin,
+    simpa [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, Programs.eg_of_lt,
       factor, matrix_crop, linearE, Ops.linear, Ops.dot, Ops.sumFin_eq_sum] using he
   · have he := transpose_norm_bound (h (S.target (S.mat k))) (h (S.source (S.mat k)))
       (hN _) (matrix S W (S.mat k))
       (WithLp.toLp 2 fun i => input S n G i) (WithLp.toLp 2 fun i => input S N H i) K hK0 hK
     unfold Ops.linearT Ops.dot at he
     simp only [Ops.sumFin_eq_sum] at he
-    simpa [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, extend_fin,
+    simpa [nextE, inputE, next, Spec.outputClass, Spec.inputClass, htr, Programs.eg_of_lt,
       factor, matrix_crop, Ops.linearT, Ops.dot, Ops.sumFin_eq_sum] using he
 
 end Instructions
