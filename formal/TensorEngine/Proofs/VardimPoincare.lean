@@ -1,4 +1,4 @@
-/- Gaussian Poincare for Lipschitz functions, the even-moment recursion, the restricted-event moment bound and the
+/- Gaussian Poincare for Lipschitz functions, the even-moment bound, the restricted-event moment bound and the
    linear witness, under `stdGaussian E`. -/
 import TensorEngine.Generated.VardimPoincare
 import TensorEngine.Proofs.Poincare.StdGaussian

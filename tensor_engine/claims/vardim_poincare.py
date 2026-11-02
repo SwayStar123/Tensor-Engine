@@ -51,10 +51,10 @@ RESTRICTED_EVENT_LIPSCHITZ_MOMENT = Claim(
     statement=(
         "For a measurable event S under stdGaussian E and f K-Lipschitz on S only, centred at its conditional mean "
         "m = E[f | S]: E (1_S (f - m))^(2r) <= ((r + P(S)^(-1/2)) K)^(2r) for r >= 1, with a constant independent "
-        "of dimension (P(S) = 0 is trivial: the indicator vanishes a.e.); P(S) >= 1/2 gives the "
-        "pro_answers/p7c (2.10) constant q/2 + sqrt 2. Via the McShane "
-        "extension of f, Jensen on the conditional law for |E F - m| <= K / sqrt P(S), and the convexity split of "
-        "(|Y| + c)^(2r). NOT covered: centring at the unconditional mean."
+        "of dimension (P(S) = 0 is trivial: the indicator vanishes a.e., and Lean's 1/sqrt 0 = 0); P(S) >= 1/2 "
+        "gives q/2 + sqrt 2. Via the McShane extension F of f, Jensen on the conditional law for "
+        "|E F - m| <= K / sqrt P(S), and the convexity split of (|Y| + c)^(2r). NOT covered: centring at the "
+        "unconditional mean."
     ),
     terms=(),
     lean_identity="""

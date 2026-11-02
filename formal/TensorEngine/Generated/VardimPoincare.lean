@@ -19,7 +19,7 @@ def gaussian_lipschitz_moment_identity : Prop :=
     [BorelSpace E] {K : NNReal} {f : E → ℝ}, LipschitzWith K f → ∀ r : ℕ, 1 ≤ r →
     ∫ x, (f x - ∫ y, f y ∂stdGaussian E) ^ (2 * r) ∂stdGaussian E ≤ (r * K) ^ (2 * r)
 
-/-- For a measurable event S under stdGaussian E and f K-Lipschitz on S only, centred at its conditional mean m = E[f | S]: E (1_S (f - m))^(2r) <= ((r + P(S)^(-1/2)) K)^(2r) for r >= 1, with a constant independent of dimension (P(S) = 0 is trivial: the indicator vanishes a.e.); P(S) >= 1/2 gives the pro_answers/p7c (2.10) constant q/2 + sqrt 2. Via the McShane extension of f, Jensen on the conditional law for |E F - m| <= K / sqrt P(S), and the convexity split of (|Y| + c)^(2r). NOT covered: centring at the unconditional mean.
+/-- For a measurable event S under stdGaussian E and f K-Lipschitz on S only, centred at its conditional mean m = E[f | S]: E (1_S (f - m))^(2r) <= ((r + P(S)^(-1/2)) K)^(2r) for r >= 1, with a constant independent of dimension (P(S) = 0 is trivial: the indicator vanishes a.e., and Lean's 1/sqrt 0 = 0); P(S) >= 1/2 gives q/2 + sqrt 2. Via the McShane extension F of f, Jensen on the conditional law for |E F - m| <= K / sqrt P(S), and the convexity split of (|Y| + c)^(2r). NOT covered: centring at the unconditional mean.
     Used by: Research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem; no engine rule yet. -/
 def restricted_event_lipschitz_moment_identity : Prop :=
   ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]

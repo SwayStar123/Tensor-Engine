@@ -179,9 +179,8 @@ private lemma moment_smooth {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ ∞
           rw [mul_pow, show 2 * (s + 1) = 2 * s + 2 by ring, mul_comm]
 
 private lemma exists_pos_lt {f : ℝ → ℝ} (hf : Continuous f) {b : ℝ} (h : f 0 < b) :
-    ∃ η, 0 < η ∧ f η < b := by
-  obtain ⟨ε, hε, hd⟩ := Metric.eventually_nhds_iff.1 ((hf.tendsto 0).eventually (gt_mem_nhds h))
-  exact ⟨ε / 2, half_pos hε, hd (by rw [Real.dist_eq, sub_zero, abs_of_pos (half_pos hε)]; linarith)⟩
+    ∃ η > 0, f η < b :=
+  ((hf.tendsto 0).eventually (gt_mem_nhds h)).exists_gt
 
 /-- **Gaussian moment bound** for Euclidean-Lipschitz functions: `‖F - E F‖_{2r} ≤ r K`. -/
 theorem gaussian_lipschitz_moment {F : (Fin n → ℝ) → ℝ} (hF : EuclLip K F) (r : ℕ) (hr : 1 ≤ r) :
