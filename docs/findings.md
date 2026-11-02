@@ -422,6 +422,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A softmax router's gradient is dense under unnormalised top-k weights](findings_log.md#2026-11-02--a-softmax-routers-gradient-is-dense-under-unnormalised-top-k-weights)
 - [A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm](findings_log.md#2026-11-01--a-mean-over-the-width-of-entries-sharing-a-mean-is-θ1-not-n-½-fixed-fan-ins-share-their-inputs-norm)
 - [Writes identical in every block add coherently](findings_log.md#2026-10-31--writes-identical-in-every-block-add-coherently)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)

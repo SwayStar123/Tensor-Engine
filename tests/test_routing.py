@@ -1154,3 +1154,23 @@ def test_a_routed_use_without_its_support_is_rejected():
     p = rules.ParamScales(Mono.of(width=F_(-1, 2)), Mono.of(width=-1))
     with pytest.raises(KeyError, match="attrs\\[support\\]"):
         rules.delta(op, [Mono()], [None], p, _Ctx())
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_route_invariance_holds_on_the_executed_op(normalize):
+    """`Route.invariance`: a small positive per-position factor on the scores (the selection kept) leaves normalised
+    weights s_e / sum s unchanged and scales unnormalised ones, so the output; one on the values scales the output."""
+    from tensor_engine.primitives.base import SCALE
+    op = next(op for op in moe_block("sigmoid", normalize=normalize).ops if op.kind == "route")
+    blank = [frozenset(), frozenset()]
+    scores, values = of(op).invariance(op, frozenset(), blank)
+    assert (SCALE in scores, SCALE in values) == (normalize, False)
+    assert all(SCALE in kinds for kinds in of(op).invariance(op, frozenset({SCALE}), blank))
+    gen = torch.Generator().manual_seed(0)
+    s = torch.rand(2, 5, 6, generator=gen, dtype=torch.float64) + 0.1
+    v = torch.randn(2, 5, 6, 3, generator=gen, dtype=torch.float64)
+    c = 1 + 1e-3 * torch.rand(2, 5, 1, generator=gen, dtype=torch.float64)
+    out = torch_ops.route(s, v, 2, normalize)
+    torch.testing.assert_close(torch_ops.route(s * c, v, 2, normalize), out if normalize else out * c, rtol=1e-14,
+                               atol=0)
+    torch.testing.assert_close(torch_ops.route(s, v * c[..., None], 2, normalize), out * c, rtol=1e-14, atol=0)

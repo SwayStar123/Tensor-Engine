@@ -20,7 +20,7 @@ from ..assumptions import Stated
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
-from .base import Dependence, Primitive
+from .base import SCALE, Dependence, Primitive
 from .softmax import mean_sum_p2, softmax_draws
 
 SPREAD_MEMBERS = Stated(
@@ -28,9 +28,7 @@ SPREAD_MEMBERS = Stated(
     "the logits' scale over the N entries is O(1 / sqrt(log N)): each weight is ~1/N, the derivative's exponent v - N "
     "(claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). At O(1) logits of RMS sigma the rules omit "
     "e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, 0.3 at "
-    "N = 256 for sigma = 1), so a sharp softmax is under-estimated. A gradient on k selected entries leaks "
-    "p_e <p, g> <= (k / N) p_e max|g| onto the others, within the supported part's order while the selected weights "
-    "are comparable")
+    "N = 256 for sigma = 1), so a sharp softmax is under-estimated")
 
 OVER = Var("over_size")
 
@@ -64,7 +62,11 @@ class FeatureSoftmax(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def local_along(self, op, dim, index):
-        return True         # along ``over``: up to a leak p_e <p, g> bounded by the supported part (`SPREAD_MEMBERS`)
+        return dim != op.attrs["over"]
+
+    def mixes_through(self, op, dim, index):
+        # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights
+        return SCALE if dim == op.attrs["over"] else None
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",

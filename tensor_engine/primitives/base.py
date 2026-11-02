@@ -269,9 +269,16 @@ class Primitive:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
         and at one position (or a fixed window of positions, which widens a routed count by O(1)), so a gradient
         supported on some (position, coordinate) pairs keeps that support (`route.carried_selections`); None: not
-        determined. An op mixing ``dim`` may answer True when its leak onto the other coordinates is at most the
-        supported part's order under an assumption it states (`assumes`), e.g. a softmax over ``dim``."""
+        determined."""
         return True if self.elementwise else None
+
+    def mixes_through(self, op: Op, dim: Dim, index: int) -> str | None:
+        """For an op not local along ``dim``: the one kind of output change (`invariance`'s) through which input
+        ``index``'s entry at a coordinate of ``dim`` reaches the output's other coordinates, if there is one (a softmax
+        over ``dim``: its normaliser, `SCALE`). Its gradient there is the loss's derivative along that change, so it
+        keeps a selection along ``dim`` exactly where the loss is invariant to that change (`route.carried_selections`).
+        Default: none."""
+        return None
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Operand reads of a hand-written forward, which `rules.forward` applies before it. A rule set declares

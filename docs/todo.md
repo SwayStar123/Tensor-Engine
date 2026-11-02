@@ -579,7 +579,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - Muon's change of a softmax router's logits along experts is not derived (`feature_softmax.MUON_RANK`; findings
       2026-10-30);
     - the softmax router's parameter gradient sits above its Gaussian-law slope, not derived (findings 2026-10-30);
-    - `norm`'s reduced dim has no declared `Primitive.local_along` (`feature_softmax`'s leak-bounded locality);
+    - `norm` over a routed group declares no `Primitive.mixes_through` (an RMS norm mixes it only through `SCALE`, as
+      `feature_softmax`; a centred one also through a common shift, which no invariance kind expresses);
   - **Open, mHC:**
     - run the finite-checked `experiments/mhc_grown_coherence.py` measurement over depth;
     - when the depth-audit routing of parameter changes (`decorrelates=True` for `HyperResidual`, branch of the
@@ -895,9 +896,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - identical writes make a tied weight's gradient sum coherent only when every update of its block is depth-tied
       (`solve._tied_gradient_gains`): per parameter needs a stated stream-gradient coherence assumption; a per-layer
       buffer counts as differing across blocks (stated, `per-layer buffers differ`);
-    - the demo on MoE and SD3 once task 27 lands (`starved` on a real model) and on the frontier replicas; on task 27's
-      branch the router stays routed for `norm_topk_prob=False`, and an embedding's `padding_idx` row is modelled
-      unread, so lint reports it dead although a checkpoint's nonzero row is read;
+    - the demo on SD3 (rejected: a feature split after its patch conv) and on the frontier replicas; an embedding's
+      `padding_idx` row is modelled unread, so lint reports it dead (OLMoE) although a checkpoint's nonzero row is read;
+    - per-entry liveness has no invariance kind for a per-position shift along a feature dim (`feature_softmax`'s
+      logits, a centred norm's input): a parameter whose every change is one is not found dead;
     - **Index-level liveness** (the dead-parameter check, generalised). Each primitive states, per axis (position,
       feature, head, group, expert), which input indices each output index depends on: identity, all-to-all,
       mask-shaped, or a shifted / restricted range for concat, slice and reshape. A backward pass from the loss then

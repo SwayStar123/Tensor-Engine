@@ -73,6 +73,13 @@ QK_NORM_GAUGES = [       # Qwen3-MoE and OLMoE normalise q and k: each projectio
 OLMOE_PADDING = ("dead", (MOE + "embed_tokens.weight",),
                  f"never reaches the loss (8 of 256 entries): linear '{MOE}embed_tokens.weight'@0 reads only part of "
                  "its parameter")
+EXPERTS = tuple(MOE_LAYER + f"mlp.experts.{p}" for p in ("down_proj", "gate_up_proj"))
+ROUTER = MOE_LAYER + "mlp.gate.weight"
+# unnormalised weights over a softmax of all N: the router's gradient is dense (only the experts starve) and the routed
+# write, ~ k / N of an expert's, fades as experts^-1; normalised ones keep the router's selection, so it starves too
+RAW_EXPERTS = [("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")), ("starved", EXPERTS),
+               *MOE_GAUGES, *QK_NORM_GAUGES]
+NORMALIZED_EXPERTS = [("starved", (*EXPERTS, ROUTER)), *MOE_GAUGES, *QK_NORM_GAUGES]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_vit": [VIT_DEAD, *VIT_GAUGES],
@@ -85,6 +92,10 @@ EXPECTED = {
         *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), MOE_GAUGES[2]],
     "hf_qwen3_moe": [*MOE_GAUGES, *QK_NORM_GAUGES],
     "hf_olmoe": [OLMOE_PADDING, *MOE_GAUGES, *QK_NORM_GAUGES],
+    "hf_qwen3_moe_experts": RAW_EXPERTS,
+    "hf_qwen3_moe_normalized_experts": NORMALIZED_EXPERTS,
+    "hf_olmoe_experts": [OLMOE_PADDING, *RAW_EXPERTS],
+    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *NORMALIZED_EXPERTS],
     "hf_deepseek_v3": GROUP_SCORES,
     "hf_glm4_moe": GROUP_SCORES,
     "sd3_cropped_table": SD3,
@@ -157,6 +168,33 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
             assert deviation(vector, True) > control, vector
         for p in vector:
             assert deviation(vector, per_layer, only=p) > control, (vector, p)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts", "hf_olmoe_experts",
+                                  "hf_olmoe_normalized_experts"])
+def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
+    """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
+    position, relative to the selected ones', exactly where `test_lint_demo` finds the router not starved
+    (unnormalised weights); under normalised weights only the float32 rounding of the model's softmax is left."""
+    require_pinned("transformers")
+    starved = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[name])
+    torch.manual_seed(0)
+    model = CASES[name].build(WIDTHS[-1], 8).double()
+    captured = []
+
+    def keep(module, args, output):
+        output[0].retain_grad()
+        captured.append(output)
+
+    model.model.model.layers[0].mlp.gate.register_forward_hook(keep)
+    logits = model(torch.randint(0, 32, (3, 8)))
+    (logits * torch.randn_like(logits)).sum().backward()
+    ((router, _, indices),) = captured
+    chosen = torch.zeros_like(router, dtype=torch.bool).scatter(-1, indices, True)
+    grad = router.grad.abs()
+    leak = grad.where(~chosen, 0).amax(-1) / grad.where(chosen, 0).amax(-1)
+    assert (leak.max() < 1e-5) if starved else (leak.min() > 1e-3)
 
 
 def biases(name: str, parameter) -> tuple:

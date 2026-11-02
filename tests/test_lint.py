@@ -19,6 +19,7 @@ from tensor_engine.model_zoo.models import completep_transformer, deep_transform
 from tensor_engine.primitives import of
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.roles import blocks
 from tensor_engine.rules import _product_delta, aligned_gain
@@ -762,6 +763,43 @@ def test_a_parameter_with_two_exposures_raises():
                  "out"))
     with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
         lint(g, sizes=EXPERT_SIZES)
+
+
+MOE_SIZES = {"experts": 4, "topk": 2}         # `route.MOE_BASE`'s, where liveness executes
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_a_softmax_router_is_starved_only_under_normalised_weights(normalize):
+    """Probabilities over all N experts couple every logit through the softmax's normaliser: dx_j = p_j (g_j - <p, g>).
+    Normalised weights s_e / sum_selected s are invariant to a common scale of the scores, so <p, g> = 0 and the logits'
+    gradient keeps the selection: the router is starved with the experts. Unnormalised weights are not: every logit
+    gets gradient at every position, so the router is dense and only the experts are starved."""
+    (starved,) = [f for f in lint(moe_block("softmax", normalize=normalize), sizes=MOE_SIZES) if f.kind == "starved"]
+    assert starved.params == ("W_down", "W_gate", *(("W_router",) if normalize else ()), "W_up")
+
+
+@pytest.mark.parametrize("router, normalize", [("softmax", True), ("softmax", False), ("sigmoid", False)])
+def test_unselected_logits_get_gradient_exactly_where_the_router_is_read_dense(router, normalize):
+    """The rule (`route.carried_selections`) against the executed graph in float64: the unselected members' logits get
+    a gradient (relative to the selected ones', at every position) exactly where it reads the router dense, a softmax
+    under unnormalised weights; a sigmoid's per-member scores and a normalised softmax's keep the selection (rounding)."""
+    from tensor_engine.parameterize import parameterize
+    from tensor_engine.primitives.route import DENSE, MOE_BASE, carried_selections
+    from tensor_engine.torch_model import GraphModel, Shape
+    graph = moe_block(router, normalize=normalize)
+    dense = carried_selections(graph, graph.dims["experts"])[id(graph.tensors["W_router"])] == DENSE
+    assert dense == (router == "softmax" and not normalize)
+    derivation = derive_for(graph, ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
+                       Shape(MOE_BASE, dict.fromkeys(graph.scaling_axes, 1.0), {})).double()
+    (out,), rec = model(torch.randint(0, MOE_BASE["vocab"], (4, 16)), record=True, retain_grad=True)
+    (out * torch.randn_like(out)).sum().backward()
+    logits, scores = rec["W_router"][0], rec["scores"][0].detach()
+    chosen = torch.zeros_like(scores, dtype=torch.bool).scatter(-1, scores.topk(MOE_BASE["topk"], -1).indices, True)
+    selected = logits.grad.abs().where(chosen, 0).amax(-1)
+    leak = (logits.grad.abs().where(~chosen, 0).amax(-1) / selected)
+    assert (leak.min() > 1e-3) if dense else (leak.max() < 1e-12)
 
 
 @pytest.mark.parametrize("graph", [routed_experts_graph(True), deep_transformer()], ids=["k/N fixed", "dense"])

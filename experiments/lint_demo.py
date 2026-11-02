@@ -81,6 +81,13 @@ def causal_lm(config_name: str, load: dict | None = None, kv_groups: int = 2,
     return build
 
 
+def moe_experts(config_name: str, **options) -> Callable[..., nn.Module]:
+    """A `causal_lm` MoE with ``experts`` routed experts, 2 per token (transformers' ``batched_mm`` dispatch)."""
+    def build(width: int, experts: int) -> nn.Module:
+        return causal_lm(config_name, BATCHED, num_experts=experts, num_experts_per_tok=2, **options)(width)
+    return build
+
+
 def hf_vit(heads: Callable[[int], int]) -> Callable[..., nn.Module]:
     """A ViT classifier of 4x4 patches on 8x8 images with ``heads(width)`` heads."""
     def build(width: int, depth: int = 1) -> nn.Module:
@@ -129,6 +136,8 @@ LM, PIXELS = {"tokens": "BT"}, {"image": "BCHW"}
 MMDIT = {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"}
 DECODER, ENCODER = stack("model.model.layers"), stack("model.vit.layers")
 BATCHED = {"experts_implementation": "batched_mm"}                     # experts without a data-dependent loop
+# the routed experts grow along their own axis, k = 2 fixed: the exposure k / N vanishes
+EXPERTS = {"widths": None, "axes": {"width": WIDTHS, "experts": (4, 8)}, "stacks": {"model.model.layers": "depth"}}
 
 CASES = {
     "hf_llama": Case(causal_lm("LlamaConfig"), token_batch, LM, DECODER),
@@ -137,6 +146,12 @@ CASES = {
     "hf_qwen3_moe": Case(causal_lm("Qwen3MoeConfig", BATCHED, num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8),
                          token_batch, LM, DECODER),
     "hf_olmoe": Case(causal_lm("OlmoeConfig", BATCHED, num_experts=4, num_experts_per_tok=2), token_batch, LM, DECODER),
+    # unnormalised top-k weights over a softmax of all N (Qwen3-MoE's and OLMoE's default): a dense router gradient
+    "hf_qwen3_moe_experts": Case(moe_experts("Qwen3MoeConfig", moe_intermediate_size=8), token_batch, LM, EXPERTS),
+    "hf_qwen3_moe_normalized_experts": Case(moe_experts("Qwen3MoeConfig", moe_intermediate_size=8,
+                                                        norm_topk_prob=True), token_batch, LM, EXPERTS),
+    "hf_olmoe_experts": Case(moe_experts("OlmoeConfig"), token_batch, LM, EXPERTS),
+    "hf_olmoe_normalized_experts": Case(moe_experts("OlmoeConfig", norm_topk_prob=True), token_batch, LM, EXPERTS),
     "hf_deepseek_v3": Case(causal_lm("DeepseekV3Config", BATCHED, kv_groups=1, n_routed_experts=4,
                                      num_experts_per_tok=2, n_group=1, topk_group=1, moe_intermediate_size=8,
                                      first_k_dense_replace=0, n_shared_experts=1, kv_lora_rank=8, q_lora_rank=None,

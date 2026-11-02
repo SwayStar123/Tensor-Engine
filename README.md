@@ -244,8 +244,11 @@ from per-primitive rescaling rules checked on the executed ops); undetermined co
   shift-invariant: logits unchanged up to rounding), plus gauges; at a fixed head count, head collapse on q and k.
 - **MoE** (Mixtral, Qwen3-MoE, OLMoE with transformers' `batched_mm` experts): nothing dead but OLMoE's `padding_idx`
   row (no gradient, modelled as unread: todo); gauges as for Llama, the router moving with its norm's gain and
-  `gate_up_proj`, Qwen3-MoE's / OLMoE's q and k each cancelled by their norm. DeepSeek-V3, GLM-4-MoE (grouped top-k)
-  and **SD3 MMDiT** (a feature split after its patch conv) are rejected by the frontend, each with its exact reason.
+  `gate_up_proj`, Qwen3-MoE's / OLMoE's q and k each cancelled by their norm. With the experts growing at k = 2: the
+  experts are `starved`; the router too under normalised weights (`norm_topk_prob=True`), not under the default raw
+  softmax weights, whose normaliser gives every logit a gradient (checked on the real models), and whose routed write
+  (~k/N of an expert's) is `fading`. DeepSeek-V3, GLM-4-MoE (grouped top-k) and **SD3 MMDiT** (a feature split after
+  its patch conv) are rejected by the frontend, each with its exact reason.
 
 ### Geometry and lr-free training
 

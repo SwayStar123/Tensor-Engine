@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-02 — A softmax router's gradient is dense under unnormalised top-k weights
+
+#59's lint, on #57's top-k MoE lowering, found Qwen3-MoE's and OLMoE's router starved along the experts (exposure
+k/N), though their default weights (`norm_topk_prob=False`) read a softmax over all N members: dx_j = p_j (g_j - <p, g>)
+gives every unselected logit -p_j <p, g> at every position. `feature_softmax` claimed locality along its members up to
+a leak bounded by the supported part, a magnitude reading, not a support. <p, g> is the loss's derivative along a
+common scale of the row's weights, so it vanishes exactly where the consumer is invariant to that scale: normalised
+weights s_e / sum_selected s (Mixtral, `norm_topk_prob=True`). `route.carried_selections` now passes a selection
+through an op mixing the group only through one kind of output change (`Primitive.mixes_through`; feature_softmax:
+`SCALE`) where the loss is invariant to it (`Primitive.invariance` swept from the losses; a normalised route's scores).
+Executed in float64 at 8 experts: unselected logits get 1-33 % of the selected ones' gradient on raw Qwen3-MoE / OLMoE,
+at most 5e-7 (their float32 softmax's rounding) when normalised. Lint on the real models: raw, the router is dense,
+the experts starve and the routed write (~k/N of an expert's output) fades as experts^-1; normalised, the router
+starves with the experts. The router's exponents in the feature_softmax conformance case are unchanged.
+
 ## 2026-11-01 — A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm
 
 Review of the lineage sweep (task 28). `feature_reduce` read every sum as a CLT sum: `relu(z).mean(-1)` over the width

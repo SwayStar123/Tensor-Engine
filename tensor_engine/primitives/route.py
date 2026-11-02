@@ -23,8 +23,8 @@ Theory (claims in `claims/routing.py`):
   coordinates (CLT at init, aligned in training) on the selected members (claims.SPARSE_RMS over the N members).
 
 `refresh_routed_support` marks the matrix parameters whose output gradient the route supports on its selected members
-(derived from the dims, the consumers and each primitive's `local_along`, never names) with the count k, which their
-backward sum over the members and their sign-update P_eff read.
+(derived from the dims, the consumers and each primitive's `local_along` / `mixes_through`, never names) with the
+count k, which their backward sum over the members and their sign-update P_eff read.
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..sde import Exposure
-from .base import Dependence, Primitive, rescaled
+from .base import ALL, SCALE, Dependence, Primitive, passes, rescaled
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -183,6 +183,11 @@ class Route(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {1: 1})        # linear in the values; the scores pinned (a balancing bias may select)
+
+    def invariance(self, op, out, copies):
+        # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
+        # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output
+        return [passes(out, {SCALE}) | ({SCALE} if op.attrs["normalize"] else set()), passes(out, {SCALE})]
 
     def carried(self, op):
         return op.inputs[1:]                # a weighted sum of the members' output coordinates
@@ -355,9 +360,11 @@ def support_stated(op: Op) -> tuple[Stated, ...]:
 def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
     """For each tensor whose gradient is reached, the route over ``over`` whose selection that gradient is supported on,
     or DENSE (by tensor id). A route gives its scores and values its selection (whatever reaches its output); an op
-    local along the group (`Primitive.local_along`) passes on its output's; a loss, a tensor without the group, or a
-    member- or position-mixing op makes it dense; dense joined with a selection is dense, two routes' selections (a
-    union) are rejected; an op that passes no gradient (`Primitive.backward_zero`) contributes nothing."""
+    local along the group (`Primitive.local_along`), or mixing it only through a change of its output the loss is
+    invariant to (`Primitive.mixes_through`, `Primitive.invariance` from the losses), passes on its output's; a loss, a
+    tensor without the group, or a member- or position-mixing op makes it dense; dense joined with a selection is dense,
+    two routes' selections (a union) are rejected; an op that passes no gradient (`Primitive.backward_zero`)
+    contributes nothing."""
     from . import of
     consumers: dict[int, dict] = {}
     for op in graph.ops:
@@ -365,14 +372,20 @@ def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
             consumers.setdefault(id(t), {})[op] = None
     losses = {id(t) for t in graph.loss_inputs}
     carried: dict[int, Op | str] = {}
+    unseen: dict[int, frozenset] = {}           # per tensor: the kinds of its changes the loss is invariant to
     for op in reversed(graph.ops):
         t = op.output
         reaching = {DENSE} if id(t) in losses else set()
+        unseen[id(t)] = frozenset() if id(t) in losses else ALL
         for user in consumers.get(id(t), ()):
+            kinds = of(user).invariance(user, unseen[id(user.output)], [frozenset()] * len(user.inputs))
             blocked = of(user).backward_zero(user, [False] * len(user.inputs), None if user.param is None else False)[0]
             out = carried.get(id(user.output))
             for index, x in enumerate(user.inputs):
-                if x is not t or blocked[index]:
+                if x is not t:
+                    continue
+                unseen[id(t)] &= kinds[index]
+                if blocked[index]:
                     continue
                 if user.kind == Route.kind and user.inputs[0].dims[0] == over:
                     reaching.add(user)
@@ -380,6 +393,8 @@ def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
                 if out is None:
                     continue
                 local = out is not DENSE and of(user).local_along(user, over, index)
+                if local is False and of(user).mixes_through(user, over, index) in unseen[id(user.output)]:
+                    local = True
                 if local is None:
                     raise ValueError(f"{user.output.name}: {user.kind} does not determine whether its input {index} "
                                      f"keeps route {out.output.name}'s selection along {over} (`Primitive.local_along`)")
