@@ -20,40 +20,6 @@ lemma training_pivot (y η : ℝ) (u : ℕ) :
     (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) 0 le_rfl]
   rfl
 
-/-- A first use of its matrix whose row is c times its Gaussian coordinate has pivot c. -/
-lemma first_use_pivot (y η c : ℝ) {k m : ℕ} (hm : k < m) (hmat : ∀ s < k, tMat 1 s ≠ tMat 1 k)
-    (hrow : ∀ e : Fin m → ℝ, oneStepRow y η m e ⟨k, hm⟩ = c * e ⟨k, hm⟩) :
-    GenX.pg (oneStepParameters y η m) 0 k k = c := by
-  have h := Identification.row_first_use (tMat 1) (tTr 1) (fun _ => 1)
-    (tPhi Real.tanh d (fun f => f - y) η 1) hmat m hm (oneStepParameters y η m) (fun _ => 1)
-  have hr := hrow (fun _ => 1)
-  simp only [mul_one] at h hr
-  exact h.symm.trans hr
-
-/-- Every placeholder instruction has pivot one. -/
-lemma placeholder_pivot (y η : ℝ) {k m : ℕ} (hm : k < m) (hk : k < 12) (h3 : k ≠ 3) (h6 : k ≠ 6)
-    (h8 : k ≠ 8) : GenX.pg (oneStepParameters y η m) 0 k k = 1 := by
-  refine first_use_pivot y η 1 hm ?_ fun e => by
-    rw [one_mul]
-    exact placeholder_rows y η e ⟨k, hm⟩ hk h3 h6 h8
-  intro s hs
-  interval_cases k <;> first | omega | (interval_cases s <;> decide)
-
-/-- The first forward use of W has pivot √q. -/
-lemma initial_forward_pivot (y η : ℝ) {m : ℕ} (hm : 3 < m) :
-    GenX.pg (oneStepParameters y η m) 0 3 3 = Real.sqrt q :=
-  first_use_pivot y η _ hm (fun s hs => by interval_cases s <;> decide)
-    (fun e => initial_forward_row y η hm e)
-
-/-- The first transposed use of W has pivot √(y² β). -/
-lemma backward_first_pivot (y η : ℝ) {m : ℕ} (hm : 6 < m) :
-    GenX.pg (oneStepParameters y η m) 0 6 6 = Real.sqrt (y ^ 2 * beta) := by
-  rw [Identification.pivot_first (tMat 1) (tTr 1) (fun _ => 1)
-    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) hm]
-  · rw [backward_variance]
-  · intro s hs
-    interval_cases s <;> decide
-
 /-- One pivot bound lam > 0 holds for every learning rate in [1, 5]: the pivots are 1, √q, √β and the residual
     Cholesky deviation √sigmaSq η, positive and continuous away from zero. -/
 theorem order_one_pivots : ∃ lam > 0, ∀ η ∈ Icc (1 : ℝ) 5,
@@ -69,12 +35,12 @@ theorem order_one_pivots : ∃ lam > 0, ∀ η ∈ Icc (1 : ℝ) 5,
     change u < 12 at hu
     by_cases h3 : u = 3
     · subst h3
-      rw [initial_forward_pivot 1 η (by norm_num)]
+      rw [forward_pivot 1 η (by norm_num)]
       refine hhalf.trans ((Real.le_sqrt (by norm_num) q_pos.le).mpr ?_)
       linarith [q_ge_quarter]
     by_cases h6 : u = 6
     · subst h6
-      rw [backward_first_pivot 1 η (by norm_num), one_pow, one_mul]
+      rw [backward_pivot 1 η (by norm_num), one_pow, one_mul]
       exact (min_le_right _ _).trans (min_le_left _ _)
     by_cases h8 : u = 8
     · subst h8

@@ -19,7 +19,8 @@ theorem order_one_window_cert : OrderOneWindow 1 3 5 (1 / 20) (1 / 1024) :=
     |η − η*|/1024 on [3, 5] and stays ≤ 19/20 on [1, 3], hence η* is its unique root on [1, 5]; the output vanishes at
     η = 0 with slope K, so the frozen-kernel optimum 1/K ∈ [1, 3/2] is (at T = 1) also the root of its
     linearisation, and η* − 1/K > 3/2; a measurable argmin selector of the executed post-step loss on [1, 5]
-    exists, and every such selector converges to η* in probability as the width grows, at rate O_P(n^(−1/3)). -/
+    exists, and every such selector converges to η* in probability as the width grows, with |η̂ − η*| =
+    O_P(n^(−1/3)) for one non-explicit constant, uniformly over selectors (an upper bound from a net argument). -/
 theorem tanh_one_step_lr_transfer_order_one :
     ∃ ηStar ∈ Ioo (3 : ℝ) 5,
       limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 ηStar = 1 ∧

@@ -232,8 +232,8 @@ lemma jet_val (ρ : ℕ → ℝ) (x : ℝ) : Ops.Sound (fun F a => (F x).v = a) 
   mul ha hb := by simp only [jetOps, valOps, ← ha, ← hb]
   neg ha := by simp only [jetOps, valOps, ← ha]
   sq ha := by simp only [jetOps, valOps, ← ha]
-  inv ha hB := ⟨_, rfl, by simp only [valOps, ← ha, Option.some_inj] at hB; exact hB⟩
-  sqrt ha hB := ⟨_, rfl, by simp only [valOps, ← ha, Option.some_inj] at hB; exact hB⟩
+  inv ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
+  sqrt ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
   exp ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
   tanh ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
   erf ha := by simp only [jetOps, valOps, RJ.comp, ← ha]

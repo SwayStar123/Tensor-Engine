@@ -122,7 +122,8 @@ theorem executed_squared_argmin_transfer (y a b ηStar : ℝ)
 
 end Squared
 
-private lemma tanh_regular (y : ℝ) : ∃ κ : ℝ, 0 ≤ κ ∧
+/-- One constant bounds every regularity quantity of tanh, its derivative and the target-y loss derivative. -/
+lemma tanh_regular (y : ℝ) : ∃ κ : ℝ, 0 ≤ κ ∧
     (∀ x z, |Real.tanh x - Real.tanh z| ≤ κ * |x - z|) ∧
     (∀ x z, |(1 - Real.tanh x ^ 2) - (1 - Real.tanh z ^ 2)| ≤ κ * |x - z|) ∧
     (∀ x z : ℝ, |(x - y) - (z - y)| ≤ κ * |x - z|) ∧

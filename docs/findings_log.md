@@ -15,8 +15,9 @@ its other points lie (numerically a second root ≈ 1.52 at T = 2, against 1/K �
 ## 2026-11-02 — At an order-one target the one-step loss-minimising lr on [1, 5] ∋ 1/K is more than twice the frozen-kernel optimum
 
 Proved in Lean (`tanh_one_step_lr_transfer_order_one`), for one SGD step of the executed μP tanh MLP on one input at
-target 1, base lr η ∈ [1, 5]: every argmin of the post-step training loss converges to η* ∈ (3, 5) (numerically ≈ 3.70),
-while the frozen-kernel optimum is 1/K ∈ [1, 3/2] (at T = 1 also the root of the linearisation at η = 0). Outside
+target 1, base lr η ∈ [1, 5]: every argmin of the post-step training loss converges to η* ∈ (3, 5) (numerically ≈ 3.70;
+|η̂_n − η*| = O_P(n^(−1/3)), n^(−1/2) not proved), while the frozen-kernel optimum is 1/K ∈ [1, 3/2] (at T = 1 also the
+root of the linearisation at η = 0). Outside
 [1, 5], other targets and T ≥ 2: not covered. The engine's exponents are unaffected (they fix how η scales with width,
 not its O(1) value).
 

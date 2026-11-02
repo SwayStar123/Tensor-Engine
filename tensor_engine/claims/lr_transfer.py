@@ -32,9 +32,9 @@ TANH_ONE_STEP_LR_TRANSFER = Claim(
     statement=("One squared-loss SGD step (target y = 1/512, input (1, 0)) of the executed Gaussian-initialised "
                "two-hidden-layer tanh MLP of `Programs.GenX`, base lr η on [1/2, 2]; the loss is the post-step loss on "
                "the training input, minimised over [1/2, 2]. Some η* in (1/2, 2) makes the Tensor-Program limit output "
-               "hit the target, and misses it by at least |η − η*|/1024 elsewhere on [1/2, 2] (so η* is the unique root); a measurable argmin selector of the "
-               "executed loss exists; every argmin selector converges to η* in probability as the width grows. No "
-               "hypothesis."),
+               "hit the target, and misses it by at least |η − η*|/1024 elsewhere on [1/2, 2] (so η* is the unique "
+               "root); a measurable argmin selector of the executed loss exists; every argmin selector converges to η* "
+               "in probability as the width grows. No hypothesis."),
     terms=(),
     lean_identity="""
 ∃ ηStar ∈ Ioo (1 / 2 : ℝ) 2,
@@ -65,14 +65,16 @@ TANH_ONE_STEP_LR_TRANSFER_ORDER_ONE = Claim(
              "engine's (n, 1, 1/n) on weights scaled (1, n^-1/2, 1/n), one shared base constant η (the "
              "identification is checked numerically by tests/test_learning_rate_transfer_instance.py, not in Lean)"),
     statement=("One squared-loss SGD step (target y = 1, input (1, 0)) of the executed Gaussian-initialised "
-               "two-hidden-layer tanh MLP of `Programs.GenX`, base lr η on [1, 5]; the loss is the post-step squared loss "
-               "on the training input, minimised over [1, 5]. The Tensor-Program limit output hits 1 at some η* in "
-               "(3, 5), misses it by at least |η − η*|/1024 on [3, 5] and stays ≤ 19/20 on [1, 3], so η* is its "
-               "unique root on [1, 5]. The limit output vanishes at η = 0 with slope K, so 1/K ∈ [1, 3/2] is the "
-               "root of its linearisation and the frozen-kernel optimum, and η* − 1/K > 3/2. A measurable argmin "
-               "selector of the executed loss on [1, 5] exists; every argmin selector converges to η* in probability "
-               "as the width grows, at rate O_P(n^(-1/3)): limsup_n P(n^(1/3)|η̂_n − η*| ≥ t) ≤ C/t³ for one C. No "
-               "hypothesis (computer-assisted: an exact dyadic interval certificate checked by the kernel)."),
+               "two-hidden-layer tanh MLP of `Programs.GenX`, base lr η on [1, 5]; the loss is the post-step squared "
+               "loss on the training input, minimised over [1, 5]. The Tensor-Program limit output hits 1 at some η* "
+               "in (3, 5), misses it by at least |η − η*|/1024 on [3, 5] and stays ≤ 19/20 on [1, 3], so η* is its "
+               "unique root on [1, 5]. The limit output vanishes at η = 0 with slope K, so 1/K ∈ [1, 3/2] is the root "
+               "of its linearisation and the frozen-kernel optimum, and η* − 1/K > 3/2. A measurable argmin selector of the "
+               "executed loss on [1, 5] exists; every argmin selector converges to η* in probability as the width "
+               "grows, and |η̂_n − η*| = O_P(n^(-1/3)) (an upper bound from a net argument; n^(-1/2) is not proved): "
+               "limsup_n P*(n^(1/3)|η̂_n − η*| ≥ t) ≤ C/t³ for one non-explicit C, uniformly over selectors (P* is "
+               "outer probability: selectors need not be measurable). No hypothesis (computer-assisted: an exact "
+               "dyadic interval certificate checked by the kernel)."),
     terms=(),
     lean_identity="""
 ∃ ηStar ∈ Ioo (3 : ℝ) 5,

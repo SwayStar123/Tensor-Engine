@@ -1,7 +1,8 @@
 """Differential test: the order-one certificate checker's Lean computations (Window/Check/{Dyadic,Elementary,Program,
-Integrands,Quad}.lean, run by `#eval`) against their Python mirror `tools/order_one_cert/{dyadic,program,generate}.py`,
-which generates the certificate. Bit-exact: every interval endpoint is an integer and must agree exactly, refusals
-included. One Lean elaboration runs every case (fixed seeds)."""
+Integrands}.lean and Quad's cell enclosures `cellBound`, run by `#eval`) against their Python mirror
+`tools/order_one_cert/{dyadic,program,generate}.py`, which generates the certificate. Bit-exact: every interval endpoint
+is an integer and must agree exactly, refusals included. Chunk and channel sums are not compared: `decide +kernel` on
+Window/Cert is their authority. One Lean elaboration runs every case (fixed seeds)."""
 import random
 import tempfile
 from fractions import Fraction
@@ -13,11 +14,11 @@ from tests.lean_runner import failure, lake, lean_file, requires_lean
 from tools.order_one_cert import dyadic as dy
 from tools.order_one_cert import generate as gen
 from tools.order_one_cert.dyadic import Ival
-from tools.order_one_cert.program import PROGRAMS, eval_ival, eval_jet, show
+from tools.order_one_cert.program import PROGRAMS, eval_ival, eval_jet, outs_name, show
 
 pytestmark = requires_lean
 
-MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Quad"
+MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Integrands"
 HEADER = f"""import {MODULE}
 open TensorEngine.LearningRateTransfer.Instance.Window.Check Ival
 
@@ -110,10 +111,6 @@ def dyadic_cases(n: int, seed: int) -> list[tuple[str, str]]:
             x = rand_ival(rng, -s, s)
             iv(name, [typed(x)], f(x))
     return out
-
-
-def outs_name(name: str) -> str:
-    return name[:-4] + "Outs"
 
 
 def rand_box(rng: random.Random, name: str, prog) -> list[Ival]:

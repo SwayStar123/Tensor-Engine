@@ -1,14 +1,9 @@
-/- The T-step rate constants (`tPhiC`, `tPsiC`) grow with |η|, so the rate of `netsor_mlp_t_steps_rate` at a bound b
-   holds with one constant (`trainingRate κ lam b T`) for every learning rate with |η| ≤ |b|. -/
-import TensorEngine.Proofs.LearningRateTransferNet
-
-open MeasureTheory
+/- The T-step rate constants (`tPhiC`, `tPsiC`) grow with |η|: monotone in the learning rate's absolute value. -/
+import TensorEngine.Proofs.RatesGeneral.Reg
 
 noncomputable section
 
 namespace TensorEngine.RatesGen
-
-open Programs.GenX
 
 /-- x ≤ y with a nonnegative Lipschitz constant on the smaller side. -/
 def QC.LeNN (x y : QC) : Prop := 0 ≤ x.L ∧ x ≤ y
@@ -51,9 +46,10 @@ lemma QC.LeNN.qComp {Lψ : ℝ} (pψ : ℕ) (hL : 0 ≤ Lψ) (hx : QC.LeNN x x')
 lemma QC.LeNN.qBdd {κ : ℝ} (hκ : 0 ≤ κ) (hx : QC.LeNN x x') : QC.LeNN (qBdd κ x) (qBdd κ x') :=
   ⟨mul_nonneg hκ (by linarith [hx.1]), mul_le_mul_of_nonneg_left (by linarith [hx.2.1]) hκ, hx.2.2.1, le_rfl⟩
 
-lemma qPar_leNN {Θ : ℝ} (hΘ : 0 ≤ Θ) : QC.LeNN (qPar Θ) (qPar Θ) := QC.LeNN.refl (by simp only [qPar]; linarith)
+lemma qPar_leNN {Θ : ℝ} (hΘ : 0 ≤ Θ) : QC.LeNN (qPar Θ) (qPar Θ) :=
+  QC.LeNN.refl (by simpa only [qPar] using add_nonneg hΘ zero_le_one)
 
-lemma qCoord_leNN : QC.LeNN qCoord qCoord := QC.LeNN.refl (by simp only [qCoord]; norm_num)
+lemma qCoord_leNN : QC.LeNN qCoord qCoord := QC.LeNN.refl (by norm_num [qCoord])
 
 end Mono
 
@@ -98,39 +94,3 @@ lemma tPsiC_le : tPsiC κ η Θ T ≤ tPsiC κ b Θ T := by
 end Train
 
 end TensorEngine.RatesGen
-
-namespace TensorEngine.LearningRateTransfer
-
-open Programs.GenX RatesGen
-
-/-- The rate of `netsor_mlp_t_steps_rate` at a bound b holds for every learning rate with |η| ≤ |b| and limit pivots
-    bounded below by lam. -/
-theorem executed_rate_of_abs_le {act dact dl : ℝ → ℝ} {κ lam η b : ℝ} {T t : ℕ}
-    (ha : ∀ x y, |act x - act y| ≤ κ * |x - y|) (hd : ∀ x y, |dact x - dact y| ≤ κ * |x - y|)
-    (hl : ∀ x y, |dl x - dl y| ≤ κ * |x - y|) (ha0 : |act 0| ≤ κ) (hdb : ∀ x, |dact x| ≤ κ) (hl0 : |dl 0| ≤ κ)
-    (hη : |η| ≤ |b|) (hlam : 0 < lam) (hpiv : TrainingPivots act dact dl T lam η) (ht : t ≤ T)
-    (n : ℕ) (hn : 1 ≤ n) (ε : ℝ) (hε : 0 < ε) :
-    Programs.matsLaw (tK T + 1) n
-        {Ws | ε ≤ |executedOutput act dact dl T t n Ws η - limitingOutput act dact dl T t η|}
-      ≤ ENNReal.ofReal ((trainingRate κ lam b T).A / (n * ε ^ 2) + (trainingRate κ lam b T).B / n) := by
-  have hκ : 0 ≤ κ := (abs_nonneg _).trans ha0
-  have hP (Θ : ℝ) (hΘ : 0 ≤ Θ) : PhiReg (tPhi act dact dl η T) (fun _ => tPhiC κ b Θ T) Θ (tK T) :=
-    fun a haK m₀ hm => (phiReg_tPhi ha ha0 hd hdb hl hl0 Θ a haK m₀ hm).mono (tPhiC_le T hκ hΘ hη)
-  have hQ (Θ : ℝ) (hΘ : 0 ≤ Θ) : PhiReg (tPsi act dact dl η T) (fun _ => tPsiC κ b Θ T) Θ (tK T) :=
-    fun a haK m₀ hm => (phiReg_tPsi ha ha0 hd hdb hl hl0 Θ a haK m₀ hm).mono (tPsiC_le T hκ hΘ hη)
-  let cφ := fun Θ (_ : ℕ) => tPhiC κ b Θ T
-  let cψ := fun Θ (_ : ℕ) => tPsiC κ b Θ T
-  let Θ := thBd (fun _ => 1) cφ cψ lam (cMax (Programs.cls (tMat T) (tTr T)) (tK T)) (tK T)
-  have hΘ : 0 ≤ Θ := thBd_nonneg _ _ _ _ _ _
-  have hbd := netsor_limit_param_bound (tMat T) (tTr T) (fun _ => 1) (tPhi act dact dl η T) (tPsi act dact dl η T)
-    (tK T) cφ cψ lam hP hQ hlam hpiv
-  have hM := (netsor_master_rate (tMat T) (tTr T) (fun _ => 1) (tPhi act dact dl η T) (tPsi act dact dl η T) (tK T)
-    (cφ Θ) (cψ Θ) lam Θ (hP Θ hΘ) (hQ Θ hΘ) hlam hpiv hbd).2
-    (outIdx T t) (idx_lt_tK T (by unfold bsz; omega) ht).le n hn ε hε
-  refine le_of_eq_of_le (congrArg _ ?_) hM
-  ext Ws
-  simp only [Set.mem_ofPred_eq, executedOutput, limitingOutput]
-  rw [(tState_out (act := act) (dact := dact) (dl := dl) (η := η) (Ws := Ws) ht).1]
-
-end TensorEngine.LearningRateTransfer
-
