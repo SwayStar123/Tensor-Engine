@@ -26,7 +26,9 @@ no edit here).
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from typing import Any, Protocol
 
 from .assumptions import (USES_RANK, Assumptions, Choice, Coherence, GradientScale, Propagation, Structure,
@@ -225,8 +227,17 @@ def aligned_gain(size: Mono, how: Coherence | str) -> Mono:
     return gain
 
 
+# The pseudo-axis carrying a measured run's counts (`validate._counted`), valued e: a count c is COUNT^ln(c)
+COUNT = "e@count"
+
+
+def count(c: float) -> Mono:
+    """The count ``c`` as a scale (`COUNT`)."""
+    return Mono.of(**{COUNT: Fraction(math.log(c))})
+
+
 def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE, rank: Mono | None = None,
-                 part: str = "whole") -> list[Mono]:
+                 part: str = "whole", base_sizes: tuple[tuple[str, int], ...] = ()) -> list[Mono]:
     """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input (terms of a max).
 
     ``part``: "whole", or the change channels' parts (`Channel`): "coherent" (a sign update's Stein term) and "own" (its
@@ -241,11 +252,18 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each
         input coordinate contributes a coherent sqrt(2/pi) c with c^2 ~ 1/P_eff plus an O(1)
         fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Derivation and
-        checks: docs/findings.md.
+        checks: docs/findings.md. The two terms meet where P_eff = fi as counts, which the equal-constant reading of
+        a scale places at the base; a ``positions`` carrying a run's count (`count`) is compared with the fan-in's count
+        at ``base_sizes`` (`Assumptions.base_sizes`) instead.
     "independent": fi/2 (CLT).
     """
     if part not in ("whole", "coherent", "own"):
         raise ValueError(f"unknown update gain part {part!r}")
+    if how == Structure.SIGN and positions.get(COUNT):
+        sizes = dict(base_sizes)
+        if not isinstance(fi, Mono) or not set(fi.axes) <= set(sizes):
+            raise ValueError(f"a counted sign gain needs its fan-in {fi}'s base sizes, got {sizes}")
+        positions = positions - count(math.prod(sizes[axis] ** float(p) for axis, p in fi.powers))
     if part != "whole" and how == Structure.SIGN:
         coherent, own = SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions)
         return [coherent if part == "coherent" else own]

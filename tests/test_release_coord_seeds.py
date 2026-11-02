@@ -92,8 +92,8 @@ def test_a_scalar_parameters_step0_gradient_is_chi_square_one_on_the_shipped_pat
     """The per-seed mean square of the gain's gradient, scaled by its mean at each size, is chi^2_1 (KS, p > 0.001),
     and chi^2_2 (two independent dimensions' worth, half the spread) is rejected (p < 0.001), so the test can fire."""
     traced, derivation, rules = _gated()
-    data = _module_measure(GatedMLP, EXAMPLE, traced, derivation, rules, ADAM, "width", (1, 2, 4), base_lr=1e-3,
-                           base_eps=BASE_EPS, seeds=80, steps=1, device="cpu", stack_sizes={})
+    data, _ = _module_measure(GatedMLP, EXAMPLE, traced, derivation, rules, ADAM, "width", (1, 2, 4), base_lr=1e-3,
+                              base_eps=BASE_EPS, seeds=80, steps=1, device="cpu", stack_sizes={})
     pooled = np.concatenate([np.array(data[r]["param", "gain"]) / np.mean(data[r]["param", "gain"]) for r in data])
     assert stats.kstest(pooled, stats.chi2(1).cdf).pvalue > 1e-3
     assert stats.kstest(pooled, stats.chi2(2, scale=0.5).cdf).pvalue < 1e-3

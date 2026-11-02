@@ -21,6 +21,7 @@ Finite sizes bias slopes towards zero; compare with a tolerance.
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, replace
 from typing import Callable, Mapping, Sequence
@@ -37,6 +38,7 @@ from .onset import first_block_null, first_block_null_tensors, forward_sweep, on
 from .primitives import of
 from .primitives.keymask import objective
 from .roles import blocks as stream_blocks
+from .rules import COUNT, count
 # _evaluate: the shipped scales under another gradient scale
 from .solve import Derivation, _derived_propagation, _evaluate, attained_grads, derive_for, first_block_change
 from .torch_model import GraphModel, Shape, param_groups
@@ -476,8 +478,20 @@ def _step_changes(readings: list[Derivation], damped: Damping, before: int, read
     return upper, {t: upper[t] if v is None else v for t, v in lower.items()}
 
 
+def _counted(graph, d: Derivation, positions: int, base_sizes: Mapping[str, int]) -> tuple:
+    """(graph, derivation) at a run's counts: each op's positions (P_eff relative to the graph's count) times the run's
+    ``positions``, re-evaluated at the derivation's scales with the axes' ``base_sizes`` (`Assumptions.base_sizes`). A
+    sign gain's terms then meet where P_eff equals the fan-in as counts, not at the base (`rules.update_gains`)."""
+    counted = copy.deepcopy(graph)
+    for op in counted.ops:
+        if isinstance(op.attrs.get("positions"), Mono):
+            op.attrs["positions"] += count(positions)
+    a = replace(d.assumptions, base_sizes=tuple(sorted(base_sizes.items())))
+    return counted, _evaluate(counted, d.scales, a, d.evaluated_factors)
+
+
 def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, through: int, positions, seq,
-            blocks) -> list[Check]:
+            blocks, counts: tuple[int, Mapping[str, int]] | None = None) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: [value per seed]}}) and compare them with a derivation (shared by
     both torch executors). Forward, grad and param are measured at theta_``before`` and read at step ``before`` + 1;
     delta is the change made by steps ``before`` + 1 .. ``through``, the largest of their readings' (`_reading`).
@@ -486,8 +500,14 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, thro
     (`_block_average`): the first block has no earlier block's write upstream and may read identical copies, the
     others are typical. The stream tensor itself is compared with the typical prediction: the executors record it
     differently (`GraphModel` once at the first block's input, a module at each block's end) and a history stack's
-    tensor is not what either records."""
+    tensor is not what either records. ``counts``: the run's (positions, base sizes), at which the readings are taken
+    (`_counted`); None: P_eff read Theta(1), a sign gain's terms equal at the base."""
     keys = set(data[ratios[0]])
+    if counts is not None:
+        graph, d = _counted(graph, d, *counts)
+
+    def at(r):
+        return _Ones({COUNT: math.e, axis: float(r)})
     for ratio in ratios:
         if set(data[ratio]) != keys:
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
@@ -537,8 +557,8 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, thro
                      for change in _step_changes(readings, damped, before, first_block_change)]
 
         def engine_slope(m, first_block):
-            reference = ([m.value(_ratios(axis, r)) for r in ratios] if count is None else
-                         _block_average(m, first_block, count, axis, ratios))
+            reference = ([m.value(at(r)) for r in ratios] if count is None else
+                         _block_average(m, first_block, count, at, ratios))
             if not all(v > 0 for v in reference):
                 raise ValueError(f"{quantity} {name}: the engine predicts zero {reference} along {axis}, measured {ys}")
             # the engine's slope over the same range (an envelope's slope can vary along the axis)
@@ -588,14 +608,15 @@ def _first_block(graph, d: Derivation, grads: Derivation, rules, change: dict) -
     return exponent
 
 
-def _block_average(typical: Mono, first: Mono | None, count: Callable[[float], int], axis: str, ratios) -> list[float]:
-    """The engine's RMS over the recorded blocks at each ratio: the first block's prediction and the typical one for the
-    others (``count(ratio)`` blocks in all), their O(1) constants taken equal (a first-block zero is exact)."""
+def _block_average(typical: Mono, first: Mono | None, count: Callable[[float], int], at: Callable[[float], Mapping],
+                   ratios) -> list[float]:
+    """The engine's RMS over the recorded blocks at each ratio (evaluated at ``at(ratio)``): the first block's
+    prediction and the typical one for the others (``count(ratio)`` blocks in all), their O(1) constants taken equal (a
+    first-block zero is exact)."""
     out = []
     for r in ratios:
-        at = _ratios(axis, r)
-        blocks, t = count(r), typical.value(at)
-        f = 0.0 if first is None else first.value(at)
+        blocks, t = count(r), typical.value(at(r))
+        f = 0.0 if first is None else first.value(at(r))
         out.append(math.sqrt((f * f + (blocks - 1) * t * t) / blocks))
     return out
 
@@ -757,7 +778,8 @@ def _recorded_values(recorder, name, position, role=None):
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, seeds: int, steps: int, device,
                     stack_sizes: Mapping[str, int], init_law: InitLaw | str = InitLaw.GAUSSIAN, dtype=None):
-    """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``."""
+    """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
+    ({ratio: {(quantity, name): [value per seed]}}, {ratio: the loss rows, batch x positions: `_ModuleRecorder.rows`})."""
     base = {name: traced.bases[name] for name in traced.build_axes}
     fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
 
@@ -780,7 +802,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
-    out = {}
+    out, rows = {}, {}
     previous_multipliers = dict(_MULTIPLIERS)
     try:
         for ratio in ratios:
@@ -806,6 +828,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
                     batch, T = recorder.rows(roles_at)
+                    rows[ratio] = batch * T
                     eps = base_eps / T if eps is None else eps
                     recorded = {}
                     for name, (position, role) in positions.items():
@@ -845,7 +868,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
-    return out
+    return out, rows
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -866,8 +889,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     them, whose first block has no earlier block's write upstream. A fused op's internals (SDPA scores, a
     broadcast matmul operand) are measured on its reference path (`fused_reference`): the measured passes execute
     it, forward and backward, checked equal to the fused op in float64 at each pass (value and one random-cotangent
-    vector-Jacobian product). Quantities neither an FX node nor a reference observes (``Traced.unobservable``: SDPA
-    with dropout, nn.MultiheadAttention's scores) fail
+    vector-Jacobian product). P_eff is read at the run's count, its loss rows (`_counted`). Quantities neither an FX
+    node nor a reference observes (``Traced.unobservable``: SDPA with dropout, nn.MultiheadAttention's scores) fail
     explicitly, or with ``allow_unobservable`` are listed in the result's ``unobservable``; any other missing quantity
     always fails. ``init_law``: how `Traced.init_` draws the random parameters. ``dtype``: the precision the module
     runs in (None: as built); a quantity cancelled in exact arithmetic (a copy-symmetric part) is measured at its
@@ -906,11 +929,12 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     for axis in axes:
         base_size = traced.bases[axis]
         executed = tuple(size / base_size for size in executed_sizes[axis])
-        data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
-                               base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device,
-                               stack_sizes=stack_sizes, init_law=init_law, dtype=dtype)
+        data, rows = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
+                                     base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device,
+                                     stack_sizes=stack_sizes, init_law=init_law, dtype=dtype)
         result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, executed, data, before=0,
-                               through=steps, positions=ONE, seq=16, blocks=_module_blocks(traced, axis, stack_sizes))
+                               through=steps, positions=ONE, seq=16, blocks=_module_blocks(traced, axis, stack_sizes),
+                               counts=(_loss_rows(rows), traced.bases))
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)
@@ -923,6 +947,16 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         if not result[axis]:
             raise ValueError(f"{axis}: module conformance produced no checks")
     return result
+
+
+def _loss_rows(rows: Mapping[float, int]) -> int:
+    """The positions count of a module run: its loss rows, at the base size where they vary along the axis (how they
+    grow is the graph's positions')."""
+    if len(set(rows.values())) == 1:
+        return next(iter(rows.values()))
+    if 1.0 not in rows:
+        raise ValueError(f"loss rows {rows} vary along the axis and miss its base size: no positions count to read")
+    return rows[1.0]
 
 
 def _module_blocks(traced, axis: str, stack_sizes: Mapping[str, int]) -> dict:

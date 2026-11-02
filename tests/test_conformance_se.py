@@ -68,8 +68,8 @@ def test_a_stacked_parameters_gradient_is_one_value_per_seed():
         return built[-1]
 
     seeds, ratios = 3, (2, 4)
-    data = _module_measure(build, PRENORM_EXAMPLE, traced, derivation, rules, ADAM, "depth", ratios, base_lr=1e-3,
-                           base_eps=BASE_EPS, seeds=seeds, steps=1, device="cpu", stack_sizes={"depth": 2})
+    data, _ = _module_measure(build, PRENORM_EXAMPLE, traced, derivation, rules, ADAM, "depth", ratios, base_lr=1e-3,
+                              base_eps=BASE_EPS, seeds=seeds, steps=1, device="cpu", stack_sizes={"depth": 2})
     models = iter(built[1:])          # built[0] is the base build for node positions
     expected = {ratio: {} for ratio in ratios}
     for ratio in ratios:

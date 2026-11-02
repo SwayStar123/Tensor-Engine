@@ -505,6 +505,9 @@ class Assumptions:
         carries the other's random source (weight reuse: a tied head reading its own embedding, shared
         query / key projections). They sum like a law of large numbers instead of the CLT. None (default):
         derived from the graph's structure by `derive` (`provenance.init_coherence`); a tuple overrides it.
+    base_sizes: each scaling axis's size at a measured run's base (`validate._counted`), whose graph's positions carry
+        the run's count (`rules.count`): a sign gain then compares that count with its fan-in's base count
+        (`rules.update_gains`). Empty (default): the gain's two terms are equal at the base, as every scale's are.
 
     Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
     ValueError. A beta given here must lie in [0, 1].
@@ -524,6 +527,7 @@ class Assumptions:
     sinkhorn_defect_decay: Mono = Mono()
     broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = None
     desiderata: tuple[str, ...] = DESIDERATA
+    base_sizes: tuple[tuple[str, int], ...] = ()
 
     def __post_init__(self):
         def put(name: str, value) -> None:

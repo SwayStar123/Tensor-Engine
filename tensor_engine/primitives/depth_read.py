@@ -297,7 +297,8 @@ def _logit_change(op, dxs, p, ctx) -> tuple[list, list, list]:
     source's own change (relative to an entry's scale, which the stack's one scale does not resolve)."""
     a = ctx.assumptions
     # A pseudo-query is a readout: its scalar output makes every flat update rank one regardless of its use count.
-    gains = rules.update_gains(op.output.size, ONE, rules.param_structure(op, a), op.attrs.get("positions", ONE))
+    gains = rules.update_gains(op.output.size, ONE, rules.param_structure(op, a), op.attrs.get("positions", ONE),
+                               base_sizes=a.base_sizes)
     update = [] if p is None or p.mu is None else [p.mu + gain for gain in gains]
     changed = any(dx is not None for dx in dxs)
     gain = rules.propagation_gain(op.output.size, ONE, rules.built_share(a, op))

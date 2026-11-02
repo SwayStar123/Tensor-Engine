@@ -10,7 +10,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.frontend import FrontendError, Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, VALUE_SHARED,
                                            matmul, sdpa, usable_roles)
@@ -80,6 +80,30 @@ def test_user_module_conformance_small_frontend_model():
     assert checks["width"]
     assert expected_quantities(traced.graph) <= measured(checks["width"])
     assert not [str(check) for check in checks["width"] if check.exceeds(0.4)]
+
+
+class Readout(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.out = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.out(x)
+
+
+@pytest.mark.parametrize("rows, engine", [(2, 0.0), (512, -0.5)])
+def test_a_sign_updates_reference_is_read_at_the_runs_positions_count(rows, engine):
+    """A fixed input's readout changes by its own Adam (sign) update alone, lr n^-1 times the gain
+    sqrt(n^2 / P_eff + n) (claims.SIGN_UPDATE_COHERENCE), at fan-in n = 16, 32, 64 and P = the step's rows. The
+    reference reads P at the run's count against the fan-in's base count (`validate._counted`): coherent (slope 0) at
+    P = 2 << 16, the fluctuation (-1/2) at P = 512 >> 64, where P_eff read Theta(1) gave 0 and missed (measured -0.48)."""
+    example = lambda model: (torch.randn(rows, model.out.in_features),)  # noqa: E731
+    traced = trace(Readout, example, (16, 32), {"x": "BF"})
+    derivation = derive_for(traced.graph, ADAM)
+    checks = module_conformance(Readout, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=3)
+    (change,) = [c for c in checks["width"] if c.quantity == "delta" and traced.graph.tensors[c.name].producer]
+    assert change.engine == pytest.approx(engine) and change.bound is None
+    assert abs(change.error) < 0.15, change
 
 
 @pytest.mark.slow
@@ -496,8 +520,9 @@ def _projection_values(cls, name):
 
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
-    values = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM, "width",
-                             (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu", stack_sizes={})
+    values, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM, "width",
+                                (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu",
+                                stack_sizes={})
     values = {ratio: {key: _aggregate(key, v) for key, v in per_seed.items()} for ratio, per_seed in values.items()}
     return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
 
@@ -534,9 +559,9 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     assert traced.layout_nodes == {shifted: "up"}
     assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
     derivation = derive(traced.graph)
-    values = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                             "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu",
-                             stack_sizes={})
+    values, _ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu",
+                                stack_sizes={})
     values = {ratio: {key: _aggregate(key, v) for key, v in per_seed.items()} for ratio, per_seed in values.items()}
     held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
     for measured_values in values.values():

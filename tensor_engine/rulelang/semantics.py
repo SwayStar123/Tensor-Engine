@@ -283,7 +283,7 @@ def _eval_Do(node, env) -> list:
 def _eval_UpdateGains(node, env) -> list:
     fan_in, fan_out = _one(evaluate(node.fan_in, env), "fan_in"), _one(evaluate(node.fan_out, env), "fan_out")
     return rules.update_gains(fan_in, fan_out, _str(node.how, env), _one(evaluate(node.positions, env), "positions"),
-                              _opt(evaluate(node.rank, env), "rank"), node.part)
+                              _opt(evaluate(node.rank, env), "rank"), node.part, env.a.base_sizes)
 
 
 def _eval_SumGains(node, env) -> list:

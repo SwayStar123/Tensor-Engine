@@ -225,6 +225,15 @@ def mono_max(items: Iterable[Scale]) -> Scale | None:
     return normal(groups) if groups else None
 
 
+def held(x: Scale, axis: str) -> Scale:
+    """``x`` with ``axis`` held fixed (its exponents dropped): the scale along the other axes."""
+    def drop(m: Mono) -> Mono:
+        return Mono(tuple((a, p) for a, p in m.powers if a != axis))
+    if axis not in x.axes:
+        return x
+    return drop(x) if isinstance(x, Mono) else normal([[drop(m) for m in g] for g in x.groups])
+
+
 def mono_min(items: Iterable[Scale]) -> Scale | None:
     """The min of scales on every ray (None for no scales): distributed into the max-of-mins form one scale at a time,
     each partial result in normal form. The form can need exponentially many groups (a min of k two-term maxes: up

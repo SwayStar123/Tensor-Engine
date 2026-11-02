@@ -72,7 +72,7 @@ from .assumptions import (DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_
                           STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
-from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray_label
+from .exponents import ONE, Affine, Envelope, Mono, Var, held, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -2399,7 +2399,7 @@ class _EvalContext(_Channels):
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
-        if not expr.le(bound):
+        if not held(expr, rules.COUNT).le(bound):          # a run's count is a constant, not a scaling direction
             self.issues.append(f"violated: {why} (scale {expr})")
 
     def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
