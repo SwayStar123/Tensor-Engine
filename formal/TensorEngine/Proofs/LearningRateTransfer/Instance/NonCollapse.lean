@@ -154,6 +154,88 @@ theorem one_step_sign_change {y : ℝ} (hy : 0 < y) (hy' : y < 1 / 240) :
     nlinarith [h2.1]
   exact mul_neg_of_neg_of_pos a1 a2
 
+/-- Small targets have a zero-loss learning rate in `[0, 2]`, so every argmin on `[0, b]` solves `x * A (x * y) = 1`. -/
+private theorem argmin_solves {y b x : ℝ} (hy : 0 < |y|) (hy' : |y| < 1 / 240) (hb : 2 ≤ b)
+    (hx : x ∈ argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
+      (fun f => f - y) 1 1 y) 0 b) :
+    0 ≤ x ∧ x ≤ b ∧ x * A (x * y) = 1 := by
+  obtain ⟨⟨hx0, hxb⟩, hmin⟩ := hx
+  have hA : ∀ s, |A s - K| ≤ 20 * |s| := fun s => by
+    simpa [A_zero] using A_lipschitz s 0 (by norm_num)
+  have hy0 : y ≠ 0 := abs_pos.mp hy
+  have hAc : ContinuousOn A (Icc (-(1 / 8)) (1 / 8)) :=
+    (LipschitzOnWith.of_dist_le_mul (K := 20) fun s _ t ht => by
+      simpa [Real.dist_eq, abs_sub_comm] using A_lipschitz s t (abs_le.mpr ⟨ht.1, ht.2⟩)).continuousOn
+  have hg : ContinuousOn (fun η => η * A (η * y)) (Icc 0 2) := by
+    refine continuousOn_id.mul (hAc.comp (continuousOn_id.mul continuousOn_const) fun η hη => ?_)
+    have : |η * y| ≤ 1 / 8 := by
+      rw [abs_mul, abs_of_nonneg hη.1]
+      nlinarith [hη.2, abs_nonneg y]
+    exact abs_le.mp this
+  have hout : ∀ η, limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 η / y =
+      η * A (η * y) := fun η => by
+    rw [limitingOutput_one_step, F_factor]
+    field_simp
+  obtain ⟨hK1, hK2⟩ := K_bounds
+  have h2 : 1 ≤ 2 * A (2 * y) := by
+    have := (abs_le.mp (hA (2 * y))).1
+    rw [abs_mul, abs_two] at this
+    nlinarith
+  obtain ⟨η₁, hη₁, he⟩ := intermediate_value_Icc (by norm_num : (0 : ℝ) ≤ 2) hg
+    (show (1 : ℝ) ∈ Icc _ _ from ⟨by simp, by simpa [hout] using h2⟩)
+  have hl := hmin η₁ ⟨hη₁.1, hη₁.2.trans hb⟩
+  have h1 : limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 η₁ = y := by
+    rw [← div_eq_one_iff_eq hy0, hout]
+    exact he
+  have hz : limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y η₁ = 0 := by
+    simp [limitingSquaredLoss, h1]
+  have hnn : 0 ≤ limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y x := by
+    exact div_nonneg (sq_nonneg _) zero_le_two
+  have hx1 : limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y x = 0 :=
+    le_antisymm (hl.trans hz.le) hnn
+  refine ⟨hx0, hxb, ?_⟩
+  have hsq : (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 x - y) ^ 2 = 0 := by
+    unfold limitingSquaredLoss at hx1
+    linarith
+  have : limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 x = y :=
+    sub_eq_zero.mp (pow_eq_zero_iff two_ne_zero |>.mp hsq)
+  rw [← hout, this, div_self hy0]
+
+/-- For `0 < |y| < 1/240` and `2 ≤ b`, every argmin on `[0, b]` is at least `1 / (K + 40 |y|)`. -/
+theorem one_step_argmin_near_inverse_K_lower {y b : ℝ} (hy : 0 < |y|) (hy' : |y| < 1 / 240) (hb : 2 ≤ b) :
+    argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y) 0 b ⊆
+      Ici (1 / (K + 40 * |y|)) := by
+  intro x hx
+  obtain ⟨hx0, hxb, hxA⟩ := argmin_solves hy hy' hb hx
+  obtain ⟨hK1, hK2⟩ := K_bounds
+  have hA : |A (x * y) - K| ≤ 20 * |x * y| := by
+    simpa [A_zero] using A_lipschitz (x * y) 0 (by norm_num)
+  rw [abs_mul, abs_of_nonneg hx0] at hA
+  have hup := (abs_le.mp hA).2
+  rw [mem_Ici, div_le_iff₀ (by positivity)]
+  by_cases h2 : x ≤ 2
+  · nlinarith [mul_le_mul_of_nonneg_left hup hx0, mul_nonneg hx0 hy.le]
+  · nlinarith
+
+/-- For `0 < |y| < 1/240` and `2 ≤ b ≤ 3`, every argmin on `[0, b]` lies in `[1 / (K + 40 |y|), 1 / (K - 60 |y|)]`,
+so the optimum is `1 / K` up to a factor `1 ± O(|y|)`. -/
+theorem one_step_argmin_near_inverse_K {y b : ℝ} (hy : 0 < |y|) (hy' : |y| < 1 / 240) (hb : 2 ≤ b)
+    (hb3 : b ≤ 3) :
+    argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y) 0 b ⊆
+      Icc (1 / (K + 40 * |y|)) (1 / (K - 60 * |y|)) := by
+  intro x hx
+  refine ⟨one_step_argmin_near_inverse_K_lower hy hy' hb hx, ?_⟩
+  obtain ⟨hx0, hxb, hxA⟩ := argmin_solves hy hy' hb hx
+  obtain ⟨hK1, hK2⟩ := K_bounds
+  have hA : |A (x * y) - K| ≤ 20 * |x * y| := by
+    simpa [A_zero] using A_lipschitz (x * y) 0 (by norm_num)
+  rw [abs_mul, abs_of_nonneg hx0] at hA
+  have hlo := (abs_le.mp hA).1
+  have hpos : 0 < K - 60 * |y| := by linarith
+  rw [le_div_iff₀ hpos]
+  nlinarith [mul_le_mul_of_nonneg_left hlo hx0, mul_nonneg hx0 hy.le, mul_nonneg (sub_nonneg.mpr (hxb.trans hb3)) hy.le,
+    mul_nonneg hx0 (mul_nonneg hx0 hy.le)]
+
 end TensorEngine.LearningRateTransfer.Instance
 
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_limit_hasDerivAt
@@ -161,3 +243,5 @@ end TensorEngine.LearningRateTransfer.Instance
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_argmin_noncollapse
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_executed_noncollapse
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_sign_change
+#print axioms TensorEngine.LearningRateTransfer.Instance.one_step_argmin_near_inverse_K_lower
+#print axioms TensorEngine.LearningRateTransfer.Instance.one_step_argmin_near_inverse_K
