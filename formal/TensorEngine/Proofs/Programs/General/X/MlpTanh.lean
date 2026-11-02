@@ -47,6 +47,12 @@ lemma tanh_sq_le_one (x : ℝ) : Real.tanh x ^ 2 ≤ 1 := by
   have := Real.abs_tanh_lt_one x
   nlinarith [abs_nonneg (Real.tanh x), sq_abs (Real.tanh x)]
 
+lemma abs_dtanh_le_one (x : ℝ) : |1 - Real.tanh x ^ 2| ≤ 1 := by
+  have h1 := tanh_sq_le_one x
+  have h2 : 0 ≤ Real.tanh x ^ 2 := sq_nonneg _
+  rw [abs_le]
+  constructor <;> linarith
+
 /-- (1 − tanh²)' = −2 tanh (1 − tanh²). -/
 lemma hasDerivAt_dtanh (x : ℝ) :
     HasDerivAt (fun y => 1 - Real.tanh y ^ 2) (-(2 * Real.tanh x * (1 - Real.tanh x ^ 2))) x := by

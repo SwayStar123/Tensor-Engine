@@ -29,7 +29,7 @@ theorem attention_backward_is_gradient_identity_holds : attention_backward_is_gr
   exact Programs.AttnNet.net_hasDerivAt_dir ℓ dl hℓ W D H
 
 theorem attention_limit_identity_holds : attention_limit_identity := by
-  refine ⟨fun y => Programs.AttnNet.lip_sub y, ?_⟩
+  refine ⟨fun y => Programs.GenX.lip_sub y, ?_⟩
   intro S d T x η dl hl
   exact Programs.AttnNet.attn_limit hl
 

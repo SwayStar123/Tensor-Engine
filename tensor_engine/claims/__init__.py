@@ -79,6 +79,7 @@ from . import stream_transport
 from . import clt
 from . import block_depth_two
 from . import vardim
+from . import lr_transfer
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -158,6 +159,7 @@ from .stream_transport import *  # noqa: F401,F403
 from .clt import *  # noqa: F401,F403
 from .block_depth_two import *  # noqa: F401,F403
 from .vardim import *  # noqa: F401,F403
+from .lr_transfer import *  # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -171,7 +173,8 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              blocks, step_constants, position_pairing, capture, post_filter, attention_ball, shift_exp,
                              net_law, lora_onset, lipschitz, no_rank, programs_as, universality, adam_net,
                              transformer_adam, depth_ray, rates_general, soundness, adam_sde, adam_sde_limit,
-                             adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim)}
+                             adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
+                             lr_transfer)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
