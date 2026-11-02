@@ -24,6 +24,10 @@ def rateConst (T : ℕ) (y : ℝ) : ℝ :=
   512 * window + 16 * ctlConst T ^ 2 * (|y| + 1) ^ 2 + 107 / 4
     + 16 * window ^ 2 * kernelProbConst + 16 * ctlConst T ^ 2
 
+lemma kernelProbConst_nonneg : 0 ≤ kernelProbConst := by
+  unfold kernelProbConst
+  positivity
+
 lemma window_pos : 0 < window := div_pos two_pos K_pos
 
 lemma ctlConst_pos (T : ℕ) : 0 < ctlConst T := by
@@ -47,7 +51,7 @@ lemma resid_eq_zero_of_le {y η : ℝ} {θ : Par n} {s t : ℕ} (hs : resid y η
 lemma exists_first_zero {y η : ℝ} {θ : Par n} {T : ℕ} (h0 : resid y η 0 θ ≠ 0) (hT : resid y η T θ = 0) :
     ∃ s < T, resid y η s θ ≠ 0 ∧ resid y η (s + 1) θ = 0 := by
   by_contra h
-  push_neg at h
+  push Not at h
   have : ∀ s ≤ T, resid y η s θ ≠ 0 := by
     intro s hs
     induction s with
@@ -99,10 +103,12 @@ theorem min_argmin_close {T : ℕ} (hT : 1 ≤ T) (hn : 0 < n) {y ηbar e R : �
       rw [mul_div_assoc]
       linarith
     have hprod : r0 * resid y (B / n) 1 θ ≤ r0 ^ 2 * (1 - B * kernel θ / n) + r0 ^ 2 * (e / 2) := by
-      have h1 := le_abs_self (r0 * (resid y (B / n) (0 + 1) θ - r0 * (1 - B * kernel θ / n)))
-      rw [abs_mul, ← sq_abs r0] at h1
+      simp only [zero_add] at h
+      have h1 := le_abs_self (r0 * (resid y (B / n) 1 θ - r0 * (1 - B * kernel θ / n)))
+      rw [abs_mul] at h1
       have h2 := mul_le_mul_of_nonneg_left h (abs_nonneg r0)
-      nlinarith [h1, h2, abs_nonneg r0]
+      have hsq : |r0| * (|r0| * (e / 2)) = r0 ^ 2 * (e / 2) := by rw [← mul_assoc, ← sq, sq_abs]
+      nlinarith [h1, h2, hsq]
     nlinarith [sq_nonneg r0, mul_le_mul_of_nonneg_left hfac (sq_nonneg r0)]
   obtain ⟨κ0, hκ0, hz⟩ := intermediate_value_Icc' hB.le hcont ⟨hgB, by simpa using hg0⟩
   have hz1 : resid y (κ0 / n) 1 θ = 0 := by
@@ -116,7 +122,8 @@ theorem min_argmin_close {T : ℕ} (hT : 1 ≤ T) (hn : 0 < n) {y ηbar e R : �
   have harg0 : IsArgminOn L 0 ηbar (κ0 / n) := by
     refine ⟨hη0, fun η _ => ?_⟩
     rw [hL, hL, hzT]
-    positivity
+    have := sq_nonneg (resid y η T θ)
+    linarith
   have hmle := hmin _ harg0
   have hLm : L m = 0 := le_antisymm (by simpa [hL, hzT] using hm.2 _ hη0) (by rw [hL]; positivity)
   have hzm : resid y m T θ = 0 := by
@@ -141,7 +148,7 @@ theorem min_argmin_close {T : ℕ} (hT : 1 ≤ T) (hn : 0 < n) {y ηbar e R : �
   have hclose : |1 - κ * K| ≤ e := by
     have : 1 - κ * K = (1 - κ * kernel θ / n) + κ * (kernel θ / n - K) := by ring
     rw [this]
-    calc _ ≤ |1 - κ * kernel θ / n| + |κ * (kernel θ / n - K)| := abs_add _ _
+    calc _ ≤ |1 - κ * kernel θ / n| + |κ * (kernel θ / n - K)| := abs_add_le _ _
       _ ≤ e / 2 + e / 2 := by
           rw [abs_mul, abs_of_nonneg hκ.1]
           exact add_le_add hfac hker'
@@ -166,11 +173,11 @@ lemma one_le_rate_of_not_regime {T : ℕ} {y e : ℝ} (hn : 0 < n) (he : 0 < e) 
     positivity
   rw [le_div_iff₀ (by positivity), one_mul]
   rcases not_and_or.1 h with h | h
-  · push_neg at h
+  · push Not at h
     have : (n : ℝ) * e ^ 2 ≤ 512 * window := by nlinarith
     unfold rateConst
     nlinarith [sq_nonneg (ctlConst T * (|y| + 1))]
-  · push_neg at h
+  · push Not at h
     have hs := Real.sq_sqrt hnR.le
     have : (n : ℝ) * e ^ 2 ≤ 16 * ctlConst T ^ 2 * (|y| + 1) ^ 2 := by
       have h0 : 0 ≤ e * Real.sqrt n := by positivity
@@ -197,7 +204,13 @@ theorem sp_tanh_min_argmin_rate {T : ℕ} (hT : 1 ≤ T) (y : ℝ) {ηbar : ℝ}
     rw [div_le_iff₀ (by positivity)] at hn
     linarith
   set C := ctlConst T with hCdef
-  have hC := ctlConst_pos T
+  have hC : 0 < C := ctlConst_pos T
+  have hSC : smallConst T window ≤ C := by
+    rw [hCdef, ctlConst]
+    linarith [le_max_left (smallConst T window) (errConst T window)]
+  have hEC : errConst T window ≤ C := by
+    rw [hCdef, ctlConst]
+    linarith [le_max_right (smallConst T window) (errConst T window)]
   by_cases hreg : 1024 * window ≤ n * e ∧ 4 * C * (|y| + 1) ≤ e * Real.sqrt n
   swap
   · exact prob_le_one.trans (ENNReal.one_le_ofReal.2 (one_le_rate_of_not_regime hn0 he he2 hreg))
@@ -222,7 +235,7 @@ theorem sp_tanh_min_argmin_rate {T : ℕ} (hT : 1 ≤ T) (y : ℝ) {ηbar : ℝ}
   have hsub : {Ws | δ < |n * minArgmin (genxLoss y T n) 0 ηbar Ws - 1 / K|} ⊆ bad := by
     intro Ws hWs
     by_contra hgood
-    simp only [bad, Set.mem_union, Set.mem_setOf_eq, not_or, not_lt, not_le, not_and, not_not] at hgood
+    simp only [bad, Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, not_le, not_and, not_not] at hgood
     obtain ⟨⟨⟨⟨⟨⟨hA, hv⟩, hv4⟩, hker⟩, hz⟩, hatom⟩, hF⟩ := hgood
     set θ := init Ws
     have hcont := continuous_genxLoss y T n
@@ -237,10 +250,9 @@ theorem sp_tanh_min_argmin_rate {T : ℕ} (hT : 1 ≤ T) (y : ℝ) {ηbar : ℝ}
         rw [div_le_div_iff₀ hnR (by positivity)]
         nlinarith
       rw [hsplit]
-      calc _ ≤ _ + |(∑ j, bin θ j ^ 2) / n| := abs_add _ _
-        _ ≤ e / (4 * window) + e / (4 * window) := by
-            rw [abs_of_nonneg (by positivity)]
-            exact add_le_add hker.le hbn
+      calc _ ≤ _ + |(∑ j, bin θ j ^ 2) / n| := abs_add_le _ _
+        _ ≤ e / (4 * window) + e / (4 * window) :=
+            add_le_add hker.le (by rw [abs_of_nonneg (by positivity)]; exact hbn)
         _ = e / (2 * window) := by field_simp; ring
     have hr0 : out θ ≠ y := fun h => hz (hatom h)
     have hr : |out θ - y| ≤ R := by
@@ -249,20 +261,18 @@ theorem sp_tanh_min_argmin_rate {T : ℕ} (hT : 1 ≤ T) (y : ℝ) {ηbar : ℝ}
         _ ≤ R := by linarith
     have hsmall : smallConst T window * (1 + R) ≤ Real.sqrt n := by
       calc smallConst T window * (1 + R) ≤ C * (1 + R) :=
-            mul_le_mul_of_nonneg_right (by rw [hCdef, ctlConst]; linarith [le_max_left
-              (smallConst T window) (errConst T window)]) (by linarith)
+            mul_le_mul_of_nonneg_right hSC (by linarith)
         _ = e / 2 * Real.sqrt n := by rw [h1R]; field_simp
         _ ≤ Real.sqrt n := by nlinarith
     have herr : errConst T window * (1 + R) / Real.sqrt n ≤ e / 2 := by
       rw [div_le_iff₀ hsq]
       calc errConst T window * (1 + R) ≤ C * (1 + R) :=
-            mul_le_mul_of_nonneg_right (by rw [hCdef, ctlConst]; linarith [le_max_right
-              (smallConst T window) (errConst T window)]) (by linarith)
+            mul_le_mul_of_nonneg_right hEC (by linarith)
         _ = e / 2 * Real.sqrt n := by rw [h1R]; field_simp
     have hclose := min_argmin_close hT hn0 θ (by linarith) hR hA hv hv4 hr0 hr hsmall herr hker' hwin
       hL (minArgmin_isArgmin hηbar.le hcont Ws) (fun η hη => minArgmin_le hηbar.le hcont Ws hη)
     have : e / K ≤ δ := by rw [div_le_iff₀ hK]; linarith
-    linarith
+    exact absurd (hclose.trans this) (not_le.2 hWs)
   have hbound : matsLaw 3 n bad ≤ ENNReal.ofReal (1 / n) + ENNReal.ofReal (1 / n) + ENNReal.ofReal (105 / n)
       + ENNReal.ofReal (kernelProbConst / (n * (e / (4 * window)) ^ 2))
       + 0 + 0 + ENNReal.ofReal (1 / s0 ^ 2) := by
@@ -279,7 +289,7 @@ theorem sp_tanh_min_argmin_rate {T : ℕ} (hT : 1 ≤ T) (y : ℝ) {ηbar : ℝ}
   apply ENNReal.ofReal_le_ofReal
   have he4 : e ^ 2 ≤ 1 / 4 := by nlinarith
   have hsum : 1 / (n : ℝ) + 1 / n + 105 / n ≤ 107 / 4 / (n * e ^ 2) := by
-    rw [div_add_div_same, div_add_div_same, div_le_div_iff₀ hnR (by positivity)]
+    rw [← add_div, ← add_div, div_le_div_iff₀ hnR (by positivity)]
     nlinarith
   have hker : kernelProbConst / (n * (e / (4 * window)) ^ 2)
       = 16 * window ^ 2 * kernelProbConst / (n * e ^ 2) := by field_simp; ring
@@ -341,8 +351,8 @@ theorem sp_tanh_no_uniform_transfer {T : ℕ} (hT : 1 ≤ T) (y : ℝ) {ηbar : 
     by_cases hc : ηstar / 2 ≤ |m n Ws - 0|
     · exact Or.inr hc
     · left
-      push_neg at hc
-      simp only [Set.mem_setOf_eq]
+      push Not at hc
+      simp only [Set.mem_ofPred_eq]
       rw [sub_zero] at hc
       rw [abs_sub_comm, abs_of_pos (by linarith [(abs_lt.1 hc).2])]
       linarith [(abs_lt.1 hc).2]

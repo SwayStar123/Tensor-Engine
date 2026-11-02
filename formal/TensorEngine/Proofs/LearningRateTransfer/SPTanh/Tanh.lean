@@ -42,8 +42,8 @@ lemma abs_d_sq_sub_le (x y : ℝ) : |d x ^ 2 - d y ^ 2| ≤ 2 * |x - y| := by
 lemma abs_tanh_add_sub_le (x h : ℝ) : |Real.tanh (x + h) - Real.tanh x - d x * h| ≤ h ^ 2 := by
   have hd : ∀ ξ ∈ Set.uIcc 0 h, HasDerivWithinAt (fun ξ => Real.tanh (x + ξ) - d x * ξ)
       (d (x + ξ) - d x) (Set.uIcc 0 h) ξ := fun ξ _ =>
-    (((hasDerivAt_tanh (x + ξ)).comp_const_add x ξ).sub ((hasDerivAt_id ξ).const_mul (d x))).hasDerivWithinAt.congr_deriv
-      (by simp)
+    (((hasDerivAt_tanh (x + ξ)).comp_const_add x ξ).sub ((hasDerivAt_id ξ).const_mul (d x))).hasDerivWithinAt
+      |>.congr_deriv (by simp)
   have hb : ∀ ξ ∈ Set.uIcc 0 h, ‖d (x + ξ) - d x‖ ≤ |h| := fun ξ hξ => by
     rw [Real.norm_eq_abs]
     refine (abs_d_sub_le _ _).trans ?_
