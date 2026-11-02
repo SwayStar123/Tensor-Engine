@@ -11,7 +11,7 @@ from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import KEPT, ZERO, Primitive
+from .base import KEPT, ZERO, Dependence, Primitive
 from .dependence import pointwise
 
 FN = Str("fn")
@@ -134,6 +134,10 @@ class Act(Primitive):
     def hidden_after(self, op, hidden):
         # phi(0) = 0; phi(-inf) is not -inf
         return KEPT if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
+
+    def dependence(self, op):
+        # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
+        return Dependence()
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]                       # taken at its slope at 0, an approximation

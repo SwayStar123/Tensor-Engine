@@ -12,7 +12,7 @@ from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from .base import (KEYS, MASKED, ZERO, KeyRestriction, Primitive, UnsupportedFirstStepError, count_attrs,
+from .base import (KEYS, MASKED, ZERO, Dependence, KeyRestriction, Primitive, UnsupportedFirstStepError, count_attrs,
                    finite_keys, passes, require_square_first_step, visible_count)
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
@@ -86,6 +86,9 @@ class Softmax(Primitive):
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
+
+    def dependence(self, op):
+        return Dependence()     # scores' rows read as independent: covered by its stated assumption
 
     def invariance(self, op, out, copies):
         return [passes(out) | {KEYS}]       # softmax(s + c) = softmax(s) for any c constant along the keys

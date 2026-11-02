@@ -9,7 +9,7 @@ from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from .base import MixingBound, Primitive, RegimeRead
+from .base import Dependence, MixingBound, Primitive, RegimeRead
 
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
@@ -204,6 +204,9 @@ class Sinkhorn(Primitive):
 
     def carried(self, op):
         return ()                           # weights over streams, not the logits' coordinates
+
+    def dependence(self, op):
+        return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
 
     def forward_zero(self, op, z, pz):
         return False                        # positive entries

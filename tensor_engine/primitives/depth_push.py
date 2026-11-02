@@ -18,7 +18,7 @@ from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import Primitive
+from .base import Dependence, Primitive
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_start
 
@@ -78,6 +78,9 @@ class DepthPush(Gather, Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # the stack and the entry in their own slots: the mean of their second moments
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])

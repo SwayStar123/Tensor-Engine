@@ -32,7 +32,8 @@ class Piece:
     image: tuple            # the source coordinates it reads: an interval per frame axis
     own: bool               # each entry reads the one entry the per-axis increasing affine map region -> image gives
     via: frozenset | None   # a matrix use's input parity (`provenance.distinct_uses`); None: its uses are one source
-    coupled: bool = False   # its entries passed a statistic over a fixed-size group of them (a norm over a head)
+    coupled: str | None = None  # its entries passed a statistic of a fixed-size group (a norm over a head, `normed`):
+                                # "scaled" by it, or "centred" (its mean subtracted: correlated at second order)
 
 
 def whole(dims) -> tuple:
@@ -54,13 +55,36 @@ def merged(lineages) -> dict:
 
 def spread(lineage: dict, dims) -> dict:
     """Every entry of a tensor of ``dims`` reads all that the entries of ``lineage``'s tensor read."""
-    return {name: frozenset(replace(p, region=whole(dims), own=False) for p in pieces)
-            for name, pieces in lineage.items()}
+    return {name: frozenset(replace(p, region=whole(dims), own=False, coupled=p.coupled if p.coupled == "centred"
+                                    else None) for p in pieces) for name, pieces in lineage.items()}
 
 
-def coupled(lineage: dict) -> dict:
-    """Every entry having passed a statistic over a fixed-size group of entries."""
-    return {name: frozenset(replace(p, coupled=True) for p in pieces) for name, pieces in lineage.items()}
+def normed(lineage: dict, dims) -> dict:
+    """Every entry of a tensor of ``dims`` reads ``lineage``'s tensor only through its norm (a random map over a fixed
+    side: uncorrelated entries, dependent through it)."""
+    return coupled(spread(lineage, dims), "scaled")
+
+
+def unnormed(lineage: dict) -> dict:
+    """``lineage`` without its reads through a fixed-size input's norm (`normed`)."""
+    return _kept(lineage, lambda p: p.own or p.coupled != "scaled")
+
+
+def norms(lineage: dict) -> dict:
+    """Only ``lineage``'s reads through a fixed-size input's norm (`normed`)."""
+    return _kept(lineage, lambda p: not p.own and p.coupled == "scaled")
+
+
+def _kept(lineage: dict, keep) -> dict:
+    out = {name: frozenset(filter(keep, pieces)) for name, pieces in lineage.items()}
+    return {name: pieces for name, pieces in out.items() if pieces}
+
+
+def coupled(lineage: dict, how: str) -> dict:
+    """Every entry having passed a statistic over a fixed-size group of entries (``how``: `Piece.coupled`)."""
+    def couple(p):
+        return replace(p, coupled="centred" if "centred" in (p.coupled, how) else how)
+    return {name: frozenset(map(couple, pieces)) for name, pieces in lineage.items()}
 
 
 def onto(lineage: dict, dims, out_dims) -> dict:
@@ -135,8 +159,9 @@ def meet(p: Piece, q: Piece) -> bool:
 
 def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
     """The sources a tensor reads one entry of at two coordinates that differ along feature ``axis`` (of ``extent``
-    entries; None: unknown): a spread piece spanning more than one of them, or two pieces whose regions meet off the
-    axis reading overlapping entries (an own piece alone reads distinct entries along it)."""
+    entries; None: unknown), correlating them: a spread piece (but one read through a norm, `normed`) or a centred one
+    spanning more than one of them, or two pieces whose regions meet off the axis reading overlapping entries (an own
+    piece alone reads distinct entries along it)."""
     def spans(p):
         r0, r1 = p.region[axis]
         return extent is None or (r1 - r0) * extent > 1
@@ -148,7 +173,7 @@ def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
         return off_axis and max(a0, b0) < min(a1, b1) and (
             p.frame != q.frame or all(max(c0, d0) < min(c1, d1) for (c0, c1), (d0, d1) in zip(p.image, q.image)))
     return sorted(name for name, pieces in lineage.items()
-                  if any(not p.own and spans(p) for p in pieces)
+                  if any((not p.own and p.coupled != "scaled" or p.coupled == "centred") and spans(p) for p in pieces)
                   or any(overlap(p, q) for p, q in combinations(pieces, 2)))
 
 

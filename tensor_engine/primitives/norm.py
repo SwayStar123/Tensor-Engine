@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import lineage, rulelang, rules
+from .. import lineage, provenance, rulelang, rules
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..exponents import ONE, mono_max
@@ -13,7 +13,7 @@ from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub,
                         Sum, Term, Var, broadcast_pick, claim, str_eq)
-from .base import SCALE, Primitive, mapped_parameter, passes
+from .base import Dependence, SCALE, Primitive, mapped_parameter, passes
 
 
 def _per_statistic(op, t, reduce):
@@ -162,13 +162,24 @@ class Norm(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def dependence(self, op):
+        # the gain's RMS by construction, eps's attenuation reading the centred moment as of uncorrelated entries; a
+        # layer norm passes its input's cross-position correlation, which centring changes (LAYER_NORM_IID, stated)
+        return Dependence()
+
     def lineage(self, op, ins, sweep):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
-        # is a law-of-large-numbers constant in the width limit)
-        over = op.attrs["over"]
-        if over.size == ONE and any(isinstance(extent, Dim) for extent in over.extents):
-            return lineage.coupled(ins[0])
-        return super().lineage(op, ins, sweep)
+        # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them
+        if _feature_group(op) == "fixed":
+            return lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
+        read = super().lineage(op, ins, sweep)
+        return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
+
+    def law(self, op, ins, sweep):
+        # its mean square over a feature group is fixed at every position; over a growing one a Gaussian stays one (its
+        # statistic a law-of-large-numbers constant)
+        group = _feature_group(op)
+        return None if group is None else "gaussian" if group == "growing" and ins[0] == "gaussian" else "steady"
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0] - fwd[op.inputs[0]] + fwd[op.output]          # divides by its input's scale
@@ -386,3 +397,11 @@ def reduction_count(op, ctx) -> int:
     over = op.attrs["over"]
     return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups \
         * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))
+
+
+def _feature_group(op) -> str | None:
+    """Whether the norm's statistic is over a "fixed" or "growing" group of feature coordinates (None: other axes)."""
+    over = op.attrs["over"]
+    if not all(isinstance(extent, Dim) for extent in over.extents):
+        return None
+    return "fixed" if over.size == ONE else "growing" if provenance.grows(over.extents) else None

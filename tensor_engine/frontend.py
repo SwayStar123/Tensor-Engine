@@ -6123,6 +6123,9 @@ class _Builder:
             if source is None:
                 raise FrontendError(f"{split_node.name}: {container[0]} requires an input tensor")
             src = self.val(source)
+            if src.kind == "param":
+                raise FrontendError(f"{n.name}: {container[0]} of parameter {src.param!r} is not supported: a "
+                                    "parameter view is selected by indexing")
             dimensions = tuple(d % len(src.axes) for d in self.literal(
                 split_node, 1 if container[0] == "unbind" else 2, "dim", 0))
             if len(set(dimensions)) != 1:

@@ -5,7 +5,7 @@ from .. import rulelang
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive
+from .base import Dependence, Primitive
 from .dependence import pointwise
 
 
@@ -40,6 +40,9 @@ class Stream(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # the identity
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]

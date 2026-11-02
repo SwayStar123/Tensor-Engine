@@ -65,6 +65,11 @@ class ScoreBias(Bias):
     def dependence(self, op):
         return Dependence()     # its input plus a table entry per pair: no operand pair (the table is no lineage source)
 
+    def law(self, op, ins, sweep):
+        # Bias's, but a random table read at some pairs only (-1: none) leaves a different variance at the others
+        skips = any(row < 0 for keys in op.attrs["index_table"] for row in keys)
+        return None if skips and op.param.name not in sweep.out.zero else super().law(op, ins, sweep)
+
     def predict(self, op, xs, ctx):
         """x plus the table entry its pair reads (independent of x): two queries share it at a key where they read one
         row (`shared_row`)."""

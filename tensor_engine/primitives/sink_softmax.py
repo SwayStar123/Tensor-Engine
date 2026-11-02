@@ -27,7 +27,7 @@ from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
-from .base import ZERO, KeyRestriction, Primitive, RegimeRead
+from .base import ZERO, Dependence, KeyRestriction, Primitive, RegimeRead
 from .softmax import MASKS, readable, softmax_keys
 
 
@@ -115,6 +115,9 @@ class SinkSoftmax(Primitive):
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
+
+    def dependence(self, op):
+        return Dependence()     # as softmax
 
     # ----- structural zeros: weights are never zero; db = -p_sink <p, g> -----------------------------------------------
     def forward_zero(self, op, z, pz):

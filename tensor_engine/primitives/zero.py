@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive
+from .base import Dependence, Primitive
 
 
 class Zero(Primitive):
@@ -34,6 +34,9 @@ class Zero(Primitive):
 
     def carried(self, op):
         return ()
+
+    def dependence(self, op):
+        return Dependence()     # an exact zero
 
     def lineage(self, op, ins, sweep):
         return {}                           # an exact zero reads nothing

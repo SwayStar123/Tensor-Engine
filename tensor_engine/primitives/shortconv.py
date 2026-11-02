@@ -22,7 +22,7 @@ from ..claims import SHORTCONV_WINDOW
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
-from .base import Primitive, weight_std
+from .base import Dependence, Primitive, weight_std
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -98,6 +98,10 @@ class ShortConv(Primitive):
 
     def carried(self, op):
         return op.inputs           # per channel
+
+    def dependence(self, op):
+        # random taps over a window: independent of it by TAP_INDEPENDENCE, whatever the window's dependence
+        return Dependence()
 
     def own_through(self, op, ins, fwd, scales, ctx):
         sigma = scales[op.param.name].sigma

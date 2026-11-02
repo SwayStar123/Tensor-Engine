@@ -228,7 +228,8 @@ def test_restricted_visibility_rejects_missing_joint_attention_mass_law():
     width = g.dim("width", width=1)
     head_dim = g.dim("head_dim")
     classes = g.dim("classes")
-    h = g.linear(g.input("x", positions, encoding="dense"), width, "W_in")
+    # a lookup: a dense fixed-size input's norm would make score and selector correlated (`Linear.lineage`), refused first
+    h = g.linear(g.input("x", positions, encoding="one_hot"), width, "W_in")
     query = g.linear(h, head_dim, "W_q")
     key = g.linear(h, head_dim, "W_k")
     score = g.contract(query, key, over=head_dim, name="score")
@@ -757,8 +758,10 @@ def test_weights_read_by_two_attends_merge_the_values_key_covariances(monkeypatc
         probs = g.softmax(g.contract(q, k, over=head, name="scores"), "probs", mask="causal")
         out = g.attend(probs, v, "attended")
         logits = g.linear(out, classes, "W_out")
-        if second:            # read out apart: a sum of the two attends (sharing their weights) has no first-step rule
-            dense = g.linear(g.input("y", width, encoding="dense"), head, "W_v2")
+        if second:            # read out apart (a sum of the two attends, sharing their weights, has no first-step rule),
+            # by a readout over a growing side, whose output reads none of its input's sources (`Linear.lineage`)
+            values = g.dim("values", width=1)
+            dense = g.linear(g.input("y", width, encoding="dense"), values, "W_v2")
             logits = g.add(logits, g.linear(g.attend(probs, dense, "attended2"), classes, "W_out2"), "sum")
         g.loss(logits)
         return g
@@ -769,7 +772,7 @@ def test_weights_read_by_two_attends_merge_the_values_key_covariances(monkeypatc
         return SCORE_ROWS_SOURCE(rows, weights)
     monkeypatch.setattr(ScoreRows, "source", spy)
     for second in (False, True):
-        predict(graph(second), ADAM, {**ATTENTION_BASE, "vocab": 4}, {}, 4, 4)
+        predict(graph(second), ADAM, {**ATTENTION_BASE, "vocab": 4, "values": 8}, {}, 4, 4)
     alone, merged = seen[0][0, 1], seen[-1][0, 1]
     assert alone == pytest.approx(0.25) and 0 < merged < alone, (alone, merged)
 

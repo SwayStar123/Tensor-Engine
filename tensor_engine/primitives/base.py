@@ -125,13 +125,18 @@ class Dependence:
     (``along``: (input, dim)) or over its stream's layers (``layers``: input indices); ``averaged``: how the count they
     are averaged over grows (None: a sum or a product), an average of dependent terms keeping its exponent only over a
     fixed count; ``weights``: the parameter whose zero init makes it that average (random: a convex bound); ``sum``:
-    its init moment adds its pairs' second moments, which needs only their cross moments to vanish."""
+    its init moment adds its pairs' second moments, which needs only their cross moments to vanish; ``given_input``: its
+    rules read the pairs given the input they share, so a dependence only through that input's norm (`lineage.normed`)
+    is theirs (stated, `provenance.GIVEN_INPUT`); ``uncorrelated``: the entries of an input along a fixed dim it reads as
+    uncorrelated where lineage cannot tell (a rotation and a copy read alike): stated where they repeat a source."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()
     averaged: Mono | None = None
     weights: str | None = None
     sum: bool = False
+    given_input: bool = False
+    uncorrelated: tuple[tuple[int, "Dim"], ...] = ()
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -432,8 +437,21 @@ class Primitive:
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
-        those constants reject. Default: nothing."""
-        return Dependence()
+        those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
+        raise NotImplementedError(f"{self.kind}: dependence")
+
+    def law(self, op: Op, ins: list[str | None], sweep) -> str | None:
+        """The output's law at init in the width limit given its inputs' (``sweep``: as for `lineage`): "gaussian" (a
+        zero-mean Gaussian of one variance at every position), "steady" (its mean square over its features one constant
+        at every position) or None (not known: a position mixture, a fixed-size input's norm). Default: a scalar
+        function at every place (`scalar_function`) of Gaussian inputs is steady (of steady ones its mean square depends
+        on their law at each position); a gather (`dependence.Gather`: its entries copied, at most rearranged) has the
+        law its inputs share, if they are parts of one tensor (read the same sources). Read by `scalar_maps`."""
+        from .dependence import Gather              # cycle: dependence's rules read base's
+        if self.scalar_function(op) is not None:
+            return "steady" if all(law == "gaussian" for law in ins) else None
+        parts = {frozenset(sweep.out.lineage[t.name]) for t in op.inputs}
+        return ins[0] if isinstance(self, Gather) and len(set(ins)) == 1 and len(parts) == 1 else None
 
     def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
         """The output's source lineage (`lineage`) from the inputs' (``sweep``: `provenance.init_provenance`'s state):

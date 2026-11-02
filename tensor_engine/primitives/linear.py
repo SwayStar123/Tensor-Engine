@@ -14,7 +14,7 @@ from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
                         MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, UpdateGains, Var, claim, present_, str_eq)
-from .base import POSITION, Primitive, base_std, passes, weight_std
+from .base import Dependence, POSITION, Primitive, base_std, passes, weight_std
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -212,19 +212,39 @@ class Linear(Primitive):
     def carried(self, op):
         return ()                           # a new coordinate space
 
+    def dependence(self, op):
+        # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
+        return Dependence()
+
     def lineage(self, op, ins, sweep):
         # a use's output is a source named by its parameter (tied uses share it; a zero-init one is the source its
-        # updates build), two uses one unless `provenance.distinct_uses`; after the other orientation it also reads,
-        # coordinate by coordinate, the vectors fed to that (W W^T y carries y: the Z-dot term of a matrix whose sides
-        # grow, an O(fixed side / n)^1/2 correlation at a fixed side)
+        # updates build), two uses of a random one one unless `provenance.distinct_uses`. Each entry also reads its
+        # input's norm (E[(w.x)^2 (w'.x)^2] carries E|x|^4): over a fixed summed side all of it, unless one-hot; over a
+        # growing one (a law-of-large-numbers mean square) only the norms the input reads (`lineage.normed`). After the
+        # other orientation it also reads, coordinate by coordinate, the vectors fed to that (W W^T y carries y: the
+        # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side)
         p, other = op.param, (op.param.name, not op.attrs.get("transpose"))
         x = provenance.without_sources(sweep.out.parity[op.inputs[0].name], sweep.out.pretrained)
-        via = frozenset(x.items()) if provenance.grows(summed_side(op)) else None
-        own = lineage.source(p.name, op.output.dims, via)
-        if other not in sweep.out.transposes[op.inputs[0].name]:
-            return own
-        fed = sweep.fed[other]
-        return lineage.merged([own, *(lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in fed)])
+        grows = provenance.grows(summed_side(op))
+        via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
+        read = [lineage.source(p.name, op.output.dims, via)]
+        if not _selects(op):                # its input's norm (over a growing side, only what that already reads)
+            read.append(lineage.normed(lineage.norms(ins[0]) if grows else ins[0], op.output.dims))
+        if other in sweep.out.transposes[op.inputs[0].name]:
+            read += [lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in sweep.fed[other]]
+        return lineage.merged(read)
+
+    def law(self, op, ins, sweep):
+        # Gaussian: a random matrix's product over a growing side of a steady input (one variance at every position: no
+        # position mixture, no fixed-size input's norm), not through its own transpose (the Z-dot term), and not a
+        # moment of its input; or a one-hot lookup of its Gaussian entries (per entry: two positions holding one token
+        # read one row)
+        p, out = op.param, sweep.out
+        if p.name in out.zero | out.pretrained or op.output.name in out.zdot:
+            return None
+        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)
+        steady = ins[0] is not None and provenance.grows(summed_side(op)) and not moment
+        return "gaussian" if _selects(op) or steady else None
 
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):

@@ -5,7 +5,7 @@ from .. import provenance, rulelang
 from ..exponents import ONE
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
-from .base import Primitive, passes
+from .base import Dependence, Primitive, passes
 from .dependence import Gather
 
 
@@ -31,11 +31,17 @@ class SpatialTransform(Gather, Primitive):
     def homogeneous(self, op):
         return () if inserts_constant(op.attrs["transform"]) else (0,)
 
+    def law(self, op, ins, sweep):
+        return None if inserts_constant(op.attrs["transform"]) else super().law(op, ins, sweep)    # padding constants
+
     def coordinate_scale_input(self, op, dims):
         return 0 if self.homogeneous(op) else None
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # its input's entries rearranged
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]

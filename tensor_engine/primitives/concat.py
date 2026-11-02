@@ -12,7 +12,7 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
-from .base import (HELD, MASKED, SHIFTS, ZERO, KeyRestriction, Primitive, UnsupportedFirstStepError, passes,
+from .base import (HELD, MASKED, SHIFTS, ZERO, Dependence, KeyRestriction, Primitive, UnsupportedFirstStepError, passes,
                    union_restrictions, visible_keys)
 from .dependence import Gather
 
@@ -120,6 +120,9 @@ class Concat(Gather, Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # its inputs side by side: the mean of their second moments
 
     def lineage(self, op, ins, sweep):
         """Along features each part sits at its fraction of the axis (from the parts' traced extents); else spread."""

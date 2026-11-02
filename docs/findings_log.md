@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-01 — A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm
+
+Review of the lineage sweep (task 28). `feature_reduce` read every sum as a CLT sum: `relu(z).mean(-1)` over the width
+derived n^-½ where it tends to E[relu(z)] (Θ(1), executed ratio 1.00 from n = 64 to 1024); it now records a coherence
+verdict (a possible shared mean, or one source entry at several coordinates) and derives the LLN sum, and over a fixed
+dim its CLT constant rejects for copies (4 r executed, 2 r read), a layer-normed group (0 executed, 2 read) or a shared
+mean. A mix of copies over a growing count with positive weights is likewise LLN (×16 from n = 64 to 1024), not CLT. Two
+maps of one fixed-size input are uncorrelated but share its norm: E[u²v²] / E[u²] E[v²] = 1 + 2/k (1.40 at k = 5,
+executed), so their product's constant rejects; a one-hot input is exempt. On DeepSeek V4.1 the indexer's top-k selector
+and the scores it masks now share the compressor's norm: the keymask constants reject (rules unchanged). A scalar map's
+Gaussian law holds only for a random matrix's product over a growing side: a group RMS norm (n·n executed √2, read √3),
+an attention output (1.11 vs 0.78) and a fixed fan-in projection now reject. The norm survives growing maps: a(h) · b(h)
+with h = inp(x) over 5 features executes 1.31× the independent moment, relu(a(h))² 1.30×, and after causal attention
+(each position averaging a different count) relu(b(·))² 1.145×; all now reject. Stated rather than derived: a
+contraction's or attention's operands read given their shared fixed-size input (self-scores 1.40× at k = 5), operand
+coordinates along a fixed contracted dim (2 copies: 2× the second moment; lineage reads RoPE's rotation alike), and a
+lookup's cross-position law (emb(4) → relu → r·r: ρ predicted 0.295, executed 0.36–0.40, exact 0.375; todo 10.1).
+
 ## 2026-10-31 — Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps
 
 A step of negative gradient degree (Shampoo2: -1) is sized at the training scale but largest at a smaller gradient: it
@@ -105,7 +123,7 @@ Gemma, Gemma3: coherent readouts). A product's or non-cancelling sum's exponent 
 their exponents stand (stated); their constants did not: `Mul.predict` gave RMS(u)² = 0.5 for ReLU of a unit Gaussian
 where √E[relu⁴] = √1.5 (×2.45); a depth-tied residual stack at L = 16 measures 10.3 against a predicted 3.0; a tied q/k
 score over head_dim 4 measures 3.0 against 1.0. A scalar function of one tensor (ReLU², SiTU) now gets its init moment
-under the activations' Gaussian law; the other constants reject. Two exponents were wrong too, and now derive or
+under its Gaussian law; the other constants reject. Two exponents were wrong too, and now derive or
 refuse: packed q/k (one matrix's distinct rows) is a CLT score (n^-½, measured slope -0.42), not coherent; an average
 over a growing count of entries from one source (keys = values over a growing length, tied AttnRes reads over depth)
 keeps Θ(1) where the rule gave count^-½ (refused).

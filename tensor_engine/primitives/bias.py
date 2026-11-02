@@ -9,8 +9,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..param_geometry import slice_bounds
 from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, broadcast_pick, claim, present
-from .base import (ALL, KEPT, KEYS, MASKED, POSITION, RELEASED, SHIFTS, Primitive, mix, passes, released_zeros_stated,
-                   weight_std)
+from .base import (ALL, KEPT, KEYS, MASKED, POSITION, RELEASED, SHIFTS, Dependence, Primitive, mix, passes,
+                   released_zeros_stated, weight_std)
 from .dependence import param_copies, pointwise
 
 
@@ -86,6 +86,10 @@ class Bias(Primitive):
     def hidden_after(self, op, hidden):
         return KEPT if hidden == MASKED else RELEASED       # -inf + b = -inf for a finite b; 0 + b is not 0 (stated)
 
+    def dependence(self, op):
+        # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
+        return Dependence()
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]
 
@@ -112,6 +116,9 @@ class Bias(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # b is deterministic at init
+
+    def law(self, op, ins, sweep):
+        return None if op.param.name in sweep.out.pretrained else ins[0]    # plus zero or an independent Gaussian vector
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):

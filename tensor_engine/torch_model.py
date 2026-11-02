@@ -37,7 +37,7 @@ from . import torch_ops as ops
 from .primitives import of
 from .primitives.base import Moments, weight_std
 from .provenance import correlated_operands, init_provenance
-from .scalar_maps import ScalarMap, scalar_map_of
+from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
 
@@ -228,17 +228,9 @@ class GraphModel(torch.nn.Module):
 
     @cached_property
     def scalar_maps(self) -> dict[str, ScalarMap]:
-        """The ops of `correlated` whose output is a scalar function of one zero-mean tensor in their own block
-        (`scalar_map_of`), by output name: their init moments are computed under the activations' Gaussian law."""
-        prov = init_provenance(self.graph, self.derivation_init)
-        out = {}
-        for name in self.correlated:
-            op = self.graph.tensors[name].producer
-            found = scalar_map_of(self.graph, op, prov,
-                                  lambda t: self.in_block.get(t.producer) not in (None, self.in_block.get(op)))
-            if found is not None:
-                out[name] = found
-        return out
+        """The ops of `correlated` whose output is a scalar function of one zero-mean Gaussian tensor in their own block
+        (`scalar_maps.scalar_maps`), by output name: their init moments are computed under its Gaussian law."""
+        return scalar_maps(self.graph, init_provenance(self.graph, self.derivation_init), self.correlated)
 
     def weight_std(self, op: Op) -> float:
         """Entry std of the effective weight (multiplier x stored) at init, from the rules."""

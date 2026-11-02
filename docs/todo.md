@@ -679,14 +679,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Derive covariance constants for correlated permutations and table multipliers.
        Fixed-table (`table_value`) moment, first-step and TP statistics reject
        explicitly; `buffer` scale statistics ignore the table values (open). Operands read as independent
-       (`Primitive.dependence`) that share a source entry are found on every graph (`provenance.correlated_operands`):
-       exponents rest on the stated non-cancellation, constants read from their independence reject, averages of
-       dependent entries over a growing count are refused; a scalar function of one zero-mean tensor gets its init
-       moment under the activations' Gaussian law (`scalar_maps`). Open: correlated operands through a non-elementwise
-       op (`x * rms_norm(x)`, K = V attention), a kink after a non-affine map, first-step constants and update
-       lineage of correlated ops, exact cancellation (`proj(h) - proj(h)`, undetected), random-query tied depth reads
-       (`Primitive.stated` cannot see the found records), unit scaling of tied embeddings (refused). Exact treatment
-       needs stochastic source correlations, position-dependent variance and nonmatching coordinate maps.
+       (`Primitive.dependence`, declared by every primitive) that share a source entry are found on every graph
+       (`provenance.correlated_operands`): exponents rest on the stated non-cancellation, constants read from their
+       independence reject, averages of dependent entries over a growing count are refused; a scalar function of a
+       tensor Gaussian at init (`Primitive.law`) gets its Gaussian init moment (`scalar_maps`, `GAUSSIAN_SOURCE`
+       stated). A contraction or an attention reads its operands given their shared input (`GIVEN_INPUT`, stated):
+       through a fixed-size input's norm a self-score is off by E|x|⁴ / E[|x|²]² (1.40 executed at k = 5); a
+       contraction's coordinates along a fixed `over` are stated uncorrelated where lineage repeats a source
+       (`UNCORRELATED_COORDINATES`: lineage cannot tell a copy from a rotation, every RoPE model; needs coordinate
+       covariances). Open: a lookup's cross-position correlation read at ρ = 1/V, exact ρ + (1 − ρ) E[F]² / E[F²]
+       (needs a pair-identity law); random biases are no lineage / parity source; Wᵀ feeds are not carried across a
+       stream's layers; two fixed-size readouts meeting only through a shared norm refuse their init moment; correlated
+       operands through a non-elementwise op (`x * rms_norm(x)`, K = V attention), a kink after a non-affine map,
+       first-step constants and update lineage of correlated ops, exact cancellation (`proj(h) - proj(h)`,
+       undetected), random-query tied depth reads (`Primitive.stated` cannot see the found records), unit scaling of
+       tied embeddings (refused).
        Remove opt-outs after exact execution is supported.
        Open rejections of norms over executed axes: their TP limit (physical-axis l2, BatchNorm), the init prediction
        and first-step coefficients of BatchNorm (rms / layer over executed axes), the TP limit of a clamped l2 whose
