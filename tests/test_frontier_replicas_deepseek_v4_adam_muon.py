@@ -161,7 +161,8 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
         assert serialized["position_null"] is False
         assert serialized["population"]["outcome"] == Outcome.CONDITIONAL.value
         assert serialized["population"]["rests_on"] == [
-            {"name": item.name, "statement": item.statement} for item in (DICTIONARY_GAP, NORMALISATION_FLOOR)]
+            {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
+             "special_cases": list(item.special_cases)} for item in (DICTIONARY_GAP, NORMALISATION_FLOOR)]
 
         round_tripped = loaded.rules[name].capture
         assert renamed_loaded.rules[renamed_name].capture == round_tripped

@@ -18,6 +18,11 @@ scan); this file validates what they say against executed torch programs, the TP
   * `test_class_zdot_expansion_activation`: `block_class_zdot_expansion`: the executed head average of the transposed
     output of U^T act(U 1/√m)/√m converges to d E[ξ act(ξ)] = d E[act'(ξ)] (Gauss-Hermite) for several activations and d,
     and for the identity it is the engine's coherent term k² fan_in s² = d;
+  * `test_rect_witness_attains_the_coherent_gain` (`block_rect_zdot_witness`, `propagation_zdot`): W used transposed on 1
+    then forward, any dO / dI: the executed Ż term is 1 = kappa^2 n_in (n_in / n_out) ms(built part), the gain bound's constant;
+    `test_rect_transposed_use_attains_the_coherent_gain`: the transposed use, factor dO / dI;
+    `test_rect_mixed_input_stays_under_the_coherent_gain`: a non-uniformly scaled built part plus noise, strictly under it;
+    `test_rect_ray_witness_on_inexact_sizes` (`block_ray_witness`): irrational n_O / n_I, exact identity and limit rho E[xi act(xi)];
   * `test_mqa_key_groups_random_limit`: multi-query attention with G key heads (`block_mqa_key_groups`): the executed head
     average equals the AVERAGE over the G key groups of the conditional limits at their own keys, and its spread across key
     draws is Var(h)/G (so it shrinks like 1/G but is positive for every fixed G);
@@ -75,7 +80,8 @@ from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEAD
                                   BLOCK_ZDOT_STEIN, TRANSPOSE_REUSE_ACTION, BLOCK_MASTER_PIECEWISE, BLOCK_SINGLE_USE,
                                   BLOCK_TOPK_GATES, BLOCK_MOE_TOPK, BLOCK_MOE_TOPK_WITNESS, BLOCK_MOE_SHARED_ROUTER,
                                   BLOCK_MOE_EXPERT_WITNESS, BLOCK_MASTER_STAT_PIECEWISE, BLOCK_MOE_TRAIN_STEP,
-                                  BLOCK_MOE_TRAIN_EXEC, BLOCK_MOE_TRAIN_GRAD)
+                                  BLOCK_MOE_TRAIN_EXEC, BLOCK_MOE_TRAIN_GRAD, BLOCK_RAY_TRANSFER, BLOCK_RAY_WITNESS,
+                                  BLOCK_RECT_ZDOT, BLOCK_RECT_ZDOT_WITNESS)
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
 
@@ -89,7 +95,8 @@ ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MO
        BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_GQA_GROUPS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM,
        BLOCK_RANDOM_STREAM_GENERAL, BLOCK_RANDOM_KERNEL, BLOCK_RANDOM_OUT, BLOCK_MASTER_PIECEWISE, BLOCK_SINGLE_USE,
        BLOCK_TOPK_GATES, BLOCK_MOE_TOPK, BLOCK_MOE_TOPK_WITNESS, BLOCK_MOE_SHARED_ROUTER, BLOCK_MOE_EXPERT_WITNESS,
-       BLOCK_MASTER_STAT_PIECEWISE, BLOCK_MOE_TRAIN_STEP, BLOCK_MOE_TRAIN_EXEC, BLOCK_MOE_TRAIN_GRAD)
+       BLOCK_MASTER_STAT_PIECEWISE, BLOCK_MOE_TRAIN_STEP, BLOCK_MOE_TRAIN_EXEC, BLOCK_MOE_TRAIN_GRAD,
+       BLOCK_RECT_ZDOT, BLOCK_RECT_ZDOT_WITNESS, BLOCK_RAY_WITNESS, BLOCK_RAY_TRANSFER)
 
 
 def gen(seed: int) -> torch.Generator:
@@ -244,6 +251,102 @@ def test_class_zdot_expansion_activation(name, act, dact, d):
         k2, fan_in, s2 = 1 / m, m * d, 1.0
         assert k2 * fan_in * s2 == pytest.approx(d, rel=1e-12)
         assert abs(avgs.mean() - d) < 4 * se
+
+
+@pytest.mark.parametrize("d_out, d_in", [(3, 2), (1, 4), (5, 5)])
+def test_rect_witness_attains_the_coherent_gain(d_out, d_in):
+    """`block_rect_zdot_witness` (`rzSpec`): W ((m dO) x (m dI)) used transposed on 1, then forward on its output, both with
+    factor kappa = 1/sqrt(m dI). The Ż term is 1 on every output coordinate, which is `propagation_zdot`'s gain bound
+    kappa^2 n_in (n_in / n_out) ms(built part) with equality (the input is wholly built), at every ratio."""
+    m, trials = 150, 40
+    g = gen(11 * d_out + d_in)
+    kappa = 1 / math.sqrt(m * d_in)
+    means, built = [], []
+    for _ in range(trials):
+        w = torch.randn(m * d_out, m * d_in, generator=g, dtype=D)
+        y = kappa * (w.T @ torch.ones(m * d_out, dtype=D))          # transposed use: input of the forward use
+        z = kappa * (w @ y)                                          # forward use: fan_in m dI, fan_out m dO
+        means.append(z.mean().item())
+        built.append((y ** 2).mean().item())
+    fan_in, fan_out = m * d_in, m * d_out
+    gain = kappa ** 2 * fan_in * (fan_in / fan_out) * np.mean(built)
+    assert np.mean(built) == pytest.approx(d_out / d_in, rel=0.05)            # ms of the transposed input
+    assert gain == pytest.approx(1.0, rel=0.05)                               # the bound's constant, exact
+    assert np.mean(means) == pytest.approx(1.0, rel=0.05)                     # the executed Ż term is 1 (independence: 0)
+
+
+@pytest.mark.parametrize("d_out, d_in", [(3, 2), (1, 4), (5, 5)])
+def test_rect_transposed_use_attains_the_coherent_gain(d_out, d_in):
+    """`propagation_zdot` for a TRANSPOSED use (`rect_zdot_witness_tr`): W forward on 1, then W^T on its output, both with the
+    matrix's factor kappa = 1/sqrt(m dI). The transposed use has n_in = m dO, n_out = m dI and Ż term dO / dI, so its mean
+    square equals kappa^2 n_in (n_in / n_out) ms(built part); dropping either factor (kappa^2 n_in = dO / dI, or
+    n_in / n_out = dO / dI) changes the constant for dO != dI."""
+    m, trials = 150, 40
+    g = gen(23 * d_out + d_in)                                       # fixed seed
+    n_in, n_out = m * d_out, m * d_in                                # of the transposed use
+    kappa = 1 / math.sqrt(n_out)
+    means, built = [], []
+    for _ in range(trials):
+        w = torch.randn(n_in, n_out, generator=g, dtype=D)
+        y = kappa * (w @ torch.ones(n_out, dtype=D))                  # forward use: the input of the transposed use
+        z = kappa * (w.T @ y)
+        means.append(z.mean().item())
+        built.append((y ** 2).mean().item())
+    gain = kappa ** 2 * n_in * (n_in / n_out) * np.mean(built)
+    assert np.mean(means) ** 2 == pytest.approx(gain, rel=0.05)
+    assert gain == pytest.approx((d_out / d_in) ** 2, rel=0.05)
+    if d_out != d_in:
+        for dropped in (kappa ** 2 * n_in * np.mean(built), (n_in / n_out) * np.mean(built)):
+            assert np.mean(means) ** 2 != pytest.approx(dropped, rel=0.05)
+
+
+@pytest.mark.parametrize("d_out, d_in", [(3, 2), (1, 4), (5, 5)])
+def test_rect_mixed_input_stays_under_the_coherent_gain(d_out, d_in):
+    """`propagation_zdot`'s inequality side: the input is a built part s * kappa W^T v (v = 1 on the first half of the
+    output coordinates, 0 on the rest; s = 1, 3 on alternate input coordinates) plus independent noise. The Ż term
+    (the coordinate means of kappa W x over the two halves, the noise contributing none) is mean(s) v, mean square
+    mean(s)^2 ms(v) = 4 ms(v), strictly below the bound kappa^2 n_in (n_in / n_out) ms(built part) = mean(s^2) ms(v)
+    = 5 ms(v) (Cauchy-Schwarz over the input coordinates is strict for a non-constant s)."""
+    m, trials = 150, 40
+    g = gen(17 * d_out + d_in)
+    n_in, n_out = m * d_in, m * d_out
+    kappa = 1 / math.sqrt(n_in)
+    half = n_out // 2
+    v = torch.zeros(n_out, dtype=D)
+    v[:half] = 1
+    scale = 1 + 2 * (torch.arange(n_in) % 2).to(D)
+    zdot, built = [], []
+    for _ in range(trials):
+        w = torch.randn(n_out, n_in, generator=g, dtype=D)
+        y = scale * kappa * (w.T @ v)
+        x = y + torch.randn(n_in, generator=g, dtype=D)              # independent noise of mean square 1
+        z = kappa * (w @ x)
+        zdot.append((half * z[:half].mean().item() ** 2 + (n_out - half) * z[half:].mean().item() ** 2) / n_out)
+        built.append((y ** 2).mean().item())
+    ms_v = half / n_out
+    bound = kappa ** 2 * n_in * (n_in / n_out) * np.mean(built)
+    assert bound == pytest.approx(5 * ms_v, rel=0.1)
+    assert np.mean(zdot) == pytest.approx(4 * ms_v, rel=0.1)
+    assert np.mean(zdot) < 0.9 * bound
+
+
+@pytest.mark.parametrize("ratio", [math.sqrt(2), 1 / math.pi])
+def test_rect_ray_witness_on_inexact_sizes(ratio):
+    """`block_ray_witness`: n_O = round(ratio n_I) with an irrational ratio; the mean of the transposed output over its n_I
+    coordinates is EXACTLY (n_O / n_I) times the mean of act(g1) g1 over g1's n_O coordinates and tends to rho E[xi act(xi)]."""
+    n_in = 1500
+    n_out = round(ratio * n_in)
+    g = gen(3)
+    exact_gap, means = [], []
+    for _ in range(30):
+        u = torch.randn(n_out, n_in, generator=g, dtype=D)
+        g1 = u @ torch.ones(n_in, dtype=D) / math.sqrt(n_in)
+        g2 = u.T @ torch.tanh(g1) / math.sqrt(n_in)
+        lhs = g2.mean().item()
+        exact_gap.append(abs(lhs - n_out / n_in * (torch.tanh(g1) * g1).mean().item()))
+        means.append(lhs)
+    assert max(exact_gap) < 1e-10
+    assert np.mean(means) == pytest.approx(ratio * _gauss_expect(lambda x: x * np.tanh(x)), rel=0.03)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

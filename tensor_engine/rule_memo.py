@@ -7,7 +7,7 @@ import contextlib
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from .claims.core import claim_terms_used, claims_used, log_claim_reads
+from .claims.core import claim_terms_used, claims_used, log_claim_reads, regimes_active
 from .exponents import exact_key
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS
@@ -141,7 +141,7 @@ def once(key: tuple, kept, compute):
     """``compute()`` once per ``key`` within the scope (outside one: every time), its `Logs` replayed where it is
     skipped; ``kept``: the objects whose ids ``key`` holds, kept alive with the entry."""
     memo = _ONCE.get()
-    if memo is None:
+    if memo is None or regimes_active():        # (a replay would skip the regimes the call reads)
         return compute()
     if key in memo:
         value, logs, _ = memo[key]
@@ -205,7 +205,7 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     """``compute(op, xs, change, live, frozen, ctx)`` (`solve._delta_terms` on an evaluation context), replayed with
     its effects (issues, claim reads, rule branches taken, the context's channel and emitted terms) where recorded."""
     memo = _MEMO.get()
-    if memo is None:
+    if memo is None or regimes_active():        # (a replay would skip the regimes the rule reads inside `regimes_read`)
         return compute(op, xs, change, live, frozen, ctx)
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
     key = (op, id(ctx.assumptions), ctx.deviation_axis, exact_key(xs),
@@ -219,7 +219,7 @@ def forward_terms(compute, op, xs: list, p, ctx) -> list:
     """``compute(op, xs, p, ctx)`` (`rules.forward` on an evaluation context), replayed with its effects where recorded
     (it reads the context's channel and leaves it as it found it)."""
     memo = _MEMO.get()
-    if memo is None:
+    if memo is None or regimes_active():        # (a replay would skip the regimes the rule reads)
         return compute(op, xs, p, ctx)
     key = ("forward", op, id(ctx.assumptions), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))
     replayed, terms = _call(key, ctx, lambda view: compute(op, xs, p, view),

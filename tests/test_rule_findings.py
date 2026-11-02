@@ -15,6 +15,7 @@ from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, Traini
 from tensor_engine.assumptions import INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA
+from tensor_engine.claims.core import gradient_of
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -337,8 +338,9 @@ def _with_shared_input_term(monkeypatch):
     def backward(self, op, xs, g, p, factor, a):
         dq, dk = real(self, op, xs, g, p, factor, a)
         width = total_size(op.inputs[1].producer.inputs[0].dims)
-        term = CONTRACT_BACKWARD_KEYS.exponent(grad=g, factor=factor, count=op.attrs["keys"],
-                                               mean=xs[1] - width * Fraction(1, 2), noise=xs[1])
+        with gradient_of(0):                                    # the term is part of the queries' gradient
+            term = CONTRACT_BACKWARD_KEYS.exponent(grad=g, factor=factor, count=op.attrs["keys"],
+                                                   mean=xs[1] - width * Fraction(1, 2), noise=xs[1])
         return [mono_max([dq, *term]), dk]
     monkeypatch.setattr(Contract, "backward", backward)
 

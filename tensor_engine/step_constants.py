@@ -49,9 +49,7 @@ Muon / HyperP hidden 0.39-0.61 (rising with width).
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass, field, replace
-from fractions import Fraction
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
@@ -59,6 +57,7 @@ import numpy as np
 from . import constants
 from .assumptions import DataLaw, SpectralProbe, Stated
 from .init_law import InitLaw
+from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
@@ -66,7 +65,7 @@ from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_F
                      STEP_NORM_MEAN)
 
 if TYPE_CHECKING:
-    from .primitives.softmax import ScoreRows
+    from .primitives.softmax import ScoreClasses, ScoreRows
 
 
 def sign_mean() -> float:
@@ -85,11 +84,11 @@ def chi_mean(k: float) -> float:
 @dataclass(frozen=True)
 class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
-    `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only),
-    mean absolute value and kurtosis (fourth moment over squared second moment). Array-valued fields take no part in
-    equality or repr (numpy equality is elementwise). A score gradient's row structure (``score_rows``) is
-    dropped by every rule that changes its entries (`mixed_gaussian`, `product_stat`, act, dropout, position maps), and a
-    pairwise gradient's ``key_uses`` by `mixed_gaussian`, which every pairwise rule's output passes through."""
+    `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only), mean
+    absolute value and kurtosis. Array-valued fields take no part in equality or repr. A score gradient's
+    ``score_rows`` is dropped by every rule that changes its entries, a pairwise gradient's ``key_uses`` by
+    `mixed_gaussian`; a forward tensor's ``score_classes`` is set by `StepRule.classes` and passed on by
+    `StepRule.inherit`."""
     rms: float
     rho: float = 0.0
     abs_mean: float | None = None
@@ -121,6 +120,9 @@ class Stat:
     # a pairwise (query, key) tensor's gradient: its covariance on the source (key) axis, unit mean diagonal, merged like
     # ``uses`` (None: no key-axis covariance carried)
     key_uses: np.ndarray | None = field(default=None, compare=False, repr=False)
+    # scores and the softmax weights read from them: their operands' position classes (`softmax.ScoreClasses`; None: one
+    # law, independent keys, or dropped by an op that is not position-wise)
+    score_classes: ScoreClasses | None = field(default=None, compare=False, repr=False)
 
     @property
     def abs(self) -> float:
@@ -363,6 +365,8 @@ class GradientLaw:
     # value); 0: none modelled
     mean: float = 0.0
     mean_sd: float = 0.0
+    # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
+    context: StepContext | None = field(default=None, compare=False, repr=False)
 
     @property
     def effective_uses(self) -> float:
@@ -507,11 +511,11 @@ class StepRule:
     abs_mean: float | None = None
     gradient: Callable[[Stat], GradientLaw] | None = None
     kurt: float = 3.0
-    rho_across: float | None = None     # correlation of its output between two sequences where the primitive knows it
-    uses: Uses | None = None            # the correlation structure of its output across uses, where it is not its input's
-    inherit: bool = False               # its output's uses are its first input's (a position-wise map keeping the correlation)
+    uses: Uses | None = None            # its output's correlations across uses (setting rho, rho_across), if not its input's
+    inherit: bool = False               # its output's uses and score classes are its first input's (a position-wise map)
     positions: int | None = None        # output position extent when it is not the first input's
     rms: float | None = None            # output RMS where it depends on concrete position extents
+    classes: ScoreClasses | None = None     # its output's score classes, if not its first input's
 
 
 @dataclass
@@ -530,13 +534,17 @@ class StepContext:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
         self.stated[assumption] = None
 
+    def extent(self, x: Stat) -> int:
+        """A tensor's position extent: its own, else the sequence length."""
+        return self.seq_len if x.positions is None else x.positions
+
     def uses(self, op, x: Stat | None = None) -> float:
         """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
-        return float(self.batch * (self.seq_len if x is None or x.positions is None else x.positions))
+        return float(self.batch * (self.seq_len if x is None else self.extent(x)))
 
     def uses_of(self, x: Stat, positions: int | None = None) -> Uses:
         """The correlation structure of a tensor's uses: its own, or equicorrelated from its ``rho`` / ``rho_across``."""
-        positions = (self.seq_len if x.positions is None else x.positions) if positions is None else positions
+        positions = self.extent(x) if positions is None else positions
         if x.uses is not None:
             if x.uses.within.shape != (positions, positions):
                 raise ValueError(f"use correlation has shape {x.uses.within.shape}; expected "
@@ -640,10 +648,27 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
     return s / s.mean() if s.mean() > 0 else np.ones(n)
 
 
-def _gradient_draw(law: GradientLaw, rng: np.random.Generator):
+DRAWN_STEP = Stated(
+    "drawn first step",
+    "a first step without a closed form over its gradient's law (a spectral map's singular values and Stein ratio, "
+    "unless the gradient is a single rank-one pair; a row, column or factored normalisation, Newton-Schulz of Sign(G), "
+    "a post-step second moment, a Sinkhorn balance not reduced to a sign step) is read on one fixed-seed draw of the "
+    "law's Gaussian ensemble (`_gradient_draw`): within O(1 / sqrt(rows cols)) of the ensemble's expectation by random "
+    "matrix theory (not proved); its Gaussian entries miss non-Gaussian signals")
+
+
+def _gradient_draw(law: GradientLaw, rng: np.random.Generator, spectral: bool = False):
     """One draw of the assumed ensemble of the summed gradient (`gradient_spectrum`): (Delta, X) with G = Delta X^T when the uses
     are drawn (signals rows x K and inputs cols x K: correlated, or few independent ones), else (G, None). Correlated draws require
-    O((rows + cols) * K) memory; they never replace large-K correlations with independence."""
+    O((rows + cols) * K) memory; they never replace large-K correlations with independence. States `DRAWN_STEP` in the
+    law's step context, except for a ``spectral`` read of a single rank-one pair (or none): its spectrum is exact."""
+    a, b = _draw(law, rng)
+    if law.context is not None and not (spectral and (a is None or a.shape[1] == 1)):
+        law.context.state(DRAWN_STEP)
+    return a, b
+
+
+def _draw(law: GradientLaw, rng: np.random.Generator):
     k, m = int(round(law.uses)), law.rows
     coh = law.coherence
     if law.x is None:                                    # a lookup: independent Gaussian columns with the given energies
@@ -672,7 +697,7 @@ def gradient_spectrum(law: GradientLaw) -> tuple[np.ndarray, float]:
     spectrum is within O(1/min(rows, cols)) of the ensemble's; not proved). A spectral transform's first step is a function
     of it."""
     frob = math.sqrt(law.grad_f2())
-    a, b = _gradient_draw(law, np.random.default_rng(0))
+    a, b = _gradient_draw(law, np.random.default_rng(0), spectral=True)
     if a is None:
         return np.zeros(0), 0.0
     s = np.linalg.svd(a if b is None else a @ b.T, compute_uv=False)
@@ -737,7 +762,7 @@ def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool,
     where the uses' correlations are not drawn (the law's own R applies). Also returns the template S_D M projected on the
     uses' block form (`use_kernels.project`), for the overlap with other parameters' coherent changes."""
     coh = law.coherence
-    a, b = _gradient_draw(law, np.random.default_rng(0))
+    a, b = _gradient_draw(law, np.random.default_rng(0), spectral=True)
     if b is None or coh is None:
         return None, (None, None)
     v, c = spectral_divergence(a @ b.T, f, df, normalised, divided_difference)
@@ -769,27 +794,21 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared, *template)
 
 
-def _rank_cap_constants() -> tuple[Fraction, Fraction, Fraction]:
-    """(121/100, 17/25, 7/2500): the constants of claim `muon_rank_cap` (the sup of the quintic's iterates on [0, 1], the lower
-    edge of the band they lift and its smallest lifted eigenvalue's root), read from the claim's own statement."""
-    pairs = re.findall(r"\((\d+) / (\d+)(?: : ℝ)?\)", MUON_RANK_CAP.lean_identity)[:3]
-    upper, lower, edge = (Fraction(int(a), int(b)) for a, b in pairs)
-    return upper, lower, edge
-
-
-def muon_rank_cap_range(law: GradientLaw) -> tuple[float, float]:
-    """The proved bracket of the size of a Muon step on this gradient (claim `muon_rank_cap`, exact for any gradient and for
-    the executed Newton-Schulz with five steps): (17/25) sqrt(#{d_j >= (7/2500)^2}) <= ||NS(G)||_F <= (121/100) sqrt(rank G),
-    d_j the eigenvalues of the oriented Gram matrix of G / ||G||_F. The rank and the d_j are read from the draw of
-    `gradient_spectrum` (the rank cap R = min(uses, rows, cols) is the draw's own); the bracket is a theorem about the
-    executed op, the point estimate of `muon_spectrum_response` is a model of the gradient's spectrum."""
-    upper, lower, edge = _rank_cap_constants()
+def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
+                        eps: float = NEWTON_SCHULZ_EPS) -> tuple[float, float]:
+    """The bracket lo sqrt(#{d_j >= delta^2}) <= ||NS(G)||_F <= hi sqrt(rank G) of claim `muon_rank_cap` (any gradient;
+    the lower bound needs its ``steps``, else 0), d_j = (s_j / (||G||_F + eps))^2, ``steps`` and ``eps`` by default
+    `newton_schulz.orthogonalise`'s, on `gradient_spectrum`'s draw. Its ||G||_F is sqrt(`law.grad_f2()`), the executed
+    gradient's norm: the backward is seeded with the mean loss's gradient (loss_ms = raw / loss_rows^2, as
+    `torch_model.loss_fn`), so eps is added in its units."""
+    hi, lo, delta = (float(MUON_RANK_CAP.value(k)) for k in ("hi", "lo", "delta"))
     s, frob = gradient_spectrum(law)
     if frob <= 0:
         return 0.0, 0.0
-    d = (s / frob) ** 2
+    d = (s / (frob + eps)) ** 2
     rank = int(np.sum(s > 1e-12 * s.max()))
-    return float(lower) * math.sqrt(float(np.sum(d >= float(edge) ** 2))), float(upper) * math.sqrt(rank)
+    band = float(np.sum(d >= delta ** 2)) if steps >= MUON_RANK_CAP.value("steps") else 0.0
+    return lo * math.sqrt(band), hi * math.sqrt(rank)
 
 
 def spectral_response(law: GradientLaw, power: float) -> StepResponse:
@@ -1136,7 +1155,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     unknown = input_stats.keys() - input_names
     if unknown:
         raise ValueError(f"unknown graph input names in input_stats: {sorted(unknown)}")
-    inputs = {t: (replace(input_stats[t.name], positions=_input_positions(t, sc))
+    inputs = {t: (_correlated(replace(input_stats[t.name], positions=_input_positions(t, sc)))
                   if t.name in input_stats else _input_stat(t, sc))
               for t in graph.tensors.values() if t.producer is None}
     forward: dict[str, list[Stat]] = {}
@@ -1159,10 +1178,11 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                            abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
             y = (abs(factor) * y[0], y[1])
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
+        classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
         positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
-        stat = Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt,
-                    y1[1] if rule.rho_across is None else rule.rho_across, uses,
-                    spectrum=None if probe is None else probe.forward.get((op.output.name, layer)), positions=positions)
+        stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
+                                spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
+                                positions=positions, score_classes=classes))
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -1221,9 +1241,11 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             transform = group["transform"]
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
             betas = group["betas"]
-            out[key] = ParamStep(op.param.name, layer, law, transform.first_step(law, betas), group["lr"] / base_lr,
+            in_context = replace(law, context=sc)          # a step read on its draw states DRAWN_STEP in sc
+            response, ratio = transform.first_step(in_context, betas), transform.action_ratio(in_context, betas)
+            out[key] = ParamStep(op.param.name, layer, law, response, group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
-                                 transform.action_ratio(law, betas), g.mixed, g.share, law.coherence, transform.spectral,
+                                 ratio, g.mixed, g.share, law.coherence, transform.spectral,
                                  logit_moment(g, classes) if g.mixed else 1.0)
     reported_inputs = {t.name: stat for t, stat in inputs.items()
                        if not ENCODINGS[t.encoding].selects or t.name in input_stats}
@@ -1276,6 +1298,14 @@ def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_pr
     kernel = Uses(w_within, w_across)
     return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / rows, m4 / m2 ** 2, float(np.asarray(w_across).mean()),
                 kernel, positions=positions, loss_kernel=kernel)
+
+
+def _correlated(stat: Stat) -> Stat:
+    """``stat`` with its uses' mean correlations (within: off-diagonal) as ``rho`` / ``rho_across`` when they span several
+    positions; one position has no within-sequence pair, so its scalar readings stand."""
+    if stat.uses is None or stat.uses.seq == 1:
+        return stat
+    return replace(stat, rho=stat.uses.mean, rho_across=stat.uses.across_mean)
 
 
 def _total(parts: list[Stat]) -> Stat:

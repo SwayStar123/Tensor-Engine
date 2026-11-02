@@ -11,6 +11,7 @@ namespace TensorEngine
 #print axioms attend_linear_values_identity_holds
 #print axioms attend_spread_product_identity_holds
 #print axioms attend_claims_real_identity_holds
+#print axioms attend_claims_spread_identity_holds
 #print axioms residual_depth_sums_identity_holds
 #print axioms forced_response_exact_identity_holds
 #print axioms forced_response_near_identity_identity_holds
@@ -18,6 +19,7 @@ namespace TensorEngine
 #print axioms residual_branch_orthogonal_identity_holds
 #print axioms residual_stack_forward_real_identity_holds
 #print axioms residual_claims_real_identity_holds
+#print axioms residual_claims_last_matrix_identity_holds
 #print axioms Rules.Bundles.depthSum_coherent
 #print axioms Rules.Bundles.hDsum_coherent
 #print axioms Rules.Bundles.hDsum_orth
@@ -37,5 +39,11 @@ namespace TensorEngine
 #print axioms Rules.Bundles.rsWitness_claims
 #print axioms Rules.Bundles.attn_witness_bounds
 #print axioms Rules.Bundles.deep_witness_bounds
+#print axioms Rules.Bundles.asWitness_claims
+#print axioms Rules.Bundles.asWitness_p2_gt
+#print axioms Rules.Bundles.asDV_moments
+#print axioms Rules.Bundles.rlWitness_claims
+#print axioms Rules.Bundles.rl_stream
+#print axioms Rules.Bundles.rl_dstream
 
 end TensorEngine

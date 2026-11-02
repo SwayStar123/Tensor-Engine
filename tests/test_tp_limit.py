@@ -467,6 +467,18 @@ def test_zero_init_readout_learns_features_from_step_two():
     assert all("from step 1" in r.verdict for r in bad if r.step == 0)
 
 
+def test_rows_read_from_the_transient_orders_name_their_assumption():
+    """A "TP smaller" row annotated with the engine's order (`onset.orders`) rests on `TRANSIENT_PROPAGATION`; a run
+    whose rows read none of them names nothing."""
+    from tensor_engine.onset import TRANSIENT_PROPAGATION
+
+    rows = _verdicts(mlp_zero_readout(), SGD, MLP_BASE, lr=0.5)
+    annotated = [r for r in rows if r.verdict.startswith("TP smaller") and "engine" in r.verdict]
+    assert annotated and all(r.note == TRANSIENT_PROPAGATION.name for r in annotated)
+    assert all(TRANSIENT_PROPAGATION.name not in r.note for r in rows if r not in annotated)
+    assert all(TRANSIENT_PROPAGATION.name not in r.note for r in _verdicts(mlp(depth=3, act="tanh"), SGD, MLP_BASE))
+
+
 def _tf_data():
     gen = torch.Generator().manual_seed(0)
     return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)

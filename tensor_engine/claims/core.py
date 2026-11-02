@@ -4,24 +4,35 @@ from __future__ import annotations
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import lru_cache
 from typing import Any, Callable, Mapping
 
 from ..assumptions import Stated
-from ..exponents import ZERO, Envelope, Mono, exact_key
+from ..exponents import ONE, ZERO, Envelope, Mono, exact_key
 
 F = Fraction
 
 PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]"""
 
-# placeholders filled in from the claim: {c<term>_<input>} (exponent coefficients), {k_<name>} (constants)
-_PLACEHOLDER = re.compile(r"\{((?:c\d+|k)_[A-Za-z0-9_]+)\}")
+# placeholders filled in from the claim: {c<term>_<input>} (exponent coefficients), {k_<name>} (constants, real),
+# {n_<name>} (integer constants, a natural-number literal)
+_PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+)\}")
 
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
 _TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
+_REGIMES: ContextVar[tuple[list, int] | None] = ContextVar("regimes_read", default=None)
+
+
+class _AllInputs:
+    def __repr__(self) -> str:
+        return "ALL_INPUTS"
+
+
+ALL_INPUTS = _AllInputs()       # `gradient_of`: a reading every input's gradient shares
+_GRADIENT_OF: ContextVar[int | _AllInputs | None] = ContextVar("gradient_of", default=None)
 
 
 @contextmanager
@@ -55,6 +66,63 @@ def log_claim_reads(used, terms) -> None:
             log.extend(reads)
 
 
+@contextmanager
+def regimes_read(inputs: int):
+    """The (input index or `ALL_INPUTS`, regime) pairs the backward readings of an op with ``inputs`` inputs evaluated
+    inside rest on: each read claim's `Claim.regime` and each `read_under`, under the `gradient_of` it is read in."""
+    log: list = []
+    regimes_token, gradient_token = _REGIMES.set((log, inputs)), _GRADIENT_OF.set(None)
+    try:
+        yield log
+    finally:
+        _GRADIENT_OF.reset(gradient_token)
+        _REGIMES.reset(regimes_token)
+
+
+def regimes_active() -> bool:
+    """Whether a `regimes_read` is open: its readings must run, not be replayed from a record that lacks their regimes."""
+    return _REGIMES.get() is not None
+
+
+@contextmanager
+def gradient_of(index: int | _AllInputs):
+    """The readings inside compute the gradient of the op's input ``index``, or every input's (`ALL_INPUTS`)."""
+    token = _GRADIENT_OF.set(index)
+    try:
+        yield
+    finally:
+        _GRADIENT_OF.reset(token)
+
+
+def read_under(*regimes: Stated, over: Mono | None = None) -> None:
+    """Declare the regimes a reading without a claim of its own rests on (`regimes_read`). ``over``: the count the
+    reading sums, whose regimes are statements about a growing sum: nothing is declared for a count that does not grow.
+    Fails closed: in the backward of an op with several inputs it must name the gradient it computes (`gradient_of`)."""
+    state = _REGIMES.get()
+    if state is None or not regimes or not growing(over):
+        return
+    log, inputs = state
+    index = _GRADIENT_OF.get()
+    if index is None:
+        if inputs > 1:
+            raise RuntimeError(f"{', '.join(r.name for r in regimes)} read outside `gradient_of` in the backward of an "
+                               f"op with {inputs} inputs: name the gradient it rests on, or ALL_INPUTS")
+        index = 0
+    elif index != ALL_INPUTS and index not in range(inputs):
+        raise IndexError(f"`gradient_of({index})` in the backward of an op with {inputs} inputs")
+    log.extend((index, regime) for regime in regimes)
+
+
+def growing(count: Mono | None) -> bool:
+    """Whether a premise about a sum over ``count`` terms says something: the count grows (None: a premise not about a
+    growing sum)."""
+    return count is None or count != ONE
+
+
+# a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
+PROBABILITY_WEIGHTS = "probability_weights"
+
+
 @dataclass(frozen=True)
 class Claim:
     """One exact finite-size identity the engine uses, with its exponent reading.
@@ -62,15 +130,18 @@ class Claim:
     ``terms``: the output's scale exponent is the max over terms of sum coef * input exponent (empty for
     claims without an exponent reading, e.g. a deterministic algebraic identity used as a constant).
     ``constants``: named exact constants the rule reads (``value``), filled into the Lean statements as
-    ``{k_<name>}``.
+    ``{k_<name>}`` (a real) or ``{n_<name>}`` (a natural number).
     ``lean_identity``: Lean Prop, the exact identity; ``lean_scaling``: Lean Prop, its exponent reading
     (``{c<i>_<input>}`` placeholders), or None if the claim has none.
     ``unattained``: why the exponent reading, an upper bound, is not attained in the configurations the engine builds
     (empty: attained, as far as a conformance check measured). The solver's desiderata are lower bounds, so a rule that
     reads an unattained claim supports none (`solve._build`).
     ``regime``: the condition under which the exponent reading describes the executed op; a
-    `Stated` assumption shared with the rule and written into the scaling doc comment.
-    ``facts``: named exact consequences that non-exponent rules consume.
+    `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
+    (`regimes_read`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
+    read at a count that does not grow logs nothing (`read_under`). None: the premise is not about a growing sum.
+    ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
+    Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.
     """
     name: str
@@ -82,16 +153,22 @@ class Claim:
     constants: tuple[tuple[str, Fraction], ...] = ()
     unattained: str = ""
     regime: Stated | None = None
+    over: str | None = None
     activation: str | None = None                    # executed activation instantiated by an activation-specific claim
-    facts: frozenset[str] = frozenset()
+    facts: Mapping[str, str] = field(default_factory=dict, hash=False)
     evaluator: Callable[..., Any] | None = None
     term_indices: tuple[int, ...] = ()
+
+    def __post_init__(self):
+        if self.over is not None and self.over not in {name for term in self.terms for name, _ in term}:
+            raise ValueError(f"claim {self.name}: over={self.over!r} is not one of its exponent arguments")
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
         log = _USED.get()
         if log is not None:
             log.append(self)
+        self._read_regime(inputs)
         if all(type(m) is Mono or type(m) is Envelope for m in inputs.values()):
             out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
         else:
@@ -107,11 +184,21 @@ class Claim:
         return _restricted(_ById(self), indices)
 
     def coef(self, term: int, name: str) -> Fraction:
+        self._read_regime(None)
         term_log = _TERMS_USED.get()
         if term_log is not None:
             index = self.term_indices[term] if self.term_indices else term
             term_log.append((self.name, ((index, None),)))    # a read with no evaluated output
         return dict(self.terms[term]).get(name, ZERO)
+
+    def _read_regime(self, inputs: Mapping[str, Mono] | None) -> None:
+        """Log `regime`, gated on the read's ``over`` count; a `coef` read (``inputs`` None) has no count to gate on."""
+        if self.regime is None:
+            return
+        if self.over is not None and inputs is None and _REGIMES.get() is not None:
+            raise ValueError(f"claim {self.name}: a coefficient read gives no {self.over!r} to gate its regime on; "
+                             "read `exponent`")
+        read_under(self.regime, over=None if self.over is None or inputs is None else inputs[self.over])
 
     def value(self, name: str) -> Fraction:
         return dict(self.constants)[name]
@@ -123,12 +210,14 @@ class Claim:
 
     def theorems(self) -> list[str]:
         """Names of the Lean theorems that must prove this claim."""
-        parts = ["identity"] + (["scaling"] if self.lean_scaling is not None else [])
+        parts = ["identity"] + (["scaling"] if self.lean_scaling is not None else []) + list(self.facts)
         return [f"{self.name}_{part}_holds" for part in parts]
 
     def _fill(self, template: str) -> str:
         values = {f"c{i}_{name}": lean_real(coef) for i, term in enumerate(self.terms) for name, coef in term}
         values.update({f"k_{name}": lean_real(v) for name, v in self.constants})
+        naturals = ((name, Fraction(v)) for name, v in self.constants)
+        values.update({f"n_{name}": str(v.numerator) for name, v in naturals if v.denominator == 1 and v >= 0})
 
         def sub(match):
             key = match.group(1)
@@ -148,6 +237,9 @@ class Claim:
             out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine)."
                     f"{regime} -/\n"
                     f"def {self.name}_scaling : Prop :=\n{indent(self._fill(self.lean_scaling))}\n")
+        for fact, template in self.facts.items():
+            out += (f"\n/-- Consequence `{fact}` of `{self.name}_identity`, read by the rules. -/\n"
+                    f"def {self.name}_{fact} : Prop :=\n{indent(self._fill(template))}\n")
         return out
 
 

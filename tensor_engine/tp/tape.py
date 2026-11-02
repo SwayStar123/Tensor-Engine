@@ -20,14 +20,14 @@ from fractions import Fraction
 
 import torch
 
-from .series import (Origin, Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear,
+from .series import (Families, Origin, Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear,
                      derivation_origin, odd_product, par_mul, product_origin,
                      smooth as series_smooth)
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED
 from .claim_bridge import sum_power
 from ..graph import Dim, Graph
-from ..provenance import OWN
+from ..provenance import OWN, Parity, source_mask
 
 
 CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies rounding: executed slices (`_weighted`)
@@ -40,6 +40,7 @@ class Layout:
     def __init__(self, graph: Graph, base: dict, virtual: int):
         self.graph, self.base, self.virtual = graph, dict(base), virtual
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
+        self._along_masks: dict[frozenset, int] = {}    # summed dims -> the bits of the sources `along` drops
         for d in graph.dims.values():
             d.validate_extent(self.base[d.name])
             w = d.size.get("width")
@@ -53,16 +54,20 @@ class Layout:
     def add_source(self, key: str, dims) -> None:
         """Register a random init (a parity source, `provenance.source`) with the dims of its entries."""
         self.sources[key] = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+        self._along_masks = {}
 
-    def along(self, parity: dict, dims) -> dict:
+    def along(self, parity: dict, dims) -> Parity:
         """The part of ``parity`` that can zero a sum over the particles of ``dims``: the sources whose entries vary
         along one of them. A source not indexed by the summed dims is one draw shared by every particle of the sum (a
         weight of fixed size, or one indexed by other dims, e.g. a value copied along the summed dim by `expand`): a part
         odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
         draws. (Unregistered keys are kept.)"""
-        names = {d.name for d in dims if isinstance(d, Dim) and self.grows(d)}
-        return {k: v for k, v in parity.items()
-                if not (self.sources.get(k.removesuffix(OWN)) is not None and not self.sources[k.removesuffix(OWN)] & names)}
+        names = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+        mask = self._along_masks.get(names)
+        if mask is None:
+            mask = self._along_masks[names] = source_mask(
+                key for source, varies in self.sources.items() if not varies & names for key in (source, source + OWN))
+        return Parity.of(parity).without(mask)
 
     def vsize(self, d: Dim) -> int:
         return self.base[d.name] * self.virtual if self.grows(d) else self.base[d.name]
@@ -225,7 +230,7 @@ class Tape:
             even = [(c * coef, p, d) for c, p, d in t.parts() if not odd_product(self.layout.along(p, dims), {})]
             if odd:       # one Gaussian: the particles' sum of every odd part (their joint sample)
                 total = sum((c for c, _, _ in odd[1:]), odd[0][0])
-                dependencies = frozenset().union(*(d for _, _, d in odd))
+                dependencies = Families().union(*(d for _, _, d in odd))
                 out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {}, Origin.CLT,
                              dependencies=dependencies)
             if even:
@@ -244,7 +249,7 @@ class Tape:
             odd = [(mapfn(c), p, d) for c, p, d in t.parts() if odd_product(self.layout.along(p, dims), {})]
             if odd:
                 total = sum((c for c, _, _ in odd[1:]), odd[0][0])
-                dependencies = frozenset().union(*(d for _, _, d in odd))
+                dependencies = Families().union(*(d for _, _, d in odd))
                 out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {}, Origin.CLT,
                              dependencies=dependencies)
             for c, p, d in t.parts():
@@ -408,7 +413,7 @@ class Tape:
         return Pull(terms)
 
     def _add_gradient(self, out: Series, node: Node, inp: Node, exponent, array: torch.Tensor, par_g: dict,
-                      par_other: dict, second: torch.Tensor | None = None, dependencies=frozenset(),
+                      par_other: dict, second: torch.Tensor | None = None, dependencies=Families(),
                       origin: Origin = Origin.ALGEBRAIC) -> None:
         """One term of the gradient of ``inp`` (``array``: the vjp summed over every dim the input was broadcast along;
         ``second``: the same sum of the squared terms, for `_split_null`), a sum over those dims (`_add_sum`)."""
@@ -416,7 +421,7 @@ class Tape:
                       inp.name, dependencies, origin)
 
     def _add_sum(self, out: Series, exponent, array: torch.Tensor, parity: dict, summed, second: torch.Tensor | None,
-                 name: str, dependencies=frozenset(), origin: Origin = Origin.ALGEBRAIC) -> None:
+                 name: str, dependencies=Families(), origin: Origin = Origin.ALGEBRAIC) -> None:
         """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum. A
         growing dim is a sum over n = base r coordinates of products: with an even integrand a law of large numbers,
         base * mean (one power of r per dim); with an odd one (exactly zero mean in the limit: independent mean-zero
@@ -434,7 +439,7 @@ class Tape:
 
     def _split_null(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
                     power: int, parity: dict, origin: Origin = Origin.ALGEBRAIC, name: str = "", terms: int = 0,
-                    dependencies=frozenset()) -> None:
+                    dependencies=Families()) -> None:
         """A law-of-large-numbers sum (base * mean, r^power) whose mean parity cannot prove zero, nor an exact fact
         remove (`_weighted`). Its sample mean over the V particles has standard error sqrt(second) (the sum of squares: the
         sum of V terms of zero mean has exactly that spread), so an entry within the threshold z (`nulltest.threshold`)
