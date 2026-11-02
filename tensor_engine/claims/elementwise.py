@@ -368,8 +368,8 @@ MUL_DELTA = Claim(
                "(deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales "
                "is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each "
                "term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose "
-               "change this is (a summed op's operands share the batch axis, so Cauchy-Schwarz per kept index does "
-               "not suffice)."),
+               "change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept "
+               "index does not suffice)."),
     terms=((("da", F(1)), ("b", F(1))), (("a", F(1)), ("db", F(1))), (("da", F(1)), ("db", F(1)))),
     lean_identity="""
 (∀ a b da db : ℝ,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import rulelang
+from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
@@ -24,6 +25,7 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change x w: claims.GAIN_DELTA
     elementwise = True
     layout_preserving = True
     equivariant = True

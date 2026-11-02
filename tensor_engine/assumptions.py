@@ -381,15 +381,15 @@ PRODUCT_CHANGE_MOMENTS = Stated(
     "factors' mean squares: no magnitude conspiracy between a change and what it multiplies (training correlates them; "
     "this bounds the derived change) and no change concentrated where the other factor is small, as a gate can do (this "
     "makes the largest term attained). In a summed bilinear op Cauchy-Schwarz bounds each kept index's sum, but the "
-    "operands share kept axes (batch always), and the mean over them is this assumption.",
+    "operands typically share kept axes (batch), and the mean over them is this assumption.",
 )
 
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
     "Every transform with a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
     "differs from it (as a clock or a base value). Proved for b1 = b2 only (`adam_direction_bound` (c)); otherwise "
-    "a spike after zero gradients gives a step ~ (1-b1) sqrt(t) for t up to ~1/(1-b2) (the growth of bound (a)), "
-    "so this assumes gradient histories without such spikes.",
+    "spiky gradient histories break it: with b1 faster, a spike after zeros gives a step ~ (1-b1) sqrt(t) for t up to "
+    "~1/(1-b2); with b1^2 > b2, a spike then zeros gives a step growing like (b1 / sqrt(b2))^k.",
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(

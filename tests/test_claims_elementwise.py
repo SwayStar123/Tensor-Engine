@@ -823,10 +823,13 @@ def test_product_change_moments_is_stated_by_every_product():
         d = g.dim("d", width=1)
         a, b = (g.linear(g.input(n, d, encoding="dense"), d, f"W_{n}") for n in "xy")
         out = {"mul": lambda: g.mul(a, b, "prod"), "contract": lambda: g.contract(a, b, over=d, name="dot"),
+               "gain": lambda: g.gain(a, "scaled", (d,)), "lerp": lambda: g.lerp(a, b, "mixed", "w_mix", (d,)),
                "add": lambda: g.add(a, b, "sum")}[product]()
         g.loss(out if product == "contract" else g.linear(out, g.dim("out"), "head"))
         return PRODUCT_CHANGE_MOMENTS in derive(g).stated
 
     assert stated("mul")
     assert stated("contract")       # summed: Cauchy-Schwarz per sample, but the operands share the batch axis
+    assert stated("gain")           # x dw (claims.GAIN_DELTA)
+    assert stated("lerp")           # w db, dw (b - a) (claims.LERP_DELTA)
     assert not stated("add")        # no product
