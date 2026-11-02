@@ -55,6 +55,9 @@ lemma mul {f g : (Fin n → ℝ) → ℝ} (hf : PLx f) (hg : PLx g) : PLx (fun v
 lemma const_mul (c : ℝ) {f : (Fin n → ℝ) → ℝ} (hf : PLx f) : PLx (fun v => c * f v) :=
   (const c).mul hf
 
+lemma sub {f g : (Fin n → ℝ) → ℝ} (hf : PLx f) (hg : PLx g) : PLx (fun v => f v - g v) := by
+  simpa only [neg_one_mul, ← sub_eq_add_neg] using hf.add (hg.const_mul (-1))
+
 lemma mul_const {f : (Fin n → ℝ) → ℝ} (hf : PLx f) (c : ℝ) : PLx (fun v => f v * c) :=
   hf.mul (const c)
 

@@ -1,6 +1,7 @@
 /- Deterministic covariance limits of random positive semidefinite matrices remain positive
    semidefinite, including singular limits. -/
 import TensorEngine.Proofs.Blocks.GaussRows
+import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory Matrix
 

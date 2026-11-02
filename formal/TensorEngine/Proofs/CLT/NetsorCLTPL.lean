@@ -1,4 +1,4 @@
-/- The pseudo-Lipschitz algebra (`Blocks.PLx`) is closed under Gaussian conditioning, squares and differences. -/
+/- The pseudo-Lipschitz algebra (`Blocks.PLx`) is closed under Gaussian conditioning and squares. -/
 import TensorEngine.Proofs.Blocks.PLx
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -8,9 +8,6 @@ noncomputable section
 namespace TensorEngine.Blocks.PLx
 
 open Limits
-
-lemma sub {k : ℕ} {f g : (Fin k → ℝ) → ℝ} (hf : PLx f) (hg : PLx g) : PLx (fun u => f u - g u) := by
-  simpa only [neg_one_mul, ← sub_eq_add_neg] using hf.add (hg.const_mul (-1))
 
 lemma condAvg {k : ℕ} {ψ : (Fin (k + 1) → ℝ) → ℝ} (hψ : PLx ψ) (v : NNReal) :
     PLx (Limits.condAvg ψ v) := by
