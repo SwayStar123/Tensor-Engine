@@ -3,8 +3,9 @@
   full suite with Lean 1:02:55 to 47:47 (peak 13.5 to 12.8 GB), 4 shards at most 14:18; engine output byte-identical.
   The 3086 s rulecheck attribute file is six files over a corpus built once per run (content-keyed
   `tests/disk_cache.py`, streamed in chunks, < 1.7 GB each); forward-AD zero tangents skip Python meta kernels in `tp`;
-  rule-memo forward replay and pruning memos; shared draws and derivations within files; lazy collection; `malloc_trim` between modules. `tools/lean_cache.py` shares master Lean
-  builds as `lean-cache/<commit>` branches (268 MB full, 57 MB per train; a leaf edit then rebuilds in 5 s).
+  rule-memo forward replay and pruning memos; shared draws and derivations within files; lazy collection; `malloc_trim`
+  between modules. `tools/lean_cache.py` shares master Lean builds as `lean-cache/<commit>` branches (268 MB full,
+  57 MB per train; a leaf edit then rebuilds in 5 s).
 - **Speed bundle (2026-11-01, task 49).** #46 and #60 on trains 4 and 5a, engine output byte-identical to master's
   at each (both behaviour dumps; 19 frontier and 130 zoo derivations under 26 optimizers). `Claim.restricted` is
   cached by identity; `rule_memo` records every context call it replays and `_built` hits replay their logs; no memo
