@@ -7,7 +7,7 @@ noncomputable section
 
 namespace TensorEngine.Blocks.PLx
 
-open CLT Limits
+open Limits
 
 lemma sub {k : ℕ} {f g : (Fin k → ℝ) → ℝ} (hf : PLx f) (hg : PLx g) : PLx (fun u => f u - g u) := by
   simpa only [neg_one_mul, ← sub_eq_add_neg] using hf.add (hg.const_mul (-1))

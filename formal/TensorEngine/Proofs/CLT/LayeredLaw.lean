@@ -2,13 +2,11 @@
 import Mathlib.MeasureTheory.Constructions.BorelSpace.Basic
 import TensorEngine.OpsReal
 
-open MeasureTheory ProbabilityTheory
+open MeasureTheory
 
 noncomputable section
 
 namespace TensorEngine.CLT
-
-open Limits Programs
 
 lemma measurable_meanSquare_comp {Ω : Type*} [MeasurableSpace Ω] {n : ℕ}
     {h : Ω → Fin n → ℝ} (hh : Measurable h) :
