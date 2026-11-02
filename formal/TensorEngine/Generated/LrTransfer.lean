@@ -31,7 +31,7 @@ def tanh_one_step_lr_transfer_identity : Prop :=
         atTop (𝓝 0)
 
 /-- T ≥ 1 squared-loss SGD steps (any target y, input (1, 0)) of the executed Gaussian-initialised SP tanh MLP, all three groups at one shared lr η, loss minimised over [0, η̄]. The smallest minimiser `minArgmin` is a measurable argmin below every argmin, and with K = χ + qβ (q = E tanh(Z)², χ = E tanh(√q Z)², β = E tanh'(√q Z)²), for n ≥ 2/(K η̄) and δ > 0, P(|n η̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, 1/2)²), D_T = `SPTanh.rateConst`. The content is the rate n η̂_min = 1/K + O_P(n^-1/2): D_1(0) ≈ 1e22 and D_3(0) ≈ 7e41, so the bound is vacuous below n ≈ 5e22 (T = 1)
-    Used by: the SP contrast to the engine's μP rules on the same tanh MLP graph (tests/test_learning_rate_transfer_sp_tanh.py checks `SPTanh.genxStep` against the engine's SP init stds and one shared SGD lr). -/
+    Used by: the SP contrast to the engine's μP rules on the same tanh MLP graph (tests/test_learning_rate_transfer_sp_tanh.py checks `SPTanh.genxStep` on the engine's W_in / W_h1 init, fan-in W_out, one shared SGD lr). -/
 def sp_tanh_min_argmin_rate_identity : Prop :=
   ∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar → ∀ n : ℕ,
     Measurable (LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar) ∧
@@ -46,7 +46,7 @@ def sp_tanh_min_argmin_rate_identity : Prop :=
           / (n * min (LearningRateTransfer.SPTanh.K * δ) (1 / 2) ^ 2)))
 
 /-- For the same executed SP tanh MLP (T ≥ 1 steps, any target, loss minimised over [0, η̄]), it is false that every measurable argmin selector converges in probability to one η* > 0: the smallest minimiser converges to 0. Whether some other selector (e.g. the largest minimiser) has a positive limit is not decided here
-    Used by: the SP contrast to the engine's μP rules on the same tanh MLP graph (tests/test_learning_rate_transfer_sp_tanh.py checks `SPTanh.genxStep` against the engine's SP init stds and one shared SGD lr). -/
+    Used by: the SP contrast to the engine's μP rules on the same tanh MLP graph (tests/test_learning_rate_transfer_sp_tanh.py checks `SPTanh.genxStep` on the engine's W_in / W_h1 init, fan-in W_out, one shared SGD lr). -/
 def sp_tanh_no_uniform_transfer_identity : Prop :=
   ∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar →
     ¬ ∃ ηStar > 0, ∀ eta : ∀ n, (Programs.Idx 3 n → ℝ) → ℝ, (∀ n, Measurable (eta n)) →
