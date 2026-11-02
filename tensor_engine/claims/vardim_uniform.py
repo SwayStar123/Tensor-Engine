@@ -9,10 +9,7 @@ from .core import Claim, claim_exports
 AREA = "VardimUniform"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimReal.UniformNet",
-    "TensorEngine.Proofs.VardimReal.TailMoments",
-    "TensorEngine.Proofs.VardimReal.UniformMoments",
     "TensorEngine.Proofs.VardimReal.ComplementPart",
-    "TensorEngine.Proofs.VardimReal.UniformJoint",
     "TensorEngine.Proofs.VardimReal.SwapGram",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")

@@ -1,5 +1,6 @@
 /- Proofs of the generated claims of area VardimUniform (round B of the pseudo-Lipschitz VarDim uniform moments). -/
 import TensorEngine.Generated.VardimUniform
+import TensorEngine.Proofs.VardimReal.UniformJoint
 
 namespace TensorEngine
 
