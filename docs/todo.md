@@ -1295,7 +1295,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   P(r₁ changes sign on [c, η̄]). At order-one η, tanh(h'_i) saturates to −sign(η r₀ g_i) off O(n^-½) transition
   coordinates, so r₁/√n ≈ −m sign r₀ + η|r₀|Ŝ, Ŝ = Σ z_i sign(g_i)/√n; needs the deterministic saturation error
   (p6 Lemmas 5.1–5.3, 6.1) and P(Ŝ > s, |r₀| ∈ [ρ₁, ρ₂]) ≥ p (Ŝ is not Gaussian given (u, A)). D_T grows like
-  16^T·T² (residual growth 2^T and kernel drift against Θ₀, squared); a T-free one is open. First missing lemmas:
+  T²·4^T (C_T ~ T·2^T from residual growth and kernel drift against Θ₀; D ∝ C²); a T-free one is open. First missing lemmas:
   root-n centered η-sensitivity/increment bound with uniform pivot control for the original Gaussian
   fourth-root rate; limiting response after slowing one group. One-step transfer at y = 1/512 is
   unconditional (`tanh_one_step_lr_transfer`). Open (`docs/research/lr_transfer_instance.md`): order-one
