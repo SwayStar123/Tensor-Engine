@@ -304,8 +304,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         training and the joint width-depth ray.
       - Task 57, long training (#80, `Proofs/UniformInTime/`): the executed μP tanh net's width limit holds for all t
         on the small-target basin (η ≤ 1/784, |y| ≤ 2⁻⁷⁹) and for order-one targets (|y| ≤ 1, η ≤ 2⁻⁹⁶⁰), reduced to the
-        repo's fixed-time limit, with certified first-step feature motion (claims area `UniformInTime`). Open: several
-        inputs, all-time rates (`uniform_in_time.md` §8), Adam.
+        repo's fixed-time limit, with certified first-step feature motion (claims area `UniformInTime`); under Adam
+        for |y| ≤ Y, η ≤ η₀(ε, β₁, Y) (`adam_uniform_in_time`, p8). Open: several inputs, all-time rates
+        (`uniform_in_time.md` §8), a practical η₀.
         #67 follow-up: #75's certificate-horizon sandwich (h ≤ H ≤ 4032768·h, H = Θ((log log n / log log log n)^¼);
         branch `cl-long-training`: Pivot*, Budget*, HorizonInverse, QuantitativeHorizon, RatePrefix, RateHorizon),
         to land after #67 as "certificate growth", not as a long-training result.
