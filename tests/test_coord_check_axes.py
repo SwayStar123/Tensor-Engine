@@ -375,9 +375,9 @@ def test_sweep_runs_the_given_conditions_and_ratios_and_records_the_ratio_set(mo
 def test_command_line_conditions_and_ratios():
     parser = c.build_parser()
     default = parser.parse_args(["run"])
-    assert default.conditions == c.CONDITIONS and default.ratios == c.RATIOS
-    args = parser.parse_args(["run", "--conditions", "width_outer", "--ratios", "1,2,4,8,16,32"])
-    assert args.conditions == [("width_outer",)] and args.ratios == (1, 2, 4, 8, 16, 32)
+    assert default.conditions == c.CONDITIONS and default.ratios == c.RATIOS and default.lr == c.LR
+    args = parser.parse_args(["run", "--conditions", "width_outer", "--ratios", "1,2,4,8,16,32", "--lr", "0.015625"])
+    assert args.conditions == [("width_outer",)] and args.ratios == (1, 2, 4, 8, 16, 32) and args.lr == 2 ** -6
     args = parser.parse_args(["run", "--conditions", "width_outer+width_mid,depth_mid", "--ratios", "2,3"])
     assert args.conditions == [("width_outer", "width_mid"), ("depth_mid",)] and args.ratios == (2, 3)
     for bad in (["--conditions", "width_mid+width_outer"], ["--conditions", "width"],

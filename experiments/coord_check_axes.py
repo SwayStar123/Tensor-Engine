@@ -141,13 +141,9 @@ def optimizer_settings(model, optimizer):
             for g in optimizer.param_groups for p in g["params"]}
 
 
-def run_one(images, engine, arm, condition, ratio, seed, steps=STEPS, lr=LR, batch=BATCH, probe_batch=PROBE_BATCH,
-            ratios=RATIOS):
-    """Train one model for ``steps`` Adam steps; the record of every module's init RMS and RMS output change.
-    ``ratios`` is the sweep's ratio set, which the record's settings carry."""
-    started = time.time()
+def build_arm(engine, arm, scale, seed, lr=LR):
+    """``(model, optimizer, free multiplier factors)`` of one arm at ``scale``, initialised under ``seed``."""
     traced, derivation, rules = engine
-    scale = axes_at(condition, ratio)
     torch.manual_seed(seed)
     model = build_hdit(**scale)
     free_factors = 0
@@ -160,11 +156,11 @@ def run_one(images, engine, arm, condition, ratio, seed, steps=STEPS, lr=LR, bat
         optimizer = torch.optim.Adam(model.parameters(), lr=lr, betas=BETAS, eps=EPS)
     else:
         raise ValueError(f"unknown arm {arm!r}")
-    param_rms = rms({name: p.detach() for name, p in model.named_parameters()})
-    multipliers = {"parametrized": sorted(name for name, m in model.named_modules() if parametrize.is_parametrized(m)),
-                   "free_factors": free_factors}
-    probe_inputs, _ = eval_batch(images, "val", probe_batch, PROBE_SEED)
-    before = probe(model, probe_inputs)
+    return model, optimizer, free_factors
+
+
+def train(images, model, optimizer, seed, steps=STEPS, batch=BATCH):
+    """``steps`` Adam steps on draws seeded by ``seed``; the losses."""
     rng = np.random.default_rng(seed)
     losses = []
     for _ in range(steps):
@@ -174,6 +170,23 @@ def run_one(images, engine, arm, condition, ratio, seed, steps=STEPS, lr=LR, bat
         loss.backward()
         optimizer.step()
         losses.append(loss.item())
+    return losses
+
+
+def run_one(images, engine, arm, condition, ratio, seed, steps=STEPS, lr=LR, batch=BATCH, probe_batch=PROBE_BATCH,
+            ratios=RATIOS):
+    """Train one model for ``steps`` Adam steps; the record of every module's init RMS and RMS output change.
+    ``ratios`` is the sweep's ratio set, which the record's settings carry."""
+    started = time.time()
+    traced = engine[0]
+    scale = axes_at(condition, ratio)
+    model, optimizer, free_factors = build_arm(engine, arm, scale, seed, lr)
+    param_rms = rms({name: p.detach() for name, p in model.named_parameters()})
+    multipliers = {"parametrized": sorted(name for name, m in model.named_modules() if parametrize.is_parametrized(m)),
+                   "free_factors": free_factors}
+    probe_inputs, _ = eval_batch(images, "val", probe_batch, PROBE_SEED)
+    before = probe(model, probe_inputs)
+    losses = train(images, model, optimizer, seed, steps, batch)
     delta = rms(probe(model, probe_inputs, reference=before))
     return {"schema": SCHEMA, "arm": arm, "condition": list(condition), "ratio": ratio, "seed": seed, "axes": scale,
             "seconds": time.time() - started, "losses": losses, "stacks": sorted(traced.stacks),
@@ -543,6 +556,7 @@ def build_parser():
     parser.add_argument("--data", default=DEFAULT_ROOT)
     parser.add_argument("--out", default="results/coord_check_axes")
     parser.add_argument("--steps", type=int, default=STEPS)
+    parser.add_argument("--lr", type=float, default=LR, help="run: the base lr")
     parser.add_argument("--seeds", type=int, default=SEEDS)
     parser.add_argument("--conditions", type=parse_conditions, default=CONDITIONS,
                         help="run: comma-separated conditions, axes joined by + (default all)")
@@ -555,7 +569,7 @@ def main():
     args = build_parser().parse_args()
     if args.command == "run":
         run_sweep(load_cifar(args.data), args.out, hdit_engine(), conditions=args.conditions, ratios=args.ratios,
-                  seeds=args.seeds, steps=args.steps)
+                  seeds=args.seeds, steps=args.steps, lr=args.lr)
         return
     text = analysis_text(load_records(args.out), hdit_engine()) if args.command == "analyze" else conformance_text()
     print(text)
