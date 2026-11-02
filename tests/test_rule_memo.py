@@ -10,7 +10,7 @@ import tensor_engine
 from tensor_engine import ADAM, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Stated
-from tensor_engine.claims.core import claim_terms_used, claims_used, log_claim_reads, read_under, regimes_read
+from tensor_engine.claims.core import _TERMS_USED, _USED, claim_terms_used, claims_used, log_claim_reads, read_under, regimes_read
 from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Envelope, Mono, ONE
@@ -95,6 +95,18 @@ def test_the_representative_optimizers_cover_every_exported_optimizers_rule_bran
     representatives = [by_optimizer[id(optimizer)] for optimizer in OPTIMIZERS]
     assert len(set(representatives)) == len(OPTIMIZERS)
     assert [name for name, branches in reached.items() if branches not in representatives] == []
+
+
+def test_a_rule_that_raises_leaves_no_claim_log_set(monkeypatch):
+    primitive = tensor_engine.primitives.PRIMITIVES["linear"]
+
+    def failing(self, op, xs, p, ctx):
+        raise DerivationError("a rule that fails")
+
+    monkeypatch.setattr(type(primitive), "forward", failing)
+    with pytest.raises(DerivationError, match="a rule that fails"):
+        derive_for(free_multiplier_case()[0], ADAM)
+    assert _USED.get() is None and _TERMS_USED.get() is None
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)

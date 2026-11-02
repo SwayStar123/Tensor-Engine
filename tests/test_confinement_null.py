@@ -111,7 +111,6 @@ def test_orthogonal_null_map_is_measured_at_the_matrix_shape():
     assert adam(0.5) == 0.5                                       # stated maps are used as they are
 
 
-@pytest.mark.usefixtures("fresh_samples")             # a test of the draws themselves
 def test_sampled_map_prefix_is_partition_independent_and_views_are_immutable():
     muon = transform_named("muon")
     args = (muon.null_map_sampler(), 8, 8, muon.correlation_map(8, 8))
@@ -129,7 +128,6 @@ def test_sampled_map_prefix_is_partition_independent_and_views_are_immutable():
     np.testing.assert_array_equal(view.shift, before[2])
 
 
-@pytest.mark.usefixtures("fresh_samples")             # a test of the draws themselves
 @pytest.mark.parametrize("shape", [(8, 8), (5, 5), (6, 6), (7, 5), (9, 3)])
 def test_sampled_map_memory_sub_batches_do_not_change_draws(shape):
     muon = transform_named("muon")
@@ -173,7 +171,6 @@ def test_shipped_detector_is_calibrated_on_pure_noise():
     assert fired <= 1
 
 
-@pytest.mark.usefixtures("fresh_samples")             # a test of the draws themselves
 @pytest.mark.parametrize("shape", [(8, 8), (5, 5), (7, 5), (9, 3)])
 def test_sample_values_are_bound_independent(monkeypatch, shape):
     real_randn = torch.randn

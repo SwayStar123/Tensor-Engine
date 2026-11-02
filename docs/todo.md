@@ -1015,7 +1015,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       sequence kernel rows pass only through the 3 SE term (model errors 14% and 19%);
     - `test_lipschitz` (256 s, the harness's gradient ascent) and the `tp` files (torch jvp/vjp; no bit-identical cut
       found);
-    - the cross-file stores save ~7% of the fast tier only with a persistent `DISK_CACHE_ROOT` (none on a cold run);
+    - cross-file stores of `derive_for` results and Muon draws saved nothing on a cold run (dropped);
     - selecting tests by import closure helps only leaf PRs: `import tensor_engine` reaches 199 of 200 engine modules.
     Lean fan-out (~230 proofs import the whole rule model) stays parked; `tools/lean_cache.py` restores a master build,
     published by whoever merges to master (`publish` after `lake build`).

@@ -164,7 +164,6 @@ def sampled_map_matches_scalar_grid_reference(shape):
     np.testing.assert_array_equal(actual, expected)
 
 
-@pytest.mark.usefixtures("fresh_samples")             # a test of the draws themselves
 def test_sampled_walk_is_bitwise_independent_of_shape_call_order():
     """Seeded chunks are independent of global RNG and construction history."""
     shapes = ((1, 2), (2, 1), (2, 2))
@@ -187,7 +186,6 @@ def test_sampled_walk_is_bitwise_independent_of_shape_call_order():
             np.testing.assert_array_equal(result[shape], baseline[shape])
 
 
-@pytest.mark.usefixtures("fresh_samples")             # a test of the draws themselves
 @pytest.mark.parametrize("name", ["muon", "balanced"])
 def test_sub_batch_bound_leaves_the_draws_bit_identical(monkeypatch, name):
     """The vmap sub-batch size is a memory bound: the real directions' map values do not depend on it."""

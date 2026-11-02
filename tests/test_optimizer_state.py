@@ -95,7 +95,6 @@ def evaluated(run):
         return {k: p.detach().clone() for k, p in run.params.items()}
 
 
-@pytest.mark.usefixtures("fresh_samples")             # a cold null-map cache: its draws executed
 def test_muon_anytime_is_identical_with_a_warm_cache_and_diagnostics():
     sampled_map._NULL_MAPS.clear()
     first = MuonNoise(**ANYTIME)
@@ -110,7 +109,6 @@ def test_muon_anytime_is_identical_with_a_warm_cache_and_diagnostics():
         assert torch.equal(first.params[name], second.params[name]), name
 
 
-@pytest.mark.usefixtures("fresh_samples")             # a cold null-map cache: its draws executed
 @pytest.mark.parametrize("problem, kwargs, split, switched", [
     (Transformer, {}, 8, None),
     (Transformer, dict(lr_free=True), 8, None),
@@ -154,7 +152,6 @@ def test_resumed_run_is_the_uninterrupted_run(problem, kwargs, split, switched):
             assert torch.equal(p, resumed_average[k]), k
 
 
-@pytest.mark.usefixtures("fresh_samples")             # a cold null-map cache: its draws executed
 def test_resumed_run_shortly_before_the_switch_is_exact():
     """Choose checkpoint positions from the uninterrupted run's observed switch, rather than baking in a
     sample-dependent switch step.  Both checkpoints are still before, and close to, the switch."""
@@ -182,7 +179,6 @@ class MuonRestoring(MuonNoise):
             self.optimizer.step()
 
 
-@pytest.mark.usefixtures("fresh_samples")             # a cold null-map cache: its draws executed
 def test_muon_resumes_identically_before_and_after_confinement():
     sampled_map._NULL_MAPS.clear()
     probe = MuonRestoring(**ANYTIME)
@@ -197,7 +193,6 @@ def test_muon_resumes_identically_before_and_after_confinement():
         test_resumed_run_is_the_uninterrupted_run(MuonRestoring, ANYTIME, split, split >= t0)
 
 
-@pytest.mark.usefixtures("fresh_samples")             # a cold null-map cache: its draws executed
 def test_pure_noise_muon_resumes_with_a_cold_cache():
     test_resumed_run_is_the_uninterrupted_run(MuonNoise, ANYTIME, 12, None)
 
