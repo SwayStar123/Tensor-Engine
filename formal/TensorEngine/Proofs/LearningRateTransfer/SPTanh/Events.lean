@@ -82,11 +82,6 @@ lemma readout_map (c : Fin n → ℝ) :
   rw [hf]
   exact h
 
-lemma sum_tanh_sq_le_card (x : Fin n → ℝ) : ∑ i, Real.tanh (x i) ^ 2 ≤ n := by
-  calc ∑ i, Real.tanh (x i) ^ 2 ≤ ∑ _i : Fin n, (1 : ℝ) :=
-        sum_le_sum fun i _ => Programs.GenX.tanh_sq_le_one _
-    _ = n := by simp
-
 /-- A coordinate of a non-degenerate centred Gaussian vector vanishes with probability 0. -/
 lemma pi_coord_eq_zero {V : NNReal} (hV : V ≠ 0) (i₀ : Fin n) :
     (Measure.pi fun _ : Fin n => gaussianReal 0 V) {y | y i₀ = 0} = 0 := by
@@ -167,7 +162,7 @@ theorem prob_out (hn : 0 < n) {s : ℝ} (hs : 0 < s) :
   rw [variance_id_gaussianReal]
   refine ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right ?_ (sq_nonneg s))
   rw [Real.coe_toNNReal _ (by positivity), div_le_one hn']
-  exact sum_tanh_sq_le_card _
+  exact sum_tanh_sq_le _
 
 /-- The readout has no atom on the event of non-zero features. -/
 theorem prob_out_atom (hn : 0 < n) (y : ℝ) :
@@ -281,7 +276,7 @@ lemma inputMs_nonneg (u : Fin n → ℝ) : 0 ≤ inputMs u :=
   div_nonneg (sum_nonneg fun _ _ => sq_nonneg _) (Nat.cast_nonneg n)
 
 lemma inputMs_le_one (hn : 0 < n) (u : Fin n → ℝ) : inputMs u ≤ 1 :=
-  (div_le_one (Nat.cast_pos.2 hn)).2 (sum_tanh_sq_le_card u)
+  (div_le_one (Nat.cast_pos.2 hn)).2 (sum_tanh_sq_le u)
 
 /-- (‖tanh h‖² + ‖p‖² ‖a‖²) / n is the average of ψ_Q(h_i, g_i). -/
 lemma kernelStat_ofArrays (hn : 0 < n) (z : ((Fin n → ℝ) × (Fin n → Fin n → ℝ)) × (Fin n → ℝ)) :

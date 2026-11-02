@@ -24,10 +24,6 @@ def rateConst (T : ℕ) (y : ℝ) : ℝ :=
   512 * window + 16 * ctlConst T ^ 2 * (|y| + 1) ^ 2 + 107 / 4
     + 16 * window ^ 2 * kernelProbConst + 16 * ctlConst T ^ 2
 
-lemma kernelProbConst_nonneg : 0 ≤ kernelProbConst := by
-  unfold kernelProbConst
-  positivity
-
 lemma window_pos : 0 < window := div_pos two_pos K_pos
 
 lemma ctlConst_pos (T : ℕ) : 0 < ctlConst T := by
@@ -224,6 +220,7 @@ theorem sp_tanh_min_argmin_rate {T : ℕ} (hT : 1 ≤ T) (y : ℝ) {ηbar : ℝ}
   have hR : 0 ≤ R := by
     have : 2 * s0 = 1 + R := by rw [h1R, hs0]; field_simp; ring
     linarith [abs_nonneg y]
+  -- op norm, v², v⁴, kernel LLN, zero features, atom of the readout, readout tail
   let bad : Set (Idx 3 n → ℝ) :=
     {Ws | ¬ Stab.OpNormLe (init Ws).A 8} ∪ {Ws | 4 < ∑ i, (init Ws).v i ^ 2} ∪
       {Ws | 4 < (n : ℝ) * ∑ i, (init Ws).v i ^ 4} ∪
@@ -240,7 +237,7 @@ theorem sp_tanh_min_argmin_rate {T : ℕ} (hT : 1 ≤ T) (y : ℝ) {ηbar : ℝ}
     set θ := init Ws
     have hcont := continuous_genxLoss y T n
     have hL (η : ℝ) : genxLoss y T n Ws η = resid y η T θ ^ 2 / 2 := genxLoss_eq hn0 y T Ws η
-    have hb := bin_sq_le θ (by norm_num : (0 : ℝ) ≤ 8) (by norm_num : (0 : ℝ) ≤ 2) hA (by norm_num; exact hv)
+    have hb := bin_sq_le θ hA (ν := 2) (by norm_num; exact hv)
     have hker' : |kernel θ / n - K| ≤ e / (2 * window) := by
       have hsplit : kernel θ / n - K = ((∑ i, Real.tanh (pre θ i) ^ 2
           + (∑ i, bpre θ i ^ 2) * ∑ j, feat θ j ^ 2) / n - K) + (∑ j, bin θ j ^ 2) / n := by

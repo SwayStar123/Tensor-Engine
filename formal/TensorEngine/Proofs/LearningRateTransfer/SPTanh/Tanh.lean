@@ -2,6 +2,7 @@
    0 ≤ d ≤ 1, and the first-order Taylor remainder of tanh is at most h². -/
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Net
 import TensorEngine.Proofs.Programs.General.X.MlpTanh
+import TensorEngine.Proofs.Routing
 
 noncomputable section
 
@@ -16,17 +17,18 @@ lemma d_le_one (x : ℝ) : d x ≤ 1 := sub_le_self _ (sq_nonneg _)
 lemma abs_d_le_one (x : ℝ) : |d x| ≤ 1 := abs_le.2 ⟨by linarith [d_nonneg x], d_le_one x⟩
 
 /-- A function on ℝ whose derivative is bounded by 1 is 1-Lipschitz. -/
-private lemma abs_sub_le_of_deriv {f f' : ℝ → ℝ} (hf : ∀ x, HasDerivAt f (f' x) x) (hb : ∀ x, |f' x| ≤ 1)
+private lemma abs_sub_le_of_deriv_one {f f' : ℝ → ℝ} (hf : ∀ x, HasDerivAt f (f' x) x) (hb : ∀ x, |f' x| ≤ 1)
     (x y : ℝ) : |f x - f y| ≤ |x - y| := by
-  have h := convex_univ.norm_image_sub_le_of_norm_hasDerivWithin_le (fun z _ => (hf z).hasDerivWithinAt)
-    (fun z _ => hb z) (Set.mem_univ y) (Set.mem_univ x)
-  simpa only [Real.norm_eq_abs, one_mul] using h
+  simpa using RoutingProofs.abs_sub_le_of_deriv hf hb x y
+
+lemma sum_tanh_sq_le {n : ℕ} (x : Fin n → ℝ) : ∑ i, Real.tanh (x i) ^ 2 ≤ n :=
+  (Finset.sum_le_sum fun i _ => tanh_sq_le_one (x i)).trans_eq (by simp)
 
 lemma abs_tanh_sub_le (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| :=
-  abs_sub_le_of_deriv hasDerivAt_tanh abs_d_le_one x y
+  abs_sub_le_of_deriv_one hasDerivAt_tanh abs_d_le_one x y
 
 lemma abs_d_sub_le (x y : ℝ) : |d x - d y| ≤ |x - y| := by
-  refine abs_sub_le_of_deriv hasDerivAt_dtanh (fun z => ?_) x y
+  refine abs_sub_le_of_deriv_one hasDerivAt_dtanh (fun z => ?_) x y
   have h1 := (Real.abs_tanh_lt_one z).le
   set τ := Real.tanh z
   rw [abs_neg, abs_le]

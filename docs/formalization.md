@@ -269,6 +269,15 @@ Statement review (what each says; what it does not):
   `SP.gaussian_sp_argmin_selection_contrast` proves the measurable smallest minimizer → 0 while the measurable
   largest minimizer does not →P 0 (it stays away from 0 with positive probability). `gaussianMinArgmin_reciprocal_bound` gives P(minimizer > 1/n) → 0.
   Collapse to zero therefore depends on the selection; Hayou's `thm:std-noHP` freezes the endpoints.
+- [x] **Proved in Lean (claims `sp_tanh_min_argmin_rate`, `sp_tanh_no_uniform_transfer`, `LearningRateTransfer/SPTanh/`):**
+  the executed Gaussian SP tanh MLP (GenX net at raw rates η/n, η, ηn = lr η on u, A, v; any target, any T ≥ 1,
+  loss minimised over [0, η̄]). For n ≥ 2/(Kη̄), K = χ + qβ, the measurable smallest minimiser has
+  P(|nη̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, ½)²) with explicit `rateConst`; so not every measurable selector
+  converges to one η* > 0. Route: deterministic T-step bound |r_{s+1} − r_s(1 − κΘ₀/n)| ≤ |r_s|E(1+R)/√n on
+  ‖A‖op ≤ 8, ‖v‖ ≤ 2, nΣv⁴ ≤ 4 (`resid_step_bound`), Chebyshev events for the kernel, readout and norms
+  (`Events.lean`), IVT for the first-step zero. Not proved: anything about other selectors (p6's order-one random
+  branch and (1.2)); D_1(0) ≈ 1e22, so the bound is the n^-½ rate, vacuous at real widths. The engine tie is
+  `test_learning_rate_transfer_sp_tanh.py` (SP init stds, one shared SGD lr), not a Lean theorem about `derive_for`.
 - [x] **Proved in Lean:** uniform loss error plus quadratic growth gives the explicit fourth-root argmin bound
   (`argmin_fourth_root_rate`); finite-net tails cover the executed T-step output under `TrainingPivots`.
 - [ ] **Open, original Gaussian rate:** first missing lemma is a root-n quantitative bound for the

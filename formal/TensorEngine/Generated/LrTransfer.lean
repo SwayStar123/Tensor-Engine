@@ -30,18 +30,23 @@ def tanh_one_step_lr_transfer_identity : Prop :=
       ∀ δ > 0, Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | δ ≤ |eta n Ws - ηStar|})
         atTop (𝓝 0)
 
-/-- T ≥ 1 squared-loss SGD steps (any target y, input (1, 0)) of the executed Gaussian-initialised SP tanh MLP, all three groups trained at one shared lr η, loss minimised over [0, η̄]. With K = χ + qβ (q = E tanh(Z)², χ = E tanh(√q Z)², β = E tanh'(√q Z)²) and the explicit `SPTanh.rateConst T y`, for every width n ≥ 2/(K η̄) and δ > 0 the measurable smallest minimiser satisfies P(|n η̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, 1/2)²). No hypothesis.
-    Used by: the contrast to the engine's μP rules on the same tanh MLP graph: standard parametrisation (the engine's W_in / W_h1 init, fan-in W_out init n^-1/2, one width-independent lr on all three groups) has no width-independent optimal lr. Lean's `SPTanh.genxStep` is GenX's executed step at raw rates η/n, η, ηn; tests/test_learning_rate_transfer_sp_tanh.py checks the engine graph at SP coefficients executes it (not a Lean theorem about `derive_for`). -/
+/-- T ≥ 1 squared-loss SGD steps (any target y, input (1, 0)) of the executed Gaussian-initialised SP tanh MLP, all three groups at one shared lr η, loss minimised over [0, η̄]. The smallest minimiser `minArgmin` is a measurable argmin below every argmin, and with K = χ + qβ (q = E tanh(Z)², χ = E tanh(√q Z)², β = E tanh'(√q Z)²), for n ≥ 2/(K η̄) and δ > 0, P(|n η̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, 1/2)²), D_T = `SPTanh.rateConst`. The content is the rate n η̂_min = 1/K + O_P(n^-1/2): D_1(0) ≈ 1e22 and D_3(0) ≈ 7e41, so the bound is vacuous below n ≈ 5e22 (T = 1)
+    Used by: the SP contrast to the engine's μP rules on the same tanh MLP graph (tests/test_learning_rate_transfer_sp_tanh.py checks `SPTanh.genxStep` against the engine's SP init stds and one shared SGD lr). -/
 def sp_tanh_min_argmin_rate_identity : Prop :=
-  ∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar → ∀ n : ℕ, 2 / (LearningRateTransfer.SPTanh.K * ηbar) ≤ n →
-    ∀ δ : ℝ, 0 < δ →
+  ∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar → ∀ n : ℕ,
+    Measurable (LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar) ∧
+    (∀ Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPTanh.genxLoss y T n Ws) 0 ηbar
+      (LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar Ws)) ∧
+    (∀ Ws η, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPTanh.genxLoss y T n Ws) 0 ηbar η →
+      LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar Ws ≤ η) ∧
+    (2 / (LearningRateTransfer.SPTanh.K * ηbar) ≤ n → ∀ δ : ℝ, 0 < δ →
       Programs.matsLaw 3 n {Ws | δ < |n * LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n)
         0 ηbar Ws - 1 / LearningRateTransfer.SPTanh.K|}
         ≤ ENNReal.ofReal (LearningRateTransfer.SPTanh.rateConst T y
-          / (n * min (LearningRateTransfer.SPTanh.K * δ) (1 / 2) ^ 2))
+          / (n * min (LearningRateTransfer.SPTanh.K * δ) (1 / 2) ^ 2)))
 
-/-- For the same executed SP tanh MLP (T ≥ 1 steps, any target, loss minimised over [0, η̄]), no η* > 0 is the in-probability limit of every measurable argmin selector: the smallest minimiser converges to 0 (from `sp_tanh_min_argmin_rate`). No hypothesis.
-    Used by: the contrast to the engine's μP rules on the same tanh MLP graph: standard parametrisation (the engine's W_in / W_h1 init, fan-in W_out init n^-1/2, one width-independent lr on all three groups) has no width-independent optimal lr. Lean's `SPTanh.genxStep` is GenX's executed step at raw rates η/n, η, ηn; tests/test_learning_rate_transfer_sp_tanh.py checks the engine graph at SP coefficients executes it (not a Lean theorem about `derive_for`). -/
+/-- For the same executed SP tanh MLP (T ≥ 1 steps, any target, loss minimised over [0, η̄]), it is false that every measurable argmin selector converges in probability to one η* > 0: the smallest minimiser converges to 0. Whether some other selector (e.g. the largest minimiser) has a positive limit is not decided here
+    Used by: the SP contrast to the engine's μP rules on the same tanh MLP graph (tests/test_learning_rate_transfer_sp_tanh.py checks `SPTanh.genxStep` against the engine's SP init stds and one shared SGD lr). -/
 def sp_tanh_no_uniform_transfer_identity : Prop :=
   ∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar →
     ¬ ∃ ηStar > 0, ∀ eta : ∀ n, (Programs.Idx 3 n → ℝ) → ℝ, (∀ n, Measurable (eta n)) →

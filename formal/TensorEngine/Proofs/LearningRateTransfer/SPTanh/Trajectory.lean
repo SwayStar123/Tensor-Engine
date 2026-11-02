@@ -1,8 +1,5 @@
-/- The T-step trajectory of the SP tanh MLP at η = κ/n, κ ∈ [0, B], deterministically. On ‖A₀‖_op ≤ 8, ‖v₀‖² ≤ 4,
-   n Σ v₀⁴ ≤ 4, |r₀| ≤ R and smallConst T B (1 + R) ≤ √n, every step s < T satisfies
-   |r_{s+1} − r_s (1 − κ Θ₀/n)| ≤ |r_s| errConst T B (1 + R)/√n (`resid_step_bound`); R enters only through the
-   factor 1 + R. Induction (`inv_of_le`) with uniform constants: ‖A_s‖_op ≤ 8 + s, ‖v_s‖ ≤ 2 + s,
-   n Σ v_s⁴ ≤ (2·4^s)², |r_s| ≤ R Γ^s, |Θ_s − Θ₀| ≤ s (B Γ^T + 1)(1 + R) √n kerPoly. -/
+/- The T-step SP tanh trajectory at η = κ/n, deterministically: the per-step residual recursion
+   `resid_step_bound` with explicit constants, by induction on uniform size bounds. -/
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Expansion
 
 noncomputable section
@@ -276,9 +273,6 @@ theorem resid_step_bound {n : ℕ} (hn : 0 < n) (y : ℝ) (T : ℕ) {B R κ : �
         unfold errConst
         ring
 
-#print axioms resid_succ_of_eq_zero
-#print axioms bin_sq_le
 #print axioms resid_step_bound
-#print axioms errConst_nonneg
 
 end TensorEngine.LearningRateTransfer.SPTanh

@@ -1289,7 +1289,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 - **Nonlinear learning-rate transfer.** Every fixed-T Gaussian tanh uniform loss/conditional argmin transfer,
   one-step zero-readout rates (loss exactly (ηqₙ − 1)²/2: LLN rates for one feature moment, not the T-step network),
   and arbitrary-T stability at a sample-dependent η_n → deterministic η₀ are proved in Lean. Linear SP witness, all
-  groups trained: the smallest compact argmin →P 0, the largest does not →P 0. First missing lemmas:
+  groups trained: the smallest compact argmin →P 0, the largest does not →P 0. SP tanh, all groups trained, any fixed T:
+  nη̂_min = 1/K + O_P(n^-½) with explicit (astronomical, D_1 ≈ 1e22) constant. Open: p6's order-one random branch
+  a* = √(2/π)(1 + e^{2q}) and its no-selector-transfer form (1.2) (unproved here); constants usable at real widths
+  (‖A‖op ≤ 8, Θ/n ≤ 739 and a T-dependent growth are crude; the step-1 zero suggests a T-free constant). First missing lemmas:
   root-n centered η-sensitivity/increment bound with uniform pivot control for the original Gaussian
   fourth-root rate; limiting response after slowing one group. One-step transfer at y = 1/512 is
   unconditional (`tanh_one_step_lr_transfer`). Open (`docs/research/lr_transfer_instance.md`): order-one

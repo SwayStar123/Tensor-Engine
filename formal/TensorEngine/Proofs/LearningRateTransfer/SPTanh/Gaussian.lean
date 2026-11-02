@@ -33,6 +33,10 @@ def kerLip : ℝ := 1 / Real.sqrt q + 1 + 2 * Real.sqrt q
 /-- The constant of the kernel LLN: 4 · 6 from the conditional average, 4 kerLip² from the input average. -/
 def kernelProbConst : ℝ := 24 + 4 * kerLip ^ 2
 
+lemma kernelProbConst_nonneg : 0 ≤ kernelProbConst := by
+  unfold kernelProbConst
+  positivity
+
 lemma tanh_sq_nonneg_le_one (x : ℝ) : 0 ≤ Real.tanh x ^ 2 ∧ Real.tanh x ^ 2 ≤ 1 :=
   ⟨sq_nonneg _, Programs.GenX.tanh_sq_le_one x⟩
 
