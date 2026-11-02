@@ -5,7 +5,8 @@ from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
-                                 "TensorEngine.Ops.Sinkhorn", "TensorEngine.OpsReal")
+                                 "TensorEngine.Ops.HyperResidual", "TensorEngine.Ops.Sinkhorn",
+                                 "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- weighted sums: y = s sum_i w_i x_i ------------------------------------------------------------------------

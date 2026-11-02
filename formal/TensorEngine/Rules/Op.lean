@@ -82,6 +82,7 @@ structure OpInfo where
   featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
   defect : Option Exp := none        -- hyper_residual: scale of the mixing's column-sum shortfall (none: exact)
   insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
+  stream : String := ""              -- depth_read: its stack's stream name (the stack start's output name)
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and the norm's input scale `exact` (which evaluation's
