@@ -1,4 +1,5 @@
 /- Compact-uniform learning-rate transfer for the executed fixed-T nonlinear GenX network. -/
+import TensorEngine.Proofs.LearningRateTransfer.FiniteWidth
 import TensorEngine.Proofs.LearningRateTransfer.TrainEquicontinuity
 import TensorEngine.Proofs.LearningRateTransfer.Uniform
 import TensorEngine.Proofs.LearningRateTransfer.UniformEquicontinuity
@@ -180,6 +181,27 @@ theorem tanh_limitingSquaredLoss_continuousOn (y a b : ℝ) {T t : ℕ} (ht : t 
   exact (((limitingOutput_continuousOn hκ ha hd hl hab hdb hl0 ht a b).sub
     continuousOn_const).pow 2).div_const 2
 
+/-- The tanh limit loss attains its minimum on every compact interval. -/
+theorem tanh_argminSet_nonempty (y : ℝ) {a b : ℝ} (hab : a ≤ b) {T t : ℕ} (ht : t ≤ T) :
+    (argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y)
+      a b).Nonempty := by
+  obtain ⟨x, hx, hxm⟩ := isCompact_Icc.exists_isMinOn (nonempty_Icc.mpr hab)
+    (tanh_limitingSquaredLoss_continuousOn y a b ht)
+  exact ⟨x, hx, fun z hz => hxm hz⟩
+
+/-- The executed tanh network has a compact argmin selector at every width. -/
+theorem tanh_executed_argmin_exists (y : ℝ) {a b : ℝ} (hab : a ≤ b) (T t : ℕ) :
+    ∃ eta : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ, ∀ n Ws,
+      IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y)
+        T t y n Ws) a b (eta n Ws) := by
+  have hlip : Lip fun f : ℝ => f - y := ⟨1, zero_le_one, fun x z => by simp⟩
+  have h : ∀ n Ws, ∃ η, IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
+      (fun f => f - y) T t y n Ws) a b η := fun n Ws => by
+    obtain ⟨η, hη, hm⟩ := tExec_exists_argmin lip_tanh lip_dtanh hlip T Ws t
+      (loss := fun f => (f - y) ^ 2 / 2) (by fun_prop) hab
+    exact ⟨η, hη, hm⟩
+  exact ⟨fun n Ws => (h n Ws).choose, fun n Ws => (h n Ws).choose_spec⟩
+
 /-- Without uniqueness, every selected compact argmin of the executed tanh network
     approaches the set of minimizers of the limiting loss. -/
 theorem tanh_argmin_set_transfer (y a b : ℝ) {T t : ℕ} (ht : t ≤ T)
@@ -200,4 +222,6 @@ end TensorEngine.LearningRateTransfer
 #print axioms TensorEngine.LearningRateTransfer.executed_squared_argmin_transfer
 #print axioms TensorEngine.LearningRateTransfer.tanh_uniform_squared_loss
 #print axioms TensorEngine.LearningRateTransfer.tanh_argmin_transfer
+#print axioms TensorEngine.LearningRateTransfer.tanh_argminSet_nonempty
+#print axioms TensorEngine.LearningRateTransfer.tanh_executed_argmin_exists
 #print axioms TensorEngine.LearningRateTransfer.tanh_argmin_set_transfer

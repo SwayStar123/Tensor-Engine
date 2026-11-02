@@ -76,7 +76,7 @@ def alpha : ℝ := ∫ u, d u ^ 2 ∂γ
 /-- The initial second-layer activation variance. -/
 def chi : ℝ := ∫ z, Real.tanh (H z) ^ 2 ∂γ
 
-/-- The initial tangent coefficient in the one-step law. -/
+/-- The one-step tangent coefficient `K = A 0 = χ + β(q + α)`. -/
 def K : ℝ := chi + beta * (q + alpha)
 
 lemma continuous_H : Continuous H := continuous_const.mul continuous_id

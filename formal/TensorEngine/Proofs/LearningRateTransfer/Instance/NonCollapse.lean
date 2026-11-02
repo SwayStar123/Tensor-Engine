@@ -19,7 +19,7 @@ theorem one_step_limit_taylor (y η : ℝ) :
     _ ≤ |η * y| * (20 * |η * y|) := by gcongr
     _ = 20 * (η * y) ^ 2 := by rw [← sq_abs (η * y)]; ring
 
-/-- The one-step limit output has slope `y * K` in the learning rate at zero. -/
+/-- The one-step limit output has slope `y * K` in the learning rate at zero, `K` the one-step tangent coefficient. -/
 theorem one_step_limit_hasDerivAt (y : ℝ) :
     HasDerivAt (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1)
       (y * K) 0 := by
@@ -116,24 +116,43 @@ theorem one_step_argmin_noncollapse {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b) :
   have : 0 < y ^ 2 * η₀ := by positivity
   linarith
 
-/-- Executed one-step optima on `[0, b]` stay above every `c < nonCollapseRadius y b` with probability tending to one. -/
-theorem one_step_executed_noncollapse {y b c : ℝ} (hy : y ≠ 0) (hb : 0 < b)
-    (hc : c < nonCollapseRadius y b) (eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ)
+/-- Executed one-step optima on `[0, b]` lie above `nonCollapseRadius y b` with probability tending to one. -/
+theorem one_step_executed_noncollapse {y b : ℝ} (hy : y ≠ 0) (hb : 0 < b)
+    (eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ)
     (harg : ∀ n Ws, IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
       (fun f => f - y) 1 1 y n Ws) 0 b (eta n Ws)) :
-    Tendsto (fun n => matsLaw (tK 1 + 1) n {Ws | eta n Ws ≤ c}) atTop (𝓝 0) := by
-  obtain ⟨x, hx, hxm⟩ := isCompact_Icc.exists_isMinOn (nonempty_Icc.mpr hb.le)
-    (tanh_limitingSquaredLoss_continuousOn y 0 b (le_refl 1))
-  have hne : (argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
-      (fun f => f - y) 1 1 y) 0 b).Nonempty := ⟨x, hx, fun z hz => hxm hz⟩
+    Tendsto (fun n => matsLaw (tK 1 + 1) n {Ws | eta n Ws ≤ nonCollapseRadius y b}) atTop (𝓝 0) := by
+  obtain ⟨η₀, ⟨hpos, hη₀b⟩, hgap⟩ := one_step_loss_gap hy hb
+  have hε : 0 < y ^ 2 * η₀ / 24 := by
+    have : 0 < |y| := abs_pos.mpr hy
+    positivity
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds
-    (tanh_argmin_set_transfer y 0 b (le_refl 1) eta harg _ (sub_pos.mpr hc))
-    (fun _ => zero_le) (fun n => measure_mono fun Ws hle => ?_)
-  refine (le_infDist hne).mpr fun z hz => ?_
-  have hz' := (one_step_argmin_noncollapse hy hb hz).1
-  rw [Real.dist_eq]
-  linarith [le_abs_self (z - eta n Ws), neg_abs_le (eta n Ws - z), abs_sub_comm (eta n Ws) z,
-    show eta n Ws ≤ c from hle]
+    (tanh_uniform_squared_loss y 0 b (le_refl 1) _ hε) (fun _ => zero_le)
+    (fun n => measure_mono fun Ws hle => ?_)
+  by_contra hno
+  simp only [mem_ofPred_eq, not_exists, not_and, not_le] at hno
+  obtain ⟨⟨h0, _⟩, hm⟩ := harg n Ws
+  have h1 := hgap _ ⟨h0, hle⟩
+  have h2 := hm η₀ ⟨hpos.le, hη₀b⟩
+  have h3 := hno _ ⟨h0, (harg n Ws).1.2⟩
+  have h4 := hno η₀ ⟨hpos.le, hη₀b⟩
+  rw [abs_lt] at h3 h4
+  linarith [h3.1, h3.2, h4.1, h4.2]
+
+/-- At small `y > 0` the one-step limit output crosses `y` between learning rates `1/2` and `2`. -/
+theorem one_step_sign_change {y : ℝ} (hy : 0 < y) (hy' : y < 1 / 240) :
+    (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 (1 / 2) - y) *
+      (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 2 - y) < 0 := by
+  obtain ⟨hK1, hK2⟩ := K_bounds
+  have h1 := abs_le.mp (one_step_limit_taylor y (1 / 2))
+  have h2 := abs_le.mp (one_step_limit_taylor y 2)
+  have e1 : 0 < y / 2 - 5 * y ^ 2 := by nlinarith
+  have e2 : 0 < y / 3 - 80 * y ^ 2 := by nlinarith
+  have a1 : limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 (1 / 2) - y < 0 := by
+    nlinarith [h1.2]
+  have a2 : 0 < limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 2 - y := by
+    nlinarith [h2.1]
+  exact mul_neg_of_neg_of_pos a1 a2
 
 end TensorEngine.LearningRateTransfer.Instance
 
@@ -141,3 +160,4 @@ end TensorEngine.LearningRateTransfer.Instance
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_loss_gap
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_argmin_noncollapse
 #print axioms TensorEngine.LearningRateTransfer.Instance.one_step_executed_noncollapse
+#print axioms TensorEngine.LearningRateTransfer.Instance.one_step_sign_change

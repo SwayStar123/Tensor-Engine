@@ -1,5 +1,6 @@
 /- Stability of a sign change of the limiting output: the executed output crosses the
    same level in the same open learning-rate interval with probability tending to one. -/
+import TensorEngine.Proofs.LearningRateTransfer.FiniteWidth
 import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
 
 open MeasureTheory Set Filter Topology
@@ -9,37 +10,6 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer
 
 open Programs Programs.GenX
-
-section Continuity
-
-variable {act dact dl : ℝ → ℝ} (ha : Continuous act) (hd : Continuous dact) (hl : Continuous dl)
-include ha hd hl
-
-/-- Every weight of the executed state is continuous in the learning rate. -/
-theorem tState_continuous (T : ℕ) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ) (t : ℕ) :
-    Continuous fun η => tState act dact dl η T Ws t := by
-  induction t with
-  | zero =>
-    have h0 (η : ℝ) := tG_zero_eq_gaussianColumn act dact dl η T n Ws
-    have h1 (η : ℝ) := tG_one_eq_gaussianColumn act dact dl η T n Ws
-    simp only [funext_iff] at h0 h1
-    simp only [tState, h0, h1]
-    fun_prop
-  | succ t ih =>
-    simp only [tState]
-    unfold netStepU netStepW netStepV netGradU netGradW netGradV netDx1 netDelta2 netOut netH2 netH1
-    simp only [Ops.linear_apply, Ops.linearT_apply]
-    fun_prop
-
-/-- The executed output is continuous in the learning rate. -/
-theorem executedOutput_continuous (T t n : ℕ) (Ws : Idx (tK T + 1) n → ℝ) :
-    Continuous fun η => executedOutput act dact dl T t n Ws η := by
-  have hs := tState_continuous ha hd hl T Ws t
-  unfold executedOutput netOut netH2 netH1
-  simp only [Ops.linear_apply]
-  fun_prop
-
-end Continuity
 
 /-- A strict sign change of a limit at two points persists, with probability tending to
     one, as a zero of the continuous random approximants in the open interval between them. -/
@@ -94,8 +64,13 @@ theorem crossing_zero_stability_of_tendsto {Ω : ℕ → Type*} [∀ n, Measurab
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum (fun _ => zero_le)
     fun n => (measure_mono (hsub n)).trans (measure_union_le _ _)
 
-private lemma continuous_tanh : Continuous Real.tanh :=
-  continuous_iff_continuousAt.2 fun x => (hasDerivAt_tanh x).continuousAt
+/-- The executed tanh output is Lipschitz, hence continuous, in η on every compact interval. -/
+private lemma executed_tanh_continuousOn (y : ℝ) (T t n : ℕ) (Ws : Idx (tK T + 1) n → ℝ) (a b : ℝ) :
+    ContinuousOn (executedOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t n Ws)
+      (Icc a b) := by
+  have hlip : Lip fun f : ℝ => f - y := ⟨1, zero_le_one, fun x z => by simp⟩
+  obtain ⟨K, hK⟩ := tExec_lipschitzOn_compact lip_tanh lip_dtanh hlip T Ws t a b
+  exact hK.continuousOn
 
 /-- Crossing stability for the executed Gaussian tanh network trained by squared-loss SGD:
     a strict sign change of the limiting output minus y across [ξ - h, ξ + h] yields, with
@@ -112,8 +87,7 @@ theorem crossing_zero_stability (y ξ h : ℝ) (hh : 0 < h) {T t : ℕ} (ht : t 
   have hlip : Lip fun f : ℝ => f - y := ⟨1, zero_le_one, fun x z => by simp⟩
   have hpt := fun η => tExec_out_limit_free (η := η) lip_tanh lip_dtanh hdb hlip ht
   exact crossing_zero_stability_of_tendsto _ _ _ y ξ h hh
-    (fun n Ws => (executedOutput_continuous continuous_tanh (continuous_const.sub (continuous_tanh.pow 2))
-      (by fun_prop) T t n Ws).continuousOn) hsign (hpt (ξ - h)) (hpt (ξ + h))
+    (fun n Ws => executed_tanh_continuousOn y T t n Ws _ _) hsign (hpt (ξ - h)) (hpt (ξ + h))
 
 /-- Consequently the executed squared-loss argmin set on any [a, b] ⊇ [ξ - h, ξ + h]
     meets the open interval (ξ - h, ξ + h) with probability tending to one. -/
@@ -134,7 +108,6 @@ theorem crossing_argmin_stability (y ξ h a b : ℝ) (hh : 0 < h) (ha : a ≤ ξ
 
 end TensorEngine.LearningRateTransfer
 
-#print axioms TensorEngine.LearningRateTransfer.executedOutput_continuous
 #print axioms TensorEngine.LearningRateTransfer.crossing_zero_stability_of_tendsto
 #print axioms TensorEngine.LearningRateTransfer.crossing_zero_stability
 #print axioms TensorEngine.LearningRateTransfer.crossing_argmin_stability
