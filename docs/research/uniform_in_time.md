@@ -1,7 +1,8 @@
 # Uniform-in-time width limit: gpt-6-pro proof (2026-11-01, unverified)
 
 This is the external answer to `results/pro_prompts/P1_uniform_in_time.md` (task 57's question), kept as the
-formalisation target. Nothing here is checked yet; labels are the source's. The setting is the μP two-hidden-layer
+formalisation target. §3 and the order-one part of §8 are formalised (#80, claims area `UniformInTime`); the
+rest is unverified. Labels are the source's. The setting is the μP two-hidden-layer
 MLP of the prompt: tanh, a single input, squared loss, SGD at lr η. In the coordinates u = h¹, A = W², a = nW³, the
 initial law is u, a ~ N(0, I) and A ~ N(0, 1/n).
 
@@ -42,7 +43,8 @@ through ‖D(w) − D(w′)‖₄,ₙ ≤ √(2‖w − w′‖ₙ) for D = sech
 **Feature learning (proved).** The first-layer activation change converges to
 J(η, y) ≥ 2⁻²⁵η²y² > 0, through the row-conditioning identity
 b₀ =d (⟨v₀, p₀⟩ₙ/q₁ₙ)x₀ + √mₙ P_x G. With probability → 1, the second-layer change is ≥ 2⁻¹⁷η|y|. Both are Θ(1) in
-width, though tiny in constant.
+width, though tiny in constant. Formalised as a weaker lower bound: ‖x₁ − x₀‖ₙ² ≥ 2⁻³⁸η²y² with probability → 1
+(`feature_learning`, for η|y| ≤ 1/98304).
 
 **Caveat.** The constants are only sufficient. The event needs n ≫ 2¹⁵⁸ before its probability bound bites, so this
 is an asymptotic statement only.
@@ -77,3 +79,26 @@ Heuristically, η/T is the natural scaling for a nondegenerate deterministic tra
 - The conditional horizon algebra: e_{t+1} ≤ L e_t + C/√n allows T ≤ c log n for any c < 1/(2 log L).
 - **A precision note:** TP IVb's Õ(n⁻¹ᐟ²) means almost-sure n^{1/2−ε} convergence, not O_P(n⁻¹ᐟ²). A fixed C/√n bound
   with probability → 1 is impossible already at init, because √n f₀ ⇒ N(0, q₂).
+
+## 8. Follow-up P1b: order-one targets, rates, Adam (2026-11-01, unverified)
+The answer to `results/pro_prompts/P1b_followup.md` (full text `results/pro_answers/p1b.txt`; the first answer is
+`p1.txt`). Labels are the source's.
+- **Order-one targets (proved).** For every |y| ≤ 1 and 0 < η ≤ 2⁻³⁶⁰, on the init event ‖A₀‖_op ≤ 5/2,
+  ‖a₀‖ₙ ≤ 5/4, ‖z₀‖ₙ² ≥ 4/25, n⁻¹Σe^{a₀ᵢ²/8} ≤ 2, |f₀| ≤ 2⁻¹⁰, with P(E_nᶜ) ≤ e^{−n/8} + e^{−n/20} + e^{−n/15488}
+  + e^{−2n/600625} + 25/(96n) + 2e^{−n2⁻²¹} (small already at n ≈ 2²⁴): |f_t − y| ≤ |f₀ − y|(1 − η(15/16)2⁻³⁷)^t
+  for all t, with all-time bounds ‖a_t‖ₙ ≤ 2¹⁹, ‖A_t‖_op ≤ 2⁵⁹, ‖z_t‖ₙ² ≥ 2⁻³⁷, K_t ≥ 2⁻³⁷; hence sup_t |f_t − f_t^∞| → 0.
+  - Executed-step secant estimate (1.12): needs only a readout tail ‖a 1_{|a|>L}‖ₙ ≤ τ, not moved L⁴ bounds.
+  - Discrete cubic invariant (1.21): ‖a‖ₙ²/f³ is nonincreasing while 0 < f ≤ f⁺ ≤ y.
+  - Two phases: accumulated-step control up to an anchor f ≥ 2⁻¹², then the invariant.
+  - Complements §3 rather than superseding it: order-one targets, but η ≤ 2⁻³⁶⁰ against §3's η ≤ 1/784.
+  - **Formalised (#80, `UniformInTime/OrderOne*`, `Uniform`):** with constants re-derived for the net-provable
+    ‖A₀‖_op ≤ 8 (the source's 5/2 needs Gordon's inequality): |y| ≤ 1, η ≤ 2⁻⁹⁶⁰, b* = 2⁻³², rate 1 − η(15/16)2⁻¹⁰³,
+    all-time ‖a_t‖ₙ ≤ 2⁵², ‖A_t‖_op ≤ 2¹⁵⁸; P(E_nᶜ) ≤ … + 2⁶⁴/n, so the bound is vacuous below n ≈ 2⁶⁴. Single
+    example.
+- **Rates (proved).** An exponential prefix C e^{am} and a tail e^{−ρt} give exactly sup_t = O_P(n^{−ρ/(2(a+ρ))}), sharp as
+  an implication; a polynomial prefix would give n^{−1/2}(log n)^p (conditional).
+- **Adam (proved).** A fixed raw ε changes the width limit to momentum SGD. A local all-time theorem for bias-corrected
+  Adam contracts W_t = |r_t| + ½|e_t| + (a*/16)ẑ_t, uniformly in β₂. The residual alone cannot contract (exact example).
+  Local normal stability needs 0 < ηK/ε < 2(1+β₁)/(1−β₁).
+- **y = 0, steep tanh (proved).** If ηk_β < 2, the error is O_P(n^{−1/2}) for all time; if ηk_β > 2, it escapes at log
+  time with c* = 1/(2 log(ηk_β − 1)); ηk_β = 2 is open.
