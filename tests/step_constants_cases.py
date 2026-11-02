@@ -168,9 +168,10 @@ def test_selected_signals_keep_their_scatter_through_an_entrywise_map(index, dat
     law = SKEWED_TARGETS if data else None
     graph, base = _selection_graph(index, between), {"in": 8, "width": 8, "classes": 4}
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rules = parameterize(derivation, ADAM)
     predicted = predict(graph, ADAM, base, {}, 4, 4, data=law).params[("W_in", 0)].law.delta.uses
     signals = np.stack([measure_signals(graph, ADAM, base, {}, batch=4, seq=4, seed=s, data=law,
-                                        derivation=derivation)["W_in"][0] for s in range(600)])
+                                        derivation=derivation, rules=rules)["W_in"][0] for s in range(600)])
     gram = np.einsum("sbth,scuh->sbctu", signals, signals) / signals.shape[-1]
     same = np.eye(4, dtype=bool)
     within, across = gram[:, same].mean(axis=1), gram[:, ~same].mean(axis=1)       # per seed (seed, 4, 4)
@@ -635,9 +636,25 @@ def _executed_passes(data, case, seeds=range(SIGNAL_SEEDS)):
     keywords, base, seq = SIGNAL_CASES[case]
     graph = _attention_graph(**keywords)
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    passes = [measure_signals(graph, ADAM, base, {}, batch=4, seq=seq, seed=s, data=data, derivation=derivation)
-              for s in seeds]
+    rules = parameterize(derivation, ADAM)
+    passes = [measure_signals(graph, ADAM, base, {}, batch=4, seq=seq, seed=s, data=data, derivation=derivation,
+                              rules=rules) for s in seeds]
     return {name: np.stack([p[name][0] for p in passes]) for name, values in passes[0].items() if values}
+
+
+def test_measured_signals_with_the_callers_rules_equal_those_parameterized_per_pass():
+    """`_executed_passes` hands `measure_signals` the parameterization of its one derivation: the same signals."""
+    from tensor_engine.validate import measure_signals
+
+    keywords, base, seq = SIGNAL_CASES["T4"]
+    graph = _attention_graph(**keywords)
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rules = parameterize(derivation, ADAM)
+    for seed in range(2):
+        own, given = (measure_signals(graph, ADAM, base, {}, batch=4, seq=seq, seed=seed, data=SKEWED_TARGETS,
+                                      derivation=derivation, rules=r) for r in (None, rules))
+        assert own.keys() == given.keys() and all(
+            len(own[k]) == len(given[k]) and all(np.array_equal(a, b) for a, b in zip(own[k], given[k])) for k in own)
 
 
 def _executed_covariances(name, data, case="T4", seeds=range(SIGNAL_SEEDS)):

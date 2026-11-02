@@ -4,6 +4,7 @@ from tests.step_constants_cases import (
     test_repeated_position_selection_accumulates_independent_and_correlated_gradients,
     test_position_selection_scatters_the_signals_and_their_loss_kernel,
     test_selected_signals_keep_their_scatter_through_an_entrywise_map,
+    test_measured_signals_with_the_callers_rules_equal_those_parameterized_per_pass,
     test_concat_exclusion_states_each_axis_missing_law,
     test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions,
     test_topk_rejects_and_a_fixed_window_has_first_step_constants,

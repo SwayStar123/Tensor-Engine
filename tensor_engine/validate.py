@@ -806,15 +806,17 @@ def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
 
 def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
-                   init_law: InitLaw | str = InitLaw.GAUSSIAN):
+                   init_law: InitLaw | str = InitLaw.GAUSSIAN, rules: Mapping | None = None):
     """One forward and backward pass of the shipped model (`GraphModel`, float64) on a random batch against random
     targets (``data``'s laws; the mean loss, `_mean_loss`): (model, inputs, logits, recording, loss input), the
-    recording holding every activation with its gradient."""
+    recording holding every activation with its gradient. ``rules``: `parameterize` of ``derivation`` and
+    ``optimizer``, when the caller holds it (many seeds of one derivation)."""
     from .parameterize import parameterize
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.manual_seed(seed)
-    model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
+    model = GraphModel(graph, d, parameterize(d, optimizer) if rules is None else rules, shape,
+                       init_law=init_law).double()
     inputs = _draw_inputs(model, batch, seq, data)
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
@@ -829,12 +831,12 @@ def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int,
 
 def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                     base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
-                    init_independent_of=("depth",)) -> dict[str, list[np.ndarray]]:
+                    init_independent_of=("depth",), rules: Mapping | None = None) -> dict[str, list[np.ndarray]]:
     """The backward signals of one pass (`_backward_pass`): for every tensor with a position axis, per layer, the loss
     gradient with respect to it as a (batch, positions, features) array."""
     _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                      base_depth=base_depth, data=data, derivation=derivation,
-                                     init_independent_of=init_independent_of)
+                                     init_independent_of=init_independent_of, rules=rules)
     return {name: [x.grad.detach().numpy() for x in values
                    if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
             for name, values in rec.items()}
