@@ -817,9 +817,6 @@ theorem first_order_run {M y η : ℝ} {θ0 : St n} (hg : Good M θ0) (hM : 0 �
 
 /-! ### The executed network in coordinates -/
 
-/-- The executed parameters (U, W, v). -/
-abbrev Params (n : ℕ) := (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)
-
 /-- (u, A, a) = (U(·,0), W/√n, v). -/
 def red (θ : Params n) : St n := (fun i => θ.1 i 0, fun i j => θ.2.1 i j / Real.sqrt n, θ.2.2)
 
@@ -891,13 +888,7 @@ lemma good_red {M : ℝ} {θ : Params n} (h : GoodInit M θ) : Good M (red θ) :
 
 /-! ### Headline -/
 
-/-- The executed output f_s after s squared-loss SGD steps on x = (1, 0) with learning rate η n. -/
-def sgdOut (y η : ℝ) (θ : Params n) (s : ℕ) : ℝ :=
-  netOut Real.tanh (sgdRun Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) η θ s).2.1
-    (sgdRun Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) η θ s).1
-    (sgdRun Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) η θ s).2.2 ![1, 0]
-
-lemma sgdOut_eq (y η : ℝ) (θ : Params n) (s : ℕ) : sgdOut y η θ s = fOf (runOf y η (red θ) s) := by
+lemma sgdOut_eq (y η : ℝ) (θ : Params n) (s : ℕ) : sgdOut y η s θ = fOf (runOf y η (red θ) s) := by
   rw [sgdOut, out_eq]
   exact congrArg fOf (red_run y η θ s)
 
@@ -905,7 +896,7 @@ lemma sgdOut_eq (y η : ℝ) (θ : Params n) (s : ℕ) : sgdOut y η θ s = fOf 
     |f_t − f_0 − t (f_1 − f_0)| ≤ firstOrderC y M t · |η|^{3/2} for |η| ≤ etaOne y t. -/
 theorem sgd_first_order_explicit (y : ℝ) {M : ℝ} (hM : 0 ≤ M) (t : ℕ) {n : ℕ} (θ : Params n)
     (hθ : GoodInit M θ) {η : ℝ} (hη : |η| ≤ etaOne y t) :
-    |sgdOut y η θ t - sgdOut y η θ 0 - t * (sgdOut y η θ 1 - sgdOut y η θ 0)| ≤
+    |sgdOut y η t θ - sgdOut y η 0 θ - t * (sgdOut y η 1 θ - sgdOut y η 0 θ)| ≤
       firstOrderC y M t * |η| * Real.sqrt |η| := by
   simp only [sgdOut_eq, runOf_zero]
   exact first_order_run (good_red hθ) hM t hη
@@ -913,7 +904,7 @@ theorem sgd_first_order_explicit (y : ℝ) {M : ℝ} (hM : 0 ≤ M) (t : ℕ) {n
 theorem sgd_first_order (y : ℝ) {M : ℝ} (hM : 0 ≤ M) (t : ℕ) :
     ∃ C η₁ : ℝ, 0 < η₁ ∧ 0 ≤ C ∧
       ∀ (n : ℕ) (θ : Params n), GoodInit M θ → ∀ η, |η| ≤ η₁ →
-      |sgdOut y η θ t - sgdOut y η θ 0 - t * (sgdOut y η θ 1 - sgdOut y η θ 0)| ≤
+      |sgdOut y η t θ - sgdOut y η 0 θ - t * (sgdOut y η 1 θ - sgdOut y η 0 θ)| ≤
         C * |η| * Real.sqrt |η| := by
   have hr := rad_pos y
   have h1 : 0 < etaOne y t := by

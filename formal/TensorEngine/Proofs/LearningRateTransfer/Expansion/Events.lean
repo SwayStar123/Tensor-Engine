@@ -51,7 +51,7 @@ lemma lintegral_m4_stdPi {n : ℕ} (hn : 0 < n) : ∫⁻ v, ENNReal.ofReal (m4 v
 def bpCoef {n : ℕ} (U : Fin n → Fin 2 → ℝ) (W : Fin n → Fin n → ℝ) (i j : Fin n) : ℝ :=
   W i j * (1 - Real.tanh (netH2 Real.tanh W U ![1, 0] i) ^ 2) / Real.sqrt n
 
-lemma initBackprop_eq {n : ℕ} (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ))
+lemma initBackprop_eq {n : ℕ} (θ : Params n)
     (j : Fin n) :
     initBackprop θ j = ∑ i, θ.2.2 i * bpCoef θ.1 θ.2.1 i j := by
   simp only [initBackprop, netDx1, netDelta2, Ops.linearT, Ops.dot_eq, bpCoef, sum_mul]
@@ -82,12 +82,12 @@ lemma bpCoef_bound {n : ℕ} (U : Fin n → Fin 2 → ℝ) (W : Fin n → Fin n 
         field_simp
 
 lemma measurable_m4_initBackprop (n : ℕ) :
-    Measurable fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
+    Measurable fun θ : Params n =>
       m4 (initBackprop θ) := by
   have ht : Continuous Real.tanh := by
     rw [show Real.tanh = fun x => Real.sinh x / Real.cosh x from funext Real.tanh_eq_sinh_div_cosh]
     exact Real.continuous_sinh.div Real.continuous_cosh fun x => (Real.cosh_pos x).ne'
-  have hc : Continuous fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
+  have hc : Continuous fun θ : Params n =>
       m4 (initBackprop θ) := by
     simp only [m4, initBackprop_eq, bpCoef, netH2, netH1, Ops.linear, Ops.dot_eq]
     fun_prop
@@ -96,7 +96,7 @@ lemma measurable_m4_initBackprop (n : ℕ) :
 /-- E m4 b ≤ 9 under the network law. -/
 lemma lintegral_m4_initBackprop {n : ℕ} (hn : 0 < n) :
     ∫⁻ θ, ENNReal.ofReal (m4 (initBackprop θ)) ∂netLawD 2 n ≤ ENNReal.ofReal 9 := by
-  have hF : Measurable fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
+  have hF : Measurable fun θ : Params n =>
       ENNReal.ofReal (m4 (initBackprop θ)) := ENNReal.measurable_ofReal.comp (measurable_m4_initBackprop n)
   rw [netLawD, lintegral_prod _ hF.aemeasurable]
   calc _ ≤ ∫⁻ _, ENNReal.ofReal 9 ∂Limits.weightLaw n 2 := lintegral_mono fun U => ?_
@@ -136,7 +136,7 @@ lemma isClosed_opNormLe (n : ℕ) (C : ℝ) :
 /-- The W-marginal of the network law. -/
 lemma netLawD_W (n : ℕ) (S : Set (Fin n → Fin n → ℝ)) :
     netLawD 2 n {θ | θ.2.1 ∈ S} = Limits.weightLaw n n S := by
-  have h : {θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) | θ.2.1 ∈ S}
+  have h : {θ : Params n | θ.2.1 ∈ S}
       = Set.univ ×ˢ (S ×ˢ Set.univ) := by
     ext θ
     simp
@@ -145,7 +145,7 @@ lemma netLawD_W (n : ℕ) (S : Set (Fin n → Fin n → ℝ)) :
 
 /-- The v-marginal of the network law. -/
 lemma netLawD_v (n : ℕ) (S : Set (Fin n → ℝ)) : netLawD 2 n {θ | θ.2.2 ∈ S} = stdPi n S := by
-  have h : {θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) | θ.2.2 ∈ S}
+  have h : {θ : Params n | θ.2.2 ∈ S}
       = Set.univ ×ˢ (Set.univ ×ˢ S) := by
     ext θ
     simp
@@ -179,7 +179,7 @@ theorem goodInit_eventually : ∀ᶠ n in atTop, netLawD 2 n {θ | ¬ GoodInit 3
   filter_upwards [ENNReal.tendsto_nhds_zero.1 netLawD_opNorm_bad (ENNReal.ofReal (1 / 16))
     (ENNReal.ofReal_pos.2 (by norm_num)), eventually_gt_atTop 0] with n hop hn
   have hv : netLawD 2 n {θ | ¬ m4 θ.2.2 ≤ 16} ≤ ENNReal.ofReal (3 / 16) := by
-    rw [show {θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) | ¬ m4 θ.2.2 ≤ 16}
+    rw [show {θ : Params n | ¬ m4 θ.2.2 ≤ 16}
       = {θ | θ.2.2 ∈ {v | ¬ m4 v ≤ 16}} from rfl, netLawD_v]
     exact meas_gt_le (measurable_m4 n) (by norm_num) (lintegral_m4_stdPi hn).le
   have hb : netLawD 2 n {θ | ¬ m4 (initBackprop θ) ≤ 36} ≤ ENNReal.ofReal (9 / 36) :=
@@ -200,7 +200,18 @@ theorem goodInit_eventually : ∀ᶠ n in atTop, netLawD 2 n {θ | ¬ GoodInit 3
           show (1 / 16 + 3 / 16 + 9 / 36 : ℝ) = 1 / 2 by norm_num, ENNReal.ofReal_div_of_pos two_pos,
           ENNReal.ofReal_one, ENNReal.ofReal_ofNat]
 
+/-- `GoodInit 36` has probability at least 1/2 at all large widths. -/
+theorem goodInit_half : ∀ᶠ n in atTop, (1 / 2 : ENNReal) ≤ netLawD 2 n {θ | GoodInit 36 θ} := by
+  filter_upwards [goodInit_eventually] with n hn
+  have h : (1 : ENNReal) ≤ netLawD 2 n {θ | GoodInit 36 θ} + 1 / 2 := by
+    calc (1 : ENNReal) = netLawD 2 n Set.univ := measure_univ.symm
+      _ ≤ _ := (measure_mono fun θ _ => em (GoodInit 36 θ)).trans ((measure_union_le _ _).trans (add_le_add le_rfl hn))
+  rw [one_div] at h ⊢
+  rw [← ENNReal.one_sub_inv_two]
+  exact tsub_le_iff_right.mpr h
+
 end TensorEngine.LearningRateTransfer.Expansion
 
 #print axioms TensorEngine.LearningRateTransfer.Expansion.lintegral_m4_initBackprop
 #print axioms TensorEngine.LearningRateTransfer.Expansion.goodInit_eventually
+#print axioms TensorEngine.LearningRateTransfer.Expansion.goodInit_half

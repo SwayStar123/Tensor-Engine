@@ -1,4 +1,5 @@
 /- T-independence of the tanh limit output and a generic transfer lemma for in-probability limits. -/
+import TensorEngine.Proofs.LearningRateTransfer.Expansion.Defs
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Transfer
 import TensorEngine.Proofs.NetLaw.Sgd
 
@@ -65,16 +66,9 @@ end Generic
 
 section Tanh
 
-/-- The T-free tanh SGD output after `t` steps from the iid network. -/
-def sgdOutput (y η : ℝ) (t n : ℕ)
-    (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) : ℝ :=
-  netOut Real.tanh (sgdRun Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) η θ t).2.1
-    (sgdRun Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) η θ t).1
-    (sgdRun Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) η θ t).2.2 ![1, 0]
-
 /-- The T-free iid network output converges in probability to the T-step limit moment. -/
 theorem sgd_limit_netLaw_tanh (y η : ℝ) {T t : ℕ} (ht : t ≤ T) :
-    CvP (fun n => netLawD 2 n) (sgdOutput y η t)
+    CvP (fun n => netLawD 2 n) (fun _ => sgdOut y η t)
       (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t η) := by
   have hl : Lip (fun f : ℝ => f - y) := ⟨1, zero_le_one, fun x z => by simp⟩
   have hB : ∀ x, |1 - Real.tanh x ^ 2| ≤ 1 := fun x => by
