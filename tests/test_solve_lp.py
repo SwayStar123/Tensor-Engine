@@ -11,7 +11,8 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
 from tensor_engine.exponents import Affine, Var
-from tensor_engine.lp import combination, dot, exact_dual, farkas_support, rational, satisfies, violated
+from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
+                              violated)
 from tensor_engine.model_zoo.models import mlp, transformer
 
 F = Fraction
@@ -916,6 +917,41 @@ def test_dot_and_combination_equal_the_fraction_sums():
         for i, c in forms[r].items():
             expected[i] = expected.get(i, F(0)) + y * c
     assert combination(rows, dual) == expected and list(combination(rows, dual)) == list(expected)
+
+
+def test_adjusted_equals_the_fraction_difference():
+    rng = random.Random(1)
+    forms, point = _random_forms(rng)
+    for form in forms:
+        fixed = {i: point[i] for i in rng.sample(range(8), rng.randint(0, 8))}
+        bound = F(rng.randint(-9, 9), rng.choice([1, 3, 1000]))
+        got = adjusted((form, bound), fixed)
+        assert type(got) is F and got == bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)
+
+
+def test_a_polyhedron_built_from_the_row_forms_floats_is_the_one_built_from_its_rows():
+    """`Polyhedron` given `solve._row_forms`'s floats has the matrix, bounds and optima of the one converting the rows."""
+    rng = random.Random(3)
+    variables = [Var("mu", str(k)) for k in range(6)]
+    index = {v: i for i, v in enumerate(variables)}
+    for _ in range(60):
+        exprs = [Affine(Mono.of(width=F(rng.randint(-9, 9), rng.choice([1, 2, 7]))),
+                        tuple((v, F(rng.randint(-5, 5), rng.choice([1, 3, 1000])))
+                              for v in rng.sample(variables, rng.randint(0, 4))))
+                 for _ in range(rng.randint(0, 12))]
+        exprs += [Affine(Mono.of(width=-3), ((v, F(sign)),)) for v in variables for sign in (1, -1)]    # bounded
+        forms = solve._row_forms(exprs, index, {"width": F(1)})
+        rows = [(exact, bound) for exact, bound, *_ in forms]
+        built, given = Polyhedron(rows, 6), Polyhedron(rows, 6, [(floats, bound) for _, _, floats, bound in forms])
+        for name in ("data", "indices", "indptr"):
+            assert np.array_equal(getattr(built._matrix, name), getattr(given._matrix, name))
+        assert np.array_equal(built._upper, given._upper) and built._upper.dtype == given._upper.dtype
+        objective = {i: float(rng.randint(-2, 2)) for i in range(6)}
+        fixed = {i: F(rng.randint(-2, 2)) for i in rng.sample(range(6), rng.randint(0, 2))}
+        first, second = built.maximize(objective, fixed), given.maximize(objective, fixed)
+        assert (first.status, first.value) == (second.status, second.value)
+        for name in ("x", "dual"):
+            assert np.array_equal(getattr(first, name), getattr(second, name))
 
 
 def test_rational_cache_equals_a_fresh_rationalisation_for_every_float():

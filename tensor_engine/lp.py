@@ -159,9 +159,16 @@ def satisfies(rows: Sequence[Row], point: Sequence[Fraction]) -> bool:
 
 
 def adjusted(row: Row, fixed: dict[int, Fraction]) -> Fraction:
-    """The row's bound less its terms in the fixed coordinates."""
+    """The row's bound less its terms in the fixed coordinates (reduced once, as `dot`)."""
     form, bound = row
-    return bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)
+    num, den = bound.numerator, bound.denominator
+    for i, c in form.items():
+        if i in fixed:
+            p = fixed[i]
+            term = c.denominator * p.denominator
+            num = num * term - c.numerator * p.numerator * den
+            den *= term
+    return Fraction(num, den)
 
 
 def combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fraction]:
@@ -512,24 +519,26 @@ class Result:
 
 
 class Polyhedron:
-    """``rows`` over ``n`` variables."""
+    """``rows`` over ``n`` variables; ``floats``: the rows as float (form, bound), when the caller has them."""
 
-    def __init__(self, rows: Sequence[Row], n: int):
+    def __init__(self, rows: Sequence[Row], n: int,
+                 floats: Sequence[tuple[dict[int, float], float]] | None = None):
         self.n = n
         self.rows = list(rows)
-        self._matrix = self._csr(self.rows, n)
-        self._upper = np.array([float(bound) for _, bound in self.rows])
+        if floats is None:
+            floats = [({i: float(c) for i, c in form.items()}, float(bound)) for form, bound in self.rows]
+        self._matrix = self._csr([form for form, _ in floats], n)
+        self._upper = np.array([bound for _, bound in floats])
 
     @staticmethod
-    def _csr(rows: Sequence[Row], n: int) -> csr_matrix:
+    def _csr(forms: Sequence[dict[int, float]], n: int) -> csr_matrix:
         sparse = _sparse()
         indptr, indices, data = [0], [], []
-        for form, _ in rows:
-            for i, c in form.items():
-                indices.append(i)
-                data.append(float(c))
+        for form in forms:
+            indices.extend(form)
+            data.extend(form.values())
             indptr.append(len(indices))
-        return sparse.csr_matrix((data, indices, indptr), shape=(len(rows), n))
+        return sparse.csr_matrix((data, indices, indptr), shape=(len(forms), n))
 
     def maximize(self, objective: dict[int, float], fixed: dict[int, Fraction | float] | None = None,
                  extra: Sequence[Row] = (), equalities: Sequence[Row] = ()) -> Result:
@@ -539,7 +548,8 @@ class Polyhedron:
         if extra or equalities:
             sparse = _sparse()
             added = list(extra) + list(equalities)
-            matrix = sparse.vstack([matrix, self._csr(added, n)], format="csr")
+            matrix = sparse.vstack([matrix, self._csr([{i: float(c) for i, c in form.items()} for form, _ in added], n)],
+                                   format="csr")
             upper = np.concatenate([upper, [float(bound) for _, bound in added]])
         inf = highspy.kHighsInf
         lower_bounds = np.full(n, -inf)

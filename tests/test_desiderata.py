@@ -914,3 +914,93 @@ def test_plain_attention_under_independent_activations_is_non_lazy():
     assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
     d = derive_for(attention_block(), ADAM, assumptions)
     assert d.lazy() == {} and d.unmet() == {}
+
+
+def _random_affine(rng, variables):
+    const = Mono.of(width=F(rng.randint(-9, 9), rng.choice([1, 2, 7])), depth=F(rng.randint(-3, 3), rng.choice([1, 3])))
+    return Affine(const, tuple((v, F(rng.randint(-5, 5), rng.choice([1, 3, 1000])))
+                               for v in rng.sample(variables, rng.randint(0, 3))))
+
+
+def test_the_case_split_reads_alternatives_as_the_expressions_do():
+    """`desiderata._value` (a row form's float value) and `solve._desideratum_level` (exact) equal the values read off
+    the expressions themselves: bit for bit, and as the same Fraction."""
+    import random
+    from tensor_engine.desiderata import _value
+    rng = random.Random(0)
+    variables = [Var("mu", str(k)) for k in range(5)]
+    index = {v: i for i, v in enumerate(variables)}
+    for weights in ({"width": F(1)}, {"width": F(1), "depth": F(2, 3)}):
+        for _ in range(300):
+            alternatives = tuple(_random_affine(rng, variables) for _ in range(rng.randint(1, 3)))
+            point = [rng.uniform(-9, 9) for _ in variables]
+            exact = [F(rng.randint(-50, 50), rng.choice([1, 4, 1000])) for _ in variables]
+            for alt, form in zip(alternatives, solve._row_forms(alternatives, index, weights)):
+                expected = float(alt.const.at(weights)) + sum(c.numerator / c.denominator * point[index[v]]
+                                                              for v, c in alt.coeffs)
+                assert _value(form, point) == expected
+            level = solve._desideratum_level(solve._exact_rows(alternatives, index, weights), exact)
+            expected = max(-alt.const.at(weights) - sum(c * exact[index[v]] for v, c in alt.coeffs)
+                           for alt in alternatives)
+            assert type(level) is F and level == expected
+
+
+def test_complete_is_the_completion_read_off_the_expressions():
+    """`desiderata.complete` (row forms, the base rows checked once, the feasibility LP from the forms' floats) returns
+    the completion of the reference that reads every alternative off its expression and checks every selected row, on
+    random case-split pieces, at the solver's float point and at an exact one (as `_certify_branches` passes), inside
+    `derive`'s memo and outside it, on each of its paths (a failed exact reconstruction raises as the reference does)."""
+    import random
+    from tensor_engine.desiderata import complete
+    from tensor_engine.lp import rational
+    from tensor_engine.lp import Polyhedron, rational_point, satisfies
+
+    def reference(rows, index, weights, order, pinned, choices, solution, point):
+        value = lambda alt: float(alt.const.at(weights)) + sum(c.numerator / c.denominator * point[index[v]]
+                                                                for v, c in alt.coeffs)
+        active = [min(d.alternatives, key=value) for d in choices]
+        selected = rows + [(alt, d.why) for d, alt in zip(choices, active)]
+        exact = [({index[v]: F(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr, _ in selected]
+        fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
+        pins = {index[v]: value for v, value in pinned.items() if v in index}
+        candidate = rational_point(exact[:len(rows)], pins, point)
+        if all(candidate[i] == value for i, value in fixed.items()) and satisfies(exact, candidate):
+            return "rounded", candidate
+        feasibility = Polyhedron(exact, len(index)).maximize({}, fixed)
+        return ("solved", rational_point(exact, fixed, feasibility.x)) if feasibility.optimal else ("declined", None)
+
+    rng = random.Random(1)
+    variables = [Var("mu", str(k)) for k in range(5)]
+    index = {v: i for i, v in enumerate(variables)}
+    weights = {"width": F(1)}
+    outcomes = set()
+    for scoped in (False, True):
+        for _ in range(150):
+            rows = [(Affine(Mono.of(width=-4), ((v, F(sign)),)), "box") for v in variables for sign in (1, -1)]
+            rows += [(_random_affine(rng, variables), f"row {k}") for k in range(rng.randint(0, 6))]
+            choices = [solve.Desideratum("non_lazy", tuple(_random_affine(rng, variables) for _ in range(rng.randint(2, 3))),
+                                         f"choice {k}") for k in range(rng.randint(1, 4))]
+            order = rng.sample(variables, rng.randint(1, 5))
+            pinned = {v: F(rng.randint(-2, 2)) for v in rng.sample([v for v in variables if v not in order],
+                                                                    rng.randint(0, 5 - len(order)))}
+            token = solve._solve_memo.set({} if scoped else None)
+            try:
+                point = []
+                try:
+                    solution = solve._lexicographic_max(rows, variables, order, "width", pinned, point)
+                except (solve.Infeasible, solve.Unbounded):
+                    continue
+                for at in (point, [rational(x) for x in point]):
+                    args = rows, index, weights, order, pinned, choices, solution, at
+                    try:
+                        outcome, expected = reference(*args)
+                    except ValueError as error:          # no exact point: the same error
+                        outcome = "raised"
+                        with pytest.raises(ValueError, match=re.escape(str(error))):
+                            complete(*args)
+                    else:
+                        assert complete(*args) == expected
+                    outcomes.add(outcome)
+            finally:
+                solve._solve_memo.reset(token)
+    assert {"declined", "solved", "rounded"} <= outcomes

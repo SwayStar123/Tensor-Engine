@@ -76,7 +76,7 @@ from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mo
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
-from .lp import TOL, FeasibleRows, adjusted, exact_dual, farkas_support, infeasibility_witness, rational_point
+from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .param_geometry import ParamGeometry, param_geometry
@@ -1247,8 +1247,7 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
                     for item in desiderata if len(item.alternatives) > 1
                 ]
                 certificate.disjunction_whys = [item.why for item in desiderata if len(item.alternatives) > 1]
-                certificate.levels = [_desideratum_level(item, variable_index, certificate.point, weights)
-                                      for item in desiderata if len(item.alternatives) > 1]
+                certificate.levels = [_desideratum_level(rows, certificate.point) for rows in certificate.disjunctions]
             expected = {index: result[var] for index, var in enumerate(variables) if var in order or var in pinned}
             if expected and not desiderata and not any(all(certificate.point[i] == value for i, value in expected.items())
                                     for certificate in emitted):
@@ -1302,20 +1301,20 @@ def _require_result_coordinates(result, order, pinned, axis):
             raise CertificateValidationError(f"[{axis}] solver result missing requested coordinate {variable}")
 
 
-def _desideratum_level(item, index, point, weights):
-    """Largest alternative residual at a certified point (nonnegative means the desideratum holds)."""
-    return max(-alt.const.at(weights)
-               - sum(coefficient * point[index[variable]] for variable, coefficient in alt.coeffs)
-               for alt in item.alternatives)
+def _desideratum_level(alternatives, point):
+    """Largest residual of a desideratum's alternatives (exact rows) at a certified point (nonnegative means it
+    holds)."""
+    return max(bound - dot(form, point) for form, bound in alternatives)
 
 
 def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
-    """Each ``expr <= 0`` of ``rows`` as an LP row along ``weights``: (exact form, bound, float form), the form an
-    index -> coefficient dict. Within a `derive` call (`_solve_memo`) the rows of an expression object (by identity,
-    kept with its row) over the same ``index`` and ``weights`` are shared by every solve: read only."""
+    """Each ``expr <= 0`` of ``rows`` as an LP row along ``weights``: (exact form, bound, float form, float bound), the
+    form an index -> coefficient dict. Within a `derive` call (`_solve_memo`) the rows of an expression object (by
+    identity, kept with its row) over the same ``index`` and ``weights`` are shared by every solve: read only."""
     def form(expr) -> tuple:
-        return ({index[v]: Fraction(c) for v, c in expr.coeffs}, -expr.const.at(weights),
-                {index[v]: float(c) for v, c in expr.coeffs})
+        bound = -expr.const.at(weights)
+        return ({index[v]: Fraction(c) for v, c in expr.coeffs}, bound,
+                {index[v]: float(c) for v, c in expr.coeffs}, float(bound))
 
     memo = _solve_memo.get()
     if memo is None:
@@ -1332,7 +1331,7 @@ def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
 
 def _exact_rows(rows, index: dict[Var, int], weights) -> list:
     """The exact rows (index -> coefficient, bound) of ``rows`` (expr <= 0) along ``weights``, shared as `_row_forms`."""
-    return [(exact, bound) for exact, bound, _ in _row_forms(rows, index, weights)]
+    return [(exact, bound) for exact, bound, *_ in _row_forms(rows, index, weights)]
 
 
 def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, evaluator=None):
@@ -1383,7 +1382,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
                 if completion is not None:
                     certificate.point = completion
                 chosen = next((item for item in choices
-                               if _desideratum_level(item, index, certificate.point, weights) < 0), None)
+                               if _desideratum_level(exact_alternatives[id(item)], certificate.point) < 0), None)
         except Infeasible:
             return SearchNode(leaf=empty_certificate(solve_rows)), None
         finally:
@@ -1407,9 +1406,10 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
 
     plain = [(item.alternatives[0], item.why) for item in desiderata if len(item.alternatives) == 1]
     disjunctions = [item for item in desiderata if len(item.alternatives) > 1]
+    alternatives = [_exact_rows(item.alternatives, index, weights) for item in disjunctions]
+    exact_alternatives = {id(item): exact for item, exact in zip(disjunctions, alternatives)}
     tree, best = certify(rows + plain, disjunctions)
     exact_base = _exact_rows([expr for expr, _ in rows + plain], index, weights)
-    alternatives = [_exact_rows(item.alternatives, index, weights) for item in disjunctions]
     result_point = (None if result is None or best is None else
                     [result.get(v, best[1][v]) for v in variables])
     if result is not None and any(result[v] != value for v, value in pinned.items()):
@@ -1417,7 +1417,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     search = SearchCertificate(str(axis), [f"{v.kind}[{v.owner}]" for v in variables],
                                [str(why) for _, why in rows + plain], exact_base, objectives, requested_pins,
                                alternatives, [item.why for item in disjunctions], tree, result_point,
-                               ([_desideratum_level(item, index, result_point, weights) for item in disjunctions]
+                               ([_desideratum_level(exact, result_point) for exact in alternatives]
                                 if result_point is not None else []), dict(weights))
     problems = verify_certificate(search, rows=exact_base, objectives=objectives, pins=requested_pins)
     if problems:
@@ -1612,13 +1612,13 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     forms = _row_forms([expr for expr, _ in rows], index, weights)
-    exact_rows = [(exact, bound) for exact, bound, _ in forms]
+    exact_rows = [(exact, bound) for exact, bound, *_ in forms]
     requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
     memo = _solve_memo.get()
     infeasible = None if memo is None else ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
     if memo is not None and infeasible in memo:
         raise _infeasible(constraint_set, rows, variables, pinned, axis, memo[infeasible])
-    columns = [floats for _, _, floats in forms]
+    columns = [floats for _, _, floats, _ in forms]
     A = sparse.csc_matrix(sparse.csr_matrix(([x for row in columns for x in row.values()],
                                              [j for row in columns for j in row],
                                              np.cumsum([0] + [len(row) for row in columns])),
@@ -1633,7 +1633,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
             lower[index[v]] = upper[index[v]] = float(value)
     lp.col_cost_, lp.col_lower_, lp.col_upper_ = np.zeros(len(variables)), lower, upper
     lp.row_lower_ = np.full(len(rows), -inf)
-    lp.row_upper_ = np.array([float(bound) for _, bound in exact_rows])
+    lp.row_upper_ = np.array([bound for *_, bound in forms])
     lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
     lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = A.indptr, A.indices, A.data
     model = highspy.Highs()
