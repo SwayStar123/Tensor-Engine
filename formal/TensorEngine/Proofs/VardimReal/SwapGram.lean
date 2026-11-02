@@ -190,7 +190,7 @@ theorem eventMean_execute {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (K : 
     (i j : Fin (N (S.outputClass k))) :
     eventMean S N K (fun W => execute S N W T k i) = eventMean S N K (fun W => execute S N W T k j) := by
   exact eventMean_swap S (Fin.elim0 : Fin 0 → C) (S.outputClass k) (executeStat S N T k) K
-    (execute_equivariant S T k) (fun _ i => (continuous_execute S N P T le_rfl k i).measurable)
+    (execute_equivariant S T k) (fun _ i => (continuous_execute S N P.momentFree P.continuous T le_rfl k i).measurable)
     (fun r => r.elim0) i j
 
 #print axioms gram_equivariant

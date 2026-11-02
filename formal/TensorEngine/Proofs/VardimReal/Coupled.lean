@@ -194,7 +194,7 @@ private theorem continuous_average (N : C → ℕ) {T : ℕ} {L : ℝ}
   intro j
   unfold history
   split_ifs
-  · exact continuous_execute S N P T le_rfl j i
+  · exact continuous_execute S N P.momentFree P.continuous T le_rfl j i
   · exact continuous_const
 
 /-- The empirical average of a Lipschitz test of the engine execution is measurable. -/
@@ -215,10 +215,10 @@ private theorem measurable_error (h : ∀ c, n c ≤ N c) {T : ℕ} {L : ℝ}
     apply continuous_pi
     intro i
     split_ifs
-    · exact (continuous_execute S n P T le_rfl j _).comp hc
+    · exact (continuous_execute S n P.momentFree P.continuous T le_rfl j _).comp hc
     · exact continuous_const
   have hl := (PiLp.continuous_toLp 2 _).comp
-    (continuous_pi fun i : Fin (N (S.outputClass j)) => continuous_execute S N P T le_rfl j i)
+    (continuous_pi fun i : Fin (N (S.outputClass j)) => continuous_execute S N P.momentFree P.continuous T le_rfl j i)
   exact ((hs.sub hl).norm.div_const _).measurable
 
 /-- The centered test coefficient needs only its Lipschitz constant; ψ(0) cancels exactly. -/

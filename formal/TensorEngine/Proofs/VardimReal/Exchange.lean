@@ -172,11 +172,12 @@ theorem execute_permute (π : CoordinatePerm N) (W : WIdx S N → ℝ) (T : ℕ)
       exact congrFun (congrFun ih j) i
 
 omit [DecidableEq C] in
-private theorem continuous_scaledInput {k : ℕ} {L : ℝ} (hL : 0 ≤ L)
-    (hLip : ∀ u v : Fin k → ℝ,
-      |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|) :
-    Continuous (fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) := by
-  have hl : LipschitzWith ⟨L * k, by positivity⟩ (fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) := by
+variable {S} in
+/-- A Lipschitz program has continuous scaled nonlinearities. -/
+theorem LipschitzProgram.continuous {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) :
+    ∀ k < T, Continuous (fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) := by
+  intro k hk
+  have hl : LipschitzWith ⟨L * k, mul_nonneg P.L_nonneg k.cast_nonneg⟩ (fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) := by
     apply LipschitzWith.of_dist_le_mul
     intro u v
     have hh : ∑ j, |u j - v j| ≤ (k : ℝ) * dist u v := by
@@ -186,14 +187,15 @@ private theorem continuous_scaledInput {k : ℕ} {L : ℝ} (hL : 0 ≤ L)
         _ = _ := by simp
     change |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ (L * (k : ℝ)) * dist u v
     calc
-      _ ≤ L * ∑ j, |u j - v j| := hLip u v
-      _ ≤ L * ((k : ℝ) * dist u v) := mul_le_mul_of_nonneg_left hh hL
+      _ ≤ L * ∑ j, |u j - v j| := P.lipschitz k hk u v
+      _ ≤ L * ((k : ℝ) * dist u v) := mul_le_mul_of_nonneg_left hh P.L_nonneg
       _ = _ := by ring
   exact hl.continuous
 
-/-- Moment-free Lipschitz programs define measurable coordinate vectors under the seed law. -/
-theorem continuous_execute (N : C → ℕ) {T : ℕ} {L : ℝ}
-    (P : LipschitzProgram S T L) :
+/-- Moment-free programs with continuous nonlinearities execute continuously in the seed. -/
+theorem continuous_execute (N : C → ℕ) {T : ℕ}
+    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
+    (hc : ∀ k < T, Continuous (fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)) :
     ∀ k ≤ T, ∀ j : Fin k, ∀ i, Continuous (fun W : WIdx S N → ℝ => execute S N W k j i) := by
   intro k
   induction k with
@@ -216,9 +218,9 @@ theorem continuous_execute (N : C → ℕ) {T : ℕ} {L : ℝ}
       have he : (fun W : WIdx S N → ℝ => input S N (execute S N W k) i) =
           fun W => S.σ k * S.φ k 0 (history S (S.inputClass k) (execute S N W k) i) := by
         funext W
-        exact congrArg (fun x => S.σ k * x) (P.momentFree k hkT _ 0 _)
+        exact congrArg (fun x => S.σ k * x) (hMF k hkT _ 0 _)
       rw [he]
-      exact (continuous_scaledInput S P.L_nonneg (P.lipschitz k hkT)).comp hh
+      exact (hc k hkT).comp hh
     refine Fin.lastCases ?_ (fun j => ?_) j
     · simp only [execute, Fin.snoc_last]
       unfold next
@@ -434,14 +436,14 @@ private theorem continuous_execution_input (N : C → ℕ) {T : ℕ} {L : ℝ}
     intro j
     unfold history
     split_ifs
-    · exact continuous_execute S N P k hk.le j i
+    · exact continuous_execute S N P.momentFree P.continuous k hk.le j i
     · exact continuous_const
   have he : (fun W : WIdx S N → ℝ => inputE S N (execute S N W k) i) =
       fun W => S.σ k * S.φ k 0 (history S (S.inputClass k) (execute S N W k) i) := by
     funext W
     exact congrArg (fun x => S.σ k * x) (P.momentFree k hk _ 0 _)
   rw [he]
-  exact (continuous_scaledInput S P.L_nonneg (P.lipschitz k hk)).comp hh
+  exact (P.continuous k hk).comp hh
 
 /-- The discarded fraction identity also holds for nonlinear inputs on invariant events. -/
 theorem input_discarded_mass_expectation (N : C → ℕ) {k : ℕ}
@@ -498,7 +500,7 @@ theorem execution_discarded_bound {n : C → ℕ} {T : ℕ} {K L R δ : ℝ}
       (fun W hW => by
         simpa only [execute_at, nextE] using execution_norm_bound S (P W hW) j.isLt)
     rw [discarded_mass_expectation S N
-      (fun j i => (continuous_execute S N P₀.toLipschitzProgram T le_rfl j i).measurable) G hG hInv j
+      (fun j i => (continuous_execute S N P₀.momentFree P₀.continuous T le_rfl j i).measurable) G hG hInv j
       (n (S.outputClass j)) (h _) (P₀.large_pos _)]
     calc
       _ ≤ ENNReal.ofReal δ * ENNReal.ofReal (normBudget S T K L R j ^ 2) :=
@@ -593,7 +595,7 @@ theorem execution_discarded_first_moment {n : C → ℕ} {T : ℕ} {K L R δ : �
     have hB : 0 ≤ normBudget S T K L R j :=
       (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans (execution_norm_bound S P₀ j.isLt)
     have hm := ((continuous_discarded (h (S.outputClass j))).comp ((PiLp.continuous_toLp 2 _).comp
-      (continuous_pi fun i => continuous_execute S N P₀.toLipschitzProgram T le_rfl j i))).measurable
+      (continuous_pi fun i => continuous_execute S N P₀.momentFree P₀.continuous T le_rfl j i))).measurable
     exact event_sqrt_bound (law S N) G hG _ hm
       (fun _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)) hδ hB
       (execution_discarded_bound S G hG hInv P j h)
@@ -635,7 +637,7 @@ private theorem continuous_execution_next (N : C → ℕ) {T : ℕ} {L : ℝ}
     rw [execute_at]
   rw [he]
   exact (PiLp.continuous_toLp 2 _).comp
-    (continuous_pi fun i => continuous_execute S N P T le_rfl ⟨k, hk⟩ i)
+    (continuous_pi fun i => continuous_execute S N P.momentFree P.continuous T le_rfl ⟨k, hk⟩ i)
 
 /-- Explicit forcing coefficient, independent of the two profile dimensions and their loss. -/
 def forcingBudget (T : ℕ) (K L R : ℝ) (k : ℕ) : ℝ :=
