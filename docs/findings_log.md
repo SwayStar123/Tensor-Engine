@@ -16,8 +16,9 @@ network's optimal set differs from the kernel's by more than 3/2. Whether the se
 
 Proved in Lean (`tanh_one_step_lr_transfer_order_one`), for one SGD step of the executed μP tanh MLP on one input at
 target 1, base lr η ∈ [1, 5]: every argmin of the post-step training loss converges to η* ∈ (3, 5) (numerically ≈ 3.70),
-while the frozen-kernel optimum is 1/K ∈ [1, 3/2] (at T = 1 also the root of the linearisation at η = 0). Outside [1, 5], other targets and T ≥ 2: not covered. The
-engine's exponents are unaffected (they fix how η scales with width, not its O(1) value).
+while the frozen-kernel optimum is 1/K ∈ [1, 3/2] (at T = 1 also the root of the linearisation at η = 0). Outside
+[1, 5], other targets and T ≥ 2: not covered. The engine's exponents are unaffected (they fix how η scales with width,
+not its O(1) value).
 
 ## 2026-11-01 — Usable proved widths come from coupling the executed program to its limit, not from the general master theorem
 
