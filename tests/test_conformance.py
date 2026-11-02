@@ -568,6 +568,26 @@ def test_a_block_changes_first_block_is_read_at_each_compared_ends_reading(monke
     assert seen[0].scales["W_pre"].mu == d.scales["W_pre"].mu != seen[1].scales["W_pre"].mu
 
 
+def test_an_interval_is_the_hull_of_its_two_readings_slopes(monkeypatch):
+    """The two readings of a change bracket it, but their block averages' slopes can come out in either order at finite
+    size (a first block damped at one end only): the interval is their hull, not an error. Here the low reading is
+    forced above the upper one."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    graph = conformance_graph()
+    d = derive_for(graph, ADAM, init_independent_of=())
+    real = validate._step_changes
+
+    def swapped(readings, damped, before, read):
+        upper, lower = real(readings, damped, before, read)
+        return upper, {**lower, "W_pre": upper["W_pre"] + Mono.of(width=Fraction(1, 2))}
+    monkeypatch.setattr(validate, "_step_changes", swapped)
+    ratios, key = (1, 2, 4, 8), ("delta", "W_pre")
+    data = {r: {key: [float(r) ** 0.25]} for r in ratios}
+    (check,) = validate._checks(graph, d, parameterize(d, ADAM), ADAM, "width", ratios, data, before=0, through=1,
+                                positions=Mono(), seq=4, blocks={})
+    assert check.bound - check.engine == pytest.approx(0.5) and not check.exceeds(0.0), check
+
+
 @pytest.mark.parametrize("heads,slope,conforms", [(2, 0.0, True), (2, -0.5, True), (2, -1.0, False),
                                                    (1, 0.0, True), (1, -0.5, False)])
 def test_a_built_share_is_compared_down_to_the_clt_reading_unless_the_structure_fixes_its_constant(heads, slope,

@@ -49,6 +49,7 @@ constraints and assumptions and computes backward (gradient) scales.
 """
 from __future__ import annotations
 
+import copy
 from contextlib import ExitStack
 from contextvars import ContextVar
 from collections.abc import Callable
@@ -2752,7 +2753,6 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     if assumptions.propagation is not None:
         return final(assumptions)
 
-
     moving: set[str] = set()                         # the uses whose shares the last unsettled iteration still moved
     results, implied = {}, {}                        # every iteration below revisits states: each is evaluated once
 
@@ -2763,11 +2763,13 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         def evaluate(current):
             if (step, current) not in results:
                 results[step, current] = step(replace(assumptions, propagation=current))
-            result = results[step, current]
             if (step, current, per_axis) not in implied:
-                implied[step, current, per_axis] = (derive_propagation(result, per_axis, structural) if result.settled
-                                                    else None)
-            return result, implied[step, current, per_axis]
+                # `derive_propagation` notes on the derivation it reads: a copy per reading keeps a retry's notes its own
+                result = copy.copy(results[step, current])
+                result.joint_optimality_unchecked = list(result.joint_optimality_unchecked)
+                implied[step, current, per_axis] = result, (derive_propagation(result, per_axis, structural)
+                                                            if result.settled else None)
+            return implied[step, current, per_axis]
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
             try:

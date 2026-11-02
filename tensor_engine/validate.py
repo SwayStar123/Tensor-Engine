@@ -538,11 +538,12 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, thro
         if quantity == "delta":     # the readings whose constants exponents lack (`_step_changes`)
             low_first = None if count is None else first[1](quantity, name)
             if (low[name], low_first) != (m, typical_first):
-                engine, bound = engine_slope(low[name], low_first), engine
+                # the two readings bracket the change; a block average's finite-size first block can swap their slopes
+                engine, bound = sorted((engine_slope(low[name], low_first), engine))
         if key in attained:
             # the attained end reads the first block as a typical one unless the first block is predicted zero
             m = attained[key] + (rules[name].multiplier if quantity == "param" else ONE)
-            engine, bound = engine_slope(m, None if typical_first is None else m), engine
+            engine, bound = sorted((engine_slope(m, None if typical_first is None else m), engine))
         checks.append(Check(quantity, name, engine, slope, _slope_se(key, [data[r][key] for r in ratios], x), bound))
     return checks
 

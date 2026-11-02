@@ -192,7 +192,7 @@ def _step(maps):
 
     def step(a):
         calls.append(a.propagation)
-        return SimpleNamespace(assumptions=a, issues=[], settled=True)
+        return SimpleNamespace(assumptions=a, issues=[], settled=True, joint_optimality_unchecked=[])
     return step, calls
 
 
@@ -273,7 +273,7 @@ def test_the_retries_evaluate_each_state_once(monkeypatch):
     def solver(kind):
         def run(a):
             calls.append((kind, a.propagation))
-            return SimpleNamespace(assumptions=a, issues=[], settled=True, kind=kind)
+            return SimpleNamespace(assumptions=a, issues=[], settled=True, kind=kind, joint_optimality_unchecked=[])
         return run
 
     def implied(d, per_axis=frozenset(), structural=False):
@@ -287,6 +287,24 @@ def test_the_retries_evaluate_each_state_once(monkeypatch):
     result = solve._derived_propagation(Assumptions(), solver("step"), final=solver("final"))
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
     assert len(calls) == len(set(calls)) == 5
+
+
+def test_a_retry_keeps_only_its_own_notes(monkeypatch):
+    """`derive_propagation` notes on the derivation it reads; the joint pass and the per-axis retry read the same
+    cached evaluation, so each must note on its own copy: the result carries the retry's note, not the joint pass's."""
+    def step(a):
+        return SimpleNamespace(assumptions=a, issues=[], settled=True, joint_optimality_unchecked=[])
+
+    def implied(d, per_axis=frozenset(), structural=False):
+        d.joint_optimality_unchecked.append("per-axis" if per_axis else "joint")
+        if "u" in per_axis:
+            return Propagation((("u", W * F(-1, 4)),))
+        s = d.assumptions.propagation.share("u")
+        return Propagation((("u", W * F(-1, 2)),)) if s.get("width") > F(-1, 2) else Propagation()
+    monkeypatch.setattr(solve, "derive_propagation", implied)
+    result = solve._derived_propagation(Assumptions(), step)
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
+    assert result.joint_optimality_unchecked == ["per-axis"]
 
 
 def test_derive_propagation_lists_only_non_default_shares():
