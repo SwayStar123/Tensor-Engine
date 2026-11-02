@@ -1393,6 +1393,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P3 — larger refactors
 
+- **Lean helper duplicates left on master (train 7 audit).** tanh: `hasDerivAt_tanh'` / `GenX.hasDerivAt_tanh` /
+  `UniformInTime.Tanh.tanh_deriv`; `continuous_tanh'` / `ActLower.continuous_tanh` / `Univ.continuous_tanh`;
+  `GenX.tanh_sq_le_one` (Mathlib `Real.tanh_sq_lt_one`); `UniformInTime.D_interval`. Gaussian second moments:
+  `integral_sq_gaussianReal_zero`, `Rates.integral_sq_gaussian`, `ActLower.integral_sq_gauss`, `NonSmooth.gauss_sq`,
+  `Univ.integral_gaussian_sq`, `Training.integral_sq_std`, `sched_gauss_sq`. `Univ/Haar/Witness.isClosed_opNormLe`
+  (per-block `DepthRay.isClosed_opNormLe`). Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked`
+  vs `StackedMLP`, `CLT.cvp_of_tendsto` vs `Blocks.cvp_of_tendsto`. One copy each where the import cost allows.
 - **TorchLean / FloatLib (later).** github.com/lean-dojo/TorchLean (MIT; arXiv 2602.22631) is a Lean 4
   framework for neural networks: typed graph IR with semantics, verified autograd, CROWN/IBP certificate
   checking. It depends on FloatLib (proved rounding semantics, certified intervals).

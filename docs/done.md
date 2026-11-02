@@ -1,4 +1,8 @@
 # Done
+- **Integration train 7 (2026-11-02).** #76, #89 (CLT), #77, #81 (block depth two), #78, #79, #86, #88 (VarDim real
+  ratios), #83, #92 with its base `cl-astra-53` (lr transfer) landed together: stacks adapted to train 6's Programs API,
+  one copy of the helpers they shared or re-proved, astra-53's dead code and dominated headlines removed, the SP
+  selection contrast states its selectors are the least / greatest measurable argmins (finding vs `thm:std-noHP`).
 - **LR transfer: argmin sets, crossings, non-collapse (2026-11-02).** Claims `tanh_argmin_set_transfer` (no
   uniqueness, every T, t ≤ T), `tanh_crossing_zero_stability` (endpoint convergence suffices),
   `tanh_horizon_noncollapse` (slope tyK at η = 0 at every horizon, from a finite-width η^{3/2} expansion on an init
