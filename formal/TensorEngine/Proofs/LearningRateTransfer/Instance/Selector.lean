@@ -121,17 +121,26 @@ theorem continuous_executedLoss (y : ℝ) (n : ℕ) :
   have hout := continuous_netOut _ _ _ hW1 hU1 hv1 ![1, 0]
   exact ((hout.sub continuous_const).pow 2).div_const 2
 
-/-- Measurable exact minimizers exist at every width for the concrete transfer instance. -/
+/-- Measurable exact minimizers exist for every target and nonempty compact learning-rate window. -/
+theorem exists_measurable_argmin_selector_on (y a b : ℝ) (hab : a ≤ b) :
+    ∃ eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ,
+      (∀ n, Measurable (eta n)) ∧
+      ∀ n Ws, IsArgminOn (executedLoss y n Ws) a b (eta n Ws) := by
+  refine ⟨fun n => maxArgmin (executedLoss y n) a b, ?_, ?_⟩
+  · intro n
+    exact measurable_maxArgmin hab (continuous_executedLoss y n)
+  · intro n Ws
+    exact maxArgmin_isArgmin hab (continuous_executedLoss y n) Ws
+
+/-- Measurable exact minimizers exist at every width for the perturbative transfer instance. -/
 theorem exists_measurable_argmin_selector :
     ∃ eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ,
       (∀ n, Measurable (eta n)) ∧
-      ∀ n Ws, IsArgminOn (executedLoss (1 / 512) n Ws) (1 / 2) 2 (eta n Ws) := by
-  refine ⟨fun n => maxArgmin (executedLoss (1 / 512) n) (1 / 2) 2, ?_, ?_⟩
-  · intro n
-    exact measurable_maxArgmin (by norm_num) (continuous_executedLoss _ n)
-  · intro n Ws
-    exact maxArgmin_isArgmin (by norm_num) (continuous_executedLoss _ n) Ws
+      ∀ n Ws, IsArgminOn (executedLoss (1 / 512) n Ws) (1 / 2) 2 (eta n Ws) :=
+  exists_measurable_argmin_selector_on (1 / 512) (1 / 2) 2 (by norm_num)
 
 end TensorEngine.LearningRateTransfer.Instance
 
 #print axioms TensorEngine.LearningRateTransfer.Instance.exists_measurable_argmin_selector
+
+#print axioms TensorEngine.LearningRateTransfer.Instance.exists_measurable_argmin_selector_on
