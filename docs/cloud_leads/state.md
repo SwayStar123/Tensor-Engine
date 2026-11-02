@@ -73,7 +73,7 @@ Running rounds (2026-11-02):
   - A → PR #98 (`cl-vardim-poincare`): Gaussian Poincaré, even-moment recursion, witness; self-check `p7c-A-selfcheck` running (the earlier session hung in its fast tier). B → PR #96 (`cl-vardim-swap`, 50228d7): ready. Swap bound, Sᶜ composed with the op-norm tail (`UniformJoint`), measurability proved; fast tier 8524 / 1 known smoke timeout. The open inputs (3.17), (3.9), (3.7) go to round C.
   - C (`uniform_moments_pl`) starts after A and B land; D (`netsor_master_vardim_real_pl`) after C and `cl-vardim-pl1`. Briefs are in the lead's report (resume it).
   - E (NETSOR⊤+ by freezing) is later.
-- `hyper-residual-soundness` → PR #91 (`cl-hyperres`): a depth-tied `hyper_residual` with stream-independent writes is now rejected at L^-1/2 (Lean claim `HYPER_DEPTH_SUM_COHERENT`; derivation golden identical; fast tier 9554/0). Self-check sent, covering `depth_read` on tied stacks and a measured execution diff. Whichever of #59 and #91 lands second drops #59's "not derived" note.
+- `hyper-residual-soundness` → PR #91 (`cl-hyperres`, cfacd5b0): ready. Depth-tied `hyper_residual` rejected at L^-1/2 (`HYPER_DEPTH_SUM_COHERENT`, now proved on the executed `Ops.hyperUpdate`). The self-check also found `depth_read` under-reading on tied stacks, fixed via `DEPTHMIX_CONVEX_BOUND`; coefficients unchanged. Derivation golden and the Linux execution dump are identical to master. Fast tier 9949 / 1 stale-map; `attributes_core` (63 min) not run, so the train runs it. Whichever of #59 and #91 lands second drops #59's note.
 - `frontend-query-count` → PR #99 (`claude/cl-frontend-qcount-qx72ow`): `pair_counts` replaces `visible_keys`. The key and value gradients read queries-per-key, so 103 overstated regime statements on fixed-sequence zoo graphs drop to 0. Lean claim `KEYMASK_ATTENDING_COUNTS`; derivation golden identical; execution golden +75 ` queries=` lines. Self-check sent (the silent fallback through scale/reshape, top-k vs router assumption).
 - Moonshots lead, 53 order-one (y = 1): stage 1 on `cl-lr53-o1` (bda96c41, reviewed). `order_one_window_root_selector` holds conditional on `OrderOneWindow` (a wide window containing 1/K), with `hasDerivAt_F_zero : HasDerivAt F K 0`. The certificate is proved in #90.
 
@@ -125,7 +125,7 @@ Merged: train 6 as #85 (56f49cd10, 2026-11-02; Windows golden: 1897 lines in the
 - The fixer hand-inserted one `docs/formalization_map.md` line; the train's map regeneration must confirm it.
 
 ## Follow-ups after train 5
-- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (fixed in #91, under review).
+- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (fixed in #91, ready).
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
