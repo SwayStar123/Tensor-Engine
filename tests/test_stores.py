@@ -2,6 +2,7 @@
 patch, a `tests.derived` hit is the fresh derivation (by its whole canonical form) and every keyed change misses, and a
 `tests.null_samples` hit is the executed draw bit for bit."""
 import contextvars
+import copy
 import functools
 import os
 import subprocess
@@ -28,6 +29,17 @@ SCALE = 3.0             # read by `_reads_scale`: a global a test's function rea
 
 def _reads_scale(x):
     return SCALE * x
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _baseline():
+    """The engine as it is when this file starts is the reference (an earlier file may have left state the stores
+    rightly refuse, such as a registered activation); the run's reference is restored after it."""
+    with pytest.MonkeyPatch.context() as patch:
+        for name in ("_watched", "_contexts", "engine_names"):
+            patch.setattr(pristine, name, getattr(pristine, name))
+        pristine.snapshot()
+        yield
 
 
 def _key(*roots):
@@ -66,9 +78,11 @@ def test_a_rebuilt_graph_has_the_same_key_and_every_field_change_misses():
     assert len(set(keys.values())) == len(keys)
 
 
-def test_sharing_is_keyed_and_a_set_is_keyed_by_its_members():
+def test_sharing_is_keyed_but_an_immutable_value_is_written_by_value_and_a_set_by_its_members():
     a, b = [1], [1]
     assert _key([a, a]) != _key([a, b])
+    c, d = (1, Mono.of(width=1)), (1, Mono.of(width=1))
+    assert _key([c, c]) == _key([c, d]) != _key([c, (1, Mono.of(width=2))])
     assert _key({"x", "y", "z"}) == _key(set(sorted({"z", "y", "x"}, reverse=True)))
     assert _key(frozenset({(1,), (2,)})) == _key(frozenset({(2,), (1,)}))
 
@@ -83,7 +97,7 @@ def test_code_is_keyed_by_its_code_closure_defaults_and_the_globals_it_reads(mon
     monkeypatch.setattr(sys.modules[__name__], "SCALE", 4.0)
     assert _key(_reads_scale) != before
     assert _key(torch.sign) == _key(torch.sign) != _key(torch.abs)
-    assert written(ADAM, names=pristine.engine_names)[0] == ["<builtins.tuple", "=tensor_engine:ADAM", ">"]
+    assert _key(ADAM) != _key(copy.deepcopy(ADAM))          # the engine's own object is written by its name
 
 
 def test_tensors_and_arrays_are_keyed_by_their_bytes_and_layout():

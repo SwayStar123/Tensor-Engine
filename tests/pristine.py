@@ -59,7 +59,7 @@ def _entry(x, new: frozenset | None) -> tuple:
 
 def snapshot() -> None:
     """Import every engine module (a later import could capture a patched object), then record the fingerprint."""
-    global _watched
+    global _watched, _contexts, engine_names
     import tensor_engine
     for module in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
         if not module.name.endswith(".__main__"):
@@ -93,8 +93,9 @@ def snapshot() -> None:
                                   _CLASS_CACHE if isinstance(x, type) else None))
             stack.extend(namespace.values())
     _watched = watched
-    _contexts[:] = [(v, v.get(_MISSING)) for v in {id(v): v for namespace in (vars(m) for m in engine_modules())
+    _contexts = [(v, v.get(_MISSING)) for v in {id(v): v for namespace in (vars(m) for m in engine_modules())
                     for v in namespace.values() if isinstance(v, contextvars.ContextVar)}.values()]
+    engine_names = {}
     for module in sorted(engine_modules(), key=lambda m: m.__name__):
         for attribute, value in vars(module).items():
             if not isinstance(value, (*_ATOMIC, types.ModuleType)):

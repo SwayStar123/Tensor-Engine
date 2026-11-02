@@ -1,7 +1,8 @@
 """The complete canonical form of a store's inputs: every object reachable from them, by type and value, with their
-sharing, so equal forms are inputs no computation can tell apart. Named code is written by name: an engine function or
+sharing (an immutable value's identity aside), so equal forms are inputs no computation can tell apart. Named code is written by name: an engine function or
 class (`tests.pristine` checks the engine) or one from an installed package. Other code (a test's lambda or class) is
 written out with its closure, defaults and the globals it reads. What it cannot read completely, it refuses."""
+import dataclasses
 import enum
 import functools
 import hashlib
@@ -155,6 +156,38 @@ def _parts(x, cls, names: dict[int, str]) -> list:
     raise Unkeyable(f"cannot read a {cls.__qualname__} completely")
 
 
+def _value(x, digests: dict[int, str | None], names: dict[int, str]) -> str | None:
+    """The digest of ``x``'s value if it is an immutable value (a tuple or frozenset of values, an enum member, a
+    frozen dataclass of values that compares by value): such an object is written by value wherever it occurs, as its
+    identity is invisible (a derivation shares an equal tuple or `Mono` depending on which memo made it). None for
+    anything else."""
+    cls = type(x)
+    if cls in _ATOMIC:
+        return f"{cls.__name__}:{x!r}"
+    if id(x) in names:
+        return f"={names[id(x)]}"
+    if id(x) in digests:
+        return digests[id(x)]
+    digests[id(x)] = None           # (not a value while it is being read)
+    if isinstance(x, enum.Enum):
+        parts = [cls.__module__, cls.__qualname__, x.name]
+    elif cls in (tuple, frozenset):
+        parts = [_value(v, digests, names) for v in x]
+        parts = sorted(parts, key=str) if cls is frozenset else parts
+    elif (dataclasses.is_dataclass(cls) and cls.__dataclass_params__.frozen and cls.__dataclass_params__.eq
+          and _python_state(cls) and not any("__slots__" in vars(k) for k in cls.__mro__)):
+        state = x.__getstate__() if cls.__getstate__ is not object.__getstate__ else vars(x)
+        if not isinstance(state, dict):
+            return None
+        parts = [cls.__module__, cls.__qualname__, *(p for k, v in state.items() for p in (k, _value(v, digests, names)))]
+    else:
+        return None
+    if None in parts:
+        return None
+    digests[id(x)] = f"={cls.__name__}:" + hashlib.sha256("\x1f".join(parts).encode()).hexdigest()
+    return digests[id(x)]
+
+
 def written(*roots, names: dict[int, str] | None = None) -> tuple[list[str], list]:
     """``roots``' canonical form as tokens, and their non-atomic objects in the order it visits them. An object in
     ``names`` (id -> name) is written by that name, not visited."""
@@ -162,6 +195,7 @@ def written(*roots, names: dict[int, str] | None = None) -> tuple[list[str], lis
     tokens: list[str] = []
     objects: list = []          # kept alive while their ids index them
     index: dict[int, int] = {}
+    digests: dict[int, str | None] = {}
     stack = [roots]
     while stack:
         x = stack.pop()
@@ -174,6 +208,8 @@ def written(*roots, names: dict[int, str] | None = None) -> tuple[list[str], lis
             tokens.append(f"@{index[id(x)]}")
         elif id(x) in names:
             tokens.append(f"={names[id(x)]}")
+        elif (value := _value(x, digests, names)) is not None:
+            tokens.append(value)
         else:
             index[id(x)] = len(objects)
             objects.append(x)
