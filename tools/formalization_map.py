@@ -158,9 +158,6 @@ ASSUMPTION_DISPOSITIONS = {
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
                             "as Theta(1) when its RMS drifts by at most the two builds' sampling noise (a slow drift of "
                             "a small table passes); two builds do not determine its entry law",
-    "shifted zero weights": "conservative reading — a shift added to attention weights that are zero at hidden keys "
-                            "counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits "
-                            "at its zero init",
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": ("conditional transfer regime — the degree-q fixed-memory response and "
                                           "matching laws are stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, "
