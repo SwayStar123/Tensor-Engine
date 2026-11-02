@@ -16,7 +16,6 @@ def W : ℕ := 128
 structure Ival where
   lo : ℤ
   hi : ℤ
-deriving Repr, DecidableEq
 
 namespace Ival
 
@@ -48,6 +47,12 @@ def ofIntAt (p : ℕ) (n : ℤ) : Ival := ⟨n * pow2 p, n * pow2 p⟩
 
 /-- The point n. -/
 def ofInt (n : ℤ) : Ival := ofIntAt P n
+
+/-- The point 0. -/
+def zero : Ival := ⟨0, 0⟩
+
+/-- The point 1. -/
+def one : Ival := ofInt 1
 
 /-- An outward enclosure of [a, b]. -/
 def ofRat (a b : ℚ) : Ival := ⟨a.num * pow2 P / a.den, cdiv (b.num * pow2 P) b.den⟩
@@ -156,6 +161,9 @@ def loGt (I : Ival) (c : ℚ) : Bool := !leB (I.lo * c.den) (c.num * pow2 P)
 /-- I ⊆ J. -/
 def subset (I J : Ival) : Bool := leB J.lo I.lo && leB I.hi J.hi
 
+/-- The largest endpoint magnitude. -/
+def mag (I : Ival) : ℤ := max I.lo.natAbs I.hi.natAbs
+
 /-! ### Soundness -/
 
 /-- x ∈ [lo·2^−p, hi·2^−p]. -/
@@ -230,6 +238,10 @@ lemma memAt_ofIntAt (p : ℕ) (n : ℤ) : MemAt p (ofIntAt p n) n := by
 
 lemma mem_ofInt (n : ℤ) : Mem (ofInt n) n := memAt_ofIntAt P n
 
+lemma mem_zero : Mem zero 0 := by simp [MemAt, zero]
+
+lemma mem_one : Mem one 1 := by simpa [one] using mem_ofInt 1
+
 lemma mem_ofRat {a b : ℚ} {x : ℝ} (ha : (a : ℝ) ≤ x) (hb : x ≤ b) : Mem (ofRat a b) x := by
   have hP := two_pow_pos P
   have hd : ∀ q : ℚ, (q : ℝ) = q.num / q.den := fun q => by exact_mod_cast (Rat.num_div_den q).symm
@@ -245,6 +257,8 @@ lemma mem_ofRat {a b : ℚ} {x : ℝ} (ha : (a : ℝ) ≤ x) (hb : x ≤ b) : Me
     push_cast
     rw [mul_div_mul_right _ _ hP.ne', ← hd]
     exact hb
+
+lemma mem_rat (q : ℚ) : Mem (ofRat q q) q := mem_ofRat le_rfl le_rfl
 
 lemma memAt_add {p : ℕ} {I J : Ival} {x y : ℝ} (hx : MemAt p I x) (hy : MemAt p J y) :
     MemAt p (add I J) (x + y) := by
@@ -499,6 +513,21 @@ lemma subset_sound {p : ℕ} {I J : Ival} {x : ℝ} (h : subset I J = true) (hx 
   have hP := two_pow_pos p
   exact ⟨(div_le_div_of_nonneg_right (by exact_mod_cast h.1) hP.le).trans hx.1,
     hx.2.trans (div_le_div_of_nonneg_right (by exact_mod_cast h.2) hP.le)⟩
+
+lemma ne_zero_of_invOk {I : Ival} {t : ℝ} (h : I.invOk = true) (ht : I.Mem t) : t ≠ 0 := by
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact (pos_sound h ht).ne'
+  · have h0 : ¬ 0 ≤ I.hi := fun h0 => by simp [(nonneg_iff _).mpr h0] at h
+    have hh : (I.hi : ℝ) < 0 := by exact_mod_cast not_le.mp h0
+    exact (lt_of_le_of_lt ht.2 (div_neg_of_neg_of_pos hh (by positivity))).ne
+
+lemma abs_le_mag {I : Ival} {x : ℝ} (h : I.Mem x) : |x| ≤ (I.mag : ℝ) / 2 ^ P := by
+  have hp : (0 : ℝ) < 2 ^ P := two_pow_pos P
+  have hm : (I.mag : ℝ) = max |(I.lo : ℝ)| |(I.hi : ℝ)| := by
+    simp [mag, Int.cast_max, Nat.cast_natAbs]
+  have hx := abs_le_max_abs_abs ((div_le_iff₀ hp).mp h.1) ((le_div_iff₀ hp).mp h.2)
+  rw [abs_mul, abs_of_pos hp, ← hm] at hx
+  exact (le_div_iff₀ hp).mpr hx
 
 end Ival
 

@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-02 — At an order-one target the one-step optimal lr is more than twice the kernel prediction
+## 2026-11-02 — At an order-one target the one-step loss-minimising lr on [1, 5] ∋ 1/K is more than twice the kernel prediction
 
 Proved in Lean (`tanh_one_step_lr_transfer_order_one`): for the executed μP tanh MLP at y = 1, the unique root of the
 limit output on [1, 5] is η* ∈ (3, 5), while the linearisation at η = 0 (slope K) predicts 1/K ∈ [1, 3/2]; numerically

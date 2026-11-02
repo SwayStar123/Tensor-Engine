@@ -3,7 +3,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Selector
 import Mathlib.Analysis.Calculus.ParametricIntegral
 import Mathlib.Analysis.Calculus.Deriv.MeanValue
 
-/-! Analytic infrastructure for a conditional order-one learning-rate transfer certificate. -/
+/-! Analytic infrastructure of the order-one window (F′, root and separation from a window certificate, selectors). -/
 
 open MeasureTheory ProbabilityTheory Set Filter Topology
 open TensorEngine.Programs TensorEngine.Programs.GenX
@@ -727,10 +727,6 @@ theorem unique_root_squared_loss {f : ℝ → ℝ} {a b y ηStar : ℝ}
     apply huniq η hη
     rw [hroot] at heq
     nlinarith [sq_nonneg (f η - y)]
-
--- Cloud glue obtains hmin and huniq from unique_root_squared_loss on [a₀, b] using the returned root and uniqueness.
--- The limiting and executed losses at T = t = y = 1 reduce definitionally to these local losses.
--- Cloud glue: exact tanh_argmin_transfer (T := 1) (t := 1) 1 a₀ b ηStar le_rfl eta hmin huniq harg
 
 end TensorEngine.LearningRateTransfer.Instance
 

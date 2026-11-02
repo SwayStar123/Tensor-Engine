@@ -14,9 +14,6 @@ def G : ℕ := 20
 /-- The grid point n·2^−G at precision P. -/
 def gridPt (n : ℕ) : ℤ := n * Ival.pow2 (P - G)
 
-/-- The largest endpoint magnitude. -/
-def Ival.mag (I : Ival) : ℤ := max I.lo.natAbs I.hi.natAbs
-
 /-- Enclosure of ∫ over the cell [a, b]·2^−G: h·f(m) ± (h³/24)·2·sup|J2|, J2 the jet's half second derivative. -/
 def cellBound (box : List Ival) (p : List Instr) (a b : ℕ) : Option Ival :=
   if a < b then
@@ -73,18 +70,6 @@ def Channel.Ok (box : List Ival) (p : List Instr) (ch : Channel) : Prop :=
   ch.chainOk = true ∧ ∀ c ∈ ch.chunks, c.check box p = true
 
 /-! ### Soundness -/
-
-namespace Ival
-
-lemma abs_le_mag {I : Ival} {x : ℝ} (h : I.Mem x) : |x| ≤ (I.mag : ℝ) / 2 ^ P := by
-  have hp : (0 : ℝ) < 2 ^ P := two_pow_pos P
-  have hm : (I.mag : ℝ) = max |(I.lo : ℝ)| |(I.hi : ℝ)| := by
-    simp [mag, Int.cast_max, Nat.cast_natAbs]
-  have hx := abs_le_max_abs_abs ((div_le_iff₀ hp).mp h.1) ((le_div_iff₀ hp).mp h.2)
-  rw [abs_mul, abs_of_pos hp, ← hm] at hx
-  exact (le_div_iff₀ hp).mpr hx
-
-end Ival
 
 lemma grid_div (n : ℕ) : (gridPt n : ℝ) / 2 ^ P = n / 2 ^ G := by
   simp only [gridPt, Ival.pow2_eq, P, G]

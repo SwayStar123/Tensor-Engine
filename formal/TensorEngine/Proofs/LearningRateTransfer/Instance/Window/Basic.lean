@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Program
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Erf
 import TensorEngine.Proofs.Programs.Stein
 
 /-! Helpers shared by the analysis files of the order-one window: facts about tanh, d, erf, Gaussian expectations

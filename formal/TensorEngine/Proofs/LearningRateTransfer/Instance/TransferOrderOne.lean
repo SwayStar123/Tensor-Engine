@@ -15,20 +15,22 @@ namespace TensorEngine.LearningRateTransfer.Instance
 theorem order_one_window_cert : OrderOneWindow 1 3 5 (1 / 20) (1 / 1024) :=
   Window.order_one_window Window.Check.node_bounds Window.Check.numeric_gates
 
-/-- One-step learning-rate transfer at target 1: the limit output hits 1 at a unique η* ∈ (3, 5) of [1, 5], misses it
-    by at least |η − η*|/1024 on [3, 5] and by at least 1/20 on [1, 3]; η* exceeds the kernel prediction 1/K ∈ [1, 3/2]
-    (the root of the linearisation at η = 0, whose slope is K) by more than 3/2; a measurable argmin selector of the
-    executed loss on [1, 5] exists, and every such selector converges to η* in probability as the width grows. -/
+/-- One-step learning-rate transfer at target 1: the limit output hits 1 at some η* ∈ (3, 5), misses it by at least
+    |η − η*|/1024 on [3, 5] and stays ≤ 19/20 on [1, 3], hence η* is its unique root on [1, 5]; the output vanishes at
+    η = 0 with slope K, so 1/K ∈ [1, 3/2] is the root of its linearisation (the kernel prediction), hence
+    η* − 1/K > 3/2; a measurable argmin selector of the executed post-step loss on [1, 5] exists, and every such
+    selector converges to η* in probability as the width grows. -/
 theorem tanh_one_step_lr_transfer_order_one :
     ∃ ηStar ∈ Ioo (3 : ℝ) 5,
       limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 ηStar = 1 ∧
       (∀ η ∈ Icc (3 : ℝ) 5, (1 / 1024 : ℝ) * |η - ηStar| ≤
         |limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 η - 1|) ∧
-      (∀ η ∈ Icc (1 : ℝ) 3, (1 / 20 : ℝ) ≤
-        |limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 η - 1|) ∧
+      (∀ η ∈ Icc (1 : ℝ) 3,
+        limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 η ≤ 19 / 20) ∧
       (∀ η ∈ Icc (1 : ℝ) 5,
         limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 η = 1 → η = ηStar) ∧
-      (HasDerivAt (fun η => limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 η) K 0 ∧
+      (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 0 = 0 ∧
+        HasDerivAt (fun η => limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 η) K 0 ∧
         1 / K ∈ Icc (1 : ℝ) (3 / 2) ∧ 3 / 2 < ηStar - 1 / K) ∧
       (∃ eta : ∀ n, (Idx (tK 1 + 1) n → ℝ) → ℝ, (∀ n, Measurable (eta n)) ∧ ∀ n Ws,
         IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
@@ -37,12 +39,17 @@ theorem tanh_one_step_lr_transfer_order_one :
         (∀ n Ws, IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
           (fun f => f - 1) 1 1 1 n Ws) 1 5 (eta n Ws)) →
         ∀ δ > 0, Tendsto (fun n => matsLaw (tK 1 + 1) n {Ws | δ ≤ |eta n Ws - ηStar|}) atTop (𝓝 0) := by
-  obtain ⟨ηStar, hStar, hroot, hsep, hcoarse, -, huniq, -, -, hker, hsel⟩ :=
+  obtain ⟨ηStar, hStar, hroot, hsep, -, -, huniq, -, -, hker, hsel⟩ :=
     order_one_window_root_selector order_one_window_cert
+  have hcoarse (η : ℝ) (hη : η ∈ Icc (1 : ℝ) 3) : programOutput 1 η ≤ 19 / 20 := by
+    have h := order_one_window_cert.coarse η hη
+    rw [programOutput_eq_F, mul_one]
+    linarith
+  have hzero : programOutput 1 0 = 0 := by rw [programOutput_eq_F, zero_mul, F_factor, zero_mul]
   obtain ⟨huniq_loss_min, huniq_loss⟩ := unique_root_squared_loss (f := programOutput 1) (a := 1) (b := 5)
     ⟨by linarith [hStar.1], hStar.2.le⟩ hroot huniq
   refine ⟨ηStar, hStar, hroot, hsep, hcoarse, huniq,
-    ⟨hker.1, kernel_rate_bounds, by linarith [hStar.1, kernel_rate_bounds.2]⟩, hsel, fun eta harg => ?_⟩
+    ⟨hzero, hker.1, kernel_rate_bounds, by linarith [hStar.1, kernel_rate_bounds.2]⟩, hsel, fun eta harg => ?_⟩
   exact tanh_argmin_transfer (T := 1) (t := 1) 1 1 5 ηStar le_rfl eta huniq_loss_min huniq_loss harg
 
 end TensorEngine.LearningRateTransfer.Instance

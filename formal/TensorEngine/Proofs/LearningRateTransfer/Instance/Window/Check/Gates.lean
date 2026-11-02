@@ -131,11 +131,6 @@ lemma mem_widen {I E : Ival} {x e y : ℝ} (hx : I.Mem x) (he : E.Mem e) (h : |y
 lemma mem_absHull {I : Ival} {x : ℝ} (hx : I.Mem x) : (absHull I).Mem |x| :=
   ⟨by simp [absHull], Ival.abs_le_mag hx⟩
 
-lemma mem_rat {q : ℚ} : (Ival.ofRat q q).Mem q := Ival.mem_rat q
-
-lemma mem_mulTwo {I : Ival} {x : ℝ} (hx : I.Mem x) : (Ival.mulNat I 2).Mem (x * 2) := by
-  simpa using Ival.memAt_mulNat hx 2
-
 /-! ### Facts about the true quantities -/
 
 lemma q_le_one : q ≤ 1 := (moment_bounds measurable_id).2
@@ -176,7 +171,7 @@ lemma mvt_mem {f f' : ℝ → ℝ} (hf : ∀ x, HasDerivAt f (f' x) x) {a b s0 :
 /-- A derivative enclosure over a slab with lower end a > 0 from its approximation and the ledger (16). -/
 lemma mem_derI {E : Ival} {e : ℝ} (he : E.Mem e) (he0 : 0 ≤ e) {a : ℚ} (ha : 0 < (a : ℝ)) {ξ : ℝ}
     (hξ : (a : ℝ) ≤ ξ) {I : Ival} {x y : ℝ} (hx : I.Mem x) (h : |y - x| ≤ e / ξ) : (derI E a I).Mem y := by
-  refine mem_widen hx (Ival.mem_mul he (mem_rat (q := 1 / a))) (h.trans ?_)
+  refine mem_widen hx (Ival.mem_mul he (Ival.mem_rat (1 / a))) (h.trans ?_)
   push_cast
   rw [← div_eq_mul_one_div]
   exact div_le_div_of_nonneg_left he0 ha hξ
@@ -191,22 +186,23 @@ lemma gate_mems {s : ℝ} {lg : Ledger} {S IC IQ ID IC1 IQ1 ID1 : Ival} (hiq : l
     rw [sigmaSq, div_eq_mul_inv]
     exact Ival.memAt_sub hQ (Ival.mem_mul (Ival.mem_sq hC) hiq)
   have he' : (eDI lg IC IC1 IQ1).Mem (eD s) := by
-    rw [show eD s = Q' s - C s * C' s * 2 * q⁻¹ by rw [eD]; ring]
-    exact Ival.memAt_sub hQ1 (Ival.mem_mul (mem_mulTwo (Ival.mem_mul hC hC1)) hiq)
+    rw [show eD s = Q' s - C s * C' s * (2 : ℕ) * q⁻¹ by rw [eD]; push_cast; ring]
+    exact Ival.memAt_sub hQ1 (Ival.mem_mul (Ival.memAt_mulNat (Ival.mem_mul hC hC1) 2) hiq)
   have hJ : (JI S IC ID).Mem (J s) := Ival.mem_mul hS (Ival.memAt_add hC hD)
   refine ⟨he, he', hJ, ?_, Ival.memAt_sub (Ival.mem_mul hC1 hD) (Ival.mem_mul hC hD1)⟩
-  rw [show Nn s = J' s * (1 + sigmaSq s * 2) - J s * eD s by rw [Nn]; ring]
+  rw [show Nn s = J' s * (1 + sigmaSq s * (2 : ℕ)) - J s * eD s by rw [Nn]; push_cast; ring]
   exact Ival.memAt_sub (Ival.mem_mul (Ival.memAt_add (Ival.memAt_add hC hD)
-    (Ival.mem_mul hS (Ival.memAt_add hC1 hD1))) (Ival.memAt_add Ival.mem_one (mem_mulTwo he))) (Ival.mem_mul hJ he')
+    (Ival.mem_mul hS (Ival.memAt_add hC1 hD1))) (Ival.memAt_add Ival.mem_one (Ival.memAt_mulNat he 2)))
+    (Ival.mem_mul hJ he')
 
 /-! ### Channels -/
 
 /-- The inner channels at parameters (β, s). -/
-lemma inner_mem (hA : AnalyticInputs) {Iβ S : Ival} (hb : Iβ.Mem beta) {s : ℝ} (hS : S.Mem s)
+lemma inner_mem (hM : MidpointRule) (hT : GaussianTail) {Iβ S : Ival} (hb : Iβ.Mem beta) {s : ℝ} (hS : S.Mem s)
     {g : ℝ → ℝ → ℝ → ℝ} (hg : Regular (g beta s)) {p : List Instr}
     (hden : ∀ ρ x, denote p ρ x = g (ρ 0) (ρ 1) x * gaussianPDFReal 0 1 x) {ch : Channel}
     (h : ch.Ok [Iβ, S] p) : ch.total.Mem (∫ x, g beta s x ∂γ) :=
-  Channel.mem hA.1 hA.2.1 hg (ρ := params [beta, s]) (inBox_params (.cons hb (.cons hS .nil))) (hden _) h
+  Channel.mem hM hT hg (ρ := params [beta, s]) (inBox_params (.cons hb (.cons hS .nil))) (hden _) h
 
 /-- The true C, Q, D at a point s ∈ (0, 5] lie in the value intervals of its channels. -/
 lemma values_mem (hA : AnalyticInputs) {Iq Iβ : Ival} (hq : Iq.Mem q) (hinv : Iq.invOk = true) (hb : Iβ.Mem beta)
@@ -214,12 +210,13 @@ lemma values_mem (hA : AnalyticInputs) {Iq Iβ : Ival} (hq : Iq.Mem q) (hinv : I
     (hqc : q0.Ok (pointBox Iβ s) qIntProg) (hd : d0.Ok (pointBox Iβ s) dIntProg) :
     (valC (ledger Iq) c0.total).Mem (C s) ∧ (valQ (ledger Iq) q0.total).Mem (Q s) ∧
       (valD (ledger Iq) d0.total).Mem (D s) := by
+  obtain ⟨hM, hT, ⟨-, -, hRin, -⟩, hV, -⟩ := hA
   obtain ⟨hec, heq, hed, -, -⟩ := ledger_mem hq hinv
-  obtain ⟨hR0, hR1, hR2⟩ := hA.2.2.2.1 s
-  have hr := (hA.2.2.1.2.2.1 beta s beta_pos.le beta_le_one hs)
-  refine ⟨mem_widen (inner_mem hA hb mem_rat hr.1 denote_cIntProg hc) hec hR0,
-    mem_widen (Ival.memAt_sub Ival.mem_one (inner_mem hA hb mem_rat hr.2.1 denote_qIntProg hqc)) heq hR1,
-    mem_widen (inner_mem hA hb mem_rat hr.2.2.1 denote_dIntProg hd) hed hR2⟩
+  obtain ⟨hR0, hR1, hR2⟩ := hV s
+  obtain ⟨hrc, hrq, hrd, -⟩ := hRin beta s beta_pos.le beta_le_one hs
+  refine ⟨mem_widen (inner_mem hM hT hb (Ival.mem_rat _) hrc denote_cIntProg hc) hec hR0,
+    mem_widen (Ival.memAt_sub Ival.mem_one (inner_mem hM hT hb (Ival.mem_rat _) hrq denote_qIntProg hqc)) heq hR1,
+    mem_widen (inner_mem hM hT hb (Ival.mem_rat _) hrd denote_dIntProg hd) hed hR2⟩
 
 /-! ### Slabs and endpoints -/
 
@@ -237,18 +234,19 @@ theorem slab_sound (hA : AnalyticInputs) {Iq Iβ : Ival} (hq : Iq.Mem q) (hb : I
   have hb5' : (sl.b : ℝ) ≤ 5 := by exact_mod_cast hb5
   have habs {t : ℝ} (ht : t ∈ Icc (sl.a : ℝ) sl.b) : |t| ≤ 5 := abs_le.mpr ⟨by linarith [ht.1], by linarith [ht.2]⟩
   obtain ⟨hC0, hQ0, hD0⟩ := values_mem hA hq hinv hb (habs hs0) hc0 hq0 hd0
+  obtain ⟨hM, hT, ⟨-, -, hRin, -⟩, -, hL, -⟩ := hA
   have hder (ξ : ℝ) (hξ : ξ ∈ Icc (sl.a : ℝ) sl.b) :
       (derI (ledger Iq).ec sl.a sl.c1.total).Mem (C' ξ) ∧ (derI (ledger Iq).eq sl.a sl.q1.total).Mem (Q' ξ) ∧
         (derI (ledger Iq).ed sl.a sl.d1.total).Mem (D' ξ) := by
     have hS : (Ival.ofRat sl.a sl.b).Mem ξ := Ival.mem_ofRat hξ.1 hξ.2
-    have hr := hA.2.2.1.2.2.1 beta ξ beta_pos.le beta_le_one (habs hξ)
-    obtain ⟨hL0, hL1, hL2⟩ := hA.2.2.2.2.1 ξ (by linarith [hξ.1])
+    obtain ⟨-, -, -, hrc, hrq, hrd⟩ := hRin beta ξ beta_pos.le beta_le_one (habs hξ)
+    obtain ⟨hL0, hL1, hL2⟩ := hL ξ (by linarith [hξ.1])
     have hq1' : (0 : ℝ) ≤ 1 - q := by linarith [q_le_one]
     exact ⟨mem_derI hec (mul_nonneg (by norm_num [tol]) (Real.sqrt_nonneg _)) ha hξ.1
-        (inner_mem hA hb hS hr.2.2.2.1 denote_cInt'Prog hc1) hL0,
-      mem_derI heq (by norm_num [tol]) ha hξ.1 (inner_mem hA hb hS hr.2.2.2.2.1 denote_qInt'Prog hq1) hL1,
+        (inner_mem hM hT hb hS hrc denote_cInt'Prog hc1) hL0,
+      mem_derI heq (by norm_num [tol]) ha hξ.1 (inner_mem hM hT hb hS hrq denote_qInt'Prog hq1) hL1,
       mem_derI hed (mul_nonneg (by norm_num [tol]) hq1') ha hξ.1
-        (inner_mem hA hb hS hr.2.2.2.2.2 denote_dInt'Prog hd1) hL2⟩
+        (inner_mem hM hT hb hS hrd denote_dInt'Prog hd1) hL2⟩
   obtain ⟨hC1s, hQ1s, hD1s⟩ := hder s hs
   obtain ⟨he, hEm, hJ, hNm, hBm⟩ := gate_mems hiq (Ival.mem_ofRat hs.1 hs.2)
     (mvt_mem hasDerivAt_C hs0 hs hC0 fun ξ hξ => (hder ξ hξ).1)
@@ -283,15 +281,17 @@ theorem endpoint_sound (hA : AnalyticInputs) {Iq Iβ : Ival} (hq : Iq.Mem q) (hb
   have hs : (0 : ℝ) < ep.s := by exact_mod_cast hs0
   have habs : |(ep.s : ℝ)| ≤ 5 := abs_le.mpr ⟨by linarith, by exact_mod_cast hs5⟩
   obtain ⟨hC, hQ, hD⟩ := values_mem hA hq hinv hb habs hc hqc hd
+  obtain ⟨hM, hT, ⟨-, -, -, hRout⟩, -, -, hO⟩ := hA
   have he := Ival.memAt_sub hQ (Ival.mem_mul (Ival.mem_sq hC) hiq)
   rw [← div_eq_mul_inv] at he
-  have hρ := inBox_params (boxSub_forall₂ hbox (.cons mem_rat (.cons hq (.cons hC (.cons hD (.cons he .nil))))))
-  have hreg := hA.2.2.1.2.2.2 ep.s q (C ep.s) (D ep.s) (sigmaSq ep.s) habs (C_bound _) (D_bounds _).1
+  have hρ := inBox_params
+    (boxSub_forall₂ hbox (.cons (Ival.mem_rat _) (.cons hq (.cons hC (.cons hD (.cons he .nil))))))
+  have hreg := hRout ep.s q (C ep.s) (D ep.s) (sigmaSq ep.s) habs (C_bound _) (D_bounds _).1
     (D_bounds _).2 (residual_variance_pos hs.ne').le
-  have hF := Channel.mem hA.1 hA.2.1 hreg hρ (denote_outerProg _) hf
-  refine mem_widen hF (Ival.mem_mul mem_tol (Ival.memAt_add (mem_absHull (Ival.mem_mul mem_rat
-    (Ival.memAt_add hC hD))) (Ival.mem_mul mem_rat hsq))) ?_
-  have hO := hA.2.2.2.2.2 ep.s
+  have hF := Channel.mem hM hT hreg hρ (denote_outerProg _) hf
+  refine mem_widen hF (Ival.mem_mul mem_tol (Ival.memAt_add (mem_absHull (Ival.mem_mul (Ival.mem_rat _)
+    (Ival.memAt_add hC hD))) (Ival.mem_mul (Ival.mem_rat _) hsq))) ?_
+  have hO := hO ep.s
   rw [abs_of_pos hs] at hO
   exact hO
 
@@ -313,11 +313,11 @@ theorem cert_sound (hA : AnalyticInputs) {c : Cert} (hc : c.Ok) (hg : c.gates = 
   simp only [Cert.gates, Bool.and_eq_true, List.all_eq_true] at hg
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlo, hhi⟩, hglo⟩, hghi⟩, he3⟩, he5⟩, hG3lo⟩, hG3hi⟩, hG5⟩ := hg
   obtain ⟨hqc, hbc, hslo, hshi, h3, h5⟩ := hc
-  have hR := hA.2.2.1
+  obtain ⟨hM, hT, ⟨hRq, hRb, -⟩, -⟩ := id hA
   have hq : c.q.total.Mem q :=
-    Channel.mem hA.1 hA.2.1 hR.1 (ρ := params []) (inBox_params .nil) (denote_qProg _) hqc
+    Channel.mem hM hT hRq (ρ := params []) (inBox_params .nil) (denote_qProg _) hqc
   have hb : c.beta.total.Mem beta :=
-    Channel.mem hA.1 hA.2.1 (hR.2.1 q) (ρ := params [q]) (inBox_params (.cons hq .nil)) (denote_betaProg _) hbc
+    Channel.mem hM hT (hRb q) (ρ := params [q]) (inBox_params (.cons hq .nil)) (denote_betaProg _) hbc
   have hlo2 : ∀ s ∈ Icc (1 : ℝ) 3, 0 < C s ∧ C' s < 0 ∧ 0 < eD s ∧ 0 < Bb s ∧ 0 < Nn s := fun s hs => by
     obtain ⟨sl, hsl, hss⟩ := slabsCover_sound hlo s (by exact_mod_cast hs)
     obtain ⟨h1, h2, h3, h4, h5, -⟩ := slab_sound hA hq hb (hslo sl hsl) (hglo sl hsl) hss
@@ -374,7 +374,7 @@ theorem node_bounds : NodeBounds := by
   have h := List.all_eq_true.mp nodes_ok j (List.mem_range.mpr (by omega))
   simp only [nodeOk, Bool.and_eq_true] at h
   have hx : (Ival.ofRat ((j : ℚ) / 32) ((j : ℚ) / 32)).Mem ((j : ℝ) / 32) := by
-    simpa using mem_rat (q := (j : ℚ) / 32)
+    simpa using Ival.mem_rat ((j : ℚ) / 32)
   have h1 := node_within hx h.1
   have h2 := node_within hx h.2
   rw [denote_nodeTanhProg] at h1

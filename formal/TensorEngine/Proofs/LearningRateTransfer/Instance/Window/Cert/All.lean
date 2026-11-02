@@ -18,10 +18,10 @@ namespace TensorEngine.LearningRateTransfer.Instance.Window.Check.Data
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
 
 /-- The order-one window certificate. -/
-def cert : Cert := ⟨q, beta, [lo0, lo1, lo2, lo3, lo4, lo5], [hi0, hi1, hi2, hi3], end3, end5⟩
+def cert : Cert := ⟨qCh, betaCh, [lo0, lo1, lo2, lo3, lo4, lo5], [hi0, hi1, hi2, hi3], end3, end5⟩
 
 theorem cert_ok : cert.Ok := by
-  refine ⟨q_ok, beta_ok, ?_, ?_, end3_ok, end5_ok⟩
+  refine ⟨qCh_ok, betaCh_ok, ?_, ?_, end3_ok, end5_ok⟩
   · intro sl h
     simp only [cert, List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl | rfl | rfl | rfl | rfl

@@ -1,7 +1,7 @@
 """Exact mirror of formal/TensorEngine/Proofs/LearningRateTransfer/Instance/Window/Check/{Dyadic,Elementary}.lean.
 
 An Ival (lo, hi) at precision p is [lo·2^-p, hi·2^-p]; the public precision is P, the transcendental enclosures work
-at W. `diff_dyadic.py` checks that Lean `#eval` returns the same integers.
+at W. `tests/test_lean_differential_order_one.py` checks that Lean `#eval` returns the same integers.
 """
 from fractions import Fraction
 from typing import NamedTuple
@@ -47,6 +47,14 @@ def of_int(n: int) -> Ival:
 
 def of_rat(a: Fraction, b: Fraction) -> Ival:
     return Ival((a.numerator << P) // a.denominator, cdiv(b.numerator << P, b.denominator))
+
+
+def rat(q: Fraction) -> Ival:
+    return of_rat(q, q)
+
+
+ZERO = Ival(0, 0)
+ONE = of_int(1)
 
 
 def add(i: Ival, j: Ival) -> Ival:
@@ -174,6 +182,18 @@ def subset(i: Ival, j: Ival) -> bool:
     return j.lo <= i.lo and i.hi <= j.hi
 
 
+def mag(i: Ival) -> int:
+    return max(abs(i.lo), abs(i.hi))
+
+
+def lean_rat(q: Fraction) -> str:
+    return f"({q.numerator} / {q.denominator} : ℚ)" if q.denominator != 1 else f"({q.numerator} : ℚ)"
+
+
+def lean_ival(i: Ival) -> str:
+    return f"⟨{i.lo}, {i.hi}⟩"
+
+
 # --- Elementary.lean ---
 
 def log2(n: int) -> int:
@@ -213,6 +233,7 @@ def tanh(i: Ival) -> Ival:
 
 
 TWO_DIV_SQRT_PI = Ival(383967533763538142976709002171614043722, 383967533763538142977320105481466756863)
+ERF_C = round_down(W - P, TWO_DIV_SQRT_PI)
 
 
 def taylor_state(a: int) -> tuple[int, int, int, int, int, int, int]:

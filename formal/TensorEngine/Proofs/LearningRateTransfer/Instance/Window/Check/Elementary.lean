@@ -50,6 +50,9 @@ def tanh (I : Ival) : Ival :=
 /-- 2/√π at precision W (checked against `pi_gt_d20`, `pi_lt_d20`). -/
 def twoDivSqrtPi : Ival := ⟨383967533763538142976709002171614043722, 383967533763538142977320105481466756863⟩
 
+/-- 2/√π at precision P, the coefficient of erf′. -/
+def erfC : Ival := roundDown (W - P) twoDivSqrtPi
+
 /-- Below 3 the series, from 3 on the continued fraction. -/
 def erfSplit : ℕ := 3 * Nat.pow 2 P
 
@@ -395,6 +398,11 @@ lemma memAt_twoDivSqrtPi : MemAt W twoDivSqrtPi (2 / Real.sqrt Real.pi) := by
     exact mul_sqrt_pi_le (by norm_num)
   · rw [div_le_iff₀ hs]
     exact le_mul_sqrt_pi (by norm_num) (by norm_num)
+
+lemma mem_erfC : Mem erfC (2 / Real.sqrt Real.pi) := by
+  have h := memAt_twoDivSqrtPi
+  rw [W_eq] at h
+  exact memAt_roundDown h
 
 /-- x_{k+1} = x_k t²/(k+1) for x_k = t^{2k+1}/k!. -/
 lemma xk_succ (t : ℝ) (k : ℕ) :

@@ -1,4 +1,4 @@
-"""`tanh_one_step_lr_transfer` (target 1/512) and `tanh_one_step_lr_transfer_order_one` (target 1): the shipped Gaussian-init tanh MLP's SGD step matches a torch twin of `Programs.GenX`."""
+"""The two `tanh_one_step_lr_transfer*` claims: the shipped Gaussian-init tanh MLP's SGD step matches a torch twin."""
 from fractions import Fraction
 
 import pytest

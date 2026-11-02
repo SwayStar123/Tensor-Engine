@@ -171,7 +171,7 @@ PROGRAMS = {name: prog for name, (_, prog) in DEFS.items()}
 
 
 def show(ins: tuple) -> str:
-    """One instruction in the text form of `showInstr` (program_diff.py's Lean side)."""
+    """One instruction in the text form of `showInstr` (tests/test_lean_differential_order_one.py's Lean side)."""
     if ins[0] == "rat":
         return f"rat {ins[1].numerator} {ins[1].denominator}"
     return " ".join(str(a) for a in ins)
@@ -200,19 +200,8 @@ def lean_def(name: str, doc: str, prog: list[tuple], width: int = 120) -> str:
 
 # ---- evaluation (mirrors `ivalOps`, `jetIOps`, `Ops.run`) ----
 
-ZERO = Ival(0, 0)
-ONE = Ival(1 << dy.P, 1 << dy.P)
-HALF = dy.of_rat(Fraction(1, 2), Fraction(1, 2))
-EIGHTH = dy.of_rat(Fraction(1, 8), Fraction(1, 8))
-ERF_C = dy.mul(dy.of_rat(Fraction(2), Fraction(2)), dy.inv(dy.sqrt(dy.PI)))
-
-
-def inv_ok(i: Ival) -> bool:
-    return 0 < i.lo or i.hi < 0
-
-
-def pos(i: Ival) -> bool:
-    return 0 < i.lo
+HALF = dy.rat(Fraction(1, 2))
+EIGHTH = dy.rat(Fraction(1, 8))
 
 
 class IJ(NamedTuple):
@@ -224,19 +213,19 @@ class IJ(NamedTuple):
 def _ival_op(ins: tuple, a: list, box: list[Ival], x: Ival) -> Optional[Ival]:
     op = ins[0]
     if op == "rat":
-        return dy.of_rat(ins[1], ins[1])
+        return dy.rat(ins[1])
     if op == "pi":
         return dy.PI
     if op == "param":
-        return box[ins[1]] if ins[1] < len(box) else ZERO
+        return box[ins[1]] if ins[1] < len(box) else dy.ZERO
     if op == "var":
         return x
     if op in BINARY:
         return {"add": dy.add, "sub": dy.sub, "mul": dy.mul}[op](a[0], a[1])
     if op == "inv":
-        return dy.inv(a[0]) if inv_ok(a[0]) else None
+        return dy.inv(a[0]) if dy.inv_ok(a[0]) else None
     if op == "sqrt":
-        return dy.sqrt(a[0]) if pos(a[0]) else None
+        return dy.sqrt(a[0]) if dy.pos(a[0]) else None
     return {"neg": dy.neg, "sq": dy.sq, "exp": dy.exp, "tanh": dy.tanh, "erf": dy.erf}[op](a[0])
 
 
@@ -247,9 +236,9 @@ def _comp(a: IJ, g: Ival, g1: Ival, g2: Ival) -> IJ:
 def _jet_op(ins: tuple, a: list, box: list[Ival], x: Ival) -> Optional[IJ]:
     op = ins[0]
     if op in ("rat", "pi", "param"):
-        return IJ(_ival_op(ins, a, box, x), ZERO, ZERO)
+        return IJ(_ival_op(ins, a, box, x), dy.ZERO, dy.ZERO)
     if op == "var":
-        return IJ(x, ONE, ZERO)
+        return IJ(x, dy.ONE, dy.ZERO)
     if op in ("add", "sub"):
         f = dy.add if op == "add" else dy.sub
         return IJ(*(f(p, q) for p, q in zip(a[0], a[1])))
@@ -264,13 +253,13 @@ def _jet_op(ins: tuple, a: list, box: list[Ival], x: Ival) -> Optional[IJ]:
         return IJ(dy.sq(p.v), dy.mul_nat(dy.mul(p.v, p.d1), 2),
                   dy.add(dy.mul_nat(dy.mul(p.v, p.d2), 2), dy.sq(p.d1)))
     if op == "inv":
-        if not inv_ok(p.v):
+        if not dy.inv_ok(p.v):
             return None
         i = dy.inv(p.v)
         return _comp(p, i, dy.neg(dy.sq(i)), dy.mul(i, dy.sq(i)))
     if op == "sqrt":
         s = dy.sqrt(p.v)
-        if not (pos(p.v) and inv_ok(s)):
+        if not (dy.pos(p.v) and dy.inv_ok(s)):
             return None
         si = dy.inv(s)
         return _comp(p, s, dy.mul(HALF, si), dy.neg(dy.mul(EIGHTH, dy.mul(dy.inv(p.v), si))))
@@ -279,9 +268,9 @@ def _jet_op(ins: tuple, a: list, box: list[Ival], x: Ival) -> Optional[IJ]:
         return _comp(p, e, e, dy.mul(e, HALF))
     if op == "tanh":
         t = dy.tanh(p.v)
-        t1 = dy.sub(ONE, dy.sq(t))
+        t1 = dy.sub(dy.ONE, dy.sq(t))
         return _comp(p, t, t1, dy.neg(dy.mul(t, t1)))
-    e1 = dy.mul(ERF_C, dy.exp(dy.neg(dy.sq(p.v))))
+    e1 = dy.mul(dy.ERF_C, dy.exp(dy.neg(dy.sq(p.v))))
     return _comp(p, dy.erf(p.v), e1, dy.neg(dy.mul(p.v, e1)))
 
 

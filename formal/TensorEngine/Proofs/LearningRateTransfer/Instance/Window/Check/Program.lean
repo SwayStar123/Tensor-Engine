@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Elementary
-import TensorEngine.Proofs.Gelu.Cdf
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Erf
 import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
 
 /-! Straight-line programs over ℝ with parameters, their real values and first and half-second x-derivatives, and
@@ -28,7 +28,7 @@ inductive Instr
   | tanh (i : ℕ)
   | erf (i : ℕ)
 
-/-- An evaluation algebra; the partial operations refuse (`none`) where their enclosure is not proved sound. -/
+/-- An evaluation algebra; `inv` and `sqrt` refuse (`none`) where their enclosure is not proved sound. -/
 structure Ops (α : Type) where
   rat : ℚ → α
   pi : α
@@ -41,9 +41,9 @@ structure Ops (α : Type) where
   sq : α → α
   inv : α → Option α
   sqrt : α → Option α
-  exp : α → Option α
-  tanh : α → Option α
-  erf : α → Option α
+  exp : α → α
+  tanh : α → α
+  erf : α → α
 
 /-- The k-th entry of a list, `d` past its end. -/
 def nth {α : Type} (d : α) : List α → ℕ → α
@@ -78,9 +78,9 @@ def step (o : Ops α) (st : List α) (n : ℕ) : Instr → Option α
   | .sq i => some (o.sq (o.slot st n i))
   | .inv i => o.inv (o.slot st n i)
   | .sqrt i => o.sqrt (o.slot st n i)
-  | .exp i => o.exp (o.slot st n i)
-  | .tanh i => o.tanh (o.slot st n i)
-  | .erf i => o.erf (o.slot st n i)
+  | .exp i => some (o.exp (o.slot st n i))
+  | .tanh i => some (o.tanh (o.slot st n i))
+  | .erf i => some (o.erf (o.slot st n i))
 
 /-- Runs a program, pushing each slot onto the reversed slot list. -/
 def run (o : Ops α) : List Instr → List α → ℕ → Option (List α)
@@ -103,9 +103,9 @@ structure Sound (R : α → β → Prop) (o : Ops α) (O : Ops β) : Prop where
   sq : ∀ {a A}, R a A → R (o.sq a) (O.sq A)
   inv : ∀ {a A B}, R a A → O.inv A = some B → ∃ b, o.inv a = some b ∧ R b B
   sqrt : ∀ {a A B}, R a A → O.sqrt A = some B → ∃ b, o.sqrt a = some b ∧ R b B
-  exp : ∀ {a A B}, R a A → O.exp A = some B → ∃ b, o.exp a = some b ∧ R b B
-  tanh : ∀ {a A B}, R a A → O.tanh A = some B → ∃ b, o.tanh a = some b ∧ R b B
-  erf : ∀ {a A B}, R a A → O.erf A = some B → ∃ b, o.erf a = some b ∧ R b B
+  exp : ∀ {a A}, R a A → R (o.exp a) (O.exp A)
+  tanh : ∀ {a A}, R a A → R (o.tanh a) (O.tanh A)
+  erf : ∀ {a A}, R a A → R (o.erf a) (O.erf A)
 
 lemma nth_rel {R : α → β → Prop} {d : α} {D : β} (hd : R d D) :
     ∀ {st : List α} {St : List β}, List.Forall₂ R st St → ∀ k, R (nth d st k) (nth D St k)
@@ -129,9 +129,9 @@ lemma step_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o
   | sq i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.sq (hl i)⟩
   | inv i => exact h.inv (hl i) hB
   | sqrt i => exact h.sqrt (hl i) hB
-  | exp i => exact h.exp (hl i) hB
-  | tanh i => exact h.tanh (hl i) hB
-  | erf i => exact h.erf (hl i) hB
+  | exp i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.exp (hl i)⟩
+  | tanh i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.tanh (hl i)⟩
+  | erf i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.erf (hl i)⟩
 
 lemma run_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o O) :
     ∀ (p : List Instr) {st : List α} {St St' : List β} (n : ℕ), List.Forall₂ R st St →
@@ -169,9 +169,9 @@ def valOps (ρ : ℕ → ℝ) (x : ℝ) : Ops ℝ where
   sq a := a ^ 2
   inv a := some a⁻¹
   sqrt a := some (Real.sqrt a)
-  exp a := some (Real.exp a)
-  tanh a := some (Real.tanh a)
-  erf a := some (ScalarErf.erf a)
+  exp := Real.exp
+  tanh := Real.tanh
+  erf := ScalarErf.erf
 
 /-- The real function a program computes. -/
 def denote (p : List Instr) (ρ : ℕ → ℝ) (x : ℝ) : ℝ := ((valOps ρ x).eval p).getD 0
@@ -190,9 +190,6 @@ def const (c : ℝ) : RJ := ⟨c, 0, 0⟩
 /-- The jet of g ∘ a, given g′ = g1 and g″/2 = g2. -/
 def comp (g g1 g2 : ℝ → ℝ) (a : RJ) : RJ := ⟨g a.v, g1 a.v * a.d1, g1 a.v * a.d2 + g2 a.v * a.d1 ^ 2⟩
 
-/-- erf′ = (2/√π) e^{−t²}. -/
-def erf1 (t : ℝ) : ℝ := 2 / Real.sqrt Real.pi * Real.exp (-t ^ 2)
-
 end RJ
 
 /-- Real jets of the slots, as functions of x. -/
@@ -210,10 +207,9 @@ def jetOps (ρ : ℕ → ℝ) : Ops (ℝ → RJ) where
   inv a := some fun x => (a x).comp (·⁻¹) (fun t => -(t⁻¹ ^ 2)) (fun t => t⁻¹ * t⁻¹ ^ 2)
   sqrt a := some fun x => (a x).comp Real.sqrt (fun t => 1 / 2 * (Real.sqrt t)⁻¹)
     (fun t => -(1 / 8 * (t⁻¹ * (Real.sqrt t)⁻¹)))
-  exp a := some fun x => (a x).comp Real.exp Real.exp (fun t => Real.exp t * (1 / 2))
-  tanh a := some fun x => (a x).comp Real.tanh (fun t => 1 - Real.tanh t ^ 2)
-    (fun t => -(Real.tanh t * (1 - Real.tanh t ^ 2)))
-  erf a := some fun x => (a x).comp ScalarErf.erf RJ.erf1 (fun t => -(t * RJ.erf1 t))
+  exp a x := (a x).comp Real.exp Real.exp (fun t => Real.exp t * (1 / 2))
+  tanh a x := (a x).comp Real.tanh (fun t => 1 - Real.tanh t ^ 2) (fun t => -(Real.tanh t * (1 - Real.tanh t ^ 2)))
+  erf a x := (a x).comp ScalarErf.erf RJ.erf1 (fun t => -(t * RJ.erf1 t))
 
 /-- The jet of a program's function at x. -/
 def realJet (p : List Instr) (ρ : ℕ → ℝ) (x : ℝ) : RJ := ((jetOps ρ).eval p).getD (fun _ => RJ.const 0) x
@@ -236,9 +232,9 @@ lemma jet_val (ρ : ℕ → ℝ) (x : ℝ) : Ops.Sound (fun F a => (F x).v = a) 
   sq ha := by simp only [jetOps, valOps, ← ha]
   inv ha hB := ⟨_, rfl, by simp only [valOps, ← ha, Option.some_inj] at hB; exact hB⟩
   sqrt ha hB := ⟨_, rfl, by simp only [valOps, ← ha, Option.some_inj] at hB; exact hB⟩
-  exp ha hB := ⟨_, rfl, by simp only [valOps, ← ha, Option.some_inj] at hB; exact hB⟩
-  tanh ha hB := ⟨_, rfl, by simp only [valOps, ← ha, Option.some_inj] at hB; exact hB⟩
-  erf ha hB := ⟨_, rfl, by simp only [valOps, ← ha, Option.some_inj] at hB; exact hB⟩
+  exp ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
+  tanh ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
+  erf ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
 
 lemma valOps_run (ρ : ℕ → ℝ) (x : ℝ) :
     ∀ (p : List Instr) (st : List ℝ) (n : ℕ), ∃ st', (valOps ρ x).run p st n = some st'
@@ -258,26 +254,6 @@ theorem realJet_v (p : List Instr) (ρ : ℕ → ℝ) (x : ℝ) : (realJet p ρ 
   | cons hb _ => simp [hb]
 
 /-! ### Real derivative facts -/
-
-/-- erf′ = (2/√π) e^{−t²}. -/
-lemma hasDerivAt_erf (t : ℝ) : HasDerivAt (ScalarErf.erf : ℝ → ℝ) (RJ.erf1 t) t := by
-  have h := ((Gelu.hasDerivAt_normCdf (Real.sqrt 2 * t)).comp t
-    ((hasDerivAt_id t).const_mul (Real.sqrt 2))).const_mul 2 |>.sub_const 1
-  have hf : (ScalarErf.erf : ℝ → ℝ) = fun u => 2 * (normCdf ∘ (Real.sqrt 2 * ·)) u - 1 :=
-    funext fun _ => rfl
-  rw [hf]
-  convert h using 1
-  have h2 : Real.sqrt 2 ^ 2 = 2 := Real.sq_sqrt (by norm_num)
-  have hpi : Real.sqrt (2 * Real.pi) = Real.sqrt 2 * Real.sqrt Real.pi := Real.sqrt_mul (by norm_num) _
-  have hs : 0 < Real.sqrt 2 := by positivity
-  have hp : 0 < Real.sqrt Real.pi := Real.sqrt_pos.mpr Real.pi_pos
-  simp only [RJ.erf1, normPdf, mul_pow, h2, hpi]
-  field_simp
-
-lemma hasDerivAt_erf1 (t : ℝ) : HasDerivAt RJ.erf1 (2 * -(t * RJ.erf1 t)) t := by
-  refine ((((hasDerivAt_id t).pow 2).neg.exp).const_mul (2 / Real.sqrt Real.pi)).congr_deriv ?_
-  simp only [RJ.erf1, Pi.neg_apply, Pi.pow_apply, id]
-  ring
 
 lemma hasDerivAt_tanh1 (t : ℝ) :
     HasDerivAt (fun t => 1 - Real.tanh t ^ 2) (2 * -(Real.tanh t * (1 - Real.tanh t ^ 2))) t := by
@@ -314,38 +290,6 @@ lemma comp_hasDerivAt {F : ℝ → RJ} {g g1 g2 : ℝ → ℝ} {y : ℝ}
 
 /-! ### Interval evaluation -/
 
-namespace Ival
-
-/-- The point 0. -/
-def zero : Ival := ⟨0, 0⟩
-
-/-- The point 1. -/
-def one : Ival := ofInt 1
-
-/-- 2/√π, the coefficient of erf′. -/
-def erfC : Ival := mul (ofRat 2 2) (inv (sqrt pi))
-
-lemma mem_zero : zero.Mem 0 := by simp [MemAt, zero]
-
-lemma mem_one : one.Mem 1 := by simpa [one] using mem_ofInt 1
-
-lemma mem_rat (q : ℚ) : (ofRat q q).Mem q := mem_ofRat le_rfl le_rfl
-
-lemma ne_zero_of_invOk {I : Ival} {t : ℝ} (h : I.invOk = true) (ht : I.Mem t) : t ≠ 0 := by
-  rcases Bool.or_eq_true_iff.mp h with h | h
-  · exact (pos_sound h ht).ne'
-  · have h0 : ¬ 0 ≤ I.hi := fun h0 => by simp [(nonneg_iff _).mpr h0] at h
-    have hh : (I.hi : ℝ) < 0 := by exact_mod_cast not_le.mp h0
-    exact (lt_of_le_of_lt ht.2 (div_neg_of_neg_of_pos hh (by positivity))).ne
-
-lemma mem_erfC : erfC.Mem (2 / Real.sqrt Real.pi) := by
-  have h := mem_mul (mem_rat 2) (mem_inv (mem_sqrt mem_pi) (by decide +kernel))
-  rw [Rat.cast_ofNat] at h
-  rw [div_eq_mul_inv]
-  exact h
-
-end Ival
-
 /-- Interval values of the slots for parameters in `box` and x in `X`. -/
 def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
   rat q := Ival.ofRat q q
@@ -359,9 +303,9 @@ def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
   sq := Ival.sq
   inv A := bif A.invOk then some A.inv else none
   sqrt A := bif A.pos then some A.sqrt else none
-  exp A := some A.exp
-  tanh A := some A.tanh
-  erf A := some A.erf
+  exp := Ival.exp
+  tanh := Ival.tanh
+  erf := Ival.erf
 
 /-- Every parameter lies in its interval of the box. -/
 def InBox (box : List Ival) (ρ : ℕ → ℝ) : Prop := ∀ i, (nth Ival.zero box i).Mem (ρ i)
@@ -385,9 +329,9 @@ lemma ival_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {x : ℝ} (hρ 
     cases h : A.pos <;>
       simp only [ivalOps, h, Bool.cond_false, Bool.cond_true, reduceCtorEq, Option.some_inj] at hB
     exact ⟨_, rfl, hB ▸ Ival.mem_sqrt ha⟩
-  exp ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ Ival.mem_exp ha⟩
-  tanh ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ Ival.mem_tanh ha⟩
-  erf ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ Ival.mem_erf ha⟩
+  exp := Ival.mem_exp
+  tanh := Ival.mem_tanh
+  erf := Ival.mem_erf
 
 /-- Interval evaluation encloses the program's value at every x in `X` and every ρ in the box. -/
 theorem ival_mem {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {x : ℝ} {p : List Instr} {I : Ival}
@@ -443,9 +387,9 @@ def jetIOps (box : List Ival) (X : Ival) : Ops IJ where
   sqrt A := bif A.v.pos && A.v.sqrt.invOk then
       some (A.comp A.v.sqrt (IJ.half.mul A.v.sqrt.inv) (IJ.eighth.mul (A.v.inv.mul A.v.sqrt.inv)).neg)
     else none
-  exp A := some (A.comp A.v.exp A.v.exp (A.v.exp.mul IJ.half))
-  tanh A := some (A.comp A.v.tanh (Ival.one.sub A.v.tanh.sq) (A.v.tanh.mul (Ival.one.sub A.v.tanh.sq)).neg)
-  erf A := some (A.comp A.v.erf (Ival.erfC.mul A.v.sq.neg.exp) (A.v.mul (Ival.erfC.mul A.v.sq.neg.exp)).neg)
+  exp A := A.comp A.v.exp A.v.exp (A.v.exp.mul IJ.half)
+  tanh A := A.comp A.v.tanh (Ival.one.sub A.v.tanh.sq) (A.v.tanh.mul (Ival.one.sub A.v.tanh.sq)).neg
+  erf A := A.comp A.v.erf (Ival.erfC.mul A.v.sq.neg.exp) (A.v.mul (Ival.erfC.mul A.v.sq.neg.exp)).neg
 
 /-- `A` encloses the jet of the slot function `F` at every x of `X`, which has the stated derivatives there. -/
 def JetRel (X : Ival) (F : ℝ → RJ) (A : IJ) : Prop :=
@@ -519,18 +463,18 @@ lemma jet_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox box
     have hI := Ival.mem_inv ht (Bool.or_eq_true_iff.mpr (Or.inl hp))
     exact ⟨hS, Ival.mem_mul IJ.mem_half hSi, Ival.memAt_neg (Ival.mem_mul IJ.mem_eighth (Ival.mem_mul hI hSi)),
       hasDerivAt_sqrt' ht0, hasDerivAt_sqrt1 ht0⟩
-  exp {a A B} ha hB := by
-    refine ⟨_, rfl, Option.some_inj.mp hB ▸ jetRel_comp ha fun t ht => ?_⟩
+  exp ha := by
+    refine jetRel_comp ha fun t ht => ?_
     have hE := Ival.mem_exp ht
     exact ⟨hE, hE, Ival.mem_mul hE IJ.mem_half, Real.hasDerivAt_exp t,
       (Real.hasDerivAt_exp t).congr_deriv (by ring)⟩
-  tanh {a A B} ha hB := by
-    refine ⟨_, rfl, Option.some_inj.mp hB ▸ jetRel_comp ha fun t ht => ?_⟩
+  tanh ha := by
+    refine jetRel_comp ha fun t ht => ?_
     have hT := Ival.mem_tanh ht
     have hT1 := Ival.memAt_sub Ival.mem_one (Ival.mem_sq hT)
     exact ⟨hT, hT1, Ival.memAt_neg (Ival.mem_mul hT hT1), hasDerivAt_tanh t, hasDerivAt_tanh1 t⟩
-  erf {a A B} ha hB := by
-    refine ⟨_, rfl, Option.some_inj.mp hB ▸ jetRel_comp ha fun t ht => ?_⟩
+  erf {a A} ha := by
+    refine jetRel_comp ha fun t ht => ?_
     have hE1 : (Ival.erfC.mul A.v.sq.neg.exp).Mem (RJ.erf1 t) :=
       Ival.mem_mul Ival.mem_erfC (Ival.mem_exp (Ival.memAt_neg (Ival.mem_sq ht)))
     exact ⟨Ival.mem_erf ht, hE1, Ival.memAt_neg (Ival.mem_mul ht hE1), hasDerivAt_erf t, hasDerivAt_erf1 t⟩

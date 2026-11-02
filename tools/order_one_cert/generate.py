@@ -6,6 +6,8 @@ evaluates every gate, and writes the Lean data with one `decide +kernel` theorem
 
     python -m tools.order_one_cert.generate            # write the Lean files
     python -m tools.order_one_cert.generate --check    # verify the committed files are what it emits
+
+`tests/test_order_one_cert.py` runs the same check (`stale`).
 """
 import argparse
 import heapq
@@ -15,10 +17,9 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 from . import dyadic as dy
-from .dyadic import Ival
+from .dyadic import Ival, lean_ival, lean_rat, mag, rat
 from .program import PROGRAMS, eval_ival, eval_jet
 
-ONE = 1 << dy.P
 G = 20  # grid exponent: cell endpoints are n·2^-G
 UNIT = 1 << G
 TAIL = 1 << (dy.P - 40)
@@ -26,10 +27,7 @@ TOL = Fraction(1, 1024)
 CERT = Path(__file__).resolve().parents[2] / "formal/TensorEngine/Proofs/LearningRateTransfer/Instance/Window/Cert"
 MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.Window"
 
-# Kernel seconds per cell (interval value at the midpoint plus the jet over the cell), measured with lake env lean.
-CELL_COST = {"qProg": 0.15, "betaProg": 0.2, "cIntProg": 0.35, "qIntProg": 0.25, "dIntProg": 0.25,
-             "cInt'Prog": 0.4, "qInt'Prog": 0.35, "dInt'Prog": 0.35, "outerProg": 0.6}
-CHUNK_SECONDS = 90.0
+CHUNK_CELLS = 48  # most cells per chunk (one `decide +kernel` theorem each)
 
 # Quadrature half-width budgets per channel kind (p4b §4.2, as a guide; the gates decide).
 BUDGET = {"q": Fraction(1, 20000), "beta": Fraction(1, 20000), "c": Fraction(1, 1500), "q0": Fraction(1, 1000),
@@ -47,10 +45,6 @@ SLABS_HI = _slabs(3, Fraction(7, 2), 4, Fraction(9, 2), 5)
 
 
 # ---- Quad.lean ----
-
-def mag(i: Ival) -> int:
-    return max(abs(i.lo), abs(i.hi))
-
 
 def grid_pt(n: int) -> int:
     return n << (dy.P - G)
@@ -72,13 +66,13 @@ def cell_bound(prog, box, a: int, b: int) -> Optional[Ival]:
     return Ival(((v.lo * w) >> G) - e, dy.ce(G, v.hi * w) + e)
 
 
-def chunk_sum(prog, box, start: int, pts: list[int]) -> Optional[Ival]:
-    """`chunkSum`, the sum of the cell bounds over start, pts."""
-    total, a = Ival(0, 0), start
+def chunk_sum(prog, box, start: int, pts: list[int]) -> Ival:
+    """`chunkSum`, the sum of the cell bounds over start, pts (raises on a refused cell)."""
+    total, a = dy.ZERO, start
     for b in pts:
         c = cell_bound(prog, box, a, b)
         if c is None:
-            return None
+            raise ValueError(f"cell [{a}, {b}]·2^-{G} refused (an inv or sqrt argument not bounded away from 0)")
         total, a = dy.add(c, total), b
     return total
 
@@ -104,46 +98,53 @@ class Channel(NamedTuple):
 
 
 def refine(prog, box, budget: Fraction) -> list[int]:
-    """Bisects the cell of largest midpoint error until 2·Σ errors ≤ budget; returns the breakpoints after 0."""
-    def err(a, b):
-        jet = eval_jet(prog, box, Ival(grid_pt(a), grid_pt(b)))
-        return float("inf") if jet is None else mag(jet.d2) * (b - a) ** 3 / (12 << (3 * G))
+    """Bisects the cell of largest midpoint error until 2·Σ errors ≤ budget; returns the breakpoints after 0.
 
-    heap = [(-err(k * UNIT, (k + 1) * UNIT), k * UNIT, (k + 1) * UNIT) for k in range(8)]
-    limit = float(budget) * ONE / 2
-    while -sum(h[0] for h in heap) > limit:
-        heapq.heapify(heap)
-        _, a, b = heapq.heappop(heap)
+    A cell's error is mag(J2)·w³ / (12·2^(3G)) in units of 2^-P; refused cells (no jet) come first and count as
+    unbounded."""
+    def entry(a, b):
+        jet = eval_jet(prog, box, Ival(grid_pt(a), grid_pt(b)))
+        return (0, 0, a, b) if jet is None else (1, -mag(jet.d2) * (b - a) ** 3, a, b)
+
+    heap = [entry(k * UNIT, (k + 1) * UNIT) for k in range(8)]
+    heapq.heapify(heap)
+    total = -sum(e[1] for e in heap)
+    refused = sum(e[0] == 0 for e in heap)
+    limit = budget * (1 << dy.P) * (12 << (3 * G)) / 2
+    while refused or total > limit:
+        kind, err, a, b = heapq.heappop(heap)
+        refused -= kind == 0
+        total += err
         if b - a < 2:
             raise RuntimeError(f"cell [{a}, {b}] cannot be split further")
         m = (a + b) // 2
-        heap += [(-err(a, m), a, m), (-err(m, b), m, b)]
-    return sorted(b for _, _, b in heap)
+        for e in (entry(a, m), entry(m, b)):
+            heapq.heappush(heap, e)
+            refused += e[0] == 0
+            total -= e[1]
+    return sorted(e[3] for e in heap)
 
 
 def channel(name: str, prog: str, box: list, box_lean: str, budget: Fraction) -> Channel:
     p = PROGRAMS[prog]
     pts = refine(p, box, budget)
-    per = max(1, int(CHUNK_SECONDS / CELL_COST[prog]))
+    n = -(-len(pts) // CHUNK_CELLS)
     chunks, start = [], 0
-    for k in range(0, len(pts), per):
-        part = pts[k:k + per]
-        chunks.append(Chunk(start, part, chunk_sum(p, box, start, part)))
+    for k in range(n):
+        part = pts[k * len(pts) // n:(k + 1) * len(pts) // n]
+        try:
+            claim = chunk_sum(p, box, start, part)
+        except ValueError as err:
+            raise ValueError(f"channel {name} ({prog}): {err}") from None
+        chunks.append(Chunk(start, part, claim))
         start = part[-1]
-    total = Ival(0, 0)
+    total = dy.ZERO
     for c in chunks:
         total = dy.add(c.claim, total)
     return Channel(name, prog, box, box_lean, chunks, gauss(total))
 
 
 # ---- Gates.lean ----
-
-ONE_I = dy.of_int(1)
-
-
-def rat(q: Fraction) -> Ival:
-    return dy.of_rat(q, q)
-
 
 def widen(i: Ival, e: Ival) -> Ival:
     return Ival(i.lo - e.hi, i.hi + e.hi)
@@ -164,12 +165,12 @@ class Ledger(NamedTuple):
 
 def ledger(iq: Ival) -> Ledger:
     sq = dy.sqrt(iq)
-    return Ledger(dy.mul(rat(TOL), sq), rat(TOL), dy.mul(rat(TOL), dy.sub(ONE_I, iq)), dy.inv(iq), sq)
+    return Ledger(dy.mul(rat(TOL), sq), rat(TOL), dy.mul(rat(TOL), dy.sub(dy.ONE, iq)), dy.inv(iq), sq)
 
 
 def values(lg: Ledger, c: Ival, q: Ival, d: Ival) -> tuple[Ival, Ival, Ival]:
     """True C, Q, D from the channel totals of C̃, ∫ qInt, D̃ (`valC`, `valQ`, `valD`)."""
-    return widen(c, lg.ec), widen(dy.sub(ONE_I, q), lg.eq), widen(d, lg.ed)
+    return widen(c, lg.ec), widen(dy.sub(dy.ONE, q), lg.eq), widen(d, lg.ed)
 
 
 def sigma(lg: Ledger, c: Ival, q: Ival) -> Ival:
@@ -189,7 +190,7 @@ def slab_gate(iq: Ival, a, b, s0, tot: list[Ival], strong: bool) -> tuple[bool, 
     ep = dy.sub(q1, dy.mul(dy.mul_nat(dy.mul(c, c1), 2), lg.iq))
     j = dy.mul(s, dy.add(c, d))
     jp = dy.add(dy.add(c, d), dy.mul(s, dy.add(c1, d1)))
-    n = dy.sub(dy.mul(jp, dy.add(ONE_I, dy.mul_nat(e, 2))), dy.mul(j, ep))
+    n = dy.sub(dy.mul(jp, dy.add(dy.ONE, dy.mul_nat(e, 2))), dy.mul(j, ep))
     bb = dy.sub(dy.mul(c1, d), dy.mul(c, d1))
     ok = (dy.inv_ok(iq) and 0 < a <= s0 <= b <= 5 and dy.pos(c) and dy.hi_lt(c1, Fraction(0)) and dy.pos(ep)
           and dy.pos(bb) and dy.pos(n) and (not strong or (dy.lo_gt(n, Fraction(1, 32))
@@ -232,19 +233,11 @@ class Endpoint(NamedTuple):
 
 
 def fl(i: Ival) -> str:
-    return f"[{i.lo / ONE:.6f}, {i.hi / ONE:.6f}]"
+    return f"[{i.lo / (1 << dy.P):.6f}, {i.hi / (1 << dy.P):.6f}]"
 
 
 def cells(ch: Channel) -> int:
     return sum(len(c.pts) for c in ch.chunks)
-
-
-def lean_rat(q: Fraction) -> str:
-    return f"({q.numerator} / {q.denominator} : ℚ)" if q.denominator != 1 else f"({q.numerator} : ℚ)"
-
-
-def lean_ival(i: Ival) -> str:
-    return f"⟨{i.lo}, {i.hi}⟩"
 
 
 def covers(x: Fraction, y: Fraction, slabs: list[Slab]) -> bool:
@@ -256,15 +249,15 @@ def covers(x: Fraction, y: Fraction, slabs: list[Slab]) -> bool:
 
 
 def build(log):
-    q = channel("q", "qProg", [], "[]", BUDGET["q"])
+    q = channel("qCh", "qProg", [], "[]", BUDGET["q"])
     log("q", fl(q.total), cells(q))
-    beta = channel("beta", "betaProg", [q.total], "[q.total]", BUDGET["beta"])
+    beta = channel("betaCh", "betaProg", [q.total], "[qCh.total]", BUDGET["beta"])
     log("beta", fl(beta.total), cells(beta))
     iq, ib = q.total, beta.total
 
     def point(name, s, keys):
         box = [ib, rat(s)]
-        return [channel(f"{name}_{k}", prog, box, f"(pointBox beta.total {lean_rat(s)})", BUDGET[key])
+        return [channel(f"{name}_{k}", prog, box, f"(pointBox betaCh.total {lean_rat(s)})", BUDGET[key])
                 for k, key, prog in zip(("c", "q", "d"), keys, ("cIntProg", "qIntProg", "dIntProg"))]
 
     groups, ok = [], True
@@ -273,7 +266,7 @@ def build(log):
         for k, (a, b) in enumerate(bounds):
             name, s0 = f"{tag}{k}", (a + b) / 2
             box = [ib, dy.of_rat(a, b)]
-            box_lean = f"[beta.total, Ival.ofRat {lean_rat(a)} {lean_rat(b)}]"
+            box_lean = f"[betaCh.total, Ival.ofRat {lean_rat(a)} {lean_rat(b)}]"
             der = [channel(f"{name}_{k1}", prog, box, box_lean, BUDGET[key])
                    for k1, key, prog in (("c1", "c1", "cInt'Prog"), ("q1", "q1", "qInt'Prog"),
                                          ("d1", "d1", "dInt'Prog"))]
@@ -327,11 +320,15 @@ def forall_cases(proofs: list[str]) -> str:
             f"    rcases h with {' | '.join(['rfl'] * len(proofs))}\n    exacts [{', '.join(proofs)}]\n")
 
 
+WIDTH = 120
+
+
 def lean_pts(pts: list[int]) -> str:
-    lines, cur = [], "["
+    """`  pts := [...]`, wrapped at WIDTH."""
+    lines, cur = [], "  pts := ["
     for k, n in enumerate(pts):
         piece = str(n) + ("]" if k == len(pts) - 1 else ",")
-        if len(cur) + len(piece) + 1 > 116:
+        if len(cur) + len(piece) + 1 > WIDTH:
             lines.append(cur)
             cur = "    " + piece
         else:
@@ -339,19 +336,28 @@ def lean_pts(pts: list[int]) -> str:
     return "\n".join(lines + [cur])
 
 
+def lean_theorem(name: str, stmt: str, proof: str) -> str:
+    """`theorem name : stmt := proof`, broken after `:=` and then after the colon when over WIDTH."""
+    one = f"theorem {name} : {stmt} := {proof}"
+    if len(one) <= WIDTH and "\n" not in proof:
+        return one + "\n"
+    head = f"theorem {name} : {stmt} :="
+    if len(head) > WIDTH:
+        head = f"theorem {name} :\n    {stmt} :="
+    return f"{head}\n  {proof}\n"
+
+
 def lean_channel(ch: Channel) -> str:
     out = []
-    names = []
     for k, c in enumerate(ch.chunks):
         n = f"{ch.name}_{k}"
-        names.append(n + "_ok")
-        out.append(f"def {n} : Chunk where\n  start := {c.start}\n  pts := {lean_pts(c.pts)}\n"
-                   f"  claim := {lean_ival(c.claim)}\n")
-        out.append(f"theorem {n}_ok : {n}.check {ch.box_lean} {ch.prog} = true := by decide +kernel\n")
+        out.append(f"def {n} : Chunk where\n  start := {c.start}\n{lean_pts(c.pts)}\n  claim := {lean_ival(c.claim)}\n")
+        out.append(lean_theorem(f"{n}_ok", f"{n}.check {ch.box_lean} {ch.prog} = true", "by decide +kernel"))
     chunks = ", ".join(f"{ch.name}_{k}" for k in range(len(ch.chunks)))
     out.append(f"def {ch.name} : Channel := ⟨[{chunks}], {lean_ival(ch.total)}⟩\n")
-    out.append(f"theorem {ch.name}_ok : {ch.name}.Ok {ch.box_lean} {ch.prog} :=\n"
-               f"  ⟨by decide +kernel, {forall_cons(names)}⟩\n")
+    names = [f"{ch.name}_{k}_ok" for k in range(len(ch.chunks))]
+    out.append(lean_theorem(f"{ch.name}_ok", f"{ch.name}.Ok {ch.box_lean} {ch.prog}",
+                            f"⟨by decide +kernel, {forall_cons(names)}⟩"))
     return "\n".join(out)
 
 
@@ -369,7 +375,7 @@ def files(q, beta, groups, ends) -> dict[str, str]:
             fields = ", ".join(ch.name for ch in sl.channels)
             bounds = ", ".join(lean_rat(x) for x in (sl.a, sl.b, sl.s0))
             body += (f"\ndef {sl.name} : Slab := ⟨{bounds}, {fields}⟩\n"
-                     f"\ntheorem {sl.name}_ok : {sl.name}.Ok beta.total :=\n  ⟨"
+                     f"\ntheorem {sl.name}_ok : {sl.name}.Ok betaCh.total :=\n  ⟨"
                      + ", ".join(ch.name + "_ok" for ch in sl.channels) + "⟩\n")
             what = f"the slab [{sl.a}, {sl.b}]"
             out[sl.name.capitalize()] = HEADER.format(imports=module("Base"), what=what) + body + FOOTER
@@ -380,18 +386,26 @@ def files(q, beta, groups, ends) -> dict[str, str]:
         body += f"\ndef {e.name}_box : List Ival :=\n{box}\n\n" + lean_channel(e.f)
         fields = ", ".join(ch.name for ch in e.channels)
         body += (f"\ndef {e.name} : Endpoint := ⟨{lean_rat(e.s)}, {fields}, {e.name}_box, {e.f.name}⟩\n"
-                 f"\ntheorem {e.name}_ok : {e.name}.Ok beta.total :=\n  ⟨"
+                 f"\ntheorem {e.name}_ok : {e.name}.Ok betaCh.total :=\n  ⟨"
                  + ", ".join(ch.name + "_ok" for ch in e.channels + [e.f]) + "⟩\n")
         out[e.name.capitalize()] = HEADER.format(imports=module("Base"), what=f"the endpoint s = {e.s}") + body + FOOTER
     parts = [k for k in out if k != "Base"]
     lo, hi = ([sl.name for sl in g] for g in groups)
-    body = (f"/-- The order-one window certificate. -/\ndef cert : Cert := ⟨q, beta, [{', '.join(lo)}], "
+    body = (f"/-- The order-one window certificate. -/\ndef cert : Cert := ⟨qCh, betaCh, [{', '.join(lo)}], "
             f"[{', '.join(hi)}], end3, end5⟩\n\ntheorem cert_ok : cert.Ok := by\n"
-            f"  refine ⟨q_ok, beta_ok, ?_, ?_, end3_ok, end5_ok⟩\n"
+            f"  refine ⟨qCh_ok, betaCh_ok, ?_, ?_, end3_ok, end5_ok⟩\n"
             + forall_cases([n + "_ok" for n in lo]) + forall_cases([n + "_ok" for n in hi]))
     imports = "\nimport ".join(module(k) for k in parts)
     out["All"] = HEADER.format(imports=imports, what="the certificate") + body + FOOTER
     return out
+
+
+def stale(out: Optional[dict[str, str]] = None) -> list[str]:
+    """Certificate files that differ from what this emits, are missing, or are not emitted."""
+    out = files(*build(log=lambda *a: None)) if out is None else out
+    differ = [k for k, text in out.items() if not (CERT / f"{k}.lean").exists()
+              or (CERT / f"{k}.lean").read_text(encoding="utf-8") != text]
+    return differ + sorted(p.stem for p in CERT.glob("*.lean") if p.stem not in out)
 
 
 def main():
@@ -403,14 +417,15 @@ def main():
     if args.dry:
         return
     if args.check:
-        stale = [k for k, text in out.items() if not (CERT / f"{k}.lean").exists()
-                 or (CERT / f"{k}.lean").read_text(encoding="utf-8") != text]
-        extra = sorted(p.stem for p in CERT.glob("*.lean") if p.stem not in out)
-        if stale or extra:
-            raise SystemExit(f"stale certificate files: {stale}, unexpected: {extra}")
+        bad = stale(out)
+        if bad:
+            raise SystemExit(f"stale certificate files: {bad}")
         print("certificate files up to date")
         return
     CERT.mkdir(exist_ok=True)
+    for path in CERT.glob("*.lean"):
+        if path.stem not in out:
+            path.unlink()
     for k, text in out.items():
         path = CERT / f"{k}.lean"
         if not path.exists() or path.read_text(encoding="utf-8") != text:
