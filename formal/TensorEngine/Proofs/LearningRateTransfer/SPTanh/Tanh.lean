@@ -24,6 +24,9 @@ private lemma abs_sub_le_of_deriv_one {f f' : ℝ → ℝ} (hf : ∀ x, HasDeriv
 lemma sum_tanh_sq_le {n : ℕ} (x : Fin n → ℝ) : ∑ i, Real.tanh (x i) ^ 2 ≤ n :=
   (Finset.sum_le_sum fun i _ => tanh_sq_le_one (x i)).trans_eq (by simp)
 
+lemma sum_tanh_sq_le_sqrt {n : ℕ} (x : Fin n → ℝ) : ∑ i, Real.tanh (x i) ^ 2 ≤ Real.sqrt n ^ 2 :=
+  (sum_tanh_sq_le x).trans_eq (Real.sq_sqrt (Nat.cast_nonneg n)).symm
+
 lemma abs_tanh_sub_le (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| :=
   abs_sub_le_of_deriv_one hasDerivAt_tanh abs_d_le_one x y
 

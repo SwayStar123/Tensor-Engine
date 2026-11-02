@@ -83,8 +83,8 @@ lemma sum_add_four_le {c : ℝ} (hc : 0 ≤ c) (hX : 0 ≤ X) (hY : 0 ≤ Y) (hx
   have key (z : Fin n → ℝ) : ∑ i, |c ^ (1 / 4 : ℝ) * z i| ^ (4 : ℝ) = c * ∑ i, z i ^ 4 := by
     rw [mul_sum]
     refine sum_congr rfl fun i _ => ?_
-    rw [show |c ^ (1 / 4 : ℝ) * z i| ^ (4 : ℝ) = |c ^ (1 / 4 : ℝ) * z i| ^ 4 by exact_mod_cast Real.rpow_natCast _ 4,
-      Even.pow_abs (by decide), mul_pow, root hc]
+    rw [show |c ^ (1 / 4 : ℝ) * z i| ^ (4 : ℝ) = |c ^ (1 / 4 : ℝ) * z i| ^ 4 by
+        exact_mod_cast Real.rpow_natCast _ 4, Even.pow_abs (by decide), mul_pow, root hc]
   have le_of_root {s T : ℝ} (hs : 0 ≤ s) (hT : 0 ≤ T) (h : s ≤ T ^ 4) : s ^ (1 / 4 : ℝ) ≤ T :=
     le_of_pow_le_pow_left₀ (n := 4) (by norm_num) hT (by rwa [root hs])
   have hm := Real.Lp_add_le univ (fun i => c ^ (1 / 4 : ℝ) * x i) (fun i => c ^ (1 / 4 : ℝ) * y i)
@@ -92,7 +92,8 @@ lemma sum_add_four_le {c : ℝ} (hc : 0 ≤ c) (hX : 0 ≤ X) (hY : 0 ≤ Y) (hx
   simp only [← mul_add, key] at hm
   have nn (z : Fin n → ℝ) : 0 ≤ c * ∑ i, z i ^ 4 := mul_nonneg hc (sum_nonneg fun _ _ => by positivity)
   rw [← root (nn fun i => x i + y i)]
-  exact pow_le_pow_left₀ (by positivity) (hm.trans (add_le_add (le_of_root (nn x) hX hx) (le_of_root (nn y) hY hy))) 4
+  exact pow_le_pow_left₀ (by positivity)
+    (hm.trans (add_le_add (le_of_root (nn x) hX hx) (le_of_root (nn y) hY hy))) 4
 
 end Sums
 
@@ -251,7 +252,7 @@ lemma abs_err1_le (hb : Bounds θ α ν μ) (t : ℝ) :
     |err1 t θ| ≤ |t| * (√n * (|t| * (α ^ 2 * ν + n * ν))) := by
   rw [err1, abs_mul, abs_neg]
   exact mul_le_mul_of_nonneg_left (abs_sum_mul_le (Real.sqrt_nonneg _) (mul_nonneg (abs_nonneg t) hb.δ_nonneg)
-    (sum_tanh_sq_le _ |>.trans_eq (Real.sq_sqrt (Nat.cast_nonneg n)).symm) (sum_dtanh_sq_le hb t)) (abs_nonneg t)
+    (sum_tanh_sq_le_sqrt _) (sum_dtanh_sq_le hb t)) (abs_nonneg t)
 
 lemma Bounds.sum_sq_sq_le (hb : Bounds θ α ν μ) (hn : 0 < n) : ∑ i, (θ.v i ^ 2) ^ 2 ≤ (μ ^ 2 / √n) ^ 2 := by
   rw [div_pow, Real.sq_sqrt (Nat.cast_nonneg _), le_div_iff₀ (by exact_mod_cast hn), mul_comm, ← pow_mul]
@@ -311,7 +312,7 @@ lemma abs_err3_le (hb : Bounds θ α ν μ) (t : ℝ) : |err3 t θ| ≤ α * ν 
 
 lemma abs_err4_le (hb : Bounds θ α ν μ) (t : ℝ) : |err4 t θ| ≤ |t| * (√n * (|t| * (α * ν))) * ν ^ 2 := by
   have hY := mul_nonneg (abs_nonneg t) (mul_nonneg hb.α_nonneg hb.ν_nonneg)
-  have hS := abs_sum_mul_le (x := feat θ) (Real.sqrt_nonneg _) hY (sum_tanh_sq_le θ.u |>.trans_eq (Real.sq_sqrt (Nat.cast_nonneg n)).symm) (sum_dfeat_sq_le hb t)
+  have hS := abs_sum_mul_le (x := feat θ) (Real.sqrt_nonneg _) hY (sum_tanh_sq_le_sqrt θ.u) (sum_dfeat_sq_le hb t)
   rw [err4, abs_mul, abs_mul, abs_neg, abs_of_nonneg (sum_nonneg fun i _ => sq_nonneg (bpre θ i))]
   exact mul_le_mul (mul_le_mul_of_nonneg_left hS (abs_nonneg t)) (sum_bpre_sq_le θ hb.v_sq)
     (sum_nonneg fun _ _ => sq_nonneg _) (mul_nonneg (abs_nonneg t) (mul_nonneg (Real.sqrt_nonneg _) hY))
@@ -373,7 +374,7 @@ lemma opNormLe_disp (hb : Bounds θ α ν μ) (hn : 0 < n) (ht : n * |t| ≤ s) 
   set X := √(∑ j, x j ^ 2)
   have hX : ∑ j, x j ^ 2 = X ^ 2 := (Real.sq_sqrt (sum_nonneg fun _ _ => sq_nonneg _)).symm
   have hX0 : 0 ≤ X := Real.sqrt_nonneg _
-  have hdot := abs_sum_mul_le (x := feat θ) (Real.sqrt_nonneg _) hX0 (sum_tanh_sq_le θ.u |>.trans_eq (Real.sq_sqrt (Nat.cast_nonneg n)).symm) hX.le
+  have hdot := abs_sum_mul_le (x := feat θ) (Real.sqrt_nonneg _) hX0 (sum_tanh_sq_le_sqrt θ.u) hX.le
   have hf : ∑ i, (-(t * ∑ j, feat θ j * x j) * bpre θ i) ^ 2 ≤ (|t| * (√n * X) * ν) ^ 2 :=
     sum_sq_le_of_abs_le (fun i => by
       rw [abs_mul, abs_neg, abs_mul]
