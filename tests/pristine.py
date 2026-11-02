@@ -20,14 +20,15 @@ import torch
 MEMOS = frozenset({("tensor_engine.sampled_map", "_NULL_MAPS"), ("tensor_engine.constants", "_CORRELATIONS")})
 # keys that may appear without a patch (None: any): submodules of lazily importing packages (which may also wrap one
 # of their functions, as torch wraps `manual_seed` once it imports dynamo), an engine object's lazily cached attribute
-# (a `Mono`'s hash), copyreg's cache of a class's slot names
+# (a `Mono`'s hash), copyreg's cache of a class's slot names, an engine package's submodule (`ModuleType`: one bound
+# to a module, such as a `__main__` a test imports)
 _GROWING = (torch, torch.func, torch.linalg, numpy)
 _CLASS_CACHE = frozenset({"__slotnames__"})
 _MISSING = object()
 _ATOMIC = (int, float, complex, bool, str, bytes, type(None))
 
 _contexts: list = []                # (an engine context variable, its value at the snapshot)
-_watched: list | None = None        # (container, its keys or None for a list or set, its values, keys that may appear)
+_watched: list | None = None        # (container, its keys or None for a list or set, its values, what may appear)
 engine_names: dict[int, str] = {}     # id -> "module:attribute": the engine's module-level objects, by their name
 
 
@@ -87,7 +88,7 @@ def snapshot() -> None:
                              and not isinstance(x, types.FunctionType)):
             namespace = vars(x)
             seen.add(id(namespace))
-            watched.append(_entry(namespace, frozenset() if isinstance(x, types.ModuleType) else
+            watched.append(_entry(namespace, types.ModuleType if isinstance(x, types.ModuleType) else
                                   _CLASS_CACHE if isinstance(x, type) else None))
             stack.extend(namespace.values())
     _watched = watched
@@ -108,7 +109,9 @@ def holds() -> bool:
             if len(x) != len(values) or not all(map(operator.is_, x, values)):
                 return False
             continue
-        if len(x) != len(keys) and new is not None and not set(x).difference(keys) <= new:
+        if len(x) != len(keys) and new is not None and not (
+                all(isinstance(x[k], types.ModuleType) for k in set(x).difference(keys)) if new is types.ModuleType
+                else set(x).difference(keys) <= new):
             return False
         current = list(map(x.get, keys, itertools.repeat(_MISSING)))
         if not all(map(operator.is_, current, values)) and (new is not None or any(

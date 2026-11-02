@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import threading
+import types
 from dataclasses import replace
 
 import numpy as np
@@ -129,12 +130,16 @@ def test_every_kind_of_patch_breaks_the_fingerprint_until_it_is_undone(monkeypat
 
 def test_what_ordinary_use_changes_keeps_the_fingerprint(monkeypatch):
     """An interner's new key, a lazily cached hash, a library wrapping its own function (as torch wraps
-    `manual_seed` when it imports dynamo); an engine function wrapped the same way is a patch."""
+    `manual_seed` when it imports dynamo), a submodule bound to its package; any other new engine attribute, or an
+    engine function wrapped the same way, is a patch."""
     from tensor_engine import provenance
     provenance._SOURCES.bit("a key no test uses")
     hash(Mono.of(width=7, depth=3))
     monkeypatch.setattr(torch, "manual_seed", functools.wraps(torch.manual_seed)(lambda seed: None))
+    monkeypatch.setattr(provenance, "submodule", types.ModuleType("submodule"), raising=False)
     assert pristine.holds()
+    monkeypatch.setattr(provenance, "constant", 1, raising=False)
+    assert not pristine.holds()
     monkeypatch.setattr(solve, "_derive", functools.wraps(solve._derive)(lambda *a: None))
     assert not pristine.holds()
 
