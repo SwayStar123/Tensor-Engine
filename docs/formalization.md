@@ -266,7 +266,7 @@ Statement review (what each says; what it does not):
   The shipped engine supports this initialization and emits exponents (+1, 0, −1);
   `test_learning_rate_transfer_zero_readout.py` checks that bridge, not a Lean theorem about `derive_for`.
 - [x] **Proved in Lean:** on the Gaussian linear SP witness after one step training all three groups (target −1, interval [0,2]),
-  `SP.gaussian_sp_argmin_selection_contrast` proves the measurable smallest minimizer → 0 while the measurable
+  `SP.gaussian_sp_argmin_selection_contrast` proves (`IsLeast` / `IsGreatest` of the minimizer set) the measurable smallest minimizer → 0 while the measurable
   largest minimizer does not →P 0 (it is ≥ 1/100 with probability ≥ about 0.02). `gaussianMinArgmin_reciprocal_bound`
   gives P(minimizer > 1/n) → 0. The coefficient bounds behind both need n ≥ 10⁶ (`coefficient_bounds`).
   Collapse to zero therefore depends on the selection, against Hayou's `thm:std-noHP` (every argmin →P 0)

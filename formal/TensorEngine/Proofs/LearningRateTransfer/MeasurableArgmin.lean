@@ -99,6 +99,10 @@ theorem minArgmin_le (x : X) {η : ℝ} (hη : IsArgminOn (loss x) a b η) :
   dsimp [minArgmin]
   linarith
 
+theorem minArgmin_isLeast (x : X) :
+    IsLeast {η | IsArgminOn (loss x) a b η} (minArgmin loss a b x) :=
+  ⟨minArgmin_isArgmin hab hf x, fun _ hη => minArgmin_le hab hf x hη⟩
+
 theorem measurable_minArgmin [MeasurableSpace X] [OpensMeasurableSpace X] :
     Measurable (minArgmin loss a b) := by
   exact (measurable_maxArgmin (loss := fun x η => loss x (-η)) (neg_le_neg hab)
@@ -111,4 +115,5 @@ end TensorEngine.LearningRateTransfer
 #print axioms TensorEngine.LearningRateTransfer.maxArgmin_isArgmin
 #print axioms TensorEngine.LearningRateTransfer.measurable_maxArgmin
 #print axioms TensorEngine.LearningRateTransfer.minArgmin_isArgmin
+#print axioms TensorEngine.LearningRateTransfer.minArgmin_isLeast
 #print axioms TensorEngine.LearningRateTransfer.measurable_minArgmin

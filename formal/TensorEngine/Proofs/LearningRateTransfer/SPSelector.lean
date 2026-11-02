@@ -139,17 +139,20 @@ theorem gaussianMinArgmin_cvp_zero :
     simpa only [sub_zero, abs_of_nonneg hnonneg] using hbad
   exact hn.trans_le hbad'
 
-/-- On the Gaussian SP loss `initLoss` over `[0, 2]`, the smallest and the largest minimizer are both
-    measurable argmins; the smallest converges to 0 in probability, the largest does not. -/
+/-- On the Gaussian SP loss `initLoss` over `[0, 2]`, `gaussianMinArgmin` / `gaussianArgmin` are the measurable
+    smallest / largest minimizers; the smallest converges to 0 in probability, the largest does not. -/
 theorem gaussian_sp_argmin_selection_contrast :
     (∀ n, Measurable (gaussianMinArgmin n)) ∧
-      (∀ n Ws, IsArgminOn (initLoss n Ws) 0 2 (gaussianMinArgmin n Ws)) ∧
+      (∀ n Ws, IsLeast {η | IsArgminOn (initLoss n Ws) 0 2 η} (gaussianMinArgmin n Ws)) ∧
       (∀ n, Measurable (gaussianArgmin n)) ∧
-      (∀ n Ws, IsArgminOn (initLoss n Ws) 0 2 (gaussianArgmin n Ws)) ∧
+      (∀ n Ws, IsGreatest {η | IsArgminOn (initLoss n Ws) 0 2 η} (gaussianArgmin n Ws)) ∧
       CvP (fun n => matsLaw 13 n) gaussianMinArgmin 0 ∧
       ¬ CvP (fun n => matsLaw 13 n) gaussianArgmin 0 :=
-  ⟨gaussianMinArgmin_measurable, gaussianMinArgmin_isArgmin, gaussianArgmin_measurable,
-    gaussianArgmin_isArgmin, gaussianMinArgmin_cvp_zero, gaussianArgmin_not_cvp_zero⟩
+  ⟨gaussianMinArgmin_measurable,
+    fun n Ws => minArgmin_isLeast (by norm_num) (continuous_initLoss n) Ws,
+    gaussianArgmin_measurable,
+    fun n Ws => maxArgmin_isGreatest (by norm_num) (continuous_initLoss n) Ws,
+    gaussianMinArgmin_cvp_zero, gaussianArgmin_not_cvp_zero⟩
 
 end TensorEngine.LearningRateTransfer.SP
 
