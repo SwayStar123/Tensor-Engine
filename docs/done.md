@@ -1,12 +1,10 @@
 # Done
-- **Task 29 (2026-10-30/11-01): every rule in the rule language, four-channel Lean model.** 40 of 40 kinds in
-  the rule language. `rulelang` reads every input of a variable-arity op (`Each` / `Item`, `Str("slot")`; one gradient
-  per input as a `backward`), `EffectiveCount`, `Prune`, `Scale` by a claim coefficient, each input's copy deviation
-  and fixed sums along the op's `copy_axis` (`Deviation`, `OnCopies`, `FixedSums`, `DeviatingAlong`: hyper_residual,
-  mix), `Acting` with an input as its map, and the vocabulary these need. `Primitive.issues` carries the graph-only diagnostics. Lean routes a map's init and grown parts as
-  `rules.acting_routes` and carries prop and prop_grown separately; the differential test compares all four channels.
-  The stream's init-map part at alpha = 1 is bounded for Adam and Muon (`prenorm_stream_init_part_one`) only for
-  histories independent of the blocks' last init matrices: not a theorem about gradient training.
+- **Task 29 (2026-10-30/11-01): every rule in the rule language, four-channel Lean model.** 40 of 40 kinds. `rulelang`
+  gained variable-arity ops (`Each` / `Item`), copy-axis reads (`Deviation`, `OnCopies`, `FixedSums`), `Acting` with an
+  input as its map, `EffectiveCount`, `Prune`, claim-coefficient `Scale`; `Primitive.issues` carries graph-only
+  diagnostics. Lean carries prop and prop_grown separately (`rules.acting_routes`); the differential test compares all
+  four channels. The stream's init-map part at alpha = 1 is bounded for Adam and Muon (`prenorm_stream_init_part_one`)
+  only for histories independent of the blocks' last init matrices: not a theorem about gradient training.
 - **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
   only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
@@ -84,8 +82,9 @@
   coherent), each reading with its own assumption; depth_read routes its output terms and checks every logit change,
   including a random query's on a changed (unit) key.
   A grown-map response through a stream requires per-block action at most L^-1 (`forced_response_near_identity`,
-  proved, under the stated near-identity premise). Lean keeps 3 channels (decision B): `prop` reads max(PROP,
-  PROP_GROWN) independently; the gap is recorded in `docs/formalization.md`. Evidence: findings 2026-10-15.
+  proved, under the stated near-identity premise). Lean keeps 3 channels (decision B, superseded: task 29): `prop`
+  reads max(PROP, PROP_GROWN) independently; the gap is recorded in `docs/formalization.md`. Evidence: findings
+  2026-10-15.
 
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
