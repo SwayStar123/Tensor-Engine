@@ -1,4 +1,7 @@
 # Done
+- **Task 55, Gram CLT (2026-11-02).** Multi-input Gram fluctuations of layered programs jointly with the next layer's
+  statistics (`layered_gram_statistic_joint_clt`; MLP instance `mlp_gram_statistic_joint_clt`), from the Gaussian density,
+  the covariance gradient of a Gaussian mean and a vector delta method. Checked against the executed two-input MLP.
 - **Task 55 round 4 (2026-11-01).** One depth-l joint energy/next-statistic CLT (`layered_joint_energy_statistic_clt`;
   the two-layer theorem is its l = 1 instance) replaces the TwoStage / TwoLayer* stacks. Claim evaluators for the
   layered recursions, checked against the executed `GraphModel`'s seed variances and cross covariance.

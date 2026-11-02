@@ -1017,6 +1017,17 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `GraphModel` (2+tanh and linear, depths 1–3: seed variances and the cross covariance `dV_l`; zero cross
   covariance fails, and so does a recursion without `d²V` for cos and the linear chain, not for the 2+tanh energy,
   where `d²V` is ~0.1% of `V`).
+- Proved in Lean: multi-input Gram fluctuations of layered programs (k vectors per layer, one fresh Gaussian matrix
+  per layer, continuous polynomial-growth layer maps φ_(l,a) of the k preactivation coordinates). With
+  `K_(l+1) = E φ_l(U)φ_l(U)ᵀ`, `U ~ N(0, σ²K_l)`: `√n(Gram_l − K_l) ⇒ N(0, V_l)`, `V_(l+1) = C_l + J_l V_l J_lᵀ`
+  (`CLT.layered_gram_clt`), and jointly with tests ψ_t of the layer-(l+1) rows the covariance is
+  `[[V_l, V_l Jᵀ], [J V_l, C + J V_l Jᵀ]]` (`CLT.layered_gram_statistic_joint_clt`). `J` is the covariance gradient
+  `∂E ψ(N(0,S))/∂S_ab = ½ Cov(ψ(X), (S⁻¹X)_a (S⁻¹X)_b)`, proved for measurable polynomial-growth ψ at positive
+  definite S from the density (`CLT.gaussMean_hasGradientAt`, `CLT.multivariateGaussian_eq_withDensity`). Needs σ ≠ 0
+  and `K_0..K_l` positive definite; for the MLP (`CLT.mlp_gram_statistic_joint_clt`) this is discharged by linearly
+  independent inputs and a nonconstant φ. Singular kernels are not covered. Validated against the executed
+  `GraphModel` (two inputs, 2+tanh, l = 1, 2): Gram entries, `cos(t(u_0 − u_1))` (propagation-dominated; the
+  fresh-only control fails) and the cross covariance `V Jᵀ` (zero control fails).
 - Proved in Lean: fresh scalar/vector readouts of executed `GenX` programs (`CLT.network_joint_readout_clt_free`,
   `CLT.network_layer_clt_free`), including hidden reuse/transposes, singular kernels, and all moment-free programs;
   moment-dependent inputs require `RankStableG`. Covariance is `1[o=p] E[F_a(Z) F_b(Z)]` from `thetaStarG`/`zG`.

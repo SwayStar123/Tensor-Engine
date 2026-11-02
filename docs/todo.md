@@ -243,9 +243,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      nonzero propagated contribution beyond layer 1; the joint energy/next-statistic CLT is proved at every depth.
      The independence assumption in `moment_fluctuation`'s RMS for deeper-layer, growing-output zero-limit moments
      has neither a proof nor a counterexample.
-     Open: general layered programs (`layered_gram_statistic_joint_clt`, joint full empirical-Gram/next-statistic
-     fluctuations and matrix-covariance expansion, including singular kernels); multiple inputs and history statistics;
-     one SGD step (`sgd_fluctuation_expansion`, shared-weight update/readout terms); centered transpose statistics
+     Multi-input Gram fluctuations of layered programs, jointly with the next statistics, are proved
+     (`layered_gram_statistic_joint_clt`, nondegenerate kernels). Open: singular kernels (the covariance gradient needs
+     a density); history statistics (tests reading several layers' rows: a conditional Lindeberg step for independent,
+     non-identical summands, absent from Mathlib); one SGD step (`sgd_fluctuation_expansion`, shared-weight update/readout terms); centered transpose statistics
      (`resampling_fluctuation_expansion`, projection/Ż fluctuations); Berry–Esseen (`conditional_be_step`, conditional
      third moments and smoothing); growing-output moments,
      and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch

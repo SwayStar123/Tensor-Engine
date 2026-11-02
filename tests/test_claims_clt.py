@@ -15,8 +15,8 @@ import pytest
 import torch
 
 from tensor_engine import SGD, Graph, derive_for, parameterize
-from tensor_engine.claims import (INIT_MLP_READOUT_CLT, LAYERED_ENERGY_CLT, LAYERED_GRAM_STATISTIC_JOINT_CLT,
-                                  LAYERED_PSEUDOLIPSCHITZ_CLT)
+from tensor_engine.claims import (INIT_MLP_READOUT_CLT, LAYERED_ENERGY_CLT, LAYERED_PSEUDOLIPSCHITZ_CLT,
+                                  MLP_GRAM_STATISTIC_JOINT_CLT)
 from tensor_engine.init_law import InitLaw
 from tensor_engine.primitives.base import weight_std
 from tensor_engine.torch_model import GraphModel, Shape
@@ -419,7 +419,7 @@ def test_layered_gram_evaluator_matches_the_linear_chain():
     fresh = np.array([[kernel[a, c] * kernel[b, d] + kernel[a, d] * kernel[b, c] for c, d in product(range(2), repeat=2)]
                       for a, b in product(range(2), repeat=2)])
     for layer in range(4):
-        reading = LAYERED_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=lambda z: z, inputs=inputs, layer=layer,
+        reading = MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=lambda z: z, inputs=inputs, layer=layer,
                                                             tests=[lambda u: u[..., 0] * u[..., 1]])
         np.testing.assert_allclose(reading["kernel"], kernel, rtol=0, atol=1e-13)
         np.testing.assert_allclose(reading["variance"], layer * fresh, rtol=0, atol=1e-12)
@@ -429,7 +429,7 @@ def test_layered_gram_evaluator_matches_the_linear_chain():
 
 @pytest.mark.slow
 def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs():
-    """Two correlated inputs through the executed 2+tanh MLP against layered_gram_statistic_joint_clt (l = 1, 2): the
+    """Two correlated inputs through the executed 2+tanh MLP against mlp_gram_statistic_joint_clt (l = 1, 2): the
     Gram entries entering layers 2, 3, the multi-input test cos(t(u_0 - u_1)) of the next preactivations, whose
     variance is dominated by the propagated off-diagonal Gram fluctuation (the fresh-only control must fail), and the
     cross covariance (V Jᵀ) of the off-diagonal Gram entry with cos(t(u_0 + u_1) / 2) (the zero control must fail)."""
@@ -440,7 +440,7 @@ def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs():
     pairs = ((0, 0), (0, 1), (1, 1))
     targets, covariances = {}, []
     for l in (1, 2):
-        reading = LAYERED_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=lambda z: 2 + np.tanh(z), inputs=x.reshape(2, 2),
+        reading = MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=lambda z: 2 + np.tanh(z), inputs=x.reshape(2, 2),
                                                             layer=l, tests=list(tests.values()))
         joint = reading["covariance"]
         for a, b in pairs:
