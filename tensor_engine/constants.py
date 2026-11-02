@@ -105,11 +105,35 @@ def act_corr(fn: str, input_rms: float, rho: float) -> float:
     norm = act_rms(fn, r) ** 2
     if norm == 0:
         raise ValueError(f"act_corr is undefined for {fn}: activation second moment is zero")
-    return _act_corr_value(fn, f, r, rho, breaks, norm)
+    return _act_corr_value(fn, f, None, r, rho, breaks, norm)
 
 
-def _act_corr_value(fn: str, g, r: float, rho: float, breaks: tuple[float, ...], norm: float,
+def _central_difference(f, h: float):
+    """The central difference of ``f`` with step ``h``: the derivative the backward constants integrate."""
+    def g(x):
+        return (f(x + h) - f(x - h)) / (2 * h)
+    return g
+
+
+# (the arguments, the activation's breakpoints and the quadrature's constants) -> (correlation, the objects whose ids the
+# key holds, kept alive so no other object takes an id): every repeated `act_corr` / `act_corr_map` reading is computed once
+_CORRELATIONS: dict = {}
+
+
+def _act_corr_value(fn: str, f, h: float | None, r: float, rho: float, breaks: tuple[float, ...], norm: float,
                     operation: str = "act_corr") -> float:
+    """Correlation of ``g(r Z)``, g = f (``h`` None) or its central difference with step ``h``, memoised on everything
+    `_correlation` reads (``f`` by identity: a patched activation is another function)."""
+    kept = (f, _GL_NODES, _GL_WEIGHTS, quad)
+    key = (fn, h, r, rho, breaks, norm, operation, REGISTRY[fn].breakpoints, GL_ORDER, PANEL, TAIL, _INV_SQRT_2PI,
+           *map(id, kept))
+    if key not in _CORRELATIONS:
+        g = f if h is None else _central_difference(f, h)
+        _CORRELATIONS[key] = _correlation(fn, g, r, rho, breaks, norm, operation), kept
+    return _CORRELATIONS[key][0]
+
+
+def _correlation(fn: str, g, r: float, rho: float, breaks: tuple[float, ...], norm: float, operation: str) -> float:
     """Correlation of ``g(r Z)`` using feature-scaled panels split at its kinks."""
     mean = gaussian_mean(lambda z: g(r * z), feature=1.0 / r, breaks=breaks)
     if rho == 0:
@@ -195,10 +219,7 @@ def _act_corr_derivative(fn: str, input_rms: float, rho: float) -> float:
     f = ACTIVATIONS[fn]
     r = abs(input_rms)
     h = 1e-5
-
-    def g(x):
-        return (f(x + h) - f(x - h)) / (2 * h)
-
+    g = _central_difference(f, h)
     if r == 0:
         value = REGISTRY[fn].derivative_at_zero
         if value == 0:
@@ -209,7 +230,7 @@ def _act_corr_derivative(fn: str, input_rms: float, rho: float) -> float:
     norm = gaussian_mean(lambda z: g(r * z) ** 2, feature=1.0 / r, breaks=breaks)
     if norm == 0:
         raise ValueError(f"act_corr_map is undefined for {fn}: activation second moment is zero")
-    return _act_corr_value(fn, g, r, rho, breaks, norm, "act_corr_map derivative")
+    return _act_corr_value(fn, f, h, r, rho, breaks, norm, "act_corr_map derivative")
 
 
 def act_corr_map(fn: str, input_rms: float, derivative: bool = False):

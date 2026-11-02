@@ -168,9 +168,10 @@ def test_selected_signals_keep_their_scatter_through_an_entrywise_map(index, dat
     law = SKEWED_TARGETS if data else None
     graph, base = _selection_graph(index, between), {"in": 8, "width": 8, "classes": 4}
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rules = parameterize(derivation, ADAM)
     predicted = predict(graph, ADAM, base, {}, 4, 4, data=law).params[("W_in", 0)].law.delta.uses
     signals = np.stack([measure_signals(graph, ADAM, base, {}, batch=4, seq=4, seed=s, data=law,
-                                        derivation=derivation)["W_in"][0] for s in range(600)])
+                                        derivation=derivation, rules=rules)["W_in"][0] for s in range(600)])
     gram = np.einsum("sbth,scuh->sbctu", signals, signals) / signals.shape[-1]
     same = np.eye(4, dtype=bool)
     within, across = gram[:, same].mean(axis=1), gram[:, ~same].mean(axis=1)       # per seed (seed, 4, 4)
