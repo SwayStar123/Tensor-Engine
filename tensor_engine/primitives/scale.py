@@ -48,7 +48,7 @@ class Scale(Primitive):
     def keeps_entries(self, op):
         return True
 
-    def keeps_support(self, op):
+    def keeps_masked_scores(self, op):
         return not {"buffer", "table_value"} & op.attrs.keys() and op.attrs.get("base_factor", 1.0) > 0
 
     def netsor(self, op, ctx):

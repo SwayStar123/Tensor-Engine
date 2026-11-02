@@ -12,7 +12,7 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
-from .base import SHIFTS, Primitive, UnsupportedFirstStepError, PairCounts, pair_counts, passes
+from .base import SHIFTS, PairCounts, Primitive, UnsupportedFirstStepError, passes, restriction
 from .dependence import Gather
 
 
@@ -104,10 +104,11 @@ class Concat(Gather, Primitive):
         says nothing about it."""
         if op.attrs.get("along") != "positions":
             return None
-        parts = [pair_counts(x) for x in op.inputs]
+        parts = [restriction(x) for x in op.inputs]
         if any(part is None for part in parts):
             return None
-        return PairCounts(mono_max([part.keys for part in parts]), mono_max([part.queries for part in parts]))
+        return PairCounts(mono_max([part.keys for part in parts]), mono_max([part.queries for part in parts]),
+                          all(part.masked for part in parts))
 
     def carried(self, op):
         return op.inputs

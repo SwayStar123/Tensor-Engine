@@ -70,7 +70,7 @@ def test_readings():
     assert SINK_SOFTMAX_NORMALISATION.exponent(keys=k) == [-k]
     assert KEYMASK_RESTRICTION.exponent(x=v) == [v]
     assert KEYMASK_VISIBLE_COUNTS.exponent(seq=k, ratio=n) == [k - n]
-    assert KEYMASK_ATTENDING_COUNTS.exponent(queries=k) == [k]
+    assert KEYMASK_ATTENDING_COUNTS.exponent(window=n, queries=k) == [n, k]
 
 
 # ---------------------------------------------------------------- (b) the identities

@@ -441,14 +441,14 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
-    def keeps_support(self, op: Op) -> bool:
+    def keeps_masked_scores(self, op: Op) -> bool:
         """Whether each output entry is a function of the input entry at the same (query, key) place that keeps a masked
-        score (-inf) masked and a zero weight zero: the input's pair counts and key visibility pass through it."""
+        score (-inf) masked: a key restriction (`restriction`) and its noted visibility pass through it."""
         return False
 
     def pair_counts(self, op: Op) -> "PairCounts | None":
         """Which (query, key) pairs the op's pairwise output shows, as counts (a key mask, a softmax over keys, their
-        concatenation along keys); None: the op says nothing about it. A softmax built on such a tensor
+        concatenation along keys, dropout of weights); None: the op says nothing about it. A softmax built on such a tensor
         and an attend reading its probabilities take it as their ``keys`` / ``queries`` when not given
         (`Graph.softmax`, `Graph.attend`)."""
         return None
@@ -703,42 +703,53 @@ def weight_std(op: Op, ctx) -> float:
 
 
 class PairCounts(NamedTuple):
-    """How the keys each query sees (``keys``) and the queries that see each key (``queries``) grow."""
+    """How the keys each query sees (``keys``) and the queries that see each key (``queries``) grow; ``masked``: the
+    hidden pairs are masked scores (-inf, a key restriction), not zero weights."""
     keys: Mono
     queries: Mono
+    masked: bool = False
 
 
 def pair_counts(t) -> PairCounts | None:
-    """The pair counts of a pairwise tensor from the op that sets its support (`Primitive.pair_counts`, through ops
-    that keep it, `Primitive.keeps_support`), or None. Fails closed on an op that reads restricted pairs without saying
-    what it keeps."""
-    op = _support_source(t)
-    counts = _own_counts(op)
-    if op is not None and counts is None and any(_own_counts(_support_source(x)) for x in op.inputs):
-        raise ValueError(f"{op.output.name}: a {op.kind} of key-restricted scores or weights that neither keeps their "
-                         "support (`Primitive.keeps_support`) nor gives its own pair counts")
-    return counts
-
-
-def _support_source(t) -> Op | None:
-    """The op that sets ``t``'s support: its producer, through ops that keep the support (None: a graph input)."""
+    """The pair counts of a pairwise tensor from its producer (`Primitive.pair_counts`), or None."""
     from . import of
-    op = t.producer
-    while op is not None and of(op).keeps_support(op):
+    return None if t.producer is None else of(t.producer).pair_counts(t.producer)
+
+
+def score_source(scores) -> Op | None:
+    """The op that sets which ``scores`` are masked: their producer, through ops that keep masked scores masked
+    (`Primitive.keeps_masked_scores`); None: a graph input."""
+    from . import of
+    op = scores.producer
+    while op is not None and of(op).keeps_masked_scores(op):
         op = op.inputs[0].producer
     return op
 
 
-def _own_counts(op) -> PairCounts | None:
-    from . import of
-    return None if op is None else of(op).pair_counts(op)
+def restriction(scores) -> PairCounts | None:
+    """The pair counts a key restriction gives ``scores`` (`pair_counts` of their `score_source`), or None. Fails closed
+    on an op that reads masked scores but may unmask them (tanh(-inf) = -1, a negative scale, an added score)."""
+    op = score_source(scores)
+    counts = None if op is None else pair_counts(op.output)
+    if op is not None and counts is None and any(_masked(x) for x in op.inputs):
+        raise ValueError(f"{op.output.name}: a {op.kind} op reads masked scores but does not keep them masked "
+                         "(`Primitive.keeps_masked_scores`), so the keys its softmax sees are not derivable")
+    return counts
+
+
+def _masked(t) -> bool:
+    """Whether ``t``'s `score_source` is a key restriction (one op deep: never fails closed)."""
+    op = score_source(t)
+    counts = None if op is None else pair_counts(op.output)
+    return counts is not None and counts.masked
 
 
 def note_through(op: Op, ctx) -> None:
-    """Hand an op that keeps the support (`Primitive.keeps_support`) its input's prediction note (a key visibility)."""
+    """Hand an op that keeps masked scores masked its input's noted key visibility (`keymask.Visibility`)."""
     from . import of
-    if of(op).keeps_support(op) and op.inputs[0] in ctx.notes:
-        ctx.notes.setdefault(op.output, ctx.notes[op.inputs[0]])
+    from .keymask import Visibility
+    if of(op).keeps_masked_scores(op) and isinstance(ctx.notes.get(op.inputs[0]), Visibility):
+        ctx.notes[op.output] = ctx.notes[op.inputs[0]]
 
 
 def count_attrs(key_count) -> dict:

@@ -333,31 +333,45 @@ def test_attending_counts_are_the_executed_masks_column_counts(case):
         assert ops[name].attrs["queries"] == expected, name
 
 
-def _masked_then(op):
-    """``_keymask_graph("window")``'s scores, masked, then passed through ``op`` before a softmax and attend."""
+def _masked_then(op, weights=lambda g, p: p):
+    """A head over a growing sequence whose scores are masked to a window of 4, then passed through ``op`` before the
+    softmax, and its weights through ``weights`` before the attend."""
     g = Graph(seq=T)
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     q, k, v = (g.linear(h, hd, name) for name in ("W_q", "W_k", "W_v"))
     masked = g.keymask(g.contract(q, k, over=hd, name="scores"), "masked", "window", count=4)
-    probs = g.softmax(op(g, masked), "probs", mask="none")
-    return probs, g.attend(probs, v, "att")
+    g.loss(g.linear(g.attend(weights(g, g.softmax(op(g, masked), "probs", mask="none")), v, "att"), g.dim("c"), "out"))
+    return g, {o.output.name: o for o in g.ops}
 
 
 @pytest.mark.parametrize("op", [lambda g, s: g.scale(s, Mono.of(width=-1), "scaled"),
-                                lambda g, s: g.dropout(s, 0.1, "dropped")], ids=["scale", "dropout"])
-def test_pair_counts_pass_through_ops_that_keep_the_support(op):
-    """A positive scale or dropout keeps a masked score masked (`Primitive.keeps_support`): the softmax and attend after
-    it read the window's counts, not the graph's ``seq``."""
-    probs, att = _masked_then(op)
-    for tensor in (probs, att):
-        assert (tensor.producer.attrs["keys"], tensor.producer.attrs["queries"]) == (Mono(), Mono())
+                                lambda g, s: g.reshape(s, s.dims, "regrouped")], ids=["scale", "reshape"])
+def test_a_key_restriction_passes_through_ops_that_keep_masked_scores_masked(op):
+    """A positive scale or a feature regroup keeps a masked score masked (`Primitive.keeps_masked_scores`): the
+    contraction, softmax and attend read the window's counts, not the graph's ``seq``, and the predicted moments see
+    the window."""
+    g, ops = _masked_then(op)
+    for name in ("scores", "probs", "att"):
+        assert (ops[name].attrs["keys"], ops[name].attrs["queries"]) == (Mono(), Mono()), name
+    from tensor_engine.torch_model import GraphModel, Shape
+    d = derive_for(g, ADAM)
+    rms = GraphModel(g, d, parameterize(d, ADAM), Shape({"feats": 8, "hd": 8, "c": 4}, {"width": 1.0}, {}))\
+        .predicted_rms(16)
+    assert math.isfinite(rms["att"][0])
 
 
-def test_an_op_that_may_unmask_restricted_scores_fails_closed():
+def test_an_op_that_may_unmask_masked_scores_fails_closed():
     """tanh(-inf) = -1 makes a masked score visible again: a softmax over it has no derivable pair counts."""
-    with pytest.raises(ValueError, match="neither keeps their support"):
+    with pytest.raises(ValueError, match="does not keep them masked"):
         _masked_then(lambda g, s: g.act(s, "tanh", "capped"))
+
+
+def test_ops_on_attention_weights_do_not_fail_closed():
+    """Only masked scores fail closed: weights mixed or rescaled before the attend (weights added, as two softmaxes are
+    in differential attention) read no restriction and keep the attend's defaults."""
+    g, ops = _masked_then(lambda g, s: s, lambda g, p: g.add(p, p, "mixed"))
+    assert (ops["att"].attrs["keys"], ops["att"].attrs["queries"]) == (T, T)
 
 
 def test_only_a_top_k_mask_states_its_selection_assumptions():
@@ -423,7 +437,7 @@ def test_concat_along_positions_runs_on_activations_and_on_keys():
     from tensor_engine.primitives.keymask import conformance_graph
     g = conformance_graph()
     ops = {op.output.name: op for op in g.ops}
-    assert ops["scores"].kind == "concat" and of(ops["scores"]).pair_counts(ops["scores"]) == (Mono(), Mono())
+    assert ops["scores"].kind == "concat" and of(ops["scores"]).pair_counts(ops["scores"]) == (Mono(), Mono(), True)
     run = of(ops["scores"]).run
     a, b = torch.randn(2, 6, 6, 4), torch.randn(2, 6, 3, 4)            # pairwise: (batch, queries, keys, heads)
     assert run(ops["scores"], [a, b], None, None).shape == (2, 6, 9, 4)

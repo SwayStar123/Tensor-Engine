@@ -17,7 +17,8 @@ from ..errors import DerivationError
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from .base import Averaging, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys
+from .base import (Averaging, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
+                   pair_counts)
 from .softmax import (RowLaw, classified, first_step_visibility, plain_rows, row_law, softmax_of, visible_of,
                       visible_rows)
 
@@ -75,7 +76,7 @@ class Attend(Primitive):
         ``seq``); probs broadcast over v's trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
-        shown = visible_of(graph, probs, keys, queries)
+        shown = visible_of(graph, pair_counts(probs), keys, queries)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
                          **count_attrs(key_count))
 

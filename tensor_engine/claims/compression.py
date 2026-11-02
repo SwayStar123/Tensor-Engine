@@ -222,22 +222,26 @@ KEYMASK_VISIBLE_COUNTS = Claim(
 
 KEYMASK_ATTENDING_COUNTS = Claim(
     name="keymask_attending_counts",
-    used_by=("the keymask primitive's builder: the largest number of queries that see a key under a window or block "
-             "causality, which the keys' and values' gradient rules read (contract / attend ``queries``)"),
-    statement=("Over T positions, a causal window of w keys (key s visible to query t iff s <= t < s + w) shows key "
-               "s < T to exactly min(w, T - s) queries, at most min(w, T). Block causality (entry i visible to query t "
-               "iff floor(t / r) > i) shows entry i to exactly T - r (i + 1) queries t < T when r (i + 1) <= T: at "
-               "least T / 2 for r (i + 1) <= T / 2. Exponent reading: the largest column count, N^queries (a "
-               "window's min(w, Q), block causality's Q)."),
-    terms=((("queries", F(1)),),),
+    used_by=("the keymask primitive's builder: how the queries that see a key grow under a window or block causality, "
+             "which the keys' and values' gradient rules read (contract / attend ``queries``)"),
+    statement=("Over T queries, a causal window of w keys (key s visible to query t iff s <= t < s + w) shows key "
+               "s < T to exactly min(w, T - s) queries: at most min(w, T), and at least half of it for every key "
+               "s <= T / 2. Block causality (entry i visible to query t iff floor(t / r) > i) shows entry i to "
+               "exactly T - r (i + 1) queries when r (i + 1) <= T: at most T, and at least T / 2 for r (i + 1) <= "
+               "T / 2. So a constant fraction of the keys attains, and none exceeds, min(w, T) (a window) or T (block "
+               "causality). Exponent reading with w = N^window, T = N^queries: min(window, queries) (block "
+               "causality: window = queries)."),
+    terms=((("window", F(1)),), (("queries", F(1)),)),
     lean_identity="""
-(∀ (T s w : ℕ), s < T → ((Finset.range T).filter (fun t => s ≤ t ∧ t < s + w)).card = min w (T - s)) ∧
+(∀ (T s w : ℕ), s < T → ((Finset.range T).filter (fun t => s ≤ t ∧ t < s + w)).card = min w (T - s) ∧
+    min w (T - s) ≤ min w T ∧ (2 * s ≤ T → min w T ≤ 2 * min w (T - s))) ∧
   ∀ (T r i : ℕ), 0 < r → r * (i + 1) ≤ T →
-    ((Finset.range T).filter (fun t => i < t / r)).card = T - r * (i + 1)
+    ((Finset.range T).filter (fun t => i < t / r)).card = T - r * (i + 1) ∧
+      (2 * (r * (i + 1)) ≤ T → T ≤ 2 * (T - r * (i + 1)))
 """,
     lean_scaling="""
-∀ (N a : ℝ), 0 < N →
-  N ^ a = N ^ ({c0_queries} * a)
+∀ (N a b : ℝ), 1 ≤ N →
+  min (N ^ a) (N ^ b) = N ^ (min ({c0_window} * a) ({c1_queries} * b))
 """,
 )
 

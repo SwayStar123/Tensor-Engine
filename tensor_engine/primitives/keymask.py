@@ -38,7 +38,7 @@ from ..exponents import ONE, Mono, mono_max, mono_min
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import PairCounts, Primitive, pair_counts
+from .base import PairCounts, Primitive, restriction, score_source
 
 MODES = ("window", "blocks", "topk")
 
@@ -100,17 +100,18 @@ class Keymask(Primitive):
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
             default = count.size if isinstance(count, Dim) else ONE
         keys = default if keys is None else keys
-        producer = scores.producer
+        producer = score_source(scores)
         counts = {} if producer is None else producer.attrs
-        before = pair_counts(scores) or PairCounts(counts.get("keys", graph.seq), counts.get("queries", graph.seq))
+        before = restriction(scores) or PairCounts(counts.get("keys", graph.seq), counts.get("queries", graph.seq))
         if queries is None:
-            # top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure
-            found = (mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(positions=before.queries, top=default,
-                                                                  members=before.keys)) if mode == "topk" else
-                     mono_min([default, before.queries]) if mode == "window" else before.queries)
-            if not isinstance(found, Mono):
-                raise ValueError(f"keymask {name}: the queries seeing a key ({found}) grow differently by direction")
-            queries = found if mode == "topk" else KEYMASK_ATTENDING_COUNTS.exponent(queries=found)[0]
+            # top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure; a window by
+            # min(w, Q), block causality by Q (each attained by a constant fraction of the keys)
+            queries = (mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(positions=before.queries, top=default,
+                                                                   members=before.keys)) if mode == "topk" else
+                       mono_min(KEYMASK_ATTENDING_COUNTS.exponent(
+                           window=default if mode == "window" else before.queries, queries=before.queries)))
+            if not isinstance(queries, Mono):
+                raise ValueError(f"keymask {name}: the queries seeing a key ({queries}) grow differently by direction")
         if producer is not None and "keys" in producer.attrs:
             # the masked scores' gradient is zero: the contraction's backward sums over the visible pairs only
             producer.attrs.update(keys=keys, queries=queries)
@@ -128,7 +129,7 @@ class Keymask(Primitive):
                                   "ROUTED_EFFECTIVE_POSITIONS")                               # the counts
 
     def pair_counts(self, op):
-        return PairCounts(op.attrs["keys"], op.attrs["queries"])
+        return PairCounts(op.attrs["keys"], op.attrs["queries"], masked=True)
 
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
