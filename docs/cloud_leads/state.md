@@ -54,7 +54,14 @@ every line as predicted).
 | #79 | 56/P3 | VarDim real ratios: unconditional, one deterministic limit F (bridge reviewed, correct) | identification round running (`task56-identify`): witness + doc wording on #79, then F = E ψ(Z_ρ) on cl-vardim-ident |
 | #81 | 54 | symmetric block-depth-2 separation (statements sound) | fixed at 1d6ddbf73, code review clean; post-train-6 train with #77. Fold in: delete `wOf_meas` (StreamScale:380, callers → `measurable_wOf k i j`: StreamScale:402, InitLimit:1577, InitCausal:19/23, MeanLower:28); drop `DepthRay.SuffixBound` from HalfLinearTail:5 (confirm with `lean_imports --write`); move `opNormLe_neg` Trunc:103 → OpNorm |
 | #82 | 58 | Lean audit fixes: 14 real must-fix + 2 spot-check misses fixed; self-check closed 4 more (product change moments, moving-beta step bound, Adafactor/Adam-mini damping Lean); derivation golden unchanged | self-check done (1c032122); fresh review of its follow-up commits running; lands after #74 (HDEPTH Lean overlap) |
-| #86 | 56/P3b | **real-ratio VarDim Master Theorem with the limit identified**: `netsor_master_vardim_real_lipschitz` → E ψ(Z_ρ) (exact agreement at rational ρ, continuity incl. singular covariances, tanh witness at (√2, 1), engine test at an irrational shape) | statement review clean (should-fixes in eb7d8a1c: evaluator moved into the claim); #78 → #79 → #86 one train after train 6 (fold in: dedupe `tanh_continuous` in RealWitness.lean); follow-up: tp/program.py cannot express forward reuse of an Aᵀ output |
+| #86 | 56/P3b | **real-ratio VarDim Master Theorem with the limit identified**: `netsor_master_vardim_real_lipschitz` → E ψ(Z_ρ) (exact agreement at rational ρ, continuity incl. singular covariances, tanh witness at (√2, 1), engine test at an irrational shape) | statement review clean (should-fixes in eb7d8a1c: evaluator moved into the claim); #78 → #79 → #86 one train after train 6 |
+
+Running rounds (2026-11-02):
+- `task54-cleanups` on `cl-bd2-sym`: the three #81 cleanups, applied before the train.
+- `task56-dedupe` on `cl-vardim-ident`: the `tanh_continuous` dedupe.
+- `task55-gram` → `cl-clt-gram` (from `cl-clt`): `layered_gram_statistic_joint_clt` plus 55.md goals 1 and 4.
+- `tp-reuse-shape-path` → `cl-tp-reuse` (from `cl-vardim-ident`): tp/program.py forward reuse of Aᵀ outputs; the VarDim real test moves to the shape path.
+- Moonshots lead, 53 order-one (y = 1): stage 1 runs locally on `cl-lr53-o1`; the certificate waits on gpt-6-pro P4b.
 
 Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). Train 5a as #73 (769a9c263, 2026-11-02; Windows golden: 62 rms last-digit lines within the predicted 78). Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
