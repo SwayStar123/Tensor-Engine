@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 6%** (11399 of 181259 lines); **claim-count share: 20%** (144 of 713 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 19%** (34602 of 181259 lines).
+- **single-source (claims the engine reads): 6%** (11399 of 181247 lines); **claim-count share: 20%** (144 of 713 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 19%** (34602 of 181247 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 25%; 26% including TP. Generated Lean is not counted in those hand-written shares: 31312 lines, of which 19653 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,7 +70,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 6028 | 3.3% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 58990 | 32.5% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 58978 | 32.5% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 67972 | 37.5% | none (research) |
 | unreached | 1761 | 1.0% | none (no root uses it) |
 
@@ -85,7 +85,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | RuleCheck | 14219 | 97% | rule model | 0 / 8 | - | 73 (0) |
 | TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | AdamBatch | 5460 | 0% | research | 0 / 20 | - | 370 (0) |
-| Vardim | 5189 | 0% | extra | 0 / 18 | - | 205 (0) |
+| Vardim | 5177 | 0% | extra | 0 / 18 | - | 205 (0) |
 | BatchLimit | 4750 | 0% | research | 0 / 16 | - | 207 (0) |
 | TrainedStack | 4588 | 89% | rule model | 0 / 22 | - | 407 (0) |
 | AttentionLimit | 4232 | 0% | extra | 0 / 11 | - | 205 (0) |

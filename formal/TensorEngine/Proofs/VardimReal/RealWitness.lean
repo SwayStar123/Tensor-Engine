@@ -2,6 +2,7 @@
    (ρ_true / ρ_false) E[H tanh(1 + H)] / tanh 1 with H ~ N(0, tanh² 1). It is positive and depends on the ratios.
    Also witnesses for the identification lemmas. -/
 import Mathlib.Analysis.SpecialFunctions.Artanh
+import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.VardimReal.CfcPinv
 import TensorEngine.Proofs.VardimReal.IdentifyLemmas
 import TensorEngine.Proofs.VardimReal.RealRecursionStep
@@ -18,10 +19,6 @@ theorem tanh_strictMono : StrictMono Real.tanh := fun x y hxy => lt_of_not_ge fu
   rw [Real.artanh_tanh, Real.artanh_tanh] at h
   linarith
 
-theorem tanh_continuous : Continuous Real.tanh := by
-  simp_rw [funext Real.tanh_eq_sinh_div_cosh]
-  exact Real.continuous_sinh.div Real.continuous_cosh fun x => (Real.cosh_pos x).ne'
-
 theorem tanh_one_pos : 0 < Real.tanh 1 := by
   simpa using tanh_strictMono one_pos
 
@@ -35,7 +32,7 @@ theorem tanhCross_pos : 0 < tanhCross := by
     simpa using tanh_one_pos.ne'
   have hid : Integrable (fun x : ℝ => x) μ := (memLp_id_gaussianReal 1).integrable le_rfl
   have hm : Integrable (fun x : ℝ => Real.tanh (1 + x) * x) μ :=
-    hid.bdd_mul (c := 1) (tanh_continuous.comp (continuous_const.add continuous_id)).aestronglyMeasurable
+    hid.bdd_mul (c := 1) (ActLower.continuous_tanh.comp (continuous_const.add continuous_id)).aestronglyMeasurable
       (.of_forall fun x => (Real.abs_tanh_lt_one _).le)
   have hf : tanhCross = ∫ x, x * (Real.tanh (1 + x) - Real.tanh 1) ∂μ := by
     simp_rw [mul_sub]
@@ -115,7 +112,7 @@ theorem tanh_coefVec (hρ : ∀ c, 0 < ρ c) :
     obtain rfl := Subsingleton.elim i 0
     simp only [Stage.cross, Fin.val_zero, tanh_reverse_one_zero, ite_true, tanh_stageInput_one]
     exact tanh_expect_one ρ hρ (fun x => x * Real.tanh (1 + x))
-      (continuous_id.mul (tanh_continuous.comp (continuous_const.add continuous_id)))
+      (continuous_id.mul (ActLower.continuous_tanh.comp (continuous_const.add continuous_id)))
   have hw : (tanhSpec.stage ρ 1).cross tanhSpec 1 =
       (tanhSpec.stage ρ 1).gram tanhSpec 1 *ᵥ fun _ => tanhCross / Real.tanh 1 ^ 2 := by
     funext i

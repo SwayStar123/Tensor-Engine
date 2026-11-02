@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.VardimReal.Coupling
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
+import TensorEngine.Proofs.ElementwiseBasic
 import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.Tactic.FinCases
 
@@ -321,21 +321,12 @@ theorem execution_error_bound {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : ℝ}
   exact he.trans hb
 
 private theorem tanh_lipschitz (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := by
-  have hd : ∀ t : ℝ, HasDerivAt Real.tanh (1 / Real.cosh t ^ 2) t := by
-    intro t
-    convert (Real.hasDerivAt_sinh t).div (Real.hasDerivAt_cosh t) (Real.cosh_pos t).ne' using 1
-    · funext t
-      exact Real.tanh_eq_sinh_div_cosh t
-    · congr 1
-      nlinarith [Real.cosh_sq_sub_sinh_sq t]
-  have hb : ∀ t : ℝ, ‖1 / Real.cosh t ^ 2‖ ≤ 1 := by
-    intro t
-    rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
-    apply (div_le_one (by positivity)).2
-    nlinarith [Real.one_le_cosh t]
+  have hb : ∀ t : ℝ, ‖1 - Real.tanh t ^ 2‖ ≤ 1 := fun t => by
+    rw [Real.norm_eq_abs, abs_of_nonneg (by nlinarith [Real.tanh_sq_lt_one t])]
+    nlinarith [sq_nonneg (Real.tanh t)]
   simpa only [Real.norm_eq_abs, one_mul] using
     Convex.norm_image_sub_le_of_norm_hasDerivWithin_le
-      (fun t (_ : t ∈ Set.univ) => (hd t).hasDerivWithinAt)
+      (fun t (_ : t ∈ Set.univ) => (hasDerivAt_tanh' t).hasDerivWithinAt)
       (fun t (_ : t ∈ Set.univ) => hb t) (convex_univ : Convex ℝ (Set.univ : Set ℝ))
       (Set.mem_univ y) (Set.mem_univ x)
 
