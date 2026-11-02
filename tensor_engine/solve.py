@@ -49,7 +49,6 @@ constraints and assumptions and computes backward (gradient) scales.
 """
 from __future__ import annotations
 
-from contextlib import ExitStack
 from contextvars import ContextVar
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
@@ -835,63 +834,61 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                            if read.divisor and read.input_index is not None)
         xs = [fwd[t] for t in op.inputs]
         ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
-        claims = ExitStack()
-        used = claims.enter_context(claims_used())
-        term_reads = claims.enter_context(claim_terms_used())
-        ctx.used_known = False
-        raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
-        forward_terms = [ctx.sound(t) for t in raw_forward_terms]
-        ctx.operands = None
-        forward_frozen = ctx.used_known
-        # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
-        claims_attained = not any(claim.unattained for claim in used)
-        affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
-        forward_metadata[out] = (op, affine_terms, list(term_reads), claims_attained)
-        if (_unattained_inputs(graph, op, used) or any(t.name in ctx.bounded for t in op.inputs)):
-            ctx.bounded.add(out.name)
-        init_zero[out] = primitives.of(op).forward_zero(
-            op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)
-        forward_terms_of[out] = forward_terms
-        if out in imposed_ancestors:
-            path_inputs = [forward_alternatives[t] for t in op.inputs]
-            forward_alternatives[out] = _forward_paths(op, forward_terms, path_inputs)
-        for index in op.attrs.get("imposed_scale_inputs", ()):
-            if init_zero[op.inputs[index]]:        # exactly zero at init (a zero-init writer): no scale to impose
-                continue
-            terms = forward_alternatives[op.inputs[index]]
-            if (op.param is not None and index in primitives.of(op).parameter_scaled_inputs(op)
-                    and live[name].sigma is not None):
-                terms = [term + live[name].sigma for term in terms]
-            parameters = sorted({var.owner for term in terms for var, coefficient in term.coeffs
-                                 if var.kind == "sigma" and coefficient})
-            label = "parameter" if len(parameters) == 1 else "parameters"
-            suffix = f" ({label} {', '.join(repr(name) for name in parameters)})" if parameters else ""
-            why = f"{op.kind} op {out.name!r} has imposed scale on input {index}{suffix}"
-            imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in terms), why)))
-        exact_inputs = [exact[t] for t in op.inputs]
-        exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
-        exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
-        if exact[out] is not None:
-            ctx.divisors[out.name] = exact[out]
-        if out in graph.unit_tensors:
-            # "Exactly unit" is also a lower bound, which upper-bound variables cannot express.
-            # Use the exact expression when there is one, else the previous solve's exact scales.
-            if exact[out] is None:
-                fallback = rules.forward(op, [known.get(t.name, x) for t, x in zip(op.inputs, xs)], live.get(name), ctx)
-                if len(fallback) != 1:
-                    raise DerivationError(f"unit scale of {out.name} needs a single-term forward rule")
-                ctx.frozen = True               # built from the previous solve's scales
-                ctx.le(-fallback[0], ONE, f"{out.name} is exactly unit scale at init")
-                ctx.frozen = False
-            else:
-                ctx.le(-exact[out], ONE, f"{out.name} is exactly unit scale at init")
-        ctx.frozen = forward_frozen
-        fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init")
-        ctx.frozen = ctx.used_known = False
-        delta_before = len(used)
-        terms = _delta_terms(op, xs, change, live.get(name), frozen.get(name), ctx)
-        ctx.frozen = ctx.used_known
-        claims.close()
+        with claims_used() as used, claim_terms_used() as term_reads:      # reset however the op's rules end
+            ctx.used_known = False
+            raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
+            forward_terms = [ctx.sound(t) for t in raw_forward_terms]
+            ctx.operands = None
+            forward_frozen = ctx.used_known
+            # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
+            claims_attained = not any(claim.unattained for claim in used)
+            affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
+            forward_metadata[out] = (op, affine_terms, list(term_reads), claims_attained)
+            if (_unattained_inputs(graph, op, used) or any(t.name in ctx.bounded for t in op.inputs)):
+                ctx.bounded.add(out.name)
+            init_zero[out] = primitives.of(op).forward_zero(
+                op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)
+            forward_terms_of[out] = forward_terms
+            if out in imposed_ancestors:
+                path_inputs = [forward_alternatives[t] for t in op.inputs]
+                forward_alternatives[out] = _forward_paths(op, forward_terms, path_inputs)
+            for index in op.attrs.get("imposed_scale_inputs", ()):
+                if init_zero[op.inputs[index]]:        # exactly zero at init (a zero-init writer): no scale to impose
+                    continue
+                terms = forward_alternatives[op.inputs[index]]
+                if (op.param is not None and index in primitives.of(op).parameter_scaled_inputs(op)
+                        and live[name].sigma is not None):
+                    terms = [term + live[name].sigma for term in terms]
+                parameters = sorted({var.owner for term in terms for var, coefficient in term.coeffs
+                                     if var.kind == "sigma" and coefficient})
+                label = "parameter" if len(parameters) == 1 else "parameters"
+                suffix = f" ({label} {', '.join(repr(name) for name in parameters)})" if parameters else ""
+                why = f"{op.kind} op {out.name!r} has imposed scale on input {index}{suffix}"
+                imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in terms), why)))
+            exact_inputs = [exact[t] for t in op.inputs]
+            exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
+            exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
+            if exact[out] is not None:
+                ctx.divisors[out.name] = exact[out]
+            if out in graph.unit_tensors:
+                # "Exactly unit" is also a lower bound, which upper-bound variables cannot express.
+                # Use the exact expression when there is one, else the previous solve's exact scales.
+                if exact[out] is None:
+                    fallback = rules.forward(op, [known.get(t.name, x) for t, x in zip(op.inputs, xs)], live.get(name),
+                                             ctx)
+                    if len(fallback) != 1:
+                        raise DerivationError(f"unit scale of {out.name} needs a single-term forward rule")
+                    ctx.frozen = True               # built from the previous solve's scales
+                    ctx.le(-fallback[0], ONE, f"{out.name} is exactly unit scale at init")
+                    ctx.frozen = False
+                else:
+                    ctx.le(-exact[out], ONE, f"{out.name} is exactly unit scale at init")
+            ctx.frozen = forward_frozen
+            fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init")
+            ctx.frozen = ctx.used_known = False
+            delta_before = len(used)
+            terms = _delta_terms(op, xs, change, live.get(name), frozen.get(name), ctx)
+            ctx.frozen = ctx.used_known
         # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`).
         attained = not _unattained_inputs(graph, op, used)
         if not attained:

@@ -117,22 +117,22 @@ class InitStructure:
         for o in graph.ops:
             if o.param is not None:
                 users.setdefault(o.param.name, []).append(o)
-        self._sources: dict[int, frozenset[str]] = {}
+        self._sources: dict[Op, frozenset[str]] = {}
         for block in roles.blocks(graph).values():
-            inside = {id(o) for o in block.ops}
+            inside = set(block.ops)
             sources = frozenset(name for name, uses in users.items()
-                                if all(id(o) in inside for o in uses) and name not in graph.depth_tied
+                                if all(o in inside for o in uses) and name not in graph.depth_tied
                                 and self.fresh(uses[0].param)
                                 and not any(primitives.of(o).constant_param for o in uses))
-            self._sources.update(dict.fromkeys(inside, sources))
-        self._met: dict[int, frozenset[str]] = {}
+            self._sources.update(dict.fromkeys(block.ops, sources))
+        self._met: dict[Op, frozenset[str]] = {}
         # the ops that renormalise a nonzero quantity (not eps-dominated, `Primitive.eps_dominated`) and meet their
         # structural conditions: a greatest fixed point, from the candidates down (`renormalised` reads the set)
-        self._renormalising = {id(o) for o in graph.ops if primitives.of(o).renormalises_output(o)
+        self._renormalising = {o for o in graph.ops if primitives.of(o).renormalises_output(o)
                                and not primitives.of(o).eps_dominated(o, [self.zeros[t.name] for t in o.inputs])}
         failing = True
         while failing:
-            failing = {id(o) for o in graph.ops if id(o) in self._renormalising
+            failing = {o for o in graph.ops if o in self._renormalising
                        and not all(holds(o, self) for holds in self._conditions(o).values())}
             self._renormalising -= failing
 
@@ -150,7 +150,7 @@ class InitStructure:
         """The per-layer random weights of op's repeated block (none outside one): randomly initialised (not zero,
         constant or pretrained), used only in the block and not shared across depth, so flipping one's sign is an exact
         symmetry of every layer's init law and the block's parities are every layer's."""
-        return self._sources.get(id(op), frozenset())
+        return self._sources.get(op, frozenset())
 
     def renormalised(self, t) -> bool:
         """Whether ms(t) is bounded below per draw by construction: t is nonzero at init and its producer renormalises
@@ -162,8 +162,8 @@ class InitStructure:
         if primitives.of(op).stream_role == "start":
             updates = [o for o in self.graph.ops
                        if primitives.of(o).stream_role == "update" and self.graph.stream_of(o.output) is t]
-            return self.renormalised(op.inputs[0]) and all(id(o) in self._renormalising for o in updates)
-        return id(op) in self._renormalising
+            return self.renormalised(op.inputs[0]) and all(o in self._renormalising for o in updates)
+        return op in self._renormalising
 
     def _conditions(self, op: Op) -> dict:
         return {name: holds for key, conditions in STRUCTURAL.items() if key[0] == op.kind
@@ -171,9 +171,9 @@ class InitStructure:
 
     def met(self, op: Op) -> frozenset[str]:
         """The structural side conditions of op's kind that op meets."""
-        if id(op) not in self._met:
-            self._met[id(op)] = frozenset(name for name, holds in self._conditions(op).items() if holds(op, self))
-        return self._met[id(op)]
+        if op not in self._met:
+            self._met[op] = frozenset(name for name, holds in self._conditions(op).items() if holds(op, self))
+        return self._met[op]
 
     def readings(self) -> tuple:
         """What attained structural entries rest on (`positivity.READINGS`): stated where some op meets all of an
