@@ -441,7 +441,7 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
-    contracts_pairs: bool = False          # a pairwise contraction: its backward sums over the pairs read (`read_pairs`)
+    contracts_pairs: bool = False          # a pairwise contraction: its backward sums over the pairs read
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
@@ -780,9 +780,9 @@ def _union(op, parts, elementwise) -> PairCounts | None:
 
 
 def _reached(t, gradient: bool = True):
-    """The contractions (`Primitive.contracts_pairs`) a read of ``t`` reaches, each with the pair counts the nearest
-    key mask on the way shows (None: every pair; the outermost wins), back through the inputs ops pass pairs from (`Primitive.pair_inputs`;
-    ``gradient``: only those they send a gradient to, `Primitive.backward_zero`)."""
+    """The contractions (`Primitive.contracts_pairs`) a read of ``t`` reaches, each with the pair counts the key masks
+    on the way show (None: every pair; several: the fewest), back through the inputs ops pass pairs from
+    (`Primitive.pair_inputs`; ``gradient``: only those they send a gradient to, `Primitive.backward_zero`)."""
     from . import of
     seen, stack = set(), [(t, None)]
     while stack:
@@ -797,8 +797,8 @@ def _reached(t, gradient: bool = True):
             continue
         passed = primitive.pair_inputs(op)
         stopped = _stopped(op) if gradient and passed else [False] * len(op.inputs)
-        if len(passed) == 1:
-            shown = shown or primitive.pair_counts(op)      # a key mask restricts its scores; a join passes on
+        if len(passed) == 1 and primitive.pair_counts(op) is not None:     # a key mask; a join passes them on
+            shown = _tighter(shown, primitive.pair_counts(op), op)
         stack.extend((op.inputs[i], shown) for i in passed if not stopped[i])
 
 
@@ -832,23 +832,26 @@ def read_by(op) -> None:
 
 def read_pairs(t) -> None:
     """Record a read of ``t``: each contraction behind it sums its gradient over the union of the pairs its reads see
-    (the largest counts; through a key mask the mask's pairs, capped by the contraction's own, else all of them)."""
+    (the largest counts; through key masks their pairs, `Keymask.keymask` caps them by the contraction's own)."""
     for op, shown in _reached(t):
-        own = own_counts(op)
-        shown = own if shown is None else PairCounts(_capped(shown.keys, own.keys), _capped(shown.queries, own.queries))
+        shown = shown or own_counts(op)
         current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
                                                                 mono_max([op.attrs["queries"], shown.queries]))
         if not isinstance(current.keys, Mono) or not isinstance(current.queries, Mono):
             raise ValueError(f"{op.output.name}: its readers' pair counts {current} grow differently by direction")
-        op.own_pairs = own
+        op.own_pairs = own_counts(op)
         op.attrs.update(keys=current.keys, queries=current.queries)
 
 
-def _capped(count: Mono, own: Mono) -> Mono:
-    """``count`` capped by a contraction's own ``own`` where they compare on every ray (else ``count``, an upper bound
-    on what the read sees)."""
-    capped = mono_min([count, own])
-    return capped if isinstance(capped, Mono) else count
+def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
+    """The pairs both an outer restriction (``shown``) and a mask's ``counts`` show: the fewest."""
+    if shown is None:
+        return counts
+    tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]), True)
+    if not isinstance(tighter.keys, Mono) or not isinstance(tighter.queries, Mono):
+        raise ValueError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
+                         "by direction")
+    return tighter
 
 
 def _own(t, masked: bool) -> PairCounts | None:

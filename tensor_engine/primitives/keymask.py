@@ -49,16 +49,33 @@ SELECTION_FIXED = Stated(
     "output by the weights of the swapped keys, ~ 1/keys each) are not modelled. The selector itself receives no "
     "gradient through the selection (exact: the selection is piecewise constant in it)")
 
+MASK_WITHIN_KEYS = Stated(
+    "mask within its keys",
+    "a key mask whose count (a window's w, a top-k's k) grows along other axes than the keys or queries it restricts "
+    "is read with its own count: the mask is taken to be no wider than those keys (min(w, K) = w), as in every "
+    "traced build")
+
+
+
+def _within(count, bound, within: dict):
+    """``count`` capped by the ``bound`` it restricts; where they grow along different axes, ``count`` itself
+    (MASK_WITHIN_KEYS, flagged in ``within``)."""
+    capped = mono_min([count, bound])
+    if isinstance(capped, Mono):
+        return capped
+    within["within_keys"] = True
+    return count
 
 class Keymask(Primitive):
     kind = "keymask"
     affine = True
     first_step_excluded = None
 
-    assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
+    assumes = (SELECTION_FIXED, BALANCED_EXPOSURE, MASK_WITHIN_KEYS)
 
     def stated(self, op, assumptions=None):
-        return self.assumes if op.attrs["mode"] == "topk" else ()     # both are about the top-k selection
+        selection = (SELECTION_FIXED, BALANCED_EXPOSURE) if op.attrs["mode"] == "topk" else ()
+        return selection + ((MASK_WITHIN_KEYS,) if op.attrs.get("within_keys") else ())
 
     builders = ("keymask",)
 
@@ -99,22 +116,23 @@ class Keymask(Primitive):
             if count is None:
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
             default = count.size if isinstance(count, Dim) else ONE
-        earlier = restriction(scores)
-        before = earlier or unrestricted_pairs(graph, scores)
-        # an earlier mask may show fewer keys; top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under
-        # balanced exposure; a window by min(w, Q), block causality by Q (each attained by a constant fraction of keys)
+        before = restriction(scores) or unrestricted_pairs(graph, scores)
+        # top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure; a window by
+        # min(w, Q), block causality by Q (each attained by a constant fraction of keys); none exceeds the keys and
+        # queries it restricts (an earlier mask's, else the contraction's own)
+        within = {}
         if keys is None:
-            keys = default if earlier is None else mono_min([default, earlier.keys])
+            keys = _within(default, before.keys, within)
         if queries is None:
-            queries = (mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(positions=before.queries, top=default,
-                                                                   members=before.keys)) if mode == "topk" else
-                       mono_min(KEYMASK_ATTENDING_COUNTS.exponent(
-                           window=default if mode == "window" else before.queries, queries=before.queries)))
+            queries = (_within(mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(
+                positions=before.queries, top=default, members=before.keys)), before.queries, within) if mode == "topk"
+                else _within(*KEYMASK_ATTENDING_COUNTS.exponent(
+                    window=default if mode == "window" else before.queries, queries=before.queries), within))
         if not all(isinstance(count, Mono) for count in (keys, queries)):
             raise ValueError(f"keymask {name}: its counts ({keys}, {queries}) grow differently by direction")
         inputs = (scores,) if selector is None else (scores, selector)
         return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, queries=queries, count=count,
-                         block=block)
+                         block=block, **within)
 
     # ----- theory: the identity on the visible scores ----------------------------------------------------------------
     # the change: the visible scores' (the selection is held fixed over a step, SELECTION_FIXED); the gradient: the

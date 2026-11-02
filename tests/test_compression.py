@@ -471,6 +471,45 @@ def test_a_read_never_widens_a_contraction_past_its_own_pairs():
     assert scores.producer.attrs["keys"] == Mono()
 
 
+def test_a_mask_is_capped_by_the_keys_it_restricts():
+    """A growing window over one key shows each query one key: the mask, its softmax and the contraction read 1."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores", keys=Mono())
+    probs = g.softmax(g.keymask(scores, "m", "window", count=g.dim("w", seq=1)), "probs", mask="none")
+    assert scores.producer.attrs["keys"] == probs.producer.attrs["keys"] == g.tensors["m"].producer.attrs["keys"] == Mono()
+
+
+def test_a_mask_growing_along_other_axes_than_its_keys_states_it_fits():
+    """A window growing with width over keys growing with seq: its own count, under the stated MASK_WITHIN_KEYS."""
+    from tensor_engine.primitives.keymask import MASK_WITHIN_KEYS
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    mask = g.keymask(scores, "m", "window", count=g.dim("w", width=1)).producer
+    assert mask.attrs["keys"] == Mono.of(width=1)
+    assert MASK_WITHIN_KEYS in of(mask).stated(mask)
+    fixed = g.keymask(scores, "n", "window", count=2).producer
+    assert MASK_WITHIN_KEYS not in of(fixed).stated(fixed)
+
+
+def test_a_mask_over_a_joined_mask_reads_each_parts_fewest_pairs():
+    """An outer top-k over a window of seq^1/4 joined with unmasked keys: the window's contraction keeps seq^1/4."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q = g.linear(h, hd, "W_q")
+    local = g.contract(q, g.linear(h, hd, "W_k"), over=hd, name="local")
+    memory = g.contract(q, g.linear(h, hd, "W_m"), over=hd, name="memory")
+    joined = g.concat([g.keymask(local, "w", "window", count=g.dim("w", seq=F(1, 4))), memory], (), "joined",
+                      along="positions")
+    selector = g.contract(q, q, over=hd, name="sel")
+    g.softmax(g.keymask(joined, "k", "topk", selector=selector, count=g.dim("k", seq=F(1, 2))), "probs", mask="none")
+    assert local.producer.attrs["keys"] == Mono.of(seq=F(1, 4))
+
+
 def test_explicit_keys_under_an_earlier_mask_are_kept():
     g = Graph(seq=T)
     hd = g.dim("hd")

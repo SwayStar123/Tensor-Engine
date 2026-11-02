@@ -40,13 +40,14 @@ class Attend(Primitive):
         return ((1, 0),)
 
     def declared_regime_reads(self, op):
+        from . import of as primitive_of
         # covers only scores that are a contraction behind a softmax; other score producers are not read
         softmax = softmax_of(op.inputs[0])
         if softmax is None:
             return ()
         scores = softmax.inputs[0]
         contract = scores.producer
-        if contract is None or contract.kind != "contract":
+        if contract is None or not primitive_of(contract).contracts_pairs:
             return ()
         contracted, retained = total_size(contract.attrs["over"]), total_size(scores.dims)
         if not any(power > 0 and retained.get(axis) == 0 for axis, power in contracted.powers):
