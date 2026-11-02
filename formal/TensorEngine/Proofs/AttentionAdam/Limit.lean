@@ -264,7 +264,7 @@ lemma measurable_nSc : Measurable fun a => nSc (W a) (H a) :=
 omit hV hO hv in
 lemma measurable_nP : Measurable fun a => nP (W a) (H a) :=
   measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun q =>
-    (softmax_pl p q).continuous.measurable.comp ((measurable_pi_apply p).comp (measurable_nSc hQ hK hH))
+    (AttnNet.softmaxRow_pl p q).continuous.measurable.comp ((measurable_pi_apply p).comp (measurable_nSc hQ hK hH))
 
 omit hO hv in
 lemma measurable_nA : Measurable fun a => nA (W a) (H a) := by

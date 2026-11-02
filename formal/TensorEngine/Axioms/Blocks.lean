@@ -158,7 +158,7 @@ namespace TensorEngine
 #print axioms Blocks.chol_idG
 #print axioms Blocks.CvP.comp_pi
 #print axioms Blocks.CvP.comp_within
-#print axioms Blocks.CvP.nonneg
+#print axioms Programs.CvP.nonneg
 #print axioms Blocks.rg_joint_law
 #print axioms Blocks.rg_rows
 #print axioms Blocks.rg_qkv
@@ -181,7 +181,7 @@ namespace TensorEngine
 #print axioms Blocks.plx_gqHead
 #print axioms Blocks.block_master_pw
 #print axioms Blocks.kinksOK_of_block
-#print axioms Blocks.kink_lift_iff
+#print axioms Programs.GenX.NonSmooth.kink_lift
 #print axioms Blocks.asmMap_ptAt
 #print axioms Blocks.pwFun_eE
 #print axioms Blocks.pwFun_eEψ
@@ -229,7 +229,7 @@ namespace TensorEngine
 #print axioms Blocks.normGate_hasDerivAt
 #print axioms Blocks.adjointM
 #print axioms Blocks.mxStep_grad
-#print axioms Blocks.pi_null_of_sections
+#print axioms Programs.GenX.NonSmooth.pi_null_of_sections
 #print axioms Blocks.mt_tie_null
 #print axioms Blocks.mt_preact_null
 #print axioms Blocks.moe_step_grad_ae

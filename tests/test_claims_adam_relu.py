@@ -23,9 +23,9 @@ import math
 import numpy as np
 import torch
 
-from tensor_engine.claims import (ADAM_RELU_NONDEGENERATE, ADAM_RELU_OUTER_PAIR, ADAM_RELU_T_STEPS_LIMIT,
+from tensor_engine.claims import (ADAM_RELU_NULL_H2, ADAM_RELU_OUTER_PAIR, ADAM_RELU_T_STEPS_LIMIT,
                                   ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0, ADAM_RELU_NULL_H1,
-                                  ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC)
+                                  ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC, ADAM_RELU_SQUARED)
 
 from .adam_programs import BETAS, D, EPS0, ETA, T, SingleInputMlp, adam_hist, o_instr
 from .tp_helpers import _limit_m
@@ -35,10 +35,18 @@ _prog, _run_exec, _steps = PROGRAM.prog, PROGRAM.run_exec, PROGRAM.steps
 
 
 def test_claims_have_no_exponent_reading():
-    for claim in (ADAM_RELU_OUTER_PAIR, ADAM_RELU_NONDEGENERATE, ADAM_RELU_T_STEPS_LIMIT,
+    for claim in (ADAM_RELU_OUTER_PAIR, ADAM_RELU_NULL_H2, ADAM_RELU_T_STEPS_LIMIT,
                   ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0, ADAM_RELU_NULL_H1,
-                  ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC):
+                  ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC, ADAM_RELU_SQUARED):
         assert claim.terms == () and claim.lean_scaling is None
+
+
+def test_squared_claim_is_the_one_step_nonzero_target_case():
+    """`adam_relu_squared` is stated at T = 1 with the squared loss ℓ' = f − y and the hypothesis y ≠ 0 (its identity
+    binds T, the loss and y; the T ≥ 2 case is not claimed)."""
+    identity = " ".join(ADAM_RELU_SQUARED.lean_identity.split())
+    assert identity.startswith("∀ (y η β₁ β₂ ε : ℝ), y ≠ 0 → ")
+    assert "let T := 1 " in identity and "(fun f => f - y)" in identity
 
 
 def test_executed_program_is_the_shipped_adam_run():

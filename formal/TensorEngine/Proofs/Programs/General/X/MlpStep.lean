@@ -140,6 +140,15 @@ lemma zG_first_use {k : ℕ} (hk : ∀ s < k, mat s ≠ mat k) :
       rw [this, ih (restP θ) (Fin.init e), pg_restP θ 0 hm hm]
       rfl
 
+/-- The G-var of a first use u whose input is the constant 1 is its own Gaussian coordinate in the limit row map. -/
+lemma zG_first_unit {K u : ℕ} (hmat : ∀ s < u, mat s ≠ mat u) (hcls : ∀ t < u, cls mat tr t ≠ cls mat tr u)
+    (hin : ∀ m v, σ u * φ u m v = 1) {m : ℕ} (hm : u + 1 ≤ m) (ξ : Fin m → ℝ) :
+    zG mat tr σ φ m (thetaStarG mat tr σ φ ψ K m) ξ ⟨u, hm⟩ = ξ ⟨u, hm⟩ := by
+  have hg : gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) u u = 1 := by
+    unfold gramG inpM
+    simp [hin]
+  rw [zG_first_use mat tr σ φ hmat m hm, pivotStar_first mat tr σ φ ψ hm hcls, hg, Real.sqrt_one, one_mul]
+
 /-- E[ξ_j F(ξ)] = 0 when F does not depend on ξ_j (F pseudo-Lipschitz): integrate ξ_j out. -/
 lemma integral_coord_mul_eq_zero {k : ℕ} (j : Fin k) {F : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hF : PseudoLipschitz F L p) (hind : ∀ ξ x, F (Function.update ξ j x) = F ξ) :
@@ -272,14 +281,6 @@ lemma jointPL_mlpPsi (ha : Lip act) (hd : Lip dact) (hl : Lip dl) : JointPL (mlp
 
 variable (act dact dl)
 
-/-- The limit Gram entry of a constant-one input is 1. -/
-lemma gramG_mlp_one {K k : ℕ} (hk : k ≠ 3 ∧ k ≠ 5 ∧ k ≠ 6) :
-    gramG mlpMat mlpTr (fun _ => 1) (mlpPhi act dact dl ρ s η) k
-      (thetaStarG mlpMat mlpTr (fun _ => 1) (mlpPhi act dact dl ρ s η) (mlpPsi act dact dl ρ s η) K k) k k = 1 := by
-  unfold gramG inpM
-  simp only [dif_pos le_rfl, mlpPhi, if_neg hk.1, if_neg hk.2.1, if_neg hk.2.2, mul_one]
-  simp
-
 lemma mlp_first_cls {u : ℕ} (hu : u = 0 ∨ u = 2 ∨ u = 3 ∨ u = 5) : ∀ t < u, cls mlpMat mlpTr t ≠ cls mlpMat mlpTr u := by
   intro t ht
   rcases hu with rfl | rfl | rfl | rfl <;> interval_cases t <;> decide
@@ -292,10 +293,9 @@ lemma mlp_first_use {u : ℕ} (hu : u = 0 ∨ u = 2) : ∀ t < u, mlpMat t ≠ m
 lemma zG_mlp_first {K m u : ℕ} (hu : u = 0 ∨ u = 2) (hm : u + 1 ≤ m) (ξ : Fin m → ℝ) :
     zG mlpMat mlpTr (fun _ => 1) (mlpPhi act dact dl ρ s η) m
       (thetaStarG mlpMat mlpTr (fun _ => 1) (mlpPhi act dact dl ρ s η) (mlpPsi act dact dl ρ s η) K m) ξ ⟨u, hm⟩
-      = ξ ⟨u, hm⟩ := by
-  rw [zG_first_use _ _ _ _ (mlp_first_use hu) m hm,
-    pivotStar_first _ _ _ _ _ hm (mlp_first_cls (by rcases hu with h | h <;> simp [h])),
-    gramG_mlp_one act dact dl ρ s η (by rcases hu with rfl | rfl <;> decide), Real.sqrt_one, one_mul]
+      = ξ ⟨u, hm⟩ :=
+  zG_first_unit _ _ _ _ _ (mlp_first_use hu) (mlp_first_cls (by rcases hu with h | h <;> simp [h]))
+    (fun m v => by rcases hu with rfl | rfl <;> simp [mlpPhi]) hm ξ
 
 variable {act dact dl}
 

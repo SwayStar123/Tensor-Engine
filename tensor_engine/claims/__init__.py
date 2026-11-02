@@ -64,6 +64,16 @@ from . import shift_exp
 from . import net_law
 from . import lora_onset
 from . import lipschitz
+from . import no_rank
+from . import programs_as
+from . import universality
+from . import adam_net, transformer_adam
+from . import depth_ray
+from . import rates_general
+from . import soundness
+from . import adam_sde
+from . import adam_sde_limit
+from . import adam_sde_variants
 from . import uniform_in_time
 from . import stream_transport
 from .act_lower import *         # noqa: F401,F403
@@ -129,6 +139,17 @@ from .shift_exp import *  # noqa: F401,F403
 from .net_law import *  # noqa: F401,F403
 from .lora_onset import *  # noqa: F401,F403
 from .lipschitz import *  # noqa: F401,F403
+from .no_rank import *  # noqa: F401,F403
+from .programs_as import *  # noqa: F401,F403
+from .universality import *  # noqa: F401,F403
+from .adam_net import *  # noqa: F401,F403
+from .transformer_adam import *  # noqa: F401,F403
+from .depth_ray import *  # noqa: F401,F403
+from .rates_general import *  # noqa: F401,F403
+from .soundness import *  # noqa: F401,F403
+from .adam_sde import *  # noqa: F401,F403
+from .adam_sde_limit import *  # noqa: F401,F403
+from .adam_sde_variants import *  # noqa: F401,F403
 from .uniform_in_time import *  # noqa: F401,F403
 from .stream_transport import *  # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
@@ -142,8 +163,9 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              trained_deep, trained_attention, prenorm_limit, attention_heads, trained_stack,
                              adam_positions, recurrence, streammix, routing, update_norms, compression, depthmix,
                              blocks, step_constants, position_pairing, capture, post_filter, attention_ball, shift_exp,
-                             net_law, lora_onset, lipschitz, uniform_in_time,
-                             stream_transport)}
+                             net_law, lora_onset, lipschitz, no_rank, programs_as, universality, adam_net,
+                             transformer_adam, depth_ray, rates_general, soundness, adam_sde, adam_sde_limit,
+                             adam_sde_variants, stream_transport, uniform_in_time)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

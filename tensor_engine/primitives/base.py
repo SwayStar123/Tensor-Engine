@@ -67,6 +67,7 @@ from ..assumptions import Stated
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono
+from ..netsor import Outside
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -489,6 +490,13 @@ class Primitive:
         """Whether an axis-sum of the output has the entries' two-sided scale."""
         return False
 
+    def coherence_sign(self, op: Op, own: bool) -> str | None:
+        """Why this op can flip the sign of a change's terms along a readout's init weight, so that its coherence
+        coefficient cancels at particular base constants (`assumptions.readout_coherence`); None: it keeps every
+        term's sign at every constant. ``own``: a trained matrix other than the readout reads the output, so its own
+        update reads x . x' (`provenance.coherent_readouts`)."""
+        return f"{self.kind} has no sign rule"
+
     def equivariant_at(self, op: Op) -> bool:
         """`equivariant` for this op (a variant of the kind may not be)."""
         return self.equivariant
@@ -578,11 +586,13 @@ class Primitive:
         unit scaling, else the op's base gain) x scale, drawn from ``ctx.init_law`` (`init_law`; each group member's
         out x in matrix is one orthogonal draw)."""
         import torch
-        from ..init_law import InitLaw, matrices, orthogonal_
+        from ..init_law import InitLaw, matrices, orthogonal_, uniform_
+        std = base_std(op, ctx) * scale
         if ctx.init_law == InitLaw.ORTHOGONAL:
-            return orthogonal_(torch.empty(shape), base_std(op, ctx) * scale,
-                               *matrices(op.param, ctx.numel, _stored_transposed(op)))
-        return torch.randn(shape) * base_std(op, ctx) * scale
+            return orthogonal_(torch.empty(shape), std, *matrices(op.param, ctx.numel, _stored_transposed(op)))
+        if ctx.init_law == InitLaw.UNIFORM:
+            return uniform_(torch.empty(shape), std)
+        return torch.randn(shape) * std
 
     def base_gain(self, op: Op, ctx) -> float:
         """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base
@@ -638,6 +648,12 @@ class Primitive:
         """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
         them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound."""
         return False
+
+    # ----- the NETSOR view (`netsor`, `min_width`) ----------------------------------------------------------------
+    def netsor(self, op: Op, ctx):
+        """The op at init as a `netsor` instruction (``ctx``: the execution context at the shape), or `netsor.Outside`
+        with the reason it is none (the default: only the ops a width theorem is stated for override it)."""
+        return Outside(f"{self.kind} {op.output.name!r}: not a NETSOR instruction at init")
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:

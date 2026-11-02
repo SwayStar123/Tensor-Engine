@@ -59,6 +59,33 @@ theorem ms_smul (n : ℕ) (k : ℝ) (x : Fin n → ℝ) : ms n (fun i => k * x i
 
 theorem ms_zero' (n : ℕ) : ms n (fun _ => 0) = 0 := by simp [ms, Ops.meanSquare_eq]
 
+/-- The normalised inner product Σ u_i w_i / n. -/
+noncomputable def crossN {n : ℕ} (u w : Fin n → ℝ) : ℝ := (∑ i, u i * w i) / n
+
+theorem ms_add_smul (n : ℕ) (k : ℝ) (x b : Fin n → ℝ) :
+    ms n (fun i => x i + k * b i) = ms n x + k ^ 2 * ms n b + 2 * k * crossN x b := by
+  simp only [ms, Ops.meanSquare_eq, crossN]
+  have e : ∑ i, (x i + k * b i) ^ 2 = ∑ i, x i ^ 2 + k ^ 2 * ∑ i, b i ^ 2 + 2 * k * ∑ i, x i * b i := by
+    simp only [Finset.mul_sum, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  rw [e]
+  ring
+
+/-- The executed RMS norm's mean square: ms(N x) = ms x / (ms x + ε). -/
+theorem ms_rmsnorm (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (x : Fin n → ℝ) :
+    ms n (Ops.rmsnorm eps x) = ms n x / (ms n x + eps) := by
+  have h0 : 0 ≤ ms n x + eps := add_nonneg (ms_nonneg n x) heps
+  have e : ∀ i, Ops.rmsnorm eps x i = x i / Real.sqrt (ms n x + eps) := fun i => by
+    rw [Ops.rmsnorm_apply]
+  have hs : ∀ v : Fin n → ℝ, ms n v = (∑ i, v i ^ 2) / n := fun v => Ops.meanSquare_eq n v
+  rw [hs (Ops.rmsnorm eps x)]
+  simp only [e, div_pow, Real.sq_sqrt h0]
+  rw [← Finset.sum_div, div_div, mul_comm, ← div_div, hs x]
+
+theorem ms_rmsnorm_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (x : Fin n → ℝ) : ms n (Ops.rmsnorm eps x) ≤ 1 := by
+  rw [ms_rmsnorm n eps heps]
+  exact div_le_one_of_le₀ (by linarith) (add_nonneg (ms_nonneg n x) heps)
+
 /-- **The coherent depth sum** (Cauchy–Schwarz): ms(Σ_{l<j} v_l) ≤ j Σ_{l<j} ms v_l, for any vectors. -/
 theorem ms_sum_range_le (n j : ℕ) (v : ℕ → Fin n → ℝ) :
     ms n (fun i => ∑ l ∈ range j, v l i) ≤ j * ∑ l ∈ range j, ms n (v l) := by

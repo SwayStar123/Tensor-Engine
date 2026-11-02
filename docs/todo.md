@@ -121,35 +121,127 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
+   - Almost-sure convergence (task 39, `claims/programs_as.py`): done for general NETSOR⊤ (O(n⁻²)), NETSOR⊤+
+     under summable zero-pivot events, NETSOR⊤+ with no rank hypothesis for `StableLipAt` nonlinearities (degree-1
+     tests), the MLP programs incl. `_free`, executed networks, blocks. Open: (i) JointPL outside `StableLipAt` and
+     tests of degree > 1 under in-probability `RankStableG` only; first missing lemma: rated higher-moment closeness
+     of executed and frozen G-vars, ∀ r, CvI I (avg ‖P_i − F_i‖^(2r)) 0 (the operator-norm bound gives only r = 1,
+     and running both programs as one doubled program makes it rank unstable); (ii) a.s. for the other frozen-route
+     and piecewise limits (Adam, Muon, batch, NormAdam, attention, `netsor_piecewise_master_theorem`, the
+     fixed-fan-in `training_*`) and a rank-free block analogue; (iii) O(n^-q) for every q and TP4b's a.s.
+     Õ(n^-1/2); (iv) the remaining copies of the in-probability induction (`General/RowCvp`, `General/X/MRowCvp`,
+     `Transpose`, `NonSmooth`, `cvp_norm_parG(M)`, `Stab.gvars_msApprox`) are not yet `ProbRate` instances, and
+     `Exec.netLawD_run_bad` repeats `NetLaw/Transport.netLaw_tendsto_unused`'s read-off;
+   - **Engine soundness (task 43, `Soundness/`; `docs/formalization.md`).** Proved at every depth (`stage1_all`) for
+     strictly increasing C¹ φ, odd or one-signed, one step, plus the shipped-lr facts at x* (`shipped_xstar`). Open:
+     (i) more than one step, batches, the shipped lr in the lexicographic part (it does not transfer, findings
+     2026-11-01), the shipped step's desiderata at x* (needs the gradient-RMS ratio to converge in probability);
+     (ii) activations: relu (kink: needs a no-atom route), gelu / silu (non-monotone: new integral sign proofs);
+     monotone φ taking both signs without being odd is false at one constant; (iii) residual depth α, other
+     optimizers, other graph classes (`EndGoal` is a schema); (iv) the `LocPolyF` adapter (`RatesJoint.lean`):
+     restate `LocPoly` for `Fin r` parameters so it can go; (v) `keeps_sign` is False for one-sided / blocked SOAP
+     (u·sign(v)ᵀ on paper, but no executed step to check it against).
+   - About 200 other claim `statement`s are over 1500 characters (`claims/*.py`, e.g. norm_limit, prenorm_limit,
+     residual_limit, trained_*, attention_*, muon_batch), mostly proof sketches the Lean module docs already
+     carry: trim them as #51's Adam / Muon / batch claims were (scope, hypotheses, engine tie, one "not covered" line).
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
      batch (any inputs, cancelling classes included), NormAdam (ε_norm ≥ 0; ε_norm = 0 needs |act| ≥ m > 0 on a
-     half-line) and attention (every S, d, T, loss with Lipschitz ℓ', row averages; `attention_adam_limit`,
-     `attention_adam_avg_limit`). Open: ε → 0 (Adam's update is Lipschitz in the history only for ε > 0) and degree ≥ 2
-     tests (TailUI, below);
-   - Muon limits need no pivot or input condition either, given ε0 > 0 or τ*_w > 0 (at ε0 = 0 only under `*_pivots`; frozen route; act, act', ℓ' Lipschitz, act' bounded,
-     ε0 > 0 or τ*_w > 0), batch and B = 1, trained averages included. Open: ε0 = 0 without τ*_w > 0 (Newton–Schulz
-     is discontinuous at a vanishing Gram; findings 2026-10-29);
+     half-line, `norm_mlp_adam_eps0_limit`) and attention (every S, d, T, loss with Lipschitz ℓ', row averages;
+     `attention_adam_limit`, `attention_adam_avg_limit`). Open: degree ≥ 2 tests of h2_t without pivots (TailUI, below);
+   - Muon limits need no pivot or input condition either, given ε0 > 0 or τ*_w > 0 (at ε0 = 0 only under `*_pivots`;
+     frozen route; act, act', ℓ' Lipschitz, act' bounded), batch and B = 1, trained averages included. ε0 = 0
+     without τ*_w > 0 can fail: a single one-step witness (act = id, squared loss, target 0) has no limit (`muon_eps0_degenerate_no_limit`, network law
+     `muon_eps0_network_law`, `muon_tau_alternative_needed`), and there the limit program does not determine the
+     executed limit (`muon_eps0_degenerate_undetermined`). The boundary is not characterised: τ*_w > 0 is sufficient,
+     not necessary (ℓ' ≡ 0 converges);
+   - Adam ε → 0: ε > 0 cannot be dropped in general (one witness: tanh, squared loss with target 0, T = 1; no limit at
+     ε = 0 though every ε > 0 gives 0; `adam_eps0_degenerate_no_limit`, `adam_eps0_network_law`; ℓ' ≡ 0 converges).
+     Done: at T = 1 and ε = 0 the limit exists when ℓ'(0) ≠ 0 and act, act' vanish only on null sets (the sign update is
+     a piecewise program, `netsorPW_master_frozen`; network law in the same claim, `adam_eps0_one_step_limit`).
+     Open: T ≥ 2 (Adam's m̂/√v̂ of a longer history is not of product form). Missing: an a.e. version of
+     `Outer.outer_lln` / `OuterClose` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with
+     (ρ⊗ρ){a⊙b = 0} = 0;
    - batch pivots, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
      zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
      the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
-     ReLU batches: no pivot condition (`batch_relu_mlp_t_steps`, piecewise frozen route); conditional on `KinksOK`, which has no Lean
-     witness for any `BatchLimit.Cfg` (so the conclusion may be vacuous); open: that proof (missing: a no-atom proof for
-     the second and later forward uses of a step; round 3's `relu_t_kinksOK` is for its own one-input program);
-   - Adam + ReLU (`adam_relu_*`, one input): `NonDegenerateG` and the no-atom conditions are proved
-     (`adam_relu_t_steps_limit_momentum`); its ℓ' ≠ 0, η ≠ 0 are what the `KinksOK` proof needs, so the piecewise
-     frozen route would remove no hypothesis. Open: a batch Adam + ReLU program (`KinksOK` as for batch SGD);
+     ReLU batches: no pivot condition (`batch_relu_mlp_t_steps`, piecewise frozen route). `KinksOK` is discharged
+     under nonzero inputs plus FwdFresh and BwdFresh, pivot-like conditions on the limit Cholesky factor, sufficient
+     only (`batch_relu_kinks_ok`, `batch_relu_mlp_t_steps_fresh`, `batch_relu_network_law_fresh`); at T = 1 it holds
+     iff every input is nonzero (`batch_relu_kinks_ok_one_step`, `_one_step` limits and network law). Freshness is
+     witnessed for B = 1 at every T, B = 2 at T = 1 (not needed there) and B = 2 orthogonal inputs at T = 2
+     (`wit2Cfg`, `batch_relu_fresh_witness`: the first witness where the `_fresh` limits are new). Open:
+     (i) non-orthogonal B ≥ 2, T ≥ 2 witness, first gap `zG_update_later` (proposed name): moving ξ_j shifts a later
+     same-class G-var z_i by L_ij λ_j L_jj Δ when no direction between j and i reads ξ_j; a two-coordinate direction
+     that moves z_(b1) against z_(b0) so h1_2 stays fixed needs it (cholL(f3, f3) ≠ 0);
+     (ii) freshness-free T ≥ 2, missing `relu_batch_rows_pl` (proposed): ξ ↦ h1F(eg(zE a ξ))(eg(mst a)) s and h2F are
+     continuous, positively 1-homogeneous and piecewise linear on a finite polyhedral fan (moments and ℓ'(m*) are
+     constants), and `relu_batch_rows_not_flat` (proposed): no linear piece of h1_s or h2_s vanishes on a nonempty
+     open cone. The second is the gap: freshness fails when a step cancels (observed, not proved) (a repeated input with ±labels, or
+     ℓ'_b(f*_(t,b)) = 0), and nothing in the repo excludes an exact cancellation on a cone;
+   - Adam + ReLU: the instance act' = step(var 0) of the act-generic limits (MLP, batch, NormAdam; frozen piecewise
+     route, no pivots; act unbounded, act' any bounded Lipschitz piecewise expression without atoms, `KinkFree`).
+     Done: one input (`adam_relu_t_steps_limit_momentum`); batch Adam under pairwise disjoint nonzero input supports,
+     a proof device (`adam_batch_relu_limit_disjoint`, `NullTop` by relu pivots, one-hot witness), other batches
+     conditional on `NullTop` (`adam_batch_relu_limit`, `adam_batch_relu_limit_network_law`); NormAdam with a trained
+     or a gain-only (η = 0, η_G ≠ 0) net for ε_norm ≥ 0 (`norm_mlp_adam_relu_*`); network laws. The devices need ℓ' ≠ 0
+     only at the limit outputs, so the squared loss with a nonzero target meets them at T = 1
+     (`adam_relu_squared`; f*_0 = 0); for T ≥ 2 later outputs would have to avoid the target. Open: dropping ℓ' ≠ 0
+     (first gap: the forward pivot of fI t when ℓ'(f*_(t-1)) = 0); `NullTop` for overlapping supports (the disjointness
+     device fails, counter-direction x_b = (1, 1), w ∝ (1, −1)); batch Adam at T = 1 for any nonzero inputs, missing
+     `adam_batch_null_h2_one` (proposed): P(h2*_(1,b) = 0) = 0. Unlike SGD's private `null_h2_one`, the readout
+     coordinate enters nonlinearly, h2*_(1,b) = ℓ_b + ξ_d GD_b − η ∫ adS₁(ξ_d κ_b) y_b dρ, so it needs Adam-layout ports
+     of `zdot_step0` / `zE_fwd_ind` / `zdot_bwd` and `outer_halfline_analytic` (proposed: x ↦ ∫ adS₁(xκ) y dρ is
+     real-analytic on each open half-line and → 0 at 0). T ≥ 2 additionally needs no atom of h2*_(t,b), where ξ_d enters
+     through v_(t-1) = ξ_d − η Σ adS(…); no lemma identified;
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
-   - **Parked 2026-10-22:** TailUI (degree ≥ 2 tests) for Adam's h2_t, δh2_t. Partial results: fixed-threshold scalar
-     products and finite sums are done, and the loss coefficient's fixed-threshold premise is proved under `Reg` alone
-     (`adam_loss_scalar_bound`). The frozen program would satisfy TailUI, but mean-square closeness does not transfer
-     it. h2_t and δh2_t still
-     need a structure-sensitive moment bound for their dependent executed actions `W x/√n`; bounded coordinates of an
-     arbitrary matrix-dependent `x` do not suffice (aligning `x` with `m=o(n)` row sums makes the empirical q-th moment
-     grow as `(n/m)^(q-1)`). Blocking lemma:
-     `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
-     `gvarsT ... (AdamMlp.Xexec c)`.
-   - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 done): ε_norm = 0 needs act bounded away from 0 on a
-     half-line (a proof device for a δ-uniform moment floor); relu (`KinksOK`); batch > 1;
+   - NETSOR⊤+ without rank stability (task 40, `claims/no_rank.py`): for jointly PL programs every degree ⇔ `MomBdd`
+     (G-vars and inputs), and `ZdotMom` ⇒ `MomBdd`; both proved under `RankStableOpp` (every program using each matrix
+     in one orientation, every rank-stable one) and for one μP SGD step (`netsor_mlp_sgd_step_all_degrees`). Open: (a)
+     the first missing lemma, conjectured, not shown necessary (Ż terms could cancel): JointPL φ ψ → `NoRank.ZdotMom mat
+     tr (xM σ φ ψ) K` (`NoRank/Zdot.lean`), i.e. bounded moments of every Ż term ⟨a_t, x̃^k⟩_n q_t (a_t the executed
+     answer of use t, q_t its unit direction, k a later use of the opposite class). Outside `RankStableOpp` it fails
+     term-wise when t, or an earlier use of t's class, has a zero limit pivot and a nonzero empirical one: q_t can be
+     spiky (tent of width |m − m*|; T ≥ 2 SGD steps with ℓ'(f*) = 0 are the training instance), while √n |⟨a_t, x̃^k⟩_n|
+     stays O(1) in numerics (`tests/test_claims_no_rank.py`). Sufficient, both proposed: (M1) |⟨a_t, x̃^k⟩_n| ≤ B_n (π_t
+     + n^(−1/2)) with B_n tight (π_t the empirical pivot) and (M2) bounded moments of π_t q_t. TP3's NoRS proof has the
+     same gap (findings 2026-10-31). (b) The mean-square stable route (`MsStab`, not jointly PL) gets every degree only
+     from `MomBdd`, proved there only with one orientation per matrix; with transposes it reduces to `ZdotMom` as well
+     (input mean squares are bounded with no orientation hypothesis, `bddInProb_ms_xin_stable`, so `momBdd_of_zdotMom`
+     and `stable_master_all_degrees` compose); open even for rank-stable programs, since `RankStableOpp` ⇒ `ZdotMom`
+     uses joint PL;
+   - **Parked 2026-10-22:** TailUI (degree ≥ 2 tests) for Adam's h2_t. Done: δh2_t and every non-h2 quantity at every
+     degree under `Reg`; h2_t (t ≥ 1) under nonzero transposed pivots, and for the whole class of
+     `adam_transposed_pivots` (`adam_net_avg_all_degrees` (3), tanh witness (4), network law
+     `adam_net_avg_all_degrees_network_law`). `Reg` bounds act, so relu, SiLU and GELU are outside regardless; the pivot
+     route covers injective act with act' ≠ 0 (tanh, logistic, erf). Open: h2_t pivot-free, which only adds bounded
+     non-injective act or act' with zeros. Missing lemma `adam_fwd_gvar_mom` (proposed name, not a declaration): the
+     2r-th empirical moment of the forward G-var W_0 x1_t/√n is bounded in probability without bounding the inverse
+     empirical pivots of the transposed uses, a finite-width Stein / CLT-rate bound (mean-square closeness to the
+     frozen program transfers no higher moment).
+   - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 and relu done): ε_norm = 0 needs act bounded away from 0 on a
+     half-line (a proof device for a δ-uniform moment floor). Open: batch > 1. First missing piece is the program, not a
+     lemma: `NormAdamBatch.Cfg` (proposed; per-example moments μ_(t,b), τ_(t,b); the gain's and W's batch-mean Adam
+     outer terms in the `AdamBatch.pairP` form) and its executed identity, the analogue of `adam_batch_executed`. For
+     relu with a trained gain the shared gain g_t moves with every example's backward coordinate, so earlier same-step
+     forward inputs move along every candidate coordinate; missing is a no-atom argument for h2*_(t,b) that avoids a
+     fresh Cholesky coordinate (cf. the ξ_d-section argument above);
+   - Unify the Adam program forks onto `AdamNet` (task 44's generic IR, the target; none of the four forks is ported
+     yet: `Programs/Adam`, `AdamBatch`, `NormAdam`, `AttentionAdam`: `Consistent` up to 79% identical; `zV`,
+     `PairHyp`, `pw_idealZ`, `KinksBelow`, `kinkFree_step_iff` / `NullTop`, `genPW_rowF/G`, `piv_all` ×3, the rowF / rowG
+     by-cases) and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu
+     work added `RowPW` / `IdealPW` / `Exist` to each;
+   - Universality beyond Gaussian init (done: `docs/formalization.md` "L4 — universality"). Open, each with its first
+     missing lemma there: relu² outside layered programs; rectangular hidden matrices; Lipschitz φ under finite moments;
+     relu SGD; Adam, Muon, norm and attention training; a nonzero trained-output limit; Haar with transposes (free
+     probability). Vector-like parameters are not universal (limits change), so never provable.
+   - Finite-width rates (task 46; formalization.md "L4 — rates"). Usable proved widths exist for chains and residual
+     MLPs at init. Open: pre-norm residual (missing: an inverse-moment bound E 1/ms(h) for the normalised stream);
+     attention at init (positions share matrices: a Cholesky coupling with pivots, and softmax reads width moments);
+     log(1/δ) (missing: a sub-exponential Bernstein bound in Mathlib); relu training rate (missing: a margin form of
+     `KinksOK`, E[1{|κ*| ≤ s}·w] ≤ c s, and the margin-aware rate LLN; ~3k lines, constants still astronomical);
+     a rate at a zero pivot of a reused use (missing: a moment bound on 1/L̂ there); a training-coefficient width
+     (missing: exact limit moments of the engine's training program; `tp/` is Monte Carlo); the general theorem stays
+     exponent-only (its Lipschitz constants compound through products per instruction);
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
@@ -251,12 +343,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - uniqueness of the share fixed point beyond the contraction class (consumers coupled through one tensor's total);
    2. **Rectangular weights and per-head blocks in the master theorem** (done 2026-10-04/05, T10, area `Blocks`, `docs/done.md`).
       Open:
-      1. T >= 2 steps with a trained stream / readout: needs rank stability of the training program (W_Q applied to a vector
-         nonlinear in the moments), or a hypercontractive L^p (p > 2) bound for (1/m) sum |(W delta)_i|^p with delta
-         W-measurable, or equicontinuity in the moments of the frozen-program averages. Also several layers, Adam, GQA / MQA
-         training, S -> infinity as a block program, a Lean nondegeneracy witness for the all-trained step, a trained witness on
-         the random stream; Parked 2026-10-22 after a gpt-6-astra round with no limit result; first missing
-         lemma: the finite-T block unrolling with its finite-pivot rank bound;
+      1. T >= 2 steps with a trained stream / readout: done under Adam (ε > 0) for the square regime (head_dim = d_ff = n,
+         H fixed; task 44, `docs/done.md`). Open: the block regime (fixed head_dim, heads ∝ n: rank stability of the
+         training program, or a hypercontractive L^p bound, or equicontinuity of the frozen-program averages; first missing
+         lemma: the finite-T block unrolling with its finite-pivot rank bound), SGD, GQA / MQA training, S -> infinity, a
+         trained witness on the random stream. Task 44 leftovers: the lower bound at a fixed lr (proved only below η₀);
+         W_Q / W_K at t >= 2 (expected O(η²): needs the lr derivative of the limit, `AdamNet.lr_deriv` (to be
+         written), and a dP_1 not constant across keys at a witness); G3 at practical widths (it binds only for
+         n ≳ (C/ε₀)² by a heuristic estimate: a finite-width rate); d_ff ≠ n; degree > 1 tests; a per-position (not summed) lower bound;
       2. MoE: T >= 2 steps, a trained stream / readout, Adam, sigmoid / unnormalised gates in training, a Lean witness for the
          trained statistics, top-k over a GROWING number of experts with a capacity fraction (the threshold is an empirical
          quantile: needs its convergence, then `block_master_stat_piecewise` applies), the exact selection frequency k/N
@@ -301,7 +395,24 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         gradient-based training HDEPTH remains a hypothesis. P0.7.4 propagation routing split; evidence and limitations:
         findings 2026-10-15. Open: the init-map certificate for gradient histories, the residual-to-role excitation
         certificate for non-laziness (response-energy bound (45)), external Theorems 2--5 (separate branch), multistep
-        training and the joint width-depth ray.
+        training (the joint ray: task 45's bullet below).
+      - Joint width–depth ray (task 45, `docs/formalization.md` "task 45", findings 2026-10-31). Done: α = 1 upper
+        bounds (exponents only) for T SGD steps and AdamW (power-law rays) on executed stacks, uniform in n and L;
+        step-1 lower bounds given backward alignment; the α = ½ init limit and init backward bound; the
+        depth-coherence policy as a Lean predicate (`PrefixSlack`) with its stability theorem; nGPT α = 1 transport.
+        Open:
+        - the α = 1 trained limit beyond one step: T ≥ 2 (one step is done: `trained_limit_joint_ray_alpha_one`, on
+          rays with log L = O(n)); the TP moment
+          route gives no rate uniform
+          in program length (the backward product doubles the moment order per stage), so it reduces to the L² route;
+        - backward alignment at c₀ = O(1) (the lower bounds' θ): neither filtration makes the backward increments
+          martingale differences for a fixed readout; with a Gaussian readout the alignment is vᵀMv/n with E tr M/n = 1
+          exactly, so missing: the quadratic-form variance, a second-moment bound on tr(M_l)/n − 1, and a uniform-in-l
+          tail (Hanson–Wright);
+        - α = ½ for gradient histories beyond the linear one-step case (`prefix_linear_one_step_alpha_half`):
+          nonlinear blocks, several inputs, T ≥ 2, finite rates; the trained weighted-insertion lemma; α = ½ nGPT; the
+          init double limit n, L → ∞ (Euler-scheme ODE q' = c0² F(q)) for the single-matrix `Programs.PreNorm` recursion (not closed at finite n; the
+          two-matrix relu block is done, `two_matrix_joint_ray`).
       - Task 57, long training (#80, `Proofs/UniformInTime/`): the executed μP tanh net's width limit holds for all t
         on the small-target basin (η ≤ 1/784, |y| ≤ 2⁻⁷⁹) and for order-one targets (|y| ≤ 1, η ≤ 2⁻⁹⁶⁰), reduced to the
         repo's fixed-time limit, with certified first-step feature motion (claims area `UniformInTime`). Open: several
@@ -310,21 +421,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         branch `cl-long-training`: Pivot*, Budget*, HorizonInverse, QuantitativeHorizon, RatePrefix, RateHorizon),
         to land after #67 as "certificate growth", not as a long-training result.
       - Open from T1:
-        - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
-          a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,
-          multi-step): initialisation-dependent losses give κ = Θ(L) after three SGD or Adam steps, so a theorem must
-          restrict to fixed-data terminal losses and prove a drift budget. See `hdepth_one_step.md`, ordinary-training section (unverified: a fixed-loss zero-init counterexample); its 2026-10-16 section (unverified): the α = ½ prefix bound for a nonzero-init MLP at one input and one SGD step, and a counterexample to per-role lower bounds. The engine continues to expose whole-channel
-          coherence as a stated policy rather than importing the external calculation as a derivation.
-        - **HDEPTH for gradient-based histories**: an external, unverified source claims a depth-uniform,
-          learning-rate-dependent bound for the width-limit analogue of the full propagated channel (grown weights
-          included) after one SGD or first-step Adam step, and after two SGD steps for tanh (fixed finite nonnegative
-          block-rate multipliers, positive embedding rate; linear, logistic or positive-ε normalised-probe loss) and after two actual-Adam steps on the ReLU stack (loss −y, zero or matched ε, no learned gains or weight
-          decay; `docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
-          verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
-          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, a depth-uniform bound for learned gains beyond one step (shipped pre/post channels regression-tested, findings 2026-10-13; the engine's α = ½ rules are the
-          external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
-          sixth follow-ups), other losses under Adam, the joint ray
-          L ≍ n, and a Lean version.
+        - **HDEPTH for gradient histories beyond task 45's α = 1 T-step upper bounds and α = ½ linear one-step case**:
+          extend the external width-first result to multiple steps, or construct a diverging witness. External,
+          unverified (`docs/research/hdepth_one_step.md`): a depth-uniform, learning-rate-dependent bound for the
+          width-limit analogue of the full propagated channel (grown weights included) after one SGD or first-step Adam
+          step, and after two SGD steps for tanh (fixed finite nonnegative block-rate multipliers, positive embedding
+          rate; linear, logistic or positive-ε normalised-probe loss) and after two actual-Adam steps on the ReLU stack
+          (loss −y, zero or matched ε, no learned gains or weight decay); but initialisation-dependent losses give
+          κ = Θ(L) after three SGD or Adam steps, so a theorem must restrict to fixed-data terminal losses and prove a
+          drift budget. Also there (unverified): the ordinary-training section (a fixed-loss zero-init counterexample)
+          and its 2026-10-16 section (the α = ½ prefix bound for a nonzero-init MLP at one input and one SGD step, and a
+          counterexample to per-role lower bounds). The engine exposes whole-channel coherence as a stated policy rather
+          than importing the external calculation as a derivation. Open: verification, transfer to the finite-width
+          event-truncated statement (needs a depth-uniform Gram error with a loss-modulus term; a 1/n rate is false),
+          three or more feature-learning steps, a depth-uniform bound for learned gains beyond one step (shipped pre/post
+          channels regression-tested, findings 2026-10-13; the engine's α = ½ rules are the external one-step boundary
+          rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and sixth follow-ups), other
+          losses under Adam, the joint ray L ≍ n beyond task 45's cases, and a Lean version.
         - the transformer stack: done at α = 1 for fixed heads under Adam (`prenorm_transformer_trained_alpha_one`, an
           upper bound on the executed stream's displacement). Open: a growing head count at fixed head size (the value
           routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
@@ -350,8 +463,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           gains; a model with a separate gain channel (P0.8.4);
         - HPOS for t ≥ 1 of `prenorm_t_steps_eps0` (positivity of the limit norm moments along training): a stated
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
-        - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
-          recursion at each L only;
         - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source). Parked
           2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
           horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
@@ -812,10 +923,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     6. **Two-moment batch / duration rule (partial).** The general transform rule derives coefficients and assumptions
        from each group's moment scales, response law, gradient-coupled L2 and user-declared
        memory clocks (response/covariance laws for sub- or longer-than-horizon clocks are declared, not derived from
-       the clocks). Open: derive the response law from a clock, prove the centred fixed-filter response (P0.11), and
-       prospectively validate vector/matrix convergence with held-out null/power and a preregistered GPU run. See
-       `docs/research/adam_clock_rule.md` (external response laws remain unverified). Prove the ordinary-exposure
-       product limit under a vanishing-maximum hypothesis (the exact-log identity alone is trivial and not claimed).
+       the clocks). Open: derive the response law from a clock (Adam's centred fixed-filter response under Gaussian
+       innovations and a frozen parameter is proved, P0.11), and prospectively validate vector/matrix convergence
+       with held-out null/power and a preregistered GPU run. See `docs/research/adam_clock_rule.md` (external response
+       laws remain unverified). Prove the ordinary-exposure product limit under a vanishing-maximum hypothesis (the
+       exact-log identity alone is trivial and not claimed).
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
@@ -848,9 +960,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        per-use capture is undetermined; (h) derive
        joint sign symmetry and the width-uniform lower sample-energy bound used to preserve diffuse capture through
        normalised-residual RMS rescaling from supported input and primitive laws.
-    9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: prove the
-       stated centred response law, or derive or
-       measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
+    9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`; Adam's centred
+       response under Gaussian innovations is proved in Lean for the fixed class and a frozen parameter (P0.11;
+       D3 and C5-C6 paper-only). Open: the same for non-Gaussian laws and for Muon, Lion and sign; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
        signatures required by a true 0.36 batch exponent.
     10. **CompleteP α = ½ comparison (partial).** Checked concrete-shape traces compare the paper's α = ½ and α = 1
@@ -990,15 +1102,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       exploratory, with no conclusion (findings 2026-10-22). Only a complete result can justify a model-scoped
       final-loss qualification; generic schedules report trajectory matching only. Then run GPU arm D and merge GPU arm N with the
       P2.16 wd-transfer sweep; both require a JUPITER Slurm bundle.
-    - **SDE limit for transforms that normalise after the momentum filter.** Gaussian scalar sign has the exact local
-      susceptibility and integrated-covariance scaling, yielding the weak-force response exponent only for
-      $0\leq\kappa<1$. Open first: for coordinatewise $m/\sqrt{v+\epsilon}$ under Gaussian innovations, prove a
-      denominator concentration bound uniform on the response/covariance time scale and state its required $\beta_2$
-      versus $\beta_1$ regime. Then derive its susceptibility and covariance-kernel limits; settle the executed Muon
-      polynomial under a spectral condition (or give a degenerating-spectrum counterexample); prove the diffusion for
-      $\kappa<1$, integrated-OU endpoint for $\kappa=1$, and homogenisation corrector; and consume validated response
-      declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
-      and Muon spectral-gap condition remain unproved.
+    - **SDE limit for transforms that normalise after the momentum filter.** Done (task 47, `docs/done.md`): Adam's
+      frozen-parameter horizon increment (Lean, every memory class), the executed tie, and Muon's M1 with the
+      counterexample. Open: (a) the moving-parameter SDE limit (the proofs freeze the parameter), and the β-clock
+      exponents (the frozen model is indifferent to the clocks): diffusion for κ<1, integrated-OU endpoint at κ=1,
+      homogenisation corrector;
+      (b) in Lean, D3 and C5-C6 (`docs/formalization.md`); (c) fixed-memory Muon stays underived: its
+      susceptibility is positive only under a spectral condition (near-isotropic, paper-only) and fails at condition
+      number ≈ 1e4 in a 2x2 family; (d) validated response declarations are not yet consumed by the joint lr / beta
+      rule with an executed-path regression (the default Gaussian `TrainingScale.innovations` derive Adam's).
 
 12. **Test runtime follow-up.** `derive_for` is 2.5-3x faster (task 36). Open: the HiGHS solves of `desiderata.split` /
     `certify` / `explore` (most of a frontier derivation, no identical repeats), and the TP limit's norm VJP under

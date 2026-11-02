@@ -1,8 +1,8 @@
 /- The limit output f*_(t,b) that the transposed pivots read (`fLim`, a stored moment of the ideal program) is the
-   stated limit E[v*_t act(h2*_(t,b))] of the executed output (`fLim_eq`: stage invariance of the limit parameters and
+   stated limit E[v*_t act(h2*_(t,b))] of the executed output (`fLim_eq`, `fLim_eq_pair`: stage invariance of the limit parameters and
    of the row map, and the marginal of N(0, I_K) on the first coordinates), and it is at most 1 + |η| B in absolute
    value when |act| ≤ 1 and the Adam readout update is bounded by B (`abs_outLim_le`: v*_t = ξ_d − η Uf). -/
-import TensorEngine.Proofs.AdamBatch.IdealProg
+import TensorEngine.Proofs.AdamBatch.IdealPW
 import TensorEngine.Proofs.AdamBatch.Pivots
 
 open MeasureTheory Finset
@@ -15,15 +15,35 @@ open GenX
 
 variable {d : ℕ} {c : Cfg d} {T : ℕ} {Fs Gs : OuterFns c.B}
 
-/-- **The limit output read by the transposed pivots is the stated limit of the executed output.** -/
-lemma fLim_eq (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
-    fLim c T Fs Gs t b = ∫ ξ, vv c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t
-      * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b) ∂(stdPi (K c.B d T)) := by
-  rw [← mStar_oI hc hF hG ht hb]
-  have hkb : oI c.B d t b < bI c.B d t b := by unfold oI bI; omega
+/-- The stated limit output E[v*_t act(h2*_(t,b))] over the limit rows of the pair (Fs, Gs). -/
+abbrev outStar (c : Cfg d) (T : ℕ) (Fs Gs : OuterFns c.B) (t b : ℕ) : ℝ :=
+  ∫ ξ, vv c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t
+    * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b) ∂(stdPi (K c.B d T))
+
+/-- **The limit output read by the transposed pivots is the stated limit of the executed output** (any pair
+    satisfying `PairHyp`, e.g. relu). -/
+lemma fLim_eq_pair {e : NonSmooth.PExpr 1} (H : PairHyp c e Fs Gs) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
+    fLim c T Fs Gs t b = outStar c T Fs Gs t b := by
+  unfold outStar
+  rw [← mStar_oI H ht hb]
+  have hkb : oI c.B d t b < bI c.B d t b := by
+    unfold oI bI
+    omega
   show eg (fun i : Fin (bI c.B d t b) => GenX.pg (pTh c T Fs Gs (bI c.B d t b)) 4 i i) _ = GenX.pg (thStar c T Fs Gs) 4 _ _
   rw [AdamMlp.eg_fin (fun j => GenX.pg (pTh c T Fs Gs (bI c.B d t b)) 4 j j) hkb, thStar,
     GenX.momStar_eq _ _ _ _ _ (oI_lt_K ht hb), GenX.momStar_eq _ _ _ _ _ hkb]
+
+/-- **The same under `Reg c`.** -/
+lemma fLim_eq (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
+    fLim c T Fs Gs t b = outStar c T Fs Gs t b :=
+  fLim_eq_pair (e := NonSmooth.fnE c.dact (.var 0)) ⟨hc.regA, (AdamMlp.lipWF_fnE hc.dact).wf, fun _ => rfl, hF, hG⟩ ht hb
+
+/-- ℓ'_b nonzero at the stated limit outputs is ℓ'_b nonzero at the outputs the pivot theorems read. -/
+lemma dl_fLim_pair {e : NonSmooth.PExpr 1} (H : PairHyp c e Fs Gs)
+    (hdl : ∀ t < T, ∀ b < c.B, c.dl b (outStar c T Fs Gs t b) ≠ 0) :
+    ∀ t < T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0 := fun t ht b hb => by
+  rw [fLim_eq_pair H ht.le hb]
+  exact hdl t ht b hb
 
 /-- **The limit output is at most 1 + |η| B** when |act| ≤ 1 and the Adam readout update is bounded by B. -/
 lemma abs_outLim_le (h1 : ∀ x, |c.act x| ≤ 1) {t b : ℕ} {B0 : ℝ}
