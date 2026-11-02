@@ -129,7 +129,7 @@ theorem tExec_lipschitzOn_compact {act dact dl : ℝ → ℝ} (ha : Lip act) (hd
   exact LocallyLipschitzOn.exists_lipschitzOnWith_of_compact isCompact_Icc
     (local_netOut hU hW hv ha ![1, 0]).locallyLipschitzOn
 
-/-- A continuous evaluation loss has a compact-interval minimizer at every finite width and time. -/
+/-- A continuous loss of the training-input output has a compact-interval minimizer at every width and time. -/
 theorem tExec_exists_argmin {act dact dl : ℝ → ℝ} (ha : Lip act) (hd : Lip dact) (hl : Lip dl)
     (T : ℕ) {n : ℕ} (Ws : Programs.Idx (tK T + 1) n → ℝ) (t : ℕ)
     {loss : ℝ → ℝ} (hLoss : Continuous loss) {a b : ℝ} (hab : a ≤ b) :
