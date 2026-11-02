@@ -54,6 +54,8 @@ def derivations() -> tuple[CertificateDerivation, ...]:
         case("MlpMuon", "derive_for(mlp(), Chain(Orthogonal(rank='one'), 'muon'))", mlp(), muon, eta_range=wide_eta),
         case("DeepTransformerAdam", "derive_for(deep_transformer(), ADAM, init_independent_of=('depth',))",
              deep_transformer(), ADAM, init_independent_of=("depth",), eta_range=wide_eta),
+        case("DeepTransformerSgd", "derive_for(deep_transformer(), SGD, init_independent_of=('depth',))",
+             deep_transformer(), SGD, init_independent_of=("depth",), eta_range=wide_eta),
         case("MlpTanhAdam", "derive_for(mlp(act='tanh'), adam)", mlp(act="tanh"), ADAM, eta_range=wide_eta),
         case("MlpSiluSgd", "derive_for(mlp(act='silu'), sgd)", mlp(act="silu"), SGD),
         case("MlpSigmoidMuon", "derive_for(mlp(act='sigmoid'), muon, rank one)", mlp(act="sigmoid"), muon, eta_range=wide_eta),
@@ -88,8 +90,10 @@ def files() -> dict[Path, str]:
 
 def sampled_minimum(expr, names, box, samples: int = 200, seed: int = 0) -> float:
     """The smallest float value of ``expr`` over the box's corners (all of them for up to 8 constants, else 256 random
-    ones) and ``samples`` random points (log-uniform for a constant spanning a decade). An upper bound of the true
-    minimum, so lower / sampled <= 1 is exact and the certified lower end is tight when it is close to 1."""
+    ones) and ``samples`` random points (log-uniform for a constant spanning a decade), then refined by moving one
+    constant at a time to a box end while that lowers it (a random corner rarely hits the minimum of many constants).
+    An upper bound of the true minimum, so lower / sampled <= 1 is exact and the certified lower end is tight when it
+    is close to 1."""
     from tensor_engine.claims.coefficient_certificates import value
     rng = random.Random(seed)
     ends = [(float(box[n][0]), float(box[n][1])) for n in names]
@@ -106,7 +110,15 @@ def sampled_minimum(expr, names, box, samples: int = 200, seed: int = 0) -> floa
             else:
                 point[n] = rng.uniform(lo, hi)
         points.append(point)
-    return min(value(expr, p) for p in points)
+    best = min(points, key=lambda p: value(expr, p))
+    low = value(expr, best)
+    moves = [(n, end) for n, pair in zip(names, ends) for end in pair]
+    while True:
+        candidates = [{**best, n: end} for n, end in moves]
+        found = min(((value(expr, p), i) for i, p in enumerate(candidates)), default=(low, None))
+        if found[0] >= low:
+            return low
+        low, best = found[0], candidates[found[1]]
 
 
 def tightness(name: str, samples: int = 200):

@@ -1,6 +1,7 @@
 """bias: x + b with a learned vector b, shared across the dims of x it does not vary along."""
 from __future__ import annotations
 
+import math
 from fractions import Fraction
 
 from .. import rulelang
@@ -9,7 +10,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..netsor import Identity, Outside
 from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, broadcast_pick, claim, present
-from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes
+from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes, stored_std, weight_std
 from .dependence import param_copies, pointwise
 
 
@@ -153,7 +154,12 @@ class Bias(Primitive):
         return torch_ops.bias(xs[0], w, op.attrs.get("channel_axis"))
 
     def predict(self, op, xs, ctx):
-        return xs[0]
+        """x + m b, b drawn once (entry std sigma): each entry gains m^2 sigma^2, shared by every use."""
+        s2 = _init_std(op, ctx)[1] ** 2
+        if s2 == 0.0:
+            return xs[0]
+        (rms, rho), power = xs[0], xs[0][0] ** 2 + s2
+        return math.sqrt(power), (rho * rms * rms + s2) / power
 
     def init(self, op, shape, scale, ctx):
         """Zero, as in practice, unless the graph declares the bias randomly initialised (zero_init=False)."""
@@ -162,17 +168,25 @@ class Bias(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import Column, GradientLaw, Stat, StepRule
+        from ..step_constants import Column, GradientLaw, Stat, StepRule, mix_uses, sum_kurtosis
         ctx, p = sc.ctx, op.param
         positions = xs[0].positions
         ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
         rows = ctx.numel(p.shape)
         uses = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
+        stored, std = _init_std(op, ctx)
 
         def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
             return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
-                               coherence=sc.coherence(op, ones, g))
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)  # claims.ADD_BACKWARD
+                               stored, coherence=sc.coherence(op, ones, g))
+        if std == 0.0:                                              # claims.ADD_BACKWARD
+            return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)
+        # x plus an independent zero-mean Gaussian b shared by every use: uses mixed by energy (the constant's all
+        # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else
+        # read as `add` reads a sum)
+        b = Stat(abs(std), 1.0, uses=sc.constant_uses(positions), positions=positions)
+        return StepRule(lambda g: (g,), gradient=gradient, kurt=sum_kurtosis(xs[0], b),
+                        uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]))
 
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)
@@ -186,3 +200,9 @@ class Bias(Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _init_std(op, ctx) -> tuple[float, float]:
+    """(stored, effective) entry std of the bias at init (`stored_std`, `weight_std`); 0 for a zero-init one
+    (`Bias.init`)."""
+    return (0.0, 0.0) if op.param.zero_init else (stored_std(op, ctx), weight_std(op, ctx))

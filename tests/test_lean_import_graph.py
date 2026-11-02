@@ -15,9 +15,10 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # NormAdam program (Adam training through the executed RMS norm), 177 with its relu limits; 170 once the program's
 # configuration (`NormAdam.Cfg`) and ideal program (`NormAdam.Construction`) no longer import the executed network;
 # 198 (Ops.Norm) and 122 (Generated.Norm) with the pre-norm transformer (task 44) and the DepthRay area (task 45), whose
-# networks use the executed RMS norm.
+# networks use the executed RMS norm; 201 and 123 with train 5a's attention-ball query bounds and normalised-residual
+# lower bound (both read the executed norm).
 BUDGETS = {"TensorEngine.Rules.Model": 70, "TensorEngine.Rules.Forward": 80, "TensorEngine.Rules.Delta": 90,
-           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 200}
+           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
 GENERATED_BUDGET = 130
 
 

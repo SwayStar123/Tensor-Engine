@@ -2880,7 +2880,7 @@ class _Builder:
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
     def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
-        """Classify a fixed attention mask by its executed values in every build; causal needs queries <= keys."""
+        """Classify a fixed attention mask by its executed values in every build; causal needs at least one key."""
         if is_causal:
             self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if value is None:

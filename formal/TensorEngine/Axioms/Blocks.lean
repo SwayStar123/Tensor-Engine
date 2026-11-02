@@ -46,6 +46,10 @@ namespace TensorEngine
 #print axioms block_moe_train_step_identity_holds
 #print axioms block_moe_train_exec_identity_holds
 #print axioms block_moe_train_grad_identity_holds
+#print axioms block_rect_zdot_identity_holds
+#print axioms block_rect_zdot_witness_identity_holds
+#print axioms block_ray_witness_identity_holds
+#print axioms block_ray_transfer_identity_holds
 #print axioms Blocks.emb_eq_dense
 #print axioms Blocks.momF_asm
 #print axioms Blocks.contract_channels

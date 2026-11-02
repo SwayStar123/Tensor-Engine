@@ -1,5 +1,6 @@
 """Unit-scaling constants from the assumed input distribution, and the init RMS / correlation pass."""
 from tensor_engine.primitives.attend import attend_out
+from tensor_engine.primitives.keymask import Visibility
 
 import math
 import numpy as np
@@ -38,20 +39,20 @@ def test_attention_prediction_does_not_cache_softmax_draws(monkeypatch):
         retained.append(weakref.ref(weights))
         return weights
 
-    softmax.mean_sum_p2.cache_clear()
+    softmax.row_moments.cache_clear()
     attend_moments.cache_clear()
     monkeypatch.setattr(softmax, "softmax_draws", track_draws)
     try:
-        energy, overlap = attend_moments(16, 1.0)
-        assert len(retained) == 15
+        energy, overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
+        assert len(retained) == 16                          # one row composition per visible-key count
         assert all(weights() is None for weights in retained)
-        assert softmax.mean_sum_p2.cache_info().currsize == 16
-        repeated_energy, repeated_overlap = attend_moments(16, 1.0)
+        assert softmax.row_moments.cache_info().currsize == 16
+        repeated_energy, repeated_overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
         np.testing.assert_array_equal(repeated_energy, energy)
         np.testing.assert_array_equal(repeated_overlap, overlap)
-        assert len(retained) == 15
+        assert len(retained) == 16
     finally:
-        softmax.mean_sum_p2.cache_clear()
+        softmax.row_moments.cache_clear()
         attend_moments.cache_clear()
 
 
@@ -315,20 +316,21 @@ def test_gaussian_mean_moments():
 
 
 def test_attention_output_scale_and_correlation():
-    rms, rho = attend_out(1, 1.0, 2.0, 0.0)
+    causal = Visibility("causal")
+    rms, rho = attend_out(1, 1, 1.0, 2.0, 0.0, causal)
     assert rms == 2.0 and rho == 1.0                       # a single key: the value itself
-    rms, rho = attend_out(64, 1.0, 1.0, 1.0)
+    rms, rho = attend_out(64, 64, 1.0, 1.0, 1.0, causal)
     assert abs(rms - 1.0) < 1e-9 and abs(rho - 1.0) < 1e-9  # identical values: averaging changes nothing
-    rms, rho = attend_out(64, 1.0, 1.0, 0.0)
+    rms, rho = attend_out(64, 64, 1.0, 1.0, 0.0, causal)
     assert rms < 0.5 and 0 < rho < 1                        # independent values: shrinks, and correlates
 
 
 def test_unmasked_attention_averages_every_key():
     # uniform weights (zero scores) over all T keys: RMS 1/sqrt(T), and every query's output is the same
-    rms, rho = attend_out(16, 0.0, 1.0, 0.0, mask="none")
+    rms, rho = attend_out(16, 16, 0.0, 1.0, 0.0, Visibility("none"))
     assert abs(rms - 0.25) < 1e-12 and abs(rho - 1.0) < 1e-12
     # with random scores, every query sees the same number of keys, unlike the causal mask
-    causal, unmasked = attend_out(16, 1.0, 1.0, 0.0), attend_out(16, 1.0, 1.0, 0.0, mask="none")
+    causal, unmasked = (attend_out(16, 16, 1.0, 1.0, 0.0, Visibility(mask)) for mask in ("causal", "none"))
     assert unmasked[0] < causal[0]
 
 

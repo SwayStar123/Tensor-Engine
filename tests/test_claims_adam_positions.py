@@ -26,6 +26,8 @@ from tensor_engine.claims import ADAM_DAMPING, AREAS
 from tensor_engine.probes import tested_use_noncancellation as action_noncancellation
 from tensor_engine.calculus import Elementwise
 
+from .gaussian_blocks import randn_blocks
+
 D = torch.float64
 BETAS = (0.9, 0.999)
 SEEDS = (0, 1, 2)
@@ -81,11 +83,11 @@ def run_actions(A, gs, q, n, trials, eps, seed, chunk=250):
     gen = torch.Generator().manual_seed(seed)
     At, gt = torch.tensor(A, dtype=D), torch.tensor(gs, dtype=D)
     out, ss_terms = [], []
-    for start in range(0, trials, chunk):
-        c = min(chunk, trials - start)
-        Z = torch.randn(c, n, A.shape[1], generator=gen, dtype=D)
-        tested = (Z @ At[q]).unsqueeze(-1)                    # (c, n, 1)
-        G = Z @ (At.T @ gt.T)                                 # (c, n, m)
+    k = A.shape[1]
+    chunk = min(chunk, max(16, 2 ** 24 // (n * k) // 16 * 16))   # at most 2^24 values at once (n*k is a multiple of 16)
+    for Z in randn_blocks(trials, (n, k), chunk, gen, D):
+        tested = (Z @ At[q]).unsqueeze(-1)                    # (block, n, 1)
+        G = Z @ (At.T @ gt.T)                                 # (block, n, m)
         step = Elementwise().execute(G.reshape(-1, G.shape[-1]), {}, 1, BETAS, eps).reshape_as(G)
         out.append((tested * step).sum(dim=1))
         ss_terms.append(((tested * step) ** 2).mean(dim=1))

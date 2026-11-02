@@ -5,7 +5,6 @@ fixed seeds); verdicts and numbers in docs/findings_log.md, 2026-10-29. Sections
 """
 import math
 from fractions import Fraction
-from functools import lru_cache
 
 import numpy as np
 import pytest
@@ -16,6 +15,7 @@ from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, Traini
 from tensor_engine.assumptions import INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA
+from tensor_engine.claims.core import gradient_of
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -28,6 +28,7 @@ from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.validate import conformance
 from tests import references as ref
+from tests.cached import copied
 
 DT = torch.float64
 
@@ -44,12 +45,13 @@ def _rms(t: torch.Tensor) -> float:
     return float(t.pow(2).mean().sqrt())
 
 
-@lru_cache(maxsize=None)
-def _derived(make, optimizer, args: tuple = (), training: TrainingScale | None = None, **kw):
-    """(graph, derivation, rules) of ``make(*args)``; ``kw`` go to `derive_for`. Under a monkeypatched rule call
+@copied
+def _derived(make, optimizer, args: tuple = (), training: TrainingScale | None = None,
+             assumptions: Assumptions = Assumptions(), init_independent_of: tuple[str, ...] = ()):
+    """(graph, derivation, rules) of ``make(*args)``, a fresh copy per call. Under a monkeypatched rule call
     ``_derived.__wrapped__`` (the cache would return the unpatched derivation)."""
     graph = make(*args)
-    d = derive_for(graph, optimizer, **kw)
+    d = derive_for(graph, optimizer, assumptions, init_independent_of)
     return graph, d, parameterize(d, optimizer, training=training)
 
 
@@ -333,8 +335,9 @@ def _with_shared_input_term(monkeypatch):
     def backward(self, op, xs, g, p, factor, a):
         dq, dk = real(self, op, xs, g, p, factor, a)
         width = total_size(op.inputs[1].producer.inputs[0].dims)
-        term = CONTRACT_BACKWARD_KEYS.exponent(grad=g, factor=factor, count=op.attrs["keys"],
-                                               mean=xs[1] - width * Fraction(1, 2), noise=xs[1])
+        with gradient_of(0):                                    # the term is part of the queries' gradient
+            term = CONTRACT_BACKWARD_KEYS.exponent(grad=g, factor=factor, count=op.attrs["keys"],
+                                                   mean=xs[1] - width * Fraction(1, 2), noise=xs[1])
         return [mono_max([dq, *term]), dk]
     monkeypatch.setattr(Contract, "backward", backward)
 

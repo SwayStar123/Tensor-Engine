@@ -91,4 +91,5 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
     tail = (f"; vector-like parameters ({', '.join(vectors)}) are not universal: their limits depend on the entry "
             "law, so every limit read through them, the whole forward pass when they are the input map, holds for "
             "the Gaussian init only" if vectors else "")
-    return (Stated(f"{law} init law", f"{cover}{tail}; no derived exponent depends on the law"),)
+    return (Stated("uniform init law" if law == InitLaw.UNIFORM else "orthogonal init law",
+                   f"{cover}{tail}; no derived exponent depends on the law"),)

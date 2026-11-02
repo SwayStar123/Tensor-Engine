@@ -197,7 +197,7 @@ theorem orthogonalise_rank_one_ne_zero (m n steps : ℕ) (eps sigma : ℝ) (u : 
     have : sigma ≤ sigma + eps := by linarith
     have := div_le_one (by linarith : 0 < sigma + eps) |>.2 this
     linarith
-  obtain ⟨hlo, _⟩ := Updates.nsPoly_iterate ht0.le ht1 steps
+  obtain ⟨hlo, _⟩ := Updates.nsPoly_iterate_growth ht0.le ht1 steps
   have hp : 0 < Updates.nsPoly^[steps] (sigma / (sigma + eps)) :=
     lt_of_lt_of_le (lt_min (mul_pos (pow_pos (by norm_num) _) ht0) (by norm_num)) hlo
   obtain ⟨i, hi⟩ : ∃ i, u i ≠ 0 := by

@@ -30,7 +30,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from experiments.prenorm_depth_alpha import _block_change, _slope_with_se, _states
+from experiments.prenorm_depth_alpha import _block_change, _states, slope_with_se
 from tensor_engine import ADAM, SGD, Assumptions, Mono, derive_for, parameterize
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
@@ -234,7 +234,7 @@ def slope_text(rows: list[dict], key: str, depths: list[int]) -> str:
         return "slope n/a (< 3 depths)"
     if min(r[key] for r in rows) <= 0:
         return "slope n/a (non-positive values)"
-    s, se = _slope_with_se([r["L"] for r in rows], [r[key] for r in rows])
+    s, se = slope_with_se([r["L"] for r in rows], [r[key] for r in rows])
     return f"slope {s:+.3f}±{se:.3f}"
 
 

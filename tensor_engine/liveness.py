@@ -11,7 +11,7 @@ a constants rule is taken to vary everywhere: conservative, it can only call liv
 makes dead. Granularity:
 every executed axis (batch, positions, keys, entries, features, heads, groups, experts) and every parameter entry. A
 parameter is also dead when the loss is invariant to it (`onset.invariant_params`), a cancellation rather than an index
-structure.
+structure. Floats: an index-structure zero is exact (finite values); a cancellation is not (`EXACT_CANCELLATION`).
 """
 from __future__ import annotations
 
@@ -50,6 +50,11 @@ class Cut:
     op: str = ""            # the op, as "kind 'output'@layer"
     detail: str = ""
 
+    @property
+    def cancels(self) -> bool:
+        """Whether the zero gradient is a cancellation (exact arithmetic only), not an exact zero by structure."""
+        return self.kind == "invariant"
+
     def __str__(self) -> str:
         return {"blocks": f"{self.op} passes no gradient to {self.detail}",
                 "drops": f"{self.op} reads {self.detail}", "unread": f"{self.op} {self.detail}",
@@ -72,7 +77,7 @@ class Liveness:
     @property
     def invariant(self) -> frozenset[str]:
         """Parameter copies dead because the loss is invariant to them (a cancellation, not an index structure)."""
-        return frozenset(k for k, cuts in self.reasons.items() if any(c.kind == "invariant" for c in cuts))
+        return frozenset(k for k, cuts in self.reasons.items() if any(c.cancels for c in cuts))
 
     def dead_slices(self, key: str) -> dict[str, list[int]]:
         """Per stored axis (by dim name) of a parameter copy, the indices whose whole slice is dead."""

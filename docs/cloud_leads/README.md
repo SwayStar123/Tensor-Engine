@@ -19,7 +19,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
 | 23 | JUPITER pipeline submit-ready (dry run, requeue, robustness); start now |
 | 24 | done; landing in 26 |
-| 25 | close the open coefficient certificates (todo item 3); start now |
+| 25 | PR #48 open: 105 of 121 coefficients certified; W_q / W_k open |
 | 26 | integration train 4: #42, #39, #45, #35; start now |
 | 27 | frontend reach 2 (torch top-k MoE dispatch, width-dependent tables, T5 bias, Whisper Conv1d); start now |
 | 28 | no silent failures on the library path (lineage overlap, layout views, an audit); start now |
@@ -124,6 +124,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - build every module you touch, plus all their transitive importers (`tools/lean_import_graph.py --changed <module>`);
   - build `lake build rulecheck`;
   - run `python tools/lean_imports.py --write` after moving declarations.
+  - give a new claims area its one-line reason in `tools/formalization_map.py`, then regenerate `docs/formalization_map.md`
+    (`python -m tools.formalization_map --write`, after a full build). `test_formalization_map` fails otherwise.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
 - **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean"`) plus every touched or added test file in

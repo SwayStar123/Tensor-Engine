@@ -12,6 +12,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.CoefficientReadoutBrackets
 import TensorEngine.Proofs.Coefficients.DeepTransformerAdam
+import TensorEngine.Proofs.Coefficients.DeepTransformerSgd
 import TensorEngine.Proofs.Coefficients.FixedNorm
 import TensorEngine.Proofs.Coefficients.MlpAdam
 import TensorEngine.Proofs.Coefficients.MlpGeluAdam
@@ -342,6 +343,11 @@ theorem Coefficients.DeepTransformerAdam.nonzero :
     ∀ θ : ℕ → ℝ, Coefficients.InBox Coefficients.DeepTransformerAdam.certificate.box θ →
       ∀ k ∈ Coefficients.DeepTransformerAdam.certificate.coefs, k.bound.Mem (k.expr.eval θ) ∧ k.expr.eval θ ≠ 0 :=
   (coefficient_certificate_identity_holds _ Coefficients.DeepTransformerAdam.checks).2
+
+theorem Coefficients.DeepTransformerSgd.nonzero :
+    ∀ θ : ℕ → ℝ, Coefficients.InBox Coefficients.DeepTransformerSgd.certificate.box θ →
+      ∀ k ∈ Coefficients.DeepTransformerSgd.certificate.coefs, k.bound.Mem (k.expr.eval θ) ∧ k.expr.eval θ ≠ 0 :=
+  (coefficient_certificate_identity_holds _ Coefficients.DeepTransformerSgd.checks).2
 
 theorem Coefficients.MlpTanhAdam.nonzero : ∀ θ : ℕ → ℝ, Coefficients.InBox Coefficients.MlpTanhAdam.certificate.box θ →
     ∀ k ∈ Coefficients.MlpTanhAdam.certificate.coefs, k.bound.Mem (k.expr.eval θ) ∧ k.expr.eval θ ≠ 0 :=

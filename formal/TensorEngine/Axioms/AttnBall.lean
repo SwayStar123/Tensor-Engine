@@ -7,6 +7,10 @@ import TensorEngine.Proofs.AttnBall
 namespace TensorEngine
 
 #print axioms attention_value_backward_energy_identity_holds
+#print axioms attention_value_weight_gradient_identity_holds
+#print axioms attention_value_weight_gradient_probability_weights_holds
+#print axioms attention_average_energy_identity_holds
+#print axioms attention_average_energy_probability_weights_holds
 #print axioms attention_single_key_zero_identity_holds
 #print axioms attention_one_dim_norm_vjp_zero_identity_holds
 #print axioms attention_nonuniform_gain_projection_counterexample_identity_holds
@@ -25,5 +29,10 @@ namespace TensorEngine
 #print axioms attention_reverse_markov_identity_holds
 #print axioms attention_spread_radius_event_identity_holds
 #print axioms conditional_event_small_ball_identity_holds
+#print axioms attention_query_backward_energy_identity_holds
+#print axioms attention_query_backward_abs_identity_holds
+#print axioms attention_query_backward_energy_upper_identity_holds
+#print axioms attention_average_energy_sharp
+#print axioms causalSoftmaxRow_last
 
 end TensorEngine
