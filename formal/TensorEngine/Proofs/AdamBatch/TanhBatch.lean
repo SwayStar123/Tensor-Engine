@@ -1,12 +1,10 @@
 /- tanh with the logistic loss on a labelled batch: the regularity and the loss / activation hypotheses of the pivot
-   theorem are discharged, so the transposed pivots are nonzero under the forward pivot condition alone
-   (`pivots_tanhCfg`).
+   theorems are discharged (`reg_tanhCfg`, `dact_tanhCfg`, `dl_tanhCfg`).
 
    `tanhCfg`: act = tanh, act' = 1 − tanh², per-sample loss ℓ_b(f) = log(1 + e^(−y_b f)) with ℓ_b' = `ylogistic (y_b)`
    (y_b ≠ 0, e.g. ±1). With 0 < β₂ < 1, ε > 0: `Reg` holds (`reg_tanhCfg`); tanh' is not constant and ℓ_b' < 0 or > 0
-   never 0, so `pivot_bI_of_fwd` applies. -/
-import TensorEngine.Proofs.AdamBatch.Consistent
-import TensorEngine.Proofs.AdamBatch.Pivots
+   never 0. -/
+import TensorEngine.Proofs.AdamBatch.IdealPL
 import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 open MeasureTheory Finset
@@ -46,22 +44,5 @@ lemma dact_tanhCfg : ∃ y1 y2, (tanhCfg B hB ys xs η β₁ β₂ ε).dact y1 �
 lemma dl_tanhCfg (hys : ∀ b < B, ys b ≠ 0) :
     ∀ b < (tanhCfg B hB ys xs η β₁ β₂ ε).B, ∀ f, (tanhCfg B hB ys xs η β₁ β₂ ε).dl b f ≠ 0 :=
   fun b hb f => ylogistic_ne_zero (hys b hb) f
-
-/-! ### The limit under the forward pivot condition -/
-
-section Final
-
-variable (T : ℕ) (hys : ∀ b < B, ys b ≠ 0) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε)
-  (hfwd : ∀ t ≤ T, ∀ b < B, pPiv (tanhCfg B hB ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
-    (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T) (fI B d t b))
-include hys hβ₂ hβ₂' hε hfwd
-
-/-- **tanh, logistic loss: the pivots of the transposed uses are nonzero** if those of the forward uses are. -/
-lemma pivots_tanhCfg : ∀ t ≤ T, ∀ b < B, pPiv (tanhCfg B hB ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
-    (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T) (bI B d t b) :=
-  pivot_bI_of_fwd (reg_tanhCfg hβ₂ hβ₂' hε) (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).1
-    (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).2 dact_tanhCfg (fun _ _ b hb => dl_tanhCfg hys b hb _) hfwd
-
-end Final
 
 end TensorEngine.Programs.AdamBatch

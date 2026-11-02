@@ -306,7 +306,8 @@ convention, b_{0,B} the stationary mean update at zero force, J its force respon
 - **Slow momentum keeps a state:** with 1−β1 = k1 h the limit is an integrated Ornstein–Uhlenbeck momentum, not a
   parameter diffusion. For stationary momentum at zero force Var(θ_T − θ_0) = η0²/(1+e)² · [T − (1 − exp(−k1 T))/k1],
   a factor exp(1) ≈ 2.7 below the Brownian value at k1 T = 1 (checked with Adam: 0.301 vs 0.304); a zero-initialised
-  momentum, as Adam starts, differs again, and bias correction leaves a factor 1 − exp(−k1 s). The lr exponent stays ½.
+  momentum, as Adam starts, differs again, and bias correction leaves a factor 1 − exp(−k1 s). The shipped step's slow-class
+  constant is the bias-corrected v(κ) ≥ 1 (`adam_sde_theorem.md` D3), not this value. The lr exponent stays ½.
 - **Exponents (e fixed):** fixed (centring certified), hybrid and slow-both all give η, λ ∝ √(B/D), raw ε ∝ B^−½ (decay as
   (1 − ηλ)θ). A changing e needs J/√Γ fixed, which need not hold; ε-dominated (fixed raw ε) gives η ∝ B/√D.
 - **Diagnostic:** split a batch into two independent halves with gradients g1, g2, set m = (g1+g2)/2, d = (g1−g2)/2,

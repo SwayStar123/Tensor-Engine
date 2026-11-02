@@ -244,7 +244,7 @@ theorem agg_pivots : ∀ t ≤ T, ∀ u < B',
       (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T) (bI B' d t u) := by
   obtain ⟨-, hd, hd2, -, -⟩ := tanh_logistic_T_hyps
   have hreg := reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  exact sep_pivots hreg (outerPL_star T hreg).1 (outerPL_star T hreg).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη
+  exact sep_pivots hreg (hreg.outerPL_star T).1 (hreg.outerPL_star T).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη
     hd hd2 hfl hβ₁ hβ₁'
 
 omit hc in
@@ -272,7 +272,7 @@ theorem agg_out_limit (hle : B' ≤ B) {t b : ℕ} (ht : t ≤ T) (hb : b < B) :
         ∂(stdPi (K B' d T))) := by
   have hreg := reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
   exact (dedup_tanh_agg hB hB' σ s ys xs η β₁ β₂ ε hmap hsgn).toConst hle T t hb
-    (adam_out_limit hreg ht (hmap b hb))
+    (hreg.adam_out_limit ht (hmap b hb))
 
 end Avoid
 
@@ -327,9 +327,11 @@ theorem wS_avoid (xs : ℕ → Fin d → ℝ) {β₁ β₂ ε : ℝ} (hβ₂ : 0
               (Gstar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T) ξ) t u)
           ∂(stdPi (K 1 d T))) ≠ 0 := by
   have hreg1 := reg_aggTanhCfg (B := 9) one_pos (fun _ => 0) wS (fun _ => 1) xs (η := 1) (β₁ := β₁) hβ₂ hβ₂' hε
-  choose B hB0 hB using fun t => AdamMlp.Uf_bound hreg1.ad t
+  choose B hB0 hB using fun t => AdamMlp.Uf_bound hreg1.regA.ad t
   set S := 1 + ∑ s ∈ range (T + 1), B s with hS
-  have hS0 : 0 < S := by have := sum_nonneg fun s (_ : s ∈ range (T + 1)) => hB0 s; linarith
+  have hS0 : 0 < S := by
+    have := sum_nonneg fun s (_ : s ∈ range (T + 1)) => hB0 s
+    linarith
   refine ⟨1 / S, by positivity, fun η hη t ht u hu => ?_⟩
   obtain rfl : u = 0 := by omega
   apply wS_dl_ne

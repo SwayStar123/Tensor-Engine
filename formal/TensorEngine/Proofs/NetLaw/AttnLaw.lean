@@ -74,8 +74,7 @@ lemma selA_card (hn : 0 < n) (k : AttnIdx d n) : 0 < (selA (M := M) hM k).card :
 /-- The block of every coordinate of a network entry is 3, d + 4 or j + 4. -/
 lemma selD_block {k : (Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n)} {a : Idx M n}
     (h : a ∈ selD ⟨3, by omega⟩ ⟨d + 4, hM⟩ (fun j => ⟨j + 4, by omega⟩) k) : 3 ≤ (a.1 : ℕ) := by
-  rw [mem_selD] at h
-  rcases k with ⟨i, j⟩ | ⟨i, j⟩ | i <;> simp only [selP] at h
+  rcases k with ⟨i, j⟩ | ⟨i, j⟩ | i <;> simp only [selD, mem_rowSel, Finset.mem_singleton] at h
   · rw [h.1]
     simp
   · rw [h]
@@ -98,21 +97,16 @@ lemma selA_disjoint (k k' : AttnIdx d n) (hk : k ≠ k') : Disjoint (selA (M := 
 
 /-- **The standard read-off has the iid attention network law.** -/
 theorem matsLaw_map_stdAttnD : (matsLaw M n).map (stdAttnD (d := d) hM) = attnLawD d n := by
-  rcases Nat.eq_zero_or_pos n with rfl | hn
-  · have : IsProbabilityMeasure (attnLawD d 0) := by
-      unfold attnLawD netLawD Limits.weightLaw
-      infer_instance
-    exact probMeasure_eq_of_subsingleton _ _
-  have hsum := Blocks.map_sel_sum_var (selA hM) (selA_card hn) selA_disjoint
-  have e : stdAttnD (d := d) hM =
-      shapeA ∘ fun (x : Idx M n → ℝ) k => (∑ a ∈ selA hM k, x a) / Real.sqrt (selA hM k).card := by
-    funext Ws
-    refine Prod.ext (funext fun i => funext fun j => ?_) (Prod.ext (funext fun i => funext fun j => ?_)
-      (Prod.ext (funext fun i => funext fun j => ?_) (Prod.ext (funext fun i => funext fun j => ?_)
-      (Prod.ext (funext fun i => funext fun j => ?_) (funext fun i => ?_))))) <;>
-      simp [stdAttnD, shapeA, selA, blockNetworkD, shapeD, selD, gaussianColumn, blk, div_eq_mul_inv] <;>
-      exact Or.inl rfl
-  rw [e, ← Measure.map_map (by unfold shapeA shapeD; fun_prop) (by fun_prop), ← stdG_idx, hsum, stdG_map_shapeA]
+  have : IsProbabilityMeasure (attnLawD d n) := by
+    unfold attnLawD netLawD Limits.weightLaw
+    infer_instance
+  refine map_matsLaw_sel (selA hM) (fun hn => selA_card hn) selA_disjoint (by unfold shapeA shapeD; fun_prop)
+    stdG_map_shapeA (fun h => by subst h; infer_instance) fun Ws => ?_
+  refine Prod.ext (funext fun i => funext fun j => ?_) (Prod.ext (funext fun i => funext fun j => ?_)
+    (Prod.ext (funext fun i => funext fun j => ?_) (Prod.ext (funext fun i => funext fun j => ?_)
+    (Prod.ext (funext fun i => funext fun j => ?_) (funext fun i => ?_))))) <;>
+    simp [stdAttnD, shapeA, selA, blockNetworkD, shapeD, selD, rowSel, gaussianColumn, blk, div_eq_mul_inv] <;>
+    exact Or.inl rfl
 
 /-- **Transfer to the iid attention network law**: convergence in probability of a measurable observable of the
     network read off the program's array holds under `attnLawD`. -/

@@ -5,6 +5,7 @@ from .. import rulelang
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
+from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from .base import POSITION, Primitive, passes
 from .dependence import pointwise
@@ -46,6 +47,11 @@ class Scale(Primitive):
 
     def keeps_entries(self, op):
         return True
+
+    def netsor(self, op, ctx):
+        if op.factor is None:
+            return Outside(f"scale {op.output.name!r}: a factor the engine derives, with no stated width law")
+        return Combine((ctx.factor(op),))
 
     def homogeneous(self, op):
         return (0,)

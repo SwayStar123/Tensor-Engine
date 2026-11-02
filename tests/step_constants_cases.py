@@ -1515,6 +1515,73 @@ def test_one_use_mis_declarations_fail_the_check(monkeypatch, owner, value):
         _check_one_use_directions()
 
 
+def _sign_cases():
+    """The one-use cases, the positive diagonal or block rescalings of G or Sign(G) that declare no one-use direction
+    (row-block Adam under AdEMAMix, each executed steepest-descent kind, Sinkhorn with too few normalisations for the
+    sign outer product), and a graft, a scalar wrapper and a post-step moment over Sinkhorn at a tau that zeroes rows."""
+    from tensor_engine.calculus import Elementwise, Grafted, Identity
+    from tensor_engine.dual import Dual
+    from tensor_engine.filter_transforms import AdEMAMix
+    from tensor_engine.update_norms import Balanced, PostSecondMoment, UnitRMS
+    zeroing = Balanced(tau=0.9)
+    return (*_one_use_cases(), AdEMAMix(Elementwise(moment="rows")),
+            *(Dual(kind=kind) for kind in ("spectral", "columns", "rows", "sign")), Balanced(tau=0.0, iterations=1),
+            Grafted(Identity(memory_class="fixed"), zeroing), UnitRMS(zeroing, by="actual"),
+            PostSecondMoment(zeroing, "rows"))
+
+
+def _keeps_sign(transform):
+    """Whether the executed first step on a rank-one G with a zero row and a zero column has G's sign at every nonzero
+    entry (above 1e-4 of its largest, the eps -> 0 reading of `_one_use_direction`) and is zero where G is."""
+    rng = np.random.default_rng(7)
+    delta, x = (rng.choice((-0.1, 0.1), n) * rng.uniform(0.5, 1.5, n) for n in (12, 20))
+    delta[3] = x[5] = 0.0
+    g = torch.from_numpy(np.outer(delta, x))
+    q = transform.execute(g, {}, 1, BETAS, 1e-10, weight=torch.from_numpy(rng.standard_normal((12, 20))))
+    tol = 1e-4 * float(q.abs().max())
+    zero = g == 0
+    return bool((q[zero].abs() <= tol).all() and (q[~zero] * g[~zero].sign() > tol).all())
+
+
+def _check_keeps_sign():
+    from tensor_engine.calculus import Elementwise, Kronecker, Rotated
+    for transform in _sign_cases():
+        assert transform.keeps_sign == _keeps_sign(transform), transform
+    # unexecuted: one-sided and blocked SOAP declare none (conservative); blocked Shampoo rescales each block of G by
+    # its own (lambda + eps)^-(e_left + e_right), Adam-mini's unresolved block is a rows or columns block
+    unexecuted = {t: not isinstance(t, Rotated) for t in _unexecuted_cases()}
+    assert all(isinstance(t, (Rotated, Kronecker, Elementwise)) for t in unexecuted)
+    assert {t: t.keeps_sign for t in unexecuted} == unexecuted
+
+
+def test_keeps_sign_is_what_the_executed_step_does():
+    """`Transform.keeps_sign` declares the executed first step on a rank-one G: every positive multiple of G or Sign(G)
+    keeps its sign, and so do the row and column blocks (Adam-mini, a post-step moment, the steepest-descent kinds);
+    Sinkhorn at a tau that zeroes rows does not."""
+    _check_keeps_sign()
+    assert {t.keeps_sign for t in _sign_cases()} == {True, False}
+
+
+def _keeps_sign_mutations():
+    """Every class declaring `keeps_sign`, each replaced by a constant it does not always take."""
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Transform, Wrapper
+    from tensor_engine.dual import Dual
+    from tensor_engine.filter_transforms import AdEMAMix
+    from tensor_engine.update_norms import Balanced, PostSecondMoment
+    mutations = [(Transform, True), (Transform, False), (Elementwise, False), (Kronecker, False), (Dual, False),
+                 (AdEMAMix, False),
+                 *((owner, value) for owner in (Grafted, Wrapper, PostSecondMoment, Balanced) for value in (True, False))]
+    return [pytest.param(owner, value, id=f"{owner.__name__}-{value}") for owner, value in mutations]
+
+
+@pytest.mark.parametrize("owner, value", _keeps_sign_mutations())
+def test_keeps_sign_mis_declarations_fail_the_check(monkeypatch, owner, value):
+    """Each declaration mutated alone makes the check fail."""
+    monkeypatch.setattr(owner, "keeps_sign", value)
+    with pytest.raises(AssertionError):
+        _check_keeps_sign()
+
+
 def _mixture(rng, n, p=0.2, wide=0.2071, narrow=0.04224):
     """Draws of a heavy-tailed signal: N(0, wide^2) with probability p, else N(0, narrow^2) (RMS 0.1, E|.| 0.06)."""
     return rng.standard_normal(n) * np.where(rng.random(n) < p, wide, narrow)
@@ -1649,16 +1716,16 @@ def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
 
 @pytest.mark.parametrize("optimizer,tol", [(ADAM, 0.15), (SGD, 0.30), (MUON, 0.15)])
 @pytest.mark.parametrize("batch", [1, 8])
-@pytest.mark.parametrize("init_law", ["gaussian", "orthogonal"])
+@pytest.mark.parametrize("init_law", ["gaussian", "orthogonal", "uniform"])
 def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law):
-    """Also under orthogonal init, where the constants state it (the gains read no Jacobian anisotropy; that is
-    `tests/test_init_law.py`'s)."""
+    """Also under orthogonal and uniform init, where the constants state it (the gains read no Jacobian anisotropy;
+    that is `tests/test_init_law.py`'s)."""
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1, init_law=init_law)
     ms = measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=6, init_law=init_law)
     check(sc, ms, {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, tol)
-    assert ("orthogonal init maps" in {s.name for s in sc.stated}) == (init_law == "orthogonal")
+    assert (f"{init_law} init law" in {s.name for s in sc.stated}) == (init_law != "gaussian")
 
 
 @pytest.mark.parametrize("optimizer", [ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON,

@@ -4,8 +4,6 @@ import TensorEngine.Proofs.NormAdam.Construction
 
 open MeasureTheory
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.NormAdamExec
@@ -23,7 +21,7 @@ def AllPivots (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) : Prop :=
 
 lemma aMat_notW {T k : ℕ} (hk : k < K T) (h : ¬ IsW k) : (aMat T k : ℕ) = k + 1 := by
   unfold aMat
-  rw [if_neg h]
+  rw [ite_eq_right h]
   simp only
   unfold K at hk ⊢
   omega

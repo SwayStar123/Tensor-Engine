@@ -6,6 +6,7 @@
    limits along a reference sequence of rational points are Cauchy. -/
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
+import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
