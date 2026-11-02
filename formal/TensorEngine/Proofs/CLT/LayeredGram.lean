@@ -31,14 +31,29 @@ def gramKernel (σ : ℝ) (φ : ℕ → Fin k → (Fin k → ℝ) → ℝ) (K0 :
   | l + 1 => Matrix.of fun a b =>
       gaussMean (productTests (φ l) (a, b)) (σ ^ 2 • gramKernel σ φ K0 l)
 
-/-- The Gram fluctuation covariance: fresh product-test covariance plus the previous Gram covariance
-    propagated through the covariance gradient. -/
-def gramVariance (σ : ℝ) (φ : ℕ → Fin k → (Fin k → ℝ) → ℝ) (K0 : Matrix (Fin k) (Fin k) ℝ) :
+/-- The Gram fluctuation covariance for a given covariance slope: fresh product-test covariance plus the
+    previous Gram covariance propagated through the slope. -/
+def gramVarianceWith (slope : (Fin k × Fin k → (Fin k → ℝ) → ℝ) → Matrix (Fin k) (Fin k) ℝ →
+      Matrix (Fin k × Fin k) (Fin k × Fin k) ℝ)
+    (σ : ℝ) (φ : ℕ → Fin k → (Fin k → ℝ) → ℝ) (K0 : Matrix (Fin k) (Fin k) ℝ) :
     ℕ → Matrix (Fin k × Fin k) (Fin k × Fin k) ℝ
   | 0 => 0
   | l + 1 => gramTestCov σ (productTests (φ l)) (gramKernel σ φ K0 l) +
+      slope (productTests (φ l)) (gramKernel σ φ K0 l) * gramVarianceWith slope σ φ K0 l *
+        (slope (productTests (φ l)) (gramKernel σ φ K0 l))ᵀ
+
+/-- The Gram fluctuation covariance with the covariance-gradient slope (nondegenerate kernels). -/
+def gramVariance (σ : ℝ) (φ : ℕ → Fin k → (Fin k → ℝ) → ℝ) (K0 : Matrix (Fin k) (Fin k) ℝ) :
+    ℕ → Matrix (Fin k × Fin k) (Fin k × Fin k) ℝ :=
+  gramVarianceWith (gramSlope σ) σ φ K0
+
+@[simp] lemma gramVariance_zero (σ : ℝ) (φ : ℕ → Fin k → (Fin k → ℝ) → ℝ) (K0 : Matrix (Fin k) (Fin k) ℝ) :
+    gramVariance σ φ K0 0 = 0 := rfl
+
+lemma gramVariance_succ (σ : ℝ) (φ : ℕ → Fin k → (Fin k → ℝ) → ℝ) (K0 : Matrix (Fin k) (Fin k) ℝ) (l : ℕ) :
+    gramVariance σ φ K0 (l + 1) = gramTestCov σ (productTests (φ l)) (gramKernel σ φ K0 l) +
       gramSlope σ (productTests (φ l)) (gramKernel σ φ K0 l) * gramVariance σ φ K0 l *
-        (gramSlope σ (productTests (φ l)) (gramKernel σ φ K0 l))ᵀ
+        (gramSlope σ (productTests (φ l)) (gramKernel σ φ K0 l))ᵀ := rfl
 
 /-- Polynomially bounded measurable tests are square-integrable under every Gaussian. -/
 lemma memLp_gaussian_test {ι : Type*} [Fintype ι] [DecidableEq ι] {ψ : (ι → ℝ) → ℝ}
@@ -135,17 +150,24 @@ lemma gramTestCov_posSemidef {σ : ℝ} {φ : Fin k → (Fin k → ℝ) → ℝ}
     (gramTestCov σ (productTests φ) K).PosSemidef :=
   testCov_posSemidef _ (memLp_productTests hφm hφ K)
 
-lemma gramVariance_posSemidef (σ : ℝ) (φ : ℕ → Fin k → (Fin k → ℝ) → ℝ)
+lemma gramVarianceWith_posSemidef (slope : (Fin k × Fin k → (Fin k → ℝ) → ℝ) → Matrix (Fin k) (Fin k) ℝ →
+      Matrix (Fin k × Fin k) (Fin k × Fin k) ℝ) (σ : ℝ) (φ : ℕ → Fin k → (Fin k → ℝ) → ℝ)
     (K0 : Matrix (Fin k) (Fin k) ℝ) (l : ℕ) (hφc : ∀ l a, Continuous (φ l a))
     (hφ : ∀ l a, ∃ C p, ∀ u, |φ l a u| ≤ C * (1 + ‖u‖ ^ p)) :
-    (gramVariance σ φ K0 l).PosSemidef := by
+    (gramVarianceWith slope σ φ K0 l).PosSemidef := by
   induction l with
   | zero => exact Matrix.PosSemidef.zero
   | succ l ih =>
       obtain ⟨C, p, hCp⟩ := layer_growth (hφ l)
       refine (gramTestCov_posSemidef (fun a => (hφc l a).measurable) hCp _).add ?_
       simpa only [Matrix.conjTranspose_eq_transpose_of_trivial] using
-        ih.mul_mul_conjTranspose_same (gramSlope σ (productTests (φ l)) (gramKernel σ φ K0 l))
+        ih.mul_mul_conjTranspose_same (slope (productTests (φ l)) (gramKernel σ φ K0 l))
+
+lemma gramVariance_posSemidef (σ : ℝ) (φ : ℕ → Fin k → (Fin k → ℝ) → ℝ)
+    (K0 : Matrix (Fin k) (Fin k) ℝ) (l : ℕ) (hφc : ∀ l a, Continuous (φ l a))
+    (hφ : ∀ l a, ∃ C p, ∀ u, |φ l a u| ≤ C * (1 + ‖u‖ ^ p)) :
+    (gramVariance σ φ K0 l).PosSemidef :=
+  gramVarianceWith_posSemidef _ σ φ K0 l hφc hφ
 
 /-- The statistic block of a centred Gaussian vector is Gaussian with the lower-right covariance block. -/
 lemma map_inr_multivariateGaussian {I T : Type*} [Fintype I] [Fintype T] [DecidableEq I]

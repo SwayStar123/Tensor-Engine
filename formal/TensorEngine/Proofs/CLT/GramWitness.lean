@@ -143,7 +143,8 @@ lemma gramSlope_witness (l : ℕ) (c d : Fin 2) :
 private lemma gramVariance_witness_one :
     gramVariance 1 (mlpLayers (id : ℝ → ℝ)) (1 : Matrix (Fin 2) (Fin 2) ℝ) 1 =
       gramTestCov 1 (productTests (mlpLayers (id : ℝ → ℝ) 0)) (1 : Matrix (Fin 2) (Fin 2) ℝ) := by
-  simp [gramVariance, gramKernel_witness]
+  rw [gramVariance_succ, gramVariance_zero, gramKernel_witness]
+  simp
 
 /-- At depth 1 the Gram variance of the pair is the fresh test covariance alone: Var(U₀U₁) = 1. -/
 lemma gramVariance_witness_depth_one :
@@ -159,7 +160,7 @@ lemma gramVariance_witness_depth_two :
         gramSlope 1 (productTests (mlpLayers (id : ℝ → ℝ) 1)) 1 *
           gramTestCov 1 (productTests (mlpLayers (id : ℝ → ℝ) 0)) 1 *
             (gramSlope 1 (productTests (mlpLayers (id : ℝ → ℝ) 1)) 1)ᵀ := by
-    rw [gramVariance, gramKernel_witness, gramVariance_witness_one]
+    rw [gramVariance_succ, gramKernel_witness, gramVariance_witness_one]
   rw [h]
   simp only [Matrix.add_apply, Matrix.mul_apply, Fintype.sum_prod_type, Fin.sum_univ_two,
     Matrix.transpose_apply, gramSlope_witness]
