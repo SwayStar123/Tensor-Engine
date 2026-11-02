@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (11522 of 159787 lines); **claim-count share: 23%** (145 of 639 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 22%** (34602 of 159787 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 29%; 29% including TP. Generated Lean is not counted in those hand-written shares: 30303 lines, of which 19653 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 7%** (11522 of 159773 lines); **claim-count share: 23%** (145 of 638 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 22%** (34602 of 159773 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 29%; 29% including TP. Generated Lean is not counted in those hand-written shares: 30296 lines, of which 19653 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -69,7 +69,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | ops | 58 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
-| cited | 17290 | 10.8% | cited in `used_by` only (no code reads it; at best a numeric test) |
+| cited | 17276 | 10.8% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 43821 | 27.4% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 50499 | 31.6% | none (research) |
 | unreached | 1536 | 1.0% | none (no root uses it) |
@@ -84,7 +84,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Blocks | 14239 | 0% | extra | 0 / 40 | - | 506 (0) |
 | RuleCheck | 14219 | 97% | rule model | 0 / 8 | - | 73 (0) |
 | TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 (0) |
-| UniformInTime | 4676 | 0% | cited | 0 / 3 | - | 28 (0) |
+| UniformInTime | 4662 | 0% | cited | 0 / 3 | - | 21 (0) |
 | TrainedStack | 4588 | 89% | rule model | 0 / 22 | - | 407 (0) |
 | AdamBatch | 4269 | 0% | research | 0 / 15 | - | 290 (0) |
 | AttentionLimit | 4232 | 0% | extra | 0 / 11 | - | 205 (0) |
@@ -191,7 +191,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedAttention | 7 / 13 | 28 / 66 |
 | TrainedStack | 10 / 22 | 34 / 133 |
 
-509 of 2334 theorem roots.
+509 of 2333 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
