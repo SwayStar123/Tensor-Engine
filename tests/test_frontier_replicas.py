@@ -400,7 +400,7 @@ def test_shards_and_shard_files_are_the_same_set():
     assert files == set(shared.SHARDS.values())
     expected = {
         "test_replica_issues_are_exactly_the_known_degenerate_reads": shared.CASES,
-        "test_known_reads_name_the_full_replicas_ops": shared.CASES,
+        "test_known_reads_name_the_full_replicas_ops": sorted({model for model, _ in shared.CASES}),
         "test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate": shared.CASES,
         "test_derived_predictions_are_frozen": FRONTIER_KEYS,
         "test_shared_parameters_have_the_frozen_full_predictions": FRONTIER_KEYS,

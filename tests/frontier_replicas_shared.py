@@ -225,11 +225,12 @@ def define_tests(namespace):
         assert set(r) == names
 
     @pytest.mark.full_replica
-    def test_known_reads_name_the_full_replicas_ops(model, optimizer):
+    def test_known_reads_name_the_full_replicas_ops(model):
         """The hand-written degenerate and Sinkhorn reads are the full replica's generated ones (op names depend on the
         layer count)."""
         graph = traced(model, "full").graph
-        assert KNOWN_ISSUES.get((model, optimizer), []) == known_issues(graph, model, optimizer)
+        for optimizer in (o for m, o in CASES if m == model):
+            assert KNOWN_ISSUES.get((model, optimizer), []) == known_issues(graph, model, optimizer)
         assert SINKHORN_READS.get(model, []) == sinkhorn_reads(graph)
 
     def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer, replica_tier):
@@ -314,9 +315,11 @@ def define_tests(namespace):
             shared = set(snapshot[part]) & set(frozen[part])
             assert shared and {n: row(snapshot[part][n]) for n in shared} == {n: row(frozen[part][n]) for n in shared}
 
-    for test in (test_replica_issues_are_exactly_the_known_degenerate_reads, test_known_reads_name_the_full_replicas_ops,
+    for test in (test_replica_issues_are_exactly_the_known_degenerate_reads,
                  test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate):
         add(test, "model,optimizer", CASES, lambda case: case)
+    add(test_known_reads_name_the_full_replicas_ops, "model", sorted({model for model, _ in CASES}),
+        lambda model: (model,))
     for test in (test_derived_predictions_are_frozen, test_shared_parameters_have_the_frozen_full_predictions):
         add(pytest.mark.slow(test), "key", FRONTIER_KEYS, lambda key: tuple(key.rsplit("/", 1)))
     add(test_moe_replica_runs_and_traces_along_each_axis, "model", sorted(set(REPLICAS) - {"kimi_kda"}),
