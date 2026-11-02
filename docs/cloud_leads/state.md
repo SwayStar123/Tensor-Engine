@@ -67,7 +67,7 @@ Running rounds (2026-11-02):
   - `p5-argmin-set` → `cl-lr53-set`: argmin-set transfer at every T, crossing stability, non-collapse. p5 part (b) is skipped: its y = 2^(−2^40) instance is uniqueness by window choice.
   - `p7-vardim-deg1` → `cl-vardim-pl1`: degree-1 pseudo-Lipschitz tests (x²) plus Lipschitz NETSOR⊤+.
   - Follow-up pro prompts to paste: P5b_two_step_order_one, P7b_uniform_moments.
-- `hyper-residual-soundness` → `cl-hyperres` (snorlax): fixes or states the #59 depth-tied `hyper_residual` gap.
+- `hyper-residual-soundness` → PR #91 (`cl-hyperres`): a depth-tied `hyper_residual` with stream-independent writes is now rejected at L^-1/2 (Lean claim `HYPER_DEPTH_SUM_COHERENT`; derivation golden identical; fast tier 9554/0). Self-check sent, covering `depth_read` on tied stacks and a measured execution diff. Whichever of #59 and #91 lands second drops #59's "not derived" note.
 - `frontend-query-count` → `cl-frontend-qcount` (queued on snorlax): the train-5a frontend query-count follow-up.
 - Moonshots lead, 53 order-one (y = 1): stage 1 on `cl-lr53-o1` (bda96c41, reviewed). `order_one_window_root_selector` holds conditional on `OrderOneWindow` (a wide window containing 1/K), with `hasDerivAt_F_zero : HasDerivAt F K 0`. The certificate round `task53-order-one-cert` is running.
 
@@ -119,7 +119,7 @@ Merged: the speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). 
 - The fixer hand-inserted one `docs/formalization_map.md` line; the train's map regeneration must confirm it.
 
 ## Follow-ups after train 5
-- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (round `hyper-residual-soundness` running).
+- Engine soundness gap (#59): a depth-tied `hyper_residual` accepts unstable stacks (fixed in #91, under review).
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
