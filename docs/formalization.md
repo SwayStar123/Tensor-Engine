@@ -1289,11 +1289,9 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
 - Engine bridge (numerical evidence): contraction/covariance tests and claim-quadrature comparison with the seed-averaged
   shifted-tanh Gram. The engine's sampled fluctuation is conditionally Gaussian with empirical Gram; Monte Carlo error
   vanishes as particle count V grows (linear witness excess kurtosis `6/V`). This is a docstring correction; runtime unchanged.
-- **Goal 1 (general layered programs) and Goal 4 (Ż fluctuations): not met.** Missing lemmas:
-  `layered_gram_statistic_joint_clt` (multi-input / history statistics: joint CLT of the matrix-valued empirical Gram
-  and the next layer's statistics, singular kernels included); `sgd_fluctuation_expansion` (one μP SGD step, keeping
-  shared-weight correlations); `resampling_fluctuation_expansion` (reused / transposed weights, Ż); `conditional_be_step`
-  (Berry–Esseen for the propagated innovations).
+- **Open:** `sgd_fluctuation_expansion` (one μP SGD step, keeping shared-weight correlations);
+  `resampling_fluctuation_expansion` (reused / transposed weights, Ż); `conditional_be_step` (Berry–Esseen for the
+  propagated innovations).
 
 ## L4 — round 4: Tensor Program instances beyond the MLP
 All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in
