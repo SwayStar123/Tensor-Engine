@@ -139,10 +139,10 @@ def canonical(payloads):
 
 
 def test_a_corpus_hit_equals_a_fresh_build(root):
-    fresh = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"]))
+    fresh = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False))
     builder = f"{shared.__name__}:_build_corpus_payloads"
     built = shared._split_corpus_payloads(
-        disk_cache.payload("corpus-test", "k", builder, (["frontier_stop_gradient"],)))
+        disk_cache.payload("corpus-test", "k", builder, (["frontier_stop_gradient"], False)))
     hit = shared._split_corpus_payloads(disk_cache.payload("corpus-test", "k", "os:getcwd"))
     assert canonical(hit) == canonical(built) == canonical(fresh)
     assert len(canonical(fresh)[0]) > 1000
@@ -150,9 +150,9 @@ def test_a_corpus_hit_equals_a_fresh_build(root):
 
 def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):
     monkeypatch.setattr(shared, "CALLS_PER_CHUNK", 10 ** 9)
-    whole = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"]))
+    whole = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False))
     monkeypatch.setattr(shared, "CALLS_PER_CHUNK", 50)
-    chunked = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"]))
+    chunked = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False))
     assert len(whole[1]) == 1 and len(chunked[1]) > 5
     assert canonical(chunked) == canonical(whole)
 
@@ -170,11 +170,16 @@ def exact(payloads):
             canonical(payloads)[4])
 
 
-def test_a_parallel_build_equals_the_serial_build():
-    graphs = ["frontier_stop_gradient", "frontier_keymask"]
-    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, workers=1, per_task=10 ** 6))
-    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, workers=2, per_task=2))
-    assert len(shared._units(graphs, False)) > 2 * 2          # several runs per worker
+@pytest.mark.parametrize("graphs, builtin", [(["frontier_stop_gradient", "frontier_keymask"], False),
+                                             (["frontier_mix", "frontier_delta_rule"], True)])
+def test_a_parallel_build_equals_the_serial_build(graphs, builtin):
+    """The second case runs the extras: a frontier unit, the frontier variants, the builtin sweeps and helper grid."""
+    units = shared._units(graphs, builtin)
+    assert ({*shared._BUILTIN_SWEEPS, "helper_queries"} <= set(units)) == builtin
+    assert ({"frontier_mix", "frontier_variants"} <= set(units)) == builtin
+    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, workers=1, per_task=10 ** 6))
+    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, workers=2, per_task=2))
+    assert len(units) > 2 * 2          # several runs per worker
     assert exact(parallel) == exact(serial)
     assert len(exact(serial)[0]) > 1000 and any(taken for _, taken in exact(serial)[2])
 

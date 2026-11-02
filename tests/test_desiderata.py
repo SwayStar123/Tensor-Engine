@@ -1091,28 +1091,33 @@ def test_the_merged_case_split_finds_the_unmerged_maximum_and_certifies_it(monke
     assert merged_splits
 
 
-def test_a_search_split_merging_unshifted_disjunctions_is_rejected():
-    """A tree that splits on a group whose alternatives are not one shift apart fails `verify` and Lean's checker."""
-    import random
-    from tensor_engine.lp import search_check
-    rng = random.Random(5)
-    while True:
-        rows, variables, order, desiderata, _ = _merge_case(rng)
-        token, request_token = solve._solve_certificates.set([]), solve._branch_requests.set([])
-        try:
-            try:
-                solve._solve_axis(rows, variables, order, "width", {}, desiderata)
-            except (solve.Infeasible, solve.Unbounded):
-                continue
-            search = solve._certify_branches(*solve._branch_requests.get()[0])
-        finally:
-            solve._branch_requests.reset(request_token)
-            solve._solve_certificates.reset(token)
-        if search.tree.split is not None and len(search.tree.split) > 1:
-            break
-    forged = copy.deepcopy(search)
-    first = forged.tree.split[0]
-    form, bound = forged.disjunctions[first][0]
-    forged.disjunctions[first][0] = (form, bound + 1)
+def test_a_search_split_merging_unshifted_disjunctions_is_rejected(monkeypatch):
+    """Lean's `unshiftedSearch`: `x <= 0 or y <= 0`, `y <= 1/2 or x <= 1/2` over the unit box split as one group with
+    consistent leaves claims max y = 1/2, but (0, 1) is feasible; only `_shifted_group` rejects it."""
+    from tensor_engine import lp
+    half = F(1, 2)
+    x, y = ({0: F(1)}, F(0)), ({1: F(1)}, F(0))
+    box = [({0: F(1)}, F(1)), ({1: F(1)}, F(1)), ({0: F(-1)}, F(0)), ({1: F(-1)}, F(0))]
+    disjunctions = [[x, y], [({1: F(1)}, half), ({0: F(1)}, half)]]
+
+    def leaf(k, point, steps):
+        rows = box + [d[k] for d in disjunctions]
+        return SearchNode(leaf=lp.Certificate(f"leaf {k}", ["x", "y"], ["row"] * len(rows), rows, [], point, steps))
+
+    forged = SearchCertificate(
+        "unshifted", ["x", "y"], ["box"] * 4, box, [1, 0], {}, disjunctions, ["d0", "d1"],
+        SearchNode(split=(0, 1), children=[leaf(0, [F(0), half], [(1, {5: F(1)}), (0, {4: F(1)})]),
+                                           leaf(1, [half, F(0)], [(1, {4: F(1)}), (0, {5: F(1)})])]),
+        [F(0), half], levels=[F(0), half])
+    assert lp.satisfies(box, [F(0), F(1)]) and all(any(lp.satisfies([row], [F(0), F(1)]) for row in d)
+                                                   for d in disjunctions)
     assert any("not shifted" in problem for problem in verify_certificate(forged))
-    assert not search_check(forged)
+    assert not lp.search_check(forged)
+    monkeypatch.setattr(lp, "_shifted_group", lambda disjunctions, group: True)
+    assert verify_certificate(forged) == [] and lp.search_check(forged)
+
+
+def test_shifted_group_rejects_a_repeated_member():
+    from tensor_engine import lp
+    disjunctions = [[({0: F(1)}, F(0)), ({1: F(1)}, F(0))]]
+    assert lp._shifted_group(disjunctions, (0,)) and not lp._shifted_group(disjunctions, (0, 0))

@@ -174,8 +174,8 @@ def shifted(base: Sequence[Row], alternatives: Sequence[Row]) -> bool:
 
 
 def _shifted_group(disjunctions: Sequence[Sequence[Row]], group: Sequence[int]) -> bool:
-    """A nonempty group of existing disjunctions, each `shifted` from the first (Lean's ``Solver.shiftedOk``)."""
-    return (bool(group) and all(0 <= d < len(disjunctions) for d in group)
+    """A nonempty group of distinct existing disjunctions, each `shifted` from the first (Lean's ``Solver.shiftedOk``)."""
+    return (bool(group) and len(set(group)) == len(group) and all(0 <= d < len(disjunctions) for d in group)
             and all(shifted(disjunctions[group[0]], disjunctions[d]) for d in group[1:]))
 
 

@@ -2491,10 +2491,10 @@ UNITS_PER_TASK = 12             # units of `collect` built in one process (the r
 TASK_NUMBERS = 1 << 32          # `_TensorSource` numbers of one task
 
 
-def _corpus_task(graphs, lo: int, hi: int):
-    """The corpus of ``_units(graphs, graphs is None)[lo:hi]``: (queries, failures, arms, rule arms by node number,
-    its calls in chunks), each chunk pickled on its own with its sources numbered from ``lo * TASK_NUMBERS``."""
-    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, graphs is None)[lo:hi])
+def _corpus_task(graphs, builtin: bool, lo: int, hi: int):
+    """The corpus of ``_units(graphs, builtin)[lo:hi]``: (queries, failures, arms, rule arms by node number, its calls
+    in chunks), each chunk pickled on its own with its sources numbered from ``lo * TASK_NUMBERS``."""
+    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
     numbers = _node_numbers()
     rule_arms = frozenset((name, direction, numbers[node_id], arm) for name, direction, node_id, arm in rule_arms)
     chunks, sources = [], {}
@@ -2513,22 +2513,32 @@ def _merged_arms(arms_lists) -> list | None:
     modules, functions = recorder_scope()
     taken = {arm for arms in arms_lists for arm, was_taken in arms if was_taken}
     counted = {(arm.file, arm.function) for arms in arms_lists for arm, _ in arms}
-    return [(arm, arm in taken) for arm, _ in BranchRecorder(modules, functions | counted).arms()]
+    merged = [(arm, arm in taken) for arm, _ in BranchRecorder(modules, functions | counted).arms()]
+    assert {arm for arms in arms_lists for arm, _ in arms} <= {arm for arm, _ in merged}
+    return merged
 
 
-def _build_corpus_payloads(graphs=None, workers: int | None = None, per_task: int = UNITS_PER_TASK) -> bytes:
-    """The corpus of these ``graphs`` of `GRAPHS` (default all): its summary and its calls in chunks, each pickled on
-    its own, after a header of the part count and the parts' lengths. The units of `collect` are independent: up to
-    ``workers`` processes (default: the cores available) build runs of ``per_task`` and the results merge in order."""
-    count = len(_units(graphs, graphs is None))
+def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | None = None,
+                           per_task: int = UNITS_PER_TASK) -> bytes:
+    """The corpus of the units of `collect` (``graphs``, ``builtin``): its summary and its calls in chunks, each pickled
+    on its own, after a header of the part count and the parts' lengths. The units are independent: up to ``workers``
+    processes (default: the cores available, shared among the xdist workers) build runs of ``per_task`` and the
+    results merge in order."""
+    count = len(_units(graphs, builtin))
     runs = [(lo, min(lo + per_task, count)) for lo in range(0, count, per_task)]
     cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    workers = min(workers or cores, len(runs))
+    workers = min(workers or max(1, cores // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", 1))), len(runs))
     if workers <= 1:
-        results = [_corpus_task(graphs, lo, hi) for lo, hi in runs]
+        results = [_corpus_task(graphs, builtin, lo, hi) for lo, hi in runs]
     else:
         with concurrent.futures.ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-            results = list(pool.map(_corpus_task, itertools.repeat(graphs), *zip(*runs)))
+            futures = [pool.submit(_corpus_task, graphs, builtin, lo, hi) for lo, hi in runs]
+            done, pending = concurrent.futures.wait(futures, return_when=concurrent.futures.FIRST_EXCEPTION)
+            if pending:             # a run failed: drop the runs not started and raise its error
+                pool.shutdown(cancel_futures=True)
+                for future in done:
+                    future.result()
+            results = [future.result() for future in futures]
     queries: dict = {}
     for part, *_ in results:
         for query, expected in part.items():

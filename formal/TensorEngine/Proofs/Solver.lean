@@ -268,7 +268,8 @@ lemma shiftedOk_common (ds : List (List Row)) (group : List ℕ) (h : shiftedOk 
   cases group with
   | nil => simp [shiftedOk] at h
   | cons g group =>
-    simp only [shiftedOk] at h
+    simp only [shiftedOk, Bool.and_eq_true] at h
+    obtain ⟨-, h⟩ := h
     split at h
     next => simp at h
     next base hg =>

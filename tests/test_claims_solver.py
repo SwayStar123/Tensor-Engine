@@ -52,7 +52,10 @@ def test_every_certified_derivation_is_proved_in_lean():
     expected += tuple(f"Solver.Controls.{name}" for name in (
         "accepts_pruning_trace", "rejects_pruning_omitted_step", "rejects_pruning_wrong_position",
         "rejects_pruning_retargeted", "rejects_pruning_foreign_lp", "rejects_pruning_enlarged_base_prefix",
-        "rejects_pruning_wrong_dual", "rejects_pruning_wrong_final_state"))
+        "rejects_pruning_wrong_dual", "rejects_pruning_wrong_final_state", "accepts_merged_split",
+        "accepts_form_shifted_split", "unshifted_search_passes_all_but_shiftedOk",
+        "rejects_merged_split_of_unshifted_disjunctions", "repeated_search_passes_all_but_shiftedOk",
+        "rejects_repeated_split_member"))
     assert solver.EXTRA_THEOREMS == expected
     for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
