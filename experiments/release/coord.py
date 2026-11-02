@@ -8,19 +8,22 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from scipy import stats
+from tensor_engine.validate import DEFAULT_RATIOS
 
 from .arms import build, engine_conformance
 from .config import RunConfig
 
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
-CONFORMANCE_SEEDS = 49    # PROTOCOL 1a.1 (2026-10-31): #49's 273 param checks meet FAMILY_WISE_MISS at it
-FAMILY_WISE_MISS = 0.05   # bound on P(any null parameter check misses), `conformance_failures`
+CONFORMANCE_SEEDS = 49    # PROTOCOL 1a.1 (2026-10-31): each model's parameter checks meet FAMILY_WISE_MISS at it
+FAMILY_WISE_MISS = 0.05   # bound on P(any null parameter check misses) per model's run, `conformance_failures`
+DEPTH_RATIOS = (2, 4, 8)  # every other axis at module_conformance's DEFAULT_RATIOS
 
 
 def miss(nu, k, deviation=0.0):
     """Probability that a parameter check whose per-seed mean square is chi^2_nu misses by more than TOLERANCE at k
-    seeds: the slope error is deviation + log(M_4 / M_1) / (4 ln 2) with M ~ chi^2_(k nu) / (k nu), an F ratio."""
+    seeds: the slope error over three sizes each twice the last is deviation + log(M_4 / M_1) / (4 ln 2) with
+    M ~ chi^2_(k nu) / (k nu), an F ratio."""
     low, high = (math.exp(4 * math.log(2) * (bound - deviation)) for bound in (-TOLERANCE, TOLERANCE))
     return stats.f.cdf(low, k * nu, k * nu) + stats.f.sf(high, k * nu, k * nu)
 
@@ -91,10 +94,12 @@ def conformance_failures(args, widths):
     type and message), or too few CONFORMANCE_SEEDS for the parameter checks measured: Boole's bound on a null miss
     among them, each bounded by chi^2_1 per seed (`miss`), above FAMILY_WISE_MISS; PROTOCOL 1a.1 gates all three."""
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
+    if any(tuple(r) != (r[0], 2 * r[0], 4 * r[0]) for r in (DEPTH_RATIOS, DEFAULT_RATIOS)):
+        return ["the seed bound (`miss`) reads three sizes each twice the last"]
     try:
         # float64: the engine's claims are exact-arithmetic ones; mHC's cancelled parts sit at float32's floor (1a.1)
         checks = engine_conformance(
-            cfg, ratios={"depth": (2, 4, 8)}, seeds=CONFORMANCE_SEEDS, steps=1, device=args.device, dtype=torch.float64
+            cfg, ratios={"depth": DEPTH_RATIOS}, seeds=CONFORMANCE_SEEDS, steps=1, device=args.device, dtype=torch.float64
         )
     except Exception as error:  # broad on purpose: any measurement error fails the gate with its cause
         return [f"{type(error).__name__}: {error}"]

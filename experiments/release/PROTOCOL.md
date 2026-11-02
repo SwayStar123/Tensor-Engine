@@ -389,7 +389,7 @@ array element when any trainer exits with the checkpoint code.
   is a gradient mean square, a weighted χ² whose relative variance is at most a scalar's (χ²₁: DeepSeek's mHC gates); at
   the 3 geometric sizes the slope error is then an F(k, k) law (`coord.miss`), so a null χ²₁ check misses 0.4 with
   probability ≤ 1.8e-4 from k = 49 (0.39 at k = 3). Each arch's run bounds a null miss among the parameter checks it
-  measured by Boole and fails above 0.05 (`coord.conformance_failures`); no estimated variance enters. A parameter's
+  measured by Boole and fails above 0.05 (`coord.conformance_failures`; the two models' runs together: at most the sum); no estimated variance enters. A parameter's
   stacked blocks count as one sample per seed. Tolerance unchanged; measurements in findings 2026-11-01 (task 38).
 - 2026-10-31, before any stage ran (task 38's mHC item): a gradient the engine reports as an upper bound over a smaller
   attained reading (`solve.attained_grads`: a copy-symmetric part cancelled up to stated, contracting Sinkhorn

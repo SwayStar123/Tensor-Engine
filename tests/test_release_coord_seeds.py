@@ -82,6 +82,14 @@ def test_the_gate_fails_when_its_seeds_are_too_few_for_the_parameter_checks_it_m
         f"{(most + 1) * miss(1, CONFORMANCE_SEEDS):.3f} > {FAMILY_WISE_MISS} (raise CONFORMANCE_SEEDS)"])
 
 
+def test_the_gate_fails_when_its_ratios_are_not_the_seed_bounds_design(monkeypatch):
+    """`miss` reads the slope over three sizes each twice the last; any other depth design fails the gate."""
+    monkeypatch.setattr(coord, "engine_conformance", lambda *args, **kwargs: {})
+    monkeypatch.setattr(coord, "DEPTH_RATIOS", (2, 4, 16))
+    args = argparse.Namespace(arch="llama", device="cpu", log2_lr=-8, steps=10)
+    assert coord.conformance_failures(args, [128, 256]) == ["the seed bound (`miss`) reads three sizes each twice the last"]
+
+
 def _gated():
     traced = trace(GatedMLP, EXAMPLE, (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
