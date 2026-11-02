@@ -30,11 +30,21 @@ def carried(op: Op) -> tuple:
 class Block:
     """A stream's representative block, repeated L times: its ops (those after the stream starts, up to its last
     residual op, that depend on the stream or feed one that does) and the tensor the next block reads as the
-    stream."""
+    stream. The ops may include another stream's updates (a write of theirs that feeds this stream's block);
+    ``updates`` are the stream's own."""
     stream: Tensor          # the stream-start tensor
     ops: list[Op]
-    output: Tensor          # the output of the block's last residual op
-    residuals: int          # residual ops per block
+    updates: list[Op]       # the block's residual ops that update this stream
+
+    @property
+    def output(self) -> Tensor:
+        """The output of the block's last residual op."""
+        return self.updates[-1].output
+
+    @property
+    def residuals(self) -> int:
+        """Residual ops per block."""
+        return len(self.updates)
 
 
 def blocks(graph: Graph) -> dict[str, Block]:
@@ -50,6 +60,7 @@ def blocks(graph: Graph) -> dict[str, Block]:
                      if of(op).stream_role == "update" and graph.stream_of(op.output) is start.output]
         if not residuals:
             continue                    # a stream nothing updates has no repeated block
+        own = {id(op) for op in residuals}
         first, last = graph.ops.index(start), graph.ops.index(residuals[-1])
         span = graph.ops[first + 1:last + 1]
         depends = {start.output}
@@ -63,8 +74,7 @@ def blocks(graph: Graph) -> dict[str, Block]:
             if id(op) in needed:
                 needed.update(id(produced[id(t)]) for t in op.inputs if id(t) in produced)
         ops = [op for op in span if id(op) in needed]
-        updates = [o for o in ops if of(o).stream_role == "update"]
-        out[name] = Block(start.output, ops, updates[-1].output, len(updates))
+        out[name] = Block(start.output, ops, [o for o in ops if id(o) in own])
     return out
 
 
@@ -89,35 +99,48 @@ def depth_tied_residuals(graph: Graph) -> list[str]:
     (`depth_tied_streams`, near-identical inputs) and those whose writes are exactly the same in every block
     (`identical_writes`)."""
     tied, identical = depth_tied_streams(graph), set(identical_writes(graph))
-    return [op.output.name for name, block in blocks(graph).items() for op in block.ops
-            if of(op).stream_role == "update" and (name in tied or op.output.name in identical)]
+    return [op.output.name for name, block in blocks(graph).items() for op in block.updates
+            if name in tied or op.output.name in identical]
 
 
-def _per_block(op: Op, graph: Graph) -> bool:
+def _per_block(op: Op, graph: Graph, buffers_differ: bool) -> bool:
     """Whether ``op`` reads something that differs across blocks at init: a parameter not shared across depth
     (`Graph.tie_depth`) that differs across its copies (`primitives.differs_at_init`; a gain's ones or a zero bias are
-    the same in every block), a per-layer fixed buffer (`GraphModel.fixed_buffer`: counted as differing even where the
-    loaded values coincide, which the graph does not hold: unsafe, such coherent writes are then read as a CLT sum)
-    or a fresh noise draw (`Primitive.noise_channel`)."""
+    the same in every block), a per-layer fixed buffer (``buffers_differ``: `GraphModel.fixed_buffer`; the graph does
+    not hold its values, which may coincide across blocks) or a fresh noise draw (`Primitive.noise_channel`)."""
     per_block = op.param is not None and op.param.name not in graph.depth_tied and differs_at_init(op)
-    return per_block or "buffer" in op.attrs or of(op).noise_channel(op) is not None
+    return per_block or ("buffer" in op.attrs and buffers_differ) or of(op).noise_channel(op) is not None
+
+
+def _identical(graph: Graph, block_map: dict[str, Block], buffers_differ: bool) -> list[str]:
+    out = []
+    for block in block_map.values():
+        varies = {id(block.stream)} | {id(op.output) for op in block.ops if of(op).stream_role is not None}
+        for op in block.ops:
+            if _per_block(op, graph, buffers_differ) or any(id(t) in varies for t in op.inputs):
+                varies.add(id(op.output))
+        out += [op.output.name for op in block.updates if not _per_block(op, graph, buffers_differ)
+                and not any(id(t) in varies for t in op.inputs[1:])]
+    return out
 
 
 def identical_writes(graph: Graph) -> list[str]:
     """The output names of the stream updates whose write is the same vector in every block at init: the update and
-    what it reads besides its stream (input 0) are computed from nothing that differs across blocks (not the stream,
-    nothing `_per_block`; a tensor computed before the stream is read once by every block). The L writes then add
-    coherently, L and not sqrt(L) (claims.RESIDUAL_DEPTH_SUMS (2), attained by identical blocks); their changes are
-    read coherently too, the bound."""
-    out = []
-    for block in blocks(graph).values():
-        varies = {id(block.stream)}
-        for op in block.ops:
-            if _per_block(op, graph) or any(id(t) in varies for t in op.inputs):
-                varies.add(id(op.output))
-        out += [op.output.name for op in block.ops if of(op).stream_role == "update" and not _per_block(op, graph)
-                and not any(id(t) in varies for t in op.inputs[1:])]
-    return out
+    what it reads besides its stream (input 0) are computed from nothing that differs across blocks (not this stream, nor
+    a stream start or update inside the block: another stream's updates evolve with depth, and even a parameter-free inner
+    chain is read conservatively as varying; nothing `_per_block`; a tensor computed before the stream starts is read once
+    by every block). The L writes then add coherently, L and not sqrt(L)
+    (claims.RESIDUAL_DEPTH_SUMS (2), attained by identical blocks); their changes are read coherently too, the bound.
+    A per-layer buffer counts as differing, see `buffered_writes`."""
+    return _identical(graph, blocks(graph), True)
+
+
+def buffered_writes(graph: Graph) -> list[str]:
+    """The stream updates read as differing across blocks only because a per-layer buffer feeds them: were the buffers'
+    values the same in every block they would be `identical_writes` (the optimistic reading: a CLT sum, not coherent)."""
+    block_map = blocks(graph)
+    read = set(_identical(graph, block_map, True))
+    return [name for name in _identical(graph, block_map, False) if name not in read]
 
 
 def tied_params(graph: Graph) -> dict[str, str]:

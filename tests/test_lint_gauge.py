@@ -96,8 +96,9 @@ def test_bilinear_score_and_value_output_gauges():
     assert (qk.params, vo.params) == (("W_k", "W_q"), ("W_out", "W_v"))
     assert qk.reason == "the loss is invariant to rescaling W_k by c^-1, W_q by c"
     assert vo.reason == "the loss is invariant to rescaling W_out by c^-1, W_v by c"
-    assert qk.scaling == ("sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is conserved by gradient flow, restored by "
-                          "nothing: it drifts with the steps, each moving it by O(n^(-1/2)) relative to the init scale")
+    assert qk.scaling == ("sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not "
+                          "gradient flow), restored by nothing: it drifts with the steps, each moving it by "
+                          "O(n^(-1/2)) relative to the init scale")
     assert vo.scaling.endswith("; W_out starts at zero: no init scale to measure it against")
 
 
@@ -147,8 +148,11 @@ def test_names_do_not_break_ties():
 def test_a_gradient_step_moves_it_at_second_order():
     """Under SGD (the update is the gradient) the cross term vanishes without momentum: the bound is squared."""
     qk, _ = gauges(attention(), SGD)
-    assert qk.scaling.endswith("each moving it by O(n^(-1/2)) relative to the init scale (O(n^-1) without momentum: a "
-                               "gradient step moves it by sum_p v_p eta_p ||g_p||^2, its cross term vanishes)")
+    assert qk.scaling == ("sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is conserved by gradient flow, restored by "
+                          "nothing: it drifts with the steps, each moving it by O(n^(-1/2)) relative to the init scale "
+                          "(O(n^-1) without momentum, beta1 = 0: a gradient step moves it by exactly "
+                          "sum_p v_p eta_p ||g_p||^2, its cross term vanishes)")
+    assert "not conserved" not in qk.scaling and "exactly" not in gauges(attention(), ADAM)[0].scaling
 
 
 def test_per_parameter_rates_weight_the_conserved_quantity():

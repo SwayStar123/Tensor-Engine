@@ -234,29 +234,18 @@ rescalings of parameters the loss is exactly invariant to (a weight read through
 stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,
 from per-primitive rescaling rules checked on the executed ops); undetermined coefficients.
 
-**Demo** (`python -m experiments.lint_demo`; small CPU traces of the real models at the versions of
-`tests/requirements-corpus.txt`, asserted by `tests/test_lint_demo.py`):
+**Demo** (`python -m experiments.lint_demo`, asserted by `tests/test_lint_demo.py`; small CPU traces at the versions of
+`tests/requirements-corpus.txt`):
 
-- **HF Llama** (depth stack declared): no dead, fading, lazy or conflicting parameters under the derived rules. Two
-  gauge components: the final RMSNorm gain against `lm_head`, and the block's with the embedding, printed as a basis of
-  six rescalings spanning it: within each layer, down_proj against up_proj, o_proj against v_proj, k_proj against
-  q_proj, post_attention_layernorm against gate_proj and up_proj, input_layernorm against q_proj (squared) and v_proj;
-  and the embedding with every layer's stream writers (o_proj, down_proj). Each was checked on the unrolled model
-  (`tests/test_lint_demo.py`): logits exactly unchanged at c = 2 (a power of two rescales exactly) and a negligible
-  RMSNorm eps, and broken when a stream-moving rescaling is applied to one layer only. Without weight decay on every
-  parameter of a direction (or a manifold), nothing bounds it.
-- **HF ViT** (`ViTForImageClassification`): `k_proj.bias` is dead in every layer: softmax over keys is shift-invariant
-  and q . b_k is a constant per query (separate `q_proj` / `k_proj` / `v_proj` linears, `qkv_bias=True` by default;
-  perturbing it leaves the logits unchanged up to rounding). Plus gauges as for Llama, LayerNorm biases moving with
-  their gains; at a fixed head count, also the head-collapse diagnostic on `q_proj` / `k_proj`.
-- **timm ViT**: the key third of the fused `qkv.bias` is dead in every layer (`n24 [8-15]`, the same invariance;
-  perturbing it leaves the logits unchanged up to rounding), plus gauges; at a fixed head count, head collapse on
-  `qkv`.
-- **MoE** (HF Mixtral, Qwen3-MoE, OLMoE with transformers' `batched_mm` experts): no dead expert, router or fading
-  writes; gauges as for Llama, the router moving with `post_attention_layernorm` and `gate_up_proj`, and Qwen3-MoE's /
-  OLMoE's q and k projections each cancelled by their norm. OLMoE's `padding_idx` row is reported dead: it gets no gradient, though modelled as unread (todo). DeepSeek-V3,
-  GLM-4-MoE (grouped top-k over group scores) and **SD3 MMDiT** (a feature split after its patch conv) are rejected by
-  the frontend, each with its exact reason.
+- **HF Llama:** nothing dead, fading, lazy or conflicting; two gauge components (the final norm's gain against
+  `lm_head`; the block's with the embedding, six rescalings), each exact on the unrolled model at c = 2 and broken when a
+  stream-moving one hits a single layer.
+- **HF ViT, timm ViT:** `k_proj.bias` (timm: the key third of `qkv.bias`) is dead in every layer (softmax over keys is
+  shift-invariant: logits unchanged up to rounding), plus gauges; at a fixed head count, head collapse on q and k.
+- **MoE** (Mixtral, Qwen3-MoE, OLMoE with transformers' `batched_mm` experts): nothing dead but OLMoE's `padding_idx`
+  row (no gradient, modelled as unread: todo); gauges as for Llama, the router moving with its norm's gain and
+  `gate_up_proj`, Qwen3-MoE's / OLMoE's q and k each cancelled by their norm. DeepSeek-V3, GLM-4-MoE (grouped top-k)
+  and **SD3 MMDiT** (a feature split after its patch conv) are rejected by the frontend, each with its exact reason.
 
 ### Geometry and lr-free training
 

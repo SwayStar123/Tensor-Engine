@@ -821,6 +821,53 @@ def _scores(model, tokens):
     return torch.stack([x.abs().amax(dim=(0, 1, 2)) for x in rec["scores"]])       # (layers, heads)
 
 
+@pytest.mark.parametrize("feeder, expected", [
+    ("relu", [("W_k", 1.0, True)]),
+    ("shortconv", [("q_conv", 0.5, True), ("W_k", 0.5, True)]),
+    ("relu both", [("W_q", 0.5, False), ("W_k", 0.5, False)]),
+])
+def test_score_clip_walks_through_a_positively_homogeneous_activation_and_a_short_convolution(feeder, expected):
+    """relu(c x) = c relu(x) and a depthwise convolution is linear in its taps: the walk passes the activation to the
+    projection (which cannot be scaled per head: an activation does not retain row scales, so the key takes all of eta, or
+    both sqrt of the smallest eta) and stops at the taps (per head: they carry the heads), and the clipped scores
+    are exact (the larger head at tau, the other unchanged) or at most tau."""
+    from tensor_engine.score_clip import ScoreClip, clip_plan
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    source, heads, feature, kernel = g.dim("source"), g.dim("heads"), g.dim("feature"), g.dim("kernel")
+    x = g.input("x", source, encoding="dense")
+    q, k = (g.linear(x, (heads, feature), f"W_{side}") for side in "qk")
+    q = g.shortconv(q, kernel, "q_conv") if feeder == "shortconv" else g.act(q, "relu", name="q_act")
+    k = g.act(k, "relu", name="k_act") if feeder == "relu both" else k
+    score = g.contract(q, k, over=feature, name="score", scale=ONE)
+    g.loss(score)
+    derivation = derive_for(g, ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"source": 3, "heads": 2, "feature": 4, "kernel": 3}, {}, {}))
+    assert [(name, share, per) for name, _, share, per in clip_plan(g, score.producer).entries] == expected
+
+    inputs = torch.randn(3, 5, 3, generator=torch.Generator().manual_seed(14))
+
+    def largest():
+        return model(None, inputs={"x": inputs}, record=True)[1]["score"][0].abs().amax(dim=(0, 1, 2))
+
+    with torch.no_grad():
+        model.params["W_q__0"][1].mul_(10.0)          # the second head's scores grow
+    before = largest()
+    assert before[1] > before[0]
+    tau = float((before[0] * before[1]).sqrt())
+    clip = ScoreClip(model, tau=tau)
+    model(None, inputs={"x": inputs})
+    assert clip.apply() == {"score": 1}
+    after = largest()
+    assert (after <= tau * (1 + 1e-5)).all()
+    if feeder != "relu both":                           # per head: exact, and the other head is untouched
+        assert torch.allclose(after, torch.stack([before[0], before[0].new_tensor(tau)]), rtol=1e-5)
+    else:                                               # shared by the heads: the larger one at tau, the other shrinks too
+        assert torch.allclose(after[1], before[1].new_tensor(tau), rtol=1e-5) and after[0] < before[0]
+
+
 def test_clip_bounds_every_head_exactly_and_leaves_the_others():
     """After a training forward, the clip makes each head's largest score exactly tau where it exceeded tau
     (claims.QK_CLIP) and leaves the other heads' scores unchanged: it fires per head, not all at once. One block: a

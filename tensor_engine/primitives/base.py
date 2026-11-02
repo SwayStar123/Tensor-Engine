@@ -62,7 +62,7 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
         return float(representative.detach()), float(derivative.detach())
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping
 
@@ -227,6 +227,23 @@ class DepthShare:
     change: Mono | None
     init_reading: str               # the hypothesis the init sum rests on
     change_reading: str             # the bound the change sum is
+
+
+class _DepthReading:
+    """A partial rule context for `Primitive.depth_rules`: the shared channel, assumptions and factor (the rest raises)."""
+
+    def __init__(self, op, derivation):
+        from ..rules import Channel
+        self.assumptions, self.channel, self.deviation_axis = derivation.assumptions, Channel.SHARED, None
+        self.fixed = None if not op.has_factor else (
+            op.factor if op.factor is not None else derivation.factors[op.output.name])
+        self.required: list = []
+
+    def factor(self, op):
+        return self.fixed
+
+    def require_le(self, expr, bound, why):
+        self.required.append(expr)
 
 
 class Primitive:
@@ -452,6 +469,17 @@ class Primitive:
         """For a stream update (``stream_role`` "update"): its L blocks' writes summed over depth as its rules sum them,
         from ``derivation``'s scales."""
         raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
+
+    def depth_rules(self, op: Op, derivation, dxs: list, one_block: bool = False) -> tuple[list, list]:
+        """The terms the forward rule requires within the stream's scale and the delta rule's terms in the shared channel
+        for input changes ``dxs`` (None: none), for the L blocks or (``one_block``) one: what `depth_share` reads."""
+        if one_block:
+            op = replace(op, attrs={**op.attrs, "depth": Mono()})
+        reading = _DepthReading(op, derivation)
+        p = None if op.param is None else derivation.params[op.param.name]
+        xs = [derivation.forward[t.name] for t in op.inputs]
+        self.forward(op, xs, p, reading)
+        return reading.required, self.delta(op, xs, dxs, p, reading)
 
     def keeps_entries(self, op: Op) -> bool:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to

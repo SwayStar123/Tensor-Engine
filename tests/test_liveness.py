@@ -102,13 +102,14 @@ def autograd_support(model, inputs, roots, seed: int):
     return support, grads
 
 
-MARGIN = 2 ** 10        # a fixed separation margin on top of the derived first-order rounding scale
+MARGIN = 2 ** 10        # a chosen safety factor (not derived) on both bounds below, 2^29 = u32/u64 apart for any value
 
 
 def cancelled(error32: float) -> float:
     """A bound on the float64 rounding residue of a cancellation, from the float32 error E32 of the same quantity:
-    rounding errors scale with the unit roundoff u (first-order error analysis), so float64's are (u64/u32) E32; the
-    bound is that derived scale times `MARGIN`."""
+    rounding errors scale with the unit roundoff u (first-order error analysis), so float64's are (u64/u32) E32 (the
+    derived scale); the bound is that scale times `MARGIN`, a chosen safety factor. A change the quantity is not
+    invariant to is bounded below by `MARGIN` E32; the two bounds are u32/u64 = 2^29 apart whatever `MARGIN` is."""
     return MARGIN * torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps * error32
 
 
