@@ -26,6 +26,7 @@ every line as predicted).
 ## Open PRs
 | PR | Task | What | Next step |
 |---|---|---|---|
+| #85 | 59 | **train 6**: #51 and #62–#69 together (Lean TP) | full build 5321 jobs; full suite 11503 passed / 1 failed (execution golden) before #80, 317 passed after; derivation golden = #68's 780 header lines; execution golden: 1888 last-digit lines in 4 transformer graphs (bisected to #62's init draw). Self-check sent; then the Windows golden regeneration and merge |
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
 | #51 | 32 | TP Master Theorem part 2 (stacked on #35) | lead self-check; train 5 after #54 |
 | #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | reviewed, fix round done (head 5ec70f85); tied lr ∝ n accepted; train 5 |
