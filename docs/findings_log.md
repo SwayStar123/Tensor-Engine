@@ -6,20 +6,20 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-02 — At every horizon the order-one one-step optimum stays a zero-loss optimum, and the kernel benchmark is 1/K, not 1/(TK)
 
 Refines the 2026-11-02 one-step entry. Proved in Lean (`tanh_lr_transfer_order_one_every_horizon`), target 1, base lr
-window [1/4, 5]: for every T ≥ 1 the one-step root η* ∈ (3, 5) is still a root of the T-step limit output, so it
-minimises the T-step loss, and every executed argmin selector converges to the limit argmin set. The frozen-kernel
-model's T-step optimum is 1/K at every T (1/(TK) is only the root of the first-order Taylor expansion in η), so the
-network's optimal set contains a point more than 3/2 above it and is not {1/K}. Whether 1/K is in the set, and where
-its other points lie (numerically a second root ≈ 1.52 at T = 2, against 1/K ≈ 1.28), is open. Exponents unaffected.
+window [1/4, 5]: η* ∈ (3, 5) is the unique one-step optimum, and for every T ≥ 1 it is still a root of the T-step
+limit output, so it minimises the T-step loss, and every executed argmin selector converges to the limit argmin set.
+The frozen-kernel model's T-step optimum is 1/K at every T (1/(TK) is only the root of the first-order Taylor
+expansion in η), so the network's optimal set contains a point more than 3/2 above it and is not {1/K}. For T ≥ 2,
+whether 1/K is in the set, and where its other points lie (numerically a second root ≈ 1.52 at T = 2, against
+1/K ≈ 1.28), is open. Exponents unaffected.
 
-## 2026-11-02 — At an order-one target the one-step loss-minimising lr on [1, 5] ∋ 1/K is more than twice the frozen-kernel optimum
+## 2026-11-02 — At an order-one target the one-step loss-minimising lr on [1/4, 5] ∋ 1/K is more than twice the frozen-kernel optimum
 
 Proved in Lean (`tanh_one_step_lr_transfer_order_one`), for one SGD step of the executed μP tanh MLP on one input at
-target 1, base lr η ∈ [1, 5]: every argmin of the post-step training loss converges to η* ∈ (3, 5) (numerically ≈ 3.70;
-|η̂_n − η*| = O_P(n^(−1/3)), n^(−1/2) not proved), while the frozen-kernel optimum is 1/K ∈ [1, 3/2] (at T = 1 also the
-root of the linearisation at η = 0). Outside
-[1, 5], other targets and T ≥ 2: not covered. The engine's exponents are unaffected (they fix how η scales with width,
-not its O(1) value).
+target 1, base lr η ∈ [1/4, 5]: every argmin of the post-step training loss converges to η* ∈ (3, 5) (numerically
+≈ 3.70; |η̂_n − η*| = O_P(n^(−1/3)), n^(−1/2) not proved), while the frozen-kernel optimum is 1/K ∈ [1, 3/2] (at T = 1
+also the root of the linearisation at η = 0). Outside [1/4, 5], other targets and T ≥ 2: not covered. The engine's
+exponents are unaffected (they fix how η scales with width, not its O(1) value).
 
 ## 2026-11-01 — Usable proved widths come from coupling the executed program to its limit, not from the general master theorem
 

@@ -4,7 +4,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Ledger
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Mixture
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Quadrature
 
-/-! The window [1, 5] from the certificate gates and the monotonicity criterion (p4b (1), (9), (10)), and the analytic
+/-! The window [1/4, 5] from the certificate gates and the monotonicity criterion (p4b (1), (9), (10)), and the analytic
 inputs of the checker from the node checks. -/
 
 open Set
@@ -23,21 +23,21 @@ private lemma slope_of_gates (hC : CriterionStatement) {s : ℝ} (hs : 0 < s) (h
   refine ⟨hF, hJ, hle, le_trans (div_nonneg (mul_nonneg hN.le hF) ?_) hle⟩
   positivity
 
-/-- The certificate gates and the criterion give the order-one window `OrderOneWindow 1 3 5 (1/20) (1/1024)`. -/
+/-- The certificate gates and the criterion give the order-one window `OrderOneWindow (1/4) 3 5 (1/20) (1/1024)`. -/
 theorem window_of_gates (hG : WindowGates) (hC : CriterionStatement) :
-    OrderOneWindow 1 3 5 (1 / 20) (1 / 1024) := by
+    OrderOneWindow (1 / 4) 3 5 (1 / 20) (1 / 1024) := by
   obtain ⟨hgate, hslab, hF3lo, hF3hi, hF5⟩ := hG
-  have hpt (s : ℝ) (hs : s ∈ Icc (1 : ℝ) 5) := by
+  have hpt (s : ℝ) (hs : s ∈ Icc (1 / 4 : ℝ) 5) := by
     obtain ⟨a, b, c, e, f⟩ := hgate s hs
     exact slope_of_gates hC (by linarith [hs.1]) a b c e f
-  have hmono : MonotoneOn F (Icc 1 5) := by
-    refine monotoneOn_of_hasDerivWithinAt_nonneg (convex_Icc 1 5) continuous_F.continuousOn
-      (fun s hs => (hasDerivAt_F (by linarith [(interior_subset hs : s ∈ Icc (1 : ℝ) 5).1])).hasDerivWithinAt)
+  have hmono : MonotoneOn F (Icc (1 / 4) 5) := by
+    refine monotoneOn_of_hasDerivWithinAt_nonneg (convex_Icc _ _) continuous_F.continuousOn
+      (fun s hs => (hasDerivAt_F (by linarith [(interior_subset hs : s ∈ Icc (1 / 4 : ℝ) 5).1])).hasDerivWithinAt)
       (fun s hs => (hpt s (interior_subset hs)).2.2.2)
-  refine ⟨le_rfl, by norm_num, by norm_num, by norm_num, by norm_num, fun s hs => ?_, by linarith, fun s hs => ?_⟩
+  refine ⟨by norm_num, by norm_num, by norm_num, by norm_num, by norm_num, fun s hs => ?_, by linarith, fun s hs => ?_⟩
   · have := hmono ⟨hs.1, by linarith [hs.2]⟩ ⟨by norm_num, by norm_num⟩ hs.2
     linarith
-  · have hs' : s ∈ Icc (1 : ℝ) 5 := ⟨by linarith [hs.1], hs.2.le⟩
+  · have hs' : s ∈ Icc (1 / 4 : ℝ) 5 := ⟨by linarith [hs.1], hs.2.le⟩
     obtain ⟨-, hJ, hle, -⟩ := hpt s hs'
     obtain ⟨hN, he, hJ9⟩ := hslab s ⟨hs.1.le, hs.2.le⟩
     have hF : 9 / 10 < F s := lt_of_lt_of_le hF3lo (hmono ⟨by norm_num, by norm_num⟩ hs' hs.1.le)
@@ -59,7 +59,7 @@ theorem analytic_inputs (h : NodeBounds) : AnalyticInputs :=
 
 /-- The order-one window from the node checks and the gates the checker derives from the analytic inputs. -/
 theorem order_one_window (hN : NodeBounds) (hG : AnalyticInputs → WindowGates) :
-    OrderOneWindow 1 3 5 (1 / 20) (1 / 1024) :=
+    OrderOneWindow (1 / 4) 3 5 (1 / 20) (1 / 1024) :=
   window_of_gates (hG (analytic_inputs hN)) (criterion smoothing_facts)
 
 end TensorEngine.LearningRateTransfer.Instance.Window

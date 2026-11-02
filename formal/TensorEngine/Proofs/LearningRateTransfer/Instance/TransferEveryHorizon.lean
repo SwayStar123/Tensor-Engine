@@ -1,6 +1,6 @@
 /- Order-one argmin-set transfer at every horizon T ≥ 1 (target 1, window [1/4, 5] ∋ 1/K): the one-step root η*
-   stays a zero-loss optimum of the T-step limit loss, every executed argmin selector converges to the limit argmin
-   set, and that set is not the frozen-kernel model's {1/K}. -/
+   is the unique T = 1 optimum and stays a zero-loss optimum of the T-step limit loss, every executed argmin selector
+   converges to the limit argmin set, and that set is not the frozen-kernel model's {1/K}. -/
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Persist
 import TensorEngine.Proofs.LearningRateTransfer.FrozenKernel
@@ -13,12 +13,15 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance
 
-/-- At every horizon T ≥ 1 the network's output is 0 with slope TK at η = 0 (as the frozen-kernel model's), η*
-    stays a zero-loss optimum, executed argmin selectors approach the limit argmin set S_T, and S_T ≠ the kernel's {1/K}. -/
+/-- At T = 1, η* is the unique optimum on [1/4, 5]. At every horizon T ≥ 1 the network's output is 0 with slope TK
+    at η = 0 (as the frozen-kernel model's), η* stays a zero-loss optimum, executed argmin selectors approach the
+    limit argmin set S_T, and S_T ≠ the kernel's {1/K}. -/
 theorem tanh_lr_transfer_order_one_every_horizon :
     ∃ ηStar ∈ Ioo (3 : ℝ) 5,
       limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 ηStar = 1 ∧
       1 / K ∈ Icc (1 : ℝ) (3 / 2) ∧ 3 / 2 < ηStar - 1 / K ∧
+      argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 1) (1 / 4) 5 =
+        {ηStar} ∧
       ∀ T : ℕ, 1 ≤ T →
         limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 0 = 0 ∧
         HasDerivAt (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T) (T * K) 0 ∧
@@ -40,8 +43,16 @@ theorem tanh_lr_transfer_order_one_every_horizon :
           ∀ δ > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
             (argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1)
               (1 / 4) 5)}) atTop (𝓝 0) := by
-  obtain ⟨ηStar, hStar, hroot, -, -, -, ⟨-, -, hK, hsep⟩, -, -⟩ := tanh_one_step_lr_transfer_order_one
-  refine ⟨ηStar, hStar, hroot, hK, hsep, fun T hT => ?_⟩
+  obtain ⟨ηStar, hStar, hroot, -, -, huniq, ⟨-, -, hK, hsep⟩, -, -⟩ := tanh_one_step_lr_transfer_order_one
+  obtain ⟨hmin, hlossuniq⟩ := unique_root_squared_loss
+    (f := limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1) (a := 1 / 4) (b := 5)
+    ⟨by linarith [hStar.1], hStar.2.le⟩ hroot huniq
+  have hone : argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 1)
+      (1 / 4) 5 = {ηStar} := by
+    ext x
+    exact ⟨fun hx => hlossuniq x hx.1 (le_antisymm (hx.2 ηStar hmin.1) (hmin.2 x hx.1)),
+      fun hx => mem_singleton_iff.mp hx ▸ hmin⟩
+  refine ⟨ηStar, hStar, hroot, hK, hsep, hone, fun T hT => ?_⟩
   have hrootT (t : ℕ) (h1 : 1 ≤ t) (ht : t ≤ T) :=
     Expansion.limitingOutput_root_every_step 1 ηStar hroot h1 ht
   have hzero : limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1 ηStar = 0 := by

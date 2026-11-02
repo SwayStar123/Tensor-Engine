@@ -1,9 +1,9 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.OrderOne
 import TensorEngine.OpsReal.Gelu
 
-/-! Interface of the order-one window certificate at target 1 on [1, 5] (p4b §2–§4).
+/-! Interface of the order-one window certificate at target 1 on [1/4, 5] (p4b §2–§4).
 
-The window `OrderOneWindow 1 3 5 (1/20) (1/1024)` rests on two packages that meet only through the propositions
+The window `OrderOneWindow (1/4) 3 5 (1/20) (1/1024)` rests on two packages that meet only through the propositions
 below:
 * analysis (`Window/Kernel`, `Criterion`, `Mixture`, `Ledger`, `Quadrature`): the monotonicity criterion, the
   erf-mixture approximation and convolution identities, the replacement-error ledger, the midpoint rule and the
@@ -216,11 +216,11 @@ def IntegrandRegular : Prop :=
 def AnalyticInputs : Prop :=
   MidpointRule ∧ GaussianTail ∧ IntegrandRegular ∧ LedgerValue ∧ LedgerDeriv ∧ OuterBound
 
-/-! ### What the certificate establishes (p4b (9), (21), (22), extended to [1, 3]) -/
+/-! ### What the certificate establishes (p4b (9), (21), (22), extended to [1/4, 3]) -/
 
-/-- The gates: the criterion's hypotheses on [1, 5], the slope constants on [3, 5], and the endpoint values. -/
+/-- The gates: the criterion's hypotheses on [1/4, 5], the slope constants on [3, 5], and the endpoint values. -/
 def WindowGates : Prop :=
-  (∀ s ∈ Icc (1 : ℝ) 5, 0 < C s ∧ C' s < 0 ∧ 0 < eD s ∧ 0 < Bb s ∧ 0 < Nn s) ∧
+  (∀ s ∈ Icc (1 / 4 : ℝ) 5, 0 < C s ∧ C' s < 0 ∧ 0 < eD s ∧ 0 < Bb s ∧ 0 < Nn s) ∧
   (∀ s ∈ Icc (3 : ℝ) 5, 1 / 32 < Nn s ∧ sigmaSq s < 3 / 5 ∧ J s < 9 / 4) ∧
   9 / 10 < F 3 ∧ F 3 < 19 / 20 ∧ 27 / 25 < F 5
 

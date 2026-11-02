@@ -58,9 +58,11 @@ class SlabSpec(NamedTuple):
 
 
 # The cheapest slab layouts and their loosest passing budget scales, as `--search` finds them (1/8 grid, widths up to
-# 3/4; the lower slabs only need positivity, the upper ones carry the strong gates).
+# 3/4; the lower slabs only need positivity, the upper ones carry the strong gates). The three slabs of [1/4, 1] are
+# fixed by hand at their loosest scales (no wider slab from 1/4 passes); the search over [1/4, 3] was not rerun.
 F = Fraction
-SLABS_LO = [SlabSpec(F(1), F(5, 4), F(177147, 2560), F(2187, 160)),
+SLABS_LO = [SlabSpec(F(1, 4), F(1, 2), F(2187, 160), F(6, 5)), SlabSpec(F(1, 2), F(3, 4), F(177147, 2560), F(81, 20)),
+    SlabSpec(F(3, 4), F(1), F(177147, 2560), F(2187, 160)), SlabSpec(F(1), F(5, 4), F(177147, 2560), F(2187, 160)),
     SlabSpec(F(5, 4), F(13, 8), F(2187, 160), F(81, 20)), SlabSpec(F(13, 8), F(2), F(2187, 160), F(729, 80)),
     SlabSpec(F(2), F(9, 4), F(59049, 1280), F(243, 40)), SlabSpec(F(9, 4), F(21, 8), F(6561, 320), F(81, 20)),
     SlabSpec(F(21, 8), F(3), F(6561, 320), F(243, 40))]
@@ -374,7 +376,7 @@ def build(log):
             log("slab", sl.a, sl.b, "OK" if good else "FAIL", {k1: fl(v) for k1, v in g.items()},
                 [cells(sl.pt), cells(sl.der)])
             group.append(sl)
-        ok &= covers(*((1, 3) if tag == "lo" else (3, 5)), group)
+        ok &= covers(*((F(1, 4), 3) if tag == "lo" else (3, 5)), group)
         groups.append(group)
     ends = []
     for s, scale in END_SCALE.items():
@@ -406,11 +408,11 @@ def loosest(passes, fields: list[str], rounds: int = 1, step: Fraction = Fractio
 
 
 def search(log, grid: Fraction = Fraction(1, 8), widths=range(2, 7)):
-    """The cheapest slab layouts of [1, 3] and [3, 5] on `grid` (slab widths in grid units), each slab at its loosest
+    """The cheapest slab layouts of [1/4, 3] and [3, 5] on `grid` (slab widths in grid units), each slab at its loosest
     passing budget scales, by dynamic programming over the modelled cost; and the endpoints' loosest scales."""
     q, beta = base()
     iq, ib = q.total[0], beta.total[0]
-    for name, strong, lo, hi in (("SLABS_LO", False, 1, 3), ("SLABS_HI", True, 3, 5)):
+    for name, strong, lo, hi in (("SLABS_LO", False, F(1, 4), 3), ("SLABS_HI", True, 3, 5)):
         pts = [lo + k * grid for k in range(int((hi - lo) / grid) + 1)]
         best = {pts[0]: (Fraction(0), [])}
         for x in pts[1:]:

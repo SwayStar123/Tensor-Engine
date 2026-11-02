@@ -25,7 +25,7 @@ structure Endpoint where
   box : List Ival
   f : Channel
 
-/-- The whole certificate: q, β, the slabs of [1, 3] and of [3, 5], and the endpoints 3 and 5. -/
+/-- The whole certificate: q, β, the slabs of [1/4, 3] and of [3, 5], and the endpoints 3 and 5. -/
 structure Cert where
   q : Channel
   beta : Channel
