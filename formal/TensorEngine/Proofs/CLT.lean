@@ -94,4 +94,14 @@ theorem mlp_gram_statistic_joint_clt_identity_holds : mlp_gram_statistic_joint_c
 theorem linear_mlp_gram_clt_witness_identity_holds : linear_mlp_gram_clt_witness_identity :=
   CLT.linear_mlp_gram_clt_witness
 
+theorem layered_gram_statistic_joint_clt_smooth_identity_holds :
+    layered_gram_statistic_joint_clt_smooth_identity :=
+  fun _ _ _ _ _ hφ hψ d0 x l => CLT.layered_gram_statistic_joint_clt_smooth hφ hψ d0 x l
+
+theorem mlp_gram_statistic_joint_clt_smooth_identity_holds : mlp_gram_statistic_joint_clt_smooth_identity :=
+  fun _ _ _ _ _ _ _ hφ2 hφ hψ d0 x l => CLT.mlp_gram_statistic_joint_clt_smooth hφ2 hφ hψ d0 x l
+
+theorem netsor_clt_identity_holds : netsor_clt_identity :=
+  fun σ φ hφ k hv _ _ _ _ hψ => CLT.netsor_clt σ φ hφ k hv hψ
+
 end TensorEngine

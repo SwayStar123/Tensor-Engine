@@ -7,6 +7,7 @@ import TensorEngine.Proofs.CLT.GramWitness
 import TensorEngine.Proofs.CLT.LayeredWitness
 import TensorEngine.Proofs.CLT.NetworkFinite
 import TensorEngine.Proofs.CLT.NetworkJointWitness
+import TensorEngine.Proofs.CLT.NetsorCLT
 import TensorEngine.Proofs.CLT.NetworkLayer
 import TensorEngine.Proofs.NetLaw.Transport
 open MeasureTheory
@@ -351,5 +352,52 @@ def linear_mlp_gram_clt_witness_identity : Prop :=
           (1 : Matrix (Fin 2) (Fin 2) ℝ) ab.1 ab.2) : EuclideanSpace ℝ (Fin 2 × Fin 2)))
       Filter.atTop id (fun n => Limits.law 2 n 2)
       (multivariateGaussian 0 (CLT.gramVariance 1 (CLT.mlpLayers (id : ℝ → ℝ)) (1 : Matrix (Fin 2) (Fin 2) ℝ) 2))
+
+/-- For a layered program whose layer maps and tests are C^2 with the function and its first two derivatives polynomially bounded, layered_gram_statistic_joint_clt holds for every sigma and every input set (singular kernels included: more inputs than d0, collinear or repeated inputs), with the slope J(t,ab) = sigma^2/2 E d_a d_b psi_t(U), U~N(0,sigma^2 K_l) (gramHessSlope; it equals the covariance form where K_l is positive definite), in the recursion and the cross block.
+    Used by: formal validation of multi-input Gram fluctuations of layered programs with singular kernels; no engine rule or sampler computes from it. -/
+def layered_gram_statistic_joint_clt_smooth_identity : Prop :=
+  ∀ {k : ℕ} {T : Type*} [Fintype T] [DecidableEq T] (σ : ℝ) (φ : ℕ → Fin k → (Fin k → ℝ) → ℝ)
+    (ψ : T → (Fin k → ℝ) → ℝ) (Cψ : ℝ) (pψ : ℕ),
+    (∀ l a, ∃ C p, CLT.SmoothGrowth (φ l a) C p) → (∀ t, CLT.SmoothGrowth (ψ t) Cψ pψ) →
+    ∀ (d0 : ℕ) (x : Fin k → Fin d0 → ℝ) (l : ℕ),
+    let K := CLT.gramKernel σ φ (CLT.gram d0 x) l
+    TendstoInDistribution (CLT.layeredGramStatistic σ φ ψ x l) Filter.atTop id
+      (fun n => Limits.law d0 n (l + 1))
+      (multivariateGaussian 0 (CLT.gramStepCovariance
+        (CLT.gramVarianceWith (CLT.gramHessSlope σ) σ φ (CLT.gram d0 x) l)
+        (CLT.gramTestCov σ ψ K) (CLT.gramHessSlope σ ψ K)))
+
+/-- The executed multi-input Gaussian MLP with a C^2 activation (phi, phi', phi'' polynomially bounded) and C^2 tests: the Gram of post_l over any k inputs (k > d0, collinear or repeated allowed) and the tests of the layer-(l+1) preactivations converge jointly, for every sigma, with the Hessian-slope covariance of layered_gram_statistic_joint_clt_smooth.
+    Used by: validation (tests/test_claims_clt.py): the executed GraphModel MLP on collinear inputs (k > d0, singular input Gram) against this recursion; no engine rule or sampler computes from it. -/
+def mlp_gram_statistic_joint_clt_smooth_identity : Prop :=
+  ∀ {k : ℕ} {T : Type*} [Fintype T] [DecidableEq T] (σ : ℝ) (φ : ℝ → ℝ) (ψ : T → (Fin k → ℝ) → ℝ)
+    (Cφ Cψ : ℝ) (pφ pψ : ℕ),
+    ContDiff ℝ 2 φ →
+    (∀ z, |φ z| ≤ Cφ * (1 + |z| ^ pφ) ∧ |deriv φ z| ≤ Cφ * (1 + |z| ^ pφ) ∧
+      |deriv (deriv φ) z| ≤ Cφ * (1 + |z| ^ pφ)) →
+    (∀ t, CLT.SmoothGrowth (ψ t) Cψ pψ) →
+    ∀ (d0 : ℕ) (x : Fin k → Fin d0 → ℝ) (l : ℕ),
+    let K := CLT.gramKernel σ (CLT.mlpLayers φ) (CLT.gram d0 x) l
+    TendstoInDistribution
+      (fun n (ω : Limits.Space d0 n (l + 1)) => CLT.gramStepStatistic σ ψ K (Limits.fanIn d0 n l) n
+        (fun a => Limits.post d0 n σ φ (x a) l ω.1) ω.2)
+      Filter.atTop id (fun n => Limits.law d0 n (l + 1))
+      (multivariateGaussian 0 (CLT.gramStepCovariance
+        (CLT.gramVarianceWith (CLT.gramHessSlope σ) σ (CLT.mlpLayers φ) (CLT.gram d0 x) l)
+        (CLT.gramTestCov σ ψ K) (CLT.gramHessSlope σ ψ K)))
+
+/-- History statistics. For a NETSOR program in which every matrix is used once and instruction m multiplies a fresh Gaussian matrix (factor sigma_m/sqrt(n)) by phi_m of all previous G-vars (Limits.gvars; residual stacks are of this form), with pseudo-Lipschitz phi_m and positive limit variances, finitely many pseudo-Lipschitz test averages of the G-vars, sqrt(n)-centred at their Gaussian limits, converge jointly to a centred Gaussian with covariance netsorCov: netsorCov_(m+1)(psi,chi) = E Cov_z(psi,chi | G_<m+1) + netsorCov_m(L psi, L chi), where L psi is the conditional mean plus the derivative of the mean in the new variance times sigma_m^2 phi_m^2.
+    Used by: validation (tests/test_claims_clt.py): the executed GraphModel tanh residual stack, a used-once NETSOR program whose layers read all previous G-vars; no engine rule or sampler computes from it. -/
+def netsor_clt_identity : Prop :=
+  ∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, ∃ L p, Limits.PseudoLipschitz (φ k) L p) →
+    ∀ k : ℕ, (∀ m < k, 0 < CLT.netsorVar σ φ m) →
+    ∀ {T : Type*} [Fintype T] [DecidableEq T] (ψ : T → (Fin k → ℝ) → ℝ),
+    (∀ t, ∃ L p, Limits.PseudoLipschitz (ψ t) L p) →
+    TendstoInDistribution
+      (fun n (ω : Limits.PSpace n k) => (WithLp.toLp 2 fun t => Real.sqrt n *
+        ((∑ i, ψ t (Limits.gvars σ φ n k ω i)) / n - Limits.gaussIter k (Limits.progVar σ φ k) (ψ t)) :
+          EuclideanSpace ℝ T))
+      Filter.atTop id (fun n => Limits.progLaw n k)
+      (multivariateGaussian 0 (Matrix.of fun s t => CLT.netsorCov σ φ k (ψ s) (ψ t)))
 
 end TensorEngine

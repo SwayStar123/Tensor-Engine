@@ -32,6 +32,9 @@ namespace TensorEngine
 #print axioms layered_gram_statistic_joint_clt_identity_holds
 #print axioms mlp_gram_statistic_joint_clt_identity_holds
 #print axioms linear_mlp_gram_clt_witness_identity_holds
+#print axioms layered_gram_statistic_joint_clt_smooth_identity_holds
+#print axioms mlp_gram_statistic_joint_clt_smooth_identity_holds
+#print axioms netsor_clt_identity_holds
 #print axioms CLT.first_layer_joint_clt
 #print axioms CLT.network_gram_cvp
 #print axioms CLT.network_gram_cvp_free
@@ -47,7 +50,6 @@ namespace TensorEngine
 #print axioms CLT.gaussian_readout_test_bound
 #print axioms CLT.init_input_hidden_law
 #print axioms CLT.native_init_law
-#print axioms CLT.layer_joint_law
 #print axioms CLT.gaussAvg_hasDerivAt
 #print axioms CLT.shiftedTanh_not_homogeneous
 #print axioms CLT.layered_statistic_clt
@@ -63,5 +65,9 @@ namespace TensorEngine
 #print axioms CLT.progPost_mlpLayers
 #print axioms CLT.gramKernel_mlpLayers_posDef
 #print axioms CLT.mlp_gram_clt
+#print axioms CLT.gaussMean_hasGradientWithinAt_smooth
+#print axioms CLT.gaussHessGrad_eq_gaussCovGrad
+#print axioms CLT.gaussian_gram_step_joint_clt_of_slope
+#print axioms CLT.conditional_lyapunov_clt
 
 end TensorEngine

@@ -16,7 +16,7 @@ import torch
 
 from tensor_engine import SGD, Graph, derive_for, parameterize
 from tensor_engine.claims import (INIT_MLP_READOUT_CLT, LAYERED_ENERGY_CLT, LAYERED_PSEUDOLIPSCHITZ_CLT,
-                                  MLP_GRAM_STATISTIC_JOINT_CLT)
+                                  MLP_GRAM_STATISTIC_JOINT_CLT, MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH, NETSOR_CLT)
 from tensor_engine.init_law import InitLaw
 from tensor_engine.primitives.base import weight_std
 from tensor_engine.torch_model import GraphModel, Shape
@@ -345,14 +345,14 @@ def _executed_statistics(width, seeds, shifted_tanh, statistics, x=None):
     return samples
 
 
-def _check_recursion(targets, controls, width, seeds, statistics, shifted_tanh, covariances=(), alpha=1e-3, x=None):
+def _check_recursion(targets, controls, seeds, sample, covariances=(), alpha=1e-3):
     """Seed second moments of Y = sqrt(n)(statistic - limit mean) against the evaluators' readings (``targets``).
 
     Y is asymptotically N(0, V), so S mean(Y^2)/V ~ chi^2_S: two-sided quantiles, Bonferroni over all checks at
     total level alpha. ``covariances`` (a, b, c): the joint CLT's Cov(Y_a, Y_b) = c; mean(Y_a Y_b) is
     asymptotically normal with variance (V_a V_b + c^2)/S (Isserlis). ``controls`` (variance = fresh, i.e.
     no propagated term; zero covariance) must fall outside the band the truth passes, as the pre-sampling asserts
-    already guarantee.
+    already guarantee. ``sample()`` runs the seeds and is called only after the band and the controls are fixed.
     """
     from scipy.stats import chi2, norm
     tail = alpha / (2 * (len(targets) + len(covariances)))
@@ -365,7 +365,7 @@ def _check_recursion(targets, controls, width, seeds, statistics, shifted_tanh, 
         spread = norm.isf(tail) * math.sqrt((va * vb + target ** 2) / seeds)
         assert abs(target) > 2 * spread, (a, b, target, spread)
         cross[a, b] = target, spread
-    samples = _executed_statistics(width, seeds, shifted_tanh, statistics, x)
+    samples = sample()
     second = {key: math.fsum(sample[key] ** 2 for sample in samples) / seeds for key in targets}
     report = {key: (second[key], reading["variance"], reading.get("fresh")) for key, reading in targets.items()}
     report["band"] = (low, high)
@@ -397,8 +397,8 @@ def test_layered_clt_variances_match_the_executed_engine_mlp():
 
     covariances = [(("energy", l), ("cos", l), targets["cos", l]["slope"] * targets["energy", l]["variance"])
                    for l in (1, 2)]
-    _check_recursion(targets, [("cos", 1), ("cos", 2)], width, seeds, statistics, shifted_tanh=True,
-                     covariances=covariances)
+    _check_recursion(targets, [("cos", 1), ("cos", 2)], seeds,
+                     lambda: _executed_statistics(width, seeds, True, statistics), covariances=covariances)
 
 
 def test_layered_energy_variance_propagates_through_the_executed_linear_chain():
@@ -409,7 +409,7 @@ def test_layered_energy_variance_propagates_through_the_executed_linear_chain():
     def statistics(pre, post):
         return {l: math.sqrt(width) * (float(post[l].square().mean()) - targets[l]["mean"]) for l in targets}
 
-    _check_recursion(targets, list(targets), width, seeds, statistics, shifted_tanh=False)
+    _check_recursion(targets, list(targets), seeds, lambda: _executed_statistics(width, seeds, False, statistics))
 
 
 def test_layered_gram_evaluator_matches_the_linear_chain():
@@ -439,12 +439,14 @@ def test_layered_gram_evaluator_refuses_a_singular_kernel_with_propagated_varian
                                               tests=[lambda u: u[..., 0]])
 
 @pytest.mark.slow
-@pytest.mark.parametrize("inputs, cross_layers", [
-    ([[math.sqrt(2), 0.0], [0.6 * math.sqrt(2), 0.8 * math.sqrt(2)]], (1, 2)),  # input Gram positive definite
-    ([[1.0], [-1.5]], (2,)),  # k > d0: singular input Gram (mlp_gram_statistic_joint_clt_smooth)
+@pytest.mark.parametrize("claim, inputs, cross_layers", [
+    (MLP_GRAM_STATISTIC_JOINT_CLT, [[math.sqrt(2), 0.0], [0.6 * math.sqrt(2), 0.8 * math.sqrt(2)]], (1, 2)),
+    (MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH, [[1.0], [-1.5]], (2,)),  # k > d0: singular input Gram
 ])
-def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs(inputs, cross_layers):
-    """Two inputs through the executed 2+tanh MLP against the multi-input Gram CLT (l = 1, 2): the Gram entries
+def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs(claim, inputs, cross_layers):
+    """Two inputs through the executed 2+tanh MLP against the multi-input Gram CLT (l = 1, 2; for the singular input
+    Gram the evaluator's covariance slope equals gramHessSlope, since K_1, K_2 are positive definite and V_0 = 0): the
+    Gram entries
     entering layers 2, 3, the multi-input test cos(t(u_0 - u_1)) of the next preactivations, whose variance is
     dominated by the propagated off-diagonal Gram fluctuation (the fresh-only control must fail), and the cross
     covariance (V Jᵀ) of the off-diagonal Gram entry with cos(t(u_0 + u_1) / 2) (the zero control must fail; checked
@@ -457,8 +459,8 @@ def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs(inputs, 
     pairs = ((0, 0), (0, 1), (1, 1))
     targets, covariances = {}, []
     for l in (1, 2):
-        reading = MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=lambda z: 2 + np.tanh(z), inputs=inputs, layer=l,
-                                                        tests=list(tests.values()))
+        reading = claim.evaluate(activation=lambda z: 2 + np.tanh(z), inputs=inputs, layer=l,
+                                 tests=list(tests.values()))
         joint = reading["covariance"]
         for a, b in pairs:
             targets["gram", l, a, b] = {"mean": reading["kernel"][a, b], "variance": joint[2 * a + b, 2 * a + b]}
@@ -478,5 +480,62 @@ def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs(inputs, 
             values["sum", l] = float(torch.cos(t * (u[0] + u[1]) / 2).mean())
         return {key: math.sqrt(width) * (value - targets[key]["mean"]) for key, value in values.items()}
 
-    _check_recursion(targets, [("diff", 1), ("diff", 2)], width, seeds, statistics, shifted_tanh=True,
-                     covariances=covariances, x=x)
+    _check_recursion(targets, [("diff", 1), ("diff", 2)], seeds,
+                     lambda: _executed_statistics(width, seeds, True, statistics, x), covariances=covariances)
+
+
+def _executed_residual_statistics(width, seeds, statistics):
+    """``statistics(g)`` per seed of the engine's two-block tanh residual stack h_l = h_(l-1) + W_l tanh(h_(l-1)),
+    h_0 = g_0 = W_0 x (unit scalar input), as the G-vars g = (g_0, g_1, g_2), each seed its own shipped init. Seed 0
+    checks the used-once NETSOR law: Gaussian init, std 1/sqrt(fan_in) and the executed g_l = W_l tanh(g_0 + ... )."""
+    graph = Graph()
+    stream = graph.linear(graph.input("x", graph.dim("input"), encoding="dense"), graph.dim("width", width=1), "g0")
+    hidden = graph.dims["width"]
+    for l in (1, 2):
+        stream = graph.add(stream, graph.linear(graph.act(stream, "tanh", f"act{l}"), hidden, f"g{l}"), f"h{l}")
+    graph.loss(graph.linear(stream, graph.dim("output"), "readout"))
+    derivation = derive_for(graph, SGD)
+    rules = parameterize(derivation, SGD)
+    shape = Shape({"input": 1, "width": 1, "output": 1}, {"width": width}, {})
+    x = torch.ones(1, 1, 1, dtype=DTYPE)
+    samples = []
+    with torch.random.fork_rng(), torch.no_grad():
+        for seed in range(seeds):
+            torch.manual_seed(seed)
+            model = GraphModel(graph, derivation, rules, shape).to(DTYPE)
+            _, recorded = model(None, record=True, inputs={"x": x})
+            g = torch.stack([recorded[f"g{l}"][0].flatten() for l in (0, 1, 2)], dim=-1)
+            if seed == 0:
+                assert model.init_law is InitLaw.GAUSSIAN
+                for l in (1, 2):
+                    op = graph.tensors[f"g{l}"].producer
+                    assert model.weight_std(op) == pytest.approx(1 / math.sqrt(width), rel=1e-15)
+                    torch.testing.assert_close(g[:, l], model.used_parameter(op, 0) @ g[:, :l].sum(-1).tanh(),
+                                               rtol=1e-14, atol=1e-14)
+                assert model.weight_std(graph.tensors["g0"].producer) == pytest.approx(1.0, rel=1e-15)
+            samples.append(statistics(g))
+    return samples
+
+
+@pytest.mark.slow
+def test_netsor_clt_matches_the_executed_residual_stack():
+    """History statistics: the two-block tanh residual stack is the used-once NETSOR program with layers 1,
+    tanh(g_0), tanh(g_0 + g_1). Against netsor_clt: cos(t h_1) and cos(t h_2), h_l = g_0 + ... + g_l, and their cross
+    covariance (the zero control must fail). cos(t h_2)'s variance is 3x its top-level fresh part, the history term
+    (that fresh-only control must fail); cos(t h_1) does not read g_2, so its top-level fresh part is 0 and it has no
+    such control."""
+    width, seeds, t = 512, 4000, 0.5
+    tests = {"h1": lambda u: np.cos(t * (u[..., 0] + u[..., 1])), "h2": lambda u: np.cos(t * u.sum(-1))}
+    reading = NETSOR_CLT.evaluate(sigmas=[1.0, 1.0, 1.0], tests=list(tests.values()),
+                                  layers=[lambda u: np.ones(u.shape[:-1]), lambda u: np.tanh(u[..., 0]),
+                                          lambda u: np.tanh(u[..., 0] + u[..., 1])])
+    targets = {name: {"mean": reading["mean"][i], "variance": reading["covariance"][i, i]}
+               for i, name in enumerate(tests)}
+    targets["h2"]["fresh"] = reading["fresh"][1, 1]
+
+    def statistics(g):
+        return {"h1": math.sqrt(width) * (float(torch.cos(t * g[:, :2].sum(-1)).mean()) - targets["h1"]["mean"]),
+                "h2": math.sqrt(width) * (float(torch.cos(t * g.sum(-1)).mean()) - targets["h2"]["mean"])}
+
+    _check_recursion(targets, ["h2"], seeds, lambda: _executed_residual_statistics(width, seeds, statistics),
+                     covariances=[("h1", "h2", reading["covariance"][0, 1])])
