@@ -2008,7 +2008,8 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                             + tuple(_certify_branches(*r) for r in {id(r): r for r in requests}.values()))
                 try:
                     _verify_sampled_rules(derivation, made)
-                    derivation = _at_returned_rules(graph, derivation)
+                    coupled_inits = any(f"sigma[{name}]" in derivation.coupled for name in derivation.floated_inits)
+                    derivation = _at_returned_rules(graph, derivation, refuse=coupled_inits and not hold_inits)
                     _verify_gradients(derivation, made)
                 except CertificateValidationError as error:
                     if hold_inits or not _solved_crossed_inits(derivation):
@@ -2043,10 +2044,11 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
 MAX_FIXED_POINT_ITERATIONS = 10
 
 
-def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
+def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Derivation:
     """``d`` with every evaluated quantity (scales, gradients, issues) taken exactly at the rules it returns. Its solves
     evaluated the product of the per-axis solutions; the sampled rules (`_couplings`) are returned only if the exact
-    evaluation at them has no issue the product's lacks, else the product is kept (`joint_optimality_unchecked`)."""
+    evaluation at them has no issue the product's lacks, else the product is kept (`joint_optimality_unchecked`), or,
+    with ``refuse``, the rules are refused (`_UnverifiedInits`: a crossed fan's coupled init is not returned)."""
     if not d.coupled:
         return d
     scales = {name: replace(s, sigma=d.params[name].sigma) if s.mu is None else
@@ -2059,6 +2061,8 @@ def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
     except ScaleTooComplex as error:
         labels = ", ".join(d.coupled)
         raise ScaleTooComplex(f"coupled rules {labels}: {error}") from error
+    if failed and refuse:
+        raise _UnverifiedInits(f"fails its evaluation at the returned rules ({failed[0]})")
     if failed:
         for label in d.coupled:
             kind, name = label[:-1].split("[", 1)

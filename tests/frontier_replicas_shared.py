@@ -160,8 +160,7 @@ def define_tests(namespace):
             kept = {note.split(":")[0] for note in d.joint_optimality_unchecked
                     if "coupled-rule evaluation failed" in note
                     and note.endswith("per-axis product kept, joint optimality is not checked")}
-            # every router reads width and writes the experts, a crossed fan: its init is coupled too
-            assert kept == {f"{kind}[{name}]" for name in routers for kind in ("sigma", "mu")}
+            assert kept == {f"mu[{name}]" for name in routers}
         module = REPLICAS[model].build(**REPLICAS[model].defaults)
         t = traced(model)
         names = {t.engine_name(n) for n, _ in module.named_parameters()}
