@@ -9,7 +9,7 @@ the file that runs it (`SHARDS`; anything unlisted runs in the main file `test_f
 import pytest
 import torch
 
-from tensor_engine import derive_for, solve
+from tensor_engine import derive_for
 from tensor_engine.exponents import ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
@@ -160,9 +160,8 @@ def define_tests(namespace):
             kept = {note.split(":")[0] for note in d.joint_optimality_unchecked
                     if "coupled-rule evaluation failed" in note
                     and note.endswith("per-axis product kept, joint optimality is not checked")}
-            crossed = solve._crossed_fans(d.graph)     # a crossed fan's init is coupled too (`solve._crossed_fans`)
-            assert kept == ({f"mu[{name}]" for name in routers}
-                            | {f"sigma[{name}]" for name in routers if name in crossed})
+            # every router reads width and writes the experts, a crossed fan: its init is coupled too
+            assert kept == {f"{kind}[{name}]" for name in routers for kind in ("sigma", "mu")}
         module = REPLICAS[model].build(**REPLICAS[model].defaults)
         t = traced(model)
         names = {t.engine_name(n) for n, _ in module.named_parameters()}

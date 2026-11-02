@@ -282,6 +282,7 @@ class Derivation(DesiderataReport):
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]] = field(default_factory=dict)
     # coupled rules, by variable: either certified on the cone or certificate-checked on sampled rays
     coupled: dict[str, str] = field(default_factory=dict)
+    floated_inits: tuple[str, ...] = ()   # the crossed fans whose init a joint-ray solve floated (`_crossed_fans`)
     joint_optimality_unchecked: list[str] = field(default_factory=list)  # coupled variables left at the product
     # Graph.stated plus the primitives' assumptions, each once in graph order, and the backward regimes (`derive`);
     # `derive_for` appends those of the transforms the trained parameters run (`calculus.Transform.assumes`).
@@ -1919,8 +1920,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             assumptions, lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False,
                                                 hold_inits), start,
             final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
-                                         hold_inits),
-            unsettled=None if hold_inits else lambda d: _solved_crossed_inits(graph, d))
+                                         hold_inits))
     try:
         return held(False)
     except _UnverifiedInits as error:
@@ -1930,17 +1930,14 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
         return derivation
 
 
-def _solved_crossed_inits(graph: Graph, d: Derivation) -> bool:
-    """Whether ``d`` solved a crossed fan's init on joint rays: returned it coupled, or read envelope shares."""
-    crossed = _crossed_fans(graph)
-    return (any(label[len("sigma["):-1] in crossed for label in d.coupled if label.startswith("sigma["))
-            or any(isinstance(share, Envelope) for _, share in (d.assumptions.propagation or Propagation()).shares))
+def _solved_crossed_inits(d: Derivation) -> bool:
+    """Whether a joint-ray solve of ``d`` floated a crossed fan's init (`_couplings`)."""
+    return bool(d.floated_inits)
 
 
 class _UnverifiedInits(DerivationError):
-    """A derivation with crossed fans' inits solved on joint rays (`_crossed_fans`) whose certificates do not verify, or
-    whose built shares do not settle: `_derive` derives again with them held (envelope-valued shares need not commute
-    with the projection to a ray, nor settle)."""
+    """A derivation with crossed fans' inits solved on joint rays (`_crossed_fans`) whose certificates do not verify:
+    `_derive` derives again with them held (envelope-valued shares need not commute with the projection to a ray)."""
 
 
 def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -2001,20 +1998,20 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 streams = frozenset()     # graph order already attains every stream's maximal change: same optimum
             # the coupled rules may move a stream's start: its trained reads are re-read from them until they settle
             for _ in range(MAX_FIXED_POINT_ITERATIONS):
-                certificates, requests = _solve_certificates.get(), _branch_requests.get()
-                start, asked = (0, 0) if certificates is None else (len(certificates), len(requests))
+                since = _Since()
                 derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
                                     couplings=couplings, pinned_factors=pinned_factors, hold_inits=hold_inits)
                 made = ()           # the solves it made (a reused solve's once) and its searches over case splits
-                if couplings and certificates is not None:
-                    made = (tuple({id(c): c for c in certificates[start:]}.values())
-                            + tuple(_certify_branches(*r) for r in {id(r): r for r in requests[asked:]}.values()))
+                if couplings and since.lists[0] is not None:
+                    certificates, requests = since.made()
+                    made = (tuple({id(c): c for c in certificates}.values())
+                            + tuple(_certify_branches(*r) for r in {id(r): r for r in requests}.values()))
                 try:
                     _verify_sampled_rules(derivation, made)
                     derivation = _at_returned_rules(graph, derivation)
                     _verify_gradients(derivation, made)
                 except CertificateValidationError as error:
-                    if hold_inits or not _solved_crossed_inits(graph, derivation):
+                    if hold_inits or not _solved_crossed_inits(derivation):
                         raise
                     raise _UnverifiedInits(f"does not reproduce its certificates ({error})") from error
                 reads = _trained_stream_reads(graph, derivation)
@@ -2026,7 +2023,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             if derive_starts and _grown_starts(graph, derivation) != assumptions.grown_starts:
                 raise DerivationError(f"the coupled rules change which streams outgrow their start's init: "
                                       f"{assumptions.grown_starts} -> {_grown_starts(graph, derivation)}")
-            if couplings and certificates is not None:
+            if couplings and since.lists[0] is not None:
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
             derivation.pretraining = pretraining
@@ -2351,8 +2348,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
     # nothing in its blocks is trained): lower it to the attained change, or stop maximising it if it has none
-    live = (_solve_certificates.get(), _branch_requests.get())
-    start = [0 if items is None else len(items) for items in live]
+    since = _Since()
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         for axis in axes:
             for v, x in attempt(axis).items():
@@ -2394,7 +2390,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     derivation.pruning = desiderata_build().pruning
     if not couplings:
         return derivation
-    _drop_superseded(live, start, variables, values)
+    _drop_superseded(since, variables, values)
     evaluators = _gradient_evaluators.get()
     names = [str(v) for v in variables]
     for certificate in _solve_certificates.get() or ():   # this LP's: another solve's may have other variables
@@ -2412,10 +2408,11 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         solution = request[6]
         evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()}, weights)
         request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
-    envelopes, sampled, unchecked = _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins,
-                                               evaluate_at, enforced if assumptions.desiderata else None, violated,
-                                               unmet=derivation.coupled_unmet, conflicts=derivation.desiderata_conflicts,
-                                               describe=conflict)
+    envelopes, sampled, unchecked, floated = _couplings(
+        graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
+        enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,
+        conflicts=derivation.desiderata_conflicts, describe=conflict)
+    derivation.floated_inits = tuple(floated)
     if len(axes) > 1 and any(v.kind == "sigma" and v.owner not in crossed for v in order):
         derivation.stated += (HELD_INITS,)
     for (kind, name), envelope in envelopes.items():
@@ -2517,10 +2514,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     failed: dict[frozenset, str] = {}     # the axes of a ray whose solve has no point -> the ray and why
 
     def solve(w, hold=False):
-        requests = _branch_requests.get()
-        request_start = len(requests) if requests is not None else 0
-        certificate_list = _solve_certificates.get()
-        before = len(certificate_list) if certificate_list is not None else 0
+        since = _Since()
         try:
             solution = _solve_axis(rows, variables, order, w, pins(w, hold), stability + mandatory(w))
         except (Infeasible, Unbounded) as error:
@@ -2552,15 +2546,13 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             if fallback is not None and unmet is not None:
                 unmet[ray] = fallback
         labels, sample = _gradient_sampler(graph, variables, evaluate_at, w, solution, d)
-        if certificate_list is not None:
-            accepted = [certificate for certificate in certificate_list[before:]
-                        if not certificate.infeasible
-                        and all(certificate.point[i] == solution[v] for i, v in enumerate(variables)
-                                if v.kind in RULE_KINDS)]
-            certificate_list[before:] = accepted
-            for certificate in accepted:
-                _record_gradient_samples(certificate, labels, sample)
-        for request in (requests or [])[request_start:]:     # the searches over its stability case splits
+        since.keep((lambda c: not c.infeasible and all(c.point[i] == solution[v] for i, v in enumerate(variables)
+                                                       if v.kind in RULE_KINDS),
+                    lambda r: True))
+        certificates, requests = since.made()
+        for certificate in certificates:
+            _record_gradient_samples(certificate, labels, sample)
+        for request in requests:     # the searches over its stability case splits
             result = request[6]
             if len(request) == 7 and result is not None and all(result[v] == solution[v] for v in variables
                                                                  if v.kind in RULE_KINDS and v in result):
@@ -2570,36 +2562,18 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     def product(v, w):
         return sum(x * values[v].get(ax, Fraction(0)) for ax, x in w.items())
 
-    group = {ax: ax for ax in axes}                  # union-find over coupled axes
-
-    def root(ax):
-        while group[ax] != ax:
-            ax = group[ax]
-        return ax
-
     made: dict[frozenset, tuple[list, list]] = {}    # each pair's diagonal solve: its certificates and searches
     diagonals: dict[frozenset, dict | None] = {}     # and its solution (with the inits held once a group holds them)
-    for i, a in enumerate(axes):
-        for b in axes[i + 1:]:
-            w = {a: Fraction(1), b: Fraction(1)}
-            certificates, requests = _solve_certificates.get(), _branch_requests.get()
-            start = [0 if live is None else len(live) for live in (certificates, requests)]
-            diag = diagonals[frozenset(w)] = solve(w)
-            made[frozenset(w)] = tuple([] if live is None else live[at:]
-                                       for live, at in zip((certificates, requests), start))
-            if diag is None or any(diag[v] != product(v, w) for v in candidates):
-                group[root(a)] = root(b)
-    components = {}
-    for ax in axes:
-        components.setdefault(root(ax), []).append(ax)
+    components = _components(axes, solve, product, candidates, diagonals, made)
+    floated_inits = sorted({v.owner for pair in diagonals for v in order
+                            if v.kind == "sigma" and v not in pins(dict.fromkeys(pair, Fraction(1)))})
 
     h = PIECE_STEP
     held: set[str] = set()                           # the axes of components sampled with every init held
     component_maps: dict[Var, list[tuple[list[str], Envelope | Mono, str]]] = {}
-    pending = [(c, False) for c in components.values() if len(c) > 1]    # (axes, every init held)
+    pending = [(c, False) for c in components if len(c) > 1]    # (axes, every init held)
     while pending:
         comp, hold = pending.pop(0)
-        fallback_reason = None
         index = {variable: i for i, variable in enumerate(variables)}
 
         def parametric_row(expr):
@@ -2610,8 +2584,11 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 raise DerivationError(f"parametric row has non-symbolic bound {bound!r}")
             return ParametricRow({index[v]: Fraction(c) for v, c in expr.coeffs}, bound)
 
+        interior = pins({axis: Fraction(1) for axis in comp}, hold)
+        floated = any(v.kind == "sigma" and v not in interior for v in order)     # an init is solved on its rays
+
         def certified(held_inits: bool):
-            """The component's certified atlas maps (None) and why not, with crossed fans' inits held or not."""
+            """(the rendered rules, None) of the component's certified atlas, or (None, why there is none)."""
             bases = [{axis: Fraction(axis == chosen) for axis in comp} for chosen in comp]
             base_pins = [pins(base, held_inits) for base in bases]
             interior_pins = pins({axis: Fraction(1) for axis in comp}, held_inits)
@@ -2630,7 +2607,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                             for alternative in item.alternatives) for item in stability + mandatory(comp)),
             )
             try:
-                atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET)
+                # each floated init is a free variable more: the family gets twice the work
+                atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET * (2 if floated and not held_inits else 1))
             except WorkBudgetExceeded as error:
                 return None, f"sampled-on-budget: {error}"
             except AtlasUncertified as error:
@@ -2645,12 +2623,10 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                     rendered = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
             except ValueError as error:
                 return None, f"sampled after unrepresentable regional map: {error}"
-            if _off_atlas(comp, rendered, values, diagonals):
+            if desiderata and _off_atlas(comp, rendered, values, diagonals):
                 return None, "sampled: the desiderata leave the certified (stability-only) atlas"
             return rendered, None
 
-        interior = pins({axis: Fraction(1) for axis in comp}, hold)
-        floated = any(v.kind == "sigma" and v not in interior for v in order)     # an init is solved on its rays
         _discard_floated(made, comp, pins, interior)
         rendered_maps, fallback_reason = certified(hold)
         if floated and rendered_maps is None:   # an init's coupling is returned from a certified atlas only
@@ -2660,15 +2636,17 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             held.update(comp)
             unchecked.append(f"every sigma over ({', '.join(comp)}): held, its coupling is returned from a certified "
                              f"atlas only ({fallback_reason}); {PRODUCT_KEPT}")
-            pending += [(part, True) for part in _held_components(comp, lambda w: solve(w, True), product, candidates,
-                                                                  diagonals)
+            pending += [(part, True) for part in _components(comp, lambda w: solve(w, True), product, candidates,
+                                                             diagonals)
                         if len(part) > 1]       # grouped again by the diagonals with the inits held
             continue
+        held_note = " (inits held)" if hold else ""
         if rendered_maps is not None:
+            reason = ATLAS + (", desiderata checked on its axes and diagonals" if desiderata else "") + held_note
             for v in candidates:
                 component_product = Mono.from_dict({axis: values[v].get(axis, Fraction(0)) for axis in comp})
                 if not (rendered_maps[v].le(component_product) and component_product.le(rendered_maps[v])):
-                    component_maps.setdefault(v, []).append((comp, rendered_maps[v], "certified fixed-support atlas"))
+                    component_maps.setdefault(v, []).append((comp, rendered_maps[v], reason))
             continue
         pieces = {v: set() for v in candidates}
         samples = {}
@@ -2719,7 +2697,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             if kind == "max":
                 component = mono_max(Mono.from_dict(dict(zip(comp, piece))) for piece in binding)
             component_maps.setdefault(v, []).append(
-                (comp, component, fallback_reason or "sampled after atlas exploration fallback"))
+                (comp, component, (fallback_reason or "sampled after atlas exploration fallback") + held_note))
 
     # A variable coupled within several independent groups of axes (e.g. a gradient, which inherits
     # a multiplier's rule along one group of axes and an update's width x positions rule): if the groups add
@@ -2742,50 +2720,69 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 continue
         envelopes[(v.kind, v.owner)] = envelope
         provenance = "; ".join(f"({', '.join(component)}): {reason}" for component, _, reason in found)
-        if len(found) == 1 and found[0][2] == "certified fixed-support atlas":
-            sampled[str(v)] = f"certified for fixed-support component ({', '.join(comp)}): {envelope}"
+        if len(found) == 1 and found[0][2].startswith(ATLAS):
+            checked = found[0][2][len(ATLAS):]
+            sampled[str(v)] = f"certified for fixed-support component ({', '.join(comp)}){checked}: {envelope}"
         else:
             sampled[str(v)] = (f"composed rule in ({', '.join(comp)}), certificate-checked on the samples: "
                                f"{envelope}; {provenance}")
-    return envelopes, sampled, unchecked
+    return envelopes, sampled, unchecked, floated_inits
 
 
 RULE_KINDS = ("sigma", "mu", "alpha")
+ATLAS = "certified fixed-support atlas"     # a component's provenance (`_couplings`)
 
 
-def _drop_superseded(live: tuple, start: list[int], variables: list[Var], values: dict) -> None:
+class _Since:
+    """The certificates and searches added to the live lists (`_solve_certificates`, `_branch_requests`) since it was
+    made (each list is None outside a certifying `derive`)."""
+
+    def __init__(self):
+        self.lists = (_solve_certificates.get(), _branch_requests.get())
+        self.starts = tuple(0 if items is None else len(items) for items in self.lists)
+
+    def made(self) -> tuple[list, list]:
+        return tuple([] if items is None else items[at:] for items, at in zip(self.lists, self.starts))
+
+    def keep(self, keeps) -> None:
+        """Keep only the added items ``keeps`` (one predicate per list) accepts."""
+        for items, at, kept in zip(self.lists, self.starts, keeps):
+            if items is not None:
+                items[at:] = [item for item in items[at:] if kept(item)]
+
+
+def _drop_superseded(since: _Since, variables: list[Var], values: dict) -> None:
     """Drop the per-axis solves and searches made since ``start`` in the live lists (`_solve_certificates`,
     `_branch_requests`) whose rules are not their axis's final solution ``values``: superseded by the desiderata or a
     lowered stream change."""
     def final(axis, point: dict) -> bool:
         return all(x == values[v][axis] for v, x in point.items() if v.kind in RULE_KINDS)
 
-    certificates, requests = live
-    if certificates is not None:
-        certificates[start[0]:] = [c for c in certificates[start[0]:] if c.infeasible
-                                   or final(c.label, dict(zip(variables, c.point)))]
-    if requests is not None:
-        requests[start[1]:] = [r for r in requests[start[1]:] if r[6] is None or final(r[3], r[6])]
+    since.keep((lambda c: c.infeasible or final(next(iter(c.weights)), dict(zip(variables, c.point))),
+                lambda r: r[6] is None or final(r[3], r[6])))
 
 
-def _held_components(comp: list[str], solve, product, candidates, diagonals: dict) -> list[list[str]]:
-    """``comp``'s axes grouped by the diagonals ``solve`` takes off the per-axis ``product`` (`_couplings`), each
-    diagonal's solution recorded in ``diagonals``."""
-    group = {axis: axis for axis in comp}
+def _components(axes: list[str], solve, product, candidates, diagonals: dict, made: dict | None = None) -> list:
+    """``axes`` grouped by the pair diagonals ``solve`` takes off the per-axis ``product`` (`_couplings`), each
+    diagonal's solution recorded in ``diagonals`` and, given ``made``, its certificates and searches there."""
+    group = {axis: axis for axis in axes}
 
     def root(axis):
         while group[axis] != axis:
             axis = group[axis]
         return axis
 
-    for i, a in enumerate(comp):
-        for b in comp[i + 1:]:
+    for i, a in enumerate(axes):
+        for b in axes[i + 1:]:
             w = {a: Fraction(1), b: Fraction(1)}
+            since = _Since()
             diagonal = diagonals[frozenset(w)] = solve(w)
+            if made is not None:
+                made[frozenset(w)] = since.made()
             if diagonal is None or any(diagonal[v] != product(v, w) for v in candidates):
                 group[root(a)] = root(b)
     parts: dict[str, list[str]] = {}
-    for axis in comp:
+    for axis in axes:
         parts.setdefault(root(axis), []).append(axis)
     return list(parts.values())
 
@@ -2954,8 +2951,7 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
 
 
 @rule_memo.scope()
-def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None,
-                         unsettled=None) -> Derivation:
+def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None) -> Derivation:
     """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: the
     fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from the whole change
     built (the operator-norm bound).
@@ -2969,8 +2965,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     larger coherent gain and so the stricter stability constraint, and reported. ``start``: the shares to begin from
     (default: the whole change built; `tests/test_propagation.py` starts from others to check the fixed point does not
     depend on it). ``final``: the step whose result is returned (`derive`'s with its coupled rules), iterated on from
-    the fixed point of the cheaper ``step``, whose shares it re-checks. ``unsettled``: whether a derivation whose shares
-    do not settle is refused instead (`_UnverifiedInits`, `_derive`'s held retry)."""
+    the fixed point of the cheaper ``step``, whose shares it re-checks."""
     final = final or step
     if assumptions.propagation is not None:
         return final(assumptions)
@@ -3030,8 +3025,6 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             derivation, why = iterate(final, start)
     if why is None:
         return derivation
-    if unsettled is not None and derivation is not None and unsettled(derivation):
-        raise _UnverifiedInits(f"leaves the built shares unsettled: they {why}")
     if derivation is None or derivation.assumptions.propagation != Propagation():
         derivation = final(replace(assumptions, propagation=Propagation()))
     derivation.issues.append(f"the built shares of the changes {why}: read as the whole change built (the "

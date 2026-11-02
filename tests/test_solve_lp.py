@@ -21,6 +21,7 @@ from tensor_engine.lp import Polyhedron, exact_dual, farkas_support
 from tensor_engine.model_zoo.models import deep_transformer, hourglass, mlp, readout_into_stack, transformer
 from tensor_engine.parametric_explore import AtlasUncertified
 from tensor_engine.primitives.route import moe_block
+from tests.test_coherence import mlp_with_positions
 
 F = Fraction
 A, B, C = Var("mu", "a"), Var("mu", "b"), Var("mu", "c")
@@ -240,7 +241,7 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
         return {variable: min(rate("a"), rate("b")) + min(rate("c"), rate("d"))}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, _, _ = solve._couplings(
+    envelopes, _, _, _ = solve._couplings(
         SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], axes,
         {variable: {axis: F(0) for axis in axes}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
@@ -279,7 +280,7 @@ def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
         return real_explore(family, max_regions=max_regions)
 
     monkeypatch.setattr(solve, "explore", explore)
-    envelopes, labels, unchecked = solve._couplings(
+    envelopes, labels, unchecked, _ = solve._couplings(
         SimpleNamespace(params={}), rows, (), lambda weights: (), [variable, left, right], [variable, left, right],
         axes,
         {item: {axis: solve._solve_axis(rows, [variable, left, right], [variable, left, right], axis, {})[item]
@@ -353,7 +354,7 @@ def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
         return {variable: min(rate("a") / 65, rate("b") / 65)}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, _, _ = solve._couplings(
+    envelopes, _, _, _ = solve._couplings(
         SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
         {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
@@ -373,7 +374,7 @@ def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
     rows = [(Affine(-bound, ((variable, F(1)),)), f"bound {index}")
             for index, bound in enumerate(bounds)]
     values = {variable: {"u": F(-1), "v": F(-1499, 1000)}}
-    envelopes, labels, unchecked = solve._couplings(
+    envelopes, labels, unchecked, _ = solve._couplings(
         SimpleNamespace(params={}), rows, (), lambda weights: (), [variable], [variable], ["u", "v"],
         values,
         lambda weights, hold=False: {}, lambda values, weights: SimpleNamespace(params={}),
@@ -399,7 +400,7 @@ def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
         return {variable: min(weights.get("a", F(0)), weights.get("b", F(0)))}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, sampled, unchecked = solve._couplings(
+    envelopes, sampled, unchecked, _ = solve._couplings(
         SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
         {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
@@ -867,7 +868,7 @@ def test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held(
     monkeypatch.setattr(solve, "explore", over_budget)
     certificates, requests = solve._solve_certificates.set([]), solve._branch_requests.set([])
     try:
-        envelopes, _, unchecked = solve._couplings(
+        envelopes, _, unchecked, _ = solve._couplings(
             SimpleNamespace(params={}), [], (), lambda weights: (), [sigma, mu], [sigma, mu], ["a", "b", "c"],
             {sigma: {"a": F(-1), "b": F(0), "c": F(0)}, mu: {"a": F(0), "b": F(-1), "c": F(-1)}},
             lambda weights, hold=False: {sigma: -weights.get("a", F(0))} if hold else {},
@@ -878,6 +879,36 @@ def test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held(
     assert explored == [("a", "b", "c"), ("b", "c")]
     assert [note for note in unchecked if note.startswith("every sigma over (a, b, c): held")]
     assert set(envelopes) == {("mu", "v")} and envelopes[("mu", "v")] == Mono.min(Mono.of(b=-1), Mono.of(c=-1))
+
+
+def test_a_sampled_group_with_an_unidentified_piece_is_kept_at_the_product(monkeypatch):
+    """One step's coupled rule fits pieces, the other's (a harmonic mean, no min or max of linear pieces) does not: the
+    first alone with the second at its product is a rule vector no sampled solve took, so both keep the product."""
+    fits, curved = Var("mu", "u"), Var("mu", "v")
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        a, b = weights.get("a", F(0)), weights.get("b", F(0))
+        return {fits: -max(a, b), curved: -a * b / (a + b) if a + b else F(0)}
+
+    def over_budget(family, max_regions=None):
+        raise WorkBudgetExceeded("probe")
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    monkeypatch.setattr(solve, "explore", over_budget)
+    envelopes, _, unchecked, _ = solve._couplings(
+        SimpleNamespace(params={}), [], (), lambda weights: (), [fits, curved], [fits, curved], ["a", "b"],
+        {fits: {"a": F(-1), "b": F(-1)}, curved: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
+        lambda values, weights: SimpleNamespace(params={}))
+    assert envelopes == {}
+    assert sorted(note.split(":")[0] for note in unchecked) == ["mu[u]", "mu[v]"]
+    assert [note for note in unchecked if note.startswith("mu[u]: a, b coupled with mu[v], whose pieces")]
+
+
+def test_only_a_floated_crossed_init_is_recorded():
+    """mlp_with_positions has no crossed fan (its envelope shares come from a step's coupling): it floats no init, so
+    no retry holds one. hourglass's merge and split cross (outer, inner): their inits are floated."""
+    assert derive_for(mlp_with_positions(), ADAM).floated_inits == ()
+    assert derive_for(hourglass(), ADAM).floated_inits == ("merge", "split")
 
 
 def test_an_uncertified_atlas_discards_the_floated_diagonal_searches(monkeypatch):

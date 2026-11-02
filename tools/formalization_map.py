@@ -192,12 +192,18 @@ ASSUMPTION_DISPOSITIONS = {
                                "`claims.PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION` bounds the stream by it only with "
                                "bounded own-channel sums and an O(1/L) remainder, which fails under the engine's "
                                "alpha = 1/2 weight decay"),
-    "streams read at their start's change": "conditional modelling assumption — the start's change overtakes the stream's init only above a crossover width set by the base lr; the zero-init writes' depth bound reads the larger",
-    "streams not read at their start's change": "conditional modelling assumption — under a step that grows with the gradient the zero-init writes keep the init bound: not derived, non-maximal after the first step",
-    "inits held on joint rays": "conditional modelling assumption — a non-crossed init keeps the product of its per-axis rules where axes grow together: stable, its joint maximality is not derived",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
     "independent score rows": "conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only",
+    "inits held on joint rays": ("conditional modelling assumption — a non-crossed init keeps the product of"
+                                 " its per-axis rules where axes grow together: stable, its joint maximality is"
+                                 " not derived"),
+    "streams not read at their start's change": ("conditional modelling assumption — under a step that grows with the "
+                                                 "gradient the zero-init writes keep the init bound: not derived, "
+                                                 "non-maximal after the first step"),
+    "streams read at their start's change": ("conditional modelling assumption — the start's change overtakes the "
+                                             "stream's init only above a crossover width set by the base lr; the "
+                                             "zero-init writes' depth bound reads the larger"),
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",

@@ -1326,9 +1326,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     joint rays the pinned products can make the order solution degenerate where the one-axis derivation along the
     ray is not (readout_stack, Muon, at (1, 1): enforced (-1, 0) for mu[merge], mu[split], along-ray -1/2, -1/2);
   - envelope-valued propagation shares need not commute with the projection to a ray: moe_block under SGD fails its
-    gradient certificate (grad[W_gate] 0 vs -1/4) and derives again with crossed fans held (~75 s, was ~2 s);
-    nor settle: moe_granularity's router init coupled leaves the share iteration oscillating (SGD, Adam), so it is
-    held too; a crossed atlas over budget (deepseek_v4's router) is regrouped with the inits held;
+    gradient certificate (grad[W_gate] 0 vs -1/4) and derives again with crossed fans held (~75 s, was ~2 s); a
+    crossed atlas over budget (deepseek_v4's router) is regrouped with the inits held; a family floating crossed inits
+    gets twice the atlas work (readout_into_stack(norm=False) under Muon needs ~384 units on master's rows);
   - the trained reading is stated to hold above a crossover width (base-lr dependent), not established: along
     width_outer to 1024 merge's / split's change slopes shrink per doubling (to -0.25 / -0.22) but stay outside 0.2.
     No Muon conformance test yet.
