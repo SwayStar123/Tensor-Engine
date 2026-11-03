@@ -200,9 +200,10 @@ def Q' (s : ℝ) : ℝ := ∫ w, qSlope s w ∂columnLaw
 def D' (s : ℝ) : ℝ := ∫ w, dSlope s w ∂columnLaw
 
 lemma hasDerivAt_d (x : ℝ) : HasDerivAt d (-2 * Real.tanh x * d x) x := by
-  convert (hasDerivAt_const x (1 : ℝ)).sub ((hasDerivAt_tanh x).pow 2) using 1
+  convert (hasDerivAt_const x (1 : ℝ)).sub ((hasDerivAt_tanh' x).pow 2) using 1
   · rfl
-  · ring
+  · unfold d
+    ring
 
 lemma hasDerivAt_u (s : ℝ) (w : ℝ × ℝ) : HasDerivAt (fun t => u t w) (uSlope w) s := by
   convert (((hasDerivAt_id s).mul_const (d w.1)).mul_const (Real.sqrt beta * w.2)).const_add w.1 using 1
@@ -211,7 +212,7 @@ lemma hasDerivAt_u (s : ℝ) (w : ℝ × ℝ) : HasDerivAt (fun t => u t w) (uSl
 
 lemma hasDerivAt_X (s : ℝ) (w : ℝ × ℝ) :
     HasDerivAt (fun t => X t w) (d (u s w) * uSlope w) s :=
-  (hasDerivAt_tanh (u s w)).comp s (hasDerivAt_u s w)
+  (hasDerivAt_tanh' (u s w)).comp s (hasDerivAt_u s w)
 
 lemma column_differentiation {f f' : ℝ → (ℝ × ℝ) → ℝ} {L : ℝ} (hL : 0 ≤ L)
     (hf : ∀ t, Integrable (f t) columnLaw) (hm : ∀ t, AEStronglyMeasurable (f' t) columnLaw)
@@ -557,9 +558,9 @@ lemma hasDerivAt_outerValue {s : ℝ} (hs : 0 < sigmaSq s) (w : ℝ × ℝ) :
     HasDerivAt (fun t => outerValue t w) (outerSlope s w) s := by
   have hy := hasDerivAt_Y hs w
   convert (((hasDerivAt_J s).mul_const (d (H w.1))).mul ((hasDerivAt_d _).comp s hy)).add
-    (((hasDerivAt_id s).mul_const (Real.tanh (H w.1))).mul ((hasDerivAt_tanh _).comp s hy)) using 1
+    (((hasDerivAt_id s).mul_const (Real.tanh (H w.1))).mul ((hasDerivAt_tanh' _).comp s hy)) using 1
   · rfl
-  · dsimp [outerSlope]
+  · dsimp [outerSlope, d]
     ring
 
 lemma abs_sub_add_add_le (a b c d : ℝ) : |a - b + c + d| ≤ |a| + |b| + |c| + |d| := by

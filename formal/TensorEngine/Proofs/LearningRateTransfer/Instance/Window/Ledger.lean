@@ -353,7 +353,7 @@ lemma abs_le_of_close {a b B : ℝ} (ha : |a| ≤ B) (h : |a - b| ≤ tol) : |b|
 
 /-- tanh against φ̃, with derivatives d and d̃. -/
 lemma tanh_pair (hA : ApproxBound) : ApproxPair Real.tanh d phiT dT where
-  deriv₁ := hasDerivAt_tanh
+  deriv₁ := hasDerivAt_tanh'
   deriv₂ := hasDerivAt_phiT
   cont₁ := continuous_d
   cont₂ := continuous_dT

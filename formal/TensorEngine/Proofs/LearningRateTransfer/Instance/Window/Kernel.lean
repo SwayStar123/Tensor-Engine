@@ -16,7 +16,7 @@ attribute [local fun_prop] continuous_tanh' continuous_d
 private def d2 (x : ℝ) : ℝ := 4 * Real.tanh x ^ 2 * d x - 2 * d x ^ 2
 
 private lemma hasDerivAt_d1 (x : ℝ) : HasDerivAt (fun y => -2 * Real.tanh y * d y) (d2 x) x := by
-  convert ((hasDerivAt_tanh x).const_mul (-2)).mul (hasDerivAt_d x) using 1
+  convert ((hasDerivAt_tanh' x).const_mul (-2)).mul (hasDerivAt_d x) using 1
   unfold d2 d
   ring
 
@@ -27,14 +27,15 @@ private lemma d_pos (x : ℝ) : 0 < d x := by
 
 private lemma abs_d2_le (x : ℝ) : |d2 x| ≤ 6 := by
   have ht := sq_nonneg (Real.tanh x)
+  have ht1 := (Real.tanh_sq_lt_one x).le
   have hd := d_bounds x
   unfold d2
   rw [abs_le]
-  constructor <;> nlinarith [mul_nonneg ht hd.1, mul_nonneg hd.1 hd.1]
+  constructor <;> nlinarith [mul_nonneg ht hd.1, mul_nonneg hd.1 hd.1, mul_le_mul ht1 hd.2 hd.1 zero_le_one]
 
 private lemma tanh_mono {x y : ℝ} (h : x ≤ y) : Real.tanh x ≤ Real.tanh y :=
-  monotone_of_deriv_nonneg (fun x => (hasDerivAt_tanh x).differentiableAt)
-    (fun x => (hasDerivAt_tanh x).deriv ▸ (d_bounds x).1) h
+  monotone_of_deriv_nonneg (fun x => (hasDerivAt_tanh' x).differentiableAt)
+    (fun x => (hasDerivAt_tanh' x).deriv ▸ (d_bounds x).1) h
 
 /-- d decreases in |x|. -/
 private lemma d_anti {x y : ℝ} (h : |x| ≤ |y|) : d y ≤ d x := by
@@ -226,7 +227,7 @@ theorem smoothing_facts : SmoothingFacts := by
     rw [stein_d] at h
     exact nonpos_of_mul_nonpos_right h hs
   have hm (μ : ℝ) : HasDerivAt (fun μ => mS μ v) (kS μ v) μ :=
-    hasDerivAt_smooth hasDerivAt_tanh continuous_d abs_tanh_le_one abs_d_le _ μ
+    hasDerivAt_smooth hasDerivAt_tanh' continuous_d abs_tanh_le_one abs_d_le _ μ
   have hk (μ : ℝ) : HasDerivAt (fun μ => kS μ v) (kMu μ v) μ :=
     hasDerivAt_smooth hasDerivAt_d (by fun_prop) (fun x => (abs_d_le x).trans (by norm_num)) abs_d1_le _ μ
   have hkm (μ : ℝ) : HasDerivAt (fun μ => kMu μ v) (∫ z, d2 (μ + Real.sqrt v * z) ∂γ) μ :=

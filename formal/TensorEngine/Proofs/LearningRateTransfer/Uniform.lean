@@ -2,6 +2,7 @@
    uniform output convergence to uniform squared-loss convergence and argmin convergence. -/
 import Mathlib.Analysis.Normed.Order.Lattice
 import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.MeasureTheory.Measure.Typeclasses.Probability
 import Mathlib.Topology.MetricSpace.HausdorffDistance
 import TensorEngine.Proofs.LearningRateTransfer
 

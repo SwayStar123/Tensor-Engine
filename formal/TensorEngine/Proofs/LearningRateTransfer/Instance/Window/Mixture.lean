@@ -126,7 +126,7 @@ lemma le_tol_of_nodes {g g' g'' : ℝ → ℝ} (hg : ∀ t, HasDerivAt g (g' t) 
 /-- |tanh − φ̃| ≤ δ on [0, 6]: (tanh − φ̃)″ = −2 tanh d − d̃′ is at most 2 + 5/4. -/
 lemma tanh_near {x : ℝ} (h : NodeBounds) (hx0 : 0 ≤ x) (hx6 : x ≤ 6) : |Real.tanh x - phiT x| ≤ tol := by
   refine le_tol_of_nodes (g := fun x => Real.tanh x - phiT x) (g' := fun x => d x - dT x)
-    (g'' := fun x => -2 * Real.tanh x * d x - dT1 x) (fun t => (hasDerivAt_tanh t).fun_sub (hasDerivAt_phiT t))
+    (g'' := fun x => -2 * Real.tanh x * d x - dT1 x) (fun t => (hasDerivAt_tanh' t).fun_sub (hasDerivAt_phiT t))
     (fun t => (hasDerivAt_d t).fun_sub (hasDerivAt_dT t)) (fun t => ?_) (fun j hj => (h j hj).1) hx0 hx6
   have h1 := abs_dT1_le t
   have h2 := abs_d1_le t
@@ -138,7 +138,7 @@ lemma d_near {x : ℝ} (h : NodeBounds) (hx0 : 0 ≤ x) (hx6 : x ≤ 6) : |d x -
   refine le_tol_of_nodes (g := fun x => d x - dT x) (g' := fun x => -2 * Real.tanh x * d x - dT1 x)
     (g'' := fun x => -2 * d x * d x + -2 * Real.tanh x * (-2 * Real.tanh x * d x) - dT2 x)
     (fun t => (hasDerivAt_d t).fun_sub (hasDerivAt_dT t))
-    (fun t => (((hasDerivAt_tanh t).const_mul (-2)).fun_mul (hasDerivAt_d t)).fun_sub (hasDerivAt_dT1 t))
+    (fun t => (((hasDerivAt_tanh' t).const_mul (-2)).fun_mul (hasDerivAt_d t)).fun_sub (hasDerivAt_dT1 t))
     (fun t => ?_) (fun j hj => (h j hj).2) hx0 hx6
   have hd := d_bounds t
   have hdt : Real.tanh t ^ 2 = 1 - d t := by
