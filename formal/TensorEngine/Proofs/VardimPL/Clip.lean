@@ -22,10 +22,7 @@ theorem clip_lipschitz (K x y : ℝ) : |clip K x - clip K y| ≤ |x - y| := by
   split_ifs <;> constructor <;> linarith
 
 /-- Clipped values lie in `[-K, K]`. -/
-theorem abs_clip_le {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |clip K x| ≤ K := by
-  rw [abs_le]
-  simp only [clip, max_def, min_def]
-  split_ifs <;> constructor <;> linarith
+theorem abs_clip_le {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |clip K x| ≤ K := abs_clip_le_R K x hK
 
 /-- Clipping fixes `[-K, K]`. -/
 theorem clip_of_abs_le {K x : ℝ} (h : |x| ≤ K) : clip K x = x := by

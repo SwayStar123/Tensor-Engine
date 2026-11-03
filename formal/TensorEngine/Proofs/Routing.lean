@@ -20,7 +20,6 @@ namespace TensorEngine
 
 namespace RoutingProofs
 
-/-- A derivative bound gives a Lipschitz bound (mean value theorem on ℝ). -/
 lemma abs_sub_sq_le {a b c : ℝ} (h : |a| ≤ c * |b|) : a ^ 2 ≤ c ^ 2 * b ^ 2 := by
   have := pow_le_pow_left₀ (abs_nonneg a) h 2
   rwa [mul_pow, sq_abs, sq_abs] at this

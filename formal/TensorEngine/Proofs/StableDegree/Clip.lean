@@ -49,12 +49,6 @@ lemma abs_clip_le (R a : ℝ) (hR : 0 ≤ R) : |max (-R) (min R a)| ≤ |a| := b
     · rw [min_eq_left h', max_eq_right (by linarith)]
       constructor <;> linarith [le_abs_self a]
 
-lemma abs_clip_le_R (R a : ℝ) (hR : 0 ≤ R) : |max (-R) (min R a)| ≤ R := by
-  rw [abs_le]
-  constructor
-  · exact le_max_left _ _
-  · exact max_le (by linarith) (min_le_left _ _)
-
 lemma clip_eq_of_abs_le (R a : ℝ) (h : |a| ≤ R) : max (-R) (min R a) = a := by
   rw [abs_le] at h
   rw [min_eq_right h.2, max_eq_right h.1]
