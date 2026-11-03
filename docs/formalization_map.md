@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (21491 of 235271 lines); **claim-count share: 23%** (191 of 839 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 13%** (29476 of 235271 lines).
+- **single-source (claims the engine reads): 9%** (21491 of 235363 lines); **claim-count share: 23%** (191 of 839 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 13%** (29574 of 235363 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 22%; 22% including TP. Generated Lean is not counted in those hand-written shares: 33738 lines, of which 19822 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -65,11 +65,11 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 21176 | 9.0% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 315 | 0.1% | claims -> executor (the training code reads the claim) |
-| rule model | 29476 | 12.5% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 29574 | 12.6% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 62 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 248 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
-| cited | 19823 | 8.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
+| cited | 19817 | 8.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 61266 | 26.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 101150 | 43.0% | none (research) |
 | unreached | 1755 | 0.7% | none (no root uses it) |
@@ -82,7 +82,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 |---|---:|---:|---|---:|---|---:|
 | Programs | 48614 | 1% | research | 0 / 35 | - | 766 (0) |
 | Blocks | 20159 | 0% | extra | 0 / 44 | - | 623 (0) |
-| RuleCheck | 14399 | 89% | rule model | 0 / 8 | - | 76 (0) |
+| RuleCheck | 14477 | 90% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11532 | 0% | extra | 0 / 22 | - | 359 (0) |
 | - | 10477 | 0% | research | - | - | 0 (0) |
 | TrainedAttention | 5877 | 84% | rule model | 0 / 13 | - | 216 (0) |
@@ -113,7 +113,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | AttnBall | 1913 | 6% | research | 2 / 24 | primitives | 252 (0) |
 | ProgramsAS | 1892 | 0% | research | 0 / 16 | - | 336 (0) |
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
-| RuleModel | 1717 | 100% | rule model | - | - | 571 (0) |
+| RuleModel | 1731 | 100% | rule model | - | - | 571 (0) |
 | Solver | 1679 | 0% | cited | 0 / 3 | - | 18965 (18949) |
 | StreamMix | 1649 | 96% | rule | 10 / 10 | primitives | 208 (0) |
 | UpdateActions | 1574 | 54% | rule model | 0 / 10 | - | 66 (0) |
@@ -147,7 +147,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Routing | 330 | 100% | rule | 10 / 10 | primitives | 129 (0) |
 | Compression | 324 | 100% | rule | 6 / 6 | primitives | 106 (0) |
 | shared: Steps, TrainedRules | 295 | 0% | research | - | - | 0 (0) |
-| Linear | 292 | 82% | rule | 6 / 7 | primitives, rules | 135 (0) |
+| Linear | 292 | 82% | rule | 6 / 7 | own_rows, primitives, rules | 135 (0) |
 | UpdateNorms | 281 | 100% | rule | 6 / 6 | calculus, update_norms | 107 (0) |
 | PositionPairing | 280 | 0% | research | 0 / 8 | - | 71 (0) |
 | shared: AdamPositions, AdamSde, AdamSdeLimit, AdamSdeVariants, AttentionLimit, AttnBall, Calculus, Capture, DepthRay, MuonBatch, MuonLimit, NetLaw, Pairing, PositionPairing, PostFilter, RuleCheck, ShiftExp, StepConstants, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, UpdateActions, Updates | 279 | 100% | rule | - | - | 0 (0) |
@@ -198,7 +198,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 | area | claim theorems about the model | extra theorems about the model |
 |---|---:|---:|
-| RuleCheck | 7 / 8 | 263 / 375 |
+| RuleCheck | 7 / 8 | 264 / 376 |
 | UpdateActions | 1 / 10 | 4 / 24 |
 | TrainedRules | 10 / 20 | 8 / 47 |
 | RuleBundles | 0 / 14 | 3 / 25 |
@@ -206,7 +206,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedAttention | 6 / 13 | 0 / 66 |
 | TrainedStack | 7 / 22 | 0 / 133 |
 
-319 of 2639 theorem roots.
+320 of 2640 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
@@ -245,7 +245,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (130):
+*(c) Explicit assumption, nothing proved* (132):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -334,6 +334,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - orthogonal init law — conditional modelling assumption — the Gaussian init's limits are proved for orthogonal init only on square layered forward passes (`init_law.stated`); Jacobians' anisotropy follows Haar moments (`step_constants.haar_inv_width`; tested, not proved), outputs read as Gaussian; no derived exponent depends on the law. At `init_law.stated`
 - orthogonal input-covariance capture — conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance. At `calculus.ORTHOGONAL_INPUT_CAPTURE`, `dual.ORTHOGONAL_INPUT_CAPTURE`, `update_norms.ORTHOGONAL_INPUT_CAPTURE`
 - orthogonal mixed terms — conditional modelling assumption — cross-term cancellation depends on the joint input law. At `primitives.mix.ORTHOGONAL_TERMS`, `primitives.mix.Mix.assumes`
+- own-row readout — approximation, leading order in the width limit — the input's coefficient on the own rows is read as deterministic and the rest as uncorrelated with them (a norm's spread and LayerNorm's centring are O(1/n)); given that, the mean square is `claims.LINEAR_INIT_COHERENT`'s exact identity. At `own_rows.OWN_ROW`
 - pair saddle — conditional modelling assumption — the pair's structure is checked from the graph (`seeded.pair_path`); the mode Hessian's constants are task statistics. At `assumptions.PAIR_SADDLE`, `seeded.PAIR_SADDLE`
 - path curvature — conditional modelling assumption, not proved: a curved path op's Jacobian moves by at most its input's relative change (`seeded.blocks`); checked against an executed tanh pair in tests/test_seeded.py. At `assumptions.PATH_CURVATURE`, `seeded.PATH_CURVATURE`
 - per-block grown action — conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`). At `assumptions.PER_BLOCK_ACTION`, `primitives.linear.PER_BLOCK_ACTION`
