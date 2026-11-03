@@ -314,7 +314,7 @@ def _plane(f, n: int, jet_x: bool) -> Program:
 
 
 def deriv_prog(prog: Program, wide: list[int]) -> Program:
-    """`derivProg`: the program followed by its forward-mode tangents in each param of `wide`; its outputs are
+    """The program followed by its forward-mode tangents in each param of `wide`; its outputs are
     ∂_i out_k for i in wide (in order), k over the outputs (a zero tangent is the slot `rat 0`)."""
     b = Builder()
     val: list = []
@@ -366,7 +366,9 @@ TWO_STEP_DEFS = {
     "finYProg": ("`finInt` · φ(x)φ(z) in z (params s, q, β, C, Q, D, F, ϱ, S₁₁, k₀, k_h, Q₂, m_B, m_N, x).",
                  _plane(_final, 14, False)),
 }
-PROGRAMS = {name: prog for name, (_, prog) in {**DEFS, **TWO_STEP_DEFS}.items()}
+PROGRAMS = {name: prog for name, (_, prog) in DEFS.items()}  # #90's programs (the Lean differential covers these)
+TWO_STEP_PROGRAMS = {name: prog for name, (_, prog) in TWO_STEP_DEFS.items()}
+ALL_PROGRAMS = {**PROGRAMS, **TWO_STEP_PROGRAMS}
 
 
 def show(ins: tuple) -> str:

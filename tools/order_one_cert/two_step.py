@@ -1,15 +1,12 @@
-"""Generator of the two-step certificate: f₂(7/5) < 1 < f₂(7/4), sup_J f₂ < 49/50 on J = [1250/979, 10000/7829] (s an
-interval), 7829/10⁴ < K < 7832/10⁴ with 1/K at least 1/15000 inside J, and the pivots v₀, ω > 0, F < 1 (p5e §4–§6).
+"""Generator of the two-step certificate: f₂(7/5) < 1 < f₂(7/4), sup_J f₂ < 49/50 on J = [1250/979, 10000/7829],
+7829/10⁴ < K < 7832/10⁴ with 1/K at least 1/15000 inside J, and the pivots v₀, ω > 0, F < 1 (p5e §4–§6).
 
-Every moment of formal/.../Instance/TwoStep.lean is the Gaussian expectation of a reduced erf-mixture integrand
-(`program.TWO_STEP_DEFS`, p5e (34), (35), (40)–(43)) whose parameters are the raw moments upstream, widened by its
-replacement allowance (`ledger` and the `*_vals` functions). A channel whose box holds wide parameters is a mean-value
-form: the integral at the box centre (narrow parameters stay boxed) plus, per wide parameter i in order, its offset
-times the integral over the whole box of the i-derivative (`program.deriv_prog`; telescoping, the fundamental theorem
-of calculus in each parameter, then Fubini over t ∈ [0, 1]). One-dimensional integrals run over [0, 8],
-two-dimensional ones over [0, 8] × [−8, 8] in binary split trees of product cells over unit squares, then are doubled
-by evenness / the joint sign symmetry, with the tail at the true parameters. `python -m tools.order_one_cert.two_step`
-prints every enclosure and gate.
+Every moment of formal/.../Instance/TwoStep.lean is the Gaussian expectation of an erf-mixture integrand
+(`program.TWO_STEP_DEFS`) whose parameters are the raw moments upstream, widened by their replacement allowance. A
+channel with wide parameters is a mean-value form: the integral at the box centre plus, per wide parameter, its offset
+times the integral over the box of the derivative program (`program.deriv_prog`). 1-D integrals run over [0, 8], 2-D
+ones over [0, 8] × [−8, 8] in split trees, doubled by symmetry. `python -m tools.order_one_cert.two_step` prints
+every enclosure and gate.
 """
 import sys
 from fractions import Fraction
@@ -17,17 +14,18 @@ from typing import NamedTuple, Optional
 
 from . import dyadic as dy
 from .dyadic import Ival, mag, rat
-from .generate import (CHUNK_COST, FLAT_COST, G, THEOREM_COST, TOL, UNIT, abs_hull, add_all, cell_cost, channel,
-                       chunks_of, cost, fl, gauss, grid_pt, ledger, outer_f, refine, sigma, sum_claims,
+from .generate import (CHUNK_COST, FLAT_COST, G, THEOREM_COST, TOL, UNIT, abs_hull, add_all, cell_cost, cell_ival,
+                       channel, chunks_of, cost, fl, gauss, ledger, mid_pt, outer_f, refine, sigma, sum_claims,
                        values, widen)
-from .program import PROGRAMS, deriv_prog, eval_ival, eval_jet
+from .program import ALL_PROGRAMS, deriv_prog, eval_ival, eval_jet
 
 TAIL2 = 1 << (dy.P - 32)  # the tail at radius 8 of an envelope 32(1 + x²) or 32(1 + x² + y²)
 TOLI = rat(TOL)
 F_ = Fraction
 CENTRE = dy.P - 32  # box centres are multiples of 2^-32
 
-# Kernel cost per instruction of a two-dimensional midpoint cell (a value and two jets).
+# Untrusted heuristics (they steer the search, the gates decide): kernel cost per instruction of a two-dimensional
+# midpoint cell (a value and two jets), and the budgets below.
 MID2_COST = Fraction(5, 3)
 
 # Quadrature half-width budgets: of q, β, α, χ (for K); of C̃, ∫qInt, D̃; of F̃, ϱ̃, S̃₁₁, τ̃, ε̃; of k̃₀, k̃_h, m̃_B,
@@ -62,15 +60,6 @@ def centre_box(box: list, wide: list) -> list:
     return [centre(b) if k in wide else b for k, b in enumerate(box)]
 
 
-def cell_ival(a: int, b: int) -> Ival:
-    return Ival(grid_pt(a), grid_pt(b))
-
-
-def mid_pt(a: int, b: int) -> Ival:
-    m = (a + b) << (dy.P - G - 1)
-    return Ival(m, m)
-
-
 def flat2_of(wx: int, wy: int, i: Ival) -> Ival:
     return Ival((i.lo * wx * wy) >> (2 * G), dy.ce(2 * G, i.hi * wx * wy))
 
@@ -79,10 +68,6 @@ def mid2_of(wx: int, wy: int, v: Ival, jx, jy) -> Ival:
     """hx·hy·V ± (hx³hy·sup|Jx2| + hx hy³·sup|Jy2|)/12 on a cell of widths wx·2^-G, wy·2^-G."""
     e = dy.cdiv(mag(jx.d2) * wx ** 3 * wy + mag(jy.d2) * wx * wy ** 3, 12 << (4 * G))
     return Ival(((v.lo * wx * wy) >> (2 * G)) - e, dy.ce(2 * G, v.hi * wx * wy) + e)
-
-
-def set_at(box: list, i: int, x: Ival) -> list:
-    return box[:i] + [x] + box[i + 1:]
 
 
 # ---- two-dimensional split trees ----
@@ -114,8 +99,8 @@ def halves(r: tuple, sx: bool) -> tuple[tuple, tuple]:
 
 def refine_tree(errs_of, n: int, limits: list) -> tuple[dict, dict]:
     """Leaves of the split trees over ROOTS: per round, for the output furthest over budget, the leaves of largest
-    error until they cover 4/3 of its excess (at most half its total) are split (errs_of(cell) = (errors, split in
-    x?)); returns the leaves' errors and the splits {cell: x?}."""
+    error until they cover 4/3 of its excess (at most half its total; both untrusted heuristics) are split
+    (errs_of(cell) = (errors, split in x?)); returns the leaves' errors and the splits {cell: x?}."""
     leaves = {r: errs_of(*r) for r in ROOTS}
     splits: dict = {}
     while True:
@@ -212,8 +197,8 @@ def forest_sum(n: int, trees: list[Node]) -> list[Ival]:
 
 
 def point2(name: str, px, py, box, budgets) -> tuple[list[Node], list[Ival]]:
-    """The split trees of ∫∫ over [0, 8] × [−8, 8] at a box by the midpoint or flat rule per leaf, then leaves moved to
-    the flat rule while the budgets allow; returns the trees and the sum of their claims."""
+    """Split trees of ∫∫ over [0, 8] × [−8, 8] at a box (midpoint or flat rule per leaf, flat while the budgets
+    allow); returns them and the sum of their claims."""
     limits = [float(bg) * (1 << dy.P) / 2 for bg in budgets]
     cache: dict = {}
 
@@ -275,25 +260,25 @@ def deriv_budgets(deltas: list[Ival], n: int, sens) -> list:
 
 
 def mv1(name: str, prog: str, box: list, wide: list, budgets, sens, tail: int) -> MV:
-    p = PROGRAMS[prog]
+    p = ALL_PROGRAMS[prog]
     dp = deriv_prog(p, wide)
     cbox = centre_box(box, wide)
     deltas = offsets(box, cbox, wide)
-    centre = chunks_of(f"{name} ({prog})", p, cbox, refine(p, cbox, budgets), lambda flat: cell_cost(p, flat))
+    at_centre = chunks_of(f"{name} ({prog})", p, cbox, refine(p, cbox, budgets), lambda flat: cell_cost(p, flat))
     deriv = chunks_of(f"{name} (d {prog})", dp, box, refine(dp, box, deriv_budgets(deltas, len(p[1]), sens)),
                       lambda flat: cell_cost(dp, flat))
-    total = combine(sum_claims(len(p[1]), centre), sum_claims(len(dp[1]), deriv), deltas, tail)
-    return MV(name, (prog,), wide, cbox, box, centre, deriv, total)
+    total = combine(sum_claims(len(p[1]), at_centre), sum_claims(len(dp[1]), deriv), deltas, tail)
+    return MV(name, (prog,), wide, cbox, box, at_centre, deriv, total)
 
 
 def mv2(name: str, progs: tuple[str, str], box: list, wide: list, budgets, sens) -> MV:
-    px, py = PROGRAMS[progs[0]], PROGRAMS[progs[1]]
+    px, py = ALL_PROGRAMS[progs[0]], ALL_PROGRAMS[progs[1]]
     cbox = centre_box(box, wide)
     deltas = offsets(box, cbox, wide)
-    centre, pt = point2(name, px, py, cbox, budgets)
+    at_centre, pt = point2(name, px, py, cbox, budgets)
     deriv, st = point2(f"{name} (d)", deriv_prog(px, wide), deriv_prog(py, wide), box,
                        deriv_budgets(deltas, len(px[1]), sens))
-    return MV(name, progs, wide, cbox, box, centre, deriv, combine(pt, st, deltas, TAIL2))
+    return MV(name, progs, wide, cbox, box, at_centre, deriv, combine(pt, st, deltas, TAIL2))
 
 
 def mv_cells(ch: MV) -> tuple[int, int]:
@@ -305,7 +290,7 @@ def mv_cells(ch: MV) -> tuple[int, int]:
 
 def mv_cost(ch: MV) -> Fraction:
     """The modelled kernel cost: per cell its program length times its rule's cost, per claim THEOREM_COST."""
-    p = PROGRAMS[ch.progs[0]]
+    p = ALL_PROGRAMS[ch.progs[0]]
     c = Fraction(0)
     for part, prog in ((ch.centre, p), (ch.deriv, deriv_prog(p, ch.wide))):
         if len(ch.progs) == 1:
@@ -386,6 +371,7 @@ def run_check(name: str, bs: Base, lo: Fraction, hi: Fraction, scale: Fraction =
               SENS_ROW * scale, TAIL2)
     m.update(first_row_vals(lg, bs, s, m["C"], m["D"], row.total))
     m["omega"] = dy.sub(m["S11"], dy.mul(dy.sq(m["rho"]), dy.inv(bs.beta)))
+    # dy.inv on a zero-containing interval is guarded by the v0, omega and beta gates (a failed gate fails the run).
     m["kappa1"] = dy.mul(m["epsE"], dy.inv(dy.sqrt(m["v0"])))
     m["kappa0"] = dy.mul(dy.sub(m["tau"], dy.mul(m["C"], m["kappa1"])), lg.iq)
     m["disp2"] = dy.mul(s, dy.sub(dy.ONE, m["F"]))
@@ -428,6 +414,7 @@ def k_gates(k: Ival) -> dict:
             "1/K inside J": dy.hi_lt(k, 1 / (J_LO + INSET)) and dy.lo_gt(k, 1 / (J_HI - INSET))}
 
 
+# Every moment of a check; kappa0, kappa1 and v2 are displayed and compared with the oracle only.
 ORDER = ["C", "Q", "D", "v0", "J", "F", "rho", "S11", "tau", "epsE", "omega", "kappa1", "kappa0", "disp2", "k0", "kh",
          "Q2", "mB", "mN", "kperp", "v2", "ell0", "ell1", "f2"]
 

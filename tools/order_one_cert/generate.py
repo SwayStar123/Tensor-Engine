@@ -20,7 +20,7 @@ from typing import NamedTuple, Optional
 
 from . import dyadic as dy
 from .dyadic import Ival, lean_ival, lean_rat, mag, rat
-from .program import PROGRAMS, WIDTH, eval_ival, eval_jet, outs_name, wrap
+from .program import ALL_PROGRAMS, WIDTH, eval_ival, eval_jet, outs_name, wrap
 
 G = 20  # grid exponent: cell endpoints are n·2^-G
 UNIT = 1 << G
@@ -78,6 +78,15 @@ def grid_pt(n: int) -> int:
     return n << (dy.P - G)
 
 
+def cell_ival(a: int, b: int) -> Ival:
+    return Ival(grid_pt(a), grid_pt(b))
+
+
+def mid_pt(a: int, b: int) -> Ival:
+    m = (a + b) << (dy.P - G - 1)
+    return Ival(m, m)
+
+
 def mid_of(w: int, v: Ival, jet) -> Ival:
     """`midOf`: h·V ± (h³/24)·2·sup|J2| on a cell of width w·2^-G."""
     e = dy.cdiv(mag(jet.d2) * (w * w * w), 12 << (3 * G))
@@ -93,12 +102,11 @@ def cell_bound(prog, box, flat: bool, a: int, b: int) -> Optional[list[Ival]]:
     """`cellBound`: the enclosures of the integrals of the output slots over the cell [a, b]·2^-G."""
     if not a < b:
         return None
-    cell = Ival(grid_pt(a), grid_pt(b))
+    cell = cell_ival(a, b)
     if flat:
         ivs = eval_ival(prog, box, cell)
         return None if ivs is None else [flat_of(b - a, i) for i in ivs]
-    m = (a + b) << (dy.P - G - 1)
-    vs = eval_ival(prog, box, Ival(m, m))
+    vs = eval_ival(prog, box, mid_pt(a, b))
     if vs is None:
         return None
     jets = eval_jet(prog, box, cell)
@@ -109,11 +117,11 @@ def add_all(xs: list[Ival], ys: list[Ival]) -> list[Ival]:
     return [dy.add(x, y) for x, y in zip(xs, ys)]
 
 
-def chunk_sum(prog, box, flat: bool, start: int, pts: list[int], bound=cell_bound) -> list[Ival]:
+def chunk_sum(prog, box, flat: bool, start: int, pts: list[int]) -> list[Ival]:
     """`chunkSum`, the sums of the cell bounds over start, pts (raises on a refused cell)."""
     total, a = [dy.ZERO] * len(prog[1]), start
     for b in pts:
-        c = bound(prog, box, flat, a, b)
+        c = cell_bound(prog, box, flat, a, b)
         if c is None:
             raise ValueError(f"cell [{a}, {b}]·2^-{G} refused (an inv or sqrt argument not bounded away from 0)")
         total, a = add_all(c, total), b
@@ -144,8 +152,8 @@ class Channel(NamedTuple):
 def cell_errors(prog, box, a: int, b: int) -> tuple:
     """Half-widths (units 2^-P) each rule adds per output on [a, b] beyond the midpoint value's own width (which the
     parameter box causes and no refinement removes); None for a refused rule."""
-    w, cell, m = b - a, Ival(grid_pt(a), grid_pt(b)), (a + b) << (dy.P - G - 1)
-    vs, jets, ivs = eval_ival(prog, box, Ival(m, m)), eval_jet(prog, box, cell), eval_ival(prog, box, cell)
+    w, cell = b - a, cell_ival(a, b)
+    vs, jets, ivs = eval_ival(prog, box, mid_pt(a, b)), eval_jet(prog, box, cell), eval_ival(prog, box, cell)
     mid = None if vs is None or jets is None else [mag(j.d2) * w ** 3 / (12 << (3 * G)) for j in jets]
     flat = None if vs is None or ivs is None else [
         max(0, (i.hi - i.lo) - (v.hi - v.lo)) * w / (2 << G) for i, v in zip(ivs, vs)]
@@ -197,13 +205,13 @@ def cell_cost(prog, flat: bool) -> Fraction:
     return len(prog[0]) * (FLAT_COST if flat else 1)
 
 
-def chunks_of(name: str, p, box, cells, cost, bound=cell_bound) -> list[Chunk]:
+def chunks_of(name: str, p, box, cells, cost) -> list[Chunk]:
     """Runs of consecutive cells (a, b, flat) of one rule, each up to CHUNK_COST, with their claimed sums."""
     chunks, run = [], []
     for a, b, flat in cells + [(None, None, None)]:
         if run and (flat != run[0][2] or (len(run) + 1) * cost(flat) > CHUNK_COST):
             try:
-                claim = chunk_sum(p, box, run[0][2], run[0][0], [c[1] for c in run], bound)
+                claim = chunk_sum(p, box, run[0][2], run[0][0], [c[1] for c in run])
             except ValueError as err:
                 raise ValueError(f"channel {name}: {err}") from None
             chunks.append(Chunk(run[0][0], [c[1] for c in run], run[0][2], claim))
@@ -220,7 +228,7 @@ def sum_claims(n: int, chunks: list[Chunk]) -> list[Ival]:
 
 
 def channel(name: str, prog: str, box: list, box_lean: str, budgets, tail: int = TAIL) -> Channel:
-    p = PROGRAMS[prog]
+    p = ALL_PROGRAMS[prog]
     chunks = chunks_of(f"{name} ({prog})", p, box, refine(p, box, budgets), lambda flat: cell_cost(p, flat))
     return Channel(name, prog, box, box_lean, chunks, [gauss(t, tail) for t in sum_claims(len(p[1]), chunks)])
 
@@ -333,7 +341,7 @@ def cells(ch: Channel) -> int:
 
 def cost(ch: Channel) -> Fraction:
     """The modelled kernel cost of a channel."""
-    return sum(cell_cost(PROGRAMS[ch.prog], c.flat) * len(c.pts) + THEOREM_COST for c in ch.chunks)
+    return sum(cell_cost(ALL_PROGRAMS[ch.prog], c.flat) * len(c.pts) + THEOREM_COST for c in ch.chunks)
 
 
 def covers(x: Fraction, y: Fraction, slabs: list[Slab]) -> bool:
