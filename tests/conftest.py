@@ -50,6 +50,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lr_free.py::test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise",
     "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
     "test_rulecheck_differential_model.py::test_lean_rule_model_equals_rules_py",
+    "test_two_step_cert.py::test_base_contains_oracle",
+    "test_two_step_cert.py::test_every_gate_passes",
+    "test_two_step_cert.py::test_check_contains_oracle",
 ))
 
 
