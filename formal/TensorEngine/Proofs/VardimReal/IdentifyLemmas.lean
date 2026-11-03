@@ -51,7 +51,8 @@ private theorem normalEquations_estimate (Y₁ Y₀ : E →L[ℝ] H) (C₁ C₀ 
         _ ≤ ‖Y₁ - Y₀‖ * ‖a₁‖ := (Y₁ - Y₀).le_opNorm _
         _ ≤ M * ‖Y₁ - Y₀‖ := by nlinarith [norm_nonneg (Y₁ - Y₀)]
 
-private lemma bounded_range_solution [FiniteDimensional ℝ E] (S : E →ₗ[ℝ] E)
+/-- A right-hand side bounded by L‖S w‖ has a solution in the range of norm at most L. -/
+theorem bounded_range_solution [FiniteDimensional ℝ E] (S : E →ₗ[ℝ] E)
     (hS : S.IsSymmetric) (b : E) (L : ℝ) (hL : 0 ≤ L)
     (hb : ∀ w, |⟪w, b⟫| ≤ L * ‖S w‖) :
     ∃ c ∈ S.range, S c = b ∧ ‖c‖ ≤ L := by
@@ -94,11 +95,13 @@ theorem integral_inner_sq_stdGaussian (q : E) : ∫ g, ⟪q, g⟫ ^ 2 ∂stdGaus
   simp only [h0, sub_zero, ← pow_two] at h
   rw [h, innerSL_apply_apply, real_inner_self_eq_norm_sq]
 
-/-- Gaussian reflection gives the sharp covariance inequality, including zero-variance directions. -/
-theorem gaussian_covariance_bound (A : E →L[ℝ] E) (F : E → U → ℝ) (L : ℝ≥0)
-    (hLip : ∀ u, LipschitzWith L (fun v => F v u))
+/-- Gaussian reflection: a difference bound with weight Φ, averaged against ⟨q, g⟩², bounds the covector. -/
+theorem gaussian_covariance_bound_of_weight (A : E →L[ℝ] E) (F : E → U → ℝ) (Φ : E → ℝ) (B : ℝ)
+    (hΦ : ∀ u g g', ‖g'‖ = ‖g‖ → |F (A g) u - F (A g') u| ≤ Φ g * ‖A g - A g'‖)
+    (hΦi : ∀ q, Integrable (fun g => Φ g * ⟪q, g⟫ ^ 2) (stdGaussian E))
+    (hB : ∀ q, ∫ g, Φ g * ⟪q, g⟫ ^ 2 ∂stdGaussian E ≤ B * ‖q‖ ^ 2)
     (hF : MemLp (fun p : E × U => F (A p.1) p.2) 2 ((stdGaussian E).prod ν)) (w : E) :
-    |⟪w, gaussianCovector ν A F⟫| ≤ L * ‖A (A.adjoint w)‖ := by
+    |⟪w, gaussianCovector ν A F⟫| ≤ B * ‖A (A.adjoint w)‖ := by
   let P := (stdGaussian E).prod ν
   have hG : MemLp (fun p : E × U => p.1) 2 P := IsGaussian.memLp_two_id.comp_fst ν
   have hV := A.comp_memLp' hG
@@ -107,7 +110,7 @@ theorem gaussian_covariance_bound (A : E →L[ℝ] E) (F : E → U → ℝ) (L :
   rw [gaussianCovector, ← integral_inner hi]
   simp_rw [inner_smul_right, ← A.adjoint_inner_left]
   let q := A.adjoint w
-  change |∫ p : E × U, F (A p.1) p.2 * ⟪q, p.1⟫ ∂P| ≤ L * ‖A q‖
+  change |∫ p : E × U, F (A p.1) p.2 * ⟪q, p.1⟫ ∂P| ≤ B * ‖A q‖
   by_cases hq : q = 0
   · simp [hq]
   have hq2 : ‖q‖ ^ 2 ≠ 0 := pow_ne_zero 2 (norm_ne_zero_iff.mpr hq)
@@ -131,45 +134,51 @@ theorem gaussian_covariance_bound (A : E →L[ℝ] E) (F : E → U → ℝ) (L :
     rw [integral_add hf hfe, hp.integral_comp' f]
     ring
   have hpoint (p : E × U) :
-      |f p + f (e p)| ≤ (2 * L * ‖A q‖ / ‖q‖ ^ 2) * ⟪q, p.1⟫ ^ 2 := by
-    have hl := (hLip p.2).norm_sub_le (A p.1) (A (r p.1))
+      |f p + f (e p)| ≤ (2 * ‖A q‖ / ‖q‖ ^ 2) * (Φ p.1 * ⟪q, p.1⟫ ^ 2) := by
+    have hl := hΦ p.2 p.1 (r p.1) (r.norm_map p.1)
     have hd : A p.1 - A (r p.1) = (2 * (⟪q, p.1⟫ / ‖q‖ ^ 2)) • A q := by
       rw [hr, map_sub, map_smul]
       abel
     rw [hd, norm_smul, Real.norm_eq_abs] at hl
-    simp only [Real.norm_eq_abs] at hl
-    rw [← mul_assoc] at hl
     have hab : |f p + f (e p)| = |F (A p.1) p.2 - F (A (r p.1)) p.2| * |⟪q, p.1⟫| := by
       change |F (A p.1) p.2 * ⟪q, p.1⟫ + F (A (r p.1)) p.2 * ⟪q, r p.1⟫| = _
-      rw [hqr]
-      rw [show F (A p.1) p.2 * ⟪q, p.1⟫ + F (A (r p.1)) p.2 * -⟪q, p.1⟫ =
-        (F (A p.1) p.2 - F (A (r p.1)) p.2) * ⟪q, p.1⟫ by ring]
-      rw [abs_mul]
+      rw [hqr, show F (A p.1) p.2 * ⟪q, p.1⟫ + F (A (r p.1)) p.2 * -⟪q, p.1⟫ =
+        (F (A p.1) p.2 - F (A (r p.1)) p.2) * ⟪q, p.1⟫ by ring, abs_mul]
     rw [hab]
     calc
-      _ ≤ ((L : ℝ) * |2 * (⟪q, p.1⟫ / ‖q‖ ^ 2)| * ‖A q‖) * |⟪q, p.1⟫| := by
-        exact mul_le_mul_of_nonneg_right hl (abs_nonneg _)
+      _ ≤ (Φ p.1 * (|2 * (⟪q, p.1⟫ / ‖q‖ ^ 2)| * ‖A q‖)) * |⟪q, p.1⟫| :=
+        mul_le_mul_of_nonneg_right hl (abs_nonneg _)
       _ = _ := by
         simp only [abs_mul, abs_div, abs_pow, abs_norm]
         norm_num
         field_simp
         rw [sq_abs]
         ring
-  have hbound : Integrable
-      (fun p : E × U => (2 * (L : ℝ) * ‖A q‖ / ‖q‖ ^ 2) * ⟪q, p.1⟫ ^ 2) P :=
-    ((hG.const_inner q).integrable_sq).const_mul _
-  have hiBound : |∫ p, f p + f (e p) ∂P| ≤ 2 * (L : ℝ) * ‖A q‖ := by
+  have hbound : Integrable (fun p : E × U => (2 * ‖A q‖ / ‖q‖ ^ 2) * (Φ p.1 * ⟪q, p.1⟫ ^ 2)) P :=
+    ((hΦi q).comp_fst ν).const_mul _
+  have hiBound : |∫ p, f p + f (e p) ∂P| ≤ 2 * B * ‖A q‖ := by
     calc
       _ ≤ ∫ p, |f p + f (e p)| ∂P := abs_integral_le_integral_abs
-      _ ≤ ∫ p : E × U, (2 * (L : ℝ) * ‖A q‖ / ‖q‖ ^ 2) * ⟪q, p.1⟫ ^ 2 ∂P :=
+      _ ≤ ∫ p : E × U, (2 * ‖A q‖ / ‖q‖ ^ 2) * (Φ p.1 * ⟪q, p.1⟫ ^ 2) ∂P :=
         integral_mono (hf.add hfe).abs hbound hpoint
+      _ ≤ (2 * ‖A q‖ / ‖q‖ ^ 2) * (B * ‖q‖ ^ 2) := by
+        rw [integral_const_mul, integral_fun_fst (fun x : E => Φ x * ⟪q, x⟫ ^ 2), probReal_univ, one_smul]
+        exact mul_le_mul_of_nonneg_left (hB q) (by positivity)
       _ = _ := by
-        rw [integral_const_mul, integral_fun_fst (fun x : E => ⟪q, x⟫ ^ 2), integral_inner_sq_stdGaussian,
-          probReal_univ, one_smul]
         field_simp
   change |∫ p, f p ∂P| ≤ _
   rw [hid, abs_div, abs_of_pos (by norm_num : (0 : ℝ) < 2)]
   linarith
+
+/-- Gaussian reflection gives the sharp covariance inequality, including zero-variance directions. -/
+theorem gaussian_covariance_bound (A : E →L[ℝ] E) (F : E → U → ℝ) (L : ℝ≥0)
+    (hLip : ∀ u, LipschitzWith L (fun v => F v u))
+    (hF : MemLp (fun p : E × U => F (A p.1) p.2) 2 ((stdGaussian E).prod ν)) (w : E) :
+    |⟪w, gaussianCovector ν A F⟫| ≤ L * ‖A (A.adjoint w)‖ :=
+  gaussian_covariance_bound_of_weight ν A F (fun _ => L) L
+    (fun u g g' _ => by simpa [Real.dist_eq, dist_eq_norm] using (hLip u).dist_le_mul (A g) (A g'))
+    (fun q => (IsGaussian.memLp_two_id.const_inner q).integrable_sq.const_mul _)
+    (fun q => by rw [integral_const_mul, integral_inner_sq_stdGaussian]) hF w
 
 /-- The bounded representative lies in the covariance range even when the covariance is singular. -/
 theorem gaussian_covariance_solution (A : E →L[ℝ] E) (F : E → U → ℝ) (L : ℝ≥0)
