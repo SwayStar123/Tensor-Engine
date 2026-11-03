@@ -1,7 +1,6 @@
 /- Proof of the generated claim statement of area LrTransfer that the TwoStepCert library builds
    (`TensorEngine/Generated/LrTransfer.lean`; the default library's proofs are in `LrTransfer.lean`). -/
 import TensorEngine.Generated.LrTransfer
-import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferTwoStep
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Final
 
 namespace TensorEngine
