@@ -1,8 +1,10 @@
-"""Width-uniform all-order moments of pseudo-Lipschitz moment-free programs on the shipped VarDim evaluator (p7c
-round C): the Lipschitz stage, the clipping defect from predecessor moments, the layer-cake closure and the induction.
-No rule computes from these claims and no engine computation consumes them.
+"""The real-ratio VarDim master theorem for pseudo-Lipschitz moment-free programs and tests (p7c rounds C and D):
+width-uniform all-order moments (the Lipschitz stage, the clipping defect from predecessor moments, the layer-cake
+closure and the induction), then truncation, law stability and the headline. No rule computes from these claims; the
+headline's evaluator is checked against the TP calculator's VarDim limit.
 """
 from .core import Claim, claim_exports
+from .vardim_recursion import real_ratio_limit
 
 AREA = "VardimPL"
 LEAN_IMPORTS = ("TensorEngine.Proofs.VardimPL.Clip", "TensorEngine.Proofs.VardimPL.LipMoments",
