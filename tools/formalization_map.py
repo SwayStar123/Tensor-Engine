@@ -102,6 +102,7 @@ BRIDGE_TEXT = {
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
+    "score_bias": "runs bias's rule set and claims (`rule_set` is Bias's); its own module adds only the index table",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
@@ -139,7 +140,23 @@ ASSUMPTION_DISPOSITIONS = {
     "uncertified input capture": "conditional modelling assumption, not proved: a step no certified capture describes (a graft's norm part, a manifold's retraction) captures a Theta(1) input share",
     "unit_row_moment": "exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
+    "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
+    "depth bound of one-vector writes": "open soundness gap, stated — the hyper-residual's depth bound "
+                                        "(claims.HYPER_DEPTH_BOUND) reads depth-tied one-vector writes as orthogonal "
+                                        "across blocks; their coherent sum needs a transported-sum claim (docs/todo.md)",
+    "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
+                         "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
+                         "exponent 0; its entry law is not derived",
+    "per-layer buffers differ": "optimistic reading, stated — a per-layer fixed buffer whose values the graph does "
+                                "not hold is read as differing across blocks (CLT, sqrt L); coinciding values add "
+                                "coherently (L), which this under-estimates",
+    "shifted zero weights": "conservative reading — a shift added to attention weights that are zero at hidden keys "
+                            "counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits "
+                            "at its zero init",
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
+    "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
+                            "as Theta(1) when its RMS drifts by at most the two builds' sampling noise (a slow drift of "
+                            "a small table passes); two builds do not determine its entry law",
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": ("conditional transfer regime — the degree-q fixed-memory response and "
                                           "matching laws are stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, "
@@ -150,7 +167,7 @@ ASSUMPTION_DISPOSITIONS = {
     "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
-    "feature-reduction coordinate independence": "conditional modelling assumption, not proved: init forward assumes independent coordinates (sqrt count), the update rule assumes trained changes add fully coherently (count); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
+    "feature-reduction trained-change coherence": "conditional modelling assumption, not proved: the update rule assumes trained changes add fully coherently (count); the init sum's coherence is derived (`primitives.feature_reduce.FeatureReduce.init_parity`); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
     "position-reduction initialization independence and trained-change coherence":
         "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
@@ -193,6 +210,14 @@ ASSUMPTION_DISPOSITIONS = {
                                "alpha = 1/2 weight decay"),
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
+    "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands; a property of the data law",
+    "correlated operands do not cancel": "conditional modelling assumption — ops reading operands that share a source as independent keep the exponents of a non-cancelling sum or product; their constants reject (an init moment of a scalar function of one tensor is computed under the activations' Gaussian law) and averages over a growing count are read coherent",
+    "coherent averages": "conditional modelling assumption — an average over a growing count whose operands meet at init is read as its Cauchy-Schwarz (coherent) bound, attained while their cross moment is Theta(1); the cross moment's size is not derived and its constants refuse",
+    "pretrained weights as sources": "conditional modelling assumption — a pretrained weight's grown part is read as adding no correlation with the operands it is combined with; the engine's pretrained model fixes only its size and alignment",
+    "own-row readout": "approximation, leading order in the width limit — the input's coefficient on the own rows is read as deterministic and the rest as uncorrelated with them (a norm's spread and LayerNorm's centring are O(1/n)); given that, the mean square is `claims.LINEAR_INIT_COHERENT`'s exact identity",
+    "Gaussian scalar-map sources": "conditional modelling assumption — a scalar map's source is read as Gaussian per entry with one variance at every position (its width limit) and jointly Gaussian across positions, which a lookup's rows are not",
+    "operands read given their shared input": "conditional modelling assumption — a contraction's or an attention's operands are read given the fixed-size input both read through its norm; the marginal moments' spread through that norm is not derived",
+    "operand coordinates uncorrelated": "conditional modelling assumption — an operand's coordinates along a fixed contracted dim are read as uncorrelated where lineage repeats a source (a rotation keeps them so, a copy does not)",
     "independent score rows": "conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only",
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
@@ -268,6 +293,8 @@ ASSUMPTION_DISPOSITIONS = {
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
     "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys)",
+    "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
+                              "the largest weights; sharp logits violate the 1/N weights",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
@@ -323,7 +350,6 @@ ASSUMPTION_DISPOSITIONS = {
                                       "sufficient scalar condition is checked over stated ranges when its inputs are "
                                       "given, else left unchecked"),
     "input law override": "user input — overridden input moments for the first-step constants",
-    "integer-input feature map": "frontend representation — a feature map of integer inputs and fixed tables is read as a dense O(1) input, not derived",
     "norm ball clips at most O(1)": ("derived from the exponents (the column norm is Theta(1) along some axis), so the "
                                      "exponents are unchanged; whether it clips at the base sizes is not determined"),
     "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "

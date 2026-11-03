@@ -162,6 +162,11 @@ class UnitRMS(Wrapper):
         factor = self.gamma / rho if rho > 0 else 0.0
         return StepResponse(factor * inner.gain, factor * inner.fro)
 
+    def unit_ball(self):
+        """None: its radius gamma / rho is a shape function no rows^a cols^b holds (Muon's sqrt(max(rows, cols))), or,
+        by "actual", depends on the gradient (the step's measured RMS)."""
+        return None
+
     def _shape_rms(self, rows, cols):
         rho = self.inner.full_rank_rms(rows, cols)
         if rho is None:
@@ -210,6 +215,13 @@ class Clipped(Wrapper):
     def execute(self, g, state, t, betas, eps, *, weight=None):
         u = self._inner_step(g, state, t, betas, eps, weight)
         return u / (u.pow(2).mean().sqrt() / self.d).clamp_min(1.0)
+
+    def unit_ball(self):
+        """The inner's where the clip cannot bind on it: every point of a radius-1 ball has entries, so RMS, at most 1
+        (a block's norm bounds its entries), so d >= 1. Elsewhere None: a binding clip's factor depends on the
+        gradient."""
+        ball = self.inner.unit_ball()
+        return ball if ball is not None and ball.radius == (0.0, 0.0) and self.d >= 1 else None
 
     def first_step(self, law, betas):
         """The inner first step times min(1, d / RMS), RMS = ||Q(G)||_F / sqrt(numel) read on the inner response."""
@@ -441,7 +453,11 @@ class SignOrthogonal(Orthogonal):
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         from .newton_schulz import orthogonalise
-        return orthogonalise(self.form.step(g, state, self.momentum).sign(), eps=eps)
+        return orthogonalise(self.filtered(g, state, betas), eps=eps)
+
+    def filtered(self, g, state, betas):
+        """Sign(M): the spectral ball's LMO acts on it."""
+        return super().filtered(g, state, betas).sign()
 
     def limit_rule(self):
         raise NotImplementedError("limit of Newton-Schulz of Sign(M): not derived")
@@ -682,6 +698,10 @@ class PostSecondMoment(Wrapper):
             raise ValueError(f"transform {self.name}: a shared beta needs at most one geometric tail in the inner's "
                              f"filter, which has {len(filt.tails)}")
         return filt.slowest
+
+    def unit_ball(self):
+        """None: dividing by a running second moment is a preconditioner, not a norm."""
+        return None
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch

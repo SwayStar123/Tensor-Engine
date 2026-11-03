@@ -24,8 +24,8 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const
-from .base import Primitive, RegimeRead, finite_keys
+from ..lipschitz import OpBound, const, key_count
+from .base import ZERO, Dependence, KeyRestriction, Primitive, RegimeRead
 from .softmax import MASKS, readable, row_visibility, softmax_keys
 
 
@@ -106,13 +106,16 @@ class SinkSoftmax(Primitive):
         return weight + rules._pick(CONVEX_MEAN_PLUS_NOISE.exponent(size=keys, mean=ONE, noise=ONE), a, op)
 
     def visible_keys(self, op):
-        return op.attrs["keys"]
+        return KeyRestriction(op.attrs["keys"], ZERO)
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
+
+    def dependence(self, op):
+        return Dependence()     # as softmax
 
     # ----- structural zeros: weights are never zero; db = -p_sink <p, g> -----------------------------------------------
     def forward_zero(self, op, z, pz):
@@ -131,7 +134,7 @@ class SinkSoftmax(Primitive):
         # softmax over the keys and the sink slot: its weights' l1 change is at most the largest change of a logit
         # (`Softmax.lipschitz`), max(|ds|, |db|) <= |ds| + |db|, and dropping the sink's weight only lowers it
         return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", weight=const(1.0),
-                       keys=finite_keys(op, ctx), also={"max": const(1.0)})
+                       keys=key_count(op, ctx), also={"max": const(1.0)})
 
     def constants(self, op, step):
         from .dependence import softmax_constants
@@ -186,12 +189,12 @@ class SinkSoftmax(Primitive):
         return (sink_softmax,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
-        from .keymask import _argument
+        from ..errors import FrontendError
+        from ..frontend import Value
         scores = args[0]
         if [a.role for a in scores.axes[-2:]] != ["pos", "pos"]:
             raise FrontendError(f"{node.name}: sink_softmax needs (..., queries, keys) position axes last")
-        sink = _argument(builder, node, args, 1, "sink")
+        sink = builder.argument(node, "sink", 1)
         if sink is None or sink.kind != "param":
             raise FrontendError(f"{node.name}: the sink must be a parameter used directly")
         weight = builder.params[0][sink.param]

@@ -16,6 +16,7 @@ from tensor_engine.sampled_map import SampledMap, null_correlation_map
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.unit_ball import UnitBall
 from tensor_engine.validate import conformance
 from tests import references as ref
 
@@ -40,6 +41,7 @@ EXPECTED = {
     "grouped": (conformance_cases()["grouped"].graph, {"W_block": "spectral", "embed": "columns", "ln": "sign",
                                                          "ln_f": "sign"}),
     "depth_read": (conformance_cases()["depth_read"].graph, _READS),
+    "tied": (lambda: M.deep_transformer(tied=True), {**_TRANSFORMER, "embed": "spectral"}),     # the max of two uses
 }
 
 
@@ -65,15 +67,6 @@ def test_block_fans_follow_the_roles():
     assert fans["W_up"] == (n, n) and fans["unembed"] == (n, ONE)
     reads = param_geometry(conformance_cases()["depth_read"].graph())
     assert (reads["read_out"].norm.fan_in, reads["read_out"].norm.fan_out) == (n, ONE)
-
-
-def test_a_tied_parameter_has_no_closed_form_dual():
-    """A tied embedding / head is a lookup and an RMS→RMS operator: its norm is their max, whose dual has no closed form,
-    so DUAL refuses the model instead of picking one of them."""
-    norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
-    assert norm.kind is None and "embed" in norm.reason and "unembed" in norm.reason
-    with pytest.raises(DerivationError, match="no steepest-descent step"):
-        derive_for(M.deep_transformer(tied=True), DUAL)
 
 
 def test_derived_lrs_carry_no_width_or_depth_exponent():
@@ -149,6 +142,55 @@ def test_each_kind_takes_a_unit_step_in_its_norm():
     assert all((g * _step(kind, g)).sum() > 0 for kind in ("columns", "rows", "sign", "spectral"))
 
 
+def _closed_form(kind, flipped, g):
+    """Claim `dual_step`'s unit step in its closed form, on the block in (out, in) layout (``g`` transposed if
+    flipped)."""
+    b = g.T if flipped else g
+    out, inn = b.shape
+    if kind == "sign":
+        step = b.sign()
+    elif kind == "columns":
+        step = b / b.norm(dim=0) * out ** 0.5
+    elif kind == "rows":
+        step = b / b.norm(dim=1, keepdim=True) / inn ** 0.5
+    else:
+        u, _, vh = torch.linalg.svd(b, full_matrices=False)
+        step = u @ vh * (out / inn) ** 0.5
+    return step.T if flipped else step
+
+
+@pytest.mark.parametrize("flipped", [False, True])
+@pytest.mark.parametrize("kind", ["sign", "columns", "rows", "spectral"])
+def test_the_unit_ball_and_the_executed_step_match_the_closed_form(kind, flipped):
+    """`Dual.unit_ball()`'s LMO is claim `dual_step`'s closed-form unit step, of unit norm in the ball and pairing with g
+    as its dual norm; `Dual.direction` (eps 0) is the closed form for lines and the sign, and for an operator norm
+    Newton-Schulz's step: singular values in its band (0.68 to 1.21 of the polar factor's), inside the ball up to the
+    band, pairing with g within it of the LMO's."""
+    torch.manual_seed(0)
+    g = torch.randn(5, 12, dtype=torch.double)
+    dual = Dual(kind=kind, flipped=flipped, momentum=0.0)
+    ball = dual.unit_ball()
+    lmo, step = ball.lmo(g), dual.direction(g, eps=0.0)
+    closed = _closed_form(kind, flipped, g)
+    torch.testing.assert_close(lmo, closed, rtol=1e-10, atol=1e-10)
+    assert ball.norm(lmo).item() == pytest.approx(1, rel=1e-12)
+    assert (g * lmo).sum().item() == pytest.approx(ball.dual(g).item(), rel=1e-12)
+    if kind != "spectral":
+        torch.testing.assert_close(step, closed, rtol=1e-10, atol=1e-10)
+        return
+    singular = torch.linalg.svdvals(step) / ball.r(*g.shape)
+    assert 0.68 < singular.min() and singular.max() < 1.21
+    assert ball.norm(step).item() < 1.21
+    assert (g * step).sum().item() > 0.68 * (g * lmo).sum().item()
+
+
+@pytest.mark.parametrize("kind", ["auto", None, "frobenius"])
+def test_a_unit_ball_of_an_unknown_norm_kind_raises(kind):
+    """`UnitBall.of` has the four kinds (sign, columns, rows, spectral), not a fall-through to a line ball."""
+    with pytest.raises(ValueError, match="unit ball of norm kind"):
+        UnitBall.of(kind, False)
+
+
 def test_the_shipped_path_lays_every_kind_out_and_steps_it():
     """`param_groups` + `EngineOptimizer` on a GraphModel: each parameter's update, per unit lr, is its kind's unit
     step (a 1-d bias is one column, a gain entrywise, the lookup per selected column, a matrix spectral)."""
@@ -156,7 +198,7 @@ def test_the_shipped_path_lays_every_kind_out_and_steps_it():
     d = derive_for(graph, DUAL)
     shape = Shape({"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 2.0, "depth": 1.0}, {"stream": 1})
     model = GraphModel(graph, d, parameterize(d, DUAL), shape).double()
-    groups = param_groups(model, 1e-3, 1e-12, optimizer=DUAL)
+    groups = param_groups(model, 1e-3, 1e-12, optimizer=DUAL, base_betas=(0.9, 0.99))
     torch.manual_seed(1)
     before = {}
     for group in groups:
@@ -194,7 +236,8 @@ def test_dual_on_a_sphere_does_not_fire_on_pure_noise():
     d = derive_for(graph, optimizer)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape({"in": 16, "hidden": 32, "out": 8},
                                                                    {"width": 1.0}, {}))
-    lr_free = EngineOptimizer(param_groups(model, 1.0, 1e-8, optimizer=optimizer), lr_free=True, anytime=True)
+    lr_free = EngineOptimizer(param_groups(model, 1.0, 1e-8, optimizer=optimizer,
+                                           base_betas=(0.9, 0.99)), lr_free=True, anytime=True)
     spheres = {g["transform"].kind: g for g in lr_free.param_groups if g["sphere"]}
     assert set(spheres) == {"columns", "spectral"}
     shapes = [key[:3] for _, key, *_ in lr_free.null_models]
@@ -229,14 +272,15 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
     d = derive_for(graph, DUAL)
     model = GraphModel(graph, d, parameterize(d, DUAL), Shape({"d": 8, "in": 4, "out": 3, "kernel": 4},
                                                               {"width": 1.0}, {})).double()
-    groups = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=DUAL) if g["name"].startswith("conv")]
+    groups = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=DUAL,
+                                      base_betas=(0.9, 0.99)) if g["name"].startswith("conv")]
     (taps,) = _unit_step(groups)
     torch.testing.assert_close(taps.norm(dim=1) * taps.shape[1] ** 0.5, torch.ones(taps.shape[0], dtype=torch.double))
     graph = M.deep_transformer()
     rules = parameterize(derive_for(graph, DUAL), DUAL)
     table = torch.nn.Parameter(torch.randn(64, 16, dtype=torch.double))
     groups = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1e-3, 1e-12, optimizer=DUAL,
-                                 graph=graph, transposed={"embed"})
+                                 graph=graph, transposed={"embed"}, base_betas=(0.9, 0.99))
     (rows,) = _unit_step(groups)
     torch.testing.assert_close(rows.square().mean(dim=1), torch.ones(64, dtype=torch.double))
 

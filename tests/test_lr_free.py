@@ -59,8 +59,9 @@ def test_lr_free_needs_sphere_parameters():
     rules = parameterize(d, geometry.optimizer)
     model = GraphModel(graph, d, rules, Shape({"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32},
                                               {"width": 1.0, "depth": 1.0}, {"stream": 2}))
-    with pytest.raises(ValueError):
-        EngineOptimizer(param_groups(model, 1.0, optimizer=geometry.optimizer), lr_free=True)
+    with pytest.raises(ValueError, match="lr_free measures angles on sphere parameters; the optimizer has none"):
+        EngineOptimizer(param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer,
+                                     base_betas=(0.9, 0.99)), lr_free=True)
 
 
 def test_lr_free_rejects_raw_sphere_steps():
@@ -73,13 +74,14 @@ def test_lr_free_rejects_raw_sphere_steps():
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     model = GraphModel(graph, d, rules, Shape({"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32},
                                               {"width": 1.0, "depth": 1.0}, {"stream": 2}))
-    groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)
+    groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
     assert any(g["sphere"] and g["step"] == "raw" for g in groups)
-    with pytest.raises(ValueError, match="raw steps"):
+    with pytest.raises(ValueError, match="raw or tangent steps"):
         EngineOptimizer(groups, lr_free=True)
     EngineOptimizer(groups)                                   # with a learning rate they are fine
     w = torch.nn.Parameter(torch.randn(8, 8))
-    opt = EngineOptimizer([{"params": [w], "lr": 1.0, "sphere": True, "direction": "adam"}], lr_free=True)
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 1.0, "sphere": True, "direction": "adam"}],
+                          lr_free=True)
     assert opt.param_groups[0]["step"] == "normalized"
 
 
@@ -99,7 +101,7 @@ def _anytime_model():
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
-    return model, param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)
+    return model, param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
 
 
 def test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half():
@@ -128,11 +130,11 @@ def test_anytime_betas_use_each_groups_resolved_memory_class():
     sphere = torch.nn.Parameter(torch.eye(2))
     raw = torch.nn.Parameter(torch.ones(2))
     groups = [
-        {"params": [sphere], "lr": 1.0, "transform": transform_named("adam"),
+        {"betas": (0.8, 0.6), "params": [sphere], "lr": 1.0, "transform": transform_named("adam"),
          "sphere": True, "step": "normalized"},
-        {"params": [raw], "lr": 1.0, "transform": transform_named("adam"), "sphere": False},
+        {"betas": (0.8, 0.6), "params": [raw], "lr": 1.0, "transform": transform_named("adam"), "sphere": False},
     ]
-    opt = EngineOptimizer(groups, betas=(0.8, 0.6), lr_free=True, anytime=True,
+    opt = EngineOptimizer(groups, lr_free=True, anytime=True,
                           window=2, check_every=1)
     assert [group["memory_class"] for group in opt.param_groups] == ["fixed", "slow"]
     opt.t = opt.t0 = 1
@@ -147,7 +149,7 @@ def test_anytime_betas_use_each_groups_resolved_memory_class():
 def test_adam_bias_correction_tracks_varying_beta_products():
     """A constant gradient stays a unit Adam direction as both EMA clocks change between steps."""
     parameter = torch.nn.Parameter(torch.zeros((), dtype=torch.float64))
-    opt = EngineOptimizer([{"params": [parameter], "lr": 1.0, "direction": "adam"}], eps=0.0)
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": 1.0, "direction": "adam"}], eps=0.0)
     beta_pairs = ((0.8, 0.6), (0.9, 0.8), (0.9333, 0.8667))
     updates = []
     for betas in beta_pairs:

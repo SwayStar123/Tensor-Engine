@@ -98,25 +98,32 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs
     (RMS input_rms) have correlation rho. Computed by feature-scale quadrature."""
+    return scalar_moments(fn, ACTIVATIONS[fn], input_rms, rho, REGISTRY[fn].breakpoints, act_rms(fn, input_rms) ** 2)[1]
+
+
+def scalar_moments(label: str, f, input_rms: float, rho: float, points: tuple[float, ...] = (),
+                   ms: float | None = None) -> tuple[float, float]:
+    """RMS and `act_corr` of a vectorised scalar function ``f`` (``label`` names it in errors) not smooth at the inputs
+    ``points``, by `act_rms`'s quadrature unless its mean square ``ms`` is given."""
     if not -1.0 <= rho <= 1.0:
-        raise ValueError(f"act_corr rho must be in [-1, 1], got {rho}")
+        raise ValueError(f"{label}: rho must be in [-1, 1], got {rho}")
     r = abs(input_rms)
-    f = ACTIVATIONS[fn]
     if r == 0:
-        value = float(f(np.array(0.0)))
+        value = abs(float(f(np.zeros(1))[0]))
         if value == 0:
-            raise ValueError(f"act_corr is undefined for {fn} at zero input RMS")
-        return 1.0
-    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
-    norm = act_rms(fn, r) ** 2
-    if norm == 0:
-        raise ValueError(f"act_corr is undefined for {fn}: activation second moment is zero")
-    return _act_corr_value(fn, f, r, rho, breaks, norm)
+            raise ValueError(f"{label}: the correlation is undefined at zero input RMS")
+        return value, 1.0
+    if ms is None:
+        ms = gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=tuple(x / r for x in points))
+    if ms == 0:
+        raise ValueError(f"{label}: the correlation is undefined: second moment zero")
+    return math.sqrt(ms), _act_corr_value(label, f, r, rho, points, ms)
 
 
-def _act_corr_value(fn: str, g, r: float, rho: float, breaks: tuple[float, ...], norm: float,
+def _act_corr_value(label: str, g, r: float, rho: float, points: tuple[float, ...], norm: float,
                     operation: str = "act_corr") -> float:
-    """Correlation of ``g(r Z)`` using feature-scaled panels split at its kinks."""
+    """Correlation of ``g(r Z)`` using feature-scaled panels split at its kinks ``points`` (in g's input)."""
+    breaks = tuple(x / r for x in points)
     mean = gaussian_mean(lambda z: g(r * z), feature=1.0 / r, breaks=breaks)
     if rho == 0:
         return mean ** 2 / norm
@@ -130,7 +137,7 @@ def _act_corr_value(fn: str, g, r: float, rho: float, breaks: tuple[float, ...],
     node_count = (len(edges) - 1) * GL_ORDER
     conditional = math.sqrt(1.0 - rho * rho)
     if node_count > 20_000:
-        return _scaled_corr(operation, fn, g, r, rho, conditional, math.sqrt(norm))
+        return _scaled_corr(operation, label, points, g, r, rho, conditional, math.sqrt(norm))
 
     nodes, weights = _panel_nodes(edges)
     cross = 0.0
@@ -145,11 +152,12 @@ def _act_corr_value(fn: str, g, r: float, rho: float, breaks: tuple[float, ...],
     return cross / norm
 
 
-def _scaled_corr(operation: str, fn, f, r: float, rho: float, conditional: float, rms: float) -> float:
+def _scaled_corr(operation: str, label: str, points, f, r: float, rho: float, conditional: float,
+                 rms: float) -> float:
     """Integrate in activation coordinates, where every activation feature has O(1) width."""
     bound = r * TAIL
     landmarks = {0.0}
-    for point in REGISTRY[fn].breakpoints:
+    for point in points:
         landmarks.update((point - PANEL, point, point + PANEL))
     # Smooth activations also have their transition at the origin. These boundaries prevent an adaptive rule on a
     # domain of width O(r) from sampling only its saturated tails.
@@ -188,7 +196,7 @@ def _scaled_corr(operation: str, fn, f, r: float, rho: float, conditional: float
 
     if not math.isfinite(value) or error > 1e-6:
         raise RuntimeError(
-            f"{operation} quadrature failed for {fn}, input_rms={r}, rho={rho}: "
+            f"{operation} quadrature failed for {label}, input_rms={r}, rho={rho}: "
             f"value={value:.3g}, estimated absolute error={error:.3g}"
         )
     return value
@@ -211,11 +219,10 @@ def _act_corr_derivative(fn: str, input_rms: float, rho: float) -> float:
             raise ValueError(f"act_corr_map is undefined for {fn} at zero input RMS")
         return 1.0
     points = tuple(point + offset for point in REGISTRY[fn].breakpoints for offset in (-h, 0.0, h))
-    breaks = tuple(point / r for point in points)
-    norm = gaussian_mean(lambda z: g(r * z) ** 2, feature=1.0 / r, breaks=breaks)
+    norm = gaussian_mean(lambda z: g(r * z) ** 2, feature=1.0 / r, breaks=tuple(point / r for point in points))
     if norm == 0:
         raise ValueError(f"act_corr_map is undefined for {fn}: activation second moment is zero")
-    return _act_corr_value(fn, g, r, rho, breaks, norm, "act_corr_map derivative")
+    return _act_corr_value(fn, g, r, rho, points, norm, "act_corr_map derivative")
 
 
 def act_corr_map(fn: str, input_rms: float, derivative: bool = False):

@@ -16,8 +16,9 @@ from ..claims.core import gradient_of, read_under
 from ..errors import DerivationError
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
-from ..lipschitz import OpBound, least
-from .base import Averaging, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys
+from ..lipschitz import OpBound, extent, least, spread
+from .base import (RELEASED, ZERO, Averaging, Dependence, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs,
+                   finite_keys, first_step_keys, rescaled)
 from .softmax import (RowLaw, classified, first_step_visibility, keys_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -75,7 +76,7 @@ class Attend(Primitive):
         trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
-        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=keys_of(graph, probs, keys),
+        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=keys_of(graph, probs, keys, ZERO),
                          **count_attrs(key_count))
 
     def capture_law(self, op, laws, scales):
@@ -88,9 +89,11 @@ class Attend(Primitive):
     def forward(self, op, xs, p, ctx):
         # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks
         # depends on how independent the values (scale xs[1]) are: T^beta effectively independent ones,
-        # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE).
+        # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE); weights meeting the values
+        # make it their coherent end, the values' scale (claims.ATTEND_COHERENT_BOUND, `rules.average_coherence`)
         keys = op.attrs["keys"]
-        common = -rules._effective_count(keys, ctx.assumptions.value_independence) / 2
+        a = ctx.assumptions
+        common = -rules._effective_count(keys, rules.average_coherence(op, a, a.value_independence)) / 2
         return rules._prune(ATTEND_MEAN_PLUS_NOISE.exponent(size=keys, weight=xs[0], mean=xs[1] + common,
                                                             noise=xs[1]))
 
@@ -116,14 +119,23 @@ class Attend(Primitive):
             d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
         return [mono_max(d_probs), mono_max(d_values)]
 
-    def homogeneous(self, op):
-        return (1,)  # sum_k p_k v_k: linear in the values
+    def hidden_after(self, op, hidden):
+        return RELEASED if hidden == ZERO else None     # the weights are summed over the keys: no key axis is left
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
 
     def linear_inputs(self, op):
         return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions
+
+    def dependence(self, op):
+        # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they
+        # share), averaged over the keys
+        keys = op.attrs["keys"]
+        return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys))
 
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):
@@ -140,13 +152,17 @@ class Attend(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         # per query and head h, ||sum_k p_kh u_kh|| <= ||p_.h||_1 max_k ||u_kh|| (u: a value or its change), and
-        # sum_h max_k ||u_kh||^2 <= H max_k ||u_k||^2: RMS at most sqrt(H) ||p|| RMS(u); entrywise at most ||p|| max |u|.
-        # dout = dp v + p' dv
+        # sum_h max_k ||u_kh||^2 <= s^2 N max_k RMS(u_k)^2 over the N features, s^2 = H at worst or the spread premise:
+        # RMS at most s ||p|| RMS(u); entrywise at most ||p|| max |u|. dout = dp v + p' dv
         p, v = xs
-        heads = ctx.numel(op.inputs[0].dims)
-        mass, values = p.size_in("keys_l1"), least(math.sqrt(heads) * v.size_in("rms"), v.size_in("max"))
-        return OpBound(("keys_l1", "rms"), (values, math.sqrt(heads) * mass), mass * values,
-                       also={"max": mass * v.size_in("max")})
+        s = extent(ctx, op.inputs[0].dims) ** 0.5
+        if self.spread_heads(op):
+            s = least(s, spread(op))
+        mass, values = p.size_in("keys_l1"), least(s * v.size_in("rms"), v.size_in("max"))
+        return OpBound(("keys_l1", "rms"), (values, s * mass), mass * values, also={"max": mass * v.size_in("max")})
+
+    def spread_heads(self, op):
+        return {1: op.inputs[0].dims} if op.inputs[0].dims else {}      # a value's features per probability (head)
 
     def constants(self, op, step):
         import torch
@@ -265,7 +281,11 @@ def attend_output_correlation(law: RowLaw, value_cov):
     """(correlation, variance) over the queries of Sum_s p_ts v_s for values with position covariance ``value_cov``."""
     cov = law.pairs("a", "b", [(np.asarray(value_cov), "ab")], "tu")
     power = np.diag(cov)
-    return cov / np.sqrt(np.outer(power, power)), power
+    corr = cov / np.sqrt(np.outer(power, power))
+    if np.abs(corr).max() > 1 + 1e-9:
+        raise ValueError(f"attend_output_correlation: value_cov is not a covariance (output correlation "
+                         f"{np.abs(corr).max()})")
+    return np.clip(corr, -1.0, 1.0), power      # a correlation (Cauchy-Schwarz): rounding may give 1 + 1 ulp
 
 
 def attend_value_covariance(law: RowLaw, query_corr):

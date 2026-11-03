@@ -1,9 +1,8 @@
 /- The backward rule `rules.backward`: each input's gradient scale. Lean core only. -/
 import TensorEngine.Rules.Claims.AttendBackwardProbs
 import TensorEngine.Rules.Claims.AttendBackwardValues
-import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
-import TensorEngine.Rules.Claims.BlockSoftmaxWeights
 import TensorEngine.Rules.Claims.CoefficientGradient
+import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.ContractBackwardKeys
 import TensorEngine.Rules.Claims.ContractBackwardQueries
 import TensorEngine.Rules.Claims.DeltaRuleBackwardBeta
@@ -12,7 +11,6 @@ import TensorEngine.Rules.Claims.DeltaRuleBackwardKey
 import TensorEngine.Rules.Claims.DeltaRuleBackwardQuery
 import TensorEngine.Rules.Claims.DeltaRuleBackwardValue
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
-import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.RouteBackwardValues
 import TensorEngine.Rules.Claims.RouteWeightChange

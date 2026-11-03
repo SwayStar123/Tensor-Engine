@@ -1,4 +1,23 @@
 # Done
+- **Tied heads' init moment and unit scaling (2026-11-03).** A use reading its weight's own rows (`own_rows`) gets
+  `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a base-shape unit constant; one `own_gains` rule per
+  primitive serves exponents and coefficients, refusing without an exact rule (findings 2026-11-03).
+- **Averages of meeting operands over a growing count are coherent (2026-11-03).** Attention (MLA's fixed kv latent
+  included), pool, delta rule and a zero-query depth read derive the coherent exponent (`Assumptions.coherent_averages`,
+  `COHERENT_AVERAGE` stated); their constants refuse (findings 2026-11-03).
+- **Train 5b merges train 6 (2026-11-02).** Train 6's `coherence_sign` and `netsor` hooks sit beside this train's (new
+  primitives keep the conservative defaults); its optimizer callers pass betas per group. A matrix tied across depth
+  makes `predicted_rms` refuse the stream's residual sum, so `min_widths` reports a structural refusal first, else that
+  no init RMS is predicted (`GraphModel.unpredicted`).
+- **A route reads operands given their shared input (2026-11-02).** Maps of one fixed-size input are stated
+  (`GIVEN_INPUT`), not refused; over a growing count a delta rule's, attention's or pool's read of them refuses (findings
+  2026-11-02 'Weighted reads'); over a fixed count they are stated. A deterministic operand meets nothing at init.
+- **Train 5b merges master: train 5a and the speed bundle (2026-11-02).** One visible-key mechanism (`KeyRestriction`,
+  `softmax.noted_visibility`); lint's `seeded` sits after `lazy`, a dead slice's cancellation states its rounding
+  residue under the optimizer; `onset.zero_params` reads `provenance.zero_params`; rules schema 14.
+- **A softmax router's starvation from its gradient's support (2026-11-02).** `route.carried_selections` keeps a selection
+  through an op the loss is invariant to (`Primitive.local_along`): raw top-k weights leave the router dense (findings
+  2026-11-02).
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
@@ -78,6 +97,51 @@
   strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
   (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
   E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
+- **Lint: dead slices by invariance (2026-10-31).** `liveness` carries the primitives' invariances per tensor entry, so a
+  parameter slice the loss is invariant to is dead with its slice (timm's fused `qkv.bias` key third).
+- **Lint: depth-vanishing blocks (2026-10-31).** `fading`: per stream update, `Primitive.depth_share` reads the update's own
+  forward and delta rules for the L blocks' summed writes (`residual`, `hyper_residual`, `depth_push`); identical writes add
+  coherently (`roles.identical_writes`).
+- **Lint: starved parameters (2026-10-31).** `lint` reports trainable groups whose data exposure (`Rule.exposure`) vanishes
+  on a ray, with the stated assumptions it rests on.
+- **Lint: gauge directions (2026-10-31).** `rescaling.gauges` from per-primitive `rescaling` rules (checked on the executed
+  ops): the loss's rescaling invariances as a basis with scopes; nothing restores them without weight decay or a manifold.
+- **Lint demo on real models (2026-10-31).** `experiments/lint_demo.py` (`tests/test_lint_demo.py`): HF Llama, HF / timm ViT
+  and batched_mm MoE findings (README).
+- **Task 35: CPU transfer evidence on HF models (2026-10-31).** `experiments/hf_transfer.py` (pre-registered,
+  `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API (386 sweep
+  runs, 172 matched follow-up, 3 diagnostic); findings 2026-10-31. The release μP arm's init follows Table 3.
+- **No silent failures on the library path (task 28, 2026-10-30).** `Primitive.dependence` and
+  `provenance.correlated_operands` find operands sharing a source entry: constants reject, exponents state their
+  non-cancellation, growing averages of dependent entries refuse; random biases enter init predictions. The frontend
+  refuses unrepresentable op options and nested or multi-block stacks; setup refuses a model not built at its scale,
+  `param_groups` needs `base_betas` (and `base_eps` where a rule scales eps), `EngineOptimizer` a group's betas; tied
+  names alias at trace; `trace` reads the base init std under a fixed RNG state (`init_` bit-identical across
+  processes); `export_rules` carries diagnostics (schema 13).
+- **DUAL for tied and packed parameters (2026-10-30).** A parameter read differently by its uses, or in slices, takes the
+  governing use's step rescaled into every use's ball (`max_norm`), within max(1, C) / (1 - γ) of steepest descent
+  (claim `max_norm_step`); `Dual(solve=True)` adds a certified ADMM solve where C > 1; `derive_for` reports an
+  `overdrive` use. Tied embeddings and packed MHA biases derive and execute.
+- **Lipschitz certificates' growth (Modula superset, task 30 goal 3, 2026-10-30).** `lipschitz_growth.exponents` derives
+  each constant's upper exponent per axis or joint ray (`claims.GROWTH_ALGEBRA`; depth from one block's recurrence,
+  `Stack`) with its assumptions; attention's rules take a stated head-spread premise (`spread`, `measured_spreads`)
+  (findings 2026-10-30).
+- **Steepest descent on the manifold (2026-10-30, task 30).** `Manifold` / `Stiefel` take `step="tangent"`: ADMM
+  (`tangent.steepest`) maximises <G, A> over the transform's unit ball (`Transform.unit_ball`) on the tangent space, then
+  retracts, to a certified duality gap (claim `tangent_duality`, Lean-proved; an unmet gap raises). Rules: the raw
+  step's lr, undamped (stated `TANGENT_STEP`); Adam's family, SGD, Shampoo, SOAP, post-moment and weight-relative
+  steps, update-RMS matching and AdEMAMix are refused. A tied DUAL parameter's step is the governing use's divided by
+  max(1, its uses' norms) (`max_norm_step` (g)); disjoint slices refuse.
+- **Top-k MoE written in torch (2026-10-30).** `topk_dispatch` reads index-op dispatch as `route` over dense `grouped`
+  members (Mixtral, Qwen3-MoE with `batched_mm`); the `grouped_mm` dispatch rejects precisely.
+- **Whisper; Conv1d-3d; LayerDrop rejection (2026-10-30).** One convolution rule for any spatial rank; replicated
+  position ids index a learned table; a branch on a random draw rejects with torch's lineage.
+- **Softmax over a feature dim (2026-10-30).** `feature_softmax` (router probabilities before a top-k `route`).
+- **T5's learned score bias (2026-10-30).** A parameter table read at a fixed (query, key) index and added to scores
+  traces as `score_bias`.
+- **Width-dependent and runtime-selected fixed tables, part of P0.10.3 (2026-10-30).** Written-out RoPE tables are the
+  rope primitive (frequency buffers loaded per scale); runtime-selected views of a fixed table replay at execution
+  (`offset.selected_table`); a per-sample scalar input joins the input feature-map rule.
 - **Faster derivations, sharded suite (2026-10-31, task 36).** `derive_for` 2.5-3x faster with byte-identical output
   (every frontier replica x optimizer, both behaviour dumps): a per-derivation memo of the evaluation's change rules
   (`rule_memo`, replaying issues, claim logs and branches), numeric records once per evaluation, memoized `Mono`
@@ -200,6 +264,8 @@
   `claims.LIPSCHITZ_COMPOSITION` (Lean-proved), for graph models and traced modules; every rule is checked numerically
   (random points and gradient ascent on the ratio). `Stiefel` and `SpectralBall` run in `EngineOptimizer`, with a
   derived check that they do not bind at scale; `projected_norms` evaluates a certificate at their radii.
+  It also bounds a `max_norm` table's lookup use by the column RMS its radius implies (read columns only); a tied
+  head stays measured.
 
 - **Modula follow-ups (2026-10-23).** `InitLaw.ORTHOGONAL` in `Traced.init_`, codegen and `GraphModel`: no exponent
   changes; the operator-norm constant and the first-step readout anisotropy (`haar_inv_width`) do (tested, not proved);

@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from .. import provenance, rulelang
 from ..capture import join_scaled, leading_indices
-from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import SHIFTS, Primitive, mix, passes
+from .base import (KEPT, MASKED, RELEASED, SHIFTS, ZERO, Dependence, Primitive, equal, mix, own_sum, passes,
+                   released_zeros_stated, rescaled, union_restrictions, visible_keys)
 from .dependence import pointwise
 
 
@@ -39,8 +39,27 @@ class Add(Primitive):
         backward=(claim("ADD_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)))
     claims = rule_set.claims()
 
+    stated = released_zeros_stated
+
+    def hidden_after(self, op, hidden):
+        return KEPT if hidden == MASKED else RELEASED       # -inf + y = -inf for a finite y; 0 + y is not 0 (stated)
+
+    def visible_keys(self, op):
+        # weights zero outside their keys sum to weights zero outside the union: as many keys as the larger part
+        parts = [visible_keys(t) for t in op.inputs]
+        if not all(r is not None and r.hidden == ZERO for r in parts):
+            return super().visible_keys(op)
+        return union_restrictions(parts, ZERO)
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))
+
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
+        return Dependence(((0, 1),), sum=True)
 
     def netsor(self, op, ctx):
         return Combine((1.0, 1.0))
@@ -49,8 +68,8 @@ class Add(Primitive):
         # the coefficient is linear in the change; a sum fed to a trained matrix has no sign rule for x . x'
         return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return mono_max([v for v in ins if v is not None])
+    def own_gains(self, op):
+        return own_sum()
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS)] * len(op.inputs)       # a shift of one summand is a shift of the sum
@@ -79,6 +98,9 @@ class Add(Primitive):
 
     def demand(self, op, step, out):
         return pointwise(step, out), None
+
+    def scalar_function(self, op):
+        return ()
 
     def run(self, op, xs, w, ctx):
         return xs[0] + xs[1]

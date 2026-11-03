@@ -48,7 +48,8 @@ theorem nodeHyp_softmax {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : 
 /-- The value term is read at the alignment's gain (`upper_valueChangeGain`: a value-change gain dominates it). -/
 theorem nodeHyp_attend (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx}
     {keys eff ag : Exp} {gs : List Exp} {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "attend")
-    (hkeys : op.keys = some keys) (heff : effectiveCount keys ctx.assumptions.valueIndependence = pure eff)
+    (hkeys : op.keys = some keys)
+    (heff : effectiveCount keys (averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence) = pure eff)
     (hag : alignedGain keys ctx.assumptions.activationAlignment = pure ag)
     (hvg : valueChangeGains keys ctx.assumptions = pure gs)
     (hc : AttendClaims A r (q i) (q j) qz keys eff ag) (hng : pretrainedShape p = false := by rfl) :

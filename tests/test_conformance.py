@@ -15,7 +15,8 @@ from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine import validate
-from tensor_engine.calculus import ADAM, MUON, SGD, Chain, executed_transforms
+from tensor_engine.calculus import ADAM, MUON, SGD, Assignment, Chain, Manifold, Stiefel, executed_transforms
+from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
@@ -136,6 +137,26 @@ def test_mlp_width(opt, init_law):
     assert all(c.measured > c.engine for c in deviating)
 
 
+def _tangent(opt, manifold):
+    return Assignment([(is_vector, opt, None), (is_matrix, opt, manifold)], f"{opt.name}+{manifold.description}")
+
+
+@pytest.mark.parametrize("opt", [_tangent(Chain(t), Manifold(step="tangent")) for t in executed_transforms()
+                                 if t.unit_ball() is not None]
+                         + [_tangent(MUON, Stiefel(step="tangent")), _tangent(DUAL, Stiefel(step="tangent"))],
+                         ids=lambda v: v.name)
+@pytest.mark.usefixtures("one_thread")
+def test_mlp_width_tangent_step(opt):
+    """Every transform with a unit ball (`Transform.unit_ball`) taking the tangent step on the Frobenius sphere, and
+    Muon's and DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured
+    slopes, the per-step change included, are the engine's (`calculus.TANGENT_STEP`: the tangent step keeps the
+    transform's step size)."""
+    checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+                         batch=1, seq=1, seeds=4)
+    assert measured(checks) == expected_quantities(mlp())
+    assert off(checks, 0.15) == []
+
+
 @pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish"])
 def test_mlp_width_bounded_activation(activation):
     """Frontend-relevant bounded-input activations are numerically measured like relu."""
@@ -170,26 +191,57 @@ def test_transformer_depth(init_law):
     assert off(checks, 0.25, expected={("delta", "res_mlp"), ("delta", "res_attn")}) == []
 
 
+@pytest.mark.parametrize("rank", [1, 2])
 @pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
-def test_frontend_conv2d_padding_mode_conformance(padding_mode):
+def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
     """Fixed padding only repeats a bounded number of input coordinates, so it changes constants but not the
-    channel fan-in, fan-out, gradient or update exponents.  Vary both channel dimensions read by those rules."""
+    channel fan-in, fan-out, gradient or update exponents, whatever the spatial rank.  Vary both channel dimensions
+    read by those rules."""
     class Convolution(nn.Module):
         def __init__(self, fan_in, fan_out):
             super().__init__()
-            self.conv = nn.Conv2d(fan_in, fan_out, 3, padding=1, padding_mode=padding_mode, bias=False)
+            self.conv = (nn.Conv1d, nn.Conv2d)[rank - 1](fan_in, fan_out, 3, padding=1, padding_mode=padding_mode,
+                                                         bias=False)
 
         def forward(self, x):
             return self.conv(x)
 
     def example(model):
-        return (torch.randn(2, model.conv.in_channels, 6, 6),)
+        return (torch.randn(2, model.conv.in_channels, *[6] * rank),)
 
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
-    traced = trace(Convolution, example, None, {"x": "BCHW"}, axes=axes, check=True)
+    traced = trace(Convolution, example, None, {"x": ("BCT", "BCHW")[rank - 1]}, axes=axes, check=True)
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
         Convolution, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+        ratios=(1, 2, 4), seeds=3, device="cpu")
+    for axis in axes:
+        assert expected_quantities(traced.graph) <= measured(checks[axis])
+        assert off(checks[axis], 0.3) == []
+
+
+@pytest.mark.parametrize("rank", [1, 3])
+def test_frontend_strided_convolution_conformance(rank):
+    """A zero-padded strided convolution over one and three spatial axes (Whisper's front end; volumes) has the
+    channel exponents of the dense map, with its kernel taps as a constant fan factor."""
+    convolution, layout = {1: (nn.Conv1d, "BCT"), 3: (nn.Conv3d, "BCDHW")}[rank]
+
+    class Strided(nn.Module):
+        def __init__(self, fan_in, fan_out):
+            super().__init__()
+            self.conv = convolution(fan_in, fan_out, 3, stride=2, padding=1, bias=False)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    def example(model):
+        return (torch.randn(2, model.conv.in_channels, *[6] * rank),)
+
+    axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
+    traced = trace(Strided, example, None, {"x": layout}, axes=axes, check=True)
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(
+        Strided, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
         ratios=(1, 2, 4), seeds=3, device="cpu")
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])

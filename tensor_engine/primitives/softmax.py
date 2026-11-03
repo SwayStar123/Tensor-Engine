@@ -15,9 +15,10 @@ from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const
+from ..lipschitz import OpBound, const, key_count
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from .base import KEYS, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes, visible_keys
+from .base import (KEPT, KEYS, MASKED, ZERO, Dependence, KeyRestriction, Primitive, UnsupportedFirstStepError,
+                   count_attrs, finite_keys, passes, visible_count, visible_keys)
 from .keymask import Visibility
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
@@ -83,10 +84,13 @@ class Softmax(Primitive):
         return grads, centered
 
     def visible_keys(self, op):
-        return op.attrs["keys"]             # its probabilities are spread over these (an attend sums over them)
+        return KeyRestriction(op.attrs["keys"], ZERO)     # its weights are spread over these (an attend sums them)
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
+
+    def dependence(self, op):
+        return Dependence()     # scores' rows read as independent: covered by its stated assumption
 
     def invariance(self, op, out, copies):
         # softmax(s + c) = softmax(s) for any c constant along the keys (claims.KEY_POSITION_NULL, per mask; a mask
@@ -109,7 +113,7 @@ class Softmax(Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         # per (query, feature) row over its visible keys, dp = p (ds - <p, ds>): ||dp||_1 is ds's mean absolute
         # deviation under p, at most (max - min) / 2 <= max |ds| (a convex domain: the bound integrates); rows sum to 1
-        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=finite_keys(op, ctx),
+        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=key_count(op, ctx),
                        also={"max": const(1.0)})
 
     def constants(self, op, step):
@@ -170,8 +174,10 @@ def _mask(op) -> str:
 
 def plain_rows(scores: Tensor) -> bool:
     """Whether a softmax-like op over ``scores`` has its own mask's rows (causal or none: each row a softmax over a
-    prefix of the keys), not rows restricted upstream (a key mask or a join of them, `Primitive.visible_keys`)."""
-    return visible_keys(scores) is None
+    prefix of the keys), not rows restricted upstream (masked logits: a key mask or a join of them,
+    `Primitive.visible_keys`)."""
+    restriction = visible_keys(scores)
+    return restriction is None or restriction.hidden != MASKED
 
 
 def softmax_of(t: Tensor):
@@ -180,24 +186,41 @@ def softmax_of(t: Tensor):
     return t.producer if t.producer is not None and t.producer.kind == Softmax.kind else None
 
 
-def keys_of(graph: Graph, t: Tensor, keys: Mono | None) -> Mono:
-    """``keys`` if given, else the keys ``t`` is restricted to or spread over (`Primitive.visible_keys`), else the
-    graph's ``seq``."""
+def keys_of(graph: Graph, t: Tensor, keys: Mono | None, hidden: str) -> Mono:
+    """``keys`` if given, else the keys ``t`` is restricted to with the others held at ``hidden`` (`visible_count`),
+    else the graph's ``seq``. An underived restriction refuses even given keys."""
+    visible = visible_count(t, hidden)
     if keys is not None:
         return keys
-    visible = visible_keys(t)
     return graph.seq if visible is None else visible
 
 
 def row_visibility(op, ctx) -> Visibility:
-    """The keys each row of a softmax-like op sees: its own mask's for `plain_rows`, else the restriction its input's
-    producer noted (`Keymask.predict`, `Concat.predict`)."""
+    """The keys each row of a softmax-like op sees: its own mask's for `plain_rows`, else the restriction noted where its
+    masked logits come from (`noted_visibility`)."""
     if plain_rows(op.inputs[0]):
         return Visibility(_mask(op))
-    restricted = ctx.notes.get(op.inputs[0])
-    if not isinstance(restricted, Visibility):
+    restricted = noted_visibility(op.inputs[0], ctx)
+    if restricted is None:
         raise ValueError(f"{op.output.name}: its keys are restricted upstream, but no key visibility was noted")
     return restricted
+
+
+def noted_visibility(t: Tensor, ctx) -> Visibility | None:
+    """The key visibility noted (`Keymask.predict`, `Concat.predict`) where ``t``'s masked logits come from, through
+    ops that keep them (`Primitive.hidden_after`); None for plain rows, where none was noted, or where the restriction
+    is underived."""
+    from . import of
+    while not plain_rows(t) and visible_keys(t).keys is not None:
+        note = ctx.notes.get(t)
+        if isinstance(note, Visibility):
+            return note
+        op = t.producer
+        held = [x for x in op.inputs if not plain_rows(x)]
+        if len(held) != 1 or of(op).hidden_after(op, MASKED) != KEPT:
+            return None
+        t = held[0]
+    return None
 
 
 def softmax_keys(graph: Graph, x: Tensor, mask: str, keys: Mono | None) -> Mono:
@@ -206,7 +229,7 @@ def softmax_keys(graph: Graph, x: Tensor, mask: str, keys: Mono | None) -> Mono:
     so its softmax takes no mask of its own."""
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
-    return keys_of(graph, x, keys)
+    return keys_of(graph, x, keys, MASKED)
 
 
 def causal_softmax(scores):

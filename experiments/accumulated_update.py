@@ -44,7 +44,8 @@ def run(width: int, log2_lr: float, steps: int, seed: int = 0):
     torch.manual_seed(seed)
     model = task.build(width).cuda()
     traced.init_(model, rules, {"width": width})
-    opt = torch.optim.Adam(traced.param_groups(model, rules, {"width": width}, 2 ** log2_lr, base_eps=1e-12), betas=(0.9, 0.99))
+    opt = torch.optim.Adam(traced.param_groups(model, rules, {"width": width}, 2 ** log2_lr, base_eps=1e-12,
+                                               base_betas=(0.9, 0.99)), betas=(0.9, 0.99))
     mods = {n: m for n, m in model.named_modules() if isinstance(m, MODULES)}
     init = {n: {p: getattr(m, p).detach().clone() for p in ("weight", "bias") if getattr(m, p, None) is not None}
             for n, m in mods.items()}

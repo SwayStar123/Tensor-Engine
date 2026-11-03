@@ -31,6 +31,7 @@ EIGH = ("shampoo", "soap")      # their eigendecompositions have no CPU bf16 / f
 DIVIDES = tuple(k for k in KINDS if k not in ("sgd", "lion", "mars_lion"))   # divide by (a quantity that is 0) + eps
 RELATIVE = tuple(k for k in KINDS if transform_named(k).weight_relative)     # no scale to step relative to at 0
 SEEDS = (0, 1, 2)
+BETAS = (0.9, 0.99)    # each group carries its own (`EngineOptimizer`)
 
 
 # ----- (a) products with an exact zero ------------------------------------------------------------------------------
@@ -58,7 +59,7 @@ def test_zero_init_deadlock_is_not_seeded_by_rounding(kind, mode):
     g = torch.Generator().manual_seed(7)
     W1 = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
     W2 = torch.zeros(3, 6, dtype=dtype, requires_grad=True)
-    optimizer = EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01}
+    optimizer = EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS}
                                  for W in (W1, W2)], eps=1e-30)
     for _ in range(4):
         x = torch.randn(8, 5, generator=g).to(dtype)
@@ -82,7 +83,7 @@ def test_a_weight_relative_step_refuses_a_zero_init(kind):
     W = torch.zeros(6, 5, requires_grad=True)
     W.grad = torch.zeros_like(W)
     with pytest.raises(ValueError, match="zero weight at its first step has no scale to step relative to"):
-        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw"}]).step()
+        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "betas": BETAS}]).step()
 
 
 @pytest.mark.parametrize("kind", [kind for kind in KINDS if kind not in EIGH + RELATIVE])
@@ -94,7 +95,7 @@ def test_a_vanishing_eps_turns_the_zero_init_deadlock_into_nan(kind):
     for dtype in (torch.float16, torch.float32):
         W = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
         W.grad = torch.zeros_like(W)
-        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01}],
+        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS}],
                         eps=1e-8).step()
         assert torch.isnan(W).any().item() == (dtype == torch.float16 and kind in DIVIDES), (kind, dtype)
         assert dtype == torch.float16 and kind in DIVIDES or (W == 0).all()
@@ -175,7 +176,7 @@ def test_computed_copies_stay_bitwise_identical_at_the_tested_shapes():
         torch.manual_seed(0)
         model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"vocab": 8, "d": 16, "n": 4, "d_ff": 32},
                                                                   {"width": 1.0, "depth": 1}, {"stream": 1})).to(dtype)
-        optimizer = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM))
+        optimizer = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
         for _ in range(3):
             (logits,), recorded = model(None, record=True, inputs={"tokens": torch.eye(8, dtype=dtype)})
             for name in ("stream", "xh"):
