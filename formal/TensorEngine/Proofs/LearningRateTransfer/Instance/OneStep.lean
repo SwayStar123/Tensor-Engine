@@ -419,23 +419,8 @@ private lemma derivative_moment_pos {h : ℝ → ℝ} (hh : Measurable h) :
   rw [integral_pos_iff_support_of_nonneg (fun z => sq_nonneg _) (integrable_d_sq hh), hs]
   simp
 
-/-- The first-layer derivative moment in (42) of docs/research/lr_transfer_instance.md is positive. -/
-theorem alpha_pos : 0 < alpha := derivative_moment_pos measurable_id
-
 /-- The second-layer derivative moment in (42) of docs/research/lr_transfer_instance.md is positive. -/
 theorem beta_pos : 0 < beta := derivative_moment_pos continuous_H.measurable
-
-/-- The readout activation moment in (42) of docs/research/lr_transfer_instance.md is positive. -/
-theorem chi_pos : 0 < chi := by
-  have hc : 0 ≤ chi := (moment_bounds continuous_H.measurable).1
-  by_contra hn
-  have hz : chi = 0 := le_antisymm (le_of_not_gt hn) hc
-  have ha := (integral_eq_zero_iff_of_nonneg (μ := γ) (fun z : ℝ => sq_nonneg (Real.tanh (H z)))
-    (integrable_tanh_sq continuous_H.measurable)).mp hz
-  have : NullSingletonClass γ := nullSingletonClass_gaussianReal (by norm_num)
-  obtain ⟨z, hz, hne⟩ := (ha.and (γ.ae_ne 0)).exists
-  have ht : H z = 0 := Real.tanh_injective ((sq_eq_zero_iff.mp hz).trans Real.tanh_zero.symm)
-  exact hne ((mul_eq_zero.mp ht).resolve_left (Real.sqrt_pos.mpr q_pos).ne')
 
 lemma l2_inner_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {f g : Ω → ℝ}
     (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
@@ -865,11 +850,6 @@ lemma gamma_reflection : MeasurePreserving (fun z : ℝ => -z) γ γ := by
 lemma column_reflection (f : ℝ × ℝ → ℝ) :
     (∫ w, f (w.1, -w.2) ∂columnLaw) = ∫ w, f w ∂columnLaw :=
   ((MeasurePreserving.id γ).prod gamma_reflection).integral_comp
-    (MeasurableEmbedding.id.prodMap measurableEmbedding_neg) f
-
-lemma row_reflection (f : (ℝ × ℝ) × ℝ → ℝ) :
-    (∫ w, f (w.1, -w.2) ∂rowLaw) = ∫ w, f w ∂rowLaw :=
-  ((MeasurePreserving.id (γ.prod γ)).prod gamma_reflection).integral_comp
     (MeasurableEmbedding.id.prodMap measurableEmbedding_neg) f
 
 lemma u_neg (s : ℝ) (w : ℝ × ℝ) : u (-s) w = u s (w.1, -w.2) := by

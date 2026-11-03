@@ -220,34 +220,6 @@ lemma backward_row (y η : ℝ) (e : Fin 7 → ℝ) :
   rw [backward_pivot]
   simp [eg]
 
-private lemma dummy_input (y η : ℝ) (k : ℕ) (hk : k < 12)
-    (h3 : k ≠ 3) (h6 : k ≠ 6) (h8 : k ≠ 8) (m u : Fin k → ℝ) :
-    tPhi Real.tanh d (fun f => f - y) η 1 k m u = 1 := by
-  interval_cases k <;> norm_num [tPhi, posOf, stepOf, bsz] at *
-
-private lemma dummy_matrix (k : ℕ) (hk : k < 12) (h3 : k ≠ 3) (h6 : k ≠ 6) (h8 : k ≠ 8) :
-    ∀ s < k, tMat 1 s ≠ tMat 1 k := by
-  intro s hs
-  interval_cases k <;> interval_cases s <;> norm_num [tMat, isW, posOf, stepOf, bsz, tK] at *
-
-/-- Every placeholder instruction has its own independent standard Gaussian row. -/
-lemma placeholder_rows (y η : ℝ) {m : ℕ} (e : Fin m → ℝ) (k : Fin m) (hk : (k : ℕ) < 12)
-    (h3 : (k : ℕ) ≠ 3) (h6 : (k : ℕ) ≠ 6) (h8 : (k : ℕ) ≠ 8) :
-    oneStepRow y η m e k = e k := by
-  have hp : GenX.pg (oneStepParameters y η m) 0 k k = 1 := by
-    rw [pivotStar_first (tMat 1) (tTr 1) (fun _ => 1)
-      (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) k.isLt]
-    · simp only [GenX.gramG, inpM, le_refl, dite_true, one_mul, dummy_input y η k hk h3 h6 h8]
-      simp
-    · intro s hs h
-      have hm : tMat 1 s = tMat 1 k := by
-        simp only [cls, Fin.mk.injEq] at h
-        split_ifs at h <;> apply Fin.ext <;> omega
-      exact dummy_matrix k hk h3 h6 h8 s hs hm
-  unfold oneStepRow
-  rw [zG_first_use (tMat 1) (tTr 1) (fun _ => 1)
-    (tPhi Real.tanh d (fun f => f - y) η 1) (dummy_matrix k hk h3 h6 h8) m k.isLt, hp, one_mul]
-
 /-- The backward row retains its closed form at every later stage. -/
 lemma backward_row_stage (y η : ℝ) {m : ℕ} (hm : 6 < m) (e : Fin m → ℝ) :
     oneStepRow y η m e ⟨6, hm⟩ = Real.sqrt (y ^ 2 * beta) * e ⟨6, hm⟩ := by
