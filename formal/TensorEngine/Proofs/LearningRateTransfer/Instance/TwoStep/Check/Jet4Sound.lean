@@ -338,11 +338,51 @@ theorem jet4_mem {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {p : List Instr
 def Jet2Rel (X Y : Ival) (F : ℝ × ℝ → ℝ) (A : J4 × J4) : Prop :=
   (∀ y, Y.Mem y → Jet4Rel X.Mem (fun x => F (x, y)) A.1) ∧ ∀ x, X.Mem x → Jet4Rel Y.Mem (fun y => F (x, y)) A.2
 
-lemma Jet2Rel.unary {X Y : Ival} {F : ℝ × ℝ → ℝ} {A : J4 × J4} {g : ℝ → ℝ}
-    {G : Ival → J4} (h : Jet2Rel X Y F A) (hg : ∀ V : Ival, Jet4Rel V.Mem g (G V)) :
-    Jet2Rel X Y (fun s => g (F s)) ((A.1.comp (G A.1.v).v (G A.1.v).d1 (G A.1.v).d2 (G A.1.v).d3 (G A.1.v).d4),
-      (A.2.comp (G A.1.v).v (G A.1.v).d1 (G A.1.v).d2 (G A.1.v).d3 (G A.1.v).d4)) :=
-  ⟨fun y hy => (h.1 y hy).comp (h.1 y hy).val (hg _), fun x hx => (h.2 x hx).comp
-    (fun y hy => (h.1 y hy).val x hx) (hg _)⟩
+lemma Jet2Rel.comp {X Y : Ival} {F : ℝ × ℝ → ℝ} {A : J4 × J4} {g : ℝ → ℝ} {G0 G1 G2 G3 G4 : Ival}
+    (h : Jet2Rel X Y F A) (hg : Jet4Rel A.1.v.Mem g ⟨G0, G1, G2, G3, G4⟩) :
+    Jet2Rel X Y (fun s => g (F s)) (A.1.comp G0 G1 G2 G3 G4, A.2.comp G0 G1 G2 G3 G4) :=
+  ⟨fun y hy => (h.1 y hy).comp (h.1 y hy).val hg, fun x hx => (h.2 x hx).comp (fun y hy => (h.1 y hy).val x hx) hg⟩
+
+/-- The parameter `B.length` is y; the others are ρ's, in the box B. -/
+lemma jxy_sound {B : List Ival} {ρ : ℕ → ℝ} {X Y : Ival} (hρ : ∀ i, i ≠ B.length → (nth Ival.zero B i).Mem (ρ i)) :
+    Ops.Sound (Jet2Rel X Y) (ptOps (fun s => Function.update ρ B.length s.2) Prod.fst) (jxyOps B X Y) where
+  rat q := ⟨fun _ _ => Jet4Rel.const (Ival.mem_rat q), fun _ _ => Jet4Rel.const (Ival.mem_rat q)⟩
+  pi := ⟨fun _ _ => Jet4Rel.const Ival.mem_pi, fun _ _ => Jet4Rel.const Ival.mem_pi⟩
+  param i := by
+    cases h : Nat.beq i B.length
+    · have hi : i ≠ B.length := fun e => by simp [e] at h
+      simp only [jxyOps, ptOps, h, Bool.cond_false, Function.update_of_ne hi]
+      exact ⟨fun _ _ => Jet4Rel.const (hρ i hi), fun _ _ => Jet4Rel.const (hρ i hi)⟩
+    · obtain rfl := Nat.eq_of_beq_eq_true h
+      simp only [jxyOps, ptOps, h, Bool.cond_true, Function.update_self]
+      exact ⟨fun y hy => Jet4Rel.const hy, fun _ _ => Jet4Rel.seed⟩
+  var := ⟨fun _ _ => Jet4Rel.seed, fun x hx => Jet4Rel.const hx⟩
+  add ha hb := ⟨fun y hy => (ha.1 y hy).add (hb.1 y hy), fun x hx => (ha.2 x hx).add (hb.2 x hx)⟩
+  sub ha hb := ⟨fun y hy => (ha.1 y hy).sub (hb.1 y hy), fun x hx => (ha.2 x hx).sub (hb.2 x hx)⟩
+  mul ha hb := ⟨fun y hy => (ha.1 y hy).mul (hb.1 y hy), fun x hx => (ha.2 x hx).mul (hb.2 x hx)⟩
+  neg ha := ⟨fun y hy => (ha.1 y hy).neg, fun x hx => (ha.2 x hx).neg⟩
+  sq ha := ⟨fun y hy => (ha.1 y hy).sq, fun x hx => (ha.2 x hx).sq⟩
+  inv {a A C} ha hC := by
+    cases h : A.1.v.invOk <;>
+      simp only [jxyOps, h, Bool.cond_false, Bool.cond_true, reduceCtorEq, Option.some_inj] at hC
+    exact ⟨_, rfl, hC ▸ ha.comp (Jet4Rel.inv_rule h)⟩
+  sqrt {a A C} ha hC := by
+    cases h : A.1.v.pos && A.1.v.sqrt.invOk <;>
+      simp only [jxyOps, h, Bool.cond_false, Bool.cond_true, reduceCtorEq, Option.some_inj] at hC
+    obtain ⟨hp, hs⟩ := Bool.and_eq_true_iff.mp h
+    exact ⟨_, rfl, hC ▸ ha.comp (Jet4Rel.sqrt_rule hp hs)⟩
+  exp ha := ha.comp (Jet4Rel.exp_rule _)
+  tanh ha := ha.comp (Jet4Rel.tanh_rule _)
+  erf ha := ⟨fun y hy => (ha.1 y hy).comp (fun t ht => ⟨(ha.1 y hy).val t ht, (ha.1 y hy).val t ht⟩)
+      (Jet4Rel.erf_rule _ _),
+    fun x hx => (ha.2 x hx).comp (fun t ht => ⟨(ha.1 t ht).val x hx, (ha.2 x hx).val t ht⟩) (Jet4Rel.erf_rule _ _)⟩
+
+/-- Jet evaluation over X × Y encloses the x- and y-jets of every output slot's function of (x, y), y the parameter
+`B.length`. -/
+theorem jxy_mem {B : List Ival} {ρ : ℕ → ℝ} {X Y : Ival} {p : List Instr} {ks : List ℕ} {As : List (J4 × J4)}
+    (hρ : ∀ i, i ≠ B.length → (nth Ival.zero B i).Mem (ρ i)) (h : (jxyOps B X Y).outs p ks = some As) :
+    ∃ H : ℕ → J4 × J4, As = ks.map H ∧
+      ∀ k ∈ ks, Jet2Rel X Y (fun s => denote p k (Function.update ρ B.length s.2) s.1) (H k) :=
+  pt_outs (jxy_sound hρ) h
 
 end TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
