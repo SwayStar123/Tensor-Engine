@@ -1,11 +1,9 @@
 /- p7c §5, (5.2)-(5.11): the `K`-clipped program is Lipschitz with constant `L (1 + 2K)^p`, and its normalised gap
    to the original execution has second moment `O(K^{2(k+1)p - 2β})` in the predecessors' empirical moments only. -/
-import TensorEngine.Proofs.VardimPL.Defs
-import TensorEngine.Proofs.VardimPL.Energy
-import TensorEngine.Proofs.VardimReal.Exchange
-import TensorEngine.Proofs.VardimReal.UniformMoments
-import TensorEngine.Proofs.VardimReal.ComplementPart
 import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.VardimPL.Energy
+import TensorEngine.Proofs.VardimReal.ComplementPart
+import TensorEngine.Proofs.VardimReal.UniformMoments
 
 open MeasureTheory Finset
 

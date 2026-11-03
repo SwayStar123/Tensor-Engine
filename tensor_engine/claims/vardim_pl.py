@@ -5,7 +5,8 @@ No rule computes from these claims and no engine computation consumes them.
 from .core import Claim, claim_exports
 
 AREA = "VardimPL"
-LEAN_IMPORTS = ("TensorEngine.Proofs.VardimPL.Moments",)
+LEAN_IMPORTS = ("TensorEngine.Proofs.VardimPL.Clip", "TensorEngine.Proofs.VardimPL.LipMoments",
+                "TensorEngine.Proofs.VardimPL.Witness")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 _USED = ("Research infrastructure for round D's real-ratio master theorem for pseudo-Lipschitz nonlinearities and "
          "tests (SwiGLU / GEGLU, GELU / tanh with W^T reuse); no engine rule consumes it yet.")

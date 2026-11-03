@@ -2,6 +2,7 @@
    nonlinearity SiLU(a)·b), pseudo-Lipschitz of degree 1 and not Lipschitz, and the transpose-reusing
    `Aᵀ ReLU(A·1)` program, Lipschitz. -/
 import TensorEngine.Proofs.VardimPL.Defs
+import TensorEngine.Proofs.VardimReal.Propagate
 
 open Finset
 

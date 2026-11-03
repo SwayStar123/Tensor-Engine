@@ -1,9 +1,9 @@
 /- p7c (3.15)/(2.10) on the seed law: a statistic Lipschitz in the raw entries on the operator event has restricted
    centred even moments bounded by Gaussian Poincaré, transported from `stdGaussian` along `toLp`. -/
 import TensorEngine.Proofs.Poincare.StdGaussian
-import TensorEngine.Proofs.VardimReal.SwapMean
-import TensorEngine.Proofs.VardimReal.UniformMoments
 import TensorEngine.Proofs.VardimReal.ComplementPart
+import TensorEngine.Proofs.VardimReal.SwapMean
+import TensorEngine.Proofs.VardimReal.UniformNet
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal

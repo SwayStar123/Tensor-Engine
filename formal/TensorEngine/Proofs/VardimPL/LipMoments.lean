@@ -1,8 +1,9 @@
 /- p7c §3, Lemma `lipschitz_program_uniform_moments` for the shipped evaluator (no initial arrays, so `e ≡ 1` and
    the swap term vanishes): width-uniform `L^{2a}` bounds on every executed coordinate and on the empirical
    `2a`-th moment, an explicit constant times `(1+L)^k`. -/
-import TensorEngine.Proofs.VardimPL.Energy
 import TensorEngine.Proofs.VardimPL.Bridge
+import TensorEngine.Proofs.VardimPL.Energy
+import TensorEngine.Proofs.VardimReal.UniformMoments
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal

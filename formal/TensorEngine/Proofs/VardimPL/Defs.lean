@@ -1,7 +1,6 @@
 /- p7c §§1, 5: pseudo-Lipschitz moment-free programs for the shipped evaluator, coordinate clipping, and the
    clipped program, which is Lipschitz with a constant polynomial in the clipping level. -/
 import TensorEngine.Proofs.VardimReal.Coupling
-import TensorEngine.Proofs.VardimReal.Propagate
 
 open MeasureTheory Finset
 
