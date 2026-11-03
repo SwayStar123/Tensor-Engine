@@ -524,5 +524,117 @@ def eval_jet(prog: Program, box: list[Ival], x: Ival) -> Optional[list[IJ]]:
     return _run(_jet_op, prog, box, x)
 
 
+# ---- 4-jets (mirrors TwoStep/Check/Jet4.lean `jet4Ops`) ----
+
+class J4(NamedTuple):
+    """Enclosures of the Taylor coefficients f, f′, f″/2, f‴/6, f⁗/24."""
+    c: tuple
+
+
+Z4 = (dy.ZERO,) * 4
+THREE = dy.of_int(3)
+TWO = dy.of_int(2)
+
+
+def _j4_const(a: J4) -> bool:
+    """`J4.isConst`: the four derivative enclosures are [0, 0]."""
+    return all(d.lo >= 0 and -d.hi >= 0 for d in a.c[1:])
+
+
+def _j4_comp(a: J4, g: tuple) -> J4:
+    """g ∘ a by Faà di Bruno, g = enclosures of g^(k)/k! (k ≤ 4) over a's value; g[1:] unused for a constant a."""
+    if _j4_const(a):
+        return J4((g[0],) + Z4)
+    a0, a1, a2, a3, a4 = a.c
+    p2 = dy.sq(a1)
+    c2 = dy.add(dy.mul(g[1], a2), dy.mul(g[2], p2))
+    c3 = dy.add(dy.add(dy.mul(g[1], a3), dy.mul(g[2], dy.mul_nat(dy.mul(a1, a2), 2))), dy.mul(g[3], dy.mul(a1, p2)))
+    c4 = dy.add(dy.add(dy.mul(g[1], a4), dy.mul(g[2], dy.add(dy.mul_nat(dy.mul(a1, a3), 2), dy.sq(a2)))),
+                dy.add(dy.mul(g[3], dy.mul_nat(dy.mul(p2, a2), 3)), dy.mul(g[4], dy.sq(p2))))
+    return J4((g[0], dy.mul(g[1], a1), c2, c3, c4))
+
+
+def _j4_mul(p: J4, q: J4) -> J4:
+    if _j4_const(p):
+        return J4(tuple(dy.mul(p.c[0], b) for b in q.c))
+    if _j4_const(q):
+        return J4(tuple(dy.mul(a, q.c[0]) for a in p.c))
+    out = []
+    for k in range(5):
+        acc = dy.mul(p.c[0], q.c[k])
+        for i in range(1, k + 1):
+            acc = dy.add(acc, dy.mul(p.c[i], q.c[k - i]))
+        out.append(acc)
+    return J4(tuple(out))
+
+
+def _j4_sq(p: J4) -> J4:
+    a0, a1, a2, a3, a4 = p.c
+    two = lambda i: dy.mul_nat(i, 2)
+    return J4((dy.sq(a0), two(dy.mul(a0, a1)), dy.add(two(dy.mul(a0, a2)), dy.sq(a1)),
+               two(dy.add(dy.mul(a0, a3), dy.mul(a1, a2))),
+               dy.add(two(dy.add(dy.mul(a0, a4), dy.mul(a1, a3))), dy.sq(a2))))
+
+
+def _unary4(op: str, t: Ival) -> Optional[tuple]:
+    """Enclosures of g^(k)(t)/k!, k = 0…4, over t (None where `jet4Ops` refuses)."""
+    if op == "inv":
+        if not dy.inv_ok(t):
+            return None
+        i = dy.inv(t)
+        i2 = dy.sq(i)
+        i4 = dy.sq(i2)
+        return i, dy.neg(i2), dy.mul(i, i2), dy.neg(i4), dy.mul(i, i4)
+    if op == "sqrt":
+        s = dy.sqrt(t)
+        if not (dy.pos(t) and dy.inv_ok(s)):
+            return None
+        r = dy.inv(s)
+        r2 = dy.sq(r)
+        r3 = dy.mul(r, r2)
+        r5 = dy.mul(r3, r2)
+        return (s, dy.div_nat(r, 2), dy.neg(dy.div_nat(r3, 8)), dy.div_nat(r5, 16),
+                dy.neg(dy.div_nat(dy.mul_nat(dy.mul(r5, r2), 5), 128)))
+    if op == "exp":
+        e = dy.exp(t)
+        return e, e, dy.div_nat(e, 2), dy.div_nat(e, 6), dy.div_nat(e, 24)
+    if op == "tanh":
+        th = dy.tanh(t)
+        t2 = dy.sq(th)
+        u = dy.sub(dy.ONE, t2)
+        tu = dy.mul(th, u)
+        return (th, u, dy.neg(tu), dy.div_nat(dy.mul(u, dy.sub(dy.mul_nat(t2, 3), dy.ONE)), 3),
+                dy.div_nat(dy.mul(tu, dy.sub(TWO, dy.mul_nat(t2, 3))), 3))
+    e = dy.mul(dy.ERF_C, dy.exp(dy.neg(dy.sq(t))))
+    t2 = dy.sq(t)
+    te = dy.mul(t, e)
+    return (dy.erf(t), e, dy.neg(te), dy.div_nat(dy.mul(e, dy.sub(dy.mul_nat(t2, 2), dy.ONE)), 3),
+            dy.div_nat(dy.mul(te, dy.sub(THREE, dy.mul_nat(t2, 2))), 6))
+
+
+def _jet4_op(ins: tuple, a: list, box: list[Ival], x: Ival) -> Optional[J4]:
+    op = ins[0]
+    if op in ("rat", "pi", "param"):
+        return J4((_ival_op(ins, a, box, x),) + Z4)
+    if op == "var":
+        return J4((x, dy.ONE) + Z4[1:])
+    if op in ("add", "sub"):
+        f = dy.add if op == "add" else dy.sub
+        return J4(tuple(f(p, q) for p, q in zip(a[0].c, a[1].c)))
+    if op == "mul":
+        return _j4_mul(a[0], a[1])
+    if op == "neg":
+        return J4(tuple(dy.neg(p) for p in a[0].c))
+    if op == "sq":
+        return _j4_sq(a[0])
+    g = _unary4(op, a[0].c[0])
+    return None if g is None else _j4_comp(a[0], g)
+
+
+def eval_jet4(prog: Program, box: list[Ival], x: Ival) -> Optional[list[J4]]:
+    """`(jet4Ops box x).outs prog outs`."""
+    return _run(_jet4_op, prog, box, x)
+
+
 if __name__ == "__main__":
     print("\n\n".join(lean_def(name, doc, prog) for name, (doc, prog) in DEFS.items()))
