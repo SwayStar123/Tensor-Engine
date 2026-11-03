@@ -107,6 +107,18 @@ at most 5e-7 (their float32 softmax's rounding) when normalised. Lint on the rea
 experts starve and the routed write (~k/N of an expert's output) fades as experts^-1; normalised, the router starves
 with the experts. The router's exponents in the feature_softmax conformance case are unchanged.
 
+## 2026-11-02 — SP's one-step argmin collapse depends on the selection
+
+Contradicts Hayou's `thm:std-noHP` (`docs/papers/mup_lr_proof.md:96`: SP, every one-step argmin on [0, η̄] →P 0) with
+its footnote's extension to trainable W_0, V (`mup_lr_proof.md:9`); with frozen endpoints at L = 1 the output is
+linear in η and the theorem holds. On the executed linear SP network with all three groups trained at one lr (single input, target −1, [0, 2]),
+`SP.gaussian_sp_argmin_selection_contrast` (Lean) proves the smallest measurable argmin →P 0 (P(> 1/n) → 0) while
+the largest stays ≥ 1/100 with probability ≥ P(N(0,1) ∈ [1.5, 2])/2 ≈ 0.02, so it does not →P 0. Cause: training the
+endpoints makes this L = 1 output a cubic whose degree-2 coefficient is Θ(n) (proved for the witness,
+`coefficient_bounds`: [0.9n, 4n]; `lemma:sp_convergence`'s hypothesis (2) fails, §9a item 4 there), which gives a
+second O(1) zero. The same mechanism suggests the paper's own frozen-endpoint setting fails at L = 2 (heuristic, not proved).
+Bounds hold only for n ≥ 10⁶ (`coefficient_bounds`).
+
 ## 2026-11-01 — A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm
 
 Review of the lineage sweep (task 28). `feature_reduce` read every sum as CLT: `relu(z).mean(-1)` over the width
@@ -124,18 +136,6 @@ with h = inp(x) over 5 features executes 1.31× the independent moment, relu(a(h
 contraction's or attention's operands read given their shared fixed-size input (self-scores 1.40× at k = 5), operand
 coordinates along a fixed contracted dim (2 copies: 2× the second moment; lineage reads RoPE's rotation alike), and a
 lookup's cross-position law (emb(4) → relu → r·r: ρ predicted 0.295, executed 0.36–0.40, exact 0.375; todo 10.1).
-
-## 2026-11-02 — SP's one-step argmin collapse depends on the selection
-
-Contradicts Hayou's `thm:std-noHP` (`docs/papers/mup_lr_proof.md:96`: SP, every one-step argmin on [0, η̄] →P 0) with
-its footnote's extension to trainable W_0, V (`mup_lr_proof.md:9`); with frozen endpoints at L = 1 the output is
-linear in η and the theorem holds. On the executed linear SP network with all three groups trained at one lr (single input, target −1, [0, 2]),
-`SP.gaussian_sp_argmin_selection_contrast` (Lean) proves the smallest measurable argmin →P 0 (P(> 1/n) → 0) while
-the largest stays ≥ 1/100 with probability ≥ P(N(0,1) ∈ [1.5, 2])/2 ≈ 0.02, so it does not →P 0. Cause: training the
-endpoints makes this L = 1 output a cubic whose degree-2 coefficient is Θ(n) (proved for the witness,
-`coefficient_bounds`: [0.9n, 4n]; `lemma:sp_convergence`'s hypothesis (2) fails, §9a item 4 there), which gives a
-second O(1) zero. The same mechanism suggests the paper's own frozen-endpoint setting fails at L = 2 (heuristic, not proved).
-Bounds hold only for n ≥ 10⁶ (`coefficient_bounds`).
 
 ## 2026-11-01 — KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does
 
