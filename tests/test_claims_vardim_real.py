@@ -45,8 +45,6 @@ Tolerances, fixed from theory before the comparison:
 """
 import functools
 import math
-from typing import Callable, NamedTuple
-from statistics import NormalDist
 
 import numpy as np
 import pytest
@@ -57,24 +55,12 @@ from tensor_engine.claims.vardim_recursion import Instruction, Program
 from tensor_engine.gaussian_quadrature import normal_nodes
 from tensor_engine.provenance import par_generic
 from tensor_engine.tp.gaussian import GaussianMatrix
+from tests.vardim_stats import (D, DISCRIMINATION, INVERTED, PARTICLES, SEEDS, SQUARE, Statistic,
+                                bonferroni_quantile, covariance)
 
-D = torch.float64
-FALSE_FAILURE_RATE = 1e-6
 NODES = 80
-DISCRIMINATION = 5
-# tolerances small enough that every statistic discriminates every wrong ratio by DISCRIMINATION
-PARTICLES, SEEDS = 40000, 32
 
 
-class Statistic(NamedTuple):
-    """psi on a row of the T = 3 instructions, and the same statistic on class false (z1) and class true (z0, z2).
-
-    `false` / `true` take the array module (numpy or torch) first; `classes` are the compared classes.
-    """
-    psi: Callable
-    false: Callable
-    true: Callable
-    classes: tuple
 
 
 def _summed(name):
@@ -154,12 +140,6 @@ def _engine_means(statistic):
     return np.array(out)
 
 
-def _covariance(values, weights):
-    """Covariance of the rows of `values` under the quadrature `weights`."""
-    centred = values - values @ weights[:, None]
-    return (centred * weights) @ centred.T
-
-
 def _delta_variance(statistic, nodes: int = NODES):
     """N times the delta-method variance of the engine's two class averages.
 
@@ -196,13 +176,8 @@ def _delta_variance(statistic, nodes: int = NODES):
     variances = []
     for out in (out_false, out_true):
         gt, gf = (g.detach() for g in torch.autograd.grad(out, (lt, lf), retain_graph=True))
-        variances.append(float(gt @ _covariance(vt, wt) @ gt + gf @ _covariance(vf, wf) @ gf))
+        variances.append(float(gt @ covariance(vt, wt) @ gt + gf @ covariance(vf, wf) @ gf))
     return np.array(variances)
-
-
-def bonferroni_quantile(comparisons: int) -> float:
-    """The two-sided normal quantile at FALSE_FAILURE_RATE / comparisons."""
-    return NormalDist().inv_cdf(1 - FALSE_FAILURE_RATE / (2 * comparisons))
 
 
 def _tolerance(statistic):
@@ -221,7 +196,6 @@ def test_engine_gaussian_matrix_reproduces_the_certified_values(statistic):
     assert (difference <= tolerance).all(), (difference, tolerance)
 
 
-SQUARE, INVERTED = {False: 1.0, True: 1.0}, {False: 1.0, True: math.sqrt(2)}
 DISCRIMINATED = [(s, w) for s in STATISTICS for w in (SQUARE, INVERTED)]
 
 

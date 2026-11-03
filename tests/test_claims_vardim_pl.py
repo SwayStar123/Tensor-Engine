@@ -2,22 +2,25 @@
 GaussianMatrix, on the SwiGLU-type program of the Lean witness `VardimPL.swigluSpec` at rho = (sqrt 2, 1).
 
 Class false is the model width, class true the hidden width, rho_false / rho_true = sqrt 2 (irrational). Matrices W, V
-(false -> true) and the transposed reuse of W, with the product gate G(a, b) (not Lipschitz, pseudo-Lipschitz of degree 1):
+(false -> true) and the transposed reuse of W, with the product gate G(a, b) (not Lipschitz, pseudo-Lipschitz of
+degree 1):
   0: W 1                    Z_0, class true                  (Lean h0)
   1: V 1                    Z_1, class true                  (Lean h1)
   2: W^T G(Z_0, Z_1)        Z_2, class false; reverse history instruction 0 (Lean h3)
   3: W G(Z_2)               Z_3, class true, G(Z_2) = SiLU(Z_2) Z_2; reverse history instruction 2 (Lean h4)
-The Lean program's down-projection h2 = U G(h0, h1) is dropped: no later instruction reads it (the last gate reads h3
-only), so the joint law of the others is unchanged, and the Gauss-Hermite grid of the claim's evaluator
-(`claims/vardim_recursion.py`) has one dimension per instruction. Two gates: `swiglu` (G = SiLU(a) b, the Lean one) and
-`biased` (G = SiLU(a) (1 + b), a biased value branch). The Lean gate is odd in b, so Z_2 is symmetric and the Z-dot
-coefficients of the transposed reuse vanish; the biased gate breaks the symmetry and exercises them.
+The Lean program's down-projection h2 = U G(h0, h1) is dropped: no later instruction reads it (the last gate reads
+h3 only), so the joint law of the others is unchanged, and the Gauss-Hermite grid of the claim's evaluator
+(`claims/vardim_recursion.py`) has one dimension per instruction. Four gates: `swiglu` (G = SiLU(a) b, the Lean one),
+`biased` (G = SiLU(a) (1 + b), a biased value branch), and `geglu` / `geglu_biased` (the same with the exact erf GELU,
+Lean `VardimPL.gegluSpec`). The Lean gates are odd in b, so Z_2 is symmetric and the Z-dot coefficients of the
+transposed reuse vanish; the biased gates break the symmetry and exercise them.
 
 `LimitModel` cannot express this program (see `test_claims_vardim_real.py`: a transposed forward reuse of a weight on
 its own output is not a graph), so the engine is `GaussianMatrix`, whose ratio convention is `rho = n_out / n_in`
 (the float of 1 / sqrt 2 for W and V).
 
-The evaluator is the real-ratio recursion `real_ratio_limit`, of `netsor_master_vardim_real_pl` (shared with `cdc_master_real_ratios`).
+The evaluator is the real-ratio recursion `real_ratio_limit`, of `netsor_master_vardim_real_pl`
+(shared with `cdc_master_real_ratios`).
 
 Tolerances, fixed from theory before the comparison, as in `test_claims_vardim_real.py`:
   * quadrature: the integrands are smooth and analytic in a strip, so the Gauss-Hermite error decays geometrically in
@@ -46,8 +49,8 @@ from tensor_engine.gaussian_quadrature import normal_nodes
 from tensor_engine.provenance import par_generic
 from tensor_engine.tp.gaussian import GaussianMatrix
 
-from tests.test_claims_vardim_real import (D, DISCRIMINATION, INVERTED, PARTICLES, SEEDS, SQUARE, Statistic,
-                                           _covariance, bonferroni_quantile)
+from tests.vardim_stats import (D, DISCRIMINATION, INVERTED, PARTICLES, SEEDS, SQUARE, Statistic, bonferroni_quantile,
+                                covariance)
 
 NODES, DELTA_NODES = 24, 48
 QUADRATURE_ERROR = 1e-6
@@ -59,7 +62,15 @@ def _silu(xp, x):
     return x / (1 + xp.exp(-x))
 
 
-GATES = {"swiglu": lambda xp, a, b: _silu(xp, a) * b, "biased": lambda xp, a, b: _silu(xp, a) * (1 + b)}
+def _gelu(xp, x):
+    """The exact erf GELU, x Phi(x) (Lean `Ops.gelu`), through torch's erf on both sides."""
+    if xp is np:
+        return x * 0.5 * (1 + torch.erf(torch.from_numpy(x) / math.sqrt(2)).numpy())
+    return torch.nn.functional.gelu(x, approximate="none")
+
+
+GATES = {"swiglu": lambda xp, a, b: _silu(xp, a) * b, "biased": lambda xp, a, b: _silu(xp, a) * (1 + b),
+         "geglu": lambda xp, a, b: _gelu(xp, a) * b, "geglu_biased": lambda xp, a, b: _gelu(xp, a) * (1 + b)}
 
 
 def _program(gate):
@@ -87,7 +98,9 @@ COMPARISONS = sum(len(STATISTICS[s].classes) for _, s in CELLS)
 
 def _certified(gate, statistic, nodes=NODES, rho=RHO):
     psi = STATISTICS[statistic].psi
-    return np.array([NETSOR_MASTER_VARDIM_REAL_PL.evaluate(program=_program(GATES[gate]), rho=rho, c=c, psi=psi, nodes=nodes) for c in (False, True)])
+    program = _program(GATES[gate])
+    return np.array([NETSOR_MASTER_VARDIM_REAL_PL.evaluate(program=program, rho=rho, c=c, psi=psi, nodes=nodes)
+                     for c in (False, True)])
 
 
 @pytest.mark.parametrize("gate,statistic", CELLS)
@@ -119,7 +132,8 @@ def _delta_variance(gate, statistic):
     """N times the delta-method variance of the engine's two class averages of `statistic`.
 
     Engine (`GaussianMatrix`) on this program: class true coordinates (u, v, xi) iid N(0, 1), Z_0 = u, Z_1 = v and
-    g = G(u, v); class false Z_2 = h + kappa with h iid N(0, rho M2) (M2 = mean g^2) and kappa = rho mean(u g) / mean(u^2)
+    g = G(u, v); class false Z_2 = h + kappa with h iid N(0, rho M2) (M2 = mean g^2) and
+    kappa = rho mean(u g) / mean(u^2)
     (Z-dot on the unit leaf u of the first use of W), X_2 = SiLU(Z_2) Z_2; Z_3 = u p + s xi + beta g with p = mean X_2,
     s^2 = mean X_2^2 - p^2 (Z-hat conditioned on the vector W applied before) and beta the slope of the regression of
     X_2 on h with an intercept (Z-dot). Each mean is perturbed by an offset; the gradient at 0 is the influence of that
@@ -152,7 +166,7 @@ def _delta_variance(gate, statistic):
     for out in (out_false, out_true):
         gt, gf = (a.detach() for a in torch.autograd.grad(out, (lt, lf), retain_graph=True,
                                                  materialize_grads=True, allow_unused=True))
-        variances.append(float(gt @ _covariance(vt, wt) @ gt + gf @ _covariance(vf, wf) @ gf))
+        variances.append(float(gt @ covariance(vt, wt) @ gt + gf @ covariance(vf, wf) @ gf))
     return np.array(variances)
 
 
