@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Programs
+import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Sound
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Ledger
 
 /-! The bridges of the two-step programs: the main part of every split of `Programs`, at the real values of its
@@ -14,26 +15,20 @@ namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check TensorEngine.LearningRateTransfer.Instance.Window
 
-/-- The real values of the prelude's outputs at parameters ρ (the prelude reads no variable: it runs at 0). -/
-def Split.vals (sp : Split) (ρ : ℕ → ℝ) : List ℝ := sp.preOuts.map fun k => denote sp.pre k ρ 0
-
-/-- The main part's output slots compute the integrands gs times φ, at the prelude's values at ρ. -/
-def Split.Computes (sp : Split) (ρ : ℕ → ℝ) (gs : List (ℝ → ℝ)) : Prop :=
-  Window.Check.Computes sp.main sp.outs (params (sp.vals ρ)) gs
-
-/-- The plane form: at the prelude's values then y, the output slots compute g(x, y) φ(x) φ(y). -/
-def Split.Computes2 (sp : Split) (ρ : ℕ → ℝ) (gs : List (ℝ × ℝ → ℝ)) : Prop :=
-  List.Forall₂ (fun k (g : ℝ × ℝ → ℝ) => ∀ x y,
-    denote sp.main k (params (sp.vals ρ ++ [y])) x = g (x, y) * (gaussianPDFReal 0 1 x * gaussianPDFReal 0 1 y))
-    sp.outs gs
+/-- φ(x)φ(y) as `_pdf2` computes it. -/
+lemma pdf_mul_pdf (x y : ℝ) : gaussianPDFReal 0 1 x * gaussianPDFReal 0 1 y =
+    (2 * Real.pi)⁻¹ * Real.exp (-((x ^ 2 + y ^ 2) * (1 / 2))) := by
+  simp only [gaussianPDFReal, NNReal.coe_one, sub_zero, mul_one]
+  rw [mul_mul_mul_comm, ← mul_inv, Real.mul_self_sqrt (by positivity), ← Real.exp_add]
+  ring_nf
 
 /-- Unfolds a split's real semantics at its output slots and the integrands, then normalises both sides. -/
 macro "bridge" sp:ident : tactic => `(tactic| (
-  simp only [List.forall₂_cons, List.forall₂_nil_left_iff, and_true, $sp:ident, Split.vals]
+  simp only [List.forall₂_cons, List.forall₂_nil_left_iff, and_true, $sp:ident, Split.args, pdf_mul_pdf]
   dsimp only [denote, Ops.run, Ops.step, Ops.slot, Slots.push, Slots.get, SlotTree.get, valOps, Nat.reduceAdd,
     Nat.reduceSub, Nat.reduceMul, Nat.reduceDiv, Nat.reduceBEq, Bool.cond_true, Bool.cond_false, Option.bind_some,
     Option.elim_some, List.length_cons, List.length_nil, List.map, List.cons_append,
-    List.nil_append, params]
+    List.nil_append, List.append_nil, params]
   simp only [List.getD_cons_zero, List.getD_cons_succ, cInt, qInt, dInt, innerV, outerInt, rhoInt, s11Int, tauInt, epsInt, tiltW, tiltD, tiltB, tiltXi,
     tiltZeta, mixC, mixC2, rawV0, rowMu, rowJ, rowV, rowA, colK0Int, colKhInt, colMBInt, colMNInt, colGInt, colMean, colScale, colU1,
     rawOmega, finInt, mixG, mixM, mixGj, mixR, Fin.sum_univ_three, mixK, mixW,
@@ -45,29 +40,29 @@ macro "bridge" sp:ident : tactic => `(tactic| (
 
 set_option maxRecDepth 10000
 
-theorem computes_q (ρ : ℕ → ℝ) : qSplit.Computes ρ [fun x => Real.tanh x ^ 2] :=
+theorem computes_q (ρ : ℕ → ℝ) : Computes qSplit.main qSplit.outs (qSplit.args ρ []) [fun x => Real.tanh x ^ 2] :=
   forall₂_of_forall fun x => by bridge qSplit
 
-theorem computes_beta (ρ : ℕ → ℝ) : betaSplit.Computes ρ [fun x => d (Real.sqrt (ρ 0) * x) ^ 2] :=
+theorem computes_beta (ρ : ℕ → ℝ) : Computes betaSplit.main betaSplit.outs (betaSplit.args ρ []) [fun x => d (Real.sqrt (ρ 0) * x) ^ 2] :=
   forall₂_of_forall fun x => by bridge betaSplit
 
-theorem computes_chi (ρ : ℕ → ℝ) : chiSplit.Computes ρ [fun x => Real.tanh (Real.sqrt (ρ 0) * x) ^ 2] :=
+theorem computes_chi (ρ : ℕ → ℝ) : Computes chiSplit.main chiSplit.outs (chiSplit.args ρ []) [fun x => Real.tanh (Real.sqrt (ρ 0) * x) ^ 2] :=
   forall₂_of_forall fun x => by bridge chiSplit
 
 theorem computes_inner (ρ : ℕ → ℝ) :
-    innerSplit.Computes ρ [cInt (ρ 0) (ρ 1), qInt (ρ 0) (ρ 1), dInt (ρ 0) (ρ 1)] :=
+    Computes innerSplit.main innerSplit.outs (innerSplit.args ρ []) [cInt (ρ 0) (ρ 1), qInt (ρ 0) (ρ 1), dInt (ρ 0) (ρ 1)] :=
   forall₂_of_forall fun x => by bridge innerSplit
 
 set_option maxHeartbeats 0 in
 theorem computes_row (ρ : ℕ → ℝ) :
-    rowSplit.Computes ρ [outerInt (ρ 0) (ρ 1) (ρ 2) (ρ 4) (rawV0 (ρ 1) (ρ 2) (ρ 3)),
+    Computes rowSplit.main rowSplit.outs (rowSplit.args ρ []) [outerInt (ρ 0) (ρ 1) (ρ 2) (ρ 4) (rawV0 (ρ 1) (ρ 2) (ρ 3)),
       rhoInt (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4), s11Int (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4),
       tauInt (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4), epsInt (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4)] :=
   forall₂_of_forall fun x => by bridge rowSplit
 
 set_option maxHeartbeats 0 in
 theorem computes_col (ρ : ℕ → ℝ) :
-    colSplit.Computes2 ρ
+    Computes2 colSplit.main colSplit.outs (fun y => colSplit.args ρ [y])
       [fun w => colK0Int (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4) (ρ 6) (ρ 7) (ρ 8) (ρ 9) (ρ 10) w.1 w.2,
         fun w => colKhInt (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4) (ρ 6) (ρ 7) (ρ 8) (ρ 9) (ρ 10) w.1 w.2,
         fun w => colMBInt (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4) (ρ 6) (ρ 7) (ρ 8) (ρ 9) (ρ 10) w.1 w.2,
@@ -77,7 +72,7 @@ theorem computes_col (ρ : ℕ → ℝ) :
 
 set_option maxHeartbeats 0 in
 theorem computes_fin (ρ : ℕ → ℝ) :
-    finSplit.Computes2 ρ [fun w => finInt (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4) (ρ 5) (ρ 6) (ρ 7) (ρ 8) (ρ 9) (ρ 10) (ρ 11)
+    Computes2 finSplit.main finSplit.outs (fun y => finSplit.args ρ [y]) [fun w => finInt (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4) (ρ 5) (ρ 6) (ρ 7) (ρ 8) (ρ 9) (ρ 10) (ρ 11)
       (ρ 12) (ρ 13) w.1 w.2] :=
   forall₂_of_forall fun x => forall₂_of_forall fun y => by bridge finSplit
 
