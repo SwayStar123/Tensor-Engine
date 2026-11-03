@@ -136,8 +136,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     Each group carries its ``betas`` (`param_groups` renders them; a hand-built group names them): no default.
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
-    momentum; `calculus.with_settings`); default 0.95, a fixed, declared transform setting (`Muon.momentum_filter`
-    reads it), not a rendered coefficient; None keeps each transform's setting.
+    momentum; `calculus.with_settings`), a fixed, declared transform setting (`Muon.momentum_filter` reads it), not a
+    rendered coefficient; default None keeps each transform's setting.
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
@@ -153,7 +153,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     confinement_assumptions = (INDEPENDENT_CONFINEMENT_RATIOS,)
 
-    def __init__(self, groups, momentum=0.95, eps=DEFAULT_EPS, lr_free: bool = False,
+    def __init__(self, groups, momentum=None, eps=DEFAULT_EPS, lr_free: bool = False,
                  r_eps: float = 1e-2, measure_every: int = 1, anytime: bool = False, average_power=8.0,
                  window: int | None = None, check_every: int | None = None, score_clip=None):
         groups = list(groups)
