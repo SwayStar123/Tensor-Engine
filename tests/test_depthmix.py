@@ -112,17 +112,15 @@ def test_read_change_is_bounded_by_its_sources_change_whatever_the_depth_coheren
 
 def test_depth_push_structural_tie_selects_the_stated_prop_policy():
     """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise. Tied
-    blocks' uniform reads average stack entries every layer writes through the tied weights: no exponent rule, refused;
-    with random queries the reads are convex bounds and the tied graph derives."""
-    from tensor_engine.errors import DerivationError
-
+    blocks' uniform reads average stack entries every layer writes through the tied weights: read as coherent averages
+    (stated); with random queries the reads are convex bounds and the tied graph derives."""
     def tied_graph(random_queries):
         g = attnres_graph(zero_init=not random_queries)
         g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
         return g
-    with pytest.raises(DerivationError, match=r"^read_attn0: depth_read reads the entries of stack over its stream's "
-                                              r"layers as independent at init, but every layer writes 'W_down0', "):
-        derive_for(tied_graph(False), ADAM)
+    uniform = derive_for(tied_graph(False), ADAM)
+    assert uniform.assumptions.coherent_averages == ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1", "read_out")
+    assert "coherent averages" in {s.name for s in uniform.stated}
     untied, tied = derive_for(attnres_graph(zero_init=False), ADAM), derive_for(tied_graph(True), ADAM)
     assert untied.assumptions.depth_tied == ()
     assert tied.assumptions.depth_tied == ("push",)
