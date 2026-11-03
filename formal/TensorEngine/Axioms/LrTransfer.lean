@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms tanh_one_step_lr_transfer_identity_holds
 #print axioms tanh_one_step_lr_transfer_order_one_identity_holds
 #print axioms tanh_lr_transfer_order_one_every_horizon_identity_holds
+#print axioms tanh_two_step_order_one_displacement_identity_holds
 #print axioms tanh_argmin_set_transfer_identity_holds
 #print axioms tanh_crossing_zero_stability_identity_holds
 #print axioms tanh_horizon_noncollapse_identity_holds

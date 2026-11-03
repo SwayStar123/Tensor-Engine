@@ -7,8 +7,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "LrTransfer"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.TrainTransfer",
-                                 "TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep",
                                  "TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon",
                                  "TensorEngine.Proofs.LearningRateTransfer.FrozenKernel")
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "Set", "Filter", "Topology")
@@ -111,6 +110,50 @@ TANH_ONE_STEP_LR_TRANSFER_ORDER_ONE = Claim(
 _USED_BY = ("learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and "
             "tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these "
             "statements")
+
+TANH_TWO_STEP_ORDER_ONE_DISPLACEMENT = Claim(
+    name="tanh_two_step_order_one_displacement",
+    used_by=("learning-rate-transfer theory for the executed μP tanh MLP only, two SGD steps, single input (1, 0), "
+             "target 1, base lr window [1/4, 5]: the frozen-kernel optimum 1/K is excluded from the two-step optimal "
+             "set. Conditional on the certificate bounds (tools/order_one_cert/two_step.py, exact dyadic arithmetic; "
+             "no Lean checker yet). No rule computes from it"),
+    statement=("Same network and SGD as `tanh_lr_transfer_order_one_every_horizon`. Hypothesis (the two-step "
+               "certificate's outputs, certified outside Lean): numeric bounds on K and, on {7/5, 7/4} ∪ J with "
+               "J = [1250/979, 10000/7829], F < 1, ω > 0, f₂(7/5) < 1 < f₂(7/4) and f₂ < 49/50 on J, where f₂ is "
+               "the closed two-step law (`Instance/TwoStep.lean`), the two-step limit output where F ≠ 1 and ω > 0 "
+               "(`limitingOutput_two_step`). Then 0.7829 < K < 0.7832 and 1/K ∈ J; the two-step limit output has a "
+               "root ρ ∈ (7/5, 7/4) (IVT on the limit output's continuity) with ρ − 1/K > 3/25 and ρ ≠ η* ∈ (3, 5), "
+               "the one-step root; the two-step limit loss exceeds 1/5000 on J, so every point of its optimal set S₂ "
+               "on [1/4, 5] lies outside J and at least 1/15000 from 1/K; every executed two-step argmin selector lies "
+               "in J with outer probability → 0 as the width grows; at every horizon T ≥ 2, ρ and η* are roots and "
+               "zero-loss optima of the T-step limit loss."),
+    terms=(),
+    lean_identity="""
+117435000 / 149992171 < LearningRateTransfer.Instance.K ∧ LearningRateTransfer.Instance.K < 14685000 / 18750979 ∧
+  (∀ η ∈ ({7 / 5, 7 / 4} : Set ℝ) ∪ Icc (1250 / 979) (10000 / 7829),
+    LearningRateTransfer.Instance.F η < 1 ∧ 0 < LearningRateTransfer.Instance.omega η) ∧
+  LearningRateTransfer.Instance.f2 (7 / 5) < 1 ∧ 1 < LearningRateTransfer.Instance.f2 (7 / 4) ∧
+  (∀ η ∈ Icc (1250 / 979 : ℝ) (10000 / 7829), LearningRateTransfer.Instance.f2 η < 49 / 50) →
+(7829 / 10 ^ 4 < LearningRateTransfer.Instance.K ∧ LearningRateTransfer.Instance.K < 7832 / 10 ^ 4) ∧
+∃ ηStar ∈ Ioo (3 : ℝ) 5, ∃ ρ ∈ Ioo (7 / 5 : ℝ) (7 / 4),
+  LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 1 ηStar = 1 ∧
+  LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 2 2 ρ = 1 ∧
+  3 / 25 < ρ - 1 / LearningRateTransfer.Instance.K ∧ ρ ≠ ηStar ∧
+  1 / LearningRateTransfer.Instance.K ∈ Icc (1250 / 979 : ℝ) (10000 / 7829) ∧
+  (∀ η ∈ Icc (1250 / 979 : ℝ) (10000 / 7829),
+    1 / 5000 < LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 2 2 1 η) ∧
+  (∀ η ∈ LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 2 2 1) (1 / 4) 5,
+    η ∉ Icc (1250 / 979 : ℝ) (10000 / 7829) ∧ 1 / 15000 ≤ |η - 1 / LearningRateTransfer.Instance.K|) ∧
+  (∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK 2 + 1) n → ℝ) → ℝ,
+    (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 2 2 1 n Ws) (1 / 4) 5 (eta n Ws)) →
+    Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 2 + 1) n {Ws | eta n Ws ∈ Icc (1250 / 979 : ℝ) (10000 / 7829)}) atTop (𝓝 0)) ∧
+  ∀ T : ℕ, 2 ≤ T →
+    LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T ρ = 1 ∧
+    LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T ηStar = 1 ∧
+    ρ ∈ LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1) (1 / 4) 5 ∧
+    ηStar ∈ LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1) (1 / 4) 5
+""",
+)
 
 TANH_ARGMIN_SET_TRANSFER = Claim(
     name="tanh_argmin_set_transfer",
@@ -261,6 +304,6 @@ TANH_LR_TRANSFER_ORDER_ONE_EVERY_HORIZON = Claim(
 )
 
 CLAIMS = (TANH_ONE_STEP_LR_TRANSFER, TANH_ONE_STEP_LR_TRANSFER_ORDER_ONE, TANH_LR_TRANSFER_ORDER_ONE_EVERY_HORIZON,
-          TANH_ARGMIN_SET_TRANSFER, TANH_CROSSING_ZERO_STABILITY,
+          TANH_TWO_STEP_ORDER_ONE_DISPLACEMENT, TANH_ARGMIN_SET_TRANSFER, TANH_CROSSING_ZERO_STABILITY,
           TANH_HORIZON_NONCOLLAPSE, TANH_ONE_STEP_NONCOLLAPSE)
 __all__ = claim_exports(globals())
