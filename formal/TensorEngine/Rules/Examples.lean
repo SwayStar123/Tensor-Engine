@@ -84,13 +84,14 @@ def ops : List GOp :=
    linear "W_k" 2 (width 1) (width 1) (width (-1/2)) (width (-1)) Exp.one,
    linear "W_v" 2 (width 1) (width 1) (width (-1/2)) (width (-1)) Exp.one,
    { op := { kind := "contract", fn := "-", normKind := "-", over := some Exp.one, keys := some (seq 1),
+             queries := some (seq 1),
              inputSizes := [width 1, width 1], outputSize := width 1, outputName := "scores" },
      inputs := [3, 4], p := none, ctx := { assumptions, factor := some Exp.one, exact := some Exp.one } },
    { op := { kind := "softmax", fn := "-", normKind := "-", keys := some (seq 1), inputSizes := [width 1],
              outputSize := width 1, outputName := "probs" },
      inputs := [6], p := none, ctx := { assumptions, exact := some Exp.one } },
-   { op := { kind := "attend", fn := "-", normKind := "-", keys := some (seq 1), inputSizes := [width 1, width 1],
-             outputSize := width 1, outputName := "attn" },
+   { op := { kind := "attend", fn := "-", normKind := "-", keys := some (seq 1), queries := some (seq 1),
+             inputSizes := [width 1, width 1], outputSize := width 1, outputName := "attn" },
      inputs := [7, 5], p := none, ctx := { assumptions, exact := some (seq (-1)) } },
    { op := { kind := "reshape", fn := "-", normKind := "-", inputSizes := [width 1], outputSize := width 1,
              outputName := "merge" },
@@ -140,10 +141,10 @@ def residual (name : String) (i j : Nat) : GOp :=
     inputs := [i, j], p := none, ctx := { assumptions, factor := some (depth (-1)), exact := some Exp.one },
     stream := some "stream" }
 
-def plain (kind name : String) (ins : List Nat) (fn : String := "-") (over keys : Option Exp := none)
+def plain (kind name : String) (ins : List Nat) (fn : String := "-") (over keys queries : Option Exp := none)
     (factor : Option Exp := none) : GOp :=
-  { op := { kind, fn, normKind := "-", over, keys, inputSizes := ins.map fun _ => width 1, outputSize := width 1,
-            outputName := name },
+  { op := { kind, fn, normKind := "-", over, keys, queries, inputSizes := ins.map fun _ => width 1,
+            outputSize := width 1, outputName := name },
     inputs := ins, p := none, ctx := { assumptions, factor, exact := some Exp.one } }
 
 /-- Tensors: 0 tokens, then embed, stream, ln_attn, W_q, W_k, W_v, q_norm, k_norm, scores, probs, attn, merge, W_o,
@@ -159,9 +160,10 @@ def ops : List GOp :=
    linear "W_v" 3 (width 1) (width 1) (width (-1/2)) (width (-1)),
    norm "q_norm" 4 Exp.one Exp.one,
    norm "k_norm" 5 Exp.one Exp.one,
-   plain "contract" "scores" [7, 8] (over := some Exp.one) (keys := some Exp.one) (factor := some Exp.one),
+   plain "contract" "scores" [7, 8] (over := some Exp.one) (keys := some Exp.one) (queries := some Exp.one)
+     (factor := some Exp.one),
    plain "softmax" "probs" [9] (keys := some Exp.one),
-   plain "attend" "attn" [10, 6] (keys := some Exp.one),
+   plain "attend" "attn" [10, 6] (keys := some Exp.one) (queries := some Exp.one),
    plain "reshape" "merge" [11],
    linear "W_o" 12 (width 1) (width 1) (width (-1/2)) (width (-1)),
    residual "res_attn" 2 13,

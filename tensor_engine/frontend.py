@@ -77,6 +77,7 @@ from .init_law import InitLaw, matrices, orthogonal_, stated, uniform_
 from .norm_ball import NormBall
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
+from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table
 from .primitives.rope import ROPE_BASE
 from .primitives.stop_gradient import StopGradient
@@ -3797,15 +3798,15 @@ class _Builder:
             y.producer.attrs["channel_axis"] = channel
         return replace(x, tensor=y)
 
-    def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, keys, dropout, training, prefix,
-                  output_name, attention_layout, query_axis, key_axis, query_sizes, key_sizes, bias=None):
+    def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, attending, keys, dropout, training,
+                  prefix, output_name, attention_layout, query_axis, key_axis, query_sizes, key_sizes, bias=None):
         """Compose attention once for module and functional frontends. A key position extent that differs from
-        the query's (cross-attention, appended positions) is the finite key count. ``bias``: adds a learned score
-        bias to the (masked) scores (`score_bias`)."""
+        the query's (cross-attention, appended positions) is the finite key count; ``attending``: the traced queries
+        that see a key (`attention_mask`). ``bias``: adds a learned score bias to the (masked) scores (`score_bias`)."""
         count = checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes)
         first_op = len(self.g.ops)
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
-                                 key_count=count)
+                                 queries=attending, key_count=count)
         if count is not None and mask == "window":
             if keys == ONE:
                 raise FrontendError(f"{n.name}: a sliding-window mask over a fixed key extent different from the "
@@ -3813,12 +3814,14 @@ class _Builder:
             # The physical key count remains distinct from the number visible in each row.
         scores.producer.attrs["base_factor"] = float(scales[0])
         if mask == "window":
-            scores = self.g.keymask(scores, prefix + "_mask", "window", count=mask_count)
+            # the traced window's counts (each build's mask), as every traced extent
+            scores = self.g.keymask(scores, prefix + "_mask", "window", count=mask_count, queries=attending,
+                                    keys=mask_count.size if isinstance(mask_count, Dim) else ONE)
             mask = "none"
             keys = None
         if bias is not None:
             scores = bias(scores, prefix + "_bias")
-        probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, key_count=count)
+        probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, queries=attending, key_count=count)
         probs = PRIMITIVES["dropout"].dropped(
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
@@ -3828,18 +3831,19 @@ class _Builder:
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
     def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
-        """Classify a fixed attention mask by its executed values in every build (a tuple: one table per build);
-        causal needs at least one key."""
+        """Classify a fixed attention mask by its executed values in every build (a tuple: one table per build): its
+        mode and window count, with the queries that see a key (the largest column count of the executed visibility
+        over builds, a `Mono`); causal needs at least one key."""
         if is_causal:
             self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if value is None:
-            return "none", None
+            return "none", None, self.factor(*query_sizes)       # the query extent: every query sees the first key
         if isinstance(value, fx.Node) and self.val(value).kind != "const":
             raise FrontendError(f"{n.name}: an attention mask computed from activations is data-dependent: it needs "
                                 "a visible-count law or a score-bias rule, and an exact broadcast-gradient rule")
         masks = list(value) if isinstance(value, tuple) else [
             record[value.name] if isinstance(value, fx.Node) else value for record in self.records]
-        modes, counts = [], []
+        modes, counts, attending = [], [], []
         for mask, queries, keys in zip(masks, query_sizes, key_sizes):
             if not isinstance(mask, torch.Tensor) or mask.ndim not in (2, 3, 4):
                 raise FrontendError(f"{n.name}: attention mask must be a fixed 2-D, 3-D, or 4-D tensor")
@@ -3863,6 +3867,7 @@ class _Builder:
                 raise FrontendError(f"{n.name}: attention mask visibility varies across broadcast batches or heads; "
                                     "its visible-key scaling law is not derivable")
             visible = flat[0]
+            attending.append(int(visible.sum(dim=0).max()))
             empty = (~visible.any(dim=1)).nonzero(as_tuple=False)
             if empty.numel():
                 row = int(empty[0, 0])
@@ -3889,8 +3894,8 @@ class _Builder:
         if modes[0] == "causal":
             self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if modes[0] != "window":
-            return modes[0], None
-        return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts)
+            return modes[0], None, self.factor(*attending)
+        return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts), self.factor(*attending)
 
     def reject_runtime_masks(self, nodes) -> None:
         """Reject, before the construction is visited, an attention mask or score bias whose values depend on runtime
@@ -3968,8 +3973,8 @@ class _Builder:
         x, key, value = inputs
         query_sizes = self.sizes(n.args[0], 1 if mod.batch_first else 0)
         key_sizes = self.sizes(n.args[1], 1 if mod.batch_first else 0)
-        mask, mask_count = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
-                                               true_means_visible=False, is_causal=causal)
+        mask, mask_count, attending = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
+                                                          true_means_visible=False, is_causal=causal)
         if causal:
             if mask not in ("none", "causal"):
                 raise FrontendError(f"{n.target}: is_causal cannot be combined with this explicit attention mask")
@@ -4036,7 +4041,8 @@ class _Builder:
         scales = tuple(1 / math.sqrt(m[n.target].head_dim) for m in self.modules)
         attended, probs = self.attention(
             n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)], scales,
-            mask=mask, mask_count=mask_count, keys=keys, dropout=[m[n.target].dropout for m in self.modules],
+            mask=mask, mask_count=mask_count, attending=attending, keys=keys,
+            dropout=[m[n.target].dropout for m in self.modules],
             training=[m[n.target].training for m in self.modules], prefix=n.name,
             output_name=n.name + "_attended", attention_layout=True, query_axis=x.axes[1], key_axis=key_axis,
             query_sizes=query_sizes, key_sizes=key_sizes)
@@ -4413,11 +4419,13 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: softmax requires an executable query/key position layout")
             # every key the code computes scores for is attended: masking is only expressible by adding a fixed
             # table (refused above) or masked_fill (unsupported)
+            query_sizes, key_sizes = self.sizes(n1.args[0], positions[0]), self.sizes(n1.args[0], positions[-1])
+            shown = self.traced_pair_counts(visible_counts(x.tensor, MASKED), query_sizes, key_sizes)
             x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
             query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
-            count = checked_key_count(n1, query_axis, key_axis, self.sizes(n1.args[0], positions[0]),
-                                      self.sizes(n1.args[0], positions[-1]))
-            return Value(self.g.softmax(x.tensor, n1.name, mask="none", key_count=count), x.axes)
+            count = checked_key_count(n1, query_axis, key_axis, query_sizes, key_sizes)
+            return Value(self.g.softmax(x.tensor, n1.name, mask="none", keys=shown.keys, queries=shown.queries,
+                                        key_count=count), x.axes)
         if n1.op == "call_method" and t in ("view", "reshape") or t in (torch.reshape,):
             return self.reshape(n1, args[0])
         if n1.op == "call_method" and t in ("transpose", "permute") or t in (torch.transpose, torch.permute):
@@ -5225,6 +5233,11 @@ class _Builder:
     def uses(self, t: Tensor) -> int:
         return sum(t in op.inputs for op in self.g.ops)
 
+    def traced_pair_counts(self, counts: PairCounts | None, query_sizes, key_sizes) -> PairCounts:
+        """A traced pairwise tensor's ``counts`` (`base.visible_counts` of its masked scores or zero weights), else every
+        query sees every key (the traced extents): no restriction reaches it."""
+        return counts or PairCounts(self.factor(*key_sizes), self.factor(*query_sizes))
+
     def canonical_operand(self, n, x: Value, suffix: str, positions: int = 1) -> Value:
         if sum(axis.role == "pos" for axis in x.axes) != positions:
             raise FrontendError(f"{n.name}: contraction requires {positions} position axes")
@@ -5314,11 +5327,14 @@ class _Builder:
                                        singleton_indices=range(len(b.axes) - 1),
                                        target_features=[axis for axis in a.axes if axis.role == "feat"])
             y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name,
+                                keys=self.factor(*key_sizes), queries=self.factor(*query_sizes),
                                 key_count=checked_key_count(n, position_axis(n, a), b.axes[-1],
                                                             query_sizes, key_sizes))
             return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position, keys=True)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":
+            shown = self.traced_pair_counts(visible_counts(a.tensor, ZERO), self.sizes(n.args[0], -2),
+                                            self.sizes(n.args[0], -1))
             probs = self.canonical_operand(n, a, "_scores_canonical", positions=2)
             value_features = [axis for axis in b.axes if axis.role == "feat"]
             v = self.attention_operand(n, b, n.args[1], "_value", positions=1,
@@ -5328,8 +5344,8 @@ class _Builder:
             query_axis, key_axis = [axis for axis in probs.axes if axis.role == "pos"][-2:]
             count = checked_key_count(n, query_axis, key_axis, self.sizes(n.args[0], -2), self.sizes(n.args[0], -1))
             # the output has the queries' positions, not the values'
-            return Value(self.g.attend(probs.tensor, v.tensor, n.name, key_count=count),
-                         probs.axes[:-1] + [v.axes[-1]])
+            return Value(self.g.attend(probs.tensor, v.tensor, n.name, keys=shown.keys, queries=shown.queries,
+                                       key_count=count), probs.axes[:-1] + [v.axes[-1]])
         raise FrontendError(f"{n.name}: unsupported matmul pattern for a non-token physical layout")
 
     def sdpa(self, n, args) -> Value:
@@ -5376,8 +5392,8 @@ class _Builder:
                 raise FrontendError(f"{n.name}: a score bias with finite fixed entries (a finite additive bias) needs "
                                     "a fixed-table score rule")
             attn_mask = tuple(attn_mask)
-        mask, mask_count = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
-                                               true_means_visible=True, is_causal=causal)
+        mask, mask_count, attending = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
+                                                          true_means_visible=True, is_causal=causal)
         if causal:
             if mask != "none":
                 raise FrontendError(f"{n.name}: is_causal cannot be combined with an explicit attention mask")
@@ -5388,7 +5404,8 @@ class _Builder:
         rates = self.literal(n, 4, "dropout_p", 0.0)         # SDPA always applies dropout when nonzero
         attended, _ = self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
                                      q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
-                                     mask=mask, mask_count=mask_count, keys=self.factor(*key_sizes), dropout=rates,
+                                     mask=mask, mask_count=mask_count, attending=attending,
+                                     keys=self.factor(*key_sizes), dropout=rates,
                                      training=[True] * len(rates), prefix=n.name, output_name=n.name,
                                      attention_layout=False, query_axis=position_axis(n, q),
                                      key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes,

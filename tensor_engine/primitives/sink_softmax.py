@@ -27,8 +27,8 @@ from ..lipschitz import OpBound, const, key_count
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
 from . import softmax
-from .base import ZERO, Dependence, KeyRestriction, Primitive
-from .softmax import MASKS, readable, row_visibility, softmax_keys
+from .base import MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, visible_counts
+from .softmax import MASKS, readable, row_visibility, softmax_pairs
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
@@ -47,16 +47,17 @@ class SinkSoftmax(Primitive):
 
     @staticmethod
     def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: str = "none",
-                     keys: Mono | None = None, zero_init: bool = True) -> Tensor:
+                     keys: Mono | None = None, queries: Mono | None = None, zero_init: bool = True) -> Tensor:
         """Softmax of the scores ``x`` over the implicit keys with a learned sink logit per entry of x's feature dims
         (e.g. per head; parameter ``sink``, default ``{name}_sink``, zero at init by default) in the denominator.
         ``mask``: "causal" or "none" (`Graph.softmax`; "none" for keys restricted upstream, e.g. by a `keymask`).
-        ``keys``: as `Graph.softmax`."""
+        ``keys``, ``queries``: as `Graph.softmax`."""
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         p = graph._param(sink or f"{name}_sink", x.dims, zero_init=zero_init)
         uses = graph._parameter_uses(x, x.dims, name=sink or name)
-        return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=softmax_keys(graph, x, mask, keys),
+        shown = softmax_pairs(graph, x, mask, keys, queries)
+        return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=shown.keys, queries=shown.queries,
                          mask=mask, uses=uses)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
@@ -97,7 +98,7 @@ class SinkSoftmax(Primitive):
         return grads, centered
 
     def visible_keys(self, op):
-        return KeyRestriction(op.attrs["keys"], ZERO)
+        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO)
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
@@ -194,8 +195,10 @@ class SinkSoftmax(Primitive):
             raise FrontendError(f"{node.name}: sink shape {tuple(weight.shape)} is not the scores' features {feats}")
         builder.record_param(sink.param, weight)
         causal = bool(builder.literal(node, 2, "causal", False)[0])
+        shown = builder.traced_pair_counts(visible_counts(scores.tensor, MASKED), builder.sizes(node.args[0], -2),
+                                           builder.sizes(node.args[0], -1))
         out = builder.g.sink_softmax(scores.tensor, node.name, sink=sink.param, mask="causal" if causal else "none",
-                                     zero_init=builder.is_zero(sink.param))
+                                     keys=shown.keys, queries=shown.queries, zero_init=builder.is_zero(sink.param))
         feature_axes = tuple(i for i, axis in enumerate(scores.axes) if axis.role == "feat")
         out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
         return Value(out, list(scores.axes))

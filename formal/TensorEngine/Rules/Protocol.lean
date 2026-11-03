@@ -49,9 +49,9 @@
      size), infeat (optList: each input's last dim's size, `_` without dims), same (bool: inputs[0] is inputs[1]);
      pname (the parameter's name, `_` none), pin / pout (its fan_in / fan_out, `1` without one), selects (bool:
      input 0 is a one-hot graph input, so a linear map of it is a column lookup), transpose (bool);
-     positions, uses, action_positions, backward_action_positions, keys, depth, size, top, memory, defect (opt: the
-     attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block, kernel (opt:
-     attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
+     positions, uses, action_positions, backward_action_positions, keys, queries, depth, size, top, memory, defect
+     (opt: the attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block,
+     kernel (opt: attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
      its size), stack_depth (opt: `vocabulary._stack_depth`, `_` if input 0 is no stream), norm_kind (`-` none), per
      (`coordinate` or `example`, `-` none), slots (attrs["slots"] joined by `|`, `-` none); normalized, normalize,
      batched, erase (bool: the attribute), inserts_constant (bool, computed for an op with a transform: its padding inserts
@@ -205,8 +205,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            positions := ← opt f "positions", uses := ← opt f "uses", actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
            normKind := str f "norm_kind", over := ← opt f "over",
-           keys := ← opt f "keys", size := ← opt f "size", top := ← opt f "top", rows := ← opt f "rows",
-           depth := ← opt f "depth", stackDepth := ← opt f "stack_depth",
+           keys := ← opt f "keys", queries := ← opt f "queries", size := ← opt f "size", top := ← opt f "top",
+           rows := ← opt f "rows", depth := ← opt f "depth", stackDepth := ← opt f "stack_depth",
            block := ← opt f "block", targets := ← opt f "targets",
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
            supportOver := ← opt f "support_over",

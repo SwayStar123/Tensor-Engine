@@ -910,6 +910,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
        rejects (Dynamo keeps the computation).
+       The TP limit calculator rejects masked scores through a scale or reshape (`limit_masked`), which pair counts and
+       predictions pass (`Primitive.keeps_support`).
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout propagation,
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
@@ -971,11 +973,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        optimizer identity (ADAM rules under a Muon descriptor are not refused); `parameterize` renders a derivation
        with `issues`. Setup's per-dim size check refuses stored dims that merge a scaling dim with others (a stored
        reshape), as it cannot tell their sizes apart.
-       The keys' and values' gradients (`Contract` / `Attend.backward`) sum over the queries attending each key but read
-       the key count: exact for unmasked self-attention, wrong for cross-attention and window / top-k masks (their
-       regimes are stated ungated meanwhile, which over-states them for a fixed query set: attention pooling with a
-       learned query, Perceiver latents). Needs the query count from the frontend (it builds `Graph()` at a fixed seq
-       and passes growing keys) and a transposed visible count per key mask (2026-11-01; reverted attempt 86ccb843).
     4. **Rules as data, per-parameter exposure and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute
@@ -1351,9 +1348,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   also hit `warningAsError` deprecations on v4.34.1.
 
 - **Primitive hook review** (at the frontier merge). `frontier-arch` adds base-class hooks: `copy_axes`,
-  `deferred_inputs`, `visible_keys`, `keeps_history`, `bilinear_score`, `rescaling` (was `homogeneous`; its degree-0
-  norm input is the fact `Norm.invariance`'s `SCALE` also encodes), `traced`, `conformance_case`. Each is general in principle, but the hook count grows with each architecture family. Check
-  whether a smaller set of concepts (e.g. one description of which axes an op reads, sums and keeps) subsumes them.
+  `deferred_inputs`, `visible_keys`, `hidden_after`, `pair_inputs`, `pair_restriction`, `contracts_pairs`,
+  `keeps_history`, `bilinear_score`, `rescaling` (was `homogeneous`; its degree-0 norm input is the fact
+  `Norm.invariance`'s `SCALE` also encodes), `traced`, `conformance_case`. Each is general in principle, but the hook
+  count grows with each architecture family. Check whether a smaller set of concepts (e.g. one description of which
+  axes an op reads, sums and keeps) subsumes them.
   Cloud wave 2 added `first_step`, `first_step_excluded` (T11), `equivariant`, `copy_flow` (T12) and `invariance` (the
   integration pass's consolidation of T11's `null_shifts` / `null_param` and T12's `scale_invariant` / `free_inputs`; T9's
   `sums_copies` became `copy_axes(op, repeated=True)`). Include them in the review; open: declare the sound invariances not

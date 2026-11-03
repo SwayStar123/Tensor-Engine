@@ -50,6 +50,7 @@ structure OpInfo where
   normKind : String := ""            -- attrs.get("norm_kind")
   over : Option Exp := none          -- total_size(attrs["over"])
   keys : Option Exp := none          -- attrs["keys"]
+  queries : Option Exp := none       -- attrs["queries"]
   size : Option Exp := none          -- attrs["size"]
   top : Option Exp := none           -- attrs.get("top")
   rows : Option Exp := none          -- attrs["rows"]'s size

@@ -128,10 +128,10 @@ def test_softmax_backward_matches_rule(a):
 @pytest.mark.parametrize("a", ASSUMPTIONS, ids=lambda a: f"{a.gradient_scale}-beta{a.value_independence}")
 def test_contract_backward_matches_rule(a):
     op = _op(_block(), "contract")
-    keys = op.attrs["keys"]
-    common = _common(keys, a, a.value_independence)
-    expected = [mono_max(claim.exponent(grad=G, factor=FACTOR, count=keys, mean=other + common, noise=other))
-                for claim, other in ((CONTRACT_BACKWARD_KEYS, X_B), (CONTRACT_BACKWARD_QUERIES, X_A))]
+    expected = [mono_max(claim.exponent(grad=G, factor=FACTOR, count=count,
+                                        mean=other + _common(count, a, a.value_independence), noise=other))
+                for claim, other, count in ((CONTRACT_BACKWARD_KEYS, X_B, op.attrs["keys"]),
+                                            (CONTRACT_BACKWARD_QUERIES, X_A, op.attrs["queries"]))]
     assert rules.backward(op, [X_A, X_B], G, None, FACTOR, a) == expected
 
 
@@ -139,11 +139,11 @@ def test_contract_backward_matches_rule(a):
 def test_attend_backward_matches_rule(a):
     op = _op(_block(), "attend")
     probs, v = op.inputs
-    keys, summed = op.attrs["keys"], v.size - probs.size
+    queries, summed = op.attrs["queries"], v.size - probs.size
     d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=G, count=summed, mean=X_B + _common(summed, a, "independent"),
                                              noise=X_B)
-    d_values = ATTEND_BACKWARD_VALUES.exponent(weight=X_A, count=keys, mean=G + _common(keys, a, a.value_independence),
-                                               noise=G)
+    d_values = ATTEND_BACKWARD_VALUES.exponent(weight=X_A, count=queries,
+                                               mean=G + _common(queries, a, a.value_independence), noise=G)
     assert rules.backward(op, [X_A, X_B], G, None, None, a) == [mono_max(d_probs), mono_max(d_values)]
 
 
@@ -189,24 +189,24 @@ def test_softmax_drives_rule(monkeypatch):
 # needs rule integration
 def test_contract_backward_drives_rule(monkeypatch):
     op = _op(_block(), "contract")
-    keys = op.attrs["keys"]
+    keys, queries = op.attrs["keys"], op.attrs["queries"]
 
     def doubled(claim):          # the coherent term's count coefficient 1 -> 2
         return _with_terms(claim, ((("grad", F(1)), ("factor", F(1)), ("count", F(2)), ("mean", F(1))),
                                    claim.terms[1]))
     patch_claim(monkeypatch, rules, "CONTRACT_BACKWARD_KEYS", doubled(CONTRACT_BACKWARD_KEYS))
     da, db = rules.backward(op, [X_A, X_B], G, None, FACTOR, rules.Assumptions())
-    assert (da, db) == (G + FACTOR + X_B + keys * 2, G + FACTOR + X_A + keys)
+    assert (da, db) == (G + FACTOR + X_B + keys * 2, G + FACTOR + X_A + queries)
     patch_claim(monkeypatch, rules, "CONTRACT_BACKWARD_QUERIES", doubled(CONTRACT_BACKWARD_QUERIES))
     _, db = rules.backward(op, [X_A, X_B], G, None, FACTOR, rules.Assumptions())
-    assert db == G + FACTOR + X_A + keys * 2
+    assert db == G + FACTOR + X_A + queries * 2
 
 
 # needs rule integration
 def test_attend_backward_drives_rule(monkeypatch):
     op = _op(_block(), "attend")
     probs, v = op.inputs
-    keys, summed = op.attrs["keys"], v.size - probs.size
+    queries, summed = op.attrs["queries"], v.size - probs.size
     patch_claim(monkeypatch, rules, "ATTEND_BACKWARD_PROBS", _with_terms(
         ATTEND_BACKWARD_PROBS, ((("grad", F(1)), ("count", F(1)), ("mean", F(1))),
                                 (("grad", F(1)), ("count", F(3, 4)), ("noise", F(1))))))
@@ -217,7 +217,7 @@ def test_attend_backward_drives_rule(monkeypatch):
     dp, _ = rules.backward(op, [X_A, X_B], G, None, None, init)
     assert dp == G + X_B + summed * F(3, 4)    # init: the noise term (count 3/4) now dominates the rule's 1/2
     _, dv = rules.backward(op, [X_A, X_B], G, None, None, rules.Assumptions())
-    assert dv == G + X_A + keys * 2
+    assert dv == G + X_A + queries * 2
 
 
 def test_mean_plus_noise_claims_need_only_uncorrelated_terms():

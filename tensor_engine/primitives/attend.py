@@ -20,7 +20,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Change, If, Input, Prune, St
 from . import softmax
 from .base import (RELEASED, ZERO, Averaging, Dependence, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs,
                    finite_keys, first_step_keys, rescaled)
-from .softmax import (RowLaw, classified, first_step_visibility, keys_of, plain_rows, row_law, softmax_of,
+from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
 
@@ -41,13 +41,14 @@ class Attend(Primitive):
         return ((1, 0),)
 
     def declared_regime_reads(self, op):
+        from . import of as primitive_of
         # covers only scores that are a contraction behind a softmax; other score producers are not read
         softmax = softmax_of(op.inputs[0])
         if softmax is None:
             return ()
         scores = softmax.inputs[0]
         contract = scores.producer
-        if contract is None or contract.kind != "contract":
+        if contract is None or not primitive_of(contract).contracts_pairs:
             return ()
         contracted, retained = total_size(contract.attrs["over"]), total_size(scores.dims)
         if not any(power > 0 and retained.get(axis) == 0 for axis, power in contracted.powers):
@@ -71,13 +72,14 @@ class Attend(Primitive):
 
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,
-               key_count=None) -> Tensor:
-        """Attention-weighted sum of values over key positions (``keys`` of them; default: the keys its probabilities
-        are spread over (`Primitive.visible_keys` of their softmax), else the graph's ``seq``); probs broadcast over v's
+               queries: Mono | None = None, key_count=None) -> Tensor:
+        """Attention-weighted sum of values over key positions (``keys`` of them per query, ``queries`` per key;
+        default: those of its weights, `softmax.pairs_of`, else the graph's ``seq``); probs broadcast over v's
         trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
-        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=keys_of(graph, probs, keys, ZERO),
+        shown = pairs_of(graph, probs, keys, queries, ZERO)
+        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
                          **count_attrs(key_count))
 
     def capture_law(self, op, laws, scales):
@@ -105,11 +107,11 @@ class Attend(Primitive):
                   claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
                         mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))), SUMMED),
             # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
-            # training, else a common part of relative size T^-beta/2 (value_independence); ungated: its sum is over
-            # the queries per key, not represented
+            # training, else a common part of relative size T^-beta/2 (value_independence)
             Under((VALUES_GRADIENT_INDEPENDENCE,),
-                  claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.VISIBLE, noise=G,
-                        mean=Sum(G, trained_common(softmax.VISIBLE, Str("value_independence")))))))
+                  claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.ATTENDING, noise=G,
+                        mean=Sum(G, trained_common(softmax.ATTENDING, Str("value_independence")))),
+                  softmax.ATTENDING)))
     # the averaging's claims (`averaging`)
     claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 

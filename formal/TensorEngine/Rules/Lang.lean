@@ -23,7 +23,8 @@ inductive Var
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
-  | positions | actionPositions | backwardActionPositions | depth | support | keys | size | top | memory | defect
+  | positions | actionPositions | backwardActionPositions | depth | support | keys | queries | size | top | memory
+  | defect
 
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
@@ -218,6 +219,7 @@ def Env.attr (env : Env) : Attr → List Exp
   | .depth => env.op.depth.toList
   | .support => env.op.support.toList
   | .keys => env.op.keys.toList
+  | .queries => env.op.queries.toList
   | .size => env.op.size.toList
   | .top => env.op.top.toList
   | .memory => env.op.memory.toList

@@ -133,8 +133,9 @@ class Reshape(Gather, Primitive):
         return 0 if not op.attrs else None
 
     def hidden_after(self, op, hidden):
-        # a regrouping or feature slice moves feature entries only: each (query, key) keeps its entries
-        return None if {"position_index", "physical_index"} & set(op.attrs) else KEPT
+        # a regrouping or feature slice moves feature entries only: each (query, key) keeps its entries; a position
+        # index, an axis order or a physical shape may move them across pairs
+        return None if {"position_index", "physical_index", "order", "physical_shape"} & set(op.attrs) else KEPT
 
     def carried(self, op):
         return op.inputs

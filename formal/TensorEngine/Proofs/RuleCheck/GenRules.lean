@@ -183,10 +183,6 @@ private theorem neg_one_ne_one : ¬ ((-1 : Rat) = 1) := by decide
       cases hs : p.sigma <;>
         simp [Gen.residualBranchFactor, eval, holds, Env.flag, Env.var, hn, hf, hp, hs, need, residualFactor]
 
-@[simp] theorem eval_contractKeyCount (env : Env) :
-    eval env Gen.contractKeyCount = pure [env.op.keys.getD Exp.one] := by
-  cases h : env.op.keys <;> simp [Gen.contractKeyCount, eval, Env.attr, h]
-
 /-- A list of `require_le(·, b)`: one recorded requirement per term. -/
 theorem requireAll_run (b : Exp) (ts : List Exp) (s : Effects) :
     (requireAll b ts).run s = .ok (PUnit.unit, { requires := s.requires ++ ts.map (fun a => (a, b)), emits := s.emits }) := by

@@ -57,14 +57,14 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
 import math
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage
 from ..rulelang import semantics
 from ..assumptions import LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, Stated
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono, mono_max, mono_min
 from ..netsor import Outside
 
 if TYPE_CHECKING:
@@ -79,14 +79,30 @@ HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
 KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
 
 
+class PairCounts(NamedTuple):
+    """How the keys each query sees (``keys``) and the queries that see each key (``queries``) grow; ``given``: each
+    stated by the caller (a traced mask's), not derived."""
+    keys: Mono
+    queries: Mono
+    given: tuple[bool, bool] = (False, False)
+
+
 @dataclass(frozen=True)
 class KeyRestriction:
-    """The keys each query sees, out of a pairwise tensor's key positions: how their count grows (None: not derived,
-    ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO` weights an
-    attend skips)."""
-    keys: Mono | None
+    """The (query, key) pairs a pairwise tensor shows, out of its positions: how their counts grow (``pairs``; None:
+    not derived, ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO`
+    weights an attend skips)."""
+    pairs: PairCounts | None
     hidden: str
     why: str = ""
+
+    @property
+    def keys(self) -> Mono | None:
+        return None if self.pairs is None else self.pairs.keys
+
+    @property
+    def queries(self) -> Mono | None:
+        return None if self.pairs is None else self.pairs.queries
 
 
 @dataclass(frozen=True)
@@ -605,6 +621,18 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
+    contracts_pairs: bool = False          # a pairwise contraction: its backward sums over the pairs read
+
+    def pair_inputs(self, op: Op) -> tuple[int, ...]:
+        """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
+        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT`); none: the op
+        reads them itself."""
+        return tuple(range(len(op.inputs))) if self.elementwise or self.hidden_after(op, ZERO) == KEPT else ()
+
+    def pair_restriction(self, op: Op) -> KeyRestriction | None:
+        """The pairs the op itself restricts a read of its output to (a key mask's), None: it restricts none."""
+        return None
+
     def hidden_after(self, op: Op, hidden: str) -> str | None:
         """What the op does to a restricted input's entries held at ``hidden``: `KEPT` (they stay so held and the
         others stay off it, so the `KeyRestriction` passes through; a multiplier of exactly 0 also zeroes visible
@@ -964,22 +992,120 @@ def visible_keys(t) -> KeyRestriction | None:
     return memo[id(t.producer)]
 
 
-def visible_count(t, hidden: str) -> Mono | None:
-    """How the visible keys of ``t`` grow when its hidden entries are held at ``hidden``, None when they are not; a
-    restriction whose count is not derived refuses to be read."""
+def visible_counts(t, hidden: str) -> PairCounts | None:
+    """The pair counts of ``t``'s key restriction when its hidden entries are held at ``hidden``, None when they are
+    not; a restriction whose counts are not derived refuses to be read."""
     restriction = visible_keys(t)
     if restriction is None or restriction.hidden != hidden:
         return None
-    if restriction.keys is None:
+    if restriction.pairs is None:
         raise ValueError(f"the keys of {t.name} are needed: {restriction.why}")
-    return restriction.keys
+    return restriction.pairs
 
 
 def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestriction:
     """The restriction of weights summed or joined along keys from restricted ``parts`` held at ``hidden``: as many keys
-    as the largest part, to leading order (an underived part's restriction stands)."""
-    unknown = next((r for r in parts if r.keys is None), None)
-    return unknown if unknown is not None else KeyRestriction(mono_max([r.keys for r in parts]), hidden)
+    (and queries) as the largest part, to leading order (an underived part's restriction stands)."""
+    unknown = next((r for r in parts if r.pairs is None), None)
+    if unknown is not None:
+        return unknown
+    union = PairCounts(mono_max([r.keys for r in parts]), mono_max([r.queries for r in parts]))
+    if not isinstance(union.keys, Mono) or not isinstance(union.queries, Mono):
+        return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
+                                            "differently by direction")
+    return KeyRestriction(union, hidden)
+
+
+def _reached(t, gradient: bool = True):
+    """The contractions (`Primitive.contracts_pairs`) a read of ``t`` reaches, each with the pairs the key masks on the
+    way show (`Primitive.pair_restriction`; None: every pair; several: the fewest), back through the inputs ops pass
+    pairs from (`Primitive.pair_inputs`; ``gradient``: only those they send a gradient to, `Primitive.backward_zero`)."""
+    from . import of
+    seen, stack = set(), [(t, None)]
+    while stack:
+        x, shown = stack.pop()
+        op = x.producer
+        if op is None or (id(op), shown) in seen:
+            continue
+        seen.add((id(op), shown))
+        primitive = of(op)
+        if primitive.contracts_pairs:
+            yield op, shown
+            continue
+        passed = primitive.pair_inputs(op)
+        stopped = _stopped(op) if gradient and passed else [False] * len(op.inputs)
+        restricted = primitive.pair_restriction(op)
+        if restricted is not None:
+            shown = _tighter(shown, restricted.pairs, op)
+        stack.extend((op.inputs[i], shown) for i in passed if not stopped[i])
+
+
+def _stopped(op) -> list[bool]:
+    """Which of ``op``'s inputs it sends no gradient to (`Primitive.backward_zero`)."""
+    from . import of
+    return of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)[0]
+
+
+def own_counts(op) -> PairCounts:
+    """A contraction's own pair counts (before any read narrowed them)."""
+    return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
+
+
+def contracted_pairs(t) -> PairCounts | None:
+    """The pairs of unrestricted scores ``t``: the largest of their contractions' own counts, None if they reach none."""
+    own = [own_counts(op) for op, _ in _reached(t, gradient=False)]
+    return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
+
+
+def read_by(op) -> None:
+    """Record ``op``'s reads of the contractions behind the inputs it sends a gradient to (`read_pairs`), unless it only
+    passes their pairs on (`Primitive.pair_inputs`)."""
+    from . import of
+    if of(op).pair_inputs(op):
+        return
+    for x, stopped in zip(op.inputs, _stopped(op)):
+        if not stopped:
+            read_pairs(x)
+
+
+def read_pairs(t) -> None:
+    """Record a read of ``t``: each contraction behind it sums its gradient over the union of the pairs its reads see
+    (the largest counts; through key masks their pairs, capped by the contraction's own, else all of them)."""
+    for op, shown in _reached(t):
+        shown = _capped(shown, own_counts(op), op)
+        current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
+                                                                mono_max([op.attrs["queries"], shown.queries]))
+        if not isinstance(current.keys, Mono) or not isinstance(current.queries, Mono):
+            raise ValueError(f"{op.output.name}: its readers' pair counts {current} grow differently by direction")
+        op.own_pairs = own_counts(op)
+        op.attrs.update(keys=current.keys, queries=current.queries)
+
+
+def _capped(shown: PairCounts | None, own: PairCounts, op) -> PairCounts:
+    """A read's pairs capped by the contraction's ``own``, count by count; where a count and its cap grow along
+    different axes, one the caller gave is kept and a derived one fails closed."""
+    if shown is None:
+        return own
+    capped = []
+    for count, bound, given in zip(shown[:2], own[:2], shown.given):
+        least = mono_min([count, bound])
+        if not isinstance(least, Mono) and not given:
+            raise ValueError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by "
+                             "direction")
+        capped.append(least if isinstance(least, Mono) else count)
+    return PairCounts(*capped)
+
+
+def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
+    """The pairs both an outer restriction (``shown``) and a mask's ``counts`` show: the fewest."""
+    if shown is None:
+        return counts
+    tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]),
+                         (shown.given[0] and counts.given[0], shown.given[1] and counts.given[1]))
+    if not isinstance(tighter.keys, Mono) or not isinstance(tighter.queries, Mono):
+        raise ValueError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
+                         "by direction")
+    return tighter
 
 
 def count_attrs(key_count) -> dict:
