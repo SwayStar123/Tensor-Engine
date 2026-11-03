@@ -1210,7 +1210,11 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   init event's bound is vacuous below n ≈ 2⁶⁴ (order-one) and n ≈ 2¹⁵⁸ (small target).
 - [x] `feature_learning`: for η|y| ≤ 1/98304 (both basins), y ≠ 0, one step moves the
   first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η²y² with probability → 1, c ≥ 2⁻³⁸ width-independent (non-lazy SGD).
-- [ ] Several inputs, all-time rates, Adam (`docs/research/uniform_in_time.md` §7–8); lr scaled with duration collapses
+- [x] `adam_uniform_in_time` (gpt-6-pro p8, `Proofs/UniformInTime/Adam/`): the same net under the executed Adam, iid
+  init, |y| ≤ Y, 0 < η ≤ η₀(ε, β₁, Y): uniform-in-time limit; `deterministic` gives |f_t − y| ≤ |f₀ − y| λ^t on an
+  event needing |f₀| ≤ 2⁻³⁵ε/(ε+Y+1) (`event_bad_le` < 1 only for n ≳ 2⁷³ at ε = Y = 1); η₀ ≈ 2⁻⁵³¹³ at ε = Y = 1, β₁ = 0.9. Qualitative
+  (factors and the gap to a practical version: `docs/research/uniform_in_time.md` §9).
+- [ ] Several inputs, all-time rates (`docs/research/uniform_in_time.md` §7–8); lr scaled with duration collapses
   (§6), so this backs the horizon reading at fixed lr only, not `sde`'s duration factors.
 
 ## L4 — fluctuations (Task 55, `claims/clt.py`)
