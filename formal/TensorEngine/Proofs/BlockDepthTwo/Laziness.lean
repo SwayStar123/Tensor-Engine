@@ -45,9 +45,8 @@ lemma localSlope_eq (a χ : ℝ) (A B : Mat n) (x d : Vec n) :
     simp only [tangentBranch]
     ring
   unfold localSlope
-  rw [he, ip_add_right, ip_mv_adjoint, deltaA, deltaB, mv_rank, mv_rank]
-  erw [ip_smul_right, ip_smul_right]
-  rw [ip_self, ip_self, ip_self, ip_self]
+  rw [he, ip_add_right, ip_mv_adjoint, deltaA, deltaB, mv_rank, mv_rank,
+    ip_mul_right, ip_mul_right, ip_self, ip_self, ip_self, ip_self]
   unfold descentMass
   ring
 
@@ -55,9 +54,7 @@ lemma localRemainder_eq (a χ : ℝ) (A B : Mat n) (x d : Vec n) :
     localRemainder a χ A B x d =
       a ^ 2 * χ ^ 2 * Stab.ms x * Stab.ms d * corr A B x d := by
   unfold localRemainder
-  rw [trained_sub_tangent]
-  erw [ip_smul_right]
-  rw [ip_self, ip_self]
+  rw [trained_sub_tangent, ip_mul_right, ip_self, ip_self]
   ring
 
 /-- Exact change of the readout when this block's two parameters are updated and the other blocks are fixed. -/
@@ -68,8 +65,7 @@ lemma localStep_decomp (c a χ : ℝ) (A B : Mat n) (x d : Vec n) :
   rw [block_eq, block_eq]
   change ip d (fun i => x i + c * trainedBranch a χ A B x d x i) -
     ip d (fun i => x i + c * branch A B x i) = _
-  rw [ip_add_right, ip_add_right]
-  erw [ip_smul_right, ip_smul_right]
+  rw [ip_add_right, ip_add_right, ip_mul_right, ip_mul_right]
   unfold localSlope localRemainder
   rw [← ip_sub_right, ← ip_sub_right]
   ring

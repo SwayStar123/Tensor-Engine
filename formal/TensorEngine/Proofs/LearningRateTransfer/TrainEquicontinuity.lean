@@ -81,14 +81,14 @@ lemma backprop_history (ht : t ≤ T) (i : Fin n) : backprop act dact dl T t n W
   simp_rw [h1, hs.1, delta, tInv_delta2 (s.isLt.le.trans ht) hs]
 
 lemma h1_zero : h1 act dact dl T 0 n Ws η =
-    gaussianColumn Ws ⟨1, by unfold tK bsz; omega⟩ := by
+    gaussianColumn Ws ⟨1, by unfold tK bsz <;> omega⟩ := by
   have h := tG_zero_eq_gaussianColumn act dact dl η T n Ws
   funext i
   simpa only [h1, tState, netH1_apply, Fin.sum_univ_two, Matrix.cons_val_zero,
     Matrix.cons_val_one, Matrix.cons_val_fin_one, mul_one, mul_zero, add_zero] using congrFun h i
 
 lemma readout_zero : readout act dact dl T 0 n Ws η =
-    gaussianColumn Ws ⟨2, by unfold tK bsz; omega⟩ :=
+    gaussianColumn Ws ⟨2, by unfold tK bsz <;> omega⟩ :=
   tG_one_eq_gaussianColumn act dact dl η T n Ws
 
 structure StateRegular (I : Set ℝ) (t : ℕ) : Prop where
@@ -132,10 +132,10 @@ theorem regular_of_envelopes {I : Set ℝ} (hI : IsCompact I) {κ b : ℝ}
       | zero =>
         constructor
         · exact (MsEquicont.constant (fun n Ws => gaussianColumn Ws
-            (⟨1, by unfold tK bsz; omega⟩ : Fin (tK T + 1)))).congr
+            (⟨1, by unfold tK bsz <;> omega⟩ : Fin (tK T + 1)))).congr
             (fun n Ws η _ => (h1_zero act dact dl T n Ws η).symm)
         · exact (MsEquicont.constant (fun n Ws => gaussianColumn Ws
-            (⟨2, by unfold tK bsz; omega⟩ : Fin (tK T + 1)))).congr
+            (⟨2, by unfold tK bsz <;> omega⟩ : Fin (tK T + 1)))).congr
             (fun n Ws η _ => (readout_zero act dact dl T n Ws η).symm)
       | succ s =>
         have hs : s < T := Nat.lt_of_succ_le ht

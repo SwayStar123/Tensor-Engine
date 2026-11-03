@@ -55,7 +55,7 @@ theorem tState_readout_uniformEmpUI (hb : 0 ≤ b) :
       (tState act dact dl η T Ws t).2.2) := by
   apply UniformEmpUI.of_abs_le_on_event (V := fun n Ws => initialV Ws)
     (E := fun n => {Ws : Idx (tK T + 1) n → ℝ | ¬ initialGood Ws})
-    (cBound_nonneg hκ hb t) (gaussianColumn_empUI ⟨2, by unfold tK bsz; omega⟩)
+    (cBound_nonneg hκ hb t) (gaussianColumn_empUI ⟨2, by unfold tK bsz <;> omega⟩)
     (initialGood_bad_limit T)
   intro n Ws hg η hη i
   have hn : 0 < n := Nat.zero_lt_of_lt i.isLt

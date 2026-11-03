@@ -32,7 +32,7 @@ theorem executed_adaptive_limit {act dact dl : ℝ → ℝ} {B : ℝ}
       exact avgStab_tPsi_param ha hd hB hl.continuous T
         (Fin.cons η0 (fun c : Fin k => momStar (tMat T) (tTr T) (fun _ => 1)
           (tPhi act dact dl η0 T) (tPsi act dact dl η0 T) (tK T) c)))
-    (outIdx T t) (idx_lt_tK T (by unfold bsz; omega) ht).le
+    (outIdx T t) (idx_lt_tK T (by unfold bsz <;> omega) ht).le
   exact CvP.congr (fun n Ws => (tState_out (act := act) (dact := dact) (dl := dl)
     (η := ηn n Ws) (Ws := Ws) ht).1.symm) h
 

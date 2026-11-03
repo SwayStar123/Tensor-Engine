@@ -166,7 +166,7 @@ theorem step_w_opNorm {act dact dl : ℝ → ℝ} {κ D V K b η : ℝ}
   ring
 
 abbrev initialV {T n : ℕ} (Ws : Idx (tK T + 1) n → ℝ) : Fin n → ℝ :=
-  gaussianColumn Ws ⟨2, by unfold tK bsz; omega⟩
+  gaussianColumn Ws ⟨2, by unfold tK bsz <;> omega⟩
 
 section Train
 
@@ -250,7 +250,7 @@ def initialGood {T n : ℕ} (Ws : Idx (tK T + 1) n → ℝ) : Prop :=
 theorem initialGood_bad_limit (T : ℕ) :
     Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ¬ initialGood Ws}) atTop (𝓝 0) := by
   have hv := gaussianColumn_ms_limit (M := tK T + 1)
-    ⟨2, by unfold tK bsz; omega⟩ 1 (by norm_num)
+    ⟨2, by unfold tK bsz <;> omega⟩ 1 (by norm_num)
   have hw := opNormBoundC_eight (tK T + 1) (0 : Fin (tK T + 1))
   refine tendsto_measure_zero_of_subset (fun n Ws h => ?_) hw hv
   by_cases hW : OpNormLe (fun i j => blk Ws 0 i j / Real.sqrt n) 8

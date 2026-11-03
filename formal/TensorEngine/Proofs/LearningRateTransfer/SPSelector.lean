@@ -53,10 +53,6 @@ def gaussianMinArgmin (n : ℕ) (Ws : Idx 13 n → ℝ) : ℝ :=
 theorem gaussianArgmin_measurable (n : ℕ) : Measurable (gaussianArgmin n) :=
   measurable_maxArgmin (by norm_num) (continuous_initLoss n)
 
-theorem gaussianArgmin_isArgmin (n : ℕ) (Ws : Idx 13 n → ℝ) :
-    IsArgminOn (initLoss n Ws) 0 2 (gaussianArgmin n Ws) :=
-  maxArgmin_isArgmin (by norm_num) (continuous_initLoss n) Ws
-
 theorem gaussianMinArgmin_measurable (n : ℕ) : Measurable (gaussianMinArgmin n) :=
   measurable_minArgmin (by norm_num) (continuous_initLoss n)
 
@@ -157,7 +153,6 @@ theorem gaussian_sp_argmin_selection_contrast :
 end TensorEngine.LearningRateTransfer.SP
 
 #print axioms TensorEngine.LearningRateTransfer.SP.gaussianArgmin_measurable
-#print axioms TensorEngine.LearningRateTransfer.SP.gaussianArgmin_isArgmin
 #print axioms TensorEngine.LearningRateTransfer.SP.gaussianArgmin_ge_of_large_root
 #print axioms TensorEngine.LearningRateTransfer.SP.gaussianMinArgmin_measurable
 #print axioms TensorEngine.LearningRateTransfer.SP.gaussianMinArgmin_isArgmin

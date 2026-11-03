@@ -35,6 +35,9 @@ lemma ip_smul_left (r : ℝ) (a b : Fin n → ℝ) : ip (r • a) b = r * ip a b
 lemma ip_smul_right (r : ℝ) (a b : Fin n → ℝ) : ip a (r • b) = r * ip a b := by
   rw [ip_comm, ip_smul_left, ip_comm]
 
+lemma ip_mul_right (s : ℝ) (x y : Fin n → ℝ) : ip x (fun i => s * y i) = s * ip x y :=
+  ip_smul_right s x y
+
 lemma ip_sum_left {ι : Type*} (S : Finset ι) (f : ι → Fin n → ℝ) (b : Fin n → ℝ) :
     ip (∑ s ∈ S, f s) b = ∑ s ∈ S, ip (f s) b := by
   simp only [ip, Finset.sum_apply, sum_mul, ← sum_div]

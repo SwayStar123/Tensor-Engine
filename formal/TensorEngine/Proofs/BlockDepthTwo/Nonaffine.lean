@@ -40,9 +40,7 @@ lemma netOut_pair_secondDifference (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u 
   simp only [vary_zero, zero_mul, add_zero] at hbase
   rw [netOut_varyAB c L A B u v hl VA VB 1,
     netOut_varyAB c L A B u v hl VA VB (-1), hbase]
-  simp only [ip_block_expand, branch_pair_path, ip_add_right]
-  erw [ip_smul_right 1, ip_smul_right (1 ^ 2), ip_smul_right (-1), ip_smul_right ((-1) ^ 2)]
-  simp only [ip_add_right]
+  simp only [ip_block_expand, branch_pair_path, ip_add_right, ip_mul_right]
   ring
 
 /-- Nonzero incoming and outgoing signals witness finite-width nonlinearity in the parameter pair.
@@ -58,9 +56,7 @@ theorem netOut_pair_nonaffine (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : V
   have h := netOut_pair_secondDifference c L A B u v hl
     (rank 1 (netX c A B u l) (netX c A B u l))
     (rank 1 (downstream c L A B v l) (netX c A B u l))
-  simp only [mv_rank] at h
-  erw [ip_smul_right, ip_smul_right] at h
-  simp only [ip_self, one_mul] at h
+  simp only [mv_rank, ip_mul_right, ip_self, one_mul] at h
   have hnonzero : 2 * c * (Stab.ms (netX c A B u l) * Stab.ms (netX c A B u l) *
       Stab.ms (downstream c L A B v l)) ≠ 0 := by
     exact mul_ne_zero (mul_ne_zero (by norm_num) hc)

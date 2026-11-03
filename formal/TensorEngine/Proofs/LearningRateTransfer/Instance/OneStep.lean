@@ -586,7 +586,7 @@ lemma G_increment_abs (s t : ℝ) : (∫ w, |G s w - G t w| ∂columnLaw) ≤ |s
   nlinarith [G_increment_sq s t, sq_abs (s - t), abs_nonneg (s - t)]
 
 lemma k_bound (s : ℝ) : |C s + D s| ≤ 2 := by
-  have hd : |D s| ≤ 1 := by rw [abs_of_nonneg (D_bounds s).1]; exact (D_bounds s).2
+  have hd : |D s| ≤ 1 := (abs_of_nonneg (D_bounds s).1).trans_le (D_bounds s).2
   exact (abs_add_le _ _).trans (by linarith [C_bound s])
 
 lemma k_lipschitz (s t : ℝ) : |(C s + D s) - (C t + D t)| ≤ 3 * |s - t| := by
@@ -702,7 +702,7 @@ lemma weighted_integral_difference {Ω : Type*} [MeasurableSpace Ω] {μ : Measu
 
 lemma rowD_difference (s t : ℝ) :
     |rowD s - rowD t| ≤ 2 * ∫ w, |Hplus s w - Hplus t w| ∂rowLaw :=
-  weighted_integral_difference (fun w => by rw [abs_of_nonneg (d_bounds _).1]; exact (d_bounds _).2)
+  weighted_integral_difference (fun w => (abs_of_nonneg (d_bounds _).1).trans_le (d_bounds _).2)
     d_lipschitz (integrable_rowD s) (integrable_rowD t) (integrable_Hplus_difference s t)
 
 lemma rowC_difference (s t : ℝ) :
@@ -760,7 +760,7 @@ theorem gaussian_stein_tanh (a b : ℝ) :
       (fun v => (Real.abs_tanh_lt_one _).le)
   have hd : Integrable (fun v : ℝ => d (a + b * v)) γ :=
     integrable_bounded (B := 1) (continuous_d.comp hc).measurable.aestronglyMeasurable
-      (fun v => by rw [abs_of_nonneg (d_bounds _).1]; exact (d_bounds _).2)
+      (fun v => (abs_of_nonneg (d_bounds _).1).trans_le (d_bounds _).2)
   have hxf : Integrable (fun v : ℝ => v * Real.tanh (a + b * v)) γ :=
     ((memLp_id_gaussianReal (μ := 0) (v := 1) 2).integrable one_le_two).mul_bdd
       (continuous_tanh'.comp hc).measurable.aestronglyMeasurable
@@ -975,8 +975,12 @@ private lemma small_target_of_coefficient_control (B : ℝ → ℝ)
   change (ηStar / 512) * B (ηStar / 512) = 1 / 512 at hroot
   have hinterior : ηStar ∈ Set.Ioo (1 / 2 : ℝ) 2 := by
     constructor
-    · exact lt_of_le_of_ne hStar.1 (fun h => by subst ηStar; linarith)
-    · exact lt_of_le_of_ne hStar.2 (fun h => by subst ηStar; linarith)
+    · exact lt_of_le_of_ne hStar.1 (fun h => by
+        subst ηStar
+        linarith)
+    · exact lt_of_le_of_ne hStar.2 (fun h => by
+        subst ηStar
+        linarith)
   refine ⟨ηStar, hinterior, hroot, ?_⟩
   intro η hη
   have hsep : (1 / 1024 : ℝ) * |η - ηStar| ≤ |(η / 512) * B (η / 512) - 1 / 512| := by
@@ -1016,7 +1020,9 @@ theorem one_step_unique_minimizer :
         (1 / 2097152 : ℝ) * (η - ηStar) ^ 2 ≤ (F (η / 512) - 1 / 512) ^ 2 / 2 ∧
         (F (ηStar / 512) - 1 / 512) ^ 2 / 2 ≤ (F (η / 512) - 1 / 512) ^ 2 / 2 ∧
         ((F (η / 512) - 1 / 512) ^ 2 / 2 = (F (ηStar / 512) - 1 / 512) ^ 2 / 2 → η = ηStar) := by
-  have h0 : 2 / 3 ≤ A 0 ∧ A 0 ≤ 1 := by rw [A_zero]; exact K_bounds
+  have h0 : 2 / 3 ≤ A 0 ∧ A 0 ≤ 1 := by
+    rw [A_zero]
+    exact K_bounds
   have hLip : ∀ s ∈ Set.Icc (0 : ℝ) (1 / 256), ∀ t ∈ Set.Icc (0 : ℝ) (1 / 256),
       |A s - A t| ≤ 20 * |s - t| := by
     intro s _ t ht
@@ -1024,8 +1030,12 @@ theorem one_step_unique_minimizer :
     rw [abs_of_nonneg ht.1]
     linarith [ht.2]
   obtain ⟨ηStar, hStar, hroot, hrest⟩ := small_target_of_coefficient_control A h0 hLip
-  have hF : F (ηStar / 512) = 1 / 512 := by rw [F_factor]; exact hroot
-  have hloss : (F (ηStar / 512) - 1 / 512) ^ 2 / 2 = 0 := by rw [hF]; norm_num
+  have hF : F (ηStar / 512) = 1 / 512 := by
+    rw [F_factor]
+    exact hroot
+  have hloss : (F (ηStar / 512) - 1 / 512) ^ 2 / 2 = 0 := by
+    rw [hF]
+    norm_num
   refine ⟨ηStar, hStar, hF, ?_⟩
   intro η hη
   obtain ⟨hsep, hgrowth, hzero⟩ := hrest η hη

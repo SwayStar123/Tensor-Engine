@@ -92,7 +92,7 @@ lemma netVariation_readout (c : ℝ) (L : ℕ) (A B VA VB : ℕ → Mat n) (u v 
       ext i
       ring
     rw [he]
-    erw [ip_smul_right]
+    rw [ip_mul_right]
     ring
   change -ip v (netVariation c A B VA VB u L) =
     ∑ l ∈ range L, c * ip (downstream c L A B v l)
