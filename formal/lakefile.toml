@@ -16,6 +16,13 @@ roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsRea
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures", "TensorEngine.Proofs.Sched3.LowerTail",
          "TensorEngine.Rules.Protocol"]
 
+# The two-step certificate's analysis and checker (not a default target: its certificate is built by the train).
+[[lean_lib]]
+name = "TwoStepCert"
+roots = ["TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Quadrature",
+         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Ledger",
+         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Programs"]
+
 # Float evaluation of the executable ops (TensorEngine/Ops.lean and TensorEngine/Ops/<Area>.lean import
 # only Lean core, so these link without Mathlib's object code); used by tests/test_lean_differential*.py.
 # PrimCheck.Parse is the shared parser; each executable is one area's ops.
