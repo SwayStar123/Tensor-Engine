@@ -21,7 +21,8 @@ MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep"
 NS = "TensorEngine.LearningRateTransfer.Instance.TwoStep.Check"
 FILE_COST = 600  # modelled kernel seconds per certificate module
 
-# program → (Lean split name, fixed params, wide params of its derivative program or None)
+# program → (Lean split name, fixed params, wide params of its derivative program or None); the shipped channels'
+# box lengths and wide sets (tests/test_two_step_cert.py)
 SPLITS = {"qProg": ("q", 0, None), "betaProg": ("beta", 1, None), "chiProg": ("chi", 1, None),
           "innerProg": ("inner", 2, None), "rowProg": ("row", 5, ts.ROW_WIDE), "colProg": ("col", 11, ts.COL_WIDE),
           "finProg": ("fin", 14, ts.FIN_WIDE)}
@@ -169,7 +170,7 @@ def chain(ch) -> str:
     if isinstance(ch, ts.Chan):
         return f"{ch.name}.chainOk {sp[0]}.outs = true"
     wide = f"[{', '.join(map(str, ch.wide))}]"
-    extra = "" if ch.prog != "rowProg" else f" {sp[0]}.outs {sp[1]}.outs"
+    extra = "" if ts.plane(ch.prog, len(ch.box)) else f" {sp[0]}.outs {sp[1]}.outs"
     return f"{ch.name}.chainOk {ch.name}_box {ch.name}_cbox {wide}{extra} = true"
 
 

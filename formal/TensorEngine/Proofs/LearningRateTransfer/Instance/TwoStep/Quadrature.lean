@@ -1,8 +1,11 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Quadrature
 
-/-! Quadrature inputs of the two-step certificate: Simpson's rule with a fourth-derivative bound (`simpson_rule`), its
-tensor product on a rectangle (`simpson_rule₂`), the flat rule on a rectangle (`flat_rule₂`), and Gaussian tails of
-integrands with quadratic envelopes in one and two dimensions (`gaussian_tail_poly`, `gaussian_tail_poly₂`). -/
+/-! Quadrature inputs of the two-step certificate: two-point Gauss–Legendre with a fourth-derivative bound
+(`gauss_legendre_rule`), the tensor product of any such rule on a rectangle (`Rule4.tensor`, for Gauss–Legendre
+`gauss_legendre_rule₂`), the flat rule on a rectangle (`flat_rule₂`; on an interval it is `Window.Check.flatOf_mem`),
+and Gaussian tails of integrands with quadratic envelopes in one and two dimensions (`gaussian_tail_poly`,
+`gaussian_tail_poly₂`) with their constants at radius 8 and envelope 32 (`tail_poly_eight_le`,
+`tail_poly₂_eight_le`). -/
 
 open MeasureTheory ProbabilityTheory Set
 open TensorEngine.Ops TensorEngine.Gelu
@@ -13,7 +16,7 @@ namespace TensorEngine.LearningRateTransfer.Instance.TwoStep
 
 open Window
 
-/-! ### Simpson's rule -/
+/-! ### Two-point Gauss–Legendre -/
 
 /-- Integrating a derivative bound c sᵏ from a zero at 0. -/
 lemma abs_le_of_hasDerivAt {G G' : ℝ → ℝ} {h c t : ℝ} {k : ℕ} (h0 : G 0 = 0)
@@ -31,21 +34,40 @@ lemma abs_le_of_hasDerivAt {G G' : ℝ → ℝ} {h c t : ℝ} {k : ℕ} (h0 : G 
     (fun s hs => by simpa [Real.norm_eq_abs] using hb s ⟨hs.1, hs.2.le.trans ht.2⟩) ⟨ht.1, le_rfl⟩
   simpa [Real.norm_eq_abs] using this
 
-/-- Simpson's rule with a fourth-derivative bound, by the symmetric error E(t) on [m − t, m + t]:
-    E(0) = E′(0) = E″(0) = 0 and |E‴(t)| ≤ 2M t²/3. -/
-theorem simpson_rule {f f₁ f₂ f₃ f₄ : ℝ → ℝ} {l r M : ℝ} (hlr : l ≤ r)
+/-- Two-point Gauss–Legendre with a fourth-derivative bound, by the symmetric error E(t) on [m − t, m + t] with nodes
+    m ∓ t/√3: E(0) = E′(0) = E″(0) = 0 and |E‴(t)| ≤ 4M t²/9, from one-sided Taylor remainders of f″ at m ± t/√3. -/
+theorem gauss_legendre_rule {f f₁ f₂ f₃ f₄ : ℝ → ℝ} {l r M : ℝ} (hlr : l ≤ r)
     (h₁ : ∀ x ∈ Icc l r, HasDerivAt f (f₁ x) x) (h₂ : ∀ x ∈ Icc l r, HasDerivAt f₁ (f₂ x) x)
     (h₃ : ∀ x ∈ Icc l r, HasDerivAt f₂ (f₃ x) x) (h₄ : ∀ x ∈ Icc l r, HasDerivAt f₃ (f₄ x) x)
     (hM : ∀ x ∈ Icc l r, |f₄ x| ≤ M) :
-    |(∫ x in l..r, f x) - (r - l) / 6 * (f l + 4 * f ((l + r) / 2) + f r)| ≤ M * (r - l) ^ 5 / 2880 := by
+    |(∫ x in l..r, f x) - (r - l) / 2 * (f ((l + r) / 2 - (r - l) / (2 * Real.sqrt 3)) +
+      f ((l + r) / 2 + (r - l) / (2 * Real.sqrt 3)))| ≤ M * (r - l) ^ 5 / 4320 := by
   set m := (l + r) / 2 with hm
   set h := (r - l) / 2 with hh
+  set c := (Real.sqrt 3)⁻¹ with hc
+  have hc0 : 0 < c := by positivity
+  have hc2 : c ^ 2 = 1 / 3 := by
+    rw [hc, inv_pow, Real.sq_sqrt (by norm_num)]
+    norm_num
+  have hc1 : c ≤ 3 / 4 := by nlinarith
+  have hct : ∀ t ∈ Icc 0 h, 0 ≤ c * t ∧ c * t ≤ t := fun t ht =>
+    ⟨mul_nonneg hc0.le ht.1, by nlinarith [mul_nonneg (by linarith : (0 : ℝ) ≤ 1 - c) ht.1]⟩
   have hp : ∀ t ∈ Icc 0 h, m + t ∈ Icc l r := fun t ht => ⟨by linarith [ht.1], by linarith [ht.2]⟩
   have hn : ∀ t ∈ Icc 0 h, m - t ∈ Icc l r := fun t ht => ⟨by linarith [ht.2], by linarith [ht.1]⟩
+  have hpc : ∀ t ∈ Icc 0 h, m + c * t ∈ Icc l r := fun t ht =>
+    ⟨by linarith [ht.1, (hct t ht).1], by linarith [ht.2, (hct t ht).2]⟩
+  have hnc : ∀ t ∈ Icc 0 h, m - c * t ∈ Icc l r := fun t ht =>
+    ⟨by linarith [ht.2, (hct t ht).2], by linarith [ht.1, (hct t ht).1]⟩
   have dp : ∀ {g g' : ℝ → ℝ}, (∀ x ∈ Icc l r, HasDerivAt g (g' x) x) → ∀ t ∈ Icc 0 h,
       HasDerivAt (fun t => g (m + t)) (g' (m + t)) t := fun hg t ht => (hg _ (hp t ht)).comp_const_add m t
   have dn : ∀ {g g' : ℝ → ℝ}, (∀ x ∈ Icc l r, HasDerivAt g (g' x) x) → ∀ t ∈ Icc 0 h,
       HasDerivAt (fun t => g (m - t)) (-g' (m - t)) t := fun hg t ht => (hg _ (hn t ht)).comp_const_sub m t
+  have dpc : ∀ {g g' : ℝ → ℝ}, (∀ x ∈ Icc l r, HasDerivAt g (g' x) x) → ∀ t ∈ Icc 0 h,
+      HasDerivAt (fun t => g (m + c * t)) (c * g' (m + c * t)) t := fun hg t ht =>
+    ((hg _ (hpc t ht)).comp t (((hasDerivAt_id t).const_mul c).const_add m)).congr_deriv (by simp [mul_comm])
+  have dnc : ∀ {g g' : ℝ → ℝ}, (∀ x ∈ Icc l r, HasDerivAt g (g' x) x) → ∀ t ∈ Icc 0 h,
+      HasDerivAt (fun t => g (m - c * t)) (-(c * g' (m - c * t))) t := fun hg t ht =>
+    ((hg _ (hnc t ht)).comp t (((hasDerivAt_id t).const_mul c).const_sub m)).congr_deriv (by simp [mul_comm])
   -- f extended continuously off [l, r], so that its primitive Φ is differentiable everywhere
   have hfc : ContinuousOn f (Icc l r) := fun x hx => (h₁ x hx).continuousAt.continuousWithinAt
   set fe := IccExtend hlr ((Icc l r).domRestrict f)
@@ -53,43 +75,63 @@ theorem simpson_rule {f f₁ f₂ f₃ f₄ : ℝ → ℝ} {l r M : ℝ} (hlr : 
   have hfe_eq : ∀ x ∈ Icc l r, fe x = f x := fun x hx => IccExtend_of_mem hlr _ hx
   set Φ := fun u => ∫ x in m..u, fe x
   have hΦ : ∀ u, HasDerivAt Φ (fe u) u := fun u => (hfe.integral_hasStrictDerivAt m u).hasDerivAt
-  set E := fun t => Φ (m + t) - Φ (m - t) - t / 3 * (f (m - t) + 4 * f m + f (m + t))
-  set E₁ := fun t => 2 / 3 * (f (m + t) + f (m - t)) - 4 / 3 * f m - t / 3 * (f₁ (m + t) - f₁ (m - t))
-  set E₂ := fun t => 1 / 3 * (f₁ (m + t) - f₁ (m - t)) - t / 3 * (f₂ (m + t) + f₂ (m - t))
-  set E₃ := fun t => -(t / 3 * (f₃ (m + t) - f₃ (m - t)))
+  set E := fun t => Φ (m + t) - Φ (m - t) - t * (f (m - c * t) + f (m + c * t))
+  set E₁ := fun t => f (m + t) + f (m - t) - (f (m - c * t) + f (m + c * t)) -
+    t * (c * f₁ (m + c * t) - c * f₁ (m - c * t))
+  set E₂ := fun t => f₁ (m + t) - f₁ (m - t) - 2 * c * (f₁ (m + c * t) - f₁ (m - c * t)) -
+    t * c ^ 2 * (f₂ (m + c * t) + f₂ (m - c * t))
+  set E₃ := fun t => f₂ (m + t) + f₂ (m - t) - 3 * c ^ 2 * (f₂ (m + c * t) + f₂ (m - c * t)) -
+    t * c ^ 3 * (f₃ (m + c * t) - f₃ (m - c * t))
   have hE : ∀ t ∈ Icc 0 h, HasDerivAt E (E₁ t) t := fun t ht => by
     have := (((hΦ (m + t)).comp_const_add m t).sub ((hΦ (m - t)).comp_const_sub m t)).sub
-      (((hasDerivAt_id t).div_const 3).mul (((dn h₁ t ht).add_const (4 * f m)).add (dp h₁ t ht)))
+      ((hasDerivAt_id t).mul ((dnc h₁ t ht).add (dpc h₁ t ht)))
     refine this.congr_deriv ?_
     simp only [E₁, id, Pi.add_apply, hfe_eq _ (hp t ht), hfe_eq _ (hn t ht)]
     ring
   have hE₁ : ∀ t ∈ Icc 0 h, HasDerivAt E₁ (E₂ t) t := fun t ht => by
-    have := ((((dp h₁ t ht).add (dn h₁ t ht)).const_mul (2 / 3)).sub_const (4 / 3 * f m)).sub
-      (((hasDerivAt_id t).div_const 3).mul ((dp h₂ t ht).sub (dn h₂ t ht)))
+    have := (((dp h₁ t ht).add (dn h₁ t ht)).sub ((dnc h₁ t ht).add (dpc h₁ t ht))).sub
+      ((hasDerivAt_id t).mul (((dpc h₂ t ht).const_mul c).sub ((dnc h₂ t ht).const_mul c)))
     refine this.congr_deriv ?_
     simp only [E₂, id, Pi.sub_apply]
     ring
   have hE₂ : ∀ t ∈ Icc 0 h, HasDerivAt E₂ (E₃ t) t := fun t ht => by
-    have := (((dp h₂ t ht).sub (dn h₂ t ht)).const_mul (1 / 3)).sub
-      (((hasDerivAt_id t).div_const 3).mul ((dp h₃ t ht).add (dn h₃ t ht)))
+    have := (((dp h₂ t ht).sub (dn h₂ t ht)).sub (((dpc h₂ t ht).sub (dnc h₂ t ht)).const_mul (2 * c))).sub
+      (((hasDerivAt_id t).mul_const (c ^ 2)).mul ((dpc h₃ t ht).add (dnc h₃ t ht)))
     refine this.congr_deriv ?_
     simp only [E₃, id, Pi.add_apply]
     ring
-  have hb₃ : ∀ t ∈ Icc 0 h, |E₃ t| ≤ 2 * M / 3 * t ^ 2 := fun t ht => by
-    have hmvt := (convex_Icc l r).norm_image_sub_le_of_norm_hasDerivWithin_le (f := f₃) (f' := f₄) (C := M)
-      (fun z hz => (h₄ z hz).hasDerivWithinAt) (fun z hz => by simpa using hM z hz) (hn t ht) (hp t ht)
-    have e : m + t - (m - t) = 2 * t := by ring
-    rw [Real.norm_eq_abs, Real.norm_eq_abs, e, abs_of_nonneg (by linarith [ht.1] : (0 : ℝ) ≤ 2 * t)] at hmvt
-    simp only [E₃, abs_neg, abs_mul, abs_div, abs_of_nonneg ht.1, abs_of_pos (by norm_num : (0 : ℝ) < 3)]
-    nlinarith [ht.1]
-  have hb₂ : ∀ t ∈ Icc 0 h, |E₂ t| ≤ 2 * M / 9 * t ^ 3 := fun t ht => by
+  have hb₃ : ∀ t ∈ Icc 0 h, |E₃ t| ≤ 4 * M / 9 * t ^ 2 := fun t ht => by
+    have hA := taylor_remainder (f := f₂) (f₁ := f₃) (f₂ := f₄) (b := r) (x := m + t)
+      (fun y hy => h₃ y ⟨(hpc t ht).1.trans hy.1, hy.2⟩) (fun y hy => h₄ y ⟨(hpc t ht).1.trans hy.1, hy.2⟩)
+      (fun y hy => hM y ⟨(hpc t ht).1.trans hy.1, hy.2⟩) ⟨by linarith [(hct t ht).2], (hp t ht).2⟩
+    have hB := taylor_remainder_left (f := f₂) (f₁ := f₃) (f₂ := f₄) (l := l) (x := m - t)
+      (fun y hy => h₃ y ⟨hy.1, hy.2.trans (hnc t ht).2⟩) (fun y hy => h₄ y ⟨hy.1, hy.2.trans (hnc t ht).2⟩)
+      (fun y hy => hM y ⟨hy.1, hy.2.trans (hnc t ht).2⟩) ⟨(hn t ht).1, by linarith [(hct t ht).2]⟩
+    have hD := (convex_Icc l r).norm_image_sub_le_of_norm_hasDerivWithin_le (f := f₃) (f' := f₄) (C := M)
+      (fun z hz => (h₄ z hz).hasDerivWithinAt) (fun z hz => by simpa using hM z hz) (hnc t ht) (hpc t ht)
+    have e : m + c * t - (m - c * t) = 2 * c * t := by ring
+    rw [Real.norm_eq_abs, Real.norm_eq_abs, e, abs_of_nonneg (show 0 ≤ 2 * c * t by linarith [(hct t ht).1])] at hD
+    have hk : 0 ≤ (1 - c - c ^ 3) * t := mul_nonneg (by nlinarith) ht.1
+    have key : E₃ t = (f₂ (m + t) - f₂ (m + c * t) - f₃ (m + c * t) * (m + t - (m + c * t))) +
+        (f₂ (m - t) - f₂ (m - c * t) - f₃ (m - c * t) * (m - t - (m - c * t))) +
+        (1 - c - c ^ 3) * t * (f₃ (m + c * t) - f₃ (m - c * t)) := by
+      simp only [E₃]
+      linear_combination (-3 * (f₂ (m + c * t) + f₂ (m - c * t))) * hc2
+    have hsum : M * (m + t - (m + c * t)) ^ 2 / 2 + M * (m - t - (m - c * t)) ^ 2 / 2 +
+        (1 - c - c ^ 3) * t * (M * (2 * c * t)) = 4 * M / 9 * t ^ 2 := by
+      linear_combination (-M * t ^ 2 * (5 / 3 + 2 * c ^ 2)) * hc2
+    rw [key, ← hsum]
+    refine (abs_add_three _ _ _).trans (add_le_add (add_le_add hA hB) ?_)
+    rw [abs_mul, abs_of_nonneg hk]
+    exact mul_le_mul_of_nonneg_left hD hk
+  have hb₂ : ∀ t ∈ Icc 0 h, |E₂ t| ≤ 4 * M / 27 * t ^ 3 := fun t ht => by
     refine (abs_le_of_hasDerivAt (k := 2) (by simp [E₂]) hE₂ hb₃ ht).trans_eq ?_
     push_cast
     ring
   have hE₁0 : E₁ 0 = 0 := by
-    simp only [E₁, add_zero, sub_zero]
+    simp only [E₁, add_zero, sub_zero, mul_zero, zero_mul]
     ring
-  have hb₁ : ∀ t ∈ Icc 0 h, |E₁ t| ≤ M / 18 * t ^ 4 := fun t ht => by
+  have hb₁ : ∀ t ∈ Icc 0 h, |E₁ t| ≤ M / 27 * t ^ 4 := fun t ht => by
     refine (abs_le_of_hasDerivAt (k := 3) hE₁0 hE₁ hb₂ ht).trans_eq ?_
     push_cast
     ring
@@ -101,43 +143,22 @@ theorem simpson_rule {f f₁ f₂ f₃ f₄ : ℝ → ℝ} {l r M : ℝ} (hlr : 
   have er : m + h = r := by
     rw [hm, hh]
     ring
+  have hch : c * h = (r - l) / (2 * Real.sqrt 3) := by
+    rw [hc, hh]
+    ring
   have hint : (∫ x in l..r, f x) = Φ r - Φ l := by
     rw [intervalIntegral.integral_interval_sub_left (hfe.intervalIntegrable _ _) (hfe.intervalIntegrable _ _)]
     exact intervalIntegral.integral_congr fun x hx => (hfe_eq x (by rwa [uIcc_of_le hlr] at hx)).symm
-  have hEh : E h = (∫ x in l..r, f x) - (r - l) / 6 * (f l + 4 * f m + f r) := by
-    simp only [E, el, er, hint]
-    rw [hh]
-    ring
+  have hEh : E h = (∫ x in l..r, f x) -
+      h * (f (m - (r - l) / (2 * Real.sqrt 3)) + f (m + (r - l) / (2 * Real.sqrt 3))) := by
+    simp only [E, el, er, hint, hch]
   rw [← hEh]
   refine hb.trans_eq ?_
   rw [hh]
   push_cast
   ring
 
-/-! ### The tensor-product Simpson rule and the flat rule on a rectangle -/
-
-/-- The Simpson weights (r − l)/6 · (1, 4, 1). -/
-def simpsonW (l r : ℝ) : Fin 3 → ℝ := ![(r - l) / 6, 2 * (r - l) / 3, (r - l) / 6]
-
-/-- The Simpson nodes l, (l + r)/2, r. -/
-def simpsonX (l r : ℝ) : Fin 3 → ℝ := ![l, (l + r) / 2, r]
-
-lemma simpsonW_nonneg {l r : ℝ} (hlr : l ≤ r) (i : Fin 3) : 0 ≤ simpsonW l r i := by
-  have : 0 ≤ r - l := sub_nonneg.mpr hlr
-  fin_cases i <;> simp [simpsonW] <;> linarith
-
-lemma sum_simpsonW (l r : ℝ) : ∑ i, simpsonW l r i = r - l := by
-  simp [simpsonW, Fin.sum_univ_three]
-  ring
-
-lemma simpsonX_mem {l r : ℝ} (hlr : l ≤ r) (i : Fin 3) : simpsonX l r i ∈ Icc l r := by
-  fin_cases i <;> simp [simpsonX, hlr]
-  constructor <;> linarith
-
-lemma simpson_sum (g : ℝ → ℝ) (l r : ℝ) :
-    ∑ i, simpsonW l r i * g (simpsonX l r i) = (r - l) / 6 * (g l + 4 * g ((l + r) / 2) + g r) := by
-  simp [simpsonW, simpsonX, Fin.sum_univ_three]
-  ring
+/-! ### Tensor products of a rule on a rectangle, and the flat rule -/
 
 /-- g has a HasDerivAt chain g₁ … g₄ on [l, r] with |g₄| ≤ M. -/
 def Deriv4Bound (g : ℝ → ℝ) (l r M : ℝ) : Prop :=
@@ -148,23 +169,28 @@ lemma Deriv4Bound.continuousOn {g : ℝ → ℝ} {l r M : ℝ} (h : Deriv4Bound 
   obtain ⟨g₁, -, -, -, h₁, -⟩ := h
   exact fun x hx => (h₁ x hx).continuousAt.continuousWithinAt
 
-lemma Deriv4Bound.simpson {g : ℝ → ℝ} {l r M : ℝ} (h : Deriv4Bound g l r M) (hlr : l ≤ r) :
-    |(∫ x in l..r, g x) - ∑ i, simpsonW l r i * g (simpsonX l r i)| ≤ M * (r - l) ^ 5 / 2880 := by
-  obtain ⟨g₁, g₂, g₃, g₄, h₁, h₂, h₃, h₄, hM⟩ := h
-  rw [simpson_sum]
-  exact simpson_rule hlr h₁ h₂ h₃ h₄ hM
+/-- An n-point rule on intervals: nonnegative weights summing to the length, nodes inside, and the error
+    E·(r − l)⁵·M under a fourth-derivative bound M. -/
+structure Rule4 (n : ℕ) where
+  w : ℝ → ℝ → Fin n → ℝ
+  x : ℝ → ℝ → Fin n → ℝ
+  E : ℝ
+  w_nonneg : ∀ {l r : ℝ}, l ≤ r → ∀ i, 0 ≤ w l r i
+  sum_w : ∀ l r : ℝ, ∑ i, w l r i = r - l
+  x_mem : ∀ {l r : ℝ}, l ≤ r → ∀ i, x l r i ∈ Icc l r
+  err : ∀ {g : ℝ → ℝ} {l r M : ℝ}, l ≤ r → Deriv4Bound g l r M →
+    |(∫ t in l..r, g t) - ∑ i, w l r i * g (x l r i)| ≤ E * (r - l) ^ 5 * M
 
-/-- The tensor-product Simpson rule, via (I_x − Q_x) ⊗ I_y + Q_x ⊗ (I_y − Q_y) in the order x outer, y inner. -/
-theorem simpson_rule₂ {f : ℝ → ℝ → ℝ} {a b c d Mx My : ℝ} (hab : a ≤ b) (hcd : c ≤ d)
+/-- The tensor-product rule, via (I_x − Q_x) ⊗ I_y + Q_x ⊗ (I_y − Q_y) in the order x outer, y inner. -/
+theorem Rule4.tensor {n : ℕ} (Q : Rule4 n) {f : ℝ → ℝ → ℝ} {a b c d Mx My : ℝ} (hab : a ≤ b) (hcd : c ≤ d)
     (hf : IntegrableOn (fun w : ℝ × ℝ => f w.1 w.2) (Icc a b ×ˢ Icc c d))
     (hx : ∀ y ∈ Icc c d, Deriv4Bound (fun x => f x y) a b Mx) (hy : ∀ x ∈ Icc a b, Deriv4Bound (f x) c d My) :
-    |(∫ w in Icc a b ×ˢ Icc c d, f w.1 w.2) -
-        ∑ i, ∑ j, simpsonW a b i * simpsonW c d j * f (simpsonX a b i) (simpsonX c d j)| ≤
-      (b - a) * (d - c) * (Mx * (b - a) ^ 4 + My * (d - c) ^ 4) / 2880 := by
+    |(∫ w in Icc a b ×ˢ Icc c d, f w.1 w.2) - ∑ i, ∑ j, Q.w a b i * Q.w c d j * f (Q.x a b i) (Q.x c d j)| ≤
+      (b - a) * (d - c) * Q.E * (Mx * (b - a) ^ 4 + My * (d - c) ^ 4) := by
   have hIcc : ∀ {l r : ℝ} (g : ℝ → ℝ), l ≤ r → ∫ y in Icc l r, g y = ∫ y in l..r, g y := fun g hlr => by
     rw [intervalIntegral.integral_of_le hlr, integral_Icc_eq_integral_Ioc]
   set Iy := fun x => ∫ y in c..d, f x y
-  set Sy := fun x => ∑ j, simpsonW c d j * f x (simpsonX c d j)
+  set Sy := fun x => ∑ j, Q.w c d j * f x (Q.x c d j)
   have hfub : (∫ w in Icc a b ×ˢ Icc c d, f w.1 w.2) = ∫ x in a..b, Iy x := by
     rw [Measure.volume_eq_prod, setIntegral_prod _ hf, hIcc _ hab]
     simp only [Iy, hIcc _ hcd]
@@ -174,44 +200,75 @@ theorem simpson_rule₂ {f : ℝ → ℝ → ℝ} {a b c d Mx My : ℝ} (hab : a
     have := h.integral_prod_left
     simp only [hIcc _ hcd] at this
     exact (intervalIntegrable_iff_integrableOn_Icc_of_le hab).mpr this
-  have hcol : ∀ j, IntervalIntegrable (fun x => f x (simpsonX c d j)) volume a b := fun j =>
-    (hx _ (simpsonX_mem hcd j)).continuousOn.intervalIntegrable_of_Icc hab
+  have hcol : ∀ j, IntervalIntegrable (fun x => f x (Q.x c d j)) volume a b := fun j =>
+    (hx _ (Q.x_mem hcd j)).continuousOn.intervalIntegrable_of_Icc hab
   have hSy : IntervalIntegrable Sy volume a b := by
-    convert IntervalIntegrable.sum Finset.univ fun j _ => (hcol j).const_mul (simpsonW c d j) using 1
+    convert IntervalIntegrable.sum Finset.univ fun j _ => (hcol j).const_mul (Q.w c d j) using 1
     funext x
     simp [Sy]
-  have hswap : ∑ i, ∑ j, simpsonW a b i * simpsonW c d j * f (simpsonX a b i) (simpsonX c d j) =
-      ∑ j, simpsonW c d j * ∑ i, simpsonW a b i * f (simpsonX a b i) (simpsonX c d j) := by
+  have hswap : ∑ i, ∑ j, Q.w a b i * Q.w c d j * f (Q.x a b i) (Q.x c d j) =
+      ∑ j, Q.w c d j * ∑ i, Q.w a b i * f (Q.x a b i) (Q.x c d j) := by
     rw [Finset.sum_comm]
     refine Finset.sum_congr rfl fun j _ => ?_
     rw [Finset.mul_sum]
     exact Finset.sum_congr rfl fun i _ => by ring
-  have hSint : ∫ x in a..b, Sy x = ∑ j, simpsonW c d j * ∫ x in a..b, f x (simpsonX c d j) := by
+  have hSint : ∫ x in a..b, Sy x = ∑ j, Q.w c d j * ∫ x in a..b, f x (Q.x c d j) := by
     rw [intervalIntegral.integral_finsetSum fun j _ => (hcol j).const_mul _]
     simp_rw [intervalIntegral.integral_const_mul]
-  have hsplit : (∫ x in a..b, Iy x) -
-      ∑ i, ∑ j, simpsonW a b i * simpsonW c d j * f (simpsonX a b i) (simpsonX c d j) =
-      (∫ x in a..b, (Iy x - Sy x)) + ∑ j, simpsonW c d j *
-        ((∫ x in a..b, f x (simpsonX c d j)) - ∑ i, simpsonW a b i * f (simpsonX a b i) (simpsonX c d j)) := by
+  have hsplit : (∫ x in a..b, Iy x) - ∑ i, ∑ j, Q.w a b i * Q.w c d j * f (Q.x a b i) (Q.x c d j) =
+      (∫ x in a..b, (Iy x - Sy x)) + ∑ j, Q.w c d j *
+        ((∫ x in a..b, f x (Q.x c d j)) - ∑ i, Q.w a b i * f (Q.x a b i) (Q.x c d j)) := by
     rw [intervalIntegral.integral_sub hIy hSy, hSint, hswap]
     simp_rw [mul_sub, Finset.sum_sub_distrib]
     ring
-  have hinner : |∫ x in a..b, (Iy x - Sy x)| ≤ My * (d - c) ^ 5 / 2880 * (b - a) := by
+  have hinner : |∫ x in a..b, (Iy x - Sy x)| ≤ Q.E * (d - c) ^ 5 * My * (b - a) := by
     have := intervalIntegral.norm_integral_le_of_norm_le_const (a := a) (b := b) (f := fun x => Iy x - Sy x)
-      (C := My * (d - c) ^ 5 / 2880) fun x hx => by
+      (C := Q.E * (d - c) ^ 5 * My) fun x hx => by
         rw [uIoc_of_le hab] at hx
-        simpa [Real.norm_eq_abs] using (hy x ⟨hx.1.le, hx.2⟩).simpson hcd
+        simpa [Real.norm_eq_abs] using Q.err hcd (hy x ⟨hx.1.le, hx.2⟩)
     rwa [Real.norm_eq_abs, abs_of_nonneg (sub_nonneg.mpr hab)] at this
-  have houter : |∑ j, simpsonW c d j *
-      ((∫ x in a..b, f x (simpsonX c d j)) - ∑ i, simpsonW a b i * f (simpsonX a b i) (simpsonX c d j))| ≤
-      (d - c) * (Mx * (b - a) ^ 5 / 2880) := by
-    rw [← sum_simpsonW c d, Finset.sum_mul]
+  have houter : |∑ j, Q.w c d j *
+      ((∫ x in a..b, f x (Q.x c d j)) - ∑ i, Q.w a b i * f (Q.x a b i) (Q.x c d j))| ≤
+      (d - c) * (Q.E * (b - a) ^ 5 * Mx) := by
+    rw [← Q.sum_w c d, Finset.sum_mul]
     refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => ?_)
-    rw [abs_mul, abs_of_nonneg (simpsonW_nonneg hcd j)]
-    exact mul_le_mul_of_nonneg_left ((hx _ (simpsonX_mem hcd j)).simpson hab) (simpsonW_nonneg hcd j)
+    rw [abs_mul, abs_of_nonneg (Q.w_nonneg hcd j)]
+    exact mul_le_mul_of_nonneg_left (Q.err hab (hx _ (Q.x_mem hcd j))) (Q.w_nonneg hcd j)
   rw [hfub, hsplit]
   refine (abs_add_le _ _).trans ((add_le_add hinner houter).trans_eq ?_)
   ring
+
+/-- Two-point Gauss–Legendre as a `Rule4`: weights (r − l)/2, nodes (l + r)/2 ∓ (r − l)/(2√3), E = 1/4320. -/
+def gaussLegendre : Rule4 2 where
+  w l r := ![(r - l) / 2, (r - l) / 2]
+  x l r := ![(l + r) / 2 - (r - l) / (2 * Real.sqrt 3), (l + r) / 2 + (r - l) / (2 * Real.sqrt 3)]
+  E := 1 / 4320
+  w_nonneg {l r} hlr i := by
+    fin_cases i <;> simp <;> linarith
+  sum_w l r := by
+    simp [Fin.sum_univ_two]
+  x_mem {l r} hlr i := by
+    have h3 : 1 ≤ Real.sqrt 3 := Real.one_le_sqrt.mpr (by norm_num)
+    have ho : 0 ≤ (r - l) / (2 * Real.sqrt 3) := div_nonneg (by linarith) (by positivity)
+    have hle : (r - l) / (2 * Real.sqrt 3) ≤ (r - l) / 2 :=
+      div_le_div_of_nonneg_left (by linarith) two_pos (by linarith)
+    fin_cases i <;> simp <;> constructor <;> linarith
+  err {g l r M} hlr hg := by
+    obtain ⟨g₁, g₂, g₃, g₄, h₁, h₂, h₃, h₄, hM⟩ := hg
+    have := gauss_legendre_rule hlr h₁ h₂ h₃ h₄ hM
+    simp only [Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one]
+    convert this using 2 <;> ring
+
+/-- The tensor-product two-point Gauss–Legendre rule on a rectangle (four nodes). -/
+theorem gauss_legendre_rule₂ {f : ℝ → ℝ → ℝ} {a b c d Mx My : ℝ} (hab : a ≤ b) (hcd : c ≤ d)
+    (hf : IntegrableOn (fun w : ℝ × ℝ => f w.1 w.2) (Icc a b ×ˢ Icc c d))
+    (hx : ∀ y ∈ Icc c d, Deriv4Bound (fun x => f x y) a b Mx) (hy : ∀ x ∈ Icc a b, Deriv4Bound (f x) c d My) :
+    |(∫ w in Icc a b ×ˢ Icc c d, f w.1 w.2) -
+        ∑ i, ∑ j, gaussLegendre.w a b i * gaussLegendre.w c d j * f (gaussLegendre.x a b i) (gaussLegendre.x c d j)| ≤
+      (b - a) * (d - c) * (Mx * (b - a) ^ 4 + My * (d - c) ^ 4) / 4320 :=
+  (gaussLegendre.tensor hab hcd hf hx hy).trans_eq (by
+    simp only [gaussLegendre]
+    ring)
 
 /-- The flat rule on a rectangle: |f − v| ≤ ρ there gives |∫ f − area · v| ≤ area · ρ. -/
 theorem flat_rule₂ {f : ℝ → ℝ → ℝ} {a b c d v ρ : ℝ} (hab : a ≤ b) (hcd : c ≤ d)
@@ -240,14 +297,26 @@ theorem flat_rule₂ {f : ℝ → ℝ → ℝ} {a b c d v ρ : ℝ} (hab : a ≤
 /-- The tail constant 2 (R + 2/R) φ(R), an upper bound on E[(1 + Z²) 1{|Z| > R}]. -/
 def tailC (R : ℝ) : ℝ := 2 * (R + 2 / R) * normPdf R
 
-lemma tailC_eight_le : tailC 8 ≤ 2 ^ (-38 : ℤ) := by
+lemma tailC_eight_le : tailC 8 ≤ 2 ^ (-42 : ℤ) := by
   have h := normPdf_eight_le
   have e : tailC 8 = 33 / 16 * (8 * normPdf 8) := by
     unfold tailC
     ring
   rw [e]
-  calc 33 / 16 * (8 * normPdf 8) ≤ 33 / 16 * 2 ^ (-40 : ℤ) := by gcongr
-    _ ≤ 2 ^ (-38 : ℤ) := by norm_num
+  calc 33 / 16 * (8 * normPdf 8) ≤ 33 / 16 * 2 ^ (-44 : ℤ) := by gcongr
+    _ ≤ 2 ^ (-42 : ℤ) := by norm_num
+
+/-- The one-dimensional tail at radius 8 of an envelope 32 (1 + x²) (`two_step.TAIL2`). -/
+lemma tail_poly_eight_le : 32 * tailC 8 ≤ 2 ^ (-32 : ℤ) := by
+  have := tailC_eight_le
+  calc 32 * tailC 8 ≤ 32 * 2 ^ (-42 : ℤ) := by gcongr
+    _ ≤ 2 ^ (-32 : ℤ) := by norm_num
+
+/-- The two-dimensional tail at radius 8 of an envelope 32 (1 + x² + y²) (`two_step.TAIL2`). -/
+lemma tail_poly₂_eight_le : 32 * (4 * tailC 8) ≤ 2 ^ (-32 : ℤ) := by
+  have := tailC_eight_le
+  calc 32 * (4 * tailC 8) ≤ 32 * (4 * 2 ^ (-42 : ℤ)) := by gcongr
+    _ ≤ 2 ^ (-32 : ℤ) := by norm_num
 
 /-- (x + 2/x) φ(x) → 0 at +∞, squeezed by 4/x. -/
 lemma tendsto_mills_two : Filter.Tendsto (fun x => (x + 2 / x) * normPdf x) Filter.atTop (nhds 0) := by

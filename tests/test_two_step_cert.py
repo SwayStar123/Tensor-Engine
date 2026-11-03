@@ -2,10 +2,11 @@
 the shipped run contains the float oracle's value (tools/order_one_cert/two_step_reference.py, Gauss-Hermite
 quadrature of the integrals as defined in TwoStep.lean), at both ends of each check and the midpoint of J, and every
 gate passes; the forward- and reverse-mode derivative programs compute the parameter derivatives, the 4-jets the Taylor
-coefficients, the prelude split changes no enclosure, and Check/Programs.lean is current. The shipped run takes about
-1 minute."""
+coefficients, the prelude split changes no enclosure, the Lean splits are the channels', and Check/Programs.lean is
+current. The shipped run takes about 1 minute."""
 from fractions import Fraction
 
+import mpmath
 import pytest
 
 from tools.order_one_cert import dyadic as dy
@@ -98,25 +99,43 @@ def test_prelude_split_is_exact(prog, wide, params):
             assert eval_ival(main, mbox + box[fixed:], dy.rat(x)) == eval_ival(p, box, dy.rat(x))
 
 
+def mp_outs(prog, params: list, x) -> list:
+    """The program's outputs evaluated in mpmath at exact parameters."""
+    ops = {"add": lambda a, b: a + b, "sub": lambda a, b: a - b, "mul": lambda a, b: a * b, "neg": lambda a: -a,
+           "sq": lambda a: a * a, "inv": lambda a: 1 / a, "sqrt": mpmath.sqrt, "exp": mpmath.exp,
+           "tanh": mpmath.tanh, "erf": mpmath.erf}
+    slots = []
+    for ins in prog[0]:
+        if ins[0] == "rat":
+            slots.append(mpmath.mpf(ins[1].numerator) / ins[1].denominator)
+        elif ins[0] == "pi":
+            slots.append(+mpmath.pi)
+        elif ins[0] == "param":
+            slots.append(mpmath.mpf(params[ins[1]].numerator) / params[ins[1]].denominator)
+        elif ins[0] == "var":
+            slots.append(x)
+        else:
+            slots.append(ops[ins[0]](*(slots[i] for i in ins[1:])))
+    return [slots[k] for k in prog[1]]
+
+
 @pytest.mark.parametrize("prog,wide,params", CASES)
 @pytest.mark.parametrize("x", VAR)
 def test_jets_are_the_taylor_coefficients(prog, wide, params, x):
-    """At a point, the 4-jet's coefficients c₁ … c₄ agree with central differences (step 2^-5, truncation
-    O(h²·f⁽⁶⁾)); and the x-jet of the jet pair is the 4-jet with y boxed, its y-jet the 4-jet in y likewise."""
+    """At a point, every 4-jet coefficient c₀ … c₄ encloses f⁽ᵏ⁾/k! of the program evaluated in mpmath (40 digits,
+    `mpmath.taylor`) with half-width below 1e-12, so a wrong rule constant fails; and the x-jet of the jet pair is the
+    4-jet with y boxed, its y-jet the 4-jet in y likewise."""
     p = PROGRAMS[prog]
     box = [dy.rat(c) for c in params]
-    h = 1 / 32
-    at = lambda t: [mid(v) for v in eval_ival(p, box, dy.rat(Fraction(t)))]
-    fs = [at(x + k * h) for k in range(-3, 4)]
-    diffs = [lambda f: (f[4] - f[2]) / (2 * h), lambda f: (f[4] - 2 * f[3] + f[2]) / h ** 2 / 2,
-             lambda f: (f[5] - 2 * f[4] + 2 * f[2] - f[1]) / (2 * h ** 3) / 6,
-             lambda f: (f[5] - 4 * f[4] + 6 * f[3] - 4 * f[2] + f[1]) / h ** 4 / 24]
     jets = eval_jet4(p, box, dy.rat(x))
-    for k, jet in enumerate(jets):
-        col = [f[k] for f in fs]
-        for order in range(1, 5):
-            fd, got = diffs[order - 1](col), mid(jet.c[order])
-            assert abs(fd - got) < 2e-3 * (1 + abs(got)), (prog, k, order, fd, got)
+    with mpmath.workdps(40):
+        x0 = mpmath.mpf(x.numerator) / x.denominator
+        refs = [mpmath.taylor(lambda t, k=k: mp_outs(p, params, t)[k], x0, 4) for k in range(len(p[1]))]
+    for k, (jet, ref) in enumerate(zip(jets, refs)):
+        for order in range(5):
+            c, r = jet.c[order], float(ref[order])
+            lo, hi = c.lo / (1 << dy.P), c.hi / (1 << dy.P)
+            assert lo - 1e-30 <= r <= hi + 1e-30 and hi - lo < 2e-12, (prog, k, order, lo, hi, r)
     if prog != "rowProg":
         xi, yi = dy.Ival(dy.rat(x).lo, dy.rat(x).lo + (1 << 56)), dy.Ival(box[-1].lo, box[-1].lo + (1 << 56))
         pair = eval_jxy(p, box[:-1], xi, yi)
@@ -124,6 +143,14 @@ def test_jets_are_the_taylor_coefficients(prog, wide, params, x):
         swap = {"var": ("param", len(box) - 1)}
         q = ([swap.get(i[0], ("var",) if i == ("param", len(box) - 1) else i) for i in p[0]], p[1])
         assert [jy for _, jy in pair] == eval_jet4(q, box[:-1] + [xi], yi)
+
+
+def test_splits_are_the_channels(run):
+    """`two_step_cert.SPLITS` gives every shipped channel its own splits (fixed = its box length, its wide set)."""
+    bs, checks, _ = run
+    sp = cert.splits()
+    for ch in cert.channels(bs, checks):
+        assert tuple(sp[n][1] for n in cert.split_names(ch)) == ts.splits_of(ch), ch.name
 
 
 def test_programs_file_is_current():

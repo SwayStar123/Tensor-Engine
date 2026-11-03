@@ -7,10 +7,9 @@ from typing import NamedTuple, Optional
 
 from . import dyadic as dy
 from .dyadic import Ival, mag
-from .generate import UNIT, Chunk, add_all, flat_of
+from .generate import G, UNIT, Chunk, add_all, flat_of
 from .program import eval_ival, eval_jet4, eval_jxy
 
-G = 20  # cell endpoints are n·2^-G (generate.G)
 X_ROOT = (0, 8 * UNIT)
 ROOT = (0, 8 * UNIT, -8 * UNIT, 8 * UNIT)
 RT3 = Ival(10650232656628343401, 10650232656628343402)  # ∋ 1/√3 (units 2^-P)
@@ -23,10 +22,6 @@ J4_COST = Fraction(49, 10000)
 JXY_COST = Fraction(70, 10000)
 THEOREM_COST = Fraction(1, 2)
 CHUNK_COST = 4
-
-
-def pt(n: int) -> Ival:
-    return Ival(n << (dy.P - G), n << (dy.P - G))
 
 
 def mid(a: int, b: int) -> Ival:

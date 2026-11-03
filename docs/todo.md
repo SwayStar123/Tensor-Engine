@@ -1303,7 +1303,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   `TwoStepBounds`. Open: (a) the Lean checker of `TwoStepBounds` (`tools/order_one_cert/two_step.py` passes; mirrored
   with the second-order 2-D midpoint rule it models ≈ 9.8·10⁶ kernel cost units, ≈ 115× #90, 79% the final-row
   integral: needs a fourth-order product rule with 4-jets, est. 10–30× fewer 2-D cells, plus Lean tilt/ledger/tail
-  lemmas and derivative-program soundness); (b) f₂ < 1 on [1/4, 7/5] would give S₂ ⊆ [7/5, 5], i.e. the whole
+  lemmas and derivative-program soundness; the tail envelopes of rowProg/colProg/finProg and innerProg are not
+  discharged in Lean: Reduce.lean has the column/final ones for the true integrands, not the mixture ones); (b) f₂ < 1 on [1/4, 7/5] would give S₂ ⊆ [7/5, 5], i.e. the whole
   optimal set 3/25 from 1/K (more slabs of the same certificate); (c) K is 1-D and could be checked by #90's checker.
   Zero-readout invariance refutes graph-only exponent necessity for the first-step loss from a zero readout (hidden
   gradients vanish there); its engine bridge is tested. Adam needs optimizer-state continuity/tail bounds; growing T

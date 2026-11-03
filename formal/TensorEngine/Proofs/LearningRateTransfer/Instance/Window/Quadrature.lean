@@ -127,28 +127,28 @@ lemma integral_mul_normPdf_Ioi {R : ℝ} (hR : 0 ≤ R) :
   rw [integral_Ioi_of_hasDerivAt_of_nonneg' hd hpos ht]
   simp
 
-/-- The numeric tail constant: 8 φ(8) ≤ 2^−40. -/
-lemma normPdf_eight_le : 8 * normPdf 8 ≤ 2 ^ (-40 : ℤ) := by
-  have hexp : (2 : ℝ) ^ 42 ≤ Real.exp 32 := by
-    have h1 : (27 / 10 : ℝ) ≤ Real.exp 1 := by
+/-- The numeric tail constant: 8 φ(8) ≤ 2^−44 (8 φ(8) ≈ 4.04·10⁻¹⁴). -/
+lemma normPdf_eight_le : 8 * normPdf 8 ≤ 2 ^ (-44 : ℤ) := by
+  have hexp : (2 : ℝ) ^ 46 ≤ Real.exp 32 := by
+    have h1 : (2718 / 1000 : ℝ) ≤ Real.exp 1 := by
       have := Real.exp_one_gt_d9
       norm_num at this ⊢
       linarith
-    calc (2 : ℝ) ^ 42 ≤ (27 / 10) ^ 32 := by norm_num
+    calc (2 : ℝ) ^ 46 ≤ (2718 / 1000) ^ 32 := by norm_num
       _ ≤ Real.exp 1 ^ 32 := pow_le_pow_left₀ (by norm_num) h1 32
       _ = Real.exp 32 := by
         rw [← Real.exp_nat_mul]
         norm_num
-  have hinv : Real.exp (-8 ^ 2 / 2) ≤ 1 / 2 ^ 42 := by
+  have hinv : Real.exp (-8 ^ 2 / 2) ≤ 1 / 2 ^ 46 := by
     rw [show (-8 ^ 2 / 2 : ℝ) = -32 by norm_num, Real.exp_neg, inv_eq_one_div]
     exact one_div_le_one_div_of_le (by positivity) hexp
   have hs : (Real.sqrt (2 * Real.pi))⁻¹ ≤ 2 / 5 := by
     rw [inv_le_comm₀ (by positivity) (by norm_num)]
     simpa using sqrt_two_pi_ge
   unfold normPdf
-  calc 8 * ((Real.sqrt (2 * Real.pi))⁻¹ * Real.exp (-8 ^ 2 / 2)) ≤ 8 * (2 / 5 * (1 / 2 ^ 42)) := by
+  calc 8 * ((Real.sqrt (2 * Real.pi))⁻¹ * Real.exp (-8 ^ 2 / 2)) ≤ 8 * (2 / 5 * (1 / 2 ^ 46)) := by
         gcongr
-    _ ≤ 2 ^ (-40 : ℤ) := by norm_num
+    _ ≤ 2 ^ (-44 : ℤ) := by norm_num
 
 /-- The Gaussian tail (§4.3): an even continuous integrand bounded by 32 loses at most 2^−40 outside [−8, 8]. -/
 theorem gaussian_tail : GaussianTail := by
@@ -186,7 +186,7 @@ theorem gaussian_tail : GaussianTail := by
   have h2 : 2 * ((∫ x in (0 : ℝ)..8, g x * normPdf x) + ∫ x in Ioi (8 : ℝ), normPdf x * g x) -
       2 * ∫ x in (0 : ℝ)..8, g x * normPdf x = 2 * ∫ x in Ioi (8 : ℝ), normPdf x * g x := by ring
   rw [h2, abs_mul, abs_two]
-  linarith [normPdf_eight_le]
+  linarith [normPdf_eight_le, show (2 : ℝ) ^ (-44 : ℤ) ≤ 2 ^ (-40 : ℤ) by norm_num]
 
 /-! ### Regularity of the integrands -/
 

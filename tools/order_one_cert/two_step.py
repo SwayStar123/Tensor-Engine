@@ -102,6 +102,11 @@ class MV(NamedTuple):
     total: list
 
 
+def plane(prog: str, nbox: int) -> bool:
+    """A program on a box of nbox parameters integrates over the plane iff it reads the parameter after them (y)."""
+    return ("param", nbox) in ALL_PROGRAMS[prog][0]
+
+
 def splits_of(ch) -> tuple:
     """The (prelude, main) programs of a channel's parts: (centre, derivative) for a mean-value channel."""
     p = ALL_PROGRAMS[ch.prog]
@@ -127,7 +132,7 @@ def deriv_weights(deltas: list[Ival], n: int) -> list[list[float]]:
 
 
 def mv(name: str, prog: str, box: list, wide: list, budgets, sens) -> MV:
-    """The mean-value channel of a 1-D (rowProg) or 2-D program."""
+    """The mean-value channel of a 1-D or a plane program."""
     p = ALL_PROGRAMS[prog]
     n = len(p[1])
     cbox = centre_box(box, wide)
@@ -135,7 +140,7 @@ def mv(name: str, prog: str, box: list, wide: list, budgets, sens) -> MV:
     ch = MV(name, prog, wide, cbox, box, None, None, None)
     sc, sd = splits_of(ch)
     dw = deriv_weights(deltas, n)
-    if prog == "rowProg":
+    if not plane(prog, len(box)):
         cen, der = q4.part1(name, sc, cbox, budgets), q4.part1(f"{name} (d)", sd, box, [sens] * n, dw)
         pt, st = q4.part1_sum(n, cen), q4.part1_sum(n * len(wide), der)
     else:
@@ -149,7 +154,7 @@ def parts(ch) -> list:
     sp = splits_of(ch)
     if isinstance(ch, Chan):
         return [("1", sp[0][1], ch.chunks)]
-    kind = "1" if ch.prog == "rowProg" else "2"
+    kind = "2" if plane(ch.prog, len(ch.box)) else "1"
     return [(kind, sp[0][1], ch.centre), (kind, sp[1][1], ch.deriv)]
 
 

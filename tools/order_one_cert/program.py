@@ -1,7 +1,7 @@
 """Bit-exact mirror of formal/.../Window/Check/{Program,Integrands}.lean: straight-line programs read at output slots,
 their interval and interval-jet evaluation, and the integrand programs (built here with common-subexpression sharing
-across all outputs of a program; `python -m tools.order_one_cert.program` prints them as the Lean definitions of
-Integrands.lean)."""
+across all outputs of a program; `lean_def` prints them as the Lean definitions of Integrands.lean, which
+tests/test_order_one_cert.py compares)."""
 from fractions import Fraction
 from typing import NamedTuple, Optional
 
@@ -616,7 +616,7 @@ def _j4_comp(a: J4, g: tuple) -> J4:
     """g ∘ a by Faà di Bruno, g = enclosures of g^(k)/k! (k ≤ 4) over a's value; g[1:] unused for a constant a."""
     if _j4_const(a):
         return J4((g[0],) + Z4)
-    a0, a1, a2, a3, a4 = a.c
+    a1, a2, a3, a4 = a.c[1:]
     p2 = dy.sq(a1)
     c2 = dy.add(dy.mul(g[1], a2), dy.mul(g[2], p2))
     c3 = dy.add(dy.add(dy.mul(g[1], a3), dy.mul(g[2], dy.mul_nat(dy.mul(a1, a2), 2))), dy.mul(g[3], dy.mul(a1, p2)))
@@ -708,7 +708,7 @@ def eval_jet4(prog: Program, box: list[Ival], x: Ival) -> Optional[list[J4]]:
 
 
 def _jxy_op(ins: tuple, a: list, box: list[Ival], xy: tuple) -> Optional[tuple]:
-    """`jxyOps`: the 4-jets in x and in y (y = param len(box)) of one instruction, sharing the value."""
+    """`jxyOps`: the 4-jets in x and in y (y = param len(box)) of one instruction (g-coefficients from the x-jet)."""
     x, y = xy
     op = ins[0]
     if op == "var":
