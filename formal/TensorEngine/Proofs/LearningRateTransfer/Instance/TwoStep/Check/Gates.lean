@@ -165,10 +165,11 @@ lemma forall₂_nth {α : Type} {R : α → Ival → Prop} :
 def Base.Mem (b : Base) : Prop :=
   b.q.Mem Instance.q ∧ b.beta.Mem Instance.beta ∧ b.alpha.Mem Instance.alpha ∧ b.chi.Mem Instance.chi
 
-/-- The base from the totals of q2Ch, beta2Ch, alphaCh, chiCh, with their boxes' check. -/
+/-- The base from the totals of q2Ch, beta2Ch, alphaCh, chiCh. -/
 def baseOf (Tq Tb Ta Tc : List Ival) : Base := ⟨nth Ival.zero Tq 0, nth Ival.zero Tb 0, nth Ival.zero Ta 0,
   nth Ival.zero Tc 0⟩
 
+/-- Their boxes contain [], [q], [1], [q]. -/
 def baseBoxes (b : Base) (Bq Bb Ba Bc : List Ival) : Bool :=
   boxSub [] Bq && boxSub [b.q] Bb && boxSub [Ival.one] Ba && boxSub [b.q] Bc
 

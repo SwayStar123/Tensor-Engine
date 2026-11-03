@@ -61,18 +61,18 @@ lemma mixG_neg' (μ v : ℝ) : mixG (-μ) v = mixG μ v := by
 
 section Continuity
 
-variable {α : Type*} [TopologicalSpace α] {μ v : α → ℝ} (hμ : Continuous μ) (hv : Continuous v)
-  (h0 : ∀ x, 0 ≤ v x)
-include hμ hv h0
+variable {α : Type*} [TopologicalSpace α] {μ v : α → ℝ} (hv : Continuous v)
+include hv
 
-omit hμ h0 in
 lemma continuous_mixR (j : Fin 3) : Continuous fun x => mixR j (v x) := by
   unfold mixR
   fun_prop
 
-omit hμ h0 in
 lemma continuous_sqrt_mixR' (j : Fin 3) : Continuous fun x => Real.sqrt (mixR j (v x)) :=
   Real.continuous_sqrt.comp (continuous_mixR hv j)
+
+variable (hμ : Continuous μ) (h0 : ∀ x, 0 ≤ v x)
+include hμ h0
 
 lemma continuous_mixM' : Continuous fun x => mixM (μ x) (v x) :=
   continuous_finsetSum _ fun j _ => continuous_const.mul (continuous_erf.comp
@@ -344,8 +344,8 @@ theorem reg2_col (s : ℝ) (hα : |disp2 s| ≤ 1) (hω : omega s ≤ 1) :
   intro g
   simp only [g, colK0Int, colKhInt, colMBInt, colMNInt, colGInt, colMean_eq, colScale_eq, colU1_eq]
   have hj (w : ℝ × ℝ) : 0 ≤ jc s w ^ 2 := sq_nonneg _
-  have hM := continuous_mixM' (continuous_mc s) ((continuous_jc s).pow 2) hj
-  have hG := continuous_mixG' (continuous_mc s) ((continuous_jc s).pow 2) hj
+  have hM := continuous_mixM' ((continuous_jc s).pow 2) (continuous_mc s) hj
+  have hG := continuous_mixG' ((continuous_jc s).pow 2) (continuous_mc s) hj
   have hm (w : ℝ × ℝ) := abs_mixM_le' (mc s w) (hj w)
   have hg (w : ℝ × ℝ) := abs_mixG_le' (mc s w) (hj w)
   have h0 := tol0_le
@@ -438,8 +438,8 @@ theorem reg2_fin {s : ℝ} (hs : s ≠ 0) (hs4 : |s| ≤ 7 / 4) (hα : |disp2 s|
     unfold lam2
     fun_prop
   have hv2 (w : ℝ × ℝ) : 0 ≤ v2 s + lam2 s w ^ 2 := add_nonneg (v2_nonneg s) (sq_nonneg _)
-  have hM := continuous_mixM' hmu (continuous_const.add (hlam.pow 2)) hv2
-  have hG := continuous_mixG' hmu (continuous_const.add (hlam.pow 2)) hv2
+  have hM := continuous_mixM' (continuous_const.add (hlam.pow 2)) hmu hv2
+  have hG := continuous_mixG' (continuous_const.add (hlam.pow 2)) hmu hv2
   have hm (w : ℝ × ℝ) := abs_mixM_le' (mu2 s w) (hv2 w)
   have hg (w : ℝ × ℝ) := abs_mixG_le' (mu2 s w) (hv2 w)
   have h0 := tol0_le
