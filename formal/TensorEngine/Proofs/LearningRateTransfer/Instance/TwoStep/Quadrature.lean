@@ -114,4 +114,125 @@ theorem simpson_rule {f f₁ f₂ f₃ f₄ : ℝ → ℝ} {l r M : ℝ} (hlr : 
   push_cast
   ring
 
+/-! ### The tensor-product Simpson rule and the flat rule on a rectangle -/
+
+/-- The Simpson weights (r − l)/6 · (1, 4, 1). -/
+def simpsonW (l r : ℝ) : Fin 3 → ℝ := ![(r - l) / 6, 2 * (r - l) / 3, (r - l) / 6]
+
+/-- The Simpson nodes l, (l + r)/2, r. -/
+def simpsonX (l r : ℝ) : Fin 3 → ℝ := ![l, (l + r) / 2, r]
+
+lemma simpsonW_nonneg {l r : ℝ} (hlr : l ≤ r) (i : Fin 3) : 0 ≤ simpsonW l r i := by
+  have : 0 ≤ r - l := sub_nonneg.mpr hlr
+  fin_cases i <;> simp [simpsonW] <;> linarith
+
+lemma sum_simpsonW (l r : ℝ) : ∑ i, simpsonW l r i = r - l := by
+  simp [simpsonW, Fin.sum_univ_three]
+  ring
+
+lemma simpsonX_mem {l r : ℝ} (hlr : l ≤ r) (i : Fin 3) : simpsonX l r i ∈ Icc l r := by
+  fin_cases i <;> simp [simpsonX, hlr]
+  constructor <;> linarith
+
+lemma simpson_sum (g : ℝ → ℝ) (l r : ℝ) :
+    ∑ i, simpsonW l r i * g (simpsonX l r i) = (r - l) / 6 * (g l + 4 * g ((l + r) / 2) + g r) := by
+  simp [simpsonW, simpsonX, Fin.sum_univ_three]
+  ring
+
+/-- g has a HasDerivAt chain g₁ … g₄ on [l, r] with |g₄| ≤ M. -/
+def Deriv4Bound (g : ℝ → ℝ) (l r M : ℝ) : Prop :=
+  ∃ g₁ g₂ g₃ g₄ : ℝ → ℝ, (∀ x ∈ Icc l r, HasDerivAt g (g₁ x) x) ∧ (∀ x ∈ Icc l r, HasDerivAt g₁ (g₂ x) x) ∧
+    (∀ x ∈ Icc l r, HasDerivAt g₂ (g₃ x) x) ∧ (∀ x ∈ Icc l r, HasDerivAt g₃ (g₄ x) x) ∧ ∀ x ∈ Icc l r, |g₄ x| ≤ M
+
+lemma Deriv4Bound.continuousOn {g : ℝ → ℝ} {l r M : ℝ} (h : Deriv4Bound g l r M) : ContinuousOn g (Icc l r) := by
+  obtain ⟨g₁, -, -, -, h₁, -⟩ := h
+  exact fun x hx => (h₁ x hx).continuousAt.continuousWithinAt
+
+lemma Deriv4Bound.simpson {g : ℝ → ℝ} {l r M : ℝ} (h : Deriv4Bound g l r M) (hlr : l ≤ r) :
+    |(∫ x in l..r, g x) - ∑ i, simpsonW l r i * g (simpsonX l r i)| ≤ M * (r - l) ^ 5 / 2880 := by
+  obtain ⟨g₁, g₂, g₃, g₄, h₁, h₂, h₃, h₄, hM⟩ := h
+  rw [simpson_sum]
+  exact simpson_rule hlr h₁ h₂ h₃ h₄ hM
+
+/-- The tensor-product Simpson rule, via (I_x − Q_x) ⊗ I_y + Q_x ⊗ (I_y − Q_y) in the order x outer, y inner. -/
+theorem simpson_rule₂ {f : ℝ → ℝ → ℝ} {a b c d Mx My : ℝ} (hab : a ≤ b) (hcd : c ≤ d)
+    (hf : IntegrableOn (fun w : ℝ × ℝ => f w.1 w.2) (Icc a b ×ˢ Icc c d))
+    (hx : ∀ y ∈ Icc c d, Deriv4Bound (fun x => f x y) a b Mx) (hy : ∀ x ∈ Icc a b, Deriv4Bound (f x) c d My) :
+    |(∫ w in Icc a b ×ˢ Icc c d, f w.1 w.2) -
+        ∑ i, ∑ j, simpsonW a b i * simpsonW c d j * f (simpsonX a b i) (simpsonX c d j)| ≤
+      (b - a) * (d - c) * (Mx * (b - a) ^ 4 + My * (d - c) ^ 4) / 2880 := by
+  have hIcc : ∀ {l r : ℝ} (g : ℝ → ℝ), l ≤ r → ∫ y in Icc l r, g y = ∫ y in l..r, g y := fun g hlr => by
+    rw [intervalIntegral.integral_of_le hlr, integral_Icc_eq_integral_Ioc]
+  set Iy := fun x => ∫ y in c..d, f x y
+  set Sy := fun x => ∑ j, simpsonW c d j * f x (simpsonX c d j)
+  have hfub : (∫ w in Icc a b ×ˢ Icc c d, f w.1 w.2) = ∫ x in a..b, Iy x := by
+    rw [Measure.volume_eq_prod, setIntegral_prod _ hf, hIcc _ hab]
+    simp only [Iy, hIcc _ hcd]
+  have hIy : IntervalIntegrable Iy volume a b := by
+    have h := hf
+    rw [IntegrableOn, Measure.volume_eq_prod, ← Measure.prod_restrict] at h
+    have := h.integral_prod_left
+    simp only [hIcc _ hcd] at this
+    exact (intervalIntegrable_iff_integrableOn_Icc_of_le hab).mpr this
+  have hcol : ∀ j, IntervalIntegrable (fun x => f x (simpsonX c d j)) volume a b := fun j =>
+    (hx _ (simpsonX_mem hcd j)).continuousOn.intervalIntegrable_of_Icc hab
+  have hSy : IntervalIntegrable Sy volume a b := by
+    convert IntervalIntegrable.sum Finset.univ fun j _ => (hcol j).const_mul (simpsonW c d j) using 1
+    funext x
+    simp [Sy]
+  have hswap : ∑ i, ∑ j, simpsonW a b i * simpsonW c d j * f (simpsonX a b i) (simpsonX c d j) =
+      ∑ j, simpsonW c d j * ∑ i, simpsonW a b i * f (simpsonX a b i) (simpsonX c d j) := by
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  have hSint : ∫ x in a..b, Sy x = ∑ j, simpsonW c d j * ∫ x in a..b, f x (simpsonX c d j) := by
+    rw [intervalIntegral.integral_finsetSum fun j _ => (hcol j).const_mul _]
+    simp_rw [intervalIntegral.integral_const_mul]
+  have hsplit : (∫ x in a..b, Iy x) -
+      ∑ i, ∑ j, simpsonW a b i * simpsonW c d j * f (simpsonX a b i) (simpsonX c d j) =
+      (∫ x in a..b, (Iy x - Sy x)) + ∑ j, simpsonW c d j *
+        ((∫ x in a..b, f x (simpsonX c d j)) - ∑ i, simpsonW a b i * f (simpsonX a b i) (simpsonX c d j)) := by
+    rw [intervalIntegral.integral_sub hIy hSy, hSint, hswap]
+    simp_rw [mul_sub, Finset.sum_sub_distrib]
+    ring
+  have hinner : |∫ x in a..b, (Iy x - Sy x)| ≤ My * (d - c) ^ 5 / 2880 * (b - a) := by
+    have := intervalIntegral.norm_integral_le_of_norm_le_const (a := a) (b := b) (f := fun x => Iy x - Sy x)
+      (C := My * (d - c) ^ 5 / 2880) fun x hx => by
+        rw [uIoc_of_le hab] at hx
+        simpa [Real.norm_eq_abs] using (hy x ⟨hx.1.le, hx.2⟩).simpson hcd
+    rwa [Real.norm_eq_abs, abs_of_nonneg (sub_nonneg.mpr hab)] at this
+  have houter : |∑ j, simpsonW c d j *
+      ((∫ x in a..b, f x (simpsonX c d j)) - ∑ i, simpsonW a b i * f (simpsonX a b i) (simpsonX c d j))| ≤
+      (d - c) * (Mx * (b - a) ^ 5 / 2880) := by
+    rw [← sum_simpsonW c d, Finset.sum_mul]
+    refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => ?_)
+    rw [abs_mul, abs_of_nonneg (simpsonW_nonneg hcd j)]
+    exact mul_le_mul_of_nonneg_left ((hx _ (simpsonX_mem hcd j)).simpson hab) (simpsonW_nonneg hcd j)
+  rw [hfub, hsplit]
+  refine (abs_add_le _ _).trans ((add_le_add hinner houter).trans_eq ?_)
+  ring
+
+/-- The flat rule on a rectangle: |f − v| ≤ ρ there gives |∫ f − area · v| ≤ area · ρ. -/
+theorem flat_rule₂ {f : ℝ → ℝ → ℝ} {a b c d v ρ : ℝ} (hab : a ≤ b) (hcd : c ≤ d)
+    (hf : IntegrableOn (fun w : ℝ × ℝ => f w.1 w.2) (Icc a b ×ˢ Icc c d))
+    (hb : ∀ w ∈ Icc a b ×ˢ Icc c d, |f w.1 w.2 - v| ≤ ρ) :
+    |(∫ w in Icc a b ×ˢ Icc c d, f w.1 w.2) - (b - a) * (d - c) * v| ≤ (b - a) * (d - c) * ρ := by
+  have hvol : volume (Icc a b ×ˢ Icc c d) = ENNReal.ofReal ((b - a) * (d - c)) := by
+    rw [Measure.volume_eq_prod, Measure.prod_prod, Real.volume_Icc, Real.volume_Icc,
+      ENNReal.ofReal_mul (sub_nonneg.mpr hab)]
+  have hreal : volume.real (Icc a b ×ˢ Icc c d) = (b - a) * (d - c) := by
+    rw [measureReal_def, hvol, ENNReal.toReal_ofReal (mul_nonneg (sub_nonneg.mpr hab) (sub_nonneg.mpr hcd))]
+  have hfin : volume (Icc a b ×ˢ Icc c d) < ⊤ := by
+    rw [hvol]
+    exact ENNReal.ofReal_lt_top
+  have hsub : (∫ w in Icc a b ×ˢ Icc c d, f w.1 w.2) - (b - a) * (d - c) * v =
+      ∫ w in Icc a b ×ˢ Icc c d, (f w.1 w.2 - v) := by
+    rw [integral_sub hf (integrableOn_const hfin.ne), setIntegral_const, hreal, smul_eq_mul]
+  rw [hsub]
+  have := norm_setIntegral_le_of_norm_le_const hfin (f := fun w : ℝ × ℝ => f w.1 w.2 - v)
+    fun w hw => by simpa [Real.norm_eq_abs] using hb w hw
+  rw [Real.norm_eq_abs, hreal] at this
+  linarith
+
 end TensorEngine.LearningRateTransfer.Instance.TwoStep
