@@ -11,7 +11,7 @@ namespace TensorEngine
 #print axioms tanh_crossing_zero_stability_identity_holds
 #print axioms tanh_horizon_noncollapse_identity_holds
 #print axioms tanh_one_step_noncollapse_identity_holds
-#print axioms LearningRateTransfer.executed_adaptive_limit
+#print axioms LearningRateTransfer.executed_random_lr_limit
 #print axioms LearningRateTransfer.SP.gaussian_sp_argmin_selection_contrast
 #print axioms LearningRateTransfer.ZeroReadout.gaussian_any_argmin_rate
 #print axioms LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_rate

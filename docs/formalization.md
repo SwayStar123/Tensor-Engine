@@ -253,7 +253,7 @@ Statement review (what each says; what it does not):
   `test_learning_rate_transfer_instance.py` checks the engine's μP rules execute this network (not a Lean theorem
   about `derive_for`). Open (`docs/research/lr_transfer_instance.md`): order-one targets (§2 interval certificate),
   T ≥ 2 argmin-set transfer (§3; uniqueness reported to fail at t = 2, unverified), the rate.
-- [x] **Proved in Lean:** `tanh_executed_adaptive_limit` covers arbitrary T and sample-dependent η_n converging in probability to a
+- [x] **Proved in Lean:** `tanh_executed_random_lr_limit` covers arbitrary T and sample-dependent η_n converging in probability to a
   deterministic η₀, without independence or pivot assumptions; this does not imply compact-uniform convergence.
 - [x] **Proved in Lean:** Gaussian hidden weights with zero readout (`mlpG`, one step, not the T-step `tState`
   network) reduce the executed first-step loss to (η qₙ − 1)²/2:

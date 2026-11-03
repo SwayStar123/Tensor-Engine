@@ -38,12 +38,12 @@ lemma avgStab_external_slice {k : ℕ} {ψ : ℝ → (Fin k → ℝ) → (Fin k 
   have hq := cvp_cons (η0 := η0) (CvP.const η0) hm
   simpa using h.2 G Z hG G' (fun n Ws => Fin.cons η0 (m n Ws)) hcols hq
 
-section AdaptivePrograms
+section RandomLr
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool)
     (X X' : ∀ n, (Idx M n → ℝ) → InMap)
 
-lemma adaptive_cols_restrict {k K : ℕ} (hk : k ≤ K)
+lemma random_lr_cols_restrict {k K : ℕ} (hk : k ≤ K)
     (hs : ∀ s : Fin K, (s : ℕ) < k → MsToZero (fun n Ws i =>
       gvarsT mat tr (X n Ws) n K Ws i s - gvarsT mat tr (X' n Ws) n K Ws i s)) :
     ∀ c : Fin k, MsToZero (fun n Ws i =>
@@ -59,7 +59,7 @@ lemma adaptive_cols_restrict {k K : ℕ} (hk : k ≤ K)
   rw [he]
   exact hs _ c.isLt
 
-private lemma adaptive_gvar_step {K k : ℕ} (hk : k < K)
+private lemma random_lr_gvar_step {K k : ℕ} (hk : k < K)
     (hx : MsToZero (fun n Ws => xin (X n Ws) (gvarsT mat tr (X n Ws) n k Ws) k -
       xin (X' n Ws) (gvarsT mat tr (X' n Ws) n k Ws) k)) :
     MsToZero (fun n Ws i =>
@@ -84,7 +84,7 @@ private lemma adaptive_gvar_step {K k : ℕ} (hk : k < K)
   · exact Or.inl hW
 
 /-- Shared Gaussian matrix bounds also control input maps selected after seeing all matrices. -/
-theorem adaptive_gvars_msClose (K : ℕ)
+theorem random_lr_gvars_msClose (K : ℕ)
     (hin : ∀ k < K, (∀ s : Fin K, (s : ℕ) < k → MsToZero (fun n Ws i =>
       gvarsT mat tr (X n Ws) n K Ws i s - gvarsT mat tr (X' n Ws) n K Ws i s)) →
       MsToZero (fun n Ws => xin (X n Ws) (gvarsT mat tr (X n Ws) n k Ws) k -
@@ -105,10 +105,10 @@ theorem adaptive_gvars_msClose (K : ℕ)
         · obtain ⟨s, hsK⟩ := s
           simp only at heq
           subst heq
-          exact adaptive_gvar_step mat tr X X' hsK (hin s hsK ih)
+          exact random_lr_gvar_step mat tr X X' hsK (hin s hsK ih)
   exact fun s => h (s + 1) s (Nat.lt_succ_self _)
 
-end AdaptivePrograms
+end RandomLr
 
 section Frozen
 
@@ -118,7 +118,7 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
 
 /-- A random external parameter converging to η0 may be substituted into the
     executed program. No independence between the parameter and its matrices is needed. -/
-theorem adaptive_frozen_moments {K : ℕ}
+theorem random_lr_frozen_moments {K : ℕ}
     (hη : CvP (matsLaw M) ηn η0)
     (hφ : ∀ k < K, MsStab (fun q u => φ (q 0) k (fun j => q j.succ) u)
       (Fin.cons η0 (fun c : Fin k => momStar mat tr σ (φ η0) (ψ η0) K c)))
@@ -188,8 +188,8 @@ theorem adaptive_frozen_moments {K : ℕ}
       congr 1
       refine sum_congr rfl fun i _ => ?_
       rw [← congrFun (hrP n Ws) i]
-  have hcl := adaptive_gvars_msClose mat tr (fun _ _ => XF) XP K (fun k hk hs => by
-    have cols := adaptive_cols_restrict mat tr (fun _ _ => XF) XP hk.le hs
+  have hcl := random_lr_gvars_msClose mat tr (fun _ _ => XF) XP K (fun k hk hs => by
+    have cols := random_lr_cols_restrict mat tr (fun _ _ => XF) XP hk.le hs
     have hm := hmom k hk.le cols
     have h := (hφ k hk).2 _ _ (hGF k hk.le)
       (fun n Ws => gvarsT mat tr (XP n Ws) n k Ws)
@@ -224,4 +224,4 @@ end Frozen
 
 end TensorEngine.LearningRateTransfer
 
-#print axioms TensorEngine.LearningRateTransfer.adaptive_frozen_moments
+#print axioms TensorEngine.LearningRateTransfer.random_lr_frozen_moments
