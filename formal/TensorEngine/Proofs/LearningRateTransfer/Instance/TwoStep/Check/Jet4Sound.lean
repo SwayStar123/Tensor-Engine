@@ -40,11 +40,11 @@ lemma derivs_zero {a₁ a₂ a₃ a₄ : ℝ} (h : A.isConst = true) (h₁ : A.d
 lemma mem_two {I : Ival} {x : ℝ} (h : I.Mem x) : (I.mulNat 2).Mem (x * 2) := by
   simpa using Ival.memAt_mulNat h 2
 
-lemma mem_five {I : Ival} {x : ℝ} (h : I.Mem x) : (I.mulNat 5).Mem (x * 5) := by
-  simpa using Ival.memAt_mulNat h 5
-
 lemma mem_three {I : Ival} {x : ℝ} (h : I.Mem x) : (I.mulNat 3).Mem (x * 3) := by
   simpa using Ival.memAt_mulNat h 3
+
+lemma mem_five {I : Ival} {x : ℝ} (h : I.Mem x) : (I.mulNat 5).Mem (x * 5) := by
+  simpa using Ival.memAt_mulNat h 5
 
 /-- The constant 0 has derivative k · 0. -/
 lemma hasDerivAt_zero (k t : ℝ) : HasDerivAt (fun _ : ℝ => (0 : ℝ)) (k * 0) t := by
@@ -125,9 +125,9 @@ lemma sq (hA : Jet4Rel T f A) : Jet4Rel T (fun t => f t ^ 2) A.sq := by
     Ival.memAt_add (mem_two (Ival.mem_mul m₀ m₂)) (Ival.mem_sq m₁),
     mem_two (Ival.memAt_add (Ival.mem_mul m₀ m₃) (Ival.mem_mul m₁ m₂)),
     Ival.memAt_add (mem_two (Ival.memAt_add (Ival.mem_mul m₀ m₄) (Ival.mem_mul m₁ m₃))) (Ival.mem_sq m₂)⟩,
-    (d₀.pow 2).congr_deriv (by ring),
+    (d₀.fun_pow 2).congr_deriv (by ring),
     ((d₀.mul d₁).mul_const 2).congr_deriv (by ring),
-    (((d₀.mul d₂).mul_const 2).add (d₁.pow 2)).congr_deriv (by ring),
+    (((d₀.mul d₂).mul_const 2).add (d₁.fun_pow 2)).congr_deriv (by ring),
     (((d₀.mul d₃).add (d₁.mul d₂)).mul_const 2).congr_deriv (by ring)⟩
 
 /-- Faà di Bruno's formula: the jet of g ∘ f from a jet of g over a set V holding the values of f. -/
@@ -141,13 +141,13 @@ lemma comp {V : ℝ → Prop} {G0 G1 G2 G3 G4 : Ival} (hA : Jet4Rel T f A) (hV :
       (g₃ (f t) * (a₁ t ^ 2 * a₂ t * 3) + g₄ (f t) * (a₁ t ^ 2) ^ 2), fun t ht => ?_⟩
   obtain ⟨⟨m₀, m₁, m₂, m₃, m₄⟩, d₀, d₁, d₂, d₃⟩ := ha t ht
   obtain ⟨⟨G₀, G₁, G₂, G₃, G₄⟩, h₀, h₁, h₂, h₃⟩ := hg _ (hV t ht)
-  have c₁ := h₁.comp t d₀
-  have c₂ := h₂.comp t d₀
-  have c₃ := h₃.comp t d₀
-  refine ⟨?_, h₀.comp t d₀, (c₁.mul d₁).congr_deriv (by simp only [Function.comp_apply]; ring),
-    ((c₁.mul d₂).add (c₂.mul (d₁.pow 2))).congr_deriv (by simp only [Function.comp_apply, Pi.pow_apply]; ring),
-    (((c₁.mul d₃).add (c₂.mul ((d₁.mul d₂).mul_const 2))).add (c₃.mul (d₁.mul (d₁.pow 2)))).congr_deriv
-      (by simp only [Function.comp_apply, Pi.pow_apply, Pi.mul_apply]; ring)⟩
+  have c₁ : HasDerivAt (fun t => g₁ (f t)) (2 * g₂ (f t) * a₁ t) t := h₁.comp t d₀
+  have c₂ : HasDerivAt (fun t => g₂ (f t)) (3 * g₃ (f t) * a₁ t) t := h₂.comp t d₀
+  have c₃ : HasDerivAt (fun t => g₃ (f t)) (4 * g₄ (f t) * a₁ t) t := h₃.comp t d₀
+  refine ⟨?_, h₀.comp t d₀, (c₁.mul d₁).congr_deriv (by ring),
+    ((c₁.mul d₂).add (c₂.mul (d₁.fun_pow 2))).congr_deriv (by ring),
+    (((c₁.mul d₃).add (c₂.mul ((d₁.fun_mul d₂).mul_const 2))).add (c₃.mul (d₁.fun_mul (d₁.fun_pow 2)))).congr_deriv
+      (by ring)⟩
   cases hc : A.isConst
   · simpa only [J4.comp, J4.compCore, hc, Bool.cond_false] using ⟨G₀, Ival.mem_mul G₁ m₁,
       Ival.memAt_add (Ival.mem_mul G₁ m₂) (Ival.mem_mul G₂ (Ival.mem_sq m₁)),
@@ -165,7 +165,7 @@ lemma comp {V : ℝ → Prop} {G0 G1 G2 G3 G4 : Ival} (hA : Jet4Rel T f A) (hV :
 /-! ### The unary operations' jets -/
 
 lemma mem_divNat {I : Ival} {x : ℝ} (h : I.Mem x) (n : ℕ) [n.AtLeastTwo] : (I.divNat n).Mem (x / OfNat.ofNat n) :=
-  Ival.memAt_divNat h (by have := (‹n.AtLeastTwo›).prop; omega)
+  Ival.memAt_divNat h (lt_of_lt_of_le zero_lt_two Nat.AtLeastTwo.prop)
 
 lemma exp_rule (V : Ival) :
     Jet4Rel V.Mem Real.exp ⟨V.exp, V.exp, V.exp.divNat 2, V.exp.divNat 6, V.exp.divNat 24⟩ := by
@@ -184,8 +184,8 @@ lemma inv_rule {V : Ival} (h : V.invOk = true) :
   have d : HasDerivAt (·⁻¹) (-(u⁻¹ ^ 2)) u := (hasDerivAt_inv hu0).congr_deriv (by rw [inv_pow])
   exact ⟨⟨hI, Ival.memAt_neg (Ival.mem_sq hI), Ival.mem_mul hI (Ival.mem_sq hI),
     Ival.memAt_neg (Ival.mem_sq (Ival.mem_sq hI)), Ival.mem_mul hI (Ival.mem_sq (Ival.mem_sq hI))⟩,
-    d, (d.pow 2).neg.congr_deriv (by ring), (d.mul (d.pow 2)).congr_deriv (by simp only [Pi.pow_apply]; ring),
-    ((d.pow 2).pow 2).neg.congr_deriv (by simp only [Pi.pow_apply]; ring)⟩
+    d, (d.fun_pow 2).neg.congr_deriv (by ring), (d.mul (d.fun_pow 2)).congr_deriv (by ring),
+    ((d.fun_pow 2).fun_pow 2).neg.congr_deriv (by ring)⟩
 
 lemma sqrt_rule {V : Ival} (hp : V.pos = true) (hs : V.sqrt.invOk = true) :
     Jet4Rel V.Mem Real.sqrt ⟨V.sqrt, V.sqrt.inv.divNat 2, ((V.sqrt.inv.mul V.sqrt.inv.sq).divNat 8).neg,
@@ -199,14 +199,16 @@ lemma sqrt_rule {V : Ival} (hp : V.pos = true) (hs : V.sqrt.invOk = true) :
   have hR := Ival.mem_inv hS hs
   have hs0 : Real.sqrt u ≠ 0 := (Real.sqrt_pos.mpr hu0).ne'
   have d : HasDerivAt r (-(r u * r u ^ 2) / 2) u :=
-    ((hasDerivAt_sqrt' hu0).inv hs0).congr_deriv (by simp only [r]; field_simp)
+    ((hasDerivAt_sqrt' hu0).inv hs0).congr_deriv (by
+      simp only [r]
+      field_simp)
   exact ⟨⟨hS, mem_divNat hR 2, Ival.memAt_neg (mem_divNat (Ival.mem_mul hR (Ival.mem_sq hR)) 8),
     mem_divNat (Ival.mem_mul (Ival.mem_mul hR (Ival.mem_sq hR)) (Ival.mem_sq hR)) 16,
     Ival.memAt_neg (mem_divNat (mem_five (Ival.mem_mul (Ival.mem_mul (Ival.mem_mul hR (Ival.mem_sq hR))
       (Ival.mem_sq hR)) (Ival.mem_sq hR))) 128)⟩,
     (hasDerivAt_sqrt' hu0).congr_deriv (by ring), (d.div_const 2).congr_deriv (by ring),
-    (d.mul (d.pow 2)).div_const 8 |>.neg |>.congr_deriv (by simp only [Pi.pow_apply]; ring),
-    (((d.mul (d.pow 2)).mul (d.pow 2)).div_const 16).congr_deriv (by simp only [Pi.pow_apply, Pi.mul_apply]; ring)⟩
+    (d.mul (d.fun_pow 2)).div_const 8 |>.neg |>.congr_deriv (by ring),
+    (((d.fun_mul (d.fun_pow 2)).fun_mul (d.fun_pow 2)).div_const 16).congr_deriv (by ring)⟩
 
 lemma tanh_rule (V : Ival) :
     Jet4Rel V.Mem Real.tanh ⟨V.tanh, Ival.one.sub V.tanh.sq, (V.tanh.mul (Ival.one.sub V.tanh.sq)).neg,
@@ -222,10 +224,10 @@ lemma tanh_rule (V : Ival) :
   exact ⟨⟨hT, hU, Ival.memAt_neg (Ival.mem_mul hT hU),
     mem_divNat (Ival.mem_mul hU (Ival.memAt_sub (mem_three (Ival.mem_sq hT)) Ival.mem_one)) 3,
     mem_divNat (Ival.mem_mul (Ival.mem_mul hT hU) (Ival.memAt_sub h2 (mem_three (Ival.mem_sq hT)))) 3⟩, d,
-    ((d.pow 2).const_sub 1).congr_deriv (by ring),
-    (d.mul ((d.pow 2).const_sub 1)).neg.congr_deriv (by simp only [Pi.pow_apply]; ring),
-    ((((d.pow 2).const_sub 1).mul (((d.pow 2).mul_const 3).sub_const 1)).div_const 3).congr_deriv
-      (by simp only [Pi.pow_apply]; ring)⟩
+    ((d.fun_pow 2).const_sub 1).congr_deriv (by ring),
+    (d.mul ((d.fun_pow 2).const_sub 1)).neg.congr_deriv (by ring),
+    ((((d.fun_pow 2).const_sub 1).mul (((d.fun_pow 2).mul_const 3).sub_const 1)).div_const 3).congr_deriv
+      (by ring)⟩
 
 /-- erf's jet, its value enclosed by W and its derivatives by V. -/
 lemma erf_rule (V W : Ival) :
@@ -243,7 +245,7 @@ lemma erf_rule (V W : Ival) :
   exact ⟨⟨Ival.mem_erf hu.2, hE, Ival.memAt_neg (Ival.mem_mul hu.1 hE),
     mem_divNat (Ival.mem_mul hE (Ival.memAt_sub (mem_two (Ival.mem_sq hu.1)) Ival.mem_one)) 3,
     mem_divNat (Ival.mem_mul (Ival.mem_mul hu.1 hE) (Ival.memAt_sub h3 (mem_two (Ival.mem_sq hu.1)))) 6⟩,
-    hasDerivAt_erf u, d, ((hasDerivAt_id u).mul d).neg.congr_deriv (by simp only [id]; ring),
+    hasDerivAt_erf u, d, ((hasDerivAt_id' u).mul d).neg.congr_deriv (by ring),
     ((d.mul ((dx.mul_const 2).sub_const 1)).div_const 3).congr_deriv (by ring)⟩
 
 end Jet4Rel

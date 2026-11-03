@@ -1,9 +1,13 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Jet4Sound
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Quad4
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Quadrature
+import Mathlib.Data.List.GetD
 
 /-! Soundness of the two-step certificate's checker: a channel whose Bool checks pass encloses the Gaussian
-expectations of the integrands its program computes, for every parameter vector in the box. -/
+expectations of the integrands its program computes, for every parameter vector in the box (`channelSound`,
+`channel2Sound`). Cells by `gauss_legendre_rule` / `gauss_legendre_rule₂` with the fourth-derivative bounds of the
+interval 4-jets (`jet4_mem`, `jxy_mem`) and by the flat rules, chunk and tree sums by additivity of the integral,
+tails by `gaussian_tail_poly` / `gaussian_tail_poly₂`. -/
 
 open MeasureTheory ProbabilityTheory Set
 
@@ -70,8 +74,7 @@ lemma mem_exact {n : ℤ} : Ival.Mem ⟨n * (step / 2), n * (step / 2)⟩ (n / 2
   exact ⟨h.le, h.ge⟩
 
 lemma mem_rt3 : rt3.Mem (Real.sqrt 3)⁻¹ := by
-  have e : (Real.sqrt 3)⁻¹ = Real.sqrt (1 / 3) := by rw [Real.sqrt_div' 1 (by norm_num : (0 : ℝ) ≤ 3)]; simp
-  rw [e]
+  rw [← Real.sqrt_inv]
   constructor
   · exact Real.le_sqrt_of_sq_le (by norm_num [rt3, P])
   · exact Real.sqrt_le_iff.mpr ⟨by norm_num [rt3, P], by norm_num [rt3, P]⟩
@@ -417,6 +420,107 @@ lemma Split.inBox {sp : Split} {box B : List Ival} {ρ : ℕ → ℝ} (hρ : InB
   simpa [Split.args] using inBox_params (sp.box_mem hρ h)
 
 
+/-! ### Cells and trees of the plane -/
+
+lemma outs_length {α : Type} {o : Ops α} {p : List Instr} {ks : List ℕ} {As : List α} (h : o.outs p ks = some As) :
+    ks.length = As.length := by
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact (List.length_map _).symm
+
+lemma nth_snoc {Y : Ival} : ∀ (B : List Ival) (i : ℕ),
+    nth Ival.zero (B ++ [Y]) i = if i = B.length then Y else nth Ival.zero B i
+  | [], 0 => rfl
+  | [], i + 1 => by simp [nth]
+  | _ :: _, 0 => by simp [nth]
+  | _ :: B, i + 1 => by simpa [nth] using nth_snoc B i
+
+lemma inBox_update {B : List Ival} {ρ : ℕ → ℝ} {Y : Ival} {y : ℝ} (h : InBox B ρ) (hy : Y.Mem y) :
+    InBox (B ++ [Y]) (Function.update ρ B.length y) := fun i => by
+  rw [nth_snoc]
+  split_ifs with hi
+  · subst hi
+    simpa using hy
+  · simpa [Function.update_of_ne hi] using h i
+
+lemma params_snoc (l : List ℝ) (y : ℝ) : params (l ++ [y]) = Function.update (params l) l.length y := by
+  funext i
+  simp only [params]
+  rcases lt_trichotomy i l.length with h | rfl | h
+  · rw [Function.update_of_ne h.ne, List.getD_append _ _ _ _ h]
+    rfl
+  · simp
+  · rw [Function.update_of_ne h.ne', List.getD_eq_default _ _ (by simpa using h)]
+    exact (List.getD_eq_default _ _ h.le).symm
+
+/-- Slot k as a function of (x, y), y the parameter n. -/
+def plane (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (n : ℕ) (x y : ℝ) : ℝ := denote p k (Function.update ρ n y) x
+
+lemma pairAt_mem {B : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ} {X Y1 Y2 : Ival} {y1 y2 : ℝ}
+    {S : List Ival} (hρ : InBox B ρ) (h1 : Y1.Mem y1) (h2 : Y2.Mem y2) (h : pairAt B p ks X Y1 Y2 = some S) :
+    List.Forall₂ (fun k (I : Ival) => ∀ x, X.Mem x → I.Mem (plane p k ρ B.length x y1 + plane p k ρ B.length x y2))
+      ks S := by
+  obtain ⟨V1, hV1, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨V2, hV2, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact forall₂_zipWith (fun k _ V W hV hW x hx => Ival.memAt_add (hV x hx) (hW x hx))
+    (ival_forall₂ (inBox_update hρ h1) hV1) (ival_forall₂ (inBox_update hρ h2) hV2)
+
+/-- The cell enclosures of the output slots contain their integrals over the cell. -/
+theorem cell2Bound_mem {B : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ} (hρ : InBox B ρ)
+    (hc : ∀ k ∈ ks, Continuous (Function.uncurry (plane p k ρ B.length))) {flat : Bool} {r : Rect}
+    {Is : List Ival} (h : cell2Bound B p ks flat r = some Is) :
+    List.Forall₂ (fun k (I : Ival) => I.Mem (rectInt (plane p k ρ B.length) r)) ks Is := by
+  unfold cell2Bound at h
+  split_ifs at h with hr
+  cases flat with
+  | true =>
+    obtain ⟨Js, hJs, rfl⟩ := Option.map_eq_some_iff.mp h
+    refine List.forall₂_map_right_iff.mpr (forall₂_imp (forall₂_forall (outs_length hJs)
+      fun (y : ℝ) (hy : (spanAt r.c r.d).Mem y) => ival_forall₂ (inBox_update hρ hy) hJs) fun k hk I hI => ?_)
+    exact flat2Of_mem (hc k hk) hr.1.le hr.2.le fun x hx y hy => hI y (mem_span.mpr hy) x (mem_span.mpr hx)
+  | false =>
+    obtain ⟨S1, hS1, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨S2, hS2, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨As, hAs, rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨H, rfl, hH⟩ := jxy_mem (fun i _ => hρ i) hAs
+    refine forall₂_zipWith (fun k hk S A hS hA => gl2Of_mem (hc k hk) hr.1.le hr.2.le hS hA)
+      (forall₂_zipWith (fun k _ V W hV hW => Ival.memAt_add (hV _ (mem_glLo r.a r.b)) (hW _ (mem_glHi r.a r.b)))
+        (pairAt_mem hρ (mem_glLo r.c r.d) (mem_glHi r.c r.d) hS1)
+        (pairAt_mem hρ (mem_glLo r.c r.d) (mem_glHi r.c r.d) hS2)) (forall₂_map_same.mpr hH)
+
+/-- A tree sum contains the integrals over its cell. -/
+theorem treeSum_mem {B : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ} (hρ : InBox B ρ)
+    (hc : ∀ k ∈ ks, Continuous (Function.uncurry (plane p k ρ B.length))) :
+    ∀ (t : Tree) (r : Rect) {Is : List Ival}, treeSum B p ks r t = some Is →
+      List.Forall₂ (fun k (I : Ival) => I.Mem (rectInt (plane p k ρ B.length) r)) ks Is
+  | .cell _, _, _, h => cell2Bound_mem hρ hc h
+  | .split sx lo hi, r, _, h => by
+    obtain ⟨I, hI, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨J, hJ, rfl⟩ := Option.map_eq_some_iff.mp h
+    refine forall₂_zipWith (fun k hk I J hI hJ => ?_) (treeSum_mem hρ hc lo _ hI) (treeSum_mem hρ hc hi _ hJ)
+    rw [rectInt_split (hc k hk) r sx]
+    exact Ival.memAt_add hI hJ
+
+/-- Claims Q-correct for their cells, Q additive over splits: the top's sum is Q-correct and so are the chunks left
+over. -/
+theorem topSum_mem {Q : Rect → List Ival → Prop}
+    (hQ : ∀ r sx I J, Q (r.lo sx) I → Q (r.hi sx) J → Q r (List.zipWith Ival.add I J)) :
+    ∀ (t : Top) (r : Rect) (cs : List Chunk2) {I : List Ival} {cs' : List Chunk2}, topSum r t cs = some (I, cs') →
+      (∀ c ∈ cs, Q c.rect c.claim) → Q r I ∧ ∀ c ∈ cs', Q c.rect c.claim
+  | .chunk, _, [], _, _, h, _ => by simp [topSum] at h
+  | .chunk, r, c :: cs, I, cs', h, hcs => by
+    simp only [topSum] at h
+    split_ifs at h with hr
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some_inj.mp h)
+    exact ⟨hr ▸ hcs c List.mem_cons_self, fun c' hc' => hcs c' (List.mem_cons_of_mem _ hc')⟩
+  | .split sx lo hi, r, cs, I, cs', h, hcs => by
+    simp only [topSum] at h
+    obtain ⟨⟨I1, cs1⟩, h1, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨⟨J, cs2⟩, h2, he⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+    obtain ⟨q1, r1⟩ := topSum_mem hQ lo _ cs h1 hcs
+    obtain ⟨q2, r2⟩ := topSum_mem hQ hi _ cs1 h2 r1
+    exact ⟨hQ r sx _ _ q1 q2, r2⟩
+
 lemma continuous_gaussianPDF : Continuous (gaussianPDFReal 0 1) := by
   unfold gaussianPDFReal
   fun_prop
@@ -452,5 +556,65 @@ theorem channelSound : ChannelSound := by
   rw [show denote sp.main k (sp.args ρ []) = fun x => g x * gaussianPDFReal 0 1 x from funext hkg] at hJ
   refine mem_gauss2 (by simpa [pt] using hJ) ((gaussian_tail_poly (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2
     (by norm_num)).trans tail_poly_eight_le)
+
+
+/-- A certified channel of the plane encloses the Gaussian expectations of the integrands it computes. -/
+theorem channel2Sound : Channel2Sound := by
+  intro sp box ch hok ρ hρ gs hg hden
+  obtain ⟨hchain, hchunks⟩ := hok
+  set n := sp.preOuts.length
+  set ρ0 := sp.args ρ []
+  have hargs : ∀ y, sp.args ρ [y] = Function.update ρ0 n y := fun y => by
+    simpa [Split.args, ρ0, n] using params_snoc (sp.preOuts.map fun k => denote sp.pre k ρ 0) y
+  have hf : ∀ k ∈ sp.outs, ∃ g ∈ gs, plane sp.main k ρ0 n = fun x y => g (x, y) *
+      (gaussianPDFReal 0 1 x * gaussianPDFReal 0 1 y) := fun k hk => by
+    obtain ⟨g, hgm, hkg⟩ := forall₂_exists hden k hk
+    exact ⟨g, hgm, funext fun x => funext fun y => by rw [plane, ← hargs, hkg]⟩
+  have hgc : ∀ g ∈ gs, Continuous (Function.uncurry fun x y => g (x, y) *
+      (gaussianPDFReal 0 1 x * gaussianPDFReal 0 1 y)) := fun g hgm =>
+    (hg g hgm).1.mul ((continuous_gaussianPDF.comp continuous_fst).mul (continuous_gaussianPDF.comp continuous_snd))
+  have hcont : ∀ k ∈ sp.outs, Continuous (Function.uncurry (plane sp.main k ρ0 n)) := fun k hk => by
+    obtain ⟨g, hgm, hk⟩ := hf k hk
+    exact hk ▸ hgc g hgm
+  set Q : Rect → List Ival → Prop := fun r I =>
+    List.Forall₂ (fun k (J : Ival) => J.Mem (rectInt (plane sp.main k ρ0 n) r)) sp.outs I
+  have hclaims : ∀ c ∈ ch.part.chunks, Q c.rect c.claim := fun c hc => by
+    have h := hchunks c hc
+    cases hB : sp.box box with
+    | none => simp [chunkOk2, hB] at h
+    | some B =>
+      cases hI : treeSum B sp.main sp.outs c.rect c.tree with
+      | none => simp [chunkOk2, hB, hI] at h
+      | some I =>
+        simp only [chunkOk2, hB, hI] at h
+        have hn : B.length = n := by simpa using (sp.box_mem hρ hB).length_eq
+        rw [← hn] at hcont
+        show List.Forall₂ (fun k (J : Ival) => J.Mem (rectInt (plane sp.main k ρ0 n) c.rect)) sp.outs c.claim
+        rw [← hn]
+        exact boxSub_forall₂ (treeSum_mem (sp.inBox hρ hB) hcont c.tree c.rect hI) h
+  have hQ : ∀ r sx I J, Q (r.lo sx) I → Q (r.hi sx) J → Q r (List.zipWith Ival.add I J) :=
+    fun r sx I J hI hJ => forall₂_zipWith (fun k hk I J hI hJ => by
+      rw [rectInt_split (hcont k hk) r sx]
+      exact Ival.memAt_add hI hJ) hI hJ
+  unfold Channel2.chainOk at hchain
+  split at hchain
+  case h_2 => exact absurd hchain (by decide)
+  rename_i I hI
+  unfold Part2.sum at hI
+  split at hI
+  case h_2 => exact absurd hI (by simp)
+  rename_i I' htop
+  obtain rfl := Option.some_inj.mp hI
+  refine boxSub_forall₂ (f := fun g : ℝ × ℝ → ℝ => ∫ w, g w ∂(γ.prod γ)) (List.forall₂_map_right_iff.mpr
+    (forall₂_comb (fun k g hgm J hkg hJ => ?_) hden
+      (topSum_mem hQ ch.part.top Rect.root ch.part.chunks htop hclaims).1)) hchain
+  have hk : plane sp.main k ρ0 n = fun x y => g (x, y) * (gaussianPDFReal 0 1 x * gaussianPDFReal 0 1 y) :=
+    funext fun x => funext fun y => by rw [plane, ← hargs, hkg]
+  have h8 : pt Rect.root.a = 0 ∧ pt Rect.root.b = 8 ∧ pt Rect.root.c = -8 ∧ pt Rect.root.d = 8 := by
+    norm_num [Rect.root, pt, gridPow, Ival.pow2_eq, Window.Check.G]
+  rw [rectInt, h8.1, h8.2.1, h8.2.2.1, h8.2.2.2, hk, ← setIntegral_rect (hgc g hgm) (by norm_num)
+    (by norm_num)] at hJ
+  exact mem_gauss2 hJ ((gaussian_tail_poly₂ (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2 (by norm_num)).trans
+    tail_poly₂_eight_le)
 
 end TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
