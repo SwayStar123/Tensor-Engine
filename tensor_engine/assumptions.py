@@ -300,8 +300,7 @@ PER_BLOCK_ACTION = Stated(
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
-    "Growing untied init-map propagation (PROP) is read independently over depth; this assumes a depth-uniform "
-    "init-map prefix bound.",
+    "Untied PROP is read independently over depth: assumes each block's init map is sign-flip symmetric given history.",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
 

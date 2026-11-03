@@ -6,30 +6,31 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import provenance, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION,
                            VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
-from ..claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE,
-                      ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT)
-from ..claims.core import gradient_of, read_under
+from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
-from ..exponents import Mono, mono_max
+from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
+from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
+                        averaged_product_delta, claim, common_part, trained_common)
+from . import softmax
 from .base import (RELEASED, ZERO, Averaging, Dependence, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs,
                    finite_keys, first_step_keys, rescaled)
 from .softmax import (RowLaw, classified, first_step_visibility, keys_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
 
+SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
+
+
 class Attend(Primitive):
     kind = "attend"
     assumes = (SPREAD_ATTENTION,)           # the average over keys at init
     unit_constant = True
-
-    claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES",   # change: claims.MUL_DELTA
-              "ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 
     builders = ("attend",)
 
@@ -86,38 +87,31 @@ class Attend(Primitive):
         return (1,)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
+    rule_set = rulelang.RuleSet(
+        "attend",
         # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks
         # depends on how independent the values (scale xs[1]) are: T^beta effectively independent ones,
         # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE); weights meeting the values
         # make it their coherent end, the values' scale (claims.ATTEND_COHERENT_BOUND, `rules.average_coherence`)
-        keys = op.attrs["keys"]
-        a = ctx.assumptions
-        common = -rules._effective_count(keys, rules.average_coherence(op, a, a.value_independence)) / 2
-        return rules._prune(ATTEND_MEAN_PLUS_NOISE.exponent(size=keys, weight=xs[0], mean=xs[1] + common,
-                                                            noise=xs[1]))
-
-    def delta(self, op, xs, dxs, p, ctx):
-        # the probabilities' change and the weights on the values' change (`rules.averaged_product_delta`)
-        return rules.averaged_product_delta(xs[0], dxs[:1], xs[1], dxs[1], op.attrs["keys"], ctx.assumptions)
-
-    def backward(self, op, xs, g, p, factor, a):
-        probs, v = op.inputs
-        # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
-        # independent terms
-        summed = v.size - probs.size
-        with gradient_of(0):
-            read_under(COEFFICIENT_GRADIENT_INDEPENDENCE, over=summed)
-            v_common = rules.gradient_common(summed, a)
-            d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=g, count=summed, mean=xs[1] + v_common, noise=xs[1])
-        # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
-        # training, else a common part of relative size T^-beta/2 (value_independence)
-        keys = op.attrs["keys"]
-        with gradient_of(1):
-            read_under(VALUES_GRADIENT_INDEPENDENCE)    # ungated: its sum is over the queries per key, not represented
-            g_common = rules.gradient_common(keys, a, a.value_independence)
-            d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
-        return [mono_max(d_probs), mono_max(d_values)]
+        forward=Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=softmax.VISIBLE, weight=X, noise=Input(1),
+                            mean=Sum(Input(1), If(COHERENT_AVERAGE, common_part(softmax.VISIBLE, "aligned"),
+                                                  common_part(softmax.VISIBLE, Str("value_independence")))))),
+        # the probabilities' change and the weights on the values' change (`averaged_product_delta`)
+        delta=averaged_product_delta(X, DX, Input(1), Change(1), softmax.VISIBLE),
+        backward=(
+            # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
+            # independent terms
+            Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
+                  claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
+                        mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))), SUMMED),
+            # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
+            # training, else a common part of relative size T^-beta/2 (value_independence); ungated: its sum is over
+            # the queries per key, not represented
+            Under((VALUES_GRADIENT_INDEPENDENCE,),
+                  claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.VISIBLE, noise=G,
+                        mean=Sum(G, trained_common(softmax.VISIBLE, Str("value_independence")))))))
+    # the averaging's claims (`averaging`)
+    claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 
     def hidden_after(self, op, hidden):
         return RELEASED if hidden == ZERO else None     # the weights are summed over the keys: no key axis is left

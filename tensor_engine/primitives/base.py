@@ -37,13 +37,6 @@ from __future__ import annotations
 import contextvars
 
 
-def forward_homogeneous(theorem: str):
-    def decorate(rule):
-        rule.forward_homogeneity_theorem = theorem
-        return rule
-    return decorate
-
-
 def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
     """A retained parameter map's value and derivative at the effective engine initialization."""
     import torch
@@ -99,9 +92,10 @@ class KeyRestriction:
 @dataclass(frozen=True)
 class RegimeRead:
     """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None) the op's own
-    parameter, read at its init scale (its grown size if zero-init). With ``ratio_of`` set, the read is that tensor's
-    init scale relative to its trained scale, reported apart from derivation failures if ``diagnostic``. ``divisor``
-    marks a reciprocal read even when that rule's change term is inactive on the current graph."""
+    parameter, read at its init scale (its grown size if zero-init). Read by a rule set's `Regime` or, for a variant's declared
+    reads, as a diagnostic only (``ratio_of``: that tensor's init scale relative to its trained scale, reported apart
+    from derivation failures if ``diagnostic``). ``divisor`` marks a reciprocal read even when that rule's change term
+    is inactive on the current graph."""
     input_index: int | None
     what: str
     saturates: bool = True
@@ -305,13 +299,17 @@ class Primitive:
         return True if self.elementwise else None
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """Operand reads of a hand-written forward, which `rules.forward` applies before it. A rule set declares
-        its reads as `Regime` effects instead (applied when it is evaluated), never here as well."""
+        """Diagnostic reads (`ratio_of`) of this variant, reported and never applied. The operand reads a forward
+        applies are `Regime` effects of its rule set."""
+        return ()
+
+    def issues(self, op: Op) -> tuple[str, ...]:
+        """Diagnostics of this op that depend on its graph alone, reported once per derivation (`solve`): a warning that
+        reads no scale, context or assumption (anything that does is a rule's, in its rule set)."""
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """Every operand read of this variant, declared or the rule set's (for introspection; `rules.forward` applies
-        only the declared ones)."""
+        """Every operand read of this variant, declared or the rule set's (for introspection)."""
         return self.declared_regime_reads(op) + (
             () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
 

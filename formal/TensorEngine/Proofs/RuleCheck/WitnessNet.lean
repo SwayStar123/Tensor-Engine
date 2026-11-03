@@ -96,7 +96,7 @@ theorem memLp_finite (N : ℝ) (f : WΩ N → ℝ) : MemLp f 2 := MemLp.of_discr
     inputs' changes' independence of the layer's init rows. -/
 theorem radLayer_claims {m nn : ℝ → ℕ} (idx : ∀ N, Fin (m N) → Fin (nn N) → WI N)
     (hidx : ∀ N i j j', idx N i j = idx N i j' → j = j') (s : ℝ → ℝ)
-    (X : ∀ N, WΩ N → Fin (nn N) → ℝ) (DX : Fin 3 → ∀ N, WΩ N → Fin (nn N) → ℝ)
+    (X : ∀ N, WΩ N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, WΩ N → Fin (nn N) → ℝ)
     (σ μ gr k fi pg : Exp) (gs : List Exp)
     (hm : ∀ N, 0 < m N) (hnn : ∀ N, 0 < nn N) (hn : SizeTheta wA wr nn fi)
     (hs : Upper wA wr (fun N => s N ^ 2) σ) (hk : Upper wA wr (fun _ => (1 : ℝ) ^ 2) k)
@@ -152,31 +152,33 @@ noncomputable def witnessNet : Mlp2Net WΩ wd0 wn1 wn2 wn3 where
 
 /-- A Rademacher layer with no steps or grown part maps a zero change to a zero change. -/
 theorem radLayer_chg_zero {m nn : ℝ → ℕ} (idx : ∀ N, Fin (m N) → Fin (nn N) → WI N) (s : ℝ → ℝ)
-    (X : ∀ N, WΩ N → Fin (nn N) → ℝ) (DX : Fin 3 → ∀ N, WΩ N → Fin (nn N) → ℝ)
-    (hD : ∀ c N ω i, DX c N ω i = 0) (c : Fin 3) (N : ℝ) (ω : WΩ N) (i : Fin (m N)) :
+    (X : ∀ N, WΩ N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, WΩ N → Fin (nn N) → ℝ)
+    (hD : ∀ c N ω i, DX c N ω i = 0) (c : Fin 4) (N : ℝ) (ω : WΩ N) (i : Fin (m N)) :
     (radLayer idx s).chg X DX c N ω i = 0 := by
   unfold LinLayer.chg
   match c with
   | 0 => simp [linearChange, linRV, radLayer, hD, Ops.linear_apply]
   | 1 => simp [linearChange, linRV, radLayer, hD, Ops.linear_apply]
   | 2 => simp [linearChange, linRV, radLayer, hD, Ops.linear_apply]
+  | 3 => simp [linearChange, linRV, radLayer, hD, Ops.linear_apply]
 
-theorem biasChg_zero {n : ℝ → ℕ} (X : ∀ N, WΩ N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, WΩ N → Fin (n N) → ℝ)
-    (hD : ∀ c N ω i, DX c N ω i = 0) (c : Fin 3) (N : ℝ) (ω : WΩ N) (i : Fin (n N)) :
+theorem biasChg_zero {n : ℝ → ℕ} (X : ∀ N, WΩ N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, WΩ N → Fin (n N) → ℝ)
+    (hD : ∀ c N ω i, DX c N ω i = 0) (c : Fin 4) (N : ℝ) (ω : WΩ N) (i : Fin (n N)) :
     Mlp2Net.biasChg X (fun _ _ _ => 0) (fun _ _ _ => 0) DX c N ω i = 0 := by
   unfold Mlp2Net.biasChg
   match c with
   | 0 => simp [stepIn, hD, Ops.biasAdd]
   | 1 => simp [stepIn, hD, Ops.biasAdd]
   | 2 => simp [stepIn, hD, Ops.biasAdd]
+  | 3 => simp [stepIn, hD, Ops.biasAdd]
 
-theorem reluChg_zero {n : ℝ → ℕ} (X : ∀ N, WΩ N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, WΩ N → Fin (n N) → ℝ)
-    (hD : ∀ c N ω i, DX c N ω i = 0) (c : Fin 3) (N : ℝ) (ω : WΩ N) (i : Fin (n N)) :
+theorem reluChg_zero {n : ℝ → ℕ} (X : ∀ N, WΩ N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, WΩ N → Fin (n N) → ℝ)
+    (hD : ∀ c N ω i, DX c N ω i = 0) (c : Fin 4) (N : ℝ) (ω : WΩ N) (i : Fin (n N)) :
     Mlp2Net.reluChg X DX c N ω i = 0 := by
   unfold Mlp2Net.reluChg
   simp [hD]
 
-theorem noChange_zero (c : Fin 3) (N : ℝ) (ω : WΩ N) (i : Fin (wd0 N)) : (noChange c N ω i : ℝ) = 0 := rfl
+theorem noChange_zero (c : Fin 4) (N : ℝ) (ω : WΩ N) (i : Fin (wd0 N)) : (noChange c N ω i : ℝ) = 0 := rfl
 
 section zeros
 

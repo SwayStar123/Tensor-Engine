@@ -4,12 +4,12 @@ from __future__ import annotations
 from collections import Counter
 import math
 
-from .. import lineage, provenance, rules
+from .. import lineage, provenance
 from ..assumptions import Stated
-from ..claims import EQUICORRELATED_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
+from ..rulelang import Flag, Var, linear_reduction
 from .base import Dependence, Primitive, passes, rescaled
 
 
@@ -20,16 +20,6 @@ ALIGNED_CHANGES = Stated(
     consequence=("equicorrelated_sum",))
 
 
-def linear_reduction_forward(x, size, factor, how="independent"):
-    return rules._prune([x + gain + factor for gain in rules.sum_gains(size, how)])
-
-
-def linear_reduction_delta(dx, size, factor):
-    if dx is None:
-        return []
-    return rules._prune([dx + gain + factor for gain in rules.sum_gains(size, "aligned")])
-
-
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
     claims = ("EQUICORRELATED_SUM",)
@@ -38,6 +28,8 @@ class FeatureReduce(Primitive):
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (ALIGNED_CHANGES,)
+    # a sum of entries that may share a mean or a source (`init_parity`) is a law-of-large-numbers sum
+    rule_set = linear_reduction("feature_reduce", Var("over_size"), Flag("init_coherent"))
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]
@@ -98,19 +90,6 @@ class FeatureReduce(Primitive):
         factor = -total_size(over) if operation == "mean" else ONE
         return graph._op(FeatureReduce.kind, (x,), out, name, over=over, factor=factor,
                          operation=operation, reduce_axes=axes, keepdim=keepdim)
-
-    def forward(self, op, xs, p, ctx):
-        # a sum of entries that may share a mean or a source (`init_parity`) is a law-of-large-numbers sum
-        size = total_size(op.attrs["over"])
-        how = "aligned" if rules.init_coherent(op, ctx.assumptions) else "independent"
-        return linear_reduction_forward(xs[0], size, ctx.factor(op), how)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        size = total_size(op.attrs["over"])
-        return linear_reduction_delta(dxs[0], size, ctx.factor(op))
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g + factor]
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from .. import copies, rules

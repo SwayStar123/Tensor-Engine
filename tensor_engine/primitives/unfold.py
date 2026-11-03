@@ -1,7 +1,7 @@
 """Fixed sliding-window gathers over physical position axes."""
 from __future__ import annotations
 
-from .. import provenance, rules
+from .. import provenance, rulelang
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from .base import Dependence, Primitive, passes
@@ -15,6 +15,7 @@ class Unfold(Reshape):
     kind = "unfold"
     builders = ("unfold",)
     claims = ()
+    rule_set = rulelang.identity("unfold")        # each output entry is an input entry
     lineage = Primitive.lineage             # taps gather channels across positions: spread, not a regrouping
 
     @staticmethod
@@ -43,15 +44,6 @@ class Unfold(Reshape):
     def dependence(self, op):
         # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
         return Dependence()
-
-    def forward(self, op, xs, p, ctx):
-        return [xs[0]]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._keep(dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g]
 
     def invariance(self, op, out, copies):
         return [passes(out)]

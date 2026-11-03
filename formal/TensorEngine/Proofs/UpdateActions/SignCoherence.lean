@@ -168,7 +168,7 @@ theorem EQ_linRV_coherent_le {m nn : ℝ → ℕ} (hm : ∀ N, 0 < m N) (hn : �
     the other tensors beyond these (the entries' pairs are not required independent of the other rows or of the
     input's other entries); what is NOT derived is that the hypotheses hold for a trained network. -/
 theorem actions_of_sign_coherent {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
     (hm : ∀ N, 0 < m N) (hn : ∀ N, 0 < nn N)
     (hX2 : ∀ N j, MemLp (fun ω => X N ω j) 2) (hD2 : ∀ c N j, MemLp (fun ω => DX c N ω j) 2)
     (hW2 : ∀ N i j, MemLp (L.W0 N i j) 2)

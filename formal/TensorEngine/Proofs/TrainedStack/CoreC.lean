@@ -1,8 +1,8 @@
-/- The stack theorems of `TrainedDeep` (the core bounds `core_bounds`, the alpha = 1 coherent Gronwall control `stream_one`, the
-   alpha = 1/2 control from the sign symmetry `stream_half_sym`) restated for `PNCore` (the base hypotheses without the Adam
-   field), so that they apply to ANY optimizer that supplies the layers' gains (`Gs`): here Muon (`gs_of_muon`). The proofs
-   are those of `TrainedDeep/Core.lean`, `ThmOne.lean` and `ThmHalfSym.lean` verbatim except for the type of `H`
-   (they read the optimizer only through `Gs`). -/
+/- The stack theorems of `TrainedDeep` (the core bounds `core_bounds`, the alpha = 1 coherent Gronwall control
+   `stream_one`) restated for `PNCore` (the base hypotheses without the Adam field), so that they apply to ANY optimizer
+   that supplies the layers' gains (`Gs`): here Muon (`gs_of_muon`). The proofs are those of `TrainedDeep/Core.lean` and
+   `ThmOne.lean` verbatim except for the type of `H` (they read the optimizer only through `Gs`); alpha = 1/2 uses
+   `stream_half`, stated for `PNCore`, with `pnHalf_of_sym`. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
@@ -41,7 +41,7 @@ theorem core_bounds_c (hr : ∀ a, 0 ≤ r a) (H : PNCore M Lb E A r kexp)
     (G : Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO) (huS : uS = 2 * val A r own) (huS0 : uS ≤ 0)
     (hS : UB S 0) (hX : UB Xs 0) (hSc : StreamCtrl M E Lb S)
     (hXc : ∀ N : ℝ, 1 ≤ N → ∀ l ≤ Lb N, EQT E (fun N ω => M.xs N ω l) N ≤ Xs N) :
-    ∀ i (hi : i < (valsOf own).length), ChangeR A r (M.q E Lb i) (valsOf own)[i] := by
+    ∀ sp i (hi : i < (valsOf own sp).length), ChangeR A r (M.q E Lb i) (valsOf own sp)[i] := by
   obtain ⟨Cx0, hCx0⟩ := H.hX
   set Cx := max Cx0 0
   have hCx : ∀ N ω, ms (d0 N) (M.X0 N ω) ≤ Cx := fun N ω => (hCx0 N ω).trans (le_max_left _ _)
@@ -61,23 +61,39 @@ theorem core_bounds_c (hr : ∀ a, 0 ≤ r a) (H : PNCore M Lb E A r kexp)
     refine upper_of_bound (B := fun N => c N * S N) ?_ fun N hN => avgT_le_of E Lb Y N _ (Lpos N) fun l hl =>
       hSc N hN l hl.le (k N) (fun ω => Y N ω l) (c N) (hc0 N) (h N hN l hl)
     rw [v0]; exact ub_prod hc hS hc0 hS0 (by norm_num)
+  -- and with an exponent of `own` (the grown parts' gains)
+  have ctrlOwn : ∀ (k : ℝ → ℕ) (Y : ∀ N, Ω N → ℕ → Fin (k N) → ℝ) (c : ℝ → ℝ), UB c uS → (∀ N, 0 ≤ c N) →
+      (∀ N : ℝ, 1 ≤ N → ∀ l < Lb N, ∀ ω ∈ E N, ms (k N) (Y N ω l) ≤ c N * ms (n N) (M.ss N ω l)) →
+      Upper A r (avgT E Lb Y) own := by
+    intro k Y c hc hc0 h
+    refine upper_of_bound (B := fun N => c N * S N) ?_ fun N hN => avgT_le_of E Lb Y N _ (Lpos N) fun l hl =>
+      hSc N hN l hl.le (k N) (fun ω => Y N ω l) (c N) (hc0 N) (h N hN l hl)
+    rw [← huS]; exact ub_prod hc hS hc0 hS0 (by norm_num)
+  -- a quantity that vanishes on E meets any exponent
+  have zeroAvg : ∀ (k : ℝ → ℕ) (Y : ∀ N, Ω N → ℕ → Fin (k N) → ℝ) (e : Exp),
+      (∀ N (ω : Ω N) l, Y N ω l = fun _ => 0) → Upper A r (avgT E Lb Y) e := fun k Y e h =>
+    ⟨0, fun N _ => by rw [avgT_zero E Lb Y (fun N ω l _ => h N ω l) N, zero_mul]⟩
   have ubc : ∀ c : ℝ, 0 ≤ c → UB (fun _ => c) (2 * val A r one) := fun c _ => by rw [v0]; exact UB.const c (by norm_num)
   have hown : UB sA (2 * val A r own) := huS ▸ G.uA.2.1
-  have hcA : UB (fun N => 3 * (gA N + tA N) * (4 / M.eps)) 0 := by
-    have h := UB.const_mul (3 * (4 / M.eps)) (by positivity) (UB.add G.uA.1 (G.uA.2.2.mono huS0))
-    exact h.of_le fun N _ => le_of_eq (by ring)
-  intro i hi
-  have hlen : (valsOf own).length = 10 := rfl
+  have hcA : UB (fun N => 3 * gA N * (4 / M.eps)) 0 :=
+    (UB.const_mul (3 * (4 / M.eps)) (by positivity) G.uA.1).of_le fun N _ => le_of_eq (by ring)
+  have hcAt : UB (fun N => 3 * tA N * (4 / M.eps)) uS :=
+    (UB.const_mul (3 * (4 / M.eps)) (by positivity) G.uA.2.2).of_le fun N _ => le_of_eq (by ring)
+  have ncA : ∀ N, 0 ≤ 3 * gA N * (4 / M.eps) := fun N => by have := (G.nA N).1; positivity
+  have ncAt : ∀ N, 0 ≤ 3 * tA N * (4 / M.eps) := fun N => by have := (G.nA N).2.2; positivity
+  intro sp i hi
+  have hlen : (valsOf own sp).length = 10 := rfl
   rw [hlen] at hi
   match i, hi with
   | 0, _ =>
-    show ChangeR A r (M.q E Lb 0) (one, none, none, none)
+    show ChangeR A r (M.q E Lb 0) (one, none, none, none, none)
     refine ⟨upper_of_bound (ubc Cx hCxn) fun N _ => EQT_le E M.X0 N Cx hCxn fun ω _ => hCx N ω,
-      fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+      fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩
   | 1, _ =>
-    show ChangeR A r (M.q E Lb 1) (one, some one, none, none)
+    show ChangeR A r (M.q E Lb 1) (one, some one, none, none, none)
     refine ⟨?_, ?_, fun N _ => EQT_zero E (fun N ω => M.demb N ω 1) (fun N ω => M.demb_one N ω) N,
-      fun N _ => EQT_zero E (fun N ω => M.demb N ω 2) (fun N ω => M.demb_two N ω) N⟩
+      fun N _ => EQT_zero E (fun N ω => M.demb N ω 2) (fun N ω => M.demb_two N ω) N,
+      fun N _ => EQT_zero E (fun N ω => M.demb N ω 3) (fun N ω => M.demb_three N ω) N⟩
     · refine upper_of_bound (B := fun N => gE N * Cx) ?_ fun N _ => EQT_le E M.emb N _
         (mul_nonneg (G.nE N).1 hCxn) fun ω hω => ((G.ge N ω hω).g0 _).trans
           (mul_le_mul_of_nonneg_left (hCx N ω) (G.nE N).1)
@@ -92,45 +108,46 @@ theorem core_bounds_c (hr : ∀ a, 0 ≤ r a) (H : PNCore M Lb E A r kexp)
         simp only [ms_zero', mul_zero, add_zero] at h
         exact h.trans (by have := mul_le_mul_of_nonneg_left (hCx N ω) g.ns; linarith)
   | 2, _ =>
-    show ChangeR A r (M.q E Lb 2) (one, none, none, some one)
+    show ChangeR A r (M.q E Lb 2) (one, none, none, some sp, some one)
     refine ⟨upper_of_bound (B := Xs) (ub_one hX) fun N hN =>
         avgT_le_of E Lb M.xs N _ (Lpos N) fun l hl => hXc N hN l hl.le,
-      fun _ _ => rfl, fun _ _ => rfl, ?_⟩
+      fun _ _ => rfl, fun _ _ => rfl, ⟨0, fun N _ => by show (0 : ℝ) ≤ 0 * _; simp⟩, ?_⟩
     exact ctrl n M.ss (fun _ => 1) (UB.const 1 le_rfl) (fun _ => zero_le_one) fun N _ l _ ω _ => by rw [one_mul]
   | 3, _ =>
-    show ChangeR A r (M.q E Lb 3) (one, none, none, some one)
+    show ChangeR A r (M.q E Lb 3) (one, none, none, some sp, some one)
     refine ⟨upper_of_bound (ubc 1 zero_le_one) fun N _ => avgT_le E Lb M.u N 1 zero_le_one (Lpos N) fun l hl ω hω =>
         (blk N ω hω l hl).1,
       fun N _ => avgT_zero E Lb (fun N ω l => M.du N ω l 0) (fun N ω l _ => M.du_zero N ω l) N,
-      fun N _ => avgT_zero E Lb (fun N ω l => M.du N ω l 1) (fun N ω l _ => M.du_one N ω l) N, ?_⟩
-    exact ctrl n (fun N ω l => M.du N ω l 2) (fun _ => 4 / M.eps) (UB.const _ le_rfl) (fun _ => c4)
+      fun N _ => avgT_zero E Lb (fun N ω l => M.du N ω l 1) (fun N ω l _ => M.du_one N ω l) N,
+      zeroAvg n (fun N ω l => M.du N ω l 2) sp M.du_two, ?_⟩
+    exact ctrl n (fun N ω l => M.du N ω l 3) (fun _ => 4 / M.eps) (UB.const _ le_rfl) (fun _ => c4)
       fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.1
   | 4, _ =>
-    show ChangeR A r (M.q E Lb 4) (one, some own, none, some one)
+    show ChangeR A r (M.q E Lb 4) (one, some own, none, some one, some own)
     refine ⟨upper_of_bound (B := gA) (ub_one G.uA.1) fun N _ =>
         avgT_le E Lb M.a N _ (G.nA N).1 (Lpos N) fun l hl ω hω => (blk N ω hω l hl).2.1, ?_,
-      fun N _ => avgT_zero E Lb (fun N ω l => M.da N ω l 1) (fun N ω l _ => M.da_one N ω l) N, ?_⟩
+      fun N _ => avgT_zero E Lb (fun N ω l => M.da N ω l 1) (fun N ω l _ => M.da_one N ω l) N, ?_, ?_⟩
     · exact upper_of_bound (B := fun N => 3 * sA N) (UB.const_mul 3 (by norm_num) hown) fun N _ =>
         avgT_le E Lb (fun N ω l => M.da N ω l 0) N (3 * sA N) (by have := (G.nA N).2.1; positivity) (Lpos N) fun l hl ω hω =>
           (blk N ω hω l hl).2.2.2.2.2.2.2.1
-    · exact ctrl m (fun N ω l => M.da N ω l 2) (fun N => 3 * (gA N + tA N) * (4 / M.eps))
-        hcA
-        (fun N => by have := (G.nA N).1; have := (G.nA N).2.2; positivity)
-        fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.1
+    · exact ctrl m (fun N ω l => M.da N ω l 2) (fun N => 3 * gA N * (4 / M.eps)) hcA ncA
+        fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.1.1
+    · exact ctrlOwn m (fun N ω l => M.da N ω l 3) (fun N => 3 * tA N * (4 / M.eps)) hcAt ncAt
+        fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.1.2
   | 5, _ =>
-    show ChangeR A r (M.q E Lb 5) (one, some own, none, some one)
+    show ChangeR A r (M.q E Lb 5) (one, some own, none, some one, some own)
     refine ⟨upper_of_bound (B := gA) (ub_one G.uA.1) fun N _ =>
         avgT_le E Lb M.h N _ (G.nA N).1 (Lpos N) fun l hl ω hω => (blk N ω hω l hl).2.2.1, ?_,
-      fun N _ => avgT_zero E Lb (fun N ω l => M.dh N ω l 1) (fun N ω l _ => M.dh_one N ω l) N, ?_⟩
+      fun N _ => avgT_zero E Lb (fun N ω l => M.dh N ω l 1) (fun N ω l _ => M.dh_one N ω l) N, ?_, ?_⟩
     · exact upper_of_bound (B := fun N => 3 * sA N) (UB.const_mul 3 (by norm_num) hown) fun N _ =>
         avgT_le E Lb (fun N ω l => M.dh N ω l 0) N (3 * sA N) (by have := (G.nA N).2.1; positivity) (Lpos N) fun l hl ω hω =>
           (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.2.1
-    · exact ctrl m (fun N ω l => M.dh N ω l 2) (fun N => 3 * (gA N + tA N) * (4 / M.eps))
-        hcA
-        (fun N => by have := (G.nA N).1; have := (G.nA N).2.2; positivity)
-        fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.2.2.2.1
+    · exact ctrl m (fun N ω l => M.dh N ω l 2) (fun N => 3 * gA N * (4 / M.eps)) hcA ncA
+        fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.2.2.2.1.1
+    · exact ctrlOwn m (fun N ω l => M.dh N ω l 3) (fun N => 3 * tA N * (4 / M.eps)) hcAt ncAt
+        fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.2.2.2.1.2
   | 6, _ =>
-    show ChangeR A r (M.q E Lb 6) (one, some own, some own, some one)
+    show ChangeR A r (M.q E Lb 6) (one, some own, some own, some one, some own)
     have hU0 : UB (fun N => blkU0 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)) (2 * val A r own) := by
       rw [← huS]
       have a := ub_prod (w := uS) G.uB.2.1 G.uA.1 (fun N => (G.nB N).2.1) (fun N _ => (G.nA N).1) (by linarith)
@@ -147,6 +164,9 @@ theorem core_bounds_c (hr : ∀ a, 0 ≤ r a) (H : PNCore M Lb E A r kexp)
       unfold blkU0; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
     have nU1 : ∀ N, 0 ≤ blkU1 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N) := fun N => by
       unfold blkU1; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
+    have hAt : UB (fun N => gA N + tA N) 0 := UB.add G.uA.1 (G.uA.2.2.mono huS0)
+    have nAt : ∀ N : ℝ, 1 ≤ N → 0 ≤ gA N + tA N := fun N _ => add_nonneg (G.nA N).1 (G.nA N).2.2
+    have c0 : (0 : ℝ) ≤ 3 * 3 * (4 / M.eps) := by positivity
     refine ⟨upper_of_bound (B := fun N => gB N * gA N) (by
           rw [v0]; exact ub_prod G.uB.1 G.uA.1 (fun N => (G.nB N).1) (fun N _ => (G.nA N).1) (by norm_num))
         fun N _ => avgT_le E Lb M.b N _ (mul_nonneg (G.nB N).1 (G.nA N).1) (Lpos N) fun l hl ω hω =>
@@ -154,46 +174,55 @@ theorem core_bounds_c (hr : ∀ a, 0 ≤ r a) (H : PNCore M Lb E A r kexp)
       upper_of_bound hU0 fun N _ => avgT_le E Lb (fun N ω l => M.db N ω l 0) N _ (nU0 N) (Lpos N) fun l hl ω hω =>
           (M.db_bounds heps (G.gb N ω hω l hl)).1,
       upper_of_bound hU1 fun N _ => avgT_le E Lb (fun N ω l => M.db N ω l 1) N _ (nU1 N) (Lpos N) fun l hl ω hω =>
-          (M.db_bounds heps (G.gb N ω hω l hl)).2.1, ?_⟩
-    have hcG : UB (fun N => blkG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)) 0 := by
-      have a := ub_prod (w := 0) (UB.add G.uB.1 (G.uB.2.2.mono huS0)) (UB.add G.uA.1 (G.uA.2.2.mono huS0))
-        (fun N => add_nonneg (G.nB N).1 (G.nB N).2.2) (fun N _ => add_nonneg (G.nA N).1 (G.nA N).2.2)
-        (by norm_num)
-      have c0 : (0 : ℝ) ≤ 3 * 3 * (4 / M.eps) := by positivity
-      refine (UB.const_mul (3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
-      unfold blkG; exact le_of_eq (by ring)
-    have nG : ∀ N, 0 ≤ blkG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N) := fun N => by
-      unfold blkG; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
-    exact ctrl n (fun N ω l => M.db N ω l 2) (fun N => blkG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N))
-      hcG nG fun N _ l hl ω hω => (M.db_bounds heps (G.gb N ω hω l hl)).2.2
+          (M.db_bounds heps (G.gb N ω hω l hl)).2.1, ?_, ?_⟩
+    · have hcGP : UB (fun N => blkGP M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)) 0 := by
+        have a := ub_prod (w := 0) G.uB.1 hAt (fun N => (G.nB N).1) nAt (by norm_num)
+        refine (UB.const_mul (3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
+        unfold blkGP; exact le_of_eq (by ring)
+      have nGP : ∀ N, 0 ≤ blkGP M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N) := fun N => by
+        unfold blkGP; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
+      exact ctrl n (fun N ω l => M.db N ω l 2) (fun N => blkGP M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N))
+        hcGP nGP fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    · have hcGG : UB (fun N => blkGG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)) uS := by
+        have a := ub_prod (w := uS) G.uB.2.2 hAt (fun N => (G.nB N).2.2) nAt (by linarith)
+        refine (UB.const_mul (3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
+        unfold blkGG; exact le_of_eq (by ring)
+      have nGG : ∀ N, 0 ≤ blkGG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N) := fun N => by
+        unfold blkGG; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
+      exact ctrlOwn n (fun N ω l => M.db N ω l 3) (fun N => blkGG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N))
+        hcGG nGG fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   | 7, _ =>
-    show ChangeR A r (M.q E Lb 7) (one, none, none, some one)
+    show ChangeR A r (M.q E Lb 7) (one, none, none, some sp, some one)
     refine ⟨upper_of_bound (B := Xs) (ub_one hX) fun N hN => hXc N hN (Lb N) le_rfl,
-      fun _ _ => rfl, fun _ _ => rfl, ?_⟩
+      fun _ _ => rfl, fun _ _ => rfl, ⟨0, fun N _ => by show (0 : ℝ) ≤ 0 * _; simp⟩, ?_⟩
     refine upper_of_bound (B := S) (ub_one hS) fun N hN => ?_
     have := hSc N hN (Lb N) le_rfl (n N) (fun ω => M.ss N ω (Lb N)) 1 zero_le_one (fun ω _ => by rw [one_mul])
     rw [one_mul] at this; exact this
   | 8, _ =>
-    show ChangeR A r (M.q E Lb 8) (one, none, none, some one)
+    show ChangeR A r (M.q E Lb 8) (one, none, none, some sp, some one)
     refine ⟨upper_of_bound (ubc 1 zero_le_one) fun N _ => EQT_le E (fun N ω => M.f (Lb N) N ω) N 1 zero_le_one fun ω _ =>
         ms_rmsnorm_le _ _ heps.le _,
       fun N _ => EQT_zero E (fun N ω => M.df (Lb N) N ω 0) (fun N ω => M.df_zero (Lb N) N ω) N,
-      fun N _ => EQT_zero E (fun N ω => M.df (Lb N) N ω 1) (fun N ω => M.df_one (Lb N) N ω) N, ?_⟩
+      fun N _ => EQT_zero E (fun N ω => M.df (Lb N) N ω 1) (fun N ω => M.df_one (Lb N) N ω) N,
+      ⟨0, fun N _ => by
+        show EQT E (fun N ω => M.df (Lb N) N ω 2) N ≤ _
+        rw [EQT_zero E (fun N ω => M.df (Lb N) N ω 2) (fun N ω => M.df_two (Lb N) N ω) N, zero_mul]⟩,
+      ?_⟩
     refine upper_of_bound (B := fun N => 4 / M.eps * S N) (ub_one (UB.const_mul _ c4 hS)) fun N hN => ?_
-    refine hSc N hN (Lb N) le_rfl (n N) (fun ω => M.df (Lb N) N ω 2) _ c4 fun ω _ => ?_
-    have e : M.df (Lb N) N ω 2 = fun i => Ops.rmsnorm M.eps (fun j => M.xs N ω (Lb N) j + M.ss N ω (Lb N) j) i
+    refine hSc N hN (Lb N) le_rfl (n N) (fun ω => M.df (Lb N) N ω 3) _ c4 fun ω _ => ?_
+    have e : M.df (Lb N) N ω 3 = fun i => Ops.rmsnorm M.eps (fun j => M.xs N ω (Lb N) j + M.ss N ω (Lb N) j) i
         - Ops.rmsnorm M.eps (M.xs N ω (Lb N)) i := by
-      funext i; simp [PNNet.df, normChg, inProp]
+      funext i; simp [PNNet.df, normChg, inGrown]
     rw [e]; exact ms_rmsnorm_change _ _ heps _ _
   | 9, _ =>
-    show ChangeR A r (M.q E Lb 9) (PreNorm.width (-1/2), some one, none, some one)
-    have hdf2 : ∀ N ω, ms (n N) (M.df (Lb N) N ω 2) ≤ 4 / M.eps * ms (n N) (M.ss N ω (Lb N)) := fun N ω => by
-      have e : M.df (Lb N) N ω 2 = fun i => Ops.rmsnorm M.eps (fun j => M.xs N ω (Lb N) j + M.ss N ω (Lb N) j) i
+    show ChangeR A r (M.q E Lb 9) (PreNorm.width (-1/2), some one, none, some one, some one)
+    have hdf3 : ∀ N ω, ms (n N) (M.df (Lb N) N ω 3) ≤ 4 / M.eps * ms (n N) (M.ss N ω (Lb N)) := fun N ω => by
+      have e : M.df (Lb N) N ω 3 = fun i => Ops.rmsnorm M.eps (fun j => M.xs N ω (Lb N) j + M.ss N ω (Lb N) j) i
           - Ops.rmsnorm M.eps (M.xs N ω (Lb N)) i := by
-        funext i; simp [PNNet.df, normChg, inProp]
+        funext i; simp [PNNet.df, normChg, inGrown]
       rw [e]; exact ms_rmsnorm_change _ _ heps _ _
     have hf1 : ∀ N ω, ms (n N) (M.f (Lb N) N ω) ≤ 1 := fun N ω => ms_rmsnorm_le _ _ heps.le _
-    refine ⟨?_, ?_, fun N _ => EQT_zero E (fun N ω => M.dy (Lb N) N ω 1) (fun N ω => M.dy_one (Lb N) N ω) N, ?_⟩
+    refine ⟨?_, ?_, fun N _ => EQT_zero E (fun N ω => M.dy (Lb N) N ω 1) (fun N ω => M.dy_one (Lb N) N ω) N, ?_, ?_⟩
     · -- the readout's forward at the base point: independence of its rows from the final norm's output
       have vw0 : 0 ≤ val A r (PreNorm.width 1) := val_nonneg_single hr "width"
       have hv : 2 * val A r (PreNorm.width (-1/2)) = -1 * val A r (PreNorm.width 1) := by
@@ -254,22 +283,35 @@ theorem core_bounds_c (hr : ∀ a, 0 ≤ r a) (H : PNCore M Lb E A r kexp)
       have := mul_le_mul_of_nonneg_left (hf1 N ω) g.ns
       show ms (d3 N) (M.dy (Lb N) N ω 0) ≤ 3 * sO N
       exact h.trans (by linarith)
-    · have hcO : UB (fun N => 3 * (gO N + tO N) * (4 / M.eps)) 0 := by
-        have h := UB.const_mul (3 * (4 / M.eps)) (by positivity) (UB.add G.uO.1 G.uO.2.2)
-        exact h.of_le fun N _ => le_of_eq (by ring)
-      refine upper_of_bound (B := fun N => 3 * (gO N + tO N) * (4 / M.eps) * S N)
-        (ub_one (ub_prod (w := 0) hcO hS (fun N => by have := (G.nO N).1; have := (G.nO N).2.2; positivity) hS0
-          (by norm_num))) fun N hN => ?_
-      refine hSc N hN (Lb N) le_rfl (d3 N) (fun ω => M.dy (Lb N) N ω 2) _
-        (by have := (G.nO N).1; have := (G.nO N).2.2; positivity) fun ω hω => ?_
+    · -- the init part on the final norm's change
+      have hcO : UB (fun N => 3 * gO N * (4 / M.eps)) 0 :=
+        (UB.const_mul (3 * (4 / M.eps)) (by positivity) G.uO.1).of_le fun N _ => le_of_eq (by ring)
+      have ncO : ∀ N, 0 ≤ 3 * gO N * (4 / M.eps) := fun N => by have := (G.nO N).1; positivity
+      refine upper_of_bound (B := fun N => 3 * gO N * (4 / M.eps) * S N)
+        (ub_one (ub_prod (w := 0) hcO hS ncO hS0 (by norm_num))) fun N hN => ?_
+      refine hSc N hN (Lb N) le_rfl (d3 N) (fun ω => M.dy (Lb N) N ω 2) _ (ncO N) fun ω hω => ?_
       have g := G.go N ω hω
-      have h := (ms_linChg_le _ _ _ _ (M.f (Lb N) N ω) (M.df (Lb N) N ω) _ _ _ g.g0 g.gs g.gt).2.2
-      have e1 := mul_le_mul_of_nonneg_left (hdf2 N ω) g.n0
-      have e2 := mul_le_mul_of_nonneg_left (hdf2 N ω) g.nt
+      have h := (ms_linChg_le _ _ _ _ (M.f (Lb N) N ω) (M.df (Lb N) N ω) _ _ _ g.g0 g.gs g.gt).2.2.1
+      simp only [M.df_two (Lb N) N ω, ms_zero', mul_zero, zero_add] at h
+      have e1 := mul_le_mul_of_nonneg_left (hdf3 N ω) g.n0
       show ms (d3 N) (M.dy (Lb N) N ω 2) ≤ _
       calc _ ≤ _ := h
-        _ ≤ 3 * (gO N * (4 / M.eps * ms (n N) (M.ss N ω (Lb N))))
-            + 3 * (tO N * (4 / M.eps * ms (n N) (M.ss N ω (Lb N)))) := by linarith
+        _ ≤ 3 * (gO N * (4 / M.eps * ms (n N) (M.ss N ω (Lb N)))) := by linarith
+        _ = _ := by ring
+    · -- the grown part on the final norm's change
+      have hcO : UB (fun N => 3 * tO N * (4 / M.eps)) 0 :=
+        (UB.const_mul (3 * (4 / M.eps)) (by positivity) G.uO.2.2).of_le fun N _ => le_of_eq (by ring)
+      have ncO : ∀ N, 0 ≤ 3 * tO N * (4 / M.eps) := fun N => by have := (G.nO N).2.2; positivity
+      refine upper_of_bound (B := fun N => 3 * tO N * (4 / M.eps) * S N)
+        (ub_one (ub_prod (w := 0) hcO hS ncO hS0 (by norm_num))) fun N hN => ?_
+      refine hSc N hN (Lb N) le_rfl (d3 N) (fun ω => M.dy (Lb N) N ω 3) _ (ncO N) fun ω hω => ?_
+      have g := G.go N ω hω
+      have h := (ms_linChg_le _ _ _ _ (M.f (Lb N) N ω) (M.df (Lb N) N ω) _ _ _ g.g0 g.gs g.gt).2.2.2
+      simp only [M.df_two (Lb N) N ω, ms_zero', mul_zero, zero_add] at h
+      have e1 := mul_le_mul_of_nonneg_left (hdf3 N ω) g.nt
+      show ms (d3 N) (M.dy (Lb N) N ω 3) ≤ _
+      calc _ ≤ _ := h
+        _ ≤ 3 * (tO N * (4 / M.eps * ms (n N) (M.ss N ω (Lb N)))) := by linarith
         _ = _ := by ring
   | n + 10, h => exact absurd h (by omega)
 
@@ -313,8 +355,8 @@ theorem stream_one_c {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set
       have a := ub_prod (w := 0) (UB.add G.uB.1 (G.uB.2.2.mono huS0)) (UB.add G.uA.1 (G.uA.2.2.mono huS0))
         (fun N => add_nonneg (G.nB N).1 (G.nB N).2.2) (fun N _ => add_nonneg (G.nA N).1 (G.nA N).2.2)
         (by norm_num)
-      have c0 : (0 : ℝ) ≤ 3 * 3 * (4 / M.eps) := by positivity
-      refine (UB.const_mul (3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
+      have c0 : (0 : ℝ) ≤ 2 * 3 * 3 * (4 / M.eps) := by positivity
+      refine (UB.const_mul (2 * 3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
       simp only [GG]; unfold blkG; exact le_of_eq (by ring)
     have hA0 : UB (fun N => 4 * (9 * (sE N * Cx)) + 4 * (kL N * (U0 N + U1 N))) 0 := by
       refine UB.add (UB.const_mul 4 (by norm_num) (UB.const_mul 9 (by norm_num) ?_))
@@ -364,324 +406,6 @@ theorem stream_one_c {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set
     show ms (n N) (M.xs N ω l) ≤ 2 * (gE N * Cx) + 2 * (kL N * (gB N * gA N))
     simp only [kL]; nlinarith
 
-theorem stream_half_sym_c (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {kexp : Exp}
-    {uS : ℝ} {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} (H : PNCore M Lb E A r kexp)
-    (G : Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO) (huS0 : uS ≤ 0) (Hs : PNHalfS M Lb E)
-    (hk : UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0)
-    (hLU : UB (fun N => (Lb N : ℝ) * (sA N + tA N + sB N + tB N)) 0) :
-    ∃ S Xs : ℝ → ℝ, UB S 0 ∧ UB Xs 0 ∧ StreamCtrl M E Lb S ∧
-      ∀ N : ℝ, 1 ≤ N → ∀ l ≤ Lb N, EQT E (fun N ω => M.xs N ω l) N ≤ Xs N := by
-  obtain ⟨Cx0, hCx0⟩ := H.hX
-  set Cx := max Cx0 0
-  have hCx : ∀ N ω, ms (d0 N) (M.X0 N ω) ≤ Cx := fun N ω => (hCx0 N ω).trans (le_max_left _ _)
-  have hCxn : 0 ≤ Cx := le_max_right _ _
-  have heps := H.heps
-  set U0 := fun N => blkU0 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
-  set U1 := fun N => blkU1 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
-  set GG := fun N => blkG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
-  have nU0 : ∀ N, 0 ≤ U0 N := fun N => by
-    simp only [U0]; unfold blkU0; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
-  have nU1 : ∀ N, 0 ≤ U1 N := fun N => by
-    simp only [U1]; unfold blkU1; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
-  have nG : ∀ N, 0 ≤ GG N := fun N => by
-    simp only [GG]; unfold blkG; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
-  set GP : ℝ → ℝ := fun N => 2 * (gB N + (Lb N : ℝ) * tB N) * (3 * (gA N + tA N) * (4 / M.eps)) with hGPdef
-  have nGP : ∀ N, 0 ≤ GP N := fun N => by
-    simp only [GP]
-    obtain ⟨_, _, _⟩ := G.nA N
-    obtain ⟨_, _, _⟩ := G.nB N
-    have : (0 : ℝ) < 4 / M.eps := by positivity
-    positivity
-  set kk := fun N => M.kres N ^ 2
-  have nkk : ∀ N, 0 ≤ kk N := fun N => sq_nonneg _
-  set A0 := fun N => 4 * (9 * (sE N * Cx)) + 4 * (kk N * ((Lb N : ℝ) ^ 2 * (U0 N + U1 N)))
-  have nA0 : ∀ N, 0 ≤ A0 N := fun N =>
-    add_nonneg (mul_nonneg (by norm_num) (mul_nonneg (by norm_num) (mul_nonneg (G.nE N).2.1 hCxn)))
-      (mul_nonneg (by norm_num) (mul_nonneg (nkk N) (mul_nonneg (by positivity) (add_nonneg (nU0 N) (nU1 N)))))
-  set S := fun N => A0 N * Real.exp (4 * (kk N * (Lb N : ℝ) * GP N))
-  -- the expected change recursion at one width
-  have key : ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N, Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω j)) ∧
-      ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω ≤ S N := by
-    intro N hN
-    have hLpos : (0 : ℝ) < Lb N := by exact_mod_cast (H.pos N).2.2.2.2
-    set L := Lb N
-    have hg := fun ω (hω : ω ∈ E N) l (hl : l < L) => G.gb N ω hω l hl
-    -- pointwise bounds on E
-    set Bpt := A0 N * (1 + 4 * M.kres N ^ 2 * (L : ℝ) * GG N) ^ L
-    have nBpt : 0 ≤ Bpt := mul_nonneg (nA0 N) (pow_nonneg (by have := nG N; positivity) _)
-    have p1 : ∀ ω ∈ E N, ∀ j ≤ L, ms (n N) (M.ss N ω j) ≤ Bpt := by
-      intro ω hω j hj
-      have h := M.ss_bound heps (hg ω hω) (nU0 N) (nU1 N) (nG N) hj
-      have h0 := M.ss0_bound (G.ge N ω hω) (hCx N ω)
-      have hbase : (1 : ℝ) ≤ 1 + 4 * M.kres N ^ 2 * (L : ℝ) * GG N := by
-        have := nG N
-        have : 0 ≤ 4 * M.kres N ^ 2 * (L : ℝ) * GG N := by positivity
-        linarith
-      have hpow := pow_le_pow_right₀ hbase hj
-      have hA : 4 * ms (n N) (M.ss N ω 0) + 4 * (M.kres N ^ 2 * ((L : ℝ) ^ 2 * (U0 N + U1 N))) ≤ A0 N := by
-        simp only [A0, kk]; nlinarith
-      calc _ ≤ _ := h
-        _ ≤ A0 N * (1 + 4 * M.kres N ^ 2 * (L : ℝ) * GG N) ^ L :=
-            mul_le_mul hA hpow (pow_nonneg (by linarith) _) (nA0 N)
-    have p2 : ∀ ω ∈ E N, ∀ j ≤ L, ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i) ≤ L * (L * (GG N * Bpt)) := by
-      intro ω hω j hj
-      have h1 := ms_sum_range_le (n N) j (fun l => M.db N ω l 2)
-      have h2 : ∑ l ∈ range j, ms (n N) (M.db N ω l 2) ≤ L * (GG N * Bpt) := by
-        calc _ ≤ ∑ _l ∈ range j, GG N * Bpt := Finset.sum_le_sum fun l hl => by
-              have hl' : l < L := by have := Finset.mem_range.1 hl; omega
-              exact (M.db_bounds heps (hg ω hω l hl')).2.2.trans
-                (mul_le_mul_of_nonneg_left (p1 ω hω l hl'.le) (nG N))
-          _ = j * (GG N * Bpt) := by simp
-          _ ≤ L * (GG N * Bpt) := mul_le_mul_of_nonneg_right (by exact_mod_cast hj) (mul_nonneg (nG N) nBpt)
-      have hj' : (j : ℝ) ≤ L := by exact_mod_cast hj
-      have h20 : 0 ≤ ∑ l ∈ range j, ms (n N) (M.db N ω l 2) := Finset.sum_nonneg fun _ _ => ms_nonneg _ _
-      calc _ ≤ (j : ℝ) * ∑ l ∈ range j, ms (n N) (M.db N ω l 2) := h1
-        _ ≤ (L : ℝ) * ∑ l ∈ range j, ms (n N) (M.db N ω l 2) := mul_le_mul_of_nonneg_right hj' h20
-        _ ≤ _ := mul_le_mul_of_nonneg_left h2 hLpos.le
-    have p3 : ∀ ω ∈ E N, ∀ j ≤ L, ms (n N) (M.ss N ω j)
-        ≤ A0 N + 4 * kk N * ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i) := by
-      intro ω hω j hj
-      have hjL : (j : ℝ) ≤ L := by exact_mod_cast hj
-      have hj0 : (0 : ℝ) ≤ j := Nat.cast_nonneg _
-      have hjj : (j : ℝ) * j ≤ (L : ℝ) ^ 2 := by nlinarith
-      have hb : ∀ l ∈ range j, l < L := fun l hl => by have := Finset.mem_range.1 hl; omega
-      have hS : ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 0 i) ≤ (L : ℝ) ^ 2 * U0 N := by
-        have h1 := ms_sum_range_le (n N) j (fun l => M.db N ω l 0)
-        have h2 : ∑ l ∈ range j, ms (n N) (M.db N ω l 0) ≤ j * U0 N := by
-          calc _ ≤ ∑ _l ∈ range j, U0 N :=
-                Finset.sum_le_sum fun l hl => (M.db_bounds heps (hg ω hω l (hb l hl))).1
-            _ = _ := by simp
-        have := nU0 N
-        calc _ ≤ (j : ℝ) * (j * U0 N) := h1.trans (mul_le_mul_of_nonneg_left h2 hj0)
-          _ ≤ (L : ℝ) ^ 2 * U0 N := by nlinarith
-      have hLc : ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 1 i) ≤ (L : ℝ) ^ 2 * U1 N := by
-        have h1 := ms_sum_range_le (n N) j (fun l => M.db N ω l 1)
-        have h2 : ∑ l ∈ range j, ms (n N) (M.db N ω l 1) ≤ j * U1 N := by
-          calc _ ≤ ∑ _l ∈ range j, U1 N :=
-                Finset.sum_le_sum fun l hl => (M.db_bounds heps (hg ω hω l (hb l hl))).2.1
-            _ = _ := by simp
-        have := nU1 N
-        calc _ ≤ (j : ℝ) * (j * U1 N) := h1.trans (mul_le_mul_of_nonneg_left h2 hj0)
-          _ ≤ (L : ℝ) ^ 2 * U1 N := by nlinarith
-      have hsplit := M.ss_split N ω j
-      have h0 := M.ss0_bound (G.ge N ω hω) (hCx N ω)
-      have hk := nkk N
-      have e1 := mul_le_mul_of_nonneg_left hS hk
-      have e2 := mul_le_mul_of_nonneg_left hLc hk
-      simp only [A0, kk] at *
-      nlinarith
-    -- integrability
-    have iss : ∀ j ≤ L, Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω j)) := fun j hj =>
-      integrable_ind (Hs.hEm N) (aesm_ms (M.aesm_ss Hs.meas heps N j)) Bpt nBpt fun ω hω => by
-        rw [abs_of_nonneg (ms_nonneg _ _)]; exact p1 ω hω j hj
-    have isum : ∀ j ≤ L, Integrable ((E N).indicator fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) :=
-      fun j hj => by
-        have hm : AEStronglyMeasurable (fun ω => fun i => ∑ l ∈ range j, M.db N ω l 2 i) volume := by
-          have := Finset.aestronglyMeasurable_sum (range j) (f := fun l ω => M.db N ω l 2)
-            (fun l _ => (continuous_apply (2 : Fin 3)).comp_aestronglyMeasurable (M.aesm_db Hs.meas heps N l))
-          refine this.congr (ae_of_all _ fun ω => ?_)
-          funext i; simp [Finset.sum_apply]
-        exact integrable_ind (Hs.hEm N) (aesm_ms hm) ((L : ℝ) * (L * (GG N * Bpt)))
-          (mul_nonneg hLpos.le (mul_nonneg hLpos.le (mul_nonneg (nG N) nBpt))) fun ω hω => by
-          rw [abs_of_nonneg (ms_nonneg _ _)]; exact p2 ω hω j hj
-    -- the recursion
-    have hrec : ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω
-        ≤ A0 N + 4 * kk N * GP N * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := by
-      intro j hj
-      have step1 : ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω
-          ≤ ∫ ω, (A0 N + 4 * kk N * (E N).indicator
-              (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω) := by
-        refine integral_mono_of_nonneg (ae_of_all _ fun ω => Set.indicator_nonneg (fun _ _ => ms_nonneg _ _) ω)
-          ((integrable_const _).add ((isum j hj).const_mul _)) (ae_of_all _ fun ω => ?_)
-        by_cases hω : ω ∈ E N
-        · simp only [Set.indicator_of_mem hω]; exact p3 ω hω j hj
-        · simp only [Set.indicator_of_notMem hω]
-          have := nA0 N; have := nkk N; nlinarith
-      rw [integral_add (integrable_const _) ((isum j hj).const_mul _), integral_const_mul, integral_const,
-        probReal_univ, one_smul] at step1
-      have step2 : ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
-          ≤ GP N * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω :=
-        agg_bound_at Hs.meas Hs.hEm heps N (fun l hl => Hs.sym N l hl) (fun ω hω l hl => G.gb N ω hω l hl)
-          (G.nA N).1 (G.nA N).2.2 (G.nB N).1 (G.nB N).2.2 nBpt (fun ω hω l hl => p1 ω hω l hl)
-          (fun l hl => iss l hl) j hj
-      have hk4 : 0 ≤ 4 * kk N := by have := nkk N; positivity
-      calc _ ≤ A0 N + 4 * kk N * ∫ ω, (E N).indicator
-              (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω := step1
-        _ ≤ A0 N + 4 * kk N * (GP N * ∑ l ∈ range j,
-              ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω) := by
-            nlinarith [mul_le_mul_of_nonneg_left step2 hk4]
-        _ = _ := by ring
-    have gw := gronwall_sum (a := fun j => ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω)
-      (by have := nkk N; have := nGP N; positivity) L hrec
-    intro j hj
-    refine ⟨iss j hj, ?_⟩
-    calc _ ≤ A0 N * (1 + 4 * kk N * GP N) ^ j := gw j hj
-      _ ≤ A0 N * Real.exp (4 * (kk N * (L : ℝ) * GP N)) := by
-          refine mul_le_mul_of_nonneg_left ?_ (nA0 N)
-          have e : 4 * kk N * GP N = 4 * (kk N * (L : ℝ) * GP N) / L := by field_simp
-          rw [e]
-          exact one_add_pow_le_exp (by have := nkk N; have := nGP N; positivity) hLpos (by exact_mod_cast hj)
-  set Xs := fun N => gE N * Cx + kk N * ((Lb N : ℝ) * (gB N * gA N))
-  refine ⟨S, Xs, ?_, ?_, ?_, ?_⟩
-  · -- S is O(1): k² L = O(1), L (U0 + U1) = O(1), G = O(1)
-    have hK : UB (fun N => 3 * gA N + 9 * (sB N + tB N) + 9 * gB N) 0 :=
-      UB.add (UB.add (UB.const_mul 3 (by norm_num) G.uA.1)
-        (UB.const_mul 9 (by norm_num) (UB.add (G.uB.2.1.mono huS0) (G.uB.2.2.mono huS0))))
-        (UB.const_mul 9 (by norm_num) G.uB.1)
-    have hLU' : UB (fun N => (Lb N : ℝ) * (U0 N + U1 N)) 0 := by
-      have h := ub_prod (w := 0) hK hLU
-        (fun N => by obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity)
-        (fun N _ => by obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity) (by norm_num)
-      refine h.of_le fun N _ => ?_
-      obtain ⟨a1, a2, a3⟩ := G.nA N
-      obtain ⟨b1, b2, b3⟩ := G.nB N
-      have hL0 : (0 : ℝ) ≤ Lb N := Nat.cast_nonneg _
-      simp only [U0, U1]; unfold blkU0 blkU1
-      have : 3 * (sB N * gA N) + 9 * ((sB N + tB N) * sA N) + 9 * (gB N * sA N)
-          ≤ (3 * gA N + 9 * (sB N + tB N) + 9 * gB N) * (sA N + tA N + sB N + tB N) := by
-        nlinarith [mul_nonneg a1 a2, mul_nonneg a1 a3, mul_nonneg a1 b2, mul_nonneg a1 b3, mul_nonneg b2 a2,
-          mul_nonneg b2 a3, mul_nonneg b2 b2, mul_nonneg b2 b3, mul_nonneg b3 a2, mul_nonneg b3 a3, mul_nonneg b3 b2,
-          mul_nonneg b3 b3, mul_nonneg b1 a2, mul_nonneg b1 a3, mul_nonneg b1 b2, mul_nonneg b1 b3]
-      calc (Lb N : ℝ) * (3 * (sB N * gA N) + 9 * ((sB N + tB N) * sA N) + 9 * (gB N * sA N))
-          ≤ (Lb N : ℝ) * ((3 * gA N + 9 * (sB N + tB N) + 9 * gB N) * (sA N + tA N + sB N + tB N)) :=
-            mul_le_mul_of_nonneg_left this hL0
-        _ = _ := by ring
-    have hGG : UB GG 0 := by
-      have a := ub_prod (w := 0) (UB.add G.uB.1 (G.uB.2.2.mono huS0)) (UB.add G.uA.1 (G.uA.2.2.mono huS0))
-        (fun N => add_nonneg (G.nB N).1 (G.nB N).2.2) (fun N _ => add_nonneg (G.nA N).1 (G.nA N).2.2)
-        (by norm_num)
-      have c0 : (0 : ℝ) ≤ 3 * 3 * (4 / M.eps) := by positivity
-      refine (UB.const_mul (3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
-      simp only [GG]; unfold blkG; exact le_of_eq (by ring)
-    have hA0 : UB A0 0 := by
-      refine UB.add (UB.const_mul 4 (by norm_num) (UB.const_mul 9 (by norm_num)
-        (ub_prod (w := 0) G.uE.2.1 (UB.const Cx le_rfl) (fun N => (G.nE N).2.1) (fun _ _ => hCxn) (by norm_num))))
-        (UB.const_mul 4 (by norm_num) ?_)
-      refine (ub_prod (w := 0) hk hLU' (fun N => by positivity)
-        (fun N _ => mul_nonneg (Nat.cast_nonneg _) (add_nonneg (nU0 N) (nU1 N))) (by norm_num)).of_le fun N _ => ?_
-      simp only [kk]; exact le_of_eq (by ring)
-    have hc3 : UB (fun N => 3 * (gA N + tA N) * (4 / M.eps)) 0 := by
-      have h := UB.const_mul (3 * (4 / M.eps)) (by positivity) (UB.add G.uA.1 (G.uA.2.2.mono huS0))
-      exact h.of_le fun N _ => le_of_eq (by ring)
-    have hLtB : UB (fun N => (Lb N : ℝ) * tB N) 0 := hLU.of_le fun N _ => by
-      obtain ⟨a1, a2, a3⟩ := G.nA N
-      obtain ⟨b1, b2, b3⟩ := G.nB N
-      have h0 : (0 : ℝ) ≤ Lb N := Nat.cast_nonneg _
-      nlinarith [mul_nonneg h0 a2, mul_nonneg h0 a3, mul_nonneg h0 b2]
-    have hGP1 : UB (fun N => kk N * (Lb N : ℝ) * gB N) 0 :=
-      ub_prod (w := 0) hk G.uB.1 (fun N => by positivity) (fun N _ => (G.nB N).1) (by norm_num)
-    have hGP2 : UB (fun N => kk N * (Lb N : ℝ) * ((Lb N : ℝ) * tB N)) 0 :=
-      ub_prod (w := 0) hk hLtB (fun N => by positivity)
-        (fun N _ => mul_nonneg (Nat.cast_nonneg _) (G.nB N).2.2) (by norm_num)
-    have hGPub : UB (fun N => kk N * (Lb N : ℝ) * GP N) 0 := by
-      have h := ub_prod (w := 0) (UB.const_mul 2 (by norm_num) (UB.add hGP1 hGP2)) hc3
-        (fun N => by
-          have := (G.nB N).1; have := (G.nB N).2.2
-          have h0 : (0 : ℝ) ≤ kk N * (Lb N : ℝ) := mul_nonneg (nkk N) (Nat.cast_nonneg _)
-          have h1 : 0 ≤ (Lb N : ℝ) * tB N := mul_nonneg (Nat.cast_nonneg _) (G.nB N).2.2
-          positivity)
-        (fun N _ => by
-          have := (G.nA N).1; have := (G.nA N).2.2
-          have : (0 : ℝ) < 4 / M.eps := by positivity
-          positivity) (by norm_num)
-      refine h.of_le fun N _ => le_of_eq ?_
-      simp only [GP]
-      ring
-    have hex : UB (fun N => Real.exp (4 * (kk N * (Lb N : ℝ) * GP N))) 0 :=
-      UB.exp_of (UB.const_mul 4 (by norm_num) hGPub)
-    exact ub_prod (w := 0) hA0 hex nA0 (fun N _ => (Real.exp_pos _).le) (by norm_num)
-  · exact UB.add (ub_prod (w := 0) G.uE.1 (UB.const Cx le_rfl) (fun N => (G.nE N).1) (fun _ _ => hCxn) (by norm_num))
-      ((ub_prod (w := 0) hk (ub_prod (w := 0) G.uB.1 G.uA.1 (fun N => (G.nB N).1) (fun N _ => (G.nA N).1)
-        (by norm_num)) (fun N => by positivity) (fun N _ => mul_nonneg (G.nB N).1 (G.nA N).1) (by norm_num)).of_le
-        fun N _ => le_of_eq (by simp only [kk]; ring))
-  · intro N hN l hl k Y c hc hY
-    obtain ⟨hint, hle⟩ := key N hN l hl
-    calc ∫ ω, (E N).indicator (fun ω => ms k (Y ω)) ω
-        ≤ ∫ ω, c * (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := by
-          refine integral_mono_of_nonneg (ae_of_all _ fun ω => Set.indicator_nonneg (fun _ _ => ms_nonneg _ _) ω)
-            (hint.const_mul c) (ae_of_all _ fun ω => ?_)
-          by_cases hω : ω ∈ E N
-          · simp only [Set.indicator_of_mem hω]; exact hY ω hω
-          · simp only [Set.indicator_of_notMem hω, mul_zero]; exact le_rfl
-      _ = c * ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := integral_const_mul _ _
-      _ ≤ c * S N := mul_le_mul_of_nonneg_left hle hc
-  · intro N hN
-    set L := Lb N
-    have hg := fun ω (hω : ω ∈ E N) l (hl : l < L) => G.gb N ω hω l hl
-    have hb : ∀ ω ∈ E N, ∀ l < L, ms (n N) (M.b N ω l) ≤ gB N * gA N := fun ω hω l hl =>
-      (M.blk_at heps (hg ω hω l hl)).2.2.2.1
-    set Bx := 2 * (gE N * Cx) + 2 * (M.kres N ^ 2 * ((L : ℝ) ^ 2 * (gB N * gA N)))
-    have nBx : 0 ≤ Bx := add_nonneg (mul_nonneg (by norm_num) (mul_nonneg (G.nE N).1 hCxn))
-      (mul_nonneg (by norm_num) (mul_nonneg (sq_nonneg _) (mul_nonneg (by positivity)
-        (mul_nonneg (G.nB N).1 (G.nA N).1))))
-    have hx : ∀ ω ∈ E N, ∀ l ≤ L, ms (n N) (M.xs N ω l) ≤ Bx := fun ω hω l hl => by
-      have h := M.xs_bound heps (hg ω hω) (G.nA N).1 (G.nB N).1 hl
-      have h0 : ms (n N) (M.xs N ω 0) ≤ gE N * Cx :=
-        ((G.ge N ω hω).g0 _).trans (mul_le_mul_of_nonneg_left (hCx N ω) (G.nE N).1)
-      linarith
-    have hgb : 0 ≤ gB N * gA N := mul_nonneg (G.nB N).1 (G.nA N).1
-    have ixs : ∀ l ≤ L, Integrable ((E N).indicator fun ω => ms (n N) (M.xs N ω l)) := fun l hl =>
-      integrable_ind (Hs.hEm N) (aesm_ms (M.aesm_xs Hs.meas heps N l)) Bx nBx fun ω hω => by
-        rw [abs_of_nonneg (ms_nonneg _ _)]; exact hx ω hω l hl
-    have ibs : ∀ l < L, Integrable ((E N).indicator fun ω => ms (n N) (M.b N ω l)) := fun l hl =>
-      integrable_ind (Hs.hEm N) (aesm_ms (M.aesm_b Hs.meas heps N l)) _ hgb fun ω hω => by
-        rw [abs_of_nonneg (ms_nonneg _ _)]; exact hb ω hω l hl
-    have hcont : Continuous fun p : (Fin (n N) → ℝ) × (Fin (n N) → ℝ) => crossN p.1 p.2 := by
-      unfold crossN; fun_prop
-    have ics : ∀ l < L, Integrable ((E N).indicator fun ω => crossN (M.xs N ω l) (M.b N ω l)) := fun l hl =>
-      integrable_ind (Hs.hEm N) (hcont.comp_aestronglyMeasurable
-        ((M.aesm_xs Hs.meas heps N l).prodMk (M.aesm_b Hs.meas heps N l))) (Bx + gB N * gA N)
-        (add_nonneg nBx hgb) fun ω hω =>
-          (abs_crossN_le _ _).trans (add_le_add (hx ω hω l hl.le) (hb ω hω l hl))
-    have ind : ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω j)) ω
-        ≤ gE N * Cx + kk N * (j * (gB N * gA N)) := by
-      intro j
-      induction j with
-      | zero =>
-        intro _
-        simp only [Nat.cast_zero, zero_mul, mul_zero, add_zero]
-        refine EQT_le E (fun N ω => M.xs N ω 0) N _ (mul_nonneg (G.nE N).1 hCxn) fun ω hω => ?_
-        exact ((G.ge N ω hω).g0 _).trans (mul_le_mul_of_nonneg_left (hCx N ω) (G.nE N).1)
-      | succ j ih =>
-        intro hj
-        have hjL : j < L := by omega
-        have e : (E N).indicator (fun ω => ms (n N) (M.xs N ω (j + 1))) = fun ω =>
-            (E N).indicator (fun ω => ms (n N) (M.xs N ω j)) ω
-              + kk N * (E N).indicator (fun ω => ms (n N) (M.b N ω j)) ω
-              + 2 * M.kres N * (E N).indicator (fun ω => crossN (M.xs N ω j) (M.b N ω j)) ω := by
-          funext ω
-          by_cases hω : ω ∈ E N
-          · simp only [Set.indicator_of_mem hω, M.xs_succ N ω j, kk]; exact ms_add_smul _ _ _ _
-          · simp only [Set.indicator_of_notMem hω]; ring
-        have i1 : Integrable (fun ω => (E N).indicator (fun ω => ms (n N) (M.xs N ω j)) ω) := ixs j hjL.le
-        have i2 : Integrable (fun ω => kk N * (E N).indicator (fun ω => ms (n N) (M.b N ω j)) ω) :=
-          (ibs j hjL).const_mul _
-        have i3 : Integrable (fun ω => 2 * M.kres N * (E N).indicator
-            (fun ω => crossN (M.xs N ω j) (M.b N ω j)) ω) := (ics j hjL).const_mul _
-        have i12 : Integrable (fun ω => (E N).indicator (fun ω => ms (n N) (M.xs N ω j)) ω
-            + kk N * (E N).indicator (fun ω => ms (n N) (M.b N ω j)) ω) := i1.add i2
-        have hint : ∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω (j + 1))) ω
-            = (∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω j)) ω)
-              + kk N * (∫ ω, (E N).indicator (fun ω => ms (n N) (M.b N ω j)) ω)
-              + 2 * M.kres N * (∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω j) (M.b N ω j)) ω) := by
-          rw [e]
-          beta_reduce
-          rw [integral_add i12 i3, integral_add i1 i2, integral_const_mul, integral_const_mul]
-        rw [hint, horth_gen Hs N hjL]
-        have h1 := ih hjL.le
-        have h2 := EQT_le E (fun N ω => M.b N ω j) N _ hgb fun ω hω => hb ω hω j hjL
-        have h3 := mul_le_mul_of_nonneg_left h2 (nkk N)
-        simp only [EQT] at h3
-        push_cast
-        nlinarith
-    intro l hl
-    have h := ind l hl
-    have hl' : (l : ℝ) ≤ L := by exact_mod_cast hl
-    show EQT E (fun N ω => M.xs N ω l) N ≤ gE N * Cx + kk N * ((L : ℝ) * (gB N * gA N))
-    have h4 := mul_le_mul_of_nonneg_right hl' hgb
-    have h5 := mul_le_mul_of_nonneg_left h4 (nkk N)
-    unfold EQT; linarith
-
 end CoreC
 
 /-! ### alpha = 1 under Muon -/
@@ -703,7 +427,7 @@ theorem prenorm_trained_one_muon (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3
     exact (UB.mul a b (fun N _ => sq_nonneg _) (fun N _ => by positivity)).mono (by push_cast; linarith)
   obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_one_c hr H G le_rfl hk
   rw [vals_eq]
-  exact core_bounds_c hr H G (by rw [val_one]; ring) le_rfl hS hX hSc hXc
+  exact core_bounds_c hr H G (by rw [val_one]; ring) le_rfl hS hX hSc hXc _
 
 /-- **alpha = 1/2, trained by Muon, sign-symmetric history.** -/
 theorem prenorm_trained_half_muon_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
@@ -725,9 +449,9 @@ theorem prenorm_trained_half_muon_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n
     have := UB.mul (ub_size H.hL) s1 (fun N _ => Nat.cast_nonneg _) (fun N _ => by
       obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity)
     exact this.mono (by rw [hvd]; linarith)
-  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half_sym_c hr H G huS0 Hs hk hLU
+  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H G huS0 (pnHalf_of_sym H G Hs) hk hLU
   rw [valsHalf_eq]
-  exact core_bounds_c hr H G rfl huS0 hS hX hSc hXc
+  exact core_bounds_c hr H G rfl huS0 hS hX hSc hXc _
 
 /-- The same in the Gaussian natural form (alpha = 1, Muon): no hypothesis on the history. -/
 theorem prenorm_trained_one_muon_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}

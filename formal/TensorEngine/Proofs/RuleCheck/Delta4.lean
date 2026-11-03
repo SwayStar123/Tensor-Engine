@@ -70,7 +70,12 @@ theorem delta_linear_shared_aligned_sound (op : OpInfo) (hk : op.kind = "linear"
 set_option maxHeartbeats 8000000 in
 /-- `delta` of a pre-norm residual (no learned step) in any channel: the stream's change plus the L blocks' branch
     changes, summed over depth with the channel's coherence (`sum_gains`, `hsg`; `hD`: the depth sum has the scale of
-    its terms, e.g. from `sumGains_sound`): ms ≤ K (qs + kk D qb). -/
+    its terms, e.g. from `sumGains_sound`): ms ≤ K (qs + kk D qb). In the grown-map channel with both changes present
+    the rule reads the response through the near-identity grown maps (`Gen.residualGrownResponse`: the incoming
+    change, its forced response at depth exponent zero and the coherent sum of the per-block actions), whose terms
+    have the same scales. This theorem bounds by those terms' scales; it takes the forced response's depth exponent
+    from the claim's stated term and does not verify that bound (claims.FORCED_RESPONSE_NEAR_IDENTITY,
+    `forced_response_near_identity`). -/
 theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false) (ctx : Ctx)
     (k d ds : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
     (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel)
@@ -80,12 +85,6 @@ theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.
     (qz qs qb kk D : ℝ → ℝ) (hs : OptScale A r qs dx) (hb : OptScale A r qb dy) (hkk : Upper A r kk k)
     (hD : UpperSum A r D ods) (h0 : Nonneg qs ∧ Nonneg qb ∧ Nonneg kk ∧ Nonneg D) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qs N + kk N * D N * qb N)) : UpperSum A r qz ts := by
-  have hts : ts = dx.toList ++ branchTerms k ods dy := by
-    subst how
-    cases dx <;> cases dy <;>
-    simp [delta, hk, hn, hf, hd, hsg, nth, need, ctxFactor, residualFactor, keep, sumOpt] at h <;>
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> simp [branchTerms, List.filterMap_map, Function.comp_def, ← List.map_eq_flatMap]
-  subst hts
   obtain ⟨ns, nb, nkk, nD⟩ := h0
   -- the stream's change
   have u1 : UpperSum A r (fun N => max K 0 * qs N) dx.toList := by
@@ -102,10 +101,42 @@ theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.
       have u := upperSum_map_add hD hkb nD (nonneg_const_mul K (nonneg_mul nkk nb)) 1 (q := fun N =>
         max K 0 * (kk N * D N * qb N)) (fun N hN => le_of_eq (by ring))
       exact upperSum_congr u (by simp [branchTerms, List.map_map, Function.comp_def]; intros; ring)
-  refine upperSum_append u1 u2 (fun N hN => ?_)
-  have := hid N hN
-  have a := mul_nonneg (mul_nonneg (nkk N hN) (nD N hN)) (nb N hN)
-  have b := ns N hN
-  nlinarith [le_max_left K 0, le_max_right K 0]
+  have hsum : ∀ N : ℝ, 1 ≤ N → qz N ≤ max K 0 * qs N + max K 0 * (kk N * D N * qb N) := fun N hN => by
+    have := hid N hN
+    have a := mul_nonneg (mul_nonneg (nkk N hN) (nD N hN)) (nb N hN)
+    have b := ns N hN
+    nlinarith [le_max_left K 0, le_max_right K 0]
+  by_cases hg : ctx.channel = "prop_grown" ∧ dx.isSome ∧ dy.isSome
+  · -- the grown-map response: the incoming change twice (itself and its forced response), then the branches
+    obtain ⟨hc, hsx, hsy⟩ := hg
+    obtain ⟨e, rfl⟩ := Option.isSome_iff_exists.mp hsx
+    obtain ⟨b, rfl⟩ := Option.isSome_iff_exists.mp hsy
+    have hal : how = "aligned" := by rw [hhow, opDepthCoherencePolicy, hc]; exact propGrownPolicyEvaluatesAligned _
+    subst hal
+    have hts : ts = [e, e.add Exp.one] ++ ods.map fun g => (k.add b).add g := by
+      simp [delta, hk, hn, hf, hd, hsg, hc, nth, need, ctxFactor, Gen.residualGrownResponse, Gen.residualBranchFactor,
+        Claim.exponent, Claim.termValue, FORCED_RESPONSE_NEAR_IDENTITY, requireAll_run, depthCoherencePolicy,
+        opDepthCoherencePolicy] at h
+      obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+      simp
+    subst hts
+    have ue : Upper A r (fun N => max K 0 * qs N) e := upper_const_mul (hs : Upper A r qs e) K ns
+    have u0 := upperSum_append (upperSum_single ue) (upperSum_single (upper_of_val_eq (f := e.add Exp.one) ue (by simp)))
+      (q := fun N => max K 0 * qs N + max K 0 * qs N) (fun N _ => le_refl _)
+    have u2' : UpperSum A r (fun N => max K 0 * (kk N * D N * qb N)) (ods.map fun g => (k.add b).add g) :=
+      upperSum_congr u2 (by simp [branchTerms, List.map_map, Function.comp_def]; intros; ring)
+    refine upperSum_append u0 u2' (fun N hN => ?_)
+    have := hsum N hN
+    have := mul_nonneg (le_max_right K 0) (ns N hN)
+    linarith
+  · have hts : ts = dx.toList ++ branchTerms k ods dy := by
+      subst how
+      cases dx <;> cases dy <;> (try simp at hg) <;>
+      simp [delta, hk, hn, hf, hd, hsg, hg, nth, need, ctxFactor, residualFactor, keep, sumOpt,
+        Gen.residualBranchFactor] at h <;>
+      obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;>
+      simp [branchTerms, List.filterMap_map, Function.comp_def, ← List.map_eq_flatMap]
+    subst hts
+    exact upperSum_append u1 u2 hsum
 
 end TensorEngine.Rules

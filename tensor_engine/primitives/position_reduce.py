@@ -1,12 +1,10 @@
 """Linear reductions over position axes, including growing pooled counts."""
-from .. import rulelang
 from ..assumptions import Stated
 from ..capture import averaged
-from ..claims import EQUICORRELATED_SUM
 from ..exponents import Mono, ONE
 from ..lipschitz import OpBound, const, no_rule
 from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes, rescaled
-from ..rulelang import DX, G, K, NOTHING, X, Attr, If, Need, Absent, Sum, SumGains
+from ..rulelang import Attr, Need, linear_reduction
 
 
 INDEPENDENT_POSITIONS = Stated(
@@ -89,11 +87,7 @@ class PositionReduce(Primitive):
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])
 
-    # a sum over the reduced positions (claims.EQUICORRELATED_SUM): independent at init, aligned in a change
-    _SIZE = Need(Attr("size"), "attrs[size]")
-    rule_set = rulelang.RuleSet(
-        "position_reduce", forward=Sum(X, SumGains(_SIZE, "independent"), K),
-        delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(_SIZE, "aligned"), K)), backward=(Sum(G, K),))
+    rule_set = linear_reduction("position_reduce", Need(Attr("size"), "attrs[size]"))      # over the reduced positions
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean

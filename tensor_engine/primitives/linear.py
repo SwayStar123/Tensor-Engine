@@ -13,9 +13,9 @@ from ..param_geometry import is_lookup_input
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..rulelang import semantics
-from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
-                        MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, Under, UpdateGains, Var,
-                        claim, present_, str_eq)
+from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
+                        Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, Under,
+                        UpdateGains, Var, claim, present_, str_eq)
 from .base import PARAM, POSITION, Dependence, Primitive, passes, rescaled, stored_std, weight_std
 
 
@@ -42,7 +42,7 @@ BACKWARD_POSITIONS = Else(Attr("backward_action_positions"), POSITIONS)     # de
 READS_M = And(Absent(Attr("action_positions")), ROUTED_MEMBER)
 BACKWARD_READS_M = And(Absent(Attr("backward_action_positions")), READS_M)
 GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK)
-GROWN_ACTS = And(present_(GROWN), Or(str_eq(Str("gradient_scale"), "training"), Absent(SIGMA)))
+GROWN_ACTS = And(present_(GROWN), Or(TRAINING, Absent(SIGMA)))
 
 
 def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) -> Expr:

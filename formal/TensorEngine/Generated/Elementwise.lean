@@ -180,9 +180,9 @@ def mul_backward_scaling : Prop :=
   ∀ (N γ β : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * β)) ^ 2
 
-/-- The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: (a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rule's `_product_delta`). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) (deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales is the change's scale up to a constant, with equality of the exponent unless the terms cancel.
-    Used by: rules._product_delta (mul, and the bilinear ops contract / attend with their sum gain).
-    Read by (generated): primitives.mul.Mul.rule_set.delta, rules._product_delta. -/
+/-- The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: (a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rules' product change). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) (deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales is the change's scale up to a constant, with equality of the exponent unless the terms cancel.
+    Used by: the change of a product (mul, and the bilinear ops contract / attend / mix / route / pool with their sum gain).
+    Read by (generated): primitives.mul.Mul.rule_set.delta, primitives.contract.Contract.rule_set.delta, primitives.attend.Attend.rule_set.delta, primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.route.Route.rule_set.delta, primitives.pool.Pool.rule_set.delta. -/
 def mul_delta_identity : Prop :=
   (∀ a b da db : ℝ,
     Ops.mulElem (a + da) (b + db) - Ops.mulElem a b
@@ -276,7 +276,7 @@ def gain_backward_scaling : Prop :=
   ∀ (N γ σ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ σ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * σ)) ^ 2
 
-/-- The change of a gain's output as executed (`Ops.gainMul`: x * w) when the input changes by dx and the gain by dw: (x + dx)(w + dw) - x w = dx w + x dw + dx dw, exactly; for vectors ms(change) <= 3 (ms(dx w) + ms(x dw) + ms(dx dw)) (deterministic), the same product identity as `mul_delta` (`_product_delta`). The rule's terms: the gain is w = w0 + G (random init part of scale sigma, accumulated updates of scale grown), so dx w gives sigma + dx and grown + dx; x dw gives mu + x (mu: one step's scale); dx dw gives mu + dx, which grown + dx covers (the engine's accumulated scale equals its step's, grown = mu). In a channel without a live update (mu absent) the change is dx w: [sigma + dx, grown + dx]. The grown / second-order term exceeds both first-order ones only if grown > sigma AND dx > x: an input that is small at init but changes by Theta(1), e.g. muP logits (x = n^-1/2, dx = 1) under a learned logit scale.
+/-- The change of a gain's output as executed (`Ops.gainMul`: x * w) when the input changes by dx and the gain by dw: (x + dx)(w + dw) - x w = dx w + x dw + dx dw, exactly; for vectors ms(change) <= 3 (ms(dx w) + ms(x dw) + ms(dx dw)) (deterministic), the same product identity as `mul_delta`. The rule's terms: the gain is w = w0 + G (random init part of scale sigma, accumulated updates of scale grown), so dx w gives sigma + dx and grown + dx; x dw gives mu + x (mu: one step's scale); dx dw gives mu + dx, which grown + dx covers (the engine's accumulated scale equals its step's, grown = mu). In a channel without a live update (mu absent) the change is dx w: [sigma + dx, grown + dx]. The grown / second-order term exceeds both first-order ones only if grown > sigma AND dx > x: an input that is small at init but changes by Theta(1), e.g. muP logits (x = n^-1/2, dx = 1) under a learned logit scale.
     Used by: rules.delta (gain: [sigma + dx, mu + x, grown + dx]).
     Read by (generated): primitives.gain.Gain.rule_set.delta. -/
 def gain_delta_identity : Prop :=
@@ -483,7 +483,7 @@ def lerp_delta_scaling : Prop :=
 
 /-- A reshape, permutation or slice of the features as executed (`Ops.reindex sigma x`: entry i is x[sigma i]; flattened `torch.reshape`, `.transpose(..).reshape(..)` or `x[a:b]`): for an injective sigma (a slice or a permutation) m ms(out) <= n ms(x), so the output's scale is at most sqrt(n / m) times the input's; for a bijection (a reshape or a permutation, m = n) the mean square is exactly the input's. So [x] is exact for a reshape; for a slice (q out of a fused qkv, n / m = 3) it is exact up to that constant only if the kept entries are alike (an assumption: a slice of the features that holds all the energy has a larger scale than the whole's, one that holds none a smaller). The same identity applies to a change dx. Deterministic.
     Used by: rules.forward / rules.delta (reshape and slice: [x] / [dx]).
-    Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta, primitives.concat.Concat.backward. -/
+    Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
 def reshape_forward_identity : Prop :=
   ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),
     (Function.Injective σ → (m : ℝ) * Ops.meanSquare m (Ops.reindex σ x) ≤ n * Ops.meanSquare n x) ∧
@@ -508,8 +508,8 @@ def reshape_backward_scatter_scaling : Prop :=
       (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 
 /-- The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so ms(cat) is the max of the shares up to a factor 2. Stated for two parts; k parts: the exact identity sum_i size_i ms_i / sum_i size_i follows by nesting, and k shares sum to at most k times the largest (not proved in Lean for k > 2). In exponents (m = N^size_a, n = N^size_b, m + n = N^total; the rule takes total = the largest part's size, the leading order of the sum, and refuses parts growing along different axes): the output's scale is exactly max(a + (size_a - total) / 2, b + (size_b - total) / 2). Parts of comparable size give the max of their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic.
-    Used by: rules._concat: forward / delta (concat: per part, scale + (size - total) / 2, the max over the parts; total = rules.concat_total) and the training term of rules.backward (concat).
-    Read by (generated): primitives.concat._scale. -/
+    Used by: the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the parts; total = the largest part's size) and the training term of its backward.
+    Read by (generated): primitives.concat.Concat.rule_set.forward, primitives.concat.Concat.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
 def concat_forward_identity : Prop :=
   ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
     ((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b) = m * Ops.meanSquare m a + n * Ops.meanSquare n b ∧

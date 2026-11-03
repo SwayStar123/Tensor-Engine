@@ -8,7 +8,8 @@
    * At a fixed point the computed values are sound (`sweep_fixed_point_sound`), with no hypothesis on the streams:
      a stream op's value is its stream's fixed-point change S, which dominates every term of every op of the stream
      (it is their max, and the sweep only grows it); the real change of a stream op's output is bounded by the sum of
-     its own channels' changes (`StreamHyp`: the stream's change is carried in the "prop" channel), and those by the
+     its own channels' changes (`StreamHyp`: the stream's change is carried in the prop and prop_grown channels), and
+     those by the
      per-op delta theorems (`DeltaHyp`); the induction runs over the ops in order, so the stream's real change at an op
      is bounded from its inputs' real changes, which come before it.
    * `evaluate_sound`: the same for `evaluate`'s own loop from the graph's inputs (20 sweeps).
@@ -18,7 +19,6 @@
 import TensorEngine.Proofs.RuleCheck.ChannelBridge
 import TensorEngine.Proofs.RuleCheck.SweepHyp
 import TensorEngine.Rules.Examples
-import TensorEngine.Rules.Sweep
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -35,14 +35,14 @@ variable {A : Finset String} {r : String → ℝ}
 /-- One op of a sweep: its inputs, its rule run, and the state it leaves. -/
 theorem sweepOp_ok {strict : Bool} {S : Streams} {env : List ChangeVal} {U : Streams} {o : GOp}
     {st : List ChangeVal × Streams} (h : sweepOp strict S (env, U) o = some st) :
-    ∃ vs f tS tL tP, o.inputs.mapM (env[·]?) = some vs ∧ nodeRun strict o.op o.p o.ctx vs = some (f, tS, tL, tP) ∧
+    ∃ vs f tS tL tP tG, o.inputs.mapM (env[·]?) = some vs ∧
+      nodeRun strict o.op o.p o.ctx vs = some (f, tS, tL, tP, tG) ∧
       match o.stream with
-      | none => st = (env ++ [(f, Exp.maxList tS, Exp.maxList tL, Exp.maxList tP)], U)
+      | none => st = (env ++ [(f, Exp.maxList tS, Exp.maxList tL, Exp.maxList tP, Exp.maxList tG)], U)
       | some s =>
-        st = (env ++ [(f, none, none, match S.find s with
-            | some v => v
-            | none => Exp.maxList (tS ++ (tL ++ (tP ++ (((S.find s).getD none).toList ++ ((U.find s).getD none).toList)))))],
-          U.set s (Exp.maxList (tS ++ (tL ++ (tP ++ (((S.find s).getD none).toList ++ ((U.find s).getD none).toList)))))) := by
+        st = (env ++ [(f, none, none, ((S.find s).getD (streamUpdate tS tL tP tG (S.find s) (U.find s))).1,
+            ((S.find s).getD (streamUpdate tS tL tP tG (S.find s) (U.find s))).2)],
+          U.set s (streamUpdate tS tL tP tG (S.find s) (U.find s))) := by
   unfold sweepOp at h
   cases hm : o.inputs.mapM (env[·]?) with
   | none => simp [hm] at h
@@ -50,15 +50,15 @@ theorem sweepOp_ok {strict : Bool} {S : Streams} {env : List ChangeVal} {U : Str
     cases hn : nodeRun strict o.op o.p o.ctx vs with
     | none => simp [hm, hn] at h
     | some t =>
-      obtain ⟨f, tS, tL, tP⟩ := t
-      refine ⟨vs, f, tS, tL, tP, rfl, hn, ?_⟩
+      obtain ⟨f, tS, tL, tP, tG⟩ := t
+      refine ⟨vs, f, tS, tL, tP, tG, rfl, hn, ?_⟩
       cases hs : o.stream with
       | none => simp [hm, hn, hs] at h; exact h.symm
       | some s => simp [hm, hn, hs] at h; exact h.symm
 
 theorem sweepOp_grows {strict : Bool} {S : Streams} {env : List ChangeVal} {U : Streams} {o : GOp}
     {st : List ChangeVal × Streams} (h : sweepOp strict S (env, U) o = some st) : Grows U st.2 := by
-  obtain ⟨vs, f, tS, tL, tP, -, -, hst⟩ := sweepOp_ok h
+  obtain ⟨vs, f, tS, tL, tP, tG, -, -, hst⟩ := sweepOp_ok h
   cases hs : o.stream with
   | none => rw [hs] at hst; subst hst; exact grows_refl U
   | some s =>
@@ -71,16 +71,9 @@ theorem sweepOp_grows {strict : Bool} {S : Streams} {env : List ChangeVal} {U : 
       simp only [if_true]
       refine ⟨_, rfl, ?_⟩
       rw [ha]
-      cases a with
-      | none => trivial
-      | some c =>
-        obtain ⟨m, hm, hle⟩ := le_maxList_some (t := c)
-          (ts := tS ++ (tL ++ (tP ++ (((S.find k).getD none).toList ++ [c])))) (by simp)
-        simp only [Option.getD_some, Option.toList_some]
-        rw [hm]
-        exact hle
+      exact streamUpdate_ge_cur tS tL tP tG _ a
     · simp only [hk, if_false]
-      exact ⟨a, ha, oLe_refl a⟩
+      exact ⟨a, ha, sLe_refl a⟩
 
 theorem fold_grows (strict : Bool) (S : Streams) : ∀ (ops : List GOp) (env : List ChangeVal) (U : Streams)
     (vals : List ChangeVal) (V : Streams), ops.foldlM (sweepOp strict S) (env, U) = some (vals, V) → Grows U V := by
@@ -158,18 +151,20 @@ theorem evaluateStreams_fixed (strict : Bool) (ops : List GOp) (env : List Chang
     channels (`DeltaChannelsSound`). -/
 theorem nodeRun_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : List ChangeQ}
     {qF : ℝ → ℝ} {qv : ChangeQ} (hfwd : FwdHyp A r op p ctx (qIn.map (·.1)) qF)
-    (hdel : DeltaChannelsSound A r op p ctx qIn qv) {vs : List ChangeVal} {f : Exp} {tS tL tP : List Exp}
-    (h : nodeRun true op p ctx vs = some (f, tS, tL, tP)) (hvs : List.Forall₂ (ChangeR A r) qIn vs) :
-    Upper A r qF f ∧ UpperSum A r qv.2.1 tS ∧ UpperSum A r qv.2.2.1 tL ∧ UpperSum A r qv.2.2.2 tP := by
+    (hdel : DeltaChannelsSound A r op p ctx qIn qv) {vs : List ChangeVal} {f : Exp} {tS tL tP tG : List Exp}
+    (h : nodeRun true op p ctx vs = some (f, tS, tL, tP, tG)) (hvs : List.Forall₂ (ChangeR A r) qIn vs) :
+    Upper A r qF f ∧ UpperSum A r qv.2.1 tS ∧ UpperSum A r qv.2.2.1 tL ∧ UpperSum A r qv.2.2.2.1 tP ∧
+      UpperSum A r qv.2.2.2.2 tG := by
   simp only [nodeRun] at h
   cases hf : (forward op (vs.map (·.1)) p ctx).run {} with
   | error e => rw [hf] at h; cases h
   | ok fr =>
     obtain ⟨fts, fe⟩ := fr
-    cases hd : (deltaChannels op (vs.map (·.1)) (vs.map (·.2.1)) (vs.map (·.2.2.1)) (vs.map (·.2.2.2)) p ctx).run {} with
+    cases hd : (deltaChannels op (vs.map (·.1)) (vs.map (·.2.1)) (vs.map (·.2.2.1)) (vs.map (·.2.2.2.1))
+        (vs.map (·.2.2.2.2)) p ctx).run {} with
     | error e => rw [hf, hd] at h; cases h
     | ok dr =>
-      obtain ⟨⟨tS', tL', tP'⟩, de⟩ := dr
+      obtain ⟨⟨tS', tL', tP', tG'⟩, de⟩ := dr
       rw [hf, hd] at h
       simp only [Bool.not_true, Bool.false_or] at h
       split_ifs at h with hreq
@@ -178,12 +173,44 @@ theorem nodeRun_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSca
       | some f' =>
         rw [hm] at h
         simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-        obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+        obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := h
         simp only [Bool.and_eq_true] at hreq
         have hnode : (forwardNode op [] p ctx).rule (vs.map (·.1)) = some f' := by
           simp only [forwardNode, hf, hreq.1, if_true, hm]
         exact ⟨forwardNode_localSound hr hfwd [] (vs.map (·.1)) f' hnode (forall₂_map_fst hvs),
-          hdel vs hvs _ _ _ de hd⟩
+          hdel vs hvs _ _ _ _ de hd⟩
+
+/-- A stream op's value: once the sweep from `S` ends at `S` (`hgrow`), its stream's value there is above every term
+    of its own channels' changes, in the channel `streamUpdate` maxes it into; so it bounds the stream's real change
+    given the op's channels' soundness and its stream hypothesis (`StreamHyp`'s bounds). -/
+theorem stream_value_sound (hr : ∀ a, 0 ≤ r a) {S U U' : Streams} {s : String} {tS tL tP tG : List Exp}
+    {qo qv : ChangeQ} {K : ℝ} {f : Exp} (hU' : U' = U.set s (streamUpdate tS tL tP tG (S.find s) (U.find s)))
+    (hgrow : Grows U' S) (hF : Upper A r qo.1 f) (hS : UpperSum A r qv.2.1 tS) (hL : UpperSum A r qv.2.2.1 tL)
+    (hP : UpperSum A r qv.2.2.2.1 tP) (hG : UpperSum A r qv.2.2.2.2 tG)
+    (hqv : Nonneg qv.2.1 ∧ Nonneg qv.2.2.1 ∧ Nonneg qv.2.2.2.1 ∧ Nonneg qv.2.2.2.2 ∧ Nonneg qo.2.2.2.1 ∧
+      Nonneg qo.2.2.2.2 ∧ (∀ N : ℝ, 1 ≤ N → qo.2.1 N = 0 ∧ qo.2.2.1 N = 0) ∧
+      (∀ N : ℝ, 1 ≤ N → qo.2.2.2.1 N ≤ K * qv.2.2.2.1 N) ∧
+      ∀ N : ℝ, 1 ≤ N → qo.2.2.2.2 N ≤ K * (qv.2.2.2.2 N + qv.2.1 N + qv.2.2.1 N)) :
+    ChangeR A r qo (f, none, none, ((S.find s).getD (streamUpdate tS tL tP tG (S.find s) (U.find s))).1,
+      ((S.find s).getD (streamUpdate tS tL tP tG (S.find s) (U.find s))).2) := by
+  obtain ⟨n1, n2, n3, n4, nP, nG, hzero, hprop, hgrown⟩ := hqv
+  refine ⟨hF, fun N hN => (hzero N hN).1, fun N hN => (hzero N hN).2, ?_⟩
+  obtain ⟨b, hb, hub⟩ := hgrow s (streamUpdate tS tL tP tG (S.find s) (U.find s)) (by rw [hU', find_set]; simp)
+  simp only [hb, Option.getD_some]
+  have hsumP : UpperSum A r qo.2.2.2.1 tP := upperSum_of_le hP K hprop n3
+  have hsumG : UpperSum A r qo.2.2.2.2 (tG ++ tS ++ tL) :=
+    upperSum_of_le (upperSum_append (upperSum_append hG hS (fun N _ => le_refl _)) hL (fun N _ => le_refl _)) K
+      hgrown (fun N hN => by have := n1 N hN; have := n2 N hN; have := n4 N hN; positivity)
+  refine ⟨optScale_of_dominated hr hsumP nP b.1 fun t ht => ?_, optScale_of_dominated hr hsumG nG b.2 fun t ht => ?_⟩
+  · obtain ⟨m, hm, hle⟩ := streamUpdate_prop_ge (tS := tS) (tL := tL) (tG := tG) (prev := S.find s)
+      (cur := U.find s) ht
+    have hb1 := hub.1
+    rw [hm] at hb1
+    exact oLe_trans (b := some m) hle hb1
+  · obtain ⟨m, hm, hle⟩ := streamUpdate_grown_ge (tP := tP) (prev := S.find s) (cur := U.find s) ht
+    have hb2 := hub.2
+    rw [hm] at hb2
+    exact oLe_trans (b := some m) hle hb2
 
 /-- The induction of `sweep_fixed_point_sound`, over the ops still to run, the final streams being `S`. -/
 theorem fold_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (S : Streams) :
@@ -208,7 +235,7 @@ theorem fold_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (S : Streams) :
       obtain ⟨env', U'⟩ := st
       simp only [hst, Option.bind_eq_bind, Option.bind_some] at h
       have hgrow := fold_grows true S rest env' U' vals S h
-      obtain ⟨vs, f, tS, tL, tP, hm, hn, hcase⟩ := sweepOp_ok hst
+      obtain ⟨vs, f, tS, tL, tP, tG, hm, hn, hcase⟩ := sweepOp_ok hst
       have hvs := mapM_getElem_forall₂V (ChangeR A r) env q henv o.inputs vs hm
       have hN := hnode 0 (by simp)
       simp only [List.getElem_cons_zero, add_zero] at hN
@@ -218,53 +245,17 @@ theorem fold_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (S : Streams) :
         | none =>
           rw [hs] at hcase hrest
           dsimp only at hcase hrest
-          obtain ⟨hD, n1, n2, n3⟩ := hrest
-          obtain ⟨hF', hS, hL, hP⟩ := nodeRun_sound hr hF (deltaHyp_sound hr hD) hn hvs
+          obtain ⟨hD, n1, n2, n3, n4⟩ := hrest
+          obtain ⟨hF', hS, hL, hP, hG⟩ := nodeRun_sound hr hF (deltaHyp_sound hr hD) hn hvs
           exact ⟨_, (Prod.mk.inj hcase).1, hF', optScale_of_upperSum hr hS n1, optScale_of_upperSum hr hL n2,
-            optScale_of_upperSum hr hP n3⟩
+            optScale_of_upperSum hr hP n3, optScale_of_upperSum hr hG n4⟩
         | some s =>
           rw [hs] at hcase hrest
           dsimp only at hcase hrest
-          obtain ⟨qv, K, hD, n1, n2, n3, nP, hzero, hprop⟩ := hrest
-          obtain ⟨hF', hS, hL, hP⟩ := nodeRun_sound hr hF (deltaHyp_sound hr hD) hn hvs
+          obtain ⟨qv, K, hD, hqv⟩ := hrest
+          obtain ⟨hF', hS, hL, hP, hG⟩ := nodeRun_sound hr hF (deltaHyp_sound hr hD) hn hvs
           obtain ⟨henv', hU'⟩ := Prod.mk.inj hcase
-          refine ⟨_, henv', hF', fun N hN => (hzero N hN).1, fun N hN => (hzero N hN).2, ?_⟩
-          -- the stream's value at the fixed point is above every term of this op
-          obtain ⟨b, hb, hub⟩ := hgrow s (maxList (tS ++ (tL ++ (tP ++ (((S.find s).getD none).toList ++
-            ((U.find s).getD none).toList))))) (by rw [hU', find_set]; simp)
-          have hsum : UpperSum A r (q env.length).2.2.2 (tS ++ tL ++ tP) :=
-            upperSum_of_le (upperSum_append (upperSum_append hS hL (fun N _ => le_refl _)) hP
-              (fun N _ => le_refl _)) K hprop (fun N hN => by
-                have := n1 N hN; have := n2 N hN; have := n3 N hN; positivity)
-          have hterms : ∀ t ∈ tS ++ tL ++ tP, ∃ m, b = some m ∧ ∀ x, get t x ≤ get m x := by
-            intro t ht
-            obtain ⟨mu, hmu, hle⟩ := le_maxList_some (t := t)
-              (ts := tS ++ (tL ++ (tP ++ (((S.find s).getD none).toList ++ ((U.find s).getD none).toList))))
-              (by simp only [List.mem_append] at ht ⊢; tauto)
-            rw [hmu] at hub
-            cases b with
-            | none => exact hub.elim
-            | some m => exact ⟨m, rfl, fun x => le_trans (hle x) (hub x)⟩
-          simp only [hb]
-          cases b with
-          | none =>
-            have hnil : tS ++ tL ++ tP = [] := by
-              cases hl : tS ++ tL ++ tP with
-              | nil => rfl
-              | cons t ts =>
-                obtain ⟨m, hm, -⟩ := hterms t (by rw [hl]; exact List.mem_cons_self)
-                cases hm
-            rw [hnil] at hsum
-            obtain ⟨C, hC⟩ := hsum
-            intro N hN
-            have := hC N hN
-            simp only [List.map_nil, List.sum_nil, mul_zero] at this
-            exact le_antisymm this (nP N hN)
-          | some m =>
-            refine upper_of_upperSum_le hr hsum fun t ht => ?_
-            obtain ⟨m', hm', hle⟩ := hterms t ht
-            cases hm'
-            exact hle
+          exact ⟨_, henv', stream_value_sound hr hU' hgrow hF' hS hL hP hG hqv⟩
       obtain ⟨v, rfl, hv⟩ := hnew
       refine ih (env ++ [v]) U' vals h ?_ ?_
       · intro i hi
@@ -296,7 +287,7 @@ theorem sweep_fixed_point_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (o
 theorem evaluate_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (ops : List GOp) (nIn : Nat)
     (vals : List ChangeVal) (S : Streams) (k : Nat)
     (h : evaluateStreams true ops (inputVals nIn) MAX_STREAM_ITERATIONS [] 0 = some (vals, S, true, k))
-    (hin : ∀ i, i < nIn → ChangeR A r (q i) (Exp.one, none, none, none))
+    (hin : ∀ i, i < nIn → ChangeR A r (q i) (Exp.one, none, none, none, none))
     (hnode : ∀ j (hj : j < ops.length), NodeHyp A r ops[j] (ops[j].inputs.map q) (q (nIn + j))) :
     (∀ i (hi : i < vals.length), ChangeR A r (q i) vals[i]) ∧ sweep true ops (inputVals nIn) S = some (vals, S) ∧
       k ≤ MAX_STREAM_ITERATIONS := by
@@ -319,7 +310,7 @@ theorem evaluate_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (ops : List
     claims on the real quantities. -/
 theorem mlp2_relu_adam_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (vals : List ChangeVal) (S : Streams)
     (k : Nat) (h : evaluateStreams true Mlp2.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0 = some (vals, S, true, k))
-    (hx : ChangeR A r (q 0) (Exp.one, none, none, none))
+    (hx : ChangeR A r (q 0) (Exp.one, none, none, none, none))
     (hnode : ∀ j (hj : j < Mlp2.ops.length), NodeHyp A r Mlp2.ops[j] (Mlp2.ops[j].inputs.map q) (q (1 + j))) :
     ∀ i (hi : i < vals.length), ChangeR A r (q i) vals[i] :=
   (evaluate_sound hr q Mlp2.ops 1 vals S k h (fun i hi => by

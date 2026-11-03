@@ -3,7 +3,7 @@ cover every claim `tensor_engine/rules.py` reads. (The model itself is compared 
 tests/test_rulecheck_differential_*.py; its soundness theorems are checked with the other areas' proofs by
 tests/test_claims.py, area RuleCheck.)
 
-The coverage gates: every registered kind is modelled or listed (`test_every_kind_is_modelled_or_listed`), and every
+The coverage gates: every registered kind is modelled (`test_every_kind_is_modelled`), and every
 BRANCH of the modelled rules is run by some query of the differential test
 (`test_every_branch_of_a_modelled_rule_is_exercised`), so a branch added to a rule that no query reaches is a failing
 test, not a silent gap between the engine and the verified model."""
@@ -48,7 +48,8 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
-                  "spatial_pool", "spatial_transform", "position_reduce", "score_bias", "feature_softmax"}
+                  "spatial_pool", "spatial_transform", "position_reduce", "feature_reduce", "unfold", "zero",
+                  "score_bias", "feature_softmax"}
 NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 # Claims a modelled kind reads outside its exponent rules, which the model does not evaluate.
 NOT_EXPONENT_READS = {
@@ -57,19 +58,12 @@ NOT_EXPONENT_READS = {
     "ATTENTION_VALUE_WEIGHT_GRADIENT": "coefficient certificates, `Primitive.averaging`",
     "ATTENTION_AVERAGE_ENERGY": "coefficient certificates, `Primitive.averaging`",
 }
-# The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
-# P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
-# or listed here (test_every_kind_is_modelled_or_listed).
-NOT_YET_MODELLED_KINDS = {"feature_reduce", "unfold", "zero"}
+# The registered activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md P0.8.1),
+# not a silent one; a new primitive must be added to the model, a new activation to the model or this list
+# (test_every_kind_is_modelled).
 MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
                         "gelu_tanh", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = set()
-
-# (rule kind, upstream owner kind, attribute): outside the exponent protocol, explicitly tracked as a gap.
-NOT_MODELLED_UPSTREAM_ATTRIBUTES = {
-    ("delta_rule", "act", "fn"): "the upstream activation's contraction-gap diagnostic is not encoded",
-    ("attend", "contract", "over"): "the upstream contracted-axis regime diagnostic does not change exponents",
-}
 
 # Frontier optimizer-calculus features checked before their outputs enter the rule-model corpus. ScoreClip is an
 # executed, coefficient-only post-step operation, not a calculus Transform; it changes no exponent under its assumption.
@@ -88,16 +82,14 @@ def test_a_claim_outside_the_exponent_reads_has_no_exponent_terms(name):
     assert NOT_EXPONENT_READS[name]
 
 
-def test_every_kind_is_modelled_or_listed():
-    """Coverage gate (docs/todo.md P0.8.1): every registered primitive kind and activation is either in the Lean rule
-    model or in the explicit not-yet-modelled lists above, so the gap between the engine and the verified model can
-    only grow by a reviewed edit to this file."""
+def test_every_kind_is_modelled():
+    """Coverage gate (docs/todo.md P0.8.1): every registered primitive kind is in the Lean rule model, and every
+    activation is in it or in the explicit not-yet-modelled list above, so a gap between the engine and the verified
+    model can only open by a reviewed edit to this file."""
     from tensor_engine import activations, primitives
     kinds, acts = set(primitives.PRIMITIVES), set(activations.ACTIVATIONS)
-    assert not MODELLED_KINDS & NOT_YET_MODELLED_KINDS
-    assert kinds == MODELLED_KINDS | NOT_YET_MODELLED_KINDS, (
-        f"unlisted kinds {sorted(kinds - MODELLED_KINDS - NOT_YET_MODELLED_KINDS)}; "
-        f"stale entries {sorted((MODELLED_KINDS | NOT_YET_MODELLED_KINDS) - kinds)}")
+    assert kinds == MODELLED_KINDS, (f"unmodelled kinds {sorted(kinds - MODELLED_KINDS)}; "
+                                     f"stale entries {sorted(MODELLED_KINDS - kinds)}")
     assert acts == MODELLED_ACTIVATIONS | NOT_YET_MODELLED_ACTIVATIONS, (
         f"unlisted activations {sorted(acts - MODELLED_ACTIVATIONS - NOT_YET_MODELLED_ACTIVATIONS)}")
     model = gen.model_source()
@@ -182,13 +174,9 @@ def test_unitrms_transform_gate_rejects_zero_symbolic_entries(monkeypatch):
 def _modelled_claims() -> set[str]:
     """The claims the modelled kinds' rules and the shared helpers read."""
     from tensor_engine import activations, primitives, rules
-    from tensor_engine.rulelang.lean import lean_view
     used = set(rules.HELPER_CLAIMS)
     for kind in MODELLED_KINDS:
-        p = primitives.PRIMITIVES[kind]
-        # a rule set's claims on branches the model's channels never take are Python's only (`lean_view`)
-        python_only = set() if p.rule_set is None else set(p.rule_set.claims()) - set(p.rule_set.claims(view=lean_view))
-        used |= set(p.claims) - python_only
+        used |= set(primitives.PRIMITIVES[kind].claims)
     # act reads its activations' claims by name: leave out those only the activations the model does not cover read
     new_activations = NOT_YET_MODELLED_ACTIVATIONS
 
@@ -219,48 +207,24 @@ def test_model_reads_the_claims_rules_py_reads():
 # fails on a branch that is neither exercised nor listed, and on a listed one that now is (a stale entry).
 _LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exponents; the model (like the "
        "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
-_ERROR = ("an error path (the rule raises: no part of a concatenation dominates the size); failing calls are not "
-          "recorded as queries, and the model's `concatTotal` throws the same way")
-_BAD_DECLARATION = ("a primitive declaring a regime input its op lacks is a programming error, raised before any rule runs "
-                    "(tests/test_regimes.py); no query is built from one")
 _UNRESOLVED = ("an error path (the rule raises: the assumptions were not resolved, so the use has no broadcast mean); every "
                "query evaluates resolved assumptions and failing calls are not recorded (tests/test_provenance.py)")
-_MALFORMED_CALL = ("an op that owns a parameter its rule reads as a regime read, called without that parameter's scales, "
-                   "is malformed: it raises (tests/test_regimes.py) and the harness builds no such query")
-
-_MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change path (weights from an "
-                  "exact-column-sum producer acting on copies), so a query there could not be compared")
-
 _REGISTRY_CACHE = ("the corpus never changes the activation registry; tests/test_rulelang.py::"
                    "test_an_activation_registered_at_run_time_has_its_own_rules does")
 
 UNEXERCISED_BRANCHES = {
     ("tensor_engine/primitives/act.py", "_registered", "if",
      "_Registry.rules is None or _Registry.snapshot != ACTIVATIONS", "true"): _REGISTRY_CACHE,
-    ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _MIX_FIXED_SUM,
-    ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"):
-        _MIX_FIXED_SUM,
-    ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "true"):
-        _MIX_FIXED_SUM,
-    ("tensor_engine/primitives/mix.py", "_seen", "if", "len(over) != 1 or not _fixed_sums(op)", "false"):
-        _MIX_FIXED_SUM,
-    ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "false"):
-        _MIX_FIXED_SUM,
-    ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "true"):
-        _MIX_FIXED_SUM,
-    ("tensor_engine/rules.py", "forward", "if", "not 0 <= read.input_index < len(xs)", "true"): _BAD_DECLARATION,
-    ("tensor_engine/rules.py", "forward", "if", "p is None", "true"): _MALFORMED_CALL,
     ("tensor_engine/rules.py", "broadcast_mean", "if", "op.output.name not in means", "true"): _UNRESOLVED,
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
-    ("tensor_engine/primitives/dropout.py", "Dropout.forward", "if", "not isinstance(r, Mono)", "true"): _LP,
-    ("tensor_engine/primitives/concat.py", "leading", "if", "largest not in sizes", "true"): _ERROR,
 }
 
 # The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate
 # (`test_every_rule_set_branch_is_exercised`) fails on an unlisted one and on a stale entry.
 UNEXERCISED_RULE_ARMS: dict = {
+    ("dropout", "forward", "(.flag .factorUnknown)", "true"): _LP,
     ("reshape", "backward", "(.le (.var .outputSize) (.var .inputSize))", "false"):
         "an error path (the rule fails: the output outgrows its input); failing calls are not recorded as queries, and "
         "the model's `fail` throws the same way",

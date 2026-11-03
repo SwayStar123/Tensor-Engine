@@ -12,8 +12,8 @@ Theory (claims in `claims/routing.py`):
   by the input and the router), so the output's second moment is c^2 sum w^2 E[v^2]: scale + weight + top / 2 + value
   (claims.ROUTE_FORWARD); normalised weights are each ~1/k (claims.ROUTE_NORMALIZER: weight = -top), so the routed
   sum is k^(-1/2) of a member's output;
-* change: the weights' change times the values plus the weights times the values' change (claims.MUL_DELTA through
-  `rules._product_delta`), summed over the k selected members aligned (they are trained by the same output gradient,
+* change: the weights' change times the values plus the weights times the values' change (claims.MUL_DELTA), summed
+  over the k selected members aligned (they are trained by the same output gradient,
   `Assumptions.activation_alignment`); a normalised weight's change is (score change) / S (claims.ROUTE_WEIGHT_CHANGE);
   the selected set is held fixed over a step (stated);
 * backward: the values' gradient is c w_e g for the selected members and 0 for the others, so its RMS over the
@@ -32,16 +32,14 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import provenance, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE, Coherence, GradientScale,
-                           JointLaw, Stated)
+from .. import provenance, rulelang
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import Law, averaged
-from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS,
-                      WEIGHTED_SUM_COHERENT)
-from ..claims.core import ALL_INPUTS, gradient_of, read_under
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
+from ..rulelang import (COHERENT_AVERAGE, DX, G, K, X, Attr, Change, Flag, If, Input, Need, Str, Sub, Sum, SumGains,
+                        Term, Under, Var, claim, present)
 from ..sde import Exposure
 from .base import SCALE, Dependence, Primitive, passes, rescaled
 
@@ -78,6 +76,24 @@ BALANCED_EXPOSURE = Stated(
     "modelled.",
     consequence=("routed_effective_positions",))
 
+VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
+MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)
+NORMALIZE = Flag("normalize")
+# S, the sum of the selected scores (claims.ROUTE_NORMALIZER); a normalised weight is s_e / S, else the score itself
+NORMALIZER = claim("ROUTE_NORMALIZER", top=TOP, score=X)
+WEIGHT = If(NORMALIZE, Sub(X, NORMALIZER), X)
+# the weights' change: a normalised one is (score change) / S
+DWEIGHT = If(NORMALIZE, present("ROUTE_WEIGHT_CHANGE", dscore=DX, normalizer=NORMALIZER), DX)
+# the k selected members are trained by the same output gradient: aligned
+GAIN = Term(SumGains(TOP, Str("activation_alignment")), 0, 1)
+# c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
+SUMMED = SumGains(Var("output_size"), Str("gradient_coherence"))
+PER_MEMBER = Sum(K, G, VALUES, SUMMED)
+D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), claim(
+    "SPARSE_RMS", x=If(NORMALIZE, claim("ROUTE_WEIGHT_CHANGE", dscore=PER_MEMBER, normalizer=NORMALIZER), PER_MEMBER),
+    active=TOP, total=MEMBERS), Var("output_size"))
+D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
+
 
 class Route(Primitive):
     kind = "route"
@@ -88,9 +104,14 @@ class Route(Primitive):
     output_factor = True
     assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, FIXED_SELECTION, BALANCED_EXPOSURE)
 
-    claims = ("ROUTE_NORMALIZER", "ROUTE_FORWARD", "ROUTE_BACKWARD_VALUES", "ROUTE_WEIGHT_CHANGE", "SPARSE_RMS",
-              "WEIGHTED_SUM_COHERENT")
-    # its change: `rules._product_delta` (claims.MUL_DELTA) and the shared sum gains (claims.EQUICORRELATED_SUM)
+    rule_set = rulelang.RuleSet(
+        "route",
+        # weights meeting the members' outputs: the Cauchy-Schwarz bound over the top k (`rules.average_coherence`)
+        forward=If(COHERENT_AVERAGE, claim("WEIGHTED_SUM_COHERENT", size=TOP, weight=WEIGHT, x=VALUES, factor=K),
+                   claim("ROUTE_FORWARD", scale=K, weight=WEIGHT, top=TOP, value=VALUES)),
+        delta=Sum(present("MUL_DELTA", a=WEIGHT, da=DWEIGHT, b=VALUES, db=Change(1)), GAIN, K),
+        backward=(D_SCORES, D_VALUES))
+    claims = rule_set.claims()
 
     builders = ("route",)
 
@@ -155,50 +176,6 @@ class Route(Primitive):
 
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    def weights(self, op, score):
-        """(the weights' scale, the normaliser's or None): s_e / S with S = top + score (claims.ROUTE_NORMALIZER), or
-        s_e itself."""
-        if not op.attrs["normalize"]:
-            return score, None
-        (normaliser,) = ROUTE_NORMALIZER.exponent(top=op.attrs["top"], score=score)
-        return score - normaliser, normaliser
-
-    def forward(self, op, xs, p, ctx):
-        weight, _ = self.weights(op, xs[0])
-        if rules.average_coherence(op, ctx.assumptions, Coherence.INDEPENDENT) == Coherence.ALIGNED:
-            # weights meeting the members' outputs: the Cauchy-Schwarz bound over the top k (`rules.average_coherence`)
-            return WEIGHTED_SUM_COHERENT.exponent(size=op.attrs["top"], weight=weight, x=xs[1], factor=ctx.factor(op))
-        return ROUTE_FORWARD.exponent(scale=ctx.factor(op), weight=weight, top=op.attrs["top"], value=xs[1])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        weight, normaliser = self.weights(op, xs[0])
-        dscore, dvalue = dxs
-        dweight = dscore
-        if dscore is not None and normaliser is not None:
-            (dweight,) = ROUTE_WEIGHT_CHANGE.exponent(dscore=dscore, normalizer=normaliser)
-        # the k selected members are trained by the same output gradient: aligned
-        gain = rules.aligned_gain(op.attrs["top"], ctx.assumptions.activation_alignment)
-        return [t + ctx.factor(op) for t in rules._product_delta(weight, dweight, xs[1], dvalue, gain)]
-
-    def backward(self, op, xs, g, p, factor, a):
-        top, over = op.attrs["top"], op.inputs[0].size     # inputs[0] has the one dim `over` (checked in `route`)
-        with gradient_of(ALL_INPUTS):                       # both gradients read the weights
-            weight, normaliser = self.weights(op, xs[0])
-        with gradient_of(1):
-            d_values = ROUTE_BACKWARD_VALUES.exponent(scale=factor, weight=weight, g=g, top=top, over=over)
-        # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
-        training = a.gradient_scale == GradientScale.TRAINING
-        with gradient_of(0):
-            read_under(COEFFICIENT_GRADIENT_INDEPENDENCE, over=op.output.size)
-            summed = rules.sum_gains(op.output.size, Coherence.ALIGNED if training else Coherence.INDEPENDENT)
-            per_member = [factor + g + xs[1] + gain for gain in summed]
-            if normaliser is not None:
-                per_member = [t for m in per_member
-                              for t in ROUTE_WEIGHT_CHANGE.exponent(dscore=m, normalizer=normaliser)]
-            d_scores = [t for m in per_member for t in SPARSE_RMS.exponent(x=m, active=top, total=over)]
-        return [mono_max(d_scores), mono_max(d_values)]
 
     def rescaling(self, op):
         return rescaled(op, {1: 1})        # linear in the values; the scores pinned (a balancing bias may select)

@@ -19,16 +19,17 @@ from __future__ import annotations
 
 import math
 
-from .. import lineage, provenance, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE, Coherence, GradientScale,
-                           Stated)
+from .. import lineage, provenance, rulelang, rules
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE, Coherence, Stated
 from ..capture import averaged
-from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
-                      WEIGHTED_SUM_VJP)
-from ..claims.core import gradient_of, read_under
+from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Tensor, as_dims, total_size
+from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, least
+from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong, Deviation, FixedSums, Flag, If,
+                        Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, aligned_gain, claim, common_part,
+                        present, semantics, str_eq)
+from ..rulelang.vocabulary import fixes_sums
 from .base import ALL, SCALE, Dependence, OwnGains, Primitive, passes, rescaled
 
 ORTHOGONAL_TERMS = Stated(
@@ -37,6 +38,24 @@ ORTHOGONAL_TERMS = Stated(
     "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
     "rows of one random matrix are orthogonal, others need not be")
+
+VALUES, OVER = Input(1), Var("over_size")
+AXIS = "copy_axis"                  # the summed dim, when it is one (`Mix.mix`)
+# the coordinates the weights' gradient sums over: the values' other dims, and the keys for pair values
+REST = Sub(Item("size", "values"), OVER)
+SUMMED = If(Absent(Attr("keys")), REST, Sum(REST, Attr("keys")))
+# a sum of n terms, changes aligned with what they mix (activation_alignment), times the multiplier
+GAIN = Sum(aligned_gain(OVER, Str("activation_alignment")), K)
+# the product's change (claims.MUL_DELTA), summed; its part through the values' change alone
+CHANGE = Sum(present("MUL_DELTA", a=X, da=DX, b=VALUES, db=Change(1)), Ref("gain"))
+VALUES_CHANGE = Sum(present("MUL_DELTA", a=X, b=VALUES, db=Change(1)), Ref("gain"))
+
+
+def annihilated(seen):
+    """The change when the weights' sums over the summed dim stay fixed and the values are copies along it: the weights'
+    change acts on the values' deviation ``seen`` only (claims.FIXED_SUM_ANNIHILATION)."""
+    return Cat(VALUES_CHANGE, Sum(present("FIXED_SUM_ANNIHILATION", change=DX, deviation=seen), Ref("gain")))
+
 
 def _laid_out(op, step):
     """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
@@ -77,9 +96,32 @@ class Mix(Primitive):
     assumes = (ORTHOGONAL_TERMS,)
     output_factor = True
 
-    claims = ("WEIGHTED_SUM_COHERENT", "WEIGHTED_SUM_ORTHOGONAL", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_VJP",
-              "FIXED_SUM_ANNIHILATION")
-    # its change: `rules._product_delta` (claims.MUL_DELTA)
+    rule_set = rulelang.RuleSet(
+        "mix",
+        # coherent at init (weights and values share a random source, `provenance`): a law-of-large-numbers sum
+        # (claims.WEIGHTED_SUM_COHERENT); otherwise orthogonal terms, CLT (claims.WEIGHTED_SUM_ORTHOGONAL)
+        forward=If(Flag("init_coherent"), claim("WEIGHTED_SUM_COHERENT", size=OVER, weight=X, x=VALUES, factor=K),
+                   claim("WEIGHTED_SUM_ORTHOGONAL", size=OVER, weight=X, x=VALUES, factor=K)),
+        # weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) change the read of values that are
+        # copies along it through their deviation only: the one propagated along that axis in its deviation channel,
+        # the context's in the others (another axis' deviation channel, or values off the copy flow: the values)
+        delta=Let("gain", GAIN, If(FixedSums(0, AXIS),
+                                   If(str_eq(Str("channel"), "deviation"),
+                                      If(DeviatingAlong(AXIS), annihilated(Change(1)), CHANGE),
+                                      If(OnCopies(1, AXIS), annihilated(Deviation(1, AXIS, NOTHING)), CHANGE)),
+                                   CHANGE)),
+        # weights: dw_i = s sum_r g_r x_ir over the values' other coordinates (and the keys for pair values):
+        # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP); values:
+        # dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
+        # independent terms at init
+        backward=(Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
+                        claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED,
+                              mean=Sum(VALUES, common_part(SUMMED, Str("gradient_coherence"))), noise=VALUES, factor=K),
+                        SUMMED),
+                  Under((VALUES_GRADIENT_INDEPENDENCE,), Sum(claim("WEIGHTED_SUM_VJP", grad=G, weight=X, factor=K),
+                                                             aligned_gain(Var("targets_size"), Str("gradient_coherence"))),
+                        Var("targets_size"))))
+    claims = rule_set.claims()
 
     builders = ("mix",)
 
@@ -104,8 +146,10 @@ class Mix(Primitive):
         targets = weights.dims[len(over):]
         if targets and keys is not None:
             raise ValueError(f"mix {name}: target dims and pair values together are not supported")
+        copies = {"copy_axis": over[0]} if len(over) == 1 else {}
         return graph._op(Mix.kind, (weights, values), targets + values.dims[len(over):], name, over=over,
-                         targets=targets, factor=scale, free_axes=free_axes, keys=keys)
+                         targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
+                         **copies)
 
     def capture_law(self, op, laws, scales):
         # per position a mixture over a feature-like dim (streams, heads), or with ``keys`` an average over positions
@@ -119,47 +163,10 @@ class Mix(Primitive):
         rescales the output (one sum, without targets), so read up to a rescaling the weights do not matter; with
         weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) the output does not depend on them."""
         identical = {d.name for d in op.attrs["over"]} <= set(copies[1])
-        null = identical and (_fixed_sums(op) or (SCALE in out and not op.attrs.get("targets")))
+        null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs.get("targets")))
         return [ALL if null else passes(out), passes(out)]
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        # coherent at init (weights and values share a random source, `provenance`): a law-of-large-numbers sum
-        # (claims.WEIGHTED_SUM_COHERENT); otherwise orthogonal terms, CLT (claims.WEIGHTED_SUM_ORTHOGONAL)
-        coherent = rules.init_coherent(op, ctx.assumptions)
-        claim = WEIGHTED_SUM_COHERENT if coherent else WEIGHTED_SUM_ORTHOGONAL
-        return claim.exponent(size=total_size(op.attrs["over"]), weight=xs[0], x=xs[1], factor=ctx.factor(op))
-
-    def delta(self, op, xs, dxs, p, ctx):
-        # learned changes of the weights or values are aligned with what they mix (activation_alignment); a change of
-        # weights whose sums over the summed dim stay fixed acts on the values' deviation only
-        # (claims.FIXED_SUM_ANNIHILATION)
-        gain = rules.aligned_gain(total_size(op.attrs["over"]), ctx.assumptions.activation_alignment) + ctx.factor(op)
-        seen = _seen(op, dxs, ctx)
-        if seen is None:
-            return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
-        return rules._product_delta(xs[0], None, xs[1], dxs[1], gain) + [
-            t + gain for v in seen for t in rules._present(FIXED_SUM_ANNIHILATION, change=dxs[0], deviation=v)]
-
-    def backward(self, op, xs, g, p, factor, a):
-        # weights: dw_i = s sum_r g_r x_ir over the values' other coordinates (and the keys for pair values):
-        # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP)
-        count = _summed(op)
-        training = a.gradient_scale == GradientScale.TRAINING
-        common = rules.gradient_common(count, a)
-        with gradient_of(0):
-            read_under(COEFFICIENT_GRADIENT_INDEPENDENCE, over=count)
-            d_weights = COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=xs[1] + common, noise=xs[1],
-                                                      factor=factor)
-        # values: dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
-        # independent terms at init
-        target_count = total_size(op.attrs.get("targets", ()))
-        with gradient_of(1):
-            read_under(VALUES_GRADIENT_INDEPENDENCE, over=target_count)
-            targets = rules.aligned_gain(target_count, Coherence.ALIGNED if training else Coherence.INDEPENDENT)
-            d_values = [term + targets for term in WEIGHTED_SUM_VJP.exponent(grad=g, weight=xs[0], factor=factor)]
-        return [mono_max(d_weights), mono_max(d_values)]
-
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """The weights' gradient <g_k, x_i> centered along a copy axis: where the axis is summed (i) its source-centered
         part <g_k, x_i - mean x> is first order in the values' deviation; where it is only a target (k) it is the output
@@ -174,7 +181,7 @@ class Mix(Primitive):
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
         over = {d.name for d in op.attrs["over"]}
         targets = {d.name for d in op.attrs.get("targets", ())}
-        count = _summed(op)
+        count = semantics.quantity(SUMMED, op)
         common = rules.gradient_common(count, a)       # backward's reading of the same gradient, under its regime
         for axis in sym.axes[0]:
             grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
@@ -374,34 +381,6 @@ class Mix(Primitive):
         return ConformanceCase(graph=_conformance_graph, axes=("width",), optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "m": 32}), ("ratios", (1, 2, 4, 8)),
                                        ("batch", 2), ("seq", 4), ("seeds", 3), ("gradient_scale", "init")))
-
-
-def _seen(op, dxs: list, ctx) -> list | None:
-    """What a change of the weights acts on when their sums over the summed dim stay fixed (`Primitive.fixed_sums`)
-    and the values carry that dim as a copy axis: the values' deviation along it (in `Channel.DEVIATION` along that
-    axis, the deviation propagated; else the trained one, `ctx.deviation`); None: the values themselves."""
-    values = op.inputs[1]
-    over = op.attrs["over"]
-    if len(over) != 1 or not _fixed_sums(op):
-        return None
-    if ctx.channel == rules.Channel.DEVIATION:
-        return rules._keep(dxs[1]) if ctx.deviation_axis == over[0].name else None
-    return ctx.deviation(values, over[0].name)
-
-
-def _fixed_sums(op) -> bool:
-    """Whether the weights' sums over the mixed-away axis are exactly fixed (`Primitive.fixed_sums` of the producer)."""
-    from . import of
-    over = {d.name for d in op.attrs.get("over", ())}
-    producer = op.inputs[0].producer
-    return len(over) == 1 and producer is not None and over <= of(producer).fixed_sums(producer)
-
-
-def _summed(op) -> Mono:
-    """The coordinates the weights' gradient sums over: the values' other dims, and the keys for pair values."""
-    count = total_size(op.inputs[1].dims) - total_size(op.attrs["over"])
-    keys = op.attrs.get("keys")
-    return count if keys is None else count + keys
 
 
 def _conformance_graph() -> Graph:

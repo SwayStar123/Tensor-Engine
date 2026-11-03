@@ -36,7 +36,7 @@ theorem prenorm_one_of_gs (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb :
     exact (UB.mul a b (fun N _ => sq_nonneg _) (fun N _ => by positivity)).mono (by push_cast; linarith)
   obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_one_c hr H G le_rfl hk
   rw [vals_eq]
-  exact core_bounds_c hr H G (by rw [val_one]; ring) le_rfl hS hX hSc hXc
+  exact core_bounds_c hr H G (by rw [val_one]; ring) le_rfl hS hX hSc hXc _
 
 /-- alpha = 1/2 from the gains `Gs` with uS = 2 val depth^(-1/2), under the sign symmetry. -/
 theorem prenorm_half_of_gs (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
@@ -59,9 +59,9 @@ theorem prenorm_half_of_gs (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb 
     have := UB.mul (ub_size H.hL) s1 (fun N _ => Nat.cast_nonneg _) (fun N _ => by
       obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity)
     exact this.mono (by rw [hvd]; linarith)
-  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half_sym_c hr H G huS0 Hs hk hLU
+  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H G huS0 (pnHalf_of_sym H G Hs) hk hLU
   rw [valsHalf_eq]
-  exact core_bounds_c hr H G rfl huS0 hS hX hSc hXc
+  exact core_bounds_c hr H G rfl huS0 hS hX hSc hXc _
 
 /-! ### the symmetry and measurability hypotheses of the absorbed network -/
 

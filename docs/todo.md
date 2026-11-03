@@ -467,8 +467,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
           horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
           dimension factors; then compose with the block bound and give a nonzero growing-depth witness;
+        - stream's init-map part (prop) at alpha = 1: `prenorm_stream_init_part_one` bounds it by depth^-1/2 under
+          the blocks' sign symmetry only (Adam, Muon; not the gain stacks). Open: a nondegenerate witness that the residual's depth^-1/2 is attained
+          (independent last matrices), and a certificate for gradient histories;
         - engine (P0.7.4 partial; init-map / grown-map routing done). Open: derive the near-identity premise
-          (`grown-map near identity`) from the residual transform; check it in hyper_residual and depth_push, which
+          (`grown-map near identity`) from the residual transform; a two-amplitude recurrence (init maps' part feeding
+          the grown maps' part) so `streamClaims_of_blocks` / `ngpt_sphere_bounds_blocks` cover a nonzero head / input
+          prop part (they assume it zero; the engine's nGPT prop is depth^-1/2); derive `ngpt_sphere_bounds_blocks`' `hcheck_c` from
+          the strict run's `GROWN_RESPONSE` require (it is re-decided there); check it in hyper_residual and depth_push, which
           sum grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond
           one step; attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. The
           residual's near-identity row bounds the action by the incoming stream change, which the LP holds only as an
@@ -518,15 +524,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          step in `Residual.predict`'s rho, and `provenance`'s parity of a random bias (read as deterministic).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
-   from the engine's rule sets for 24 of the 42 kinds (P0.8.2); for the others it is a second implementation of
-   `rules.py`, tied to it by a differential test (~155k queries), not by construction.
-   Coverage is gated: every registered kind and activation is modelled or listed as not yet modelled (`feature_reduce`,
-   `unfold`, `zero`).
-   1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled_or_listed`; every
-      registered kind and activation is modelled or in an explicit not-yet-modelled list; attribute-value
+   from the engine's rule sets for 42 of the 42 kinds (P0.8.2).
+   1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled`; every
+      registered kind is modelled, every activation modelled or in an explicit not-yet-modelled list; attribute-value
       serialization (per-kind witnesses on collected queries and supplemental contexts) and executable
-      protocol-consumption gates added, see `done.md`). Open: diagnostic-listed upstream reads (e.g. activation `fn`) are exempt from witnesses even if a rule
-      starts using them for exponents; cross-owner attribute reads are not yet gated
+      protocol-consumption gates added, see `done.md`). Open: cross-owner attribute reads are not yet gated
       independently (a current-op witness can hide a same-name upstream dependency); attribute paths outside
       the tested contexts; upstream contraction-gap diagnostics remain explicitly outside the exponent protocol.
       ScoreClip remains explicitly outside the exponent model because its bounded post-step
@@ -535,25 +537,28 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules** (first fragment done 2026-10-23; now 24 of 42 kinds; `done.md`). Open:
-      - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
-        (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
-        shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
-      - the init-map / grown-map routing (`rulelang.Acting`, P0.7.4) is Python semantics only: the generated Lean
-        reads both parts in its one propagated channel and takes the alternative of a branch on the grown-map channel
-        (decision B, `rulelang.lean.LEAN_CHANNELS`; closing it is P0.8.4 (A));
-      - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`); generic
-        attribute reads need `OpInfo` to carry an attribute map (a protocol change);
+   2. **One source for the rules** (42 of 42 kinds generated; `done.md`). Open:
+      - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`), with one Var
+        per attribute size (`block_size`, `kernel_size`, `rows_size`, `copy_axis_size`); generic attribute reads need
+        `OpInfo` to carry an attribute map (a protocol change);
+      - graph-only diagnostics (`Primitive.issues`, e.g. delta_rule's memory next to a decay gate) are outside the
+        rule language and Lean;
+      - `Under` regime logging (`Derivation.stated` / `param_stated`) is outside the Lean model;
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
         evaluator itself remain two implementations (Python / Lean), tied by the differential test only;
       - the solver's symbolic (`Affine`) pass is not modelled in Lean: the symbolic affine
-        branch of `Saturate` (`_LPContext.minimum`), its auxiliary variable, LP rows and disjunction are Python-only,
-        tested there, and outside `LangSound`;
+        branch of `Saturate` (`_LPContext.minimum`), its auxiliary variable, LP rows and disjunction, and
+        `Flag("factor_unknown")` (dropout's derived-ratio requirement, never true in Lean) are Python-only, tested
+        there, and outside `LangSound`;
       - soundness (`LangSound.lean`): executable `Saturate` is covered; `reads_sound` is instantiated for every
-        activation, identity rules and the linear op at init; the other ported forward rules, and every ported delta /
-        backward rule, are covered by their per-op theorems (which run the generated rules), not by `Reads`
-        derivations; multi-term claim arguments (update gains) are read only through a leaf; the leaves are the claims'
-        real inequalities as hypotheses, derived from their Lean identities only where the Link*.lean bridges do it for `FwdHyp`.
+        activation, identity rules and the linear op at init; the other ported rules are covered by per-op theorems
+        (which run the generated rules) only where one exists (`grep '"<kind>"\|Gen.<kind>' formal/TensorEngine/Proofs`).
+        Open, no per-op soundness theorem: `depth_read`, `pool`, `sink_softmax`, `depth_push`, `sinkhorn`, `route`,
+        `delta_rule`, `hyper_residual`, and every kind ported after (`mix`, `feature_reduce`, `unfold`, `zero`,
+        `feature_softmax`; `score_bias` runs bias's rule set, but the per-op theorems name kind "bias").
+        Multi-term claim arguments (update gains) are read only through a leaf; the leaves are the claims' real
+        inequalities as hypotheses, derived from their Lean identities only where the Link*.lean bridges do it for
+        `FwdHyp`.
    3. **Statement review in every formalization round.** Lean checks proofs, not statements; rounds 3 and 5 shipped
       vacuous or near-vacuous headline statements. Before a round lands, an adversarial reviewer answers for each
       headline theorem:
@@ -563,10 +568,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    4. **Formalization map follow-ups** (the map is done 2026-10-04: `docs/formalization_map.md`, `tools/formalization_map.py`,
       regenerate after formal changes, ~20 min; `docs/done.md`). (a), (b) done (`docs/done.md`).
       Open, from the map:
-      - **(A)** a 4-channel Lean rule model (PROP, PROP_GROWN separate), closing the depth coherence gap in
-        `docs/formalization.md`. Until then the differential test compares residual / depth_push / hyper_residual
-        against a patched engine reading (`_lean_reading`) that under-reads PROP_GROWN: the trained theorems bound
-        exponents at most the engine's (sound), but an upward drift of the engine's reading is not caught;
       - the transformer theorems (`prenorm_transformer_trained_alpha_one`, `_alpha_half_trained`) are about `PNTf`
         (fixed H, head size ∝ width), not `Deep.ops` (heads ∝ width): missing ops lists, builtins and `evaluates`
         lemmas for `deep_transformer(scale_heads=False)` and a ChangeQ of the stream;
@@ -574,7 +575,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         `positivity.rms_norm_backward_lower_init`; positivity area);
       - the gain theorems (`prenorm_gain_*`) bound the absorbed network (gain folded into W_a, W_out); the gain
         network's own channels are unproved (needs a gain-norm op in `Rules/`);
-      - `DEPTH_COHERENCE` is stated at alpha = 1, where the tied reading agrees (`evaluate_aligned_eq`);
+      - `DEPTH_COHERENCE` is proved only for the gain-free sign-symmetric stacks (`prenorm_stream_init_part_one`);
         `GROWN_MAP_ATTAINMENT` is unproved;
       - the coefficient-certificate box (task 25) allows optimizer eps in [0, 1e-8], not the conformance runs' base_eps / T
         = 1e-4 / T.
@@ -715,7 +716,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - S5b (copied-stream column sums, ε > 0; distinct from the S3 sup-bound above): conjectured, with a proof outline
         in `spectral_view.md` §1.5 (steps 1 and 6 written, 2-4 stated, 5 and 7 sketched); no Lean;
       - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
-        `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
+        `route.delta` via the `MUL_DELTA` present claim); `tests/test_damping_regime.py` pins it;
       - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`,
         `route`, `pool`, `depth_read`); each can tighten only with an additional law for its masks, selections, winners,
         state, or mixing weights. RoPE remains conservative when its rotary dimension is the copy axis because its
@@ -734,9 +735,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         copy deviations and residual-gate transient orders"). Resolve the transient gate-gradient
         derivation, and the `xh` deviation (TP n^-1/2 at step 1, engine n^0; finite width
         n^-1/2 through step 2).
-      - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
-        `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
-        rule model;
+      - the combination logic of `copy_backward` (which overwrites gradients: `sinkhorn`'s fixed-size eps-scaled
+        bound, `mix`'s rescaling shortcut, the centered overrides) is not in the Lean rule model;
       - report where the width-constant eps term that moves init gradient exponents (gates n^-1 -> n^-1/2: an SGD
         lr shift) sets an exponent: the crossover is symbolic until both competing coefficients are derived, and a
         report must arise only from an envelope actually selected during copy backpropagation;

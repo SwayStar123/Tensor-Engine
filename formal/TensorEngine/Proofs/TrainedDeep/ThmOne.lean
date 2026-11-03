@@ -36,10 +36,11 @@ theorem ss0_bound {N : ℝ} {ω : Ω N} {gE sE tE Cx : ℝ}
     ms (n N) (M.ss N ω 0) ≤ 9 * (sE * Cx) := by
   have h := (ms_linChg_le _ _ _ _ (M.X0 N ω) (fun _ _ => 0) _ _ _ g.g0 g.gs g.gt).1
   simp only [ms_zero', mul_zero, add_zero] at h
-  have h3 := ms_add3 (n N) (M.demb N ω 0) (M.demb N ω 1) (M.demb N ω 2)
-  rw [M.demb_one, M.demb_two, ms_zero'] at h3
-  have e : M.ss N ω 0 = fun i => M.demb N ω 0 i + M.demb N ω 1 i + M.demb N ω 2 i := rfl
-  rw [M.demb_one, M.demb_two] at e
+  have hp : propSum (M.demb N ω) = fun _ => 0 := by funext i; simp [propSum, M.demb_two, M.demb_three]
+  have h3 := ms_add3 (n N) (M.demb N ω 0) (M.demb N ω 1) (propSum (M.demb N ω))
+  rw [M.demb_one, hp, ms_zero'] at h3
+  have e : M.ss N ω 0 = fun i => M.demb N ω 0 i + M.demb N ω 1 i + propSum (M.demb N ω) i := rfl
+  rw [M.demb_one, hp] at e
   rw [e]
   have := mul_le_mul_of_nonneg_left hx g.ns
   have h' : ms (n N) (M.demb N ω 0) ≤ 3 * (sE * Cx) := h.trans (by linarith)
@@ -88,8 +89,8 @@ theorem stream_one {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (
       have a := ub_prod (w := 0) (UB.add G.uB.1 (G.uB.2.2.mono huS0)) (UB.add G.uA.1 (G.uA.2.2.mono huS0))
         (fun N => add_nonneg (G.nB N).1 (G.nB N).2.2) (fun N _ => add_nonneg (G.nA N).1 (G.nA N).2.2)
         (by norm_num)
-      have c0 : (0 : ℝ) ≤ 3 * 3 * (4 / M.eps) := by positivity
-      refine (UB.const_mul (3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
+      have c0 : (0 : ℝ) ≤ 2 * 3 * 3 * (4 / M.eps) := by positivity
+      refine (UB.const_mul (2 * 3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
       simp only [GG]; unfold blkG; exact le_of_eq (by ring)
     have hA0 : UB (fun N => 4 * (9 * (sE N * Cx)) + 4 * (kL N * (U0 N + U1 N))) 0 := by
       refine UB.add (UB.const_mul 4 (by norm_num) (UB.const_mul 9 (by norm_num) ?_))
@@ -158,6 +159,6 @@ theorem prenorm_trained_one (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb
     exact (UB.mul a b (fun N _ => sq_nonneg _) (fun N _ => by positivity)).mono (by push_cast; linarith)
   obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_one hr H G le_rfl hk
   rw [vals_eq]
-  exact core_bounds hr H G (by rw [val_one]; ring) le_rfl hS hX hSc hXc
+  exact core_bounds hr H G (by rw [val_one]; ring) le_rfl hS hX hSc hXc _
 
 end TensorEngine.Rules.TrainedDeep

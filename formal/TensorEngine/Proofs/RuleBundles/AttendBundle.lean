@@ -49,8 +49,8 @@ theorem EQK_nonneg (T d : ℝ → ℕ) (V : ∀ N, Ω N → Fin (T N) → Fin (d
 structure AttendData (T d : ℝ → ℕ) where
   P : ∀ N, Ω N → Fin (T N) → ℝ
   V : ∀ N, Ω N → Fin (T N) → Fin (d N) → ℝ
-  DP : Fin 3 → ∀ N, Ω N → Fin (T N) → ℝ
-  DV : Fin 3 → ∀ N, Ω N → Fin (T N) → Fin (d N) → ℝ
+  DP : Fin 4 → ∀ N, Ω N → Fin (T N) → ℝ
+  DV : Fin 4 → ∀ N, Ω N → Fin (T N) → Fin (d N) → ℝ
 
 variable {Ω} {T d : ℝ → ℕ}
 
@@ -59,7 +59,7 @@ noncomputable def AttendData.out (D : AttendData Ω T d) : ∀ N, Ω N → Fin (
   fun N ω j => Ops.attend (D.P N ω) fun k => D.V N ω k j
 
 /-- Its change in channel c: the executed attention at the moved inputs minus at the base point. -/
-noncomputable def AttendData.chg (D : AttendData Ω T d) : Fin 3 → ∀ N, Ω N → Fin (d N) → ℝ :=
+noncomputable def AttendData.chg (D : AttendData Ω T d) : Fin 4 → ∀ N, Ω N → Fin (d N) → ℝ :=
   fun c N ω j => Ops.attend (fun k => D.P N ω k + D.DP c N ω k) (fun k => D.V N ω k j + D.DV c N ω k j)
     - Ops.attend (D.P N ω) fun k => D.V N ω k j
 
@@ -68,16 +68,17 @@ noncomputable def AttendData.qP (D : AttendData Ω T d) : ChangeQ := CQ Ω T D.P
 
 /-- The values' quantities (`EQK`). -/
 noncomputable def AttendData.qV (D : AttendData Ω T d) : ChangeQ :=
-  (EQK Ω T d D.V, EQK Ω T d (D.DV 0), EQK Ω T d (D.DV 1), EQK Ω T d (D.DV 2))
+  (EQK Ω T d D.V, EQK Ω T d (D.DV 0), EQK Ω T d (D.DV 1), EQK Ω T d (D.DV 2), EQK Ω T d (D.DV 3))
 
 /-- The output row's quantities. -/
 noncomputable def AttendData.qZ (D : AttendData Ω T d) : ChangeQ := CQ Ω d D.out D.chg
 
-theorem AttendData.chq_qV (D : AttendData Ω T d) (c : Fin 3) : chq D.qV c = EQK Ω T d (D.DV c) := by
+theorem AttendData.chq_qV (D : AttendData Ω T d) (c : Fin 4) : chq D.qV c = EQK Ω T d (D.DV c) := by
   match c with
   | 0 => rfl
   | 1 => rfl
   | 2 => rfl
+  | 3 => rfl
 
 end Defs
 

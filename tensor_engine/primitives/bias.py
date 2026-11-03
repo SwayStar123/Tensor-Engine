@@ -7,11 +7,11 @@ from .. import rulelang
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
-from ..netsor import Identity, Outside
-from ..param_geometry import slice_bounds
-from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, broadcast_pick, claim, present
+from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, Dependence, Primitive, equal, mix,
                    own_first, passes, released_zeros_stated, rescaled, stored_std, weight_std)
+from ..netsor import Identity, Outside
+from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
 
 
@@ -71,7 +71,7 @@ class Bias(Primitive):
     # (claims.BROADCAST_BACKWARD_SUM)
     rule_set = rulelang.RuleSet(
         "bias", forward=claim("ADD_FORWARD", a=X, b=Else(Var("sigma"), Need(Var("grown"), "grown"))),
-        delta=present("ADD_BOUND", a=DX, b=If(Flag("has_param"), Var("mu"), NOTHING)),
+        delta=present("ADD_BOUND", a=DX, b=UPDATE),
         backward=(claim("ADD_BACKWARD", g=G),),
         param_activation=broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_)))
     claims = rule_set.claims()

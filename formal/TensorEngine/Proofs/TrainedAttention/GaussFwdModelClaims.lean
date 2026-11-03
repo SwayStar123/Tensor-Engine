@@ -31,13 +31,14 @@ theorem baseOnly : BaseOnly A r p V H D T net Ev (Cfg.Hn : ℝ) 1 8 1 := by
   · intro N c
     refine integrable_ev (fun N ω => meanSquare (H N * D N) ((net N ω).dO c)) (fun N => meas_ms _ (meas_dO N c))
       (fun N ω => meanSquare_nonneg _ _) (fun N hN => ?_) N
-    obtain ⟨CZ, C0, C1, C2, hW⟩ := attn_wo_bounds M0 M1 hM N hN
-    refine ⟨max C0 (max C1 C2), fun ω hω => ?_⟩
-    obtain ⟨-, h0, h1, h2⟩ := hW ω hω
+    obtain ⟨CZ, C0, C1, C2, C3, hW⟩ := attn_wo_bounds M0 M1 hM N hN
+    refine ⟨max C0 (max C1 (max C2 C3)), fun ω hω => ?_⟩
+    obtain ⟨-, h0, h1, h2, h3⟩ := hW ω hω
     fin_cases c
     · exact h0.trans (le_max_left _ _)
     · exact h1.trans ((le_max_left _ _).trans (le_max_right _ _))
-    · exact h2.trans ((le_max_right _ _).trans (le_max_right _ _))
+    · exact h2.trans (((le_max_left _ _).trans (le_max_right _ _)).trans (le_max_right _ _))
+    · exact h3.trans (((le_max_right _ _).trans (le_max_right _ _)).trans (le_max_right _ _))
   · intro N c
     refine integrable_ev (fun N ω => meanSquare (H N * D N) ((net N ω).dres c)) (fun N => meas_ms _ (meas_dres N c))
       (fun N ω => meanSquare_nonneg _ _) (fun N hN => ?_) N

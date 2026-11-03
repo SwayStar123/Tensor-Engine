@@ -37,10 +37,10 @@ theorem mul_sq_integral {α : Type} [MeasureSpace α] [IsProbabilityMeasure (vol
 
 /-- **`ContractClaims` for one query row of a real contraction.** -/
 theorem contractClaims_of_real {o k ag : Exp} (hag : ag = o) (Tq Tk d : ℝ → ℕ) (hTk : ∀ N, 0 < Tk N) (hd : ∀ N, 0 < d N)
-    (hn : SizeTheta A r d o) (kf sa sb : ℝ → ℝ) (δa δb : Fin 3 → ℝ → ℝ)
+    (hn : SizeTheta A r d o) (kf sa sb : ℝ → ℝ) (δa δb : Fin 4 → ℝ → ℝ)
     (hk2 : Upper A r (fun N => kf N ^ 2) k)
     (a : ∀ N, Fin (Tq N) → Fin (d N) → Ω N → ℝ) (b : ∀ N, Fin (Tk N) → Fin (d N) → Ω N → ℝ)
-    (da : Fin 3 → ∀ N, Fin (Tq N) → Fin (d N) → Ω N → ℝ) (db : Fin 3 → ∀ N, Fin (Tk N) → Fin (d N) → Ω N → ℝ)
+    (da : Fin 4 → ∀ N, Fin (Tq N) → Fin (d N) → Ω N → ℝ) (db : Fin 4 → ∀ N, Fin (Tk N) → Fin (d N) → Ω N → ℝ)
     (q : ∀ N, Fin (Tq N))
     -- the forward's hypotheses (`contract_init_forward_unconditional`)
     (ha2 : ∀ N c, MemLp (a N (q N) c) 2) (hb2 : ∀ N kk c, MemLp (b N kk c) 2)
@@ -53,7 +53,7 @@ theorem contractClaims_of_real {o k ag : Exp} (hag : ag = o) (Tq Tk d : ℝ → 
     (i1 : ∀ e N kk c, IndepFun (da e N (q N) c) (b N kk c)) (i2 : ∀ e N kk c, IndepFun (a N (q N) c) (db e N kk c))
     (i3 : ∀ e N kk c, IndepFun (da e N (q N) c) (db e N kk c))
     (hδa : ∀ e N c, ∫ ω, (da e N (q N) c ω) ^ 2 = δa e N) (hδb : ∀ e N kk c, ∫ ω, (db e N kk c ω) ^ 2 = δb e N) :
-    ContractClaims A r ((fun N => sa N ^ 2), δa 0, δa 1, δa 2) ((fun N => sb N ^ 2), δb 0, δb 1, δb 2)
+    ContractClaims A r ((fun N => sa N ^ 2), δa 0, δa 1, δa 2, δa 3) ((fun N => sb N ^ 2), δb 0, δb 1, δb 2, δb 3)
       (CQ Ω Tk (fun N ω kk => Ops.contract (kf N) (fun q' c => a N q' c ω) (fun k' c => b N k' c ω) (q N) kk)
         fun e N ω kk => Ops.contract (kf N) (fun q' c => a N q' c ω + da e N q' c ω)
             (fun k' c => b N k' c ω + db e N k' c ω) (q N) kk
@@ -63,11 +63,12 @@ theorem contractClaims_of_real {o k ag : Exp} (hag : ag = o) (Tq Tk d : ℝ → 
     rw [← hδa e N ⟨0, hd N⟩]; exact integral_nonneg fun _ => sq_nonneg _
   have nδb : ∀ e N, 0 ≤ δb e N := fun e N => by
     rw [← hδb e N ⟨0, hTk N⟩ ⟨0, hd N⟩]; exact integral_nonneg fun _ => sq_nonneg _
-  have chqa : ∀ (f : ℝ → ℝ) (g : Fin 3 → ℝ → ℝ) e, chq (f, g 0, g 1, g 2) e = g e := fun f g e => by
+  have chqa : ∀ (f : ℝ → ℝ) (g : Fin 4 → ℝ → ℝ) e, chq (f, g 0, g 1, g 2, g 3) e = g e := fun f g e => by
     match e with
     | 0 => rfl
     | 1 => rfl
     | 2 => rfl
+    | 3 => rfl
   obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn.ratio_bounds
   have hρ0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ sizeRatio A r d ag N := fun N hN => (hn.ratio_pos hN).le
   obtain ⟨c2', hc2', hle⟩ := hn.le_rpow
@@ -81,7 +82,7 @@ theorem contractClaims_of_real {o k ag : Exp} (hag : ag = o) (Tq Tk d : ℝ → 
     ⟨fun N _ => sq_nonneg _, fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _), fun N _ => sq_nonneg _,
       fun N _ => sq_nonneg _,
       fun e => ⟨by rw [chqa]; exact fun N _ => nδa e N, by rw [chqa]; exact fun N _ => nδb e N⟩⟩,
-    ⟨EQ_nonneg _ _, EQ_nonneg _ _, EQ_nonneg _ _⟩, fun N hN => ?_, fun e N hN => ?_⟩
+    ⟨EQ_nonneg _ _, EQ_nonneg _ _, EQ_nonneg _ _, EQ_nonneg _ _⟩, fun N hN => ?_, fun e N hN => ?_⟩
   · -- the forward: `contract_init_forward_unconditional` on every key
     simp only [CQ]
     rw [EQ_eq_sum Tk _ N (hS2 N)]

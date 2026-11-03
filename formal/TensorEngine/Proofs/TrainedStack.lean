@@ -112,4 +112,16 @@ theorem prenorm_transformer_alpha_half_conditional_bound_identity_holds : prenor
     ⟨Rules.TrainedDeep.TfWitness.netHalf_adam H c w hH hb1 hb hb2 hε ht ⟨h0, h2⟩ hqk hφ g,
       Rules.TrainedDeep.TfWitness.tf_half_conditional_bound H c w hH hb1 hb hb2 hε ht ⟨h0, h2⟩ hqk hφ g Cx c2 K hK⟩
 
+theorem prenorm_stream_init_part_one_identity_holds : prenorm_stream_init_part_one_identity :=
+  ⟨fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg hmeas hsym hme hma hmb hmo hinde hlawe hinda hlawa hindb hlawb hindo
+      hlawo =>
+    Rules.TrainedDeep.prenorm_stream_init_part_one_natural hr H0 hg hmeas hsym hme hma hmb hmo hinde hlawe hinda hlawa
+      hindb hlawb hindo hlawo,
+    fun _ _ hr _ _ _ _ _ _ _ M Lb H0 hM Ze Za Zb Zo hg hmeas hsym hme hma hmb hmo hinde hlawe hinda hlawa hindb hlawb
+      hindo hlawo =>
+    Rules.TrainedDeep.prenorm_stream_init_part_one_muon_natural hr H0 hM hg hmeas hsym hme hma hmb hmo hinde hlawe hinda
+      hlawa hindb hlawb hindo hlawo,
+    fun _ _ _ hb1 hb1' hb2 hb2' hε _ ht c =>
+      Rules.TrainedDeep.Witness.witness_stream_init_hist hb1 hb1' hb2 hb2' hε ht c⟩
+
 end TensorEngine

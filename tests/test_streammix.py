@@ -529,8 +529,10 @@ def test_a_fixed_epsilon_scale_over_growing_depth_leaks_the_stream(monkeypatch):
     monkeypatch.setattr(Sinkhorn, "_eps_scale", staticmethod(lambda composition_depth: ONE))
     g, stream, mixing, write, branch = _positive_eps_stream()
     g.loss(g.hyper_residual(stream, mixing, write, branch, "res"))
-    with pytest.raises(ValueError, match="leaks the stream over"):
+    with pytest.raises(ValueError) as leak:
         derive(g)
+    assert str(leak.value) == ("hyper_residual res: the mixing mixing's column sums fall short of one at scale 1, which "
+                               f"leaks the stream over {Mono.of(depth=1)} blocks: its depth transfer is undetermined")
 
 
 def test_numeric_constant_rejects_conflicting_consumer_depths():
@@ -868,5 +870,6 @@ def test_head_sum_over_pair_scores_derives_and_executes():
     assert rec["index"][0].shape == (2, 5, 5) and logits.shape == (2, 5, 64)
     # the weight gradient sums over the keys too (pair-valued values)
     op = next(o for o in g.ops if o.kind == "mix")
-    from tensor_engine.primitives.mix import _summed
-    assert _summed(op) == g.seq
+    from tensor_engine.primitives.mix import SUMMED
+    from tensor_engine.rulelang.semantics import quantity
+    assert quantity(SUMMED, op) == g.seq

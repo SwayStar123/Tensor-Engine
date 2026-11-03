@@ -36,7 +36,7 @@ theorem backward_contract_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
     ∃ ma mb, out = [some ma, some mb] ∧ Upper A r qga ma ∧ Upper A r qgb mb := by
   by_cases htr : a.gradientScale = "training" <;> simp only [htr, if_true, if_false] at heff <;>
   · simp [backward, hk, htr, heff, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
-      CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES] at h
+      CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, eval_contractKeyCount, Claim.coef, EQUICORRELATED_SUM] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     obtain ⟨ng, nkk, nma, nmb, nx, ny⟩ := h0
     have nn : Nonneg n := count_nonneg hn
@@ -66,26 +66,29 @@ theorem backward_contract_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
       nlinarith [le_max_left K 0, le_max_right K 0]
 
 /-- `backward` of the attention average: claims.ATTEND_BACKWARD_PROBS to the weights (dp_qk = Σ_c g_qc v_kc over
-    the D = N^(v - p) value dims: K (D² qg qvm + D qg qv)) and claims.ATTEND_BACKWARD_VALUES to the values
-    (dv_kc = Σ_q g_qc p_qk over the T = N^keys queries: K (T² qw qgm + T qw qg)), each common part of the model's
-    scale (`hvm`, `hgm`: the coherence assumptions). -/
+    the D = N^(out - p) value dims: the output has v's dims, so its size over the weights' is the count of value
+    dims dp sums over: K (D² qg qvm + D qg qv)) and claims.ATTEND_BACKWARD_VALUES to the values (dv_kc = Σ_q g_qc p_qk
+    over the T = N^keys queries: K (T² qw qgm + T qw qg)), each common part of the model's scale (`hvm`, `hgm`: the
+    coherence assumptions). -/
 theorem backward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "attend") (a : Assumptions)
-    (ps vs kx e1 e2 g w v : Exp) (hsz : op.inputSizes = [ps, vs]) (hkeys : op.keys = some kx)
-    (he1 : effectiveCount (vs.sub ps) (if a.gradientScale = "training" then "aligned" else "independent") = pure e1)
+    (ps kx e1 e2 g w v : Exp) (hps : op.inputSizes[0]? = some ps) (hkeys : op.keys = some kx)
+    (he1 : effectiveCount (op.outputSize.sub ps) (if a.gradientScale = "training" then "aligned" else "independent")
+      = pure e1)
     (he2 : effectiveCount kx (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure e2)
     (xr : List Exp) (p : Option ParamScales) (f : Option Exp) (s : Effects) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op (w :: v :: xr) g p f a).run s = .ok (out, s'))
     (qgp qgv qg qv qvm qw qgm D T : ℝ → ℝ) (hg : Upper A r qg g) (hv : Upper A r qv v)
     (hvm : Upper A r qvm (v.add ((e1.neg).smul (1 / 2)))) (hw : Upper A r qw w)
     (hgm : Upper A r qgm (g.add ((e2.neg).smul (1 / 2))))
-    (hD : ∀ N : ℝ, 1 ≤ N → D N = N ^ val A r (vs.sub ps)) (hT : ∀ N : ℝ, 1 ≤ N → T N = N ^ val A r kx)
+    (hD : ∀ N : ℝ, 1 ≤ N → D N = N ^ val A r (op.outputSize.sub ps)) (hT : ∀ N : ℝ, 1 ≤ N → T N = N ^ val A r kx)
     (h0 : Nonneg qg ∧ Nonneg qv ∧ Nonneg qvm ∧ Nonneg qw ∧ Nonneg qgm) (K : ℝ)
     (hidp : ∀ N : ℝ, 1 ≤ N → qgp N ≤ K * (D N ^ 2 * qg N * qvm N + D N * qg N * qv N))
     (hidv : ∀ N : ℝ, 1 ≤ N → qgv N ≤ K * (T N ^ 2 * qw N * qgm N + T N * qw N * qg N)) :
     ∃ mp mv, out = [some mp, some mv] ∧ Upper A r qgp mp ∧ Upper A r qgv mv := by
   by_cases htr : a.gradientScale = "training" <;> simp only [htr, if_true, if_false] at he1 he2 <;>
-  · simp [backward, hk, htr, he1, he2, hsz, hkeys, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
-      ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES] at h
+  · simp [backward, hk, htr, he1, he2, hps, hkeys, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
+      ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, Gen.attendSummed, Gen.softmaxVisible, Claim.coef,
+      EQUICORRELATED_SUM] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     obtain ⟨ng, nv, nvm, nw, ngm⟩ := h0
     have nD : Nonneg D := count_nonneg hD

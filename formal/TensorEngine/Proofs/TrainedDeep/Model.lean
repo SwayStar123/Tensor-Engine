@@ -11,25 +11,26 @@ open Exp
 
 theorem evaluate_eq :
     evaluateStreams true (ops "independent") (inputVals 1) MAX_STREAM_ITERATIONS [] 0
-      = some (vals, [("stream", some one)], true, 2) := by
+      = some (vals, [("stream", (some (depth (-1/2)), some one))], true, 2) := by
   decide +kernel
 
 theorem evaluate_half_eq :
     evaluateStreams true (opsHalf "independent") (inputVals 1) MAX_STREAM_ITERATIONS [] 0
-      = some (valsHalf, [("stream", some one)], true, 2) := by
+      = some (valsHalf, [("stream", (some one, some one))], true, 2) := by
   decide +kernel
 
 /-- The evaluations the differential test checks (`sweep_builtin prenorm_stack_adam` / `prenorm_stack_half_adam`). -/
 theorem evaluates : EvaluatesTo 1 ops vals :=
-  evaluatesTo_of_run (S := [("stream", some Exp.one)]) (k := 2) (by decide +kernel)
+  evaluatesTo_of_run (S := [("stream", (some (depth (-1/2)), some Exp.one))]) (k := 2) (by decide +kernel)
 
 theorem evaluates_half : EvaluatesTo 1 opsHalf valsHalf :=
-  evaluatesTo_of_run (S := [("stream", some Exp.one)]) (k := 2) (by decide +kernel)
+  evaluatesTo_of_run (S := [("stream", (some Exp.one, some Exp.one))]) (k := 2) (by decide +kernel)
 
-/-- alpha = 1: the coherent prop reading gives the same evaluation. -/
+/-- alpha = 1: the coherent prop reading gives the same evaluation but for the stream's change through the init maps,
+    Theta(1) instead of depth^-1/2. -/
 theorem evaluate_aligned_eq :
     evaluateStreams true (ops "aligned") (inputVals 1) MAX_STREAM_ITERATIONS [] 0
-      = some (vals, [("stream", some one)], true, 2) := by
+      = some (valsAligned, [("stream", (some one, some one))], true, 2) := by
   decide +kernel
 
 /-- alpha = 1/2: selecting tied blocks violates the forward stability bound. -/

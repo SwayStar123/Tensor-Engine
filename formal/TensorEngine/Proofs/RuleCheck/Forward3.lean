@@ -1,5 +1,6 @@
 /- Soundness of the model's forward rules, continued: attention scores, softmax, attention average, lerp. -/
 import Mathlib.Probability.Independence.Basic
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Rule
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
@@ -88,7 +89,7 @@ theorem forward_softmax_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
   have heq : (forwardPrim op (x :: rest) p ctx).run s
       = (requireLe (x.add Exp.one) Exp.one >>= fun _ =>
           SOFTMAX_UNIFORM_INIT.exponent [("keys", kx)]).run s := by
-    simp [forwardPrim, hk, hkeys, nth, need, bounded]
+    simp [forwardPrim, hk, hkeys, nth, need]
   rw [heq] at h
   obtain ⟨_, s1, h1⟩ := run_bind_ok _ _ _ _ _ h
   let Q : String → ℝ → ℝ := fun _ => (fun N => n N ^ 2)
@@ -122,10 +123,14 @@ theorem forward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
     (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (n N ^ 2 * qw N * qm N + n N * qw N * qs N)) :
     ∃ m, maxList ts = some m ∧ Upper A r qz m := by
   have heq : (forwardPrim op (w :: v :: rest) p ctx).run s
-      = (prune <$> ATTEND_MEAN_PLUS_NOISE.exponent [("size", kx), ("weight", w),
-          ("mean", v.add ((eff.neg).smul (1 / 2))), ("noise", v)]).run s := by
-    simp [forwardPrim, hk, hkeys, heff, nth, need]
+      = (prune <$> ATTEND_MEAN_PLUS_NOISE.exponent [("size", kx), ("weight", w), ("noise", v),
+          ("mean", v.add (eff.smul (-1 / 2)))]).run s := by
+    by_cases hc : op.outputName ∈ ctx.assumptions.coherentAverages <;>
+      simp [averageCoherence, hc] at heff <;>
+      simp [forwardPrim, hk, hkeys, averageCoherence, hc, heff, nth, need, Gen.softmaxVisible, Claim.coef,
+        EQUICORRELATED_SUM]
   rw [heq] at h
+  replace hm : Upper A r qm (v.add (eff.smul (-1 / 2))) := upper_of_val_eq hm (by simp; ring)
   obtain ⟨ts0, h0', rfl⟩ := run_map_ok _ _ _ _ _ h
   let Q : String → ℝ → ℝ := fun nm => if nm = "size" then (fun N => n N ^ 2) else if nm = "weight" then qw
     else if nm = "mean" then qm else qs

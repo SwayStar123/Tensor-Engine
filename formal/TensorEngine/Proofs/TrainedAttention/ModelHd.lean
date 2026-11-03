@@ -30,7 +30,7 @@ theorem AttnHd.evaluates : EvaluatesTo 1 AttnHd.ops AttnHd.vals :=
     per-op claims on the real quantities: as `attn_plain_adam_bounds`, with the score contraction over head_dim
     (width^1) with multiplier width^-1 and aligned gain width^1. -/
 theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hln : NormClaims A r (q 1) (q 2) one one)
@@ -176,7 +176,7 @@ theorem AttnPre.evaluate_eq :
 /-- **The prefix's derived scales are upper bounds** (tokens, embed, ln, W_q, W_k, W_v: the first six tensors of both
     attention graphs), given the per-op claims of these five ops only. -/
 theorem attn_prefix_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hln : NormClaims A r (q 1) (q 2) one one)

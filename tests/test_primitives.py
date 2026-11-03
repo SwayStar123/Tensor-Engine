@@ -54,17 +54,24 @@ def test_declared_monotonicity_and_sign_match_the_executed_function(fn):
 
 @pytest.mark.parametrize("kind", sorted(primitives.PRIMITIVES))
 def test_declared_claims_are_the_ones_the_module_reads(kind):
-    """A primitive's ``claims`` are exactly the claims its module imports (and so reads through its globals, where a
-    test can patch them), and those its rule set reads by name from the claims package."""
+    """A primitive's ``claims`` are the claims its module imports (and so reads through its globals, where a test can
+    patch them) and those its rule set reads by name from the claims package, and may add the shared helper's claim
+    that a node of its rule set reads (a `SumGains` reads `EQUICORRELATED_SUM` through `rules.sum_gains`)."""
     import sys
 
     from tensor_engine.claims.core import Claim
     from tensor_engine import claims
+    from tensor_engine.rulelang import SumGains, walk
     primitive = primitives.PRIMITIVES[kind]
     module = sys.modules[type(primitive).__module__]
     held = {name for name, value in vars(module).items() if isinstance(value, Claim)}
     own_rules = "rule_set" in vars(type(primitive))     # an inherited rule set's claims are its owner's
-    assert set(primitive.claims) == held | (set(primitive.rule_set.claims()) if own_rules else set())
+    named, helped = set(held), set()
+    if own_rules:
+        named |= set(primitive.rule_set.claims())
+        if any(isinstance(n, SumGains) for _, roots in primitive.rule_set.roots() for r in roots for n in walk(r)):
+            helped = {"EQUICORRELATED_SUM"}
+    assert named <= set(primitive.claims) <= named | helped
     assert all(isinstance(getattr(claims, name), Claim) for name in primitive.claims)
 
 
@@ -590,7 +597,7 @@ def ungated(monkeypatch):
 
 
 def _regimes_by_input(op, assumptions, xs=None, g=ONE, p=None, factor=ONE):
-    """{input index or ALL_INPUTS: the regimes ``op``'s backward reads for it} (`claims.core.regimes_read`), and its
+    """{input index: the regimes ``op``'s backward reads for it} (`claims.core.regimes_read`), and its
     gradients (unit scales by default)."""
     from tensor_engine import rules
     from tensor_engine.claims.core import regimes_read
@@ -618,16 +625,16 @@ def test_hyper_residual_backward_regimes_belong_to_their_own_gradient(ungated):
 
 def test_a_regime_read_in_a_multi_input_backward_must_name_its_gradient():
     """`read_under` fails closed: in the backward of an op with several inputs, a regime read outside `gradient_of`
-    raises; `gradient_of(ALL_INPUTS)` declares a read every input's gradient shares; a single input needs neither."""
-    from tensor_engine.claims.core import ALL_INPUTS, gradient_of, read_under, regimes_read
+    raises; a single input needs no name."""
+    from tensor_engine.claims.core import gradient_of, read_under, regimes_read
     with regimes_read(2) as log:
         with pytest.raises(RuntimeError, match="outside `gradient_of`"):
             read_under(RANDOM_BACKWARD_INDEPENDENCE)
-        with gradient_of(ALL_INPUTS):
+        with gradient_of(1):
             read_under(RANDOM_BACKWARD_INDEPENDENCE)
         with pytest.raises(IndexError, match="gradient_of"), gradient_of(2):
             read_under(RANDOM_BACKWARD_INDEPENDENCE)
-    assert log == [(ALL_INPUTS, RANDOM_BACKWARD_INDEPENDENCE)]
+    assert log == [(1, RANDOM_BACKWARD_INDEPENDENCE)]
     with regimes_read(1) as log:
         read_under(RANDOM_BACKWARD_INDEPENDENCE)
     assert log == [(0, RANDOM_BACKWARD_INDEPENDENCE)]
@@ -659,13 +666,12 @@ def _backward_switches():
     """(op, input index, init gradient, training gradient, whether a regime is declared for it at both gradient scales)
     for every backward reading in `_backward_corpus` that differs between the init and the training gradient scale,
     and the kinds seen."""
-    from tensor_engine.claims.core import ALL_INPUTS
     seen, switches = set(), []
     for graph in _backward_corpus():
         for op in graph.ops:
             seen.add(op.kind)
             (init_read, init), (training_read, training) = (_symbolic_backward(op, s) for s in ("init", "training"))
-            switches += [(op, i, a, b, all(read.get(i) or read.get(ALL_INPUTS) for read in (init_read, training_read)))
+            switches += [(op, i, a, b, all(read.get(i) for read in (init_read, training_read)))
                          for i, (a, b) in enumerate(zip(init, training)) if a != b]
     return switches, seen
 
@@ -706,12 +712,10 @@ def test_an_undeclared_backward_switch_only_adds_terms(monkeypatch):
 def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
     """Soundness of the per-input tags. The readings (a claim's `Claim.exponent`, a sum's gain) made under
     `gradient_of(i)` of an input with a regime reach that input's gradient and no other, and one of them reaches it (a
-    reading may only size a statement, e.g. a declared P_eff). The readings made under `ALL_INPUTS` of an op with a
-    shared regime reach every gradient it computes, each through at least one of them. Each reading adds a fresh axis to
+    reading may only size a statement, e.g. a declared P_eff). Each reading adds a fresh axis to
     all its terms (no term's dominance changes); the gradients that carry it are the ones it computes."""
     from tensor_engine import rules
     from tensor_engine.claims import core
-    from tensor_engine.claims.core import ALL_INPUTS
     from tensor_engine.primitives import delta_rule
     made = []
 
@@ -734,16 +738,11 @@ def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
                 made.clear()
                 read, grads = _symbolic_backward(op, scale)
                 carriers = [j for j, grad in enumerate(grads) if grad is not None]
-                reached, shared = {}, set()         # tagged input -> the gradients its readings reach; the shared ones
+                reached = {}                        # tagged input -> the gradients its readings reach
                 for index, axis in made:
-                    hit = {j for j in carriers if axis in grads[j].axes}
-                    if index == ALL_INPUTS and read.get(ALL_INPUTS):
-                        shared |= hit
-                    elif isinstance(index, int) and read.get(index):
+                    if isinstance(index, int) and read.get(index):
+                        hit = {j for j in carriers if axis in grads[j].axes}
                         reached.setdefault(index, set()).update(hit)
-                if read.get(ALL_INPUTS):
-                    checked.add(op.kind)
-                    wrong += [] if shared == set(carriers) else [(op.kind, op.output.name, scale, "all", sorted(shared))]
                 if reached:
                     checked.add(op.kind)
                 wrong += [(op.kind, op.output.name, scale, i, sorted(r)) for i, r in reached.items() if r != {i}]
@@ -784,7 +783,8 @@ def test_hyper_residual_coefficient_gradients_are_stated_only_for_a_growing_feat
 def test_hyper_residual_stream_gradient_regime_is_gated_on_the_stream_count(streams):
     """The branch's gradient sum_k c_k g_k sums over the streams (`STREAM_GRADIENT_INDEPENDENCE`, gated on their
     count): the backward reads it for growing streams only. The builder rejects a growing stream axis, so the rule is
-    read on the conformance op with its stream dim replaced; a derivation meets fixed streams only, stating none."""
+    read on the conformance op with its stream dim replaced (and the copy axis the builder records with it); a
+    derivation meets fixed streams only, stating none."""
     from tensor_engine import Graph
     from tensor_engine.graph import Op, Tensor
     from tensor_engine.primitives import hyper_residual
@@ -793,7 +793,7 @@ def test_hyper_residual_stream_gradient_regime_is_gated_on_the_stream_count(stre
     stream = op.inputs[0]
     n = Graph().dim(stream.dims[0].name, **({"streams": 1} if streams else {}))
     read, _ = _regimes_by_input(Op(op.kind, (Tensor(stream.name, (n, *stream.dims[1:])), *op.inputs[1:]), op.output,
-                                   op.param, op.attrs), Assumptions())
+                                   op.param, {**op.attrs, "copy_axis": n}), Assumptions())
     assert (STREAM_GRADIENT_INDEPENDENCE in read.get(3, set())) == bool(streams)
     if streams:
         with pytest.raises(ValueError, match="growing stream axis"):

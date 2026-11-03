@@ -8,16 +8,12 @@ from tools import lean_imports
 from tools.lean_import_graph import import_graph, reverse_dependents
 
 FORMAL = Path(__file__).parents[1] / "formal"
-# Rebuild sizes (the module and its transitive importers) measured on 2026-10-14 after the split, rounded up to the
-# next ten; before it they were 347 (Generated.Norm, the largest area), 228 (Rules.Model), 229 (the claim table) and
-# 432 (Ops.Norm). Master's trained-stack modules genuinely use Norm; the merged sizes are 114 and 143, and 151 once
-# the attention-ball claims (statements about the executed RMS-norm VJP) joined Ops.Norm's importers, and 163 with the
-# NormAdam program (Adam training through the executed RMS norm), 177 with its relu limits; 170 once the program's
-# configuration (`NormAdam.Cfg`) and ideal program (`NormAdam.Construction`) no longer import the executed network;
-# 198 (Ops.Norm) and 122 (Generated.Norm) with the pre-norm transformer (task 44) and the DepthRay area (task 45), whose
-# networks use the executed RMS norm; 201 and 123 merged with train 5a (its own count was 173: attention-ball query
-# bounds and the normalised-residual lower bound also read the executed norm).
-BUDGETS = {"TensorEngine.Rules.Model": 70, "TensorEngine.Rules.Forward": 80, "TensorEngine.Rules.Delta": 90,
+# Rebuild sizes (the module and its transitive importers), rounded up to the next ten. After the 2026-10-14 split;
+# before it: 347 (Generated.Norm), 228 (Rules.Model), 229 (the claim table), 432 (Ops.Norm). Ops.Norm is 202 with
+# every claim about the executed norm (attention-ball VJP bounds, NormAdam, certificates, the four-channel stream, the
+# pre-norm transformer, DepthRay); Rules.Model / Rules.Forward are 74 / 92 since the trained-claim statements read the
+# model's evaluation (`EvaluatesTo`).
+BUDGETS = {"TensorEngine.Rules.Model": 80, "TensorEngine.Rules.Forward": 100, "TensorEngine.Rules.Delta": 90,
            "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
 GENERATED_BUDGET = 130
 

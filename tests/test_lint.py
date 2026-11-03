@@ -12,7 +12,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
 from tensor_engine.assumptions import Coherence
-from tensor_engine.claims import DEPTHMIX_UNIFORM_WEIGHTS, HYPER_DEPTH_BOUND, RESIDUAL_DEPTH_BOUND
+from tensor_engine.claims import DEPTHMIX_UNIFORM_WEIGHTS, HYPER_DEPTH_BOUND, MUL_DELTA, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.linting import KINDS
 from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp, prenorm_mlp_stack
@@ -22,7 +22,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.roles import blocks
-from tensor_engine.rules import _product_delta, aligned_gain
+from tensor_engine.rules import _present, aligned_gain
 from tensor_engine.solve import evaluate
 from tests.patching import patch_depth_coherence
 from tests.test_liveness import (FUSED, MARGIN, at_point, built, cancelled, fused_attention_graph,
@@ -333,7 +333,8 @@ def _expected_share(op, derivation, how):
         return factor + forward[branch], each_change, gap + stream, each_change + gain
     if op.kind == "hyper_residual":
         write, branch = op.inputs[2].name, op.inputs[3].name
-        each_change = mono_max(_product_delta(forward[write], delta[write], forward[branch], delta[branch], factor))
+        each_change = factor + mono_max(_present(MUL_DELTA, a=forward[write], da=delta[write], b=forward[branch],
+                                                 db=delta[branch]))
         (gap,) = HYPER_DEPTH_BOUND.exponent(factor=factor, depth=depth, write=forward[write], branch=forward[branch],
                                             stream=stream)
         return factor + forward[write] + forward[branch], each_change, gap + stream, each_change + gain

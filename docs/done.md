@@ -21,6 +21,12 @@
   through an op the loss is invariant to (`Primitive.local_along`): raw top-k weights leave the router dense (findings
   2026-11-02).
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
+- **Task 29 (2026-10-30/11-03): every rule in the rule language, four-channel Lean model.** 42 of 42 kinds. `rulelang`
+  gained variable-arity ops (`Each` / `Item`), copy-axis reads (`Deviation`, `OnCopies`, `FixedSums`), `Acting` with an
+  input as its map, `EffectiveCount`, `Prune`, claim-coefficient `Scale`; `Primitive.issues` carries graph-only
+  diagnostics; an average read coherent is `Flag("coherent_average")`. Lean carries prop and prop_grown separately
+  (`rules.acting_routes`); the differential test compares all four channels. The stream's init-map part at alpha = 1 is bounded for Adam and Muon (`prenorm_stream_init_part_one`)
+  only for histories independent of the blocks' last init matrices: not a theorem about gradient training.
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
   claims area `UniformInTime`.
@@ -185,7 +191,7 @@
   `docs/research/normalized_stream.md`; leftovers: todo item 1.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
-  `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`.
+  `rulelang.lean.LEAN_CHANNELS`; superseded: the four-channel model, task 29). `lint` moved to `tensor_engine.linting`.
 - **Open rule findings, P2.13-15 (2026-10-29, task 21).** Gain / lerp grown terms confirmed; sharp attention, dependent
   contract values, the norm's radial share and concat's training backward narrowed to stated conditions
   (`SPREAD_ATTENTION`, `INPUT_PROPORTIONAL_UPDATE`); the concat builder refuses an off-order joined dim; positions grown
@@ -225,8 +231,9 @@
   coherent), each reading with its own assumption; depth_read routes its output terms and checks every logit change,
   including a random query's on a changed (unit) key.
   A grown-map response through a stream requires per-block action at most L^-1 (`forced_response_near_identity`,
-  proved, under the stated near-identity premise). Lean keeps 3 channels (decision B): `prop` reads max(PROP,
-  PROP_GROWN) independently; the gap is recorded in `docs/formalization.md`. Evidence: findings 2026-10-15.
+  proved, under the stated near-identity premise). Lean keeps 3 channels (decision B, superseded: task 29): `prop`
+  reads max(PROP, PROP_GROWN) independently; the gap is recorded in `docs/formalization.md`. Evidence: findings
+  2026-10-15.
 
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the

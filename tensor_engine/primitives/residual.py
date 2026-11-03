@@ -14,7 +14,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
-from ..rulelang import (COPIES, G, K, NOTHING, ONE_, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
+from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import POSITION, Dependence, DepthShare, OwnGains, Primitive, equal, mix, passes, rescaled
 
@@ -73,7 +73,7 @@ class Residual(Primitive):
         delta=Let("over_depth", SumGains(DEPTH, Str("depth_how")),
                   Cat(Change(0),
                       If(GROWN_RESPONSE_READ, GROWN_RESPONSE, Sum(BRANCH_FACTOR, Ref("over_depth"), Change(1))),
-                      Sum(K, If(Flag("has_param"), Var("mu"), NOTHING), Ref("over_depth"), Cat(STREAM, BRANCH)))),
+                      Sum(K, UPDATE, Ref("over_depth"), Cat(STREAM, BRANCH)))),
         backward=(claim("ADD_BACKWARD", g=G),
                   If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR),
                      claim("RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR))),
