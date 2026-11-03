@@ -32,3 +32,9 @@ F(s) = J(s) E[d(H)d(H_s⁺)] + s E[φ(H)φ(H_s⁺)]; a 2-D outer integral form; 
   η-net plus the η-Lipschitz bound on `initialGood`.
 
 > **P5d/P5e (gpt-6-pro, unverified; certificates not reproduced).** At y = 1, T = 2: 7829/10⁴ < K < 7832/10⁴; f₂^∞ has a zero ρ ∈ (7/5, 7/4) (f₂(7/5) ≤ 0.9976, f₂(7/4) ≥ 1.0022) with ρ − 1/K > 3/25, distinct from the one-step root η₁*; f₂^∞ < 49/50 on J = [1250/979, 10000/7829] ∋ 1/K, so L₂ > 1/5000 there and no two-step loss minimiser on [1/4, 5] lies within 1/15000 of the frozen-kernel optimum 1/K; ρ and η₁* stay zero-loss optima at every T ≥ 2. The two-step law is identified query by query by exact Gaussian conditioning (five hidden-matrix queries, explicit hat covariances and transpose corrections); the checks use 439 one-dimensional and 2100 two-dimensional midpoint cells with second-order jets (about 4.5·10⁶ interval operations) plus a 1536-cell Simpson certificate for K. Not claimed: S₂ = {ρ, η₁*}, global separation, nonresonance at ρ.
+
+  **Status (2026-11-03).** Verified in Lean: the identification of the two-step law (`limitingOutput_two_step`,
+  pivots F ≠ 1, ω > 0), the reductions (34), (35), and every consequence from the numeric bounds
+  (`tanh_two_step_order_one_displacement_of_bounds`). The bounds themselves are re-certified only in Python
+  (`tools/order_one_cert/two_step.py`, fresh adaptive partitions; K ∈ [0.783026, 0.783065]); p5e's 300–400 2-D cells
+  per integral are not reproducible with second-order bounds. P5e's ω > 1/8 fails near s = 1 (ω(1) ≈ 0.115).

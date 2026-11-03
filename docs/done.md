@@ -1,4 +1,7 @@
 # Done
+- **lr53-t2x: two-step order-one displacement (2026-11-03).** `limitingOutput_two_step` identifies the T = 2 limit
+  with the closed law f₂; `tanh_two_step_order_one_displacement_of_bounds` gives the displaced root ρ ∈ (7/5, 7/4),
+  ρ − 1/K > 3/25, and excludes J ∋ 1/K from S₂ and from executed argmins, from `TwoStepBounds` (Python certificate).
 - **lr53-t2: order-one transfer at every horizon (2026-11-02).** `tanh_lr_transfer_order_one_every_horizon`: η*
   is the unique T = 1 optimum and persists as a zero-loss optimum at every T ≥ 1, set transfer on [1/4, 5],
   S_T ≠ {1/K} (`frozen_kernel_optimum`); measurable selector at every horizon. The one-step window widened from [1, 5]

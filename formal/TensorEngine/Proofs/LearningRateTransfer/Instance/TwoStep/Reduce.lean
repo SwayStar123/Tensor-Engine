@@ -1,12 +1,12 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Ledger
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Criterion
 
 /-! The exact reductions P5e (34) and (35) of the two-step law to two-dimensional Gaussian integrals of the smoothings
 `mS` (P5e's Ψ) and `kS` (Θ). (34): conditioning on (U, Y), u₂ = m_c + j_c N, so the second-column moments are
 column-law integrals of mS(m_c, j_c²), kS(m_c, j_c²) (Stein in N for m_N). (35): conditioning on x, the rotation
 (z, R₀) ↦ (E, V) = (ν z − t R₀, t z + ν R₀) of γ ⊗ γ makes the first forward H₊ = Y(x, z), so the final row is
-H₂ = μ + λ R₀ + √v₂ Z and f₂ is a column-law integral (Stein in R₀). -/
+H₂ = μ + λ R₀ + √v₂ Z and f₂ is a column-law integral (Stein in R₀). These, the envelopes and v₂ ≥ 0 are the analytic
+inputs of the two-step certificate's Lean checker (open, docs/todo.md). -/
 
 open MeasureTheory ProbabilityTheory Complex
 

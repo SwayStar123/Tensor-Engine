@@ -1299,9 +1299,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   `tanh_crossing_zero_stability`); the sign hypothesis is witnessed only at T = t = 1. Slope tyK at η = 0 holds at
   every horizon (`tanh_horizon_noncollapse`); its explicit non-collapse radius (~1e-25) is vacuous in practice. Only
   T = t = 1 localises the optimum (1/K). At target 1 on [1/4, 5], S_1 = {η*} and η* ∈ S_T ≠ {1/K} at every T
-  (`tanh_lr_transfer_order_one_every_horizon`). Open, pending pro P5d: the T = 2 zero set, i.e. the second root
-  (≈ 1.52 numerically, vs 1/K ≈ 1.28; p5c proves only a root in (3/10, 92/25)) and its displacement from 1/K, which
-  needs a 2-D certificate.
+  (`tanh_lr_transfer_order_one_every_horizon`). At T = 2, `tanh_two_step_order_one_displacement_of_bounds` holds from
+  `TwoStepBounds`. Open: (a) the Lean checker of `TwoStepBounds` (`tools/order_one_cert/two_step.py` passes; mirrored
+  with the second-order 2-D midpoint rule it models ≈ 9.8·10⁶ kernel cost units, ≈ 115× #90, 79% the final-row
+  integral: needs a fourth-order product rule with 4-jets, est. 10–30× fewer 2-D cells, plus Lean tilt/ledger/tail
+  lemmas and derivative-program soundness); (b) f₂ < 1 on [1/4, 7/5] would give S₂ ⊆ [7/5, 5], i.e. the whole
+  optimal set 3/25 from 1/K (more slabs of the same certificate); (c) K is 1-D and could be checked by #90's checker.
   Zero-readout invariance refutes graph-only exponent necessity for the first-step loss from a zero readout (hidden
   gradients vanish there); its engine bridge is tested. Adam needs optimizer-state continuity/tail bounds; growing T
   needs uniform-in-T control of the recursion bounds.

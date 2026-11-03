@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep
-import TensorEngine.Proofs.Programs.General.X.MCalc
-import TensorEngine.Proofs.Programs.General.X.MlpT
 
 /-! Identification of the literal two-step training program at target 1 with the closed law `f2`. -/
 

@@ -1,6 +1,7 @@
 /- Two-step order-one displacement (target 1, window [1/4, 5]): from the two-step certificate's numeric bounds on the
    closed law f2 (`limitingOutput_two_step`), the two-step limit loss has a zero-loss optimum ρ ∈ (7/5, 7/4) other than
-   the one-step root η*, and its optimal set and every executed argmin selector avoid a window J around 1/K. -/
+   the one-step root η*, and its optimal set and every executed argmin selector avoid the window J ∋ 1/K (width
+   ≈ 5·10⁻⁴: the optimal set is only shown to lie 1/15000 from 1/K; the order-one displacement is ρ's). -/
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Persist
 import TensorEngine.Proofs.LearningRateTransfer.Instance.IdentifyTwo.Output
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferOrderOne
@@ -13,8 +14,9 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.Instance
 
 /-- The certificate's outputs on K, the pivots F, omega and the closed two-step law f2, with
-    J = [1250/979, 10000/7829]: certified by `tools/order_one_cert/two_step.py` in exact dyadic arithmetic; its Lean
-    checker is open (docs/todo.md). The K bounds put 1/K at least 1/15000 inside J. -/
+    J = [1250/979, 10000/7829]. Not checked in Lean: `tools/order_one_cert/two_step.py` encloses its Python transcription
+    of these definitions (tanh, d replaced by #90's erf mixture within its proved tolerance) in exact dyadic arithmetic;
+    the Lean checker is open (docs/todo.md). The K bounds put 1/K at least 1/15000 inside J. -/
 def TwoStepBounds : Prop :=
   117435000 / 149992171 < K ∧ K < 14685000 / 18750979 ∧
     (∀ η ∈ ({7 / 5, 7 / 4} : Set ℝ) ∪ Icc (1250 / 979) (10000 / 7829), F η < 1 ∧ 0 < omega η) ∧

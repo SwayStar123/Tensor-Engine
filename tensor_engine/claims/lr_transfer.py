@@ -115,10 +115,11 @@ TANH_TWO_STEP_ORDER_ONE_DISPLACEMENT = Claim(
     name="tanh_two_step_order_one_displacement",
     used_by=("learning-rate-transfer theory for the executed μP tanh MLP only, two SGD steps, single input (1, 0), "
              "target 1, base lr window [1/4, 5]: the frozen-kernel optimum 1/K is excluded from the two-step optimal "
-             "set. Conditional on the certificate bounds (tools/order_one_cert/two_step.py, exact dyadic arithmetic; "
-             "no Lean checker yet). No rule computes from it"),
+             "set (shown only within 1/15000; the order-one displacement 3/25 is of the extra root ρ). Conditional on the "
+             "certificate bounds, which tools/order_one_cert/two_step.py encloses in exact dyadic arithmetic for its "
+             "Python transcription of the definitions (no Lean checker yet). No rule computes from it"),
     statement=("Same network and SGD as `tanh_lr_transfer_order_one_every_horizon`. Hypothesis (the two-step "
-               "certificate's outputs, certified outside Lean): numeric bounds on K and, on {7/5, 7/4} ∪ J with "
+               "certificate's outputs, enclosed by a Python exact-dyadic certificate, not checked in Lean): numeric bounds on K and, on {7/5, 7/4} ∪ J with "
                "J = [1250/979, 10000/7829], F < 1, ω > 0, f₂(7/5) < 1 < f₂(7/4) and f₂ < 49/50 on J, where f₂ is "
                "the closed two-step law (`Instance/TwoStep.lean`), the two-step limit output where F ≠ 1 and ω > 0 "
                "(`limitingOutput_two_step`). Then 0.7829 < K < 0.7832 and 1/K ∈ J; the two-step limit output has a "
