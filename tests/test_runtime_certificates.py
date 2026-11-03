@@ -8,16 +8,7 @@ from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver
 
-from tensor_engine.model_zoo.models import mlp
-
-
-def mlp_with_positions():
-    graph = Graph(positions=Mono.of(positions=1))
-    d_in, hidden, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
-    value = graph.act(graph.linear(graph.input("x", d_in), hidden, "W_in"), "relu")
-    value = graph.act(graph.linear(value, hidden, "W_h"), "relu")
-    graph.loss(graph.linear(value, d_out, "W_out"))
-    return graph
+from tensor_engine.model_zoo.models import mlp, mlp_with_positions
 
 
 def test_derivation_exposes_exact_certificates():
@@ -92,10 +83,10 @@ def test_corrupted_returned_envelope_is_rejected(monkeypatch):
     original = solver._couplings
 
     def corrupt(*args, **kwargs):
-        envelopes, sampled, unchecked = original(*args, **kwargs)
+        envelopes, sampled, unchecked, floated = original(*args, **kwargs)
         key = next(iter(envelopes))
         envelopes[key] = envelopes[key] + Mono.of(width=1)
-        return envelopes, sampled, unchecked
+        return envelopes, sampled, unchecked, floated
 
     monkeypatch.setattr(solver, "_couplings", corrupt)
     with pytest.raises(DerivationError, match=r"sampled rule mu\[W_\w+\]: rendered"):
@@ -107,8 +98,8 @@ def test_corrupted_returned_gradient_is_rejected(monkeypatch):
     the certified ray solves record."""
     original = solver._at_returned_rules
 
-    def corrupt(graph, d):
-        d = original(graph, d)
+    def corrupt(graph, d, refuse=False):
+        d = original(graph, d, refuse)
         d.params["W_in"].grad_out = d.params["W_in"].grad_out + Mono.of(width=1)
         return d
 

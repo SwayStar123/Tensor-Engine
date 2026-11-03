@@ -4,7 +4,15 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-01)
+## Current beliefs (summary; updated 2026-11-02)
+
+A matrix whose fan-out grows faster than its fan-in along one axis and slower along another has the coupled init
+min(fan_in^-1/2, fan_out^1/2 / fan_in), derived as an envelope. Zero-init writes into a stream whose start vanishes at
+init are bounded at the start's trained scale for steps not growing with the gradient (ray-checked for Adam and Muon;
+SGD keeps the init), stated to hold above a crossover width: w_base (init / aligned change)^2 from base constants, 135
+at HDiT's check settings, reached only at 512 because the aligned change shrinks below it; above it merge / split fit
+flat but three outer and middle writers grow with width (findings 2026-11-02). HDiT's four-axis CPU transfer passes no gate on a noisy proxy; above
+it the optimum holds along width_outer and drifts like SP's along width_mid (findings 2026-11-01).
 
 At a frozen parameter with iid Gaussian innovations, weak force f/s = φ/√K and eps co-scaled with the noise, Adam's
 batch / duration exponents in all three memory classes equal `sde.schedule`'s (Lean, Θ only; explicit bounds for K ≥ φ²:
@@ -446,7 +454,9 @@ before they are relied on.
 - [Weighted reads of one input's maps over a growing count do not average down](findings_log.md#2026-11-02--weighted-reads-of-one-inputs-maps-over-a-growing-count-do-not-average-down)
 - [A softmax router's gradient is dense under unnormalised top-k weights](findings_log.md#2026-11-02--a-softmax-routers-gradient-is-dense-under-unnormalised-top-k-weights)
 - [SP's one-step argmin collapse depends on the selection](findings_log.md#2026-11-02--sps-one-step-argmin-collapse-depends-on-the-selection)
+- [HDiT's grown-start crossover: w* ≈ 135 at the coordinate check's lr, reached only at 512; above it merge / split fit flat](findings_log.md#2026-11-02--hdits-grown-start-crossover-w--135-at-the-coordinate-checks-lr-reached-only-at-512-above-it-merge--split-fit-flat)
 - [A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm](findings_log.md#2026-11-01--a-mean-over-the-width-of-entries-sharing-a-mean-is-θ1-not-n-½-fixed-fan-ins-share-their-inputs-norm)
+- [HDiT on CPU along four axes: no sweep passes its gate; above the proxy the engine's optimum holds along width_outer, drifts like SP's along width_mid](findings_log.md#2026-11-01--hdit-on-cpu-along-four-axes-no-sweep-passes-its-gate-above-the-proxy-the-engines-optimum-holds-along-width_outer-drifts-like-sps-along-width_mid)
 - [KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does](findings_log.md#2026-11-01--kinksok-alone-gives-no-n-12-rate-for-relu-programs-a-margin-condition-does)
 - [Usable proved widths come from coupling the executed program to its limit, not from the general master theorem](findings_log.md#2026-11-01--usable-proved-widths-come-from-coupling-the-executed-program-to-its-limit-not-from-the-general-master-theorem)
 - [At α = 1 one trained step forgets the hidden init weights on joint width–depth rays](findings_log.md#2026-11-01--at-α--1-one-trained-step-forgets-the-hidden-init-weights-on-joint-widthdepth-rays)
@@ -454,6 +464,7 @@ before they are relied on.
 - [Lean audit: unstated attainment premises, and HDEPTH assumed incoherent grown maps](findings_log.md#2026-11-01--lean-audit-unstated-attainment-premises-and-hdepth-assumed-incoherent-grown-maps)
 - [The width limit holds for all time on a basin, not at a duration-scaled lr](findings_log.md#2026-11-01--the-width-limit-holds-for-all-time-on-a-basin-not-at-a-duration-scaled-lr)
 - [Writes identical in every block add coherently](findings_log.md#2026-10-31--writes-identical-in-every-block-add-coherently)
+- [HDiT merge / split: the inits couple the two widths; zero-init writes into a stream after a readout were capped by its init](findings_log.md#2026-10-31--hdit-merge--split-the-inits-couple-the-two-widths-zero-init-writes-into-a-stream-after-a-readout-were-capped-by-its-init)
 - [Proved finite-width rates certify the n^-1/2 exponent, not a usable width beyond the first layers](findings_log.md#2026-10-31--proved-finite-width-rates-certify-the-n-12-exponent-not-a-usable-width-beyond-the-first-layers)
 - [In the width limit at fixed ε₀, W_Q and W_K get no first Adam update; every other group does (small lr)](findings_log.md#2026-10-31--in-the-width-limit-at-fixed-ε₀-w_q-and-w_k-get-no-first-adam-update-every-other-group-does-small-lr)
 - [Without rank stability the NETSOR⊤+ gap is bounded moments; TP3's NoRS proof does not close it](findings_log.md#2026-10-31--without-rank-stability-the-netsor-gap-is-bounded-moments-tp3s-nors-proof-does-not-close-it)

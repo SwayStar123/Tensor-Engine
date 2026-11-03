@@ -1445,6 +1445,29 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   step-1 fact; its engine bridge is tested). Task 53's engine tie (a changed exponent sends η_n to 0/∞) is not done. Adam needs optimizer-state continuity/tail bounds; growing T
   needs uniform-in-T control of the recursion bounds.
 
-- Merge/split under-updating in HDiT with independent level widths.
+- HDiT merge / split (findings 2026-10-31). Derived: crossed fans' inits solved on joint rays; zero-init writes into a
+  stream whose start vanishes at init bounded at the start's change. Both fire outside HDiT
+  (`transformer(ff_axis=True)`, `two_stage_stack`; executed conformance, Adam and Muon, in tests/test_piecewise.py).
+  Every rule held at a per-axis product is stated with its parameters (`crossed-fan inits held`, `inits held on joint
+  rays`, `per-axis product kept`). Open:
+  - SGD keeps the init reading: its step is sized by the run's largest gradient, which needs the init-time gradient
+    with the zero-init writes at zero; the engine reads them at their grown size (claims.LINEAR_ZERO_INIT_GROWN).
+  - crossed inits are held where the joint init is not returned: no certified atlas (two_stage_stack's merge, over
+    budget even at 2048 units), the desiderata off the atlas (a weight read both ways holds a^-1 b^-1 where the
+    derivation along a = b gives n^-1/2), shares oscillating as envelopes (moe_block), a failed evaluation
+    (deepseek_v4's router), init_independent_of rays.
+  - cost, head vs master (one process each, interleaved): moe_block SGD 3.0 / 1.1 s, Adam 11.8 / 6.0 s, Muon 25.8 /
+    8.4 s; deepseek_v4 Adam 169 / 110 s; rules equal. The rest is the floated attempt's coupled passes, which show
+    that its coupling fails (moe_block Muon: 1.0 + 7.3 + 1.2 + 6.1 s until the envelope shares oscillate; deepseek_v4:
+    one 43 s pass ending in the failed evaluation); the held attempt reuses the coupling-free passes and every
+    per-axis solve. Not cut: an earlier refusal would have to guess that the shares will not settle.
+  - the trained reading's crossover is w* = 32 (init / aligned change)^2 at ratio 1 (`experiments/crossover.py`): 135
+    at the check's lr 2^-8 / 10 steps, but the aligned change shrinks with width below it, so it is reached at 512.
+    At lr 2^-6 / 40 steps (w* ≈ 4) merge / split fit +0.07 / +0.18 (pass), per doubling up to +0.65, and three
+    zero-init writers grow with width (+0.34..+0.51): open (findings 2026-11-02). No Muon conformance test yet.
+- HDiT four-axis CPU transfer (findings 2026-11-01): no sweep passes its gate on a noisy proxy. Open: the engine's
+  optimum drifts like SP's along width_mid (-0.60 above the proxy) where its init and lr equal μP's (candidate: ≥2-D
+  decay, lr·wd fixed vs μP's falling; untested); wo_lm drifts up (+0.40). The JUPITER bundle (`experiments/hdit_jupiter/`,
+  larger widths and depths, more steps) is ready for the user to submit; never run, its smoke gates are untested on GPU.
 - CNN lr grid not bracketed.
 - Formalize Proposition 4's scoped entrywise degree-0 gauge invariance (`docs/research/cross_arch_constants.md`).

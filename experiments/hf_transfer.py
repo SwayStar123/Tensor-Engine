@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import importlib.metadata
 import json
 import math
@@ -34,6 +35,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+import tensor_engine
 from experiments.tinystories import path as default_shard
 from experiments.tinystories import splits, windows
 from tensor_engine import ADAM, Undetermined, derive, format_table, parameterize, trace
@@ -182,23 +184,23 @@ def seed1_optimum(val, lo: int, hi: int) -> float | None:
     return best * LOG2_STEP
 
 
-def centres(runs: Runs, p: Protocol, sweep: str, arm: str) -> tuple[dict[tuple, int | None], set[tuple]]:
-    """Grid centre (index) of each condition, None while the nearest earlier condition's seed-1 grid is unfinished,
-    and the conditions that never get one: that grid has no finite seed-1 loss (or itself has no centre)."""
-    conds = conditions(p, sweep)
-    axis = AXIS[sweep]
+def grid_centres(conds: list, distance: Callable, p, val_of: Callable) -> tuple[dict[tuple, int | None], set[tuple]]:
+    """Grid centre (index) of each condition (outward from the proxy `p.proxy`), None while the nearest earlier
+    condition's seed-1 grid is unfinished, and the conditions that never get one: that grid has no finite seed-1 loss
+    (or itself has no centre). `distance(a, b)` is the octave distance between conditions, `val_of(c)` the val
+    losses."""
     out: dict[tuple, int | None] = {}
     dead: set[tuple] = set()
     for i, cond in enumerate(conds):
         if cond == p.proxy:
             out[cond] = grid_index(p.centre)
             continue
-        near = min(conds[:i], key=lambda c: abs(math.log2(c[axis] / cond[axis])))
+        near = min(conds[:i], key=lambda c: distance(c, cond))
         out[cond] = None
         if near in dead:
             dead.add(cond)
         elif out[near] is not None:
-            val = losses(runs, arm, near)
+            val = val_of(near)
             lo, hi, missing = seed1_grid(val, out[near], p)
             if not missing:
                 optimum = seed1_optimum(val, lo, hi)
@@ -207,6 +209,13 @@ def centres(runs: Runs, p: Protocol, sweep: str, arm: str) -> tuple[dict[tuple, 
                 else:
                     out[cond] = grid_index(optimum)
     return out, dead
+
+
+def centres(runs: Runs, p: Protocol, sweep: str, arm: str) -> tuple[dict[tuple, int | None], set[tuple]]:
+    """`grid_centres` of one arm along a (width, depth) sweep."""
+    axis = AXIS[sweep]
+    return grid_centres(conditions(p, sweep), lambda a, b: abs(math.log2(a[axis] / b[axis])), p,
+                        lambda c: losses(runs, arm, c))
 
 
 def plan(val, centre: int, p: Protocol, seeds: tuple = SEEDS):
@@ -306,12 +315,27 @@ def _engine_checks(stats: dict) -> dict[str, bool]:
     }
 
 
+def _engine_noise(stats: dict) -> bool:
+    return (_straddles(stats["range"], stats["seed_ranges"], lambda v: v <= RANGE_MAX)
+            or _straddles(stats["slope"], stats["seed_slopes"], lambda v: abs(v) <= SLOPE_MAX))
+
+
+def _verdict(checks: dict, noise: bool) -> dict:
+    passed = all(checks.values())
+    return {"checks": checks, "pass": passed, "noise_limited": noise,
+            "verdict": ("pass" if passed else "fail") + (" (noise-limited)" if noise else "")}
+
+
+def engine_verdict(stats: dict) -> dict:
+    """The engine's own criteria (optimum determined, range, slope) with the noise-limited rule."""
+    return _verdict(_engine_checks(stats), _engine_noise(stats))
+
+
 def gate(sweep: str, arms: dict) -> dict:
     """Gate verdict of one model and sweep; W adds the SP-drift criterion and the finite-size / engine reading."""
     engine = arms["engine"]
     checks = _engine_checks(engine)
-    noise = (_straddles(engine["range"], engine["seed_ranges"], lambda v: v <= RANGE_MAX)
-             or _straddles(engine["slope"], engine["seed_slopes"], lambda v: abs(v) <= SLOPE_MAX))
+    noise = _engine_noise(engine)
     out: dict = {}
     if sweep == "W":
         sp = arms["sp"]
@@ -324,9 +348,7 @@ def gate(sweep: str, arms: dict) -> dict:
             mup["slope"] is not None and abs(mup["slope"]) > SLOPE_MAX)
         out["reading"] = None if engine_ok else ("finite-size first" if mup_fails else (
             "engine finding" if all(mup_checks.values()) else None))
-    passed = all(checks.values())
-    out.update({"checks": checks, "pass": passed, "noise_limited": noise,
-                "verdict": ("pass" if passed else "fail") + (" (noise-limited)" if noise else "")})
+    out.update(_verdict(checks, noise))
     return out
 
 
@@ -450,28 +472,39 @@ def text_data(p: Protocol, source) -> Data:
     return Data(lambda rng: pairs("train", p.llama_batch, rng), fixed("val", VAL_SEED), fixed("test", TEST_SEED))
 
 
-def image_data(p: Protocol, root) -> Data:
-    def load(names):
-        batches = [pickle.loads((Path(root) / name).read_bytes(), encoding="bytes") for name in names]
-        x = torch.tensor(np.concatenate([b[b"data"] for b in batches])).view(-1, 3, IMAGE, IMAGE)
-        return x, torch.tensor(np.concatenate([b[b"labels"] for b in batches]), dtype=torch.long)
-    def scale(x):
-        return x.float() / 127.5 - 1
+def split_indices(n_train: int, n_test: int, val_images: int, test_images: int) -> tuple[torch.Tensor, ...]:
+    """Index tensors (train, val, test): a fixed seeded permutation puts the last ``val_images`` training images in val,
+    a fixed seeded ``test_images`` of the test images are test."""
+    if val_images >= n_train:
+        raise ValueError(f"val_images {val_images} leaves no training images of {n_train}")
+    if test_images > n_test:
+        raise ValueError(f"test_images {test_images} exceeds the {n_test} test images")
+    order = torch.as_tensor(np.random.default_rng(SPLIT_SEED).permutation(n_train))
+    test = torch.as_tensor(np.random.default_rng(TEST_SEED).permutation(n_test)[:test_images])
+    return order[:-val_images], order[-val_images:], test
 
-    x, y = load([f"data_batch_{i}" for i in range(1, 6)])
-    if p.val_images >= len(x):
-        raise ValueError(f"val_images {p.val_images} leaves no training images of {len(x)}")
-    order = torch.as_tensor(np.random.default_rng(SPLIT_SEED).permutation(len(x)))
-    train, val = order[:-p.val_images], order[-p.val_images:]
-    test_x, test_y = load(["test_batch"])
-    if p.test_images > len(test_x):
-        raise ValueError(f"test_images {p.test_images} exceeds the {len(test_x)} test images")
-    test = torch.as_tensor(np.random.default_rng(TEST_SEED).permutation(len(test_x))[:p.test_images])
+
+def read_cifar(root, names) -> tuple[torch.Tensor, torch.Tensor]:
+    """uint8 (N, 3, 32, 32) images and their labels from CIFAR-10 python batch files of the folder `root`."""
+    batches = [pickle.loads((Path(root) / name).read_bytes(), encoding="bytes") for name in names]
+    x = torch.tensor(np.concatenate([b[b"data"] for b in batches])).view(-1, 3, IMAGE, IMAGE)
+    return x, torch.tensor(np.concatenate([b[b"labels"] for b in batches]), dtype=torch.long)
+
+
+def pixels(x: torch.Tensor) -> torch.Tensor:
+    """uint8 images to float in [-1, 1]."""
+    return x.float() / 127.5 - 1
+
+
+def image_data(p: Protocol, root) -> Data:
+    x, y = read_cifar(root, [f"data_batch_{i}" for i in range(1, 6)])
+    test_x, test_y = read_cifar(root, ["test_batch"])
+    train, val, test = split_indices(len(x), len(test_x), p.val_images, p.test_images)
 
     def batch(rng):
         idx = train[torch.as_tensor(rng.integers(0, len(train), p.vit_batch))]
-        return scale(x[idx]), y[idx]
-    return Data(batch, _chunks(scale(x[val]), y[val]), _chunks(scale(test_x[test]), test_y[test]))
+        return pixels(x[idx]), y[idx]
+    return Data(batch, _chunks(pixels(x[val]), y[val]), _chunks(pixels(test_x[test]), test_y[test]))
 
 
 @cache
@@ -480,6 +513,27 @@ def load_data(model: str, source, p: Protocol) -> Data:
 
 
 # ---------------------------------------------------------------- arms
+
+def derived_rules(derivation, optimizer) -> dict:
+    """The optimizer's rules of a derivation; refuses a derivation with issues and rules the theory leaves
+    undetermined."""
+    if derivation.issues:
+        raise RuntimeError(f"engine derivation issues: {derivation.issues}")
+    rules = parameterize(derivation, optimizer)
+    undetermined = [f"{name}.{field}" for name, rule in rules.items() for field in RULE_FIELDS
+                    if isinstance(getattr(rule, field), Undetermined)]
+    if undetermined:
+        raise RuntimeError(f"engine rules undetermined: {undetermined}")
+    return rules
+
+
+def check_adamw_executable(rules: dict) -> None:
+    """Refuse a rule that has a step torch AdamW cannot execute (frozen parameters, `lr` None, are exempt)."""
+    unsupported = [name for name, rule in rules.items()
+                   if rule.lr is not None and not (rule.plain_step and not rule.gradient_coupled_l2)]
+    if unsupported:
+        raise RuntimeError(f"engine rules torch AdamW cannot execute (plain_step / gradient_coupled_l2): {unsupported}")
+
 
 @cache
 def engine(model: str, p: Protocol):
@@ -493,18 +547,20 @@ def engine(model: str, p: Protocol):
         traced = trace(lambda width, depth: build_vit(width, depth, p), lambda m: (torch.randn(2, 3, IMAGE, IMAGE),),
                        None, {"image": "BCHW"}, axes={"width": widths, "depth": (1, 2)})
     derivation = derive(traced.graph)
-    if derivation.issues:
-        raise RuntimeError(f"engine derivation issues: {derivation.issues}")
-    rules = parameterize(derivation, ADAM)
-    undetermined = [f"{name}.{field}" for name, rule in rules.items() for field in RULE_FIELDS
-                    if isinstance(getattr(rule, field), Undetermined)]
-    if undetermined:
-        raise RuntimeError(f"engine rules undetermined: {undetermined}")
-    unsupported = [name for name, rule in rules.items()
-                   if rule.lr is not None and not (rule.plain_step and not rule.gradient_coupled_l2)]
-    if unsupported:
-        raise RuntimeError(f"engine rules torch AdamW cannot execute (plain_step / gradient_coupled_l2): {unsupported}")
+    rules = derived_rules(derivation, ADAM)
+    check_adamw_executable(rules)
     return traced, derivation, rules
+
+
+def width_role(name: str, shape: tuple, wide_shape: tuple) -> str:
+    """Role of a tensor from its (fan_out, fan_in) ratios under width doubling, never from its name: (2, 2) hidden,
+    (1, 2) output, any other doubling input; 1-D tensors are vectors."""
+    ratios = [b / a for a, b in zip(shape[:2], wide_shape[:2])]
+    if any(r not in (1, 2) for r in ratios):
+        raise ValueError(f"{name}: unsupported width shape ratios {ratios}")
+    if len(shape) < 2:
+        return "vector"
+    return "hidden" if ratios == [2, 2] else "output" if ratios == [1, 2] else "input"
 
 
 @cache
@@ -519,18 +575,8 @@ def width_roles(model: str, depth: int, p: Protocol):
     wide = dict(twice.named_parameters())
     roles = {}
     for name, parameter in base.named_parameters():
-        ratios = [b / a for a, b in zip(parameter.shape[:2], wide[name].shape[:2])]
-        if any(r not in (1, 2) for r in ratios):
-            raise ValueError(f"{name}: unsupported width shape ratios {ratios}")
-        if parameter.ndim < 2:
-            role = "vector"
-        elif ratios == [2, 2]:
-            role = "hidden"
-        elif ratios == [1, 2] and name not in tables:
-            role = "output"
-        else:
-            role = "input"
-        roles[name] = (role, tuple(parameter.shape))
+        role = width_role(name, tuple(parameter.shape), tuple(wide[name].shape))
+        roles[name] = ("input" if role == "output" and name in tables else role, tuple(parameter.shape))
     return roles
 
 
@@ -614,7 +660,18 @@ def code_version(repo: Path = Path(__file__).parent) -> dict:
     return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain", "--untracked-files=no"))}
 
 
-def _finite(x: float) -> float | None:
+@cache
+def tree_hash() -> str:
+    """SHA-256 of the files of the imported `tensor_engine/` tree as they are on disk, read once per process: the code
+    a run executes, committed or not."""
+    root = Path(tensor_engine.__file__).parent
+    digest = hashlib.sha256()
+    for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def finite(x: float) -> float | None:
     return x if math.isfinite(x) else None
 
 
@@ -643,7 +700,7 @@ def train(p: Protocol, model: str, point: Point, source) -> dict:
             clipped += float(nn.utils.clip_grad_norm_(net.parameters(), CLIP)) > CLIP
         optimizer.step()
     if not blew_up:
-        val, test = _finite(evaluate(net, data.val)), _finite(evaluate(net, data.test))
+        val, test = finite(evaluate(net, data.val)), finite(evaluate(net, data.test))
     return {"model": model, "arm": point.arm, "width": point.width, "depth": point.depth,
             "log2_lr": point.k * LOG2_STEP, "seed": point.seed, "steps": p.steps, "val": val, "test": test,
             "diverged": blew_up or val is None, "seconds": time.time() - start,
@@ -656,11 +713,11 @@ def run_path(out: Path, model: str, point: Point) -> Path:
     return out / "runs" / f"{model}_w{point.width}_d{point.depth}_{point.arm}_k{point.k}_s{point.seed}.json"
 
 
-def _init_worker():
+def init_worker():
     torch.set_num_threads(1)
 
 
-def _write_atomic(path: Path, text: str) -> None:
+def write_atomic(path: Path, text: str) -> None:
     path.with_suffix(".tmp").write_text(text)
     os.replace(path.with_suffix(".tmp"), path)
 
@@ -668,7 +725,7 @@ def _write_atomic(path: Path, text: str) -> None:
 def _execute(job) -> tuple:
     p, model, source, out, point = job
     record = train(p, model, point, source)
-    _write_atomic(run_path(Path(out), model, point), json.dumps(record))
+    write_atomic(run_path(Path(out), model, point), json.dumps(record))
     return point, record
 
 
@@ -680,9 +737,13 @@ def load_runs(out: Path, model: str) -> Runs:
     return runs
 
 
-def read_protocol(out: Path) -> Protocol:
-    raw = json.loads((out / "protocol.json").read_text())
-    return Protocol(**{k: tuple(v) if isinstance(v, list) else v for k, v in raw.items()})
+def protocol_of(raw: dict, protocol: type = Protocol):
+    """A protocol from its JSON dict (lists back to tuples)."""
+    return protocol(**{k: tuple(v) if isinstance(v, list) else v for k, v in raw.items()})
+
+
+def read_protocol(out: Path, protocol: type = Protocol):
+    return protocol_of(json.loads((out / "protocol.json").read_text()), protocol)
 
 
 def provenance(model: str, source) -> dict:
@@ -702,7 +763,7 @@ def _check_out(out: Path, p: Protocol, model: str, source) -> None:
         if read_protocol(out) != p:
             raise ValueError(f"{out} holds runs of a different protocol: {read_protocol(out)} != {p}")
     else:
-        _write_atomic(out / "protocol.json", json.dumps(asdict(p), indent=1))
+        write_atomic(out / "protocol.json", json.dumps(asdict(p), indent=1))
     path = out / "provenance.json"
     saved = json.loads(path.read_text()) if path.exists() else {}
     now = provenance(model, source)
@@ -710,7 +771,7 @@ def _check_out(out: Path, p: Protocol, model: str, source) -> None:
         if saved[model] != now:
             raise ValueError(f"{out} holds {model} runs of different provenance: {saved[model]} != {now}")
     else:
-        _write_atomic(path, json.dumps({**saved, model: now}, indent=1))
+        write_atomic(path, json.dumps({**saved, model: now}, indent=1))
 
 
 def write_engine_report(out: Path, model: str, p: Protocol) -> None:
@@ -719,21 +780,27 @@ def write_engine_report(out: Path, model: str, p: Protocol) -> None:
     (out / f"engine_{model}.txt").write_text(f"Stated assumptions\n{stated}\n\nRules\n{format_table(rules)}\n")
 
 
-def _drive(pool, runs: Runs, wanted: Callable[[], list], job: Callable, label: str) -> None:
-    """Keep every currently wanted point submitted until none is wanted and nothing is in flight."""
+def drive(pool, runs: Runs, wanted: Callable[[], list], execute: Callable, job: Callable, label: str,
+          key: Callable) -> None:
+    """Keep every currently wanted point submitted (`execute(job(point))` returns (point, record)) until none is wanted
+    and nothing is in flight; `key(point)` is the point's entry in `runs`."""
     flying: dict = {}
     while True:
         for point in wanted():
             if point not in flying.values():
-                flying[pool.submit(_execute, job(point))] = point
+                flying[pool.submit(execute, job(point))] = point
         if not flying:
             return
         done, _ = concurrent.futures.wait(flying, return_when=concurrent.futures.FIRST_COMPLETED)
         for future in done:
             point, record = future.result()
             flying.pop(future)
-            runs.setdefault((point.arm, point.width, point.depth), {})[(point.k, point.seed)] = record
+            runs.setdefault(key(point), {})[(point.k, point.seed)] = record
             print(f"[{label}] {point} val={record['val']} test={record['test']} ({record['seconds']:.0f}s)", flush=True)
+
+
+def run_key(point: Point) -> tuple:
+    return (point.arm, point.width, point.depth)
 
 
 def _job(p: Protocol, model: str, source, out: Path) -> Callable:
@@ -749,14 +816,14 @@ def execute_sweep(pool, p: Protocol, model: str, sweep: str, out, source=None) -
     write_engine_report(out, model, p)
     runs = load_runs(out, model)
     job = _job(p, model, source, out)
-    _drive(pool, runs, lambda: sweep_points(runs, p, sweep), job, f"{model} {sweep}")
+    drive(pool, runs, lambda: sweep_points(runs, p, sweep), _execute, job, f"{model} {sweep}", run_key)
     for arm in ARMS[sweep]:
         if dead := sorted(centres(runs, p, sweep, arm)[1]):
             print(f"{arm}: no finite seed-1 loss to centre {dead}: undetermined, not run", flush=True)
     skipped = [arm for arm, k in transfer_indices(sweep_fits(runs, p, sweep)).items() if k is None]
     if skipped:
         print(f"proxy optimum undetermined for {skipped}: no transfer runs for them", flush=True)
-    _drive(pool, runs, lambda: transfer_points(runs, p, sweep), job, f"{model} {sweep} transfer")
+    drive(pool, runs, lambda: transfer_points(runs, p, sweep), _execute, job, f"{model} {sweep} transfer", run_key)
 
 
 def diagnostic_points(runs: Runs) -> list[Point]:
@@ -771,29 +838,30 @@ def execute_diagnostic(pool, p: Protocol, out, source=None) -> None:
     _check_out(out, p, DIAGNOSTIC_MODEL, source)
     write_engine_report(out, DIAGNOSTIC_MODEL, p)
     runs = load_runs(out, DIAGNOSTIC_MODEL)
-    _drive(pool, runs, lambda: diagnostic_points(runs), _job(p, DIAGNOSTIC_MODEL, source, out), "vit diagnostic")
+    drive(pool, runs, lambda: diagnostic_points(runs), _execute, _job(p, DIAGNOSTIC_MODEL, source, out),
+          "vit diagnostic", run_key)
 
 
-def _spawn_pool(workers: int) -> concurrent.futures.ProcessPoolExecutor:
+def spawn_pool(workers: int) -> concurrent.futures.ProcessPoolExecutor:
     return concurrent.futures.ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"),
-                                                  initializer=_init_worker)
+                                                  initializer=init_worker)
 
 
 def run_sweep(p: Protocol, model: str, sweep: str, out, workers: int = 4, source=None) -> None:
     """`execute_sweep` on a spawn pool of single-threaded workers."""
-    with _spawn_pool(workers) as pool:
+    with spawn_pool(workers) as pool:
         execute_sweep(pool, p, model, sweep, out, source)
 
 
 def run_diagnostic(p: Protocol, out, workers: int = 3, source=None) -> None:
     """`execute_diagnostic` on a spawn pool of single-threaded workers."""
-    with _spawn_pool(workers) as pool:
+    with spawn_pool(workers) as pool:
         execute_diagnostic(pool, p, out, source)
 
 
 # ---------------------------------------------------------------- analysis
 
-def _test_at(runs: Runs, arm: str, cond: tuple, k: int | None, seeds: tuple) -> dict | None:
+def loss_row(runs: Runs, arm: str, cond: tuple, k: int | None, seeds: tuple) -> dict | None:
     """Test loss of the given seeds at one point; None if k is undetermined or a seed has not run."""
     rs = [runs.get((arm, *cond), {}).get((k, s)) for s in seeds]
     if k is None or None in rs:
@@ -801,11 +869,16 @@ def _test_at(runs: Runs, arm: str, cond: tuple, k: int | None, seeds: tuple) -> 
     test = losses(runs, arm, cond, "test")
     values = [test[(k, s)] for s in seeds]
     return {"log2_lr": k * LOG2_STEP, "test": values, "seed_ids": list(seeds), "seeds": len(values),
-            "mean": mean(values), "range": max(values) - min(values) if len(values) > 1 else None,
-            "clipped": [r["clipped_fraction"] for r in rs]}
+            "mean": mean(values), "range": max(values) - min(values) if len(values) > 1 else None}
 
 
-def _shift(fits: list[Fit]) -> float | None:
+def clipped_row(runs: Runs, arm: str, cond: tuple, k: int | None, seeds: tuple) -> dict | None:
+    """`loss_row` with each seed's clipped fraction (hf's runs record one)."""
+    row = loss_row(runs, arm, cond, k, seeds)
+    return row and {**row, "clipped": [runs[(arm, *cond)][(k, s)]["clipped_fraction"] for s in seeds]}
+
+
+def optimum_shift(fits: list[Fit]) -> float | None:
     """Optimum at the target minus optimum at the proxy (octaves; the proxy is first, the target last)."""
     proxy, far = fits[0].optimum, fits[-1].optimum
     return None if proxy is None or far is None else far - proxy
@@ -818,9 +891,10 @@ def seed_shifts(fits: list[Fit]) -> dict:
     return {"values": values, "min": min(found, default=None), "max": max(found, default=None)}
 
 
-def _tuned_row(runs: Runs, arm: str, cond: tuple, fit: Fit, seeds: tuple) -> dict | None:
-    """The arm's seed-averaged best grid point, with the fit's reason if that point is not a bracketed optimum."""
-    row = _test_at(runs, arm, cond, fit.best, seeds)
+def tuned_row(runs: Runs, arm: str, cond: tuple, fit: Fit, seeds: tuple, row_of: Callable = loss_row) -> dict | None:
+    """The arm's seed-averaged best grid point (`row_of` builds the row), with the fit's reason if that point is not a
+    bracketed optimum."""
+    row = row_of(runs, arm, cond, fit.best, seeds)
     return row and {**row, "why": fit.why}
 
 
@@ -833,7 +907,7 @@ def paired_differences(a: dict, b: dict) -> dict | None:
     return {"seeds": a["seed_ids"], "diffs": diffs, "positive": sum(d > 0 for d in diffs)}
 
 
-def _claim(a: dict | None, b: dict | None) -> dict | None:
+def claim(a: dict | None, b: dict | None) -> dict | None:
     return {**transfer_claim(a["test"], b["test"]), "paired": paired_differences(a, b)} if a and b else None
 
 
@@ -857,15 +931,16 @@ def transfer_summary(runs: Runs, p: Protocol, sweep: str, fits: dict[str, list[F
     """Test loss at the target per arm: transferred (proxy-optimal grid point) and tuned (own seed-averaged best
     grid point), the optimum shifts and the claims between arms."""
     cond = target(p, sweep)
-    transfer = {arm: _test_at(runs, arm, cond, k, transfer_seeds(p, arm)) for arm, k in transfer_indices(fits).items()}
-    tuned = {arm: _tuned_row(runs, arm, cond, f[-1], arm_seeds(p, arm)) for arm, f in fits.items()}
-    shift = {arm: _shift(f) for arm, f in fits.items()}
+    transfer = {arm: clipped_row(runs, arm, cond, k, transfer_seeds(p, arm))
+                for arm, k in transfer_indices(fits).items()}
+    tuned = {arm: tuned_row(runs, arm, cond, f[-1], arm_seeds(p, arm), clipped_row) for arm, f in fits.items()}
+    shift = {arm: optimum_shift(f) for arm, f in fits.items()}
     seed_shift = {arm: seed_shifts(f) for arm, f in fits.items()}
     if sweep == "L":                           # muP is width-only: on the depth sweep it is SP
         for table in (transfer, tuned, shift, seed_shift):
             table["mup"] = table["sp"]
     tables = {"transfer": transfer, "tuned": tuned}
-    claims = {name: _claim(tables[a][x], tables[b][y]) for name, ((a, x), (b, y)) in CLAIMS.items()}
+    claims = {name: claim(tables[a][x], tables[b][y]) for name, ((a, x), (b, y)) in CLAIMS.items()}
     return {"target": list(cond), "transfer": transfer, "tuned": tuned, "shift": shift, "seed_shift": seed_shift,
             "claims": claims}
 
@@ -895,13 +970,13 @@ def width_verdict(summary: dict) -> bool | None:
     return all(w["gate"]["pass"] for w in sweeps)
 
 
-def _json_safe(x):
+def json_safe(x):
     if isinstance(x, float) and not math.isfinite(x):
         return None
     if isinstance(x, dict):
-        return {k: _json_safe(v) for k, v in x.items()}
+        return {k: json_safe(v) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
-        return [_json_safe(v) for v in x]
+        return [json_safe(v) for v in x]
     return x
 
 
@@ -913,7 +988,7 @@ def analyze(out) -> dict:
     summary = {m: analyze_model(runs, p) for m, runs in all_runs.items()}
     summary["clipping"] = {m: clipping_stats(runs) for m, runs in all_runs.items()}
     summary["transfers_along_width"] = width_verdict(summary)
-    safe = _json_safe(summary)
+    safe = json_safe(summary)
     (out / "summary.json").write_text(json.dumps(safe, indent=1))
     return safe
 
@@ -938,21 +1013,21 @@ def analyze_diagnostic(out, compare) -> dict:
     if base["target"] != list(DIAGNOSTIC_COND) or (engine_row and engine_row["log2_lr"] != DIAGNOSTIC_K * LOG2_STEP):
         raise ValueError(f"{compare} is not the follow-up the diagnostic registered: target {base['target']}, "
                          f"engine proxy lr {engine_row and engine_row['log2_lr']}")
-    diag = _test_at(load_runs(out, DIAGNOSTIC_MODEL), DIAGNOSTIC, DIAGNOSTIC_COND, DIAGNOSTIC_K, SEEDS)
-    claims = {"Diagnostic vs engine transfer": _claim(diag, engine_row), "Diagnostic vs tuned SP": _claim(diag, sp_row)}
+    diag = clipped_row(load_runs(out, DIAGNOSTIC_MODEL), DIAGNOSTIC, DIAGNOSTIC_COND, DIAGNOSTIC_K, SEEDS)
+    claims = {"Diagnostic vs engine transfer": claim(diag, engine_row), "Diagnostic vs tuned SP": claim(diag, sp_row)}
     summary = {"target": base["target"], "transfer": {DIAGNOSTIC: diag, "engine": engine_row}, "tuned": {"sp": sp_row},
                "claims": claims, "reading": None if None in claims.values() else diagnostic_reading(*claims.values())}
-    safe = _json_safe(summary)
+    safe = json_safe(summary)
     (out / "summary.json").write_text(json.dumps(safe, indent=1))
     return safe
 
 
-def _fmt(x, digits=2) -> str:
+def fmt(x, digits=2) -> str:
     return "n/a" if x is None else f"{x:.{digits}f}"
 
 
-def _span(values) -> str:
-    return f"{_fmt(min(values))} .. {_fmt(max(values))}" if len(values) > 1 else "n/a"
+def span(values) -> str:
+    return f"{fmt(min(values))} .. {fmt(max(values))}" if len(values) > 1 else "n/a"
 
 
 def _optimum_table(sweep: str, s: dict) -> list[str]:
@@ -961,30 +1036,30 @@ def _optimum_table(sweep: str, s: dict) -> list[str]:
              + " | range | slope | seed slopes | seed ranges (max - min, unsigned) |",
              "|---" * (len(s["conditions"]) + 5) + "|"]
     for arm, a in s["arms"].items():
-        cells = [_fmt(a["fits"][i]["optimum"]) if a["fits"][i]["optimum"] is not None
+        cells = [fmt(a["fits"][i]["optimum"]) if a["fits"][i]["optimum"] is not None
                  else f"({a['fits'][i]['why']})" for i in order]
-        lines.append(f"| {arm} | " + " | ".join(cells) + f" | {_fmt(a['range'])} | {_fmt(a['slope'])} | "
-                     f"{_span(a['seed_slopes'])} | {_span(a['seed_ranges'])} |")
+        lines.append(f"| {arm} | " + " | ".join(cells) + f" | {fmt(a['range'])} | {fmt(a['slope'])} | "
+                     f"{span(a['seed_slopes'])} | {span(a['seed_ranges'])} |")
     return lines
 
 
-def _named_rows(s: dict) -> dict[str, dict | None]:
+def named_rows(s: dict) -> dict[str, dict | None]:
     return {**{f"{arm} at proxy lr": r for arm, r in s["transfer"].items()},
             **{f"{arm} tuned": r for arm, r in s["tuned"].items()}}
 
 
-def _transfer_table(s: dict) -> list[str]:
+def transfer_table(s: dict) -> list[str]:
     lines = ["| point | log2 lr | seeds | mean | range |", "|---|---|---|---|---|"]
-    for name, r in _named_rows(s).items():
+    for name, r in named_rows(s).items():
         cells = ["n/a"] * 4
         if r:
-            lr = _fmt(r["log2_lr"], 1) + (f" ({r['why']})" if r.get("why") else "")
-            cells = [lr, str(r["seeds"]), _fmt(r["mean"], 4), _fmt(r["range"], 4)]
+            lr = fmt(r["log2_lr"], 1) + (f" ({r['why']})" if r.get("why") else "")
+            cells = [lr, str(r["seeds"]), fmt(r["mean"], 4), fmt(r["range"], 4)]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return lines
 
 
-def _claim_line(name: str, c: dict | None) -> str:
+def claim_line(name: str, c: dict | None) -> str:
     if c is None:
         return f"{name}: not available"
     verdict = "matches" if c["matches"] else "does not match"
@@ -992,7 +1067,7 @@ def _claim_line(name: str, c: dict | None) -> str:
     return f"{name}: {verdict} (gap {c['gap']:+.4f}, tolerance {c['tolerance']:.4f}, seeds {ours} vs {theirs})"
 
 
-def _paired_line(name: str, c: dict | None) -> str | None:
+def paired_line(name: str, c: dict | None) -> str | None:
     if c is None:
         return None
     paired = c["paired"]
@@ -1002,20 +1077,20 @@ def _paired_line(name: str, c: dict | None) -> str | None:
     return f"{name}: {diffs} ({paired['positive']} of {len(paired['diffs'])} > 0)"
 
 
-def _seed_shift_line(arm: str, c: dict) -> str:
-    return f"{arm}: " + ", ".join(_fmt(v) for v in c["values"]) + f" (min {_fmt(c['min'])}, max {_fmt(c['max'])})"
+def seed_shift_line(arm: str, c: dict) -> str:
+    return f"{arm}: " + ", ".join(fmt(v) for v in c["values"]) + f" (min {fmt(c['min'])}, max {fmt(c['max'])})"
 
 
 def _clipping_lines(s: dict) -> list[str]:
-    lines = [f"{name} (log2 lr {_fmt(r['log2_lr'], 1)}): " + ", ".join(_fmt(c, 3) for c in r["clipped"])
-             for name, r in _named_rows(s).items() if r and any(c is not None for c in r["clipped"])]
+    lines = [f"{name} (log2 lr {fmt(r['log2_lr'], 1)}): " + ", ".join(fmt(c, 3) for c in r["clipped"])
+             for name, r in named_rows(s).items() if r and any(c is not None for c in r["clipped"])]
     return ["Clipped fraction of steps per seed at the target:", *lines] if lines else []
 
 
 def _diagnostic_lines(s: dict) -> list[str]:
-    lines = ["", f"Diagnostic at d{s['target'][0]} L{s['target'][1]} (test loss):", "", *_transfer_table(s), ""]
-    lines += [_claim_line(name, c) for name, c in s["claims"].items()]
-    lines += [line for name, c in s["claims"].items() if (line := _paired_line(f"Paired, {name}", c))]
+    lines = ["", f"Diagnostic at d{s['target'][0]} L{s['target'][1]} (test loss):", "", *transfer_table(s), ""]
+    lines += [claim_line(name, c) for name, c in s["claims"].items()]
+    lines += [line for name, c in s["claims"].items() if (line := paired_line(f"Paired, {name}", c))]
     return [*lines, f"Reading: {s['reading'] or 'not available'}"]
 
 
@@ -1032,19 +1107,19 @@ def format_summary(summary: dict) -> str:
             elif not s["complete"]:
                 lines.append("\nSweep incomplete")
             lines += ["", f"Transfer at target d{s['target'][0]} L{s['target'][1]} (test loss):", "",
-                      *_transfer_table(s), ""]
-            lines += [_claim_line(name, c) for name, c in s["claims"].items()]
+                      *transfer_table(s), ""]
+            lines += [claim_line(name, c) for name, c in s["claims"].items()]
             lines.append("Optimum shift, target - proxy (octaves): "
-                         + ", ".join(f"{arm} {_fmt(x)}" for arm, x in s["shift"].items()))
+                         + ", ".join(f"{arm} {fmt(x)}" for arm, x in s["shift"].items()))
             lines += ["", "Paired test-loss differences, first minus second, seed against seed:"]
-            lines += [line for name, c in s["claims"].items() if (line := _paired_line(name, c))]
+            lines += [line for name, c in s["claims"].items() if (line := paired_line(name, c))]
             lines += ["", "Signed per-seed optimum shift, target - proxy (octaves; seed order as run):"]
-            lines += [_seed_shift_line(arm, c) for arm, c in s["seed_shift"].items()]
+            lines += [seed_shift_line(arm, c) for arm, c in s["seed_shift"].items()]
             if clipped := _clipping_lines(s):
                 lines += ["", *clipped]
         if pooled := summary["clipping"][model]:
             lines += ["", f"Clipped fraction of steps, every {model} run of the arm (median, min .. max):"]
-            lines += [f"{arm}: {_fmt(c['median'], 3)}, {_fmt(c['min'], 3)} .. {_fmt(c['max'], 3)} ({c['runs']} runs)"
+            lines += [f"{arm}: {fmt(c['median'], 3)}, {fmt(c['min'], 3)} .. {fmt(c['max'], 3)} ({c['runs']} runs)"
                       for arm, c in pooled.items()]
     if any(s.get("W", {}).get("gate") for m, s in summary.items() if m in MODELS):
         lines.append(f"\nTransfers along width (both models): {summary['transfers_along_width']}")

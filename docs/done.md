@@ -86,6 +86,10 @@
   cached by identity; `rule_memo` records every context call it replays and `_built` hits replay their logs; no memo
   replays inside a `regimes_read`. Files above 2 GB share one xdist scope, units go out longest first: `-n 4` with Lean
   fits a 14 GB cgroup (1:20 h; master hung after an OOM); `--expect-failure` refreshes the time table.
+- **Task 48: HDiT with independent stage widths and depths (2026-11-02).** `solve`: crossed fans' inits solved on joint
+  rays, and zero-init writes into a stream after a readout bounded at the start's trained scale; every held rule stated
+  (findings 2026-10-31, 2026-11-02). A four-axis CPU coordinate check, a crossover analysis, a pre-registered four-axis
+  CPU transfer (702 runs; findings 2026-11-01) and a JUPITER bundle (`experiments/hdit_jupiter/`, not run).
 - **Task 43: engine soundness (2026-11-01; findings too).** "derive() returns the maximal-update parametrization" is
   false pointwise; stated lexicographically over the executed network (`Soundness/Statement`), adversarially reviewed
   (three false drafts fixed: odd φ, `derivNull`, no raw probes). Proved at every depth (`stage1_all : Stage1`): the
@@ -143,6 +147,10 @@
   AdamSde claims, `sde.schedule` cites them for every memory class and calls a response derived only when the schedule
   is determined. Muon: M1, the descent step and tr J > 0 for isotropic noise in Lean; the counterexample is a rigorous
   interval enclosure (mpmath). Open lemmas: `docs/formalization.md`; theorem `docs/research/adam_sde_theorem.md`.
+- **Task 35: CPU transfer evidence on HF models (2026-10-31).** `experiments/hf_transfer.py` (pre-registered,
+  tested in `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API,
+  widths 64-512 and depths 2-8 (386 runs), plus a matched-policy follow-up at width 512 (172 runs) and an ε / matrix-decay
+  diagnostic (3 runs); findings 2026-10-31. The release μP arm's init now follows its registered Table 3 form.
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:

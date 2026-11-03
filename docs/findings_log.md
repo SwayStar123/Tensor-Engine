@@ -52,6 +52,7 @@ jackknife SE at 1,800 seeds, three blocks) hid:
   rectangles, z 1.4; its RMS is not); a (T_k / T_q)^1/2 or T_k / T_q error of the gradient RMS fails the RMS at z >= 20
   / 75 (the kernels are normalised, so blind by construction); a (T_k / T_q)^1/2 error of the mean square would be z
   8.1-26 (power 0.998 at the weakest case).
+
 ## 2026-11-03 — A tied head's own-row term is derived; its coherent exponent holds only once d ≳ V
 
 A linear use whose input carries its weight's own rows from the weight's other-orientation use (a tied head on a stream
@@ -180,6 +181,23 @@ endpoints makes this L = 1 output a cubic whose degree-2 coefficient is Θ(n) (p
 second O(1) zero. The same mechanism suggests the paper's own frozen-endpoint setting fails at L = 2 (heuristic, not proved).
 Bounds hold only for n ≥ 10⁶ (`coefficient_bounds`).
 
+## 2026-11-02 — HDiT's grown-start crossover: w* ≈ 135 at the coordinate check's lr, reached only at 512; above it merge / split fit flat
+
+`experiments/crossover.py`, ratio-1 inputs only. Along w_outer (r = w_outer / 32) merge's output change is exactly
+F + C, F = dW x1 (aligned, flat) and C = W0 dx (CLT, r^-1/2); split's is Sc + Sa + Sb, Sc = S1 (dz - C) flat, Sa =
+dS z0 and Sb = S1 C r^-1/2. The engine's trained reading takes over above r* = (rms(W0 x0) / |F|)^2 at ratio 1.
+- **Coordinate check's settings** (lr 2^-8, 10 steps): r* = 4.2 (w* ≈ 135). The term model predicts merge / split fits
+  -0.09 / -0.11 over 32-1024 against -0.33 / -0.37 measured. Per term (3 seeds, 32-512) the r^-1/2 terms fall at
+  -1/2, but the flat ones fall too: F -0.29 -0.32 -0.16 -0.27, Sc -0.40 -0.38 -0.21 -0.20 per doubling; F reaches
+  merge's init only at w_outer 512 (0.0578 vs 0.0577). Below that self-consistent crossover the aligned updates shrink
+  with width (not derived), so base constants place the crossover too early.
+- **Above it** (pre-registered at 4a459f3fc: lr 2^-6, 40 steps, r* = 0.12, widths 32-512, 3 seeds, losses 0.24-0.32):
+  merge.proj fit +0.07 (seeds +0.04..+0.10), split.proj +0.18 (+0.11..+0.24, noise-limited), predicted -0.00 / -0.01:
+  pass. Per doubling the prediction (|slope| ≤ 0.03) fails: merge -0.11 +0.24 +0.20 -0.19, split -0.22 +0.65 -0.01
+  +0.18; the r^-1/2 terms fall at about -1/2 while F and Sc fluctuate (Sc +0.68 at 64→128). The check still fails on
+  three zero-init writers growing with width: down ff.down_proj +0.34, mid attn.out_proj +0.51, up ff.down_proj +0.50
+  (not diagnosed).
+
 ## 2026-11-01 — A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm
 
 Review of the lineage sweep (task 28). `feature_reduce` read every sum as CLT: `relu(z).mean(-1)` over the width
@@ -197,6 +215,27 @@ with h = inp(x) over 5 features executes 1.31× the independent moment, relu(a(h
 contraction's or attention's operands read given their shared fixed-size input (self-scores 1.40× at k = 5), operand
 coordinates along a fixed contracted dim (2 copies: 2× the second moment; lineage reads RoPE's rotation alike), and a
 lookup's cross-position law (emb(4) → relu → r·r: ρ predicted 0.295, executed 0.36–0.40, exact 0.375; todo 10.1).
+
+## 2026-11-01 — HDiT on CPU along four axes: no sweep passes its gate; above the proxy the engine's optimum holds along width_outer, drifts like SP's along width_mid
+
+`experiments/hdit_transfer.py`, pre-registered (`experiments/hdit_transfer_preregistration.md`), public API only,
+engine pinned at b9386fae6 (the final head derives the same rules): CIFAR-10 diffusion, 300 steps, proxy width_outer 32
+/ width_mid 64 / depths 1, nine sweeps (four axes, five pairs), SP / μP / engine, 702 runs. Optima in log2 lr; slopes
+in octaves per doubling. The proxy is noisy (engine per-seed SD 0.32 > 0.3), so every verdict is labelled.
+- **Gates:** no sweep passes plainly. lo, l and wm_lo pass (noise-limited, uninformative: SP also stays in range);
+  wo, w, wm_lm fail; wm, lm, wo_lm fail (noise-limited). w fails only on determinacy (the 64 / 128 optimum is at an
+  edge; range 0.41, slope -0.04).
+- **width_outer:** engine -7.77 / -6.26 / -6.22 / -6.34 at 16 / 32 / 64 / 128: the one-head below-proxy point carries the
+  failure; above the proxy the slope is -0.04 (seeds -0.23..-0.12) against SP -0.41 and μP +0.82 (one seed).
+- **width_mid:** engine slope above the proxy -0.60 (seeds -0.74..-0.45), SP -0.59, μP +0.17 (one seed); wm_lm -0.39.
+  The engine's init and lr equal μP's here; they differ in ε (negligible at 1e-8) and in ≥2-D decay (engine keeps
+  lr·wd fixed, μP's falls as 1/ñ). Not diagnosed.
+- **wo_lm:** engine +0.40 (seeds +0.28..+0.41), SP -0.35.
+- **Test loss at the targets**, engine at the proxy's lr vs tuned SP (3 seeds each): within the larger 3-seed range at
+  wo, wm, lo, lm, w, wo_lm, wm_lm; better beyond it at l (-0.0084) and wm_lo (-0.0068). Within range but worse in
+  3/3 paired seeds at lm (+0.0047) and wo_lm (+0.0019).
+- Below TP5's scale (one-head widths, 300 steps): read as early-training evidence, not a transfer claim.
+
 
 ## 2026-11-01 — KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does
 
@@ -276,6 +315,31 @@ blocks even when they are one vector (tied blocks or identical writes), so it ac
 conformance graph at fixed L^-1/2 derives with no issue, now stated as "depth bound of one-vector writes"); the coherent
 bound through the mixings needs a new claim (todo, "Architecture lint").
 
+## 2026-10-31 — HDiT merge / split: the inits couple the two widths; zero-init writes into a stream after a readout were capped by its init
+
+**Crossed fans.** merge has fan-in fi = 4 w_outer, fan-out fo = w_mid. Its init must satisfy sigma sqrt(fi) <= 1
+(CLT) and sigma fi fo^-1/2 <= 1 (W0 on the part of dx built through W0^T, `Assumptions.propagation`): sigma <=
+min(fi^-1/2, fo^1/2 / fi), 1/w_outer along w_outer, w_mid-free along w_mid, w^-1/2 on the diagonal, where the engine
+held the per-axis product 1/w, unreported. Joint rays now solve every crossed fan's init (`solve._crossed_fans`);
+where the joint init is not returned it is held and stated (`crossed-fan inits held`).
+
+**A stack after a readout.** The mid writers' writes were bounded over depth (`claims.RESIDUAL_DEPTH_BOUND`) by the
+stream's init, w_outer^-1/2 after merge's readout init: lr ~ min(1, L^1/2 w_outer^-1/2) L^-1 w_mid^-1. Zero-init
+writes exist only after the start's first update, which moves the stream by Theta(1), so the bound now reads
+max(init, the start's change) (`Assumptions.grown_starts`); the change overtakes the init only above a crossover width
+set by the base lr (stated). Not for SGD (stated per stream; docs/todo.md).
+
+**Measured.** `experiments/merge_split_diagnostic.py` at a313b74, before both fixes: the -0.4 along w_outer looked like
+a transient (flat after step 10); not re-measured since. Four-axis coordinate check (`experiments/coord_check_axes.py` at ab7f8b4b2, after both
+fixes; CIFAR-10, Adam, 10 steps, widths 32-256): PASS w_mid, L_mid, w_mid + L_mid, conformance; FAIL w_outer (merge
+-0.36, split -0.46, mid ff writer -0.39, was -0.68) and w_outer + w_mid (two writers at +-0.2). So task 48 item 2 (all
+coordinate slopes within tolerance) is not met. Along w_outer at ratios 1-32 (widths 32-1024, 3 seeds, same HDiT rules
+as the final head) the slope per doubling shrinks but stays outside tolerance: merge -0.40 -0.35 -0.32 -0.33 -0.25,
+split -0.56 -0.44 -0.37 -0.28 -0.22. The mid attention writer passes; the mid ff writer is -0.22 (noise-limited) and the
+mid blocks' outputs fall at -0.30 / -0.31: the middle level still receives less change as w_outer grows.
+
+Open: docs/todo.md.
+
 ## 2026-10-31 — Proved finite-width rates certify the n^-1/2 exponent, not a usable width beyond the first layers
 
 The Tensor Programs limit holds at rate n^-1/2 with constants computable from the program (`netsor_master_rate`, task
@@ -347,6 +411,7 @@ step, float64, 2·10⁵ paths) are within 2 SE of every exact formula. Evidence,
   1e-5, [−13.854, −12.343] at 1e-7, so it is negative for small δ > 0 (continuity); Monte Carlo puts the sign change at
   condition number ≈ 1e4. Fixed-memory Muon's √(B/D) rule cannot be derived without a spectral premise; the engine's
   refusal stands.
+
 
 ## 2026-10-31 — The score-row law is exact under its tables, key-centred, and covers zero positions
 
