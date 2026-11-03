@@ -20,7 +20,7 @@ Fitted vs derived, at a glance (details in sections 4 and 5):
 - Architecture: autoregressive transformer LMs, context length $512$ (ablated to $2^{10},2^{11},2^{12}$), sizes $85\text{M},151\text{M},302\text{M},604\text{M},1.2\text{B}$ (Table `tab:model_arch`, section 4.4), tokenizer EleutherAI gpt-neox-20b (vocab $50280$), data C4, built on the OLMo training suite [4-experiments:10, appendix:233].
 - Optimizer: Adam (default; SGD without momentum "significantly worse" so not used) [appendix:120]; weight decay disabled, $\epsilon=10^{-8}$, gradient clipping norm $1.0$ [appendix:121-122, plots/sweep_setting:20]. No $\mu$P (standard parameterization in the experiments; $\mu$P enters only the theory).
 - Scaling axes studied: model size $N$, data size/duration $D$ (used interchangeably, [1-introduction:29]), batch size $B$ ($2^6\sim2^{14}$ sequences [plots/sweep_setting:12]). Width vs depth ablation at $151\text{M}\to604\text{M}$ [ablation:3-15].
-- Learning-rate schedule: constant LR plus exponential weight averaging (EWA) for evaluation, to avoid committing to a training length; compared with cosine and WSD [scheduler:1-17].
+- Learning-rate schedule: constant LR plus exponential weight averaging (EWA) for evaluation, to avoid committing to a training length; compared with cosine, WSD and one more scheduler (not summarised here) [scheduler:1-17].
 - Empirical vs proved: CBS laws are empirical fits. Two theoretical statements: Theorem 2 (width limit, trivial limit argument) and Theorem 3/Corollary 2 (least-squares mini-batch SGD, proved with the machinery of Zou et al. 2023) [5-theory:11, 41, 59].
 - No learning-rate-vs-batch-size rule is given: the main experiments use a single LR $3.16\times10^{-3}$ for all batch sizes [appendix:76, plots/optimal_hyperparam:3], with $\beta_2$ and the EWA decay $\tau$ tuned per model size and batch size (tables in 4.3) [appendix:156].
 
@@ -108,7 +108,7 @@ Table `tab:sweep_setting` [plots/sweep_setting:4-24]; bold = defaults after sear
 | Model size | 85M, 151M, 302M, 604M, 1.2B |
 | Batch size | $2^6\sim2^{14}$ |
 | Learning rate | (3.16e-4), 1e-3, **3.16e-3**, (1e-2) |
-| Learning rate scheduler | **constant+EWA**, cosine, WSD |
+| Learning rate scheduler | **constant+EWA**, cosine, WSD (one more not summarised) |
 | Warmup fraction | 0.15, **0.25**, 0.35 |
 | Momentum $\beta_1$ | 0, 0.8, 0.9, **0.95**, 0.975 |
 | Adam $\beta_2$ | 0.95, 0.99, 0.995, 0.999, 0.9995 |

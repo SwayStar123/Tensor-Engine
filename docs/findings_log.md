@@ -5381,7 +5381,7 @@ validation).
 - Caveat: LoRA w1024 SP's best lr 2^-7 is at the grid edge (2^-6.5 not run), so that baseline may be
   slightly under-tuned. (ResNet SP is bracketed: 2^-10.5 is worse on val than 2^-10.)
 
-**Duration exponent gamma** (a since-removed script; width 128, cosine-to-0, peak lr tuned per T on a
+**Duration exponent gamma** (width 128, cosine-to-0, peak lr tuned per T on a
 quarter-octave grid, quadratic peak fit on validation, T = 1000, 4000, 16000):
 - seed 0: gamma = 0.421; seed 1: gamma = 0.307 (mean 0.36; 2 seeds).
 - So the tuned peak lr decays slower than the engine's fixed-horizon T^-1/2. Open: whether this is the schedule
@@ -6016,7 +6016,7 @@ wired into the exponent engine).
 
 ## 2026-09-30 — A near-zero embedding init is an lr schedule in disguise (all of ArchScale's gain)
 
-HyperP optimizer split (a since-removed script), 2 seeds; best eval loss over a
+HyperP optimizer split, 2 seeds; best eval loss over a
 global lr grid:
 
 | init | d_model 128 | d_model 512 |

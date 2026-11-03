@@ -1238,7 +1238,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 ## P1 — reruns
 
 7. **Duration exponent gamma** (finding 2026-10-02). The tuned cosine-to-0 peak lr per horizon falls as T^-γ with
-   γ ≈ 0.36 (width 128, T = 1k-16k, 2 seeds; measured with a since-removed script) against the engine's fixed-horizon
+   γ ≈ 0.36 (width 128, T = 1k-16k, 2 seeds) against the engine's fixed-horizon
    ½. Open: rerun as a fixed-horizon sweep with more seeds and widths, and explain the gap:
    - candidate explanations (external, unverified, `docs/research/adam_clock_rule.md`): the residual-weighted spectrum
      exponent q with the schedule endpoint (cosine: γ = (3q − 2)/(3q + 1), 0.36 at q ≈ 1.23), a decaying

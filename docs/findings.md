@@ -420,8 +420,8 @@ before they are relied on.
 - **The LoRA radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups** (todo P2.17a-b).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
-- **Duration exponent:** the tuned cosine-to-0 peak lr falls as T^-0.36 (width 128, T 1k-16k, 2 seeds; measured with a
-  since-removed script) where the engine's fixed-horizon rule has T^-1/2; open (todo P1.7,
+- **Duration exponent:** the tuned cosine-to-0 peak lr falls as T^-0.36 (width 128, T 1k-16k, 2 seeds)
+  where the engine's fixed-horizon rule has T^-1/2; open (todo P1.7,
   `docs/research/adam_clock_rule.md`).
 - **Rerun the key pre-fix results** with 3 seeds.
 - **Paper conflicts (moved from CLAUDE.md, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether

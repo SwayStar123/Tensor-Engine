@@ -23,7 +23,8 @@ class Transformer:
         torch.manual_seed(0)
         base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
         self.model = GraphModel(graph, d, parameterize(d, HYPERP), Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
-        self.optimizer = EngineOptimizer(param_groups(self.model, 1e-2, 1e-8, optimizer=HYPERP))
+        self.optimizer = EngineOptimizer(param_groups(self.model, 1e-2, 1e-8, optimizer=HYPERP,
+                                                      base_betas=(0.9, 0.99)))
         self.params = self.model.params
         generator = torch.Generator().manual_seed(1)
         self.data = [torch.randint(0, 32, (4, 16), generator=generator) for _ in range(self.steps)]
@@ -108,13 +109,14 @@ def test_a_group_memory_setting_is_refused(key):
     """The optimizer reads only the group's betas: a memory class or clocks on a group is an error, not ignored."""
     w = torch.nn.Parameter(torch.randn(4, 3))
     with pytest.raises(ValueError, match=f"'{key}'.*rendered into the group's 'betas'"):
-        EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "adam", key: "fixed"}])
+        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam", key: "fixed"}])
 
 
 def test_load_refuses_sphere_decay():
-    opt = EngineOptimizer([{"params": [torch.nn.Parameter(torch.randn(8, 6))], "lr": 1.0, "direction": "adam",
-                            "sphere": True},
-                           {"params": [torch.nn.Parameter(torch.randn(4))], "lr": 0.5, "direction": "adam"}])
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [torch.nn.Parameter(torch.randn(8, 6))], "lr": 1.0,
+                            "direction": "adam", "sphere": True},
+                           {"betas": (0.9, 0.99), "params": [torch.nn.Parameter(torch.randn(4))], "lr": 0.5,
+                            "direction": "adam"}])
     saved = opt.state_dict()
     saved["param_groups"][0]["weight_decay"] = 0.1
     with pytest.raises(ValueError, match="radius replaces decay"):
@@ -126,7 +128,7 @@ def test_adam_ignores_the_muon_momentum_setting():
     """The generic ``momentum`` group option configures transforms that expose momentum (not Adam, whose filters
     are its betas), so changing it leaves the executed transform unchanged."""
     def optimizer(momentum):
-        return EngineOptimizer([{"params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
+        return EngineOptimizer([{"betas": (0.9, 0.99), "params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
                                  "sphere": True, "direction": "adam", "momentum": momentum}])
 
     source, target = optimizer(0.95), optimizer(0.8)
@@ -136,7 +138,7 @@ def test_adam_ignores_the_muon_momentum_setting():
 def test_adam_bias_correction_tracks_varying_beta_products():
     """A constant gradient stays a unit Adam direction as both EMA clocks change between steps."""
     parameter = torch.nn.Parameter(torch.zeros((), dtype=torch.float64))
-    opt = EngineOptimizer([{"params": [parameter], "lr": 1.0, "direction": "adam"}], eps=0.0)
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": 1.0, "direction": "adam"}], eps=0.0)
     beta_pairs = ((0.8, 0.6), (0.9, 0.8), (0.9333, 0.8667))
     updates = []
     for betas in beta_pairs:
@@ -171,6 +173,6 @@ def test_manifold_enums_are_serialized_as_plain_strings_for_weights_only_load():
 
 def test_a_sphere_group_takes_normalised_steps_by_default():
     """As `Sphere` does: a group that names no step is rescaled to lr * radius."""
-    opt = EngineOptimizer([{"params": [torch.nn.Parameter(torch.randn(8, 8))], "lr": 1.0, "sphere": True,
-                            "direction": "adam"}])
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [torch.nn.Parameter(torch.randn(8, 8))], "lr": 1.0,
+                            "sphere": True, "direction": "adam"}])
     assert opt.param_groups[0]["step"] == "normalized"

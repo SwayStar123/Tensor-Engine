@@ -1,7 +1,6 @@
 # Done
-- **Task 18 (2026-10-31).** Optimizer research outside fixed-horizon transfer removed (code, claims, Lean proofs,
-  experiments, docs). What the weight-decay equilibrium and the post-filter β-clock checks used of it is
-  `step_correlation`.
+- **`step_correlation` (2026-11-03).** Lag correlations of executed steps on Gaussian gradients, for the weight-decay
+  equilibrium and the post-filter β-clock checks.
 - **Tied heads' init moment and unit scaling (2026-11-03).** A use reading its weight's own rows (`own_rows`) gets
   `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a base-shape unit constant; one `own_gains` rule per
   primitive serves exponents and coefficients, refusing without an exact rule (findings 2026-11-03).
@@ -1280,8 +1279,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   - 3 seeds, held-out selection.
 
   Findings 2026-10-02 and 2026-10-03. Open items moved to todo.
-- **P1.7 γ measured** (2026-10-02): the tuned cosine-to-0 peak lr per horizon falls as T^-γ with γ ≈ 0.36 (2 seeds,
-  a since-removed script) against the engine's fixed-horizon ½; open in todo P1.7.
+- **P1.7 γ measured** (2026-10-02): the tuned cosine-to-0 peak lr per horizon falls as T^-γ with γ ≈ 0.36 (2 seeds)
+  against the engine's fixed-horizon ½; open in todo P1.7.
 - **One param-group builder.**
 - **Optimizer calculus**, and batch rules from the calculus.
 - **Hardening:** conformance tests, the attention backward fix, the embedding-constant fix.
