@@ -18,6 +18,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
 from tensor_engine.calculus import MUON
+from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE
@@ -159,16 +160,20 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
     assert d.params["W_res"].sigma == Mono.of(width=-1)
 
 
-def test_tied_hyper_residual_states_its_underived_depth_bound():
-    """Tied blocks write one vector, which the depth bound (claims.HYPER_DEPTH_BOUND) reads as orthogonal across blocks:
-    the derivation states that the stream's stability over depth is not derived, and only for the tied graph."""
+def test_tied_hyper_residual_sums_its_writes_coherently():
+    """Tied blocks write one vector: the writes' init depth sum (`depth_share`) is the coherent bound
+    (claims.HYPER_DEPTH_SUM_COHERENT), the orthogonal one (claims.HYPER_DEPTH_BOUND) untied."""
     graphs = [conformance_graph(), conformance_graph()]
     graphs[1].tie_depth(*{op.param.name for op in roles.blocks(graphs[1])["stream"].ops if op.param is not None})
-    untied, tied = (derive_for(g, ADAM) for g in graphs)
-    (stated,) = [s for s in tied.stated if s.name == "depth bound of one-vector writes"]
-    assert stated.statement.startswith("res: the writes' depth bound (claims.HYPER_DEPTH_BOUND) reads them orthogonal")
-    assert "stability over depth is not derived" in stated.statement
-    assert not any(s.name == "depth bound of one-vector writes" for s in untied.stated)
+    for derivation, claim in zip((derive_for(g, ADAM) for g in graphs), (HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT)):
+        op = derivation.graph.tensors["res"].producer
+        forward = derivation.forward
+        stream, _, write, branch = (forward[t.name] for t in op.inputs)
+        (gap,) = claim.exponent(factor=derivation.factors["res"], depth=op.attrs["depth"], write=write, branch=branch,
+                                stream=stream)
+        share = of(op).depth_share(op, derivation)
+        assert share.init == gap + stream
+        assert claim.name.upper() in share.init_reading
 
 
 def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
@@ -197,6 +202,20 @@ def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
     # A solver-visible consequence of the selected independent/aligned depth reading (the read gate's gradient is
     # first order in the streams' deviation from copies, `copies`).
     assert untied.params["W_pre"].grad == Mono.of(depth=-2)
+    assert tied.params["W_pre"].grad == Mono.of(depth=-1)
+
+
+def test_tied_stable_stack_keeps_its_rules():
+    """A tied stack the coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT) accepts derives the rules the orthogonal
+    bound gave (the stream-change constraints already forced L^-1 here)."""
+    g = conformance_graph()
+    g.tie_depth(*{op.param.name for op in roles.blocks(g)["stream"].ops if op.param is not None})
+    tied = derive_for(g, ADAM)
+    assert tied.factors == {"res": Mono.of(depth=-1)}
+    expected = {"W_down": ("-1/2", -1, -1), "W_up": ("-1/2", -1, -1), "W_res": (-1, -1, 0), "W_post": (-1, -1, 0)}
+    for name, (sigma, mu, grad) in expected.items():
+        p = tied.params[name]
+        assert (p.sigma, p.mu, p.grad) == (Mono.of(width=sigma), Mono.of(width=mu), Mono.of(width=grad))
     assert tied.params["W_pre"].grad == Mono.of(depth=-1)
 
 

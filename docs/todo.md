@@ -1081,9 +1081,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
     **Architecture lint (release item, 2026-10-23; done: `docs/done.md`).** Open:
     - a precision-range check;
-    - `hyper_residual`'s forward bound (claims.HYPER_DEPTH_BOUND) reads one-vector (`depth_tied`) writes as orthogonal
-      across blocks, so it accepts unstable tied stacks (stated): needs a coherent transported-sum claim, the rule, then
-      `Rules/Forward.lean`;
     - nGPT's residual derives no init depth sum (claims.NORMALIZED_RESIDUAL_FORWARD: the unit RMS only): lint reports it
       unchecked;
     - a tied weight's gradient sum is coherent only when every update of its block is depth-tied

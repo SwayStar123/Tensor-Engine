@@ -9,15 +9,16 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
-                        Deviation, Do, Fail, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains, Under,
-                        Var, aligned_gain, claim, common_part, present, present_, str_eq)
+                        Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
+                        Under, Var, aligned_gain, claim, common_part, present, present_, str_eq)
 from .base import ALL, Dependence, DepthShare, OwnGains, Primitive, mix, passes, rescaled
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
-    "the stream's depth upper bound takes the mixings as fixed and the blocks' writes "
-    "orthogonal across blocks; the mixing depends on the stream through its coefficient projection (in mHC gated by "
-    "alpha ~ 0.01 at init, so nearly constant), which correlates it with earlier writes")
+    "the stream's depth upper bound for writes not read as one vector takes the mixings as fixed and the blocks' "
+    "writes orthogonal across blocks (writes read as one vector take claims.HYPER_DEPTH_SUM_COHERENT); the mixing "
+    "depends on the stream through its coefficient projection (in mHC gated by alpha ~ 0.01 at init, so nearly "
+    "constant), which correlates it with earlier writes")
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",
@@ -63,19 +64,16 @@ DEPTH_DELTA = Let("sources", SOURCES, Let("over_depth", SumGains(DEPTH, Str("dep
 GRADIENT_MEAN = common_part(FEATURES, Str("gradient_coherence"))
 
 
+# the gap of the writes summed over depth: coherent for writes read as one vector (`Assumptions.depth_tied`)
+DEPTH_BOUND = If(Flag("depth_tied"),
+                 claim("HYPER_DEPTH_SUM_COHERENT", factor=K, depth=DEPTH, write=WRITE, branch=BRANCH, stream=STREAM),
+                 claim("HYPER_DEPTH_BOUND", factor=K, depth=DEPTH, write=WRITE, branch=BRANCH, stream=STREAM))
+
+
 def coefficient_gradient(operand, factor):
     return Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), MaxOf(claim(
         "COEFFICIENT_GRADIENT", grad=G, count=FEATURES, mean=Sum(operand, GRADIENT_MEAN), noise=operand,
         factor=factor)), FEATURES)
-
-
-def _tied_depth_bound(op) -> Stated:
-    """The depth bound of writes read as one vector, stated: it is not derived (never silently)."""
-    return Stated("depth bound of one-vector writes",
-                  f"{op.output.name}: the writes' depth bound (claims.HYPER_DEPTH_BOUND) reads them orthogonal across "
-                  "blocks although they are read as one vector in every block (`Assumptions.depth_tied`), which sum "
-                  "coherently, L not sqrt L: the stream's stability over depth is not derived (docs/todo.md, "
-                  "\"Architecture lint\")")
 
 
 class HyperResidual(Primitive):
@@ -91,13 +89,13 @@ class HyperResidual(Primitive):
     rule_set = rulelang.RuleSet(
         "hyper_residual",
         # the start transported by the mixings plus the writes summed over depth
-        # (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT), which must stay within the stream's scale (claims.HYPER_DEPTH_BOUND)
+        # (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT), which must stay within the stream's scale: orthogonal across blocks
+        # (claims.HYPER_DEPTH_BOUND), or coherent for writes read as one vector (claims.HYPER_DEPTH_SUM_COHERENT)
         forward=Do(If(And(present_(DEFECT), Not(Le(Sum(DEFECT, DEPTH), ONE_))),
                       Fail("{kind} {name}: the mixing {inputs[1]}'s column sums fall short of one at scale {defect}, "
                            "which leaks the stream over {depth} blocks: its depth transfer is undetermined",
                            defect=DEFECT, depth=DEPTH), NOTHING),
-                   Do(Require(claim("HYPER_DEPTH_BOUND", factor=K, depth=DEPTH, write=WRITE, branch=BRANCH,
-                                    stream=STREAM),
+                   Do(Require(DEPTH_BOUND,
                               "writes of {name} summed over depth stay within the stream's scale at init"),
                       STREAM)),
         delta=If(And(str_eq(Str("channel"), "deviation"), DeviatingAlong(AXIS)), DEVIATION_DELTA,
@@ -165,8 +163,7 @@ class HyperResidual(Primitive):
                          mixing_bound=bound.stated)
 
     def stated(self, op, assumptions=None):
-        tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
-        return self.assumes + (op.attrs["mixing_bound"],) + ((_tied_depth_bound(op),) if tied else ())
+        return self.assumes + (op.attrs["mixing_bound"],)
 
     def copy_flow(self, op, copies):
         """Identical streams stay identical when the mixing's columns sum to one and keep that if the
@@ -207,7 +204,7 @@ class HyperResidual(Primitive):
     def depth_share(self, op, derivation):
         """The L writes summed as the rules sum them (`Primitive.depth_rules`): per step coherently (claims.MUL_DELTA,
         claims.RESIDUAL_DEPTH_SUMS (2)), at init the forward rule's depth bound (claims.HYPER_DEPTH_BOUND: orthogonal
-        across blocks), none for writes read as one vector (`Assumptions.depth_tied`)."""
+        across blocks; claims.HYPER_DEPTH_SUM_COHERENT for writes read as one vector, `Assumptions.depth_tied`)."""
         stream, _, write, branch = op.inputs
         forward, delta = derivation.forward, derivation.delta
         dxs = [None, None, delta[write.name], delta[branch.name]]
@@ -217,14 +214,12 @@ class HyperResidual(Primitive):
         each_change = mono_max(one_changes) if one_changes else None
         (each,) = (t + forward[stream.name] for t in one_required)
         bound = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
-        if rules.stream_depth_tied(op, derivation.assumptions):
-            return DepthShare(stream, (write, branch), each, each_change, None, change,
-                              "not derived: claims.HYPER_DEPTH_BOUND reads the writes orthogonal across blocks, which "
-                              "writes read as one vector (`Assumptions.depth_tied`) are not, and no rule sums them "
-                              "coherently", bound)
         (gap,) = required
-        return DepthShare(stream, (write, branch), each, each_change, gap + forward[stream.name], change,
-                          "a CLT sum: writes orthogonal across blocks, claims.HYPER_DEPTH_BOUND", bound)
+        reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`), "
+                   "claims.HYPER_DEPTH_SUM_COHERENT" if rules.stream_depth_tied(op, derivation.assumptions)
+                   else "a CLT sum: writes orthogonal across blocks, claims.HYPER_DEPTH_BOUND")
+        return DepthShare(stream, (write, branch), each, each_change, gap + forward[stream.name], change, reading,
+                          bound)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
