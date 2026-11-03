@@ -1511,9 +1511,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     cloud workers cannot validate it. Consider tolerance-based comparison for float rows.
 27. Release-run harness: run the real GPU validation ladder. A CPU dry run (`experiments.release.dryrun`) covers every
     stage's entry points offline, and DDP / FSDP2 resume is bit-exact on 2 CPU processes; hardware (NCCL, bf16 FSDP),
-    multi-node mechanics and training outcomes remain unverified. Open: gate 1a.1's logit criterion contradicts Table 3
-    at init (PROTOCOL change log 2026-10-29, user decision); the engine trace's memory and lint at release vocab / seq
-    are measured first by the 1b environment job.
+    multi-node mechanics and training outcomes remain unverified. Open: the engine trace's memory and lint at release
+    vocab / seq are measured first by the 1b environment job. Gate 1a.1 (derived exponents, 2026-11-03), CPU, 1 seed:
+    - the logits' change since init has slope −0.25 (Engine) / −0.27 (μP) against the derived 0 (Llama, widths
+      128–1024, 10 steps); unexplained (a finite-width second term is a guess), needs 3 seeds before it is a finding;
+    - `evaluate` keeps only a residual stream's own term and reports outgrowing branches as an unstructured issue
+      string, so SP's stream exponents are not RMS predictions (derived 0, measured +1.1) and fail the gate instead of
+      reading undetermined. Fix: record a primitive's violated requirement per (quantity, tensor) in `Derivation`.
 
 ## Open questions (not tasks yet)
 
