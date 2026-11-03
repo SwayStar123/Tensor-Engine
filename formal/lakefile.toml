@@ -20,30 +20,7 @@ roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsRea
 # `Axioms.LrTransferTwoStepCert`, from `Claim.library`). Not a default target: `TensorEngine` does not import it.
 [[lean_lib]]
 name = "TwoStepCert"
-roots = ["TensorEngine.Axioms.LrTransferTwoStepCert",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Quadrature",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Ledger",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Programs",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Sound",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Approx",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Gates",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Final",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.J_col1",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.J_col2",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.J_fin",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.J_row",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.alphaCh",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.beta2Ch",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.chiCh",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.hi_col1",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.hi_col2",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.hi_fin",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.hi_row",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.lo_col1",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.lo_col2",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.lo_fin",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.lo_row",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.q2Ch"]
+roots = ["TensorEngine.Axioms.LrTransferTwoStepCert"]
 
 # Float evaluation of the executable ops (TensorEngine/Ops.lean and TensorEngine/Ops/<Area>.lean import
 # only Lean core, so these link without Mathlib's object code); used by tests/test_lean_differential*.py.

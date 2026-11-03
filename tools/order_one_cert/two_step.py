@@ -1,5 +1,5 @@
 """Generator of the two-step certificate: f₂(7/5) < 1 < f₂(7/4), sup_J f₂ < 49/50 on J = [1250/979, 10000/7829],
-7829/10⁴ < K < 7832/10⁴ with 1/K at least 1/15000 inside J, and the pivots v₀, ω > 0, F < 1 (p5e §4–§6).
+1/K at least 1/15000 inside J (so 7829/10⁴ < K < 7832/10⁴), and the pivots ω > 0, F < 1 (p5e §4–§6).
 
 Every moment of formal/.../Instance/TwoStep.lean is the Gaussian expectation of an erf-mixture integrand
 (`program.TWO_STEP_DEFS`) whose parameters are the raw moments upstream, widened by their replacement allowance, and
@@ -17,7 +17,7 @@ from .dyadic import Ival, rat
 from .generate import abs_hull, fl, gauss, ledger, sigma, values, widen
 from .program import ALL_PROGRAMS, PROGRAMS, eval_ival, hoist
 
-TAIL2 = 1 << (dy.P - 32)  # the tail at radius 8 of an envelope 32(1 + x²) or 32(1 + x² + y²)
+TAIL = 1 << (dy.P - 32)  # the tail at radius 8 of an envelope 32(1 + x²) or 32(1 + x² + y²)
 # The mixture's tolerances |tanh − φ̃| ≤ TOL0, |d − d̃| ≤ TOL1 (`TwoStep.approx_two_step`, P5e (36)–(37)), from
 # node checks |tanh − φ̃| < NODE_TOL[0], |d − d̃| < NODE_TOL[1] at j/NODE_GRID on [0, 6] and the interpolation slacks
 # 41/(160 N²), 9/(16 N²) of `Window.approx_within`.
@@ -46,7 +46,6 @@ BUDGETS = {"lo": Budgets(F_(1, 10000), F_(1, 2000), F_(1, 400), F_(1, 125)),
            "J": Budgets(F_(1, 5000), F_(1, 1000), F_(1, 200), F_(2, 125))}
 
 CHECKS = {"lo": (F_(7, 5), F_(7, 5)), "hi": (F_(7, 4), F_(7, 4)), "J": (F_(1250, 979), F_(10000, 7829))}
-K_LO, K_HI = F_(7829, 10000), F_(7832, 10000)
 J_LO, J_HI = CHECKS["J"]
 INSET = F_(1, 15000)
 
@@ -93,7 +92,7 @@ def chan(name: str, prog: str, box: list, budgets) -> Chan:
     else:
         part = q4.part1(name, sp, box, budgets)
         tot = q4.part1_sum(len(sp[1][1]), part)
-    return Chan(name, prog, box, part, [gauss(t, TAIL2) for t in tot])
+    return Chan(name, prog, box, part, [gauss(t, TAIL) for t in tot])
 
 
 def cells(ch: Chan) -> int:
@@ -175,7 +174,7 @@ def run_check(name: str, bs: Base, lo: Fraction, hi: Fraction, bg: Budgets) -> C
     row = chan(f"{name}_row", "rowProg", [s, bs.q, m["C"], m["Q"], m["D"]], [bg.row] * 5)
     m.update(first_row_vals(lg, bs, s, m["C"], m["D"], row.total))
     m["omega"] = dy.sub(m["S11"], dy.mul(dy.sq(m["rho"]), dy.inv(bs.beta)))
-    # dy.inv on a zero-containing interval is guarded by the v0, omega and beta gates (a failed gate fails the run).
+    # dy.inv on a zero-containing interval is guarded by the "inverses ok" gate (a failed gate fails the run).
     m["kappa1"] = dy.mul(m["epsE"], dy.inv(dy.sqrt(m["v0"])))
     m["kappa0"] = dy.mul(dy.sub(m["tau"], dy.mul(m["C"], m["kappa1"])), lg.iq)
     m["disp2"] = dy.mul(s, dy.sub(dy.ONE, m["F"]))
@@ -215,18 +214,16 @@ def gates(name: str, bs: Base, m: dict) -> dict:
            "J": lambda f: dy.hi_lt(f, F_(49, 50))}[name]
     so, sv = dy.sqrt(m["omega"]), dy.sqrt(m["v0"])
     invs = [bs.q, bs.beta, sv, so, dy.mul(bs.beta, so), dy.mul_nat(sv, 2)]
-    return {"v0 > 0": dy.pos(m["v0"]), "omega > 0": dy.pos(m["omega"]), "omega <= 1": le_one(m["omega"]),
+    return {"omega > 0": dy.pos(m["omega"]), "omega <= 1": le_one(m["omega"]),
             "F < 1": dy.hi_lt(m["F"], F_(1)), "|alpha| <= 1": le_one(m["disp2"]),
             "|k_perp|/sqrt(v0) + |l0| + |l1| < 8": dy.hi_lt(env, F_(8)),
-            "0 < beta <= 1": dy.pos(bs.beta) and le_one(bs.beta),
             "0 < s <= 7/4": dy.pos(m["s"]) and m["s"].hi <= dy.rat(F_(7, 4)).hi,
             "inverses ok": all(dy.inv_ok(i) for i in invs), "f2": out(m["f2"])}
 
 
 def k_gates(k: Ival) -> dict:
-    """7829/10⁴ < K < 7832/10⁴, and 1/K at least 1/15000 inside J: K < 1/(J_lo + inset), K > 1/(J_hi − inset)."""
-    return {"K bracket": dy.lo_gt(k, K_LO) and dy.hi_lt(k, K_HI),
-            "1/K inside J": dy.hi_lt(k, 1 / (J_LO + INSET)) and dy.lo_gt(k, 1 / (J_HI - INSET))}
+    """1/K at least 1/15000 inside J: K < 1/(J_lo + inset), K > 1/(J_hi − inset)."""
+    return {"1/K inside J": dy.hi_lt(k, 1 / (J_LO + INSET)) and dy.lo_gt(k, 1 / (J_HI - INSET))}
 
 
 # Every moment of a check; kappa0, kappa1 and v2 are displayed and compared with the oracle only.
@@ -261,14 +258,14 @@ def check_cost(ch: Check) -> Fraction:
 
 
 def search(log, rounds: int = 8):
-    """Per check, the budgets of least modelled time with every gate passing and the f₂ margin at least MARGIN: from
-    BUDGETS, repeatedly the cheapest passing move of one budget by a factor 2 or 4 either way."""
+    """Per check, budgets of low modelled time with every gate passing and the f₂ margin at least MARGIN: from BUDGETS,
+    up to `rounds` times the cheapest strictly cheaper passing move of one budget by a factor 4, 2 or 1/2 (greedy)."""
     bs = base()
     for name, (lo, hi) in CHECKS.items():
         def run(bg):
             try:
                 ch = run_check(name, bs, lo, hi, bg)
-            except (ValueError, RuntimeError):
+            except (ValueError, RuntimeError):  # budgets a refused or unsplittable cell rules out: not a candidate
                 return None
             ok = all(ch.gates.values()) and margin(name, ch.m["f2"]) >= MARGIN
             return (check_cost(ch), margin(name, ch.m["f2"])) if ok else None

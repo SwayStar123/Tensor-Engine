@@ -1,6 +1,7 @@
 # Done
 - **lr53-t2x: two-step headline unconditional (2026-11-03).** `two_step_bounds` checks the certificate in Lean
-  (TwoStepCert library); `Claim.library` builds a claim's proof in a non-default Lake library, run by the lean tests.
+  (TwoStepCert library); the claim's proof (`Proofs/LrTransferTwoStepCert.lean`) applies `…_of_bounds` to it;
+  `Claim.library` builds a claim's proof in a non-default Lake library, run by the lean tests.
 - **lr53-t2x: two-step order-one displacement (2026-11-03).** `limitingOutput_two_step` identifies the T = 2 limit
   with the closed law f₂; `tanh_two_step_order_one_displacement_of_bounds` gives the displaced root ρ ∈ (7/5, 7/4),
   ρ − 1/K > 3/25, and excludes J ∋ 1/K from S₂ and from executed argmins, from `TwoStepBounds` (Python certificate).

@@ -61,6 +61,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
+from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_stem
+
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
 DOC = ROOT / "docs" / "formalization_map.md"
@@ -559,7 +561,6 @@ def certificate_modules() -> set[str]:
 
 def roots() -> list[tuple[str, str, str]]:
     """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules."""
-    from tensor_engine.claims import AREAS
     readers = claim_readers()
     out = []
     for area, module in AREAS.items():
@@ -576,20 +577,27 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
     lake = shutil.which("lake")
     if lake is None:
         raise SystemExit("lake not found: the map needs the built formal/ tree")
-    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(f"{category.replace(' ', '_')} {r} {area}" for r, category, area in root_list) + "\n")
-    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8", newline="\n") as a:
-        a.write("\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n")
-    env = dict(os.environ, TE_ROOTS=f.name, TE_OUT=str(out), TE_AREAS=a.name, TE_MODEL_ENTRY=" ".join(MODEL_EVALUATOR),
-               TE_MODEL_ALGEBRA=MODEL_ALGEBRA, TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"))
     # the claims a non-default library proves are roots too: import its axiom checks (that library must be built)
-    from tensor_engine.claims import CLAIMS, DEFAULT_LIBRARY, axiom_modules
     others = sorted({c.library for c in CLAIMS.values()} - {DEFAULT_LIBRARY})
-    with tempfile.NamedTemporaryFile("w", suffix=".lean", delete=False, encoding="utf-8", newline="\n") as deps:
-        deps.write("".join(f"import {m}\n" for library in others for m in axiom_modules(library))
-                   + (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8"))
-    proc = subprocess.run([lake, "env", "lean", deps.name], cwd=FORMAL, env=env,
-                          capture_output=True, text=True, encoding="utf-8")
+    texts = {"roots": "\n".join(f"{category.replace(' ', '_')} {r} {area}" for r, category, area in root_list) + "\n",
+             "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
+             "deps": "".join(f"import {m}\n" for library in others for m in axiom_modules(library))
+             + (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8")}
+    paths = {}
+    try:
+        for key, text in texts.items():
+            with tempfile.NamedTemporaryFile("w", suffix=".lean" if key == "deps" else ".txt", delete=False,
+                                             encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            paths[key] = f.name
+        env = dict(os.environ, TE_ROOTS=paths["roots"], TE_OUT=str(out), TE_AREAS=paths["areas"],
+                   TE_MODEL_ENTRY=" ".join(MODEL_EVALUATOR), TE_MODEL_ALGEBRA=MODEL_ALGEBRA,
+                   TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"))
+        proc = subprocess.run([lake, "env", "lean", paths["deps"]], cwd=FORMAL, env=env,
+                              capture_output=True, text=True, encoding="utf-8")
+    finally:
+        for path in paths.values():
+            os.unlink(path)
     if proc.returncode != 0 or not out.exists() or "missing root" in proc.stderr + proc.stdout:
         raise SystemExit(proc.stdout[-4000:] + proc.stderr[-4000:])
 
@@ -689,7 +697,6 @@ def file_areas() -> dict[str, str]:
     """Lean module -> the area it belongs to: Proofs/<A>.lean and Proofs/<A>/**, else the areas whose proof roots
     (Proofs/<A>.lean, and Proofs/<A><L>.lean per non-default library L) import it (transitively; "shared" if several),
     Rules/** -> "RuleModel", Ops / OpsReal -> "Ops"."""
-    from tensor_engine.claims import AREAS, libraries, proof_stem
     imports: dict[str, list[str]] = {}
     for path in (FORMAL / "TensorEngine").rglob("*.lean"):
         module = path.relative_to(FORMAL).with_suffix("").as_posix().replace("/", ".")
@@ -751,7 +758,6 @@ def line_categories(deps, generated=None) -> dict[str, dict[int, str]]:
 # ------------------------------------------------------------------------------------------------ report
 
 def report(deps_file: Path | None = None) -> str:
-    from tensor_engine.claims import AREAS
     root_list = roots()
     if deps_file is None:
         deps_file = Path(tempfile.gettempdir()) / "te_lean_decl_deps.txt"
@@ -856,7 +862,6 @@ def report(deps_file: Path | None = None) -> str:
 
 def model_statement_section(root_list, model_roots: set[str]) -> list[str]:
     """Which theorem roots the statement test (`lean_decl_deps.lean`) found to be about the rule model, by area."""
-    from tensor_engine.claims import AREAS
     kind: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0])      # (area, kind) -> [about the model, all]
     for root, category, area in root_list:
         if area == "-":
@@ -1039,7 +1044,6 @@ def flags(bridge) -> list[str]:
     """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
     primitives / transforms whose rule code reads no claim. And proved areas nothing relies on. ``bridge(area,
     claim)``: the claim's published bridge."""
-    from tensor_engine.claims import AREAS
     out = ["### Flags: the engine relies on it, nothing proves it", ""]
     area_of = {c.name: (area, c) for area, module in AREAS.items() for c in module.CLAIMS}
 

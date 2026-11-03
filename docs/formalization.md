@@ -270,14 +270,13 @@ Statement review (what each says; what it does not):
   (`Expansion/Persist.lean`: a global state bound propagated over t steps on `GoodInit` gives |r_{t+1}| ≤ C_t|r_t| at
   every width, carried to the limit), so η* is a zero-loss minimiser of the T-step limit loss; every argmin selector
   of the executed loss converges to the limit argmin set S_T ∋ η*; the frozen-kernel loss (1 − ηK)^{2T}/2 has the
-  unique minimiser 1/K (`FrozenKernel.lean`), so S_T ≠ {1/K}. **Not certified:** the T = 2 zero set (a second root
-  ≈ 1.52, proved by p5c only to lie in (3/10, 92/25), not separated from [1, 3/2]); for T ≥ 2 no uniqueness or
-  localisation of S_T beyond η* ∈ S_T is claimed.
-- [x] **Proved in Lean (claim `tanh_two_step_order_one_displacement`, `Instance/TwoStep/Headline.lean`, built by the
+  unique minimiser 1/K (`FrozenKernel.lean`), so S_T ≠ {1/K}. At T = 2 see the next item; open there: localisation of
+  S₂ beyond ρ, η* ∈ S₂ and J ∩ S₂ = ∅ (and of S_T for T > 2 beyond ρ, η* ∈ S_T).
+- [x] **Proved in Lean (claim `tanh_two_step_order_one_displacement`, `Proofs/LrTransferTwoStepCert.lean`, built by the
   non-default TwoStepCert library):** the two-step limit is the closed law f₂ (`limitingOutput_two_step`, every row of
   the 23-instruction program, `IdentifyTwo/`; pivots F ≠ 1, ω > 0); P5e's reductions (34), (35) (`TwoStep/Reduce.lean`).
   From the bounds: ρ ∈ (7/5, 7/4) a root with ρ − 1/K > 3/25, ρ ≠ η*; L₂ > 1/5000 on J ∋ 1/K, so S₂ ∩ J = ∅ and
-  dist(1/K, S₂) ≥ 1/15000; executed argmins avoid J with outer probability → 1; ρ, η* zero-loss optima at every T ≥ 2.
+  dist(1/K, S₂) ≥ 1/15000; executed argmins lie in J with outer probability → 0; ρ, η* zero-loss optima at every T ≥ 2.
   The bounds `TwoStepBounds` are checked in Lean (`TwoStep/Check/Final.lean`: `two_step_bounds`, sound fourth-order
   quadrature over the data `tools/order_one_cert/two_step_cert.py` writes to `TwoStep/Cert/`).
 - [x] **Proved in Lean:** the one-step output has an explicit width-independent learning-rate Lipschitz bound

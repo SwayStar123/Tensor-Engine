@@ -1,8 +1,8 @@
 /- Two-step order-one displacement (target 1, window [1/4, 5]): from the two-step certificate's numeric bounds on the
    closed law f2 (`limitingOutput_two_step`), the two-step limit loss has a zero-loss optimum ρ ∈ (7/5, 7/4) other than
    the one-step root η*, and its optimal set and every executed argmin selector avoid the window J ∋ 1/K (width
-   ≈ 5·10⁻⁴: the optimal set is only shown to lie 1/15000 from 1/K; the order-one displacement is ρ's). Unconditional
-   in `TwoStep/Headline.lean`. -/
+   ≈ 5·10⁻⁴: the optimal set is only shown to lie 1/15000 from 1/K; the order-one displacement is ρ's). Applied
+   to `TwoStep.Check.two_step_bounds` in `Proofs/LrTransferTwoStepCert.lean`. -/
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Persist
 import TensorEngine.Proofs.LearningRateTransfer.Instance.IdentifyTwo.Output
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferOrderOne

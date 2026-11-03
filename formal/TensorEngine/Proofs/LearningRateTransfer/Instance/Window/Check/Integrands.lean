@@ -100,9 +100,7 @@ def nodeOuts : List ℕ := [44, 50]
 output's equation. -/
 macro "bridge" prog:ident outs:ident : tactic => `(tactic| (
   simp only [List.forall₂_cons, List.forall₂_nil_left_iff, and_true, $outs:ident]
-  dsimp only [denote, Ops.run, Ops.step, Ops.slot, Slots.push, Slots.get, SlotTree.get, valOps, Nat.reduceAdd,
-    Nat.reduceSub, Nat.reduceMul, Nat.reduceDiv, Nat.reduceBEq, Bool.cond_true, Bool.cond_false, Option.bind_some,
-    Option.elim_some, List.length_cons, List.length_nil, $prog:ident]
+  dsimp_denote [$prog:ident]
   simp only [cInt, qInt, dInt, cInt', qInt', dInt', outerInt, innerV, innerV', mixG, mixM, mixMv, mixGv, mixGj, mixR,
     phiT, dT, Fin.sum_univ_three, mixK, mixW, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_two,
     Matrix.head_cons, Matrix.tail_cons, d, gaussianPDFReal, NNReal.coe_one, sub_zero, mul_one, div_eq_mul_inv,

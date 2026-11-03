@@ -5,7 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Quadrature
 /-! Regularity of the two-step integrands where the checker integrates them, at the true parameters (the channels'
 tails are taken there): continuous, even (w ↦ −w on the plane) and within 32(1 + x²) (32(1 + x² + y²)), the
 hypotheses of `Check.ChannelSound` and `Check.Channel2Sound`. The first-row envelopes come from the tilt (41) as
-conditional expectations, the plane ones from |M| ≤ 1 + δ₀, |G| ≤ 1 + δ₁ (`Ledger`) and the generator's gates
+conditional expectations, the plane ones from |M| ≤ 1, |G| ≤ 1 + δ₁ (`Ledger`) and the generator's gates
 |α| ≤ 1, ω ≤ 1, |k⊥|/√v₀ + |ℓ₀| + |ℓ₁| < 8, s ≤ 7/4. -/
 
 open MeasureTheory ProbabilityTheory
@@ -41,51 +41,11 @@ lemma le_one_add_sq (x : ℝ) : |x| ≤ 1 + x ^ 2 := by
 
 /-! ### The mixture smoothings -/
 
-lemma tol0_le : tol0 ≤ 1 / 1000 := by norm_num [tol0]
-
 lemma tol1_le : tol1 ≤ 1 / 1000 := by norm_num [tol1]
 
-lemma abs_mixM_le' (μ : ℝ) {v : ℝ} (hv : 0 ≤ v) : |mixM μ v| ≤ 1 + tol0 := by
-  linarith [abs_sub_abs_le_abs_sub (mixM μ v) (mS μ v), abs_sub_comm (mixM μ v) (mS μ v),
-    mS_gap approx_two_step μ hv, abs_mS_le μ v]
-
-lemma abs_mixG_le' (μ : ℝ) {v : ℝ} (hv : 0 ≤ v) : |mixG μ v| ≤ 1 + tol1 := by
+lemma abs_mixG_le (μ : ℝ) {v : ℝ} (hv : 0 ≤ v) : |mixG μ v| ≤ 1 + tol1 := by
   linarith [abs_sub_abs_le_abs_sub (mixG μ v) (kS μ v), abs_sub_comm (mixG μ v) (kS μ v),
     kS_gap approx_two_step μ hv, abs_kS_le μ v]
-
-lemma mixM_neg' (μ v : ℝ) : mixM (-μ) v = -mixM μ v := by
-  simp [mixM, ErfBridge.erf_neg, neg_div, Finset.sum_neg_distrib]
-
-lemma mixG_neg' (μ v : ℝ) : mixG (-μ) v = mixG μ v := by
-  simp [mixG, mixGj]
-
-section Continuity
-
-variable {α : Type*} [TopologicalSpace α] {μ v : α → ℝ} (hv : Continuous v)
-include hv
-
-lemma continuous_mixR (j : Fin 3) : Continuous fun x => mixR j (v x) := by
-  unfold mixR
-  fun_prop
-
-lemma continuous_sqrt_mixR' (j : Fin 3) : Continuous fun x => Real.sqrt (mixR j (v x)) :=
-  Real.continuous_sqrt.comp (continuous_mixR hv j)
-
-variable (hμ : Continuous μ) (h0 : ∀ x, 0 ≤ v x)
-include hμ h0
-
-lemma continuous_mixM' : Continuous fun x => mixM (μ x) (v x) :=
-  continuous_finsetSum _ fun j _ => continuous_const.mul (continuous_erf.comp
-    ((continuous_const.mul hμ).div (continuous_sqrt_mixR' hv j) fun x =>
-      (Real.sqrt_pos.mpr (by linarith [mixR_ge_one (h0 x) j])).ne'))
-
-lemma continuous_mixG' : Continuous fun x => mixG (μ x) (v x) :=
-  continuous_finsetSum _ fun j _ => (continuous_const.div (continuous_sqrt_mixR' hv j)
-    fun x => (Real.sqrt_pos.mpr (by linarith [mixR_ge_one (h0 x) j])).ne').mul
-    (Real.continuous_exp.comp ((continuous_const.mul (hμ.pow 2)).div (continuous_mixR hv j) fun x =>
-      (mixR_pos j (h0 x)).ne').neg)
-
-end Continuity
 
 /-! ### The base and inner integrands -/
 
@@ -344,11 +304,10 @@ theorem reg2_col (s : ℝ) (hα : |disp2 s| ≤ 1) (hω : omega s ≤ 1) :
   intro g
   simp only [g, colK0Int, colKhInt, colMBInt, colMNInt, colGInt, colMean_eq, colScale_eq, colU1_eq]
   have hj (w : ℝ × ℝ) : 0 ≤ jc s w ^ 2 := sq_nonneg _
-  have hM := continuous_mixM' ((continuous_jc s).pow 2) (continuous_mc s) hj
-  have hG := continuous_mixG' ((continuous_jc s).pow 2) (continuous_mc s) hj
-  have hm (w : ℝ × ℝ) := abs_mixM_le' (mc s w) (hj w)
-  have hg (w : ℝ × ℝ) := abs_mixG_le' (mc s w) (hj w)
-  have h0 := tol0_le
+  have hM := continuous_mixM (continuous_mc s) ((continuous_jc s).pow 2) hj
+  have hG := continuous_mixG (continuous_mc s) ((continuous_jc s).pow 2) hj
+  have hm (w : ℝ × ℝ) := abs_mixM_le (mc s w) (jc s w ^ 2)
+  have hg (w : ℝ × ℝ) := abs_mixG_le (mc s w) (hj w)
   have h1 := tol1_le
   have hsq (w : ℝ × ℝ) : 1 ≤ 1 + w.1 ^ 2 + w.2 ^ 2 := by nlinarith [sq_nonneg w.1, sq_nonneg w.2]
   have hy (w : ℝ × ℝ) : |w.2| ≤ 1 + w.1 ^ 2 + w.2 ^ 2 := by nlinarith [le_one_add_sq w.2, sq_nonneg w.1]
@@ -363,25 +322,25 @@ theorem reg2_col (s : ℝ) (hα : |disp2 s| ≤ 1) (hω : omega s ≤ 1) :
     reg2_of_le (by fun_prop) (fun w => ?_) (B := 2) (by norm_num) fun w => ?_,
     reg2_of_le ((continuous_jc s).mul hG) (fun w => ?_) (B := 2) (by norm_num) fun w => ?_,
     reg2_of_le hG (fun w => ?_) (B := 2) (by norm_num) fun w => ?_⟩
-  · rw [Prod.fst_neg, Real.tanh_neg, mc_odd, jc_even, mixM_neg']
+  · rw [Prod.fst_neg, Real.tanh_neg, mc_odd, jc_even, mixM_neg]
     ring
   · rw [abs_mul]
     nlinarith [abs_tanh_le_one w.1, abs_nonneg (Real.tanh w.1), hm w, hsq w]
-  · rw [u_odd, Real.tanh_neg, mc_odd, jc_even, mixM_neg']
+  · rw [u_odd, Real.tanh_neg, mc_odd, jc_even, mixM_neg]
     ring
   · rw [abs_mul]
     nlinarith [abs_tanh_le_one (u s w), abs_nonneg (Real.tanh (u s w)), hm w, hsq w]
-  · rw [Prod.snd_neg, mc_odd, jc_even, mixM_neg']
+  · rw [Prod.snd_neg, mc_odd, jc_even, mixM_neg]
     ring
   · have h2 : |Real.sqrt beta * w.2| ≤ |w.2| := by
       rw [abs_mul]
       exact mul_le_of_le_one_left (abs_nonneg _) hB
     rw [abs_mul]
     nlinarith [mul_le_mul h2 (hm w) (abs_nonneg _) (abs_nonneg _), hy w, abs_nonneg w.2]
-  · rw [mc_odd, jc_even, mixG_neg']
+  · rw [mc_odd, jc_even, mixG_neg]
   · rw [abs_mul]
     nlinarith [mul_le_mul (hjc w) (hg w) (abs_nonneg _) zero_le_one, hsq w]
-  · rw [mc_odd, jc_even, mixG_neg']
+  · rw [mc_odd, jc_even, mixG_neg]
   · nlinarith [hg w, hsq w]
 
 lemma H_odd (x : ℝ) : H (-x) = -H x := by
@@ -438,17 +397,16 @@ theorem reg2_fin {s : ℝ} (hs : s ≠ 0) (hs4 : |s| ≤ 7 / 4) (hα : |disp2 s|
     unfold lam2
     fun_prop
   have hv2 (w : ℝ × ℝ) : 0 ≤ v2 s + lam2 s w ^ 2 := add_nonneg (v2_nonneg s) (sq_nonneg _)
-  have hM := continuous_mixM' (continuous_const.add (hlam.pow 2)) hmu hv2
-  have hG := continuous_mixG' (continuous_const.add (hlam.pow 2)) hmu hv2
-  have hm (w : ℝ × ℝ) := abs_mixM_le' (mu2 s w) (hv2 w)
-  have hg (w : ℝ × ℝ) := abs_mixG_le' (mu2 s w) (hv2 w)
-  have h0 := tol0_le
+  have hM := continuous_mixM hmu (continuous_const.add (hlam.pow 2)) hv2
+  have hG := continuous_mixG hmu (continuous_const.add (hlam.pow 2)) hv2
+  have hm (w : ℝ × ℝ) := abs_mixM_le (mu2 s w) (v2 s + lam2 s w ^ 2)
+  have hg (w : ℝ × ℝ) := abs_mixG_le (mu2 s w) (hv2 w)
   have h1 := tol1_le
   have hσ := Real.sqrt_pos.2 hv
   have hk : |kperp s| / (2 * Real.sqrt (sigmaSq s)) ≤ |kperp s| / Real.sqrt (sigmaSq s) :=
     div_le_div_of_nonneg_left (abs_nonneg _) hσ (by linarith)
   refine reg2_of_le (by fun_prop) (fun w => ?_) (B := 12) (by norm_num) fun w => ?_
-  · rw [Ar_odd, Y_odd, mu2_odd, lam2_even, Prod.fst_neg, rotN_even, mixM_neg', mixG_neg', Real.tanh_neg]
+  · rw [Ar_odd, Y_odd, mu2_odd, lam2_even, Prod.fst_neg, rotN_even, mixM_neg, mixG_neg, Real.tanh_neg]
     ring
   · have hA : |Ar s w + disp2 s * Real.tanh (Y s w)| ≤ |w.2| + 11 / 4 := by
       have h1 : |rotT s w.1 * w.2| ≤ |w.2| := by

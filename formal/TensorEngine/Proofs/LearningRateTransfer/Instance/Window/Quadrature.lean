@@ -310,7 +310,7 @@ private lemma abs_mixGv_le {v : ℝ} (hv : 0 ≤ v) (μ : ℝ) : |mixGv μ v| �
         gj_sq_le (coef_nonneg j) (mixK_pos j) (one_le_sqrt_mixR hv j) (sq_sqrt_mixR hv j)
     _ ≤ 3 / 2 := sum_coef_le 2 (by norm_num)
 
-private lemma abs_mixM_le (μ v : ℝ) : |mixM μ v| ≤ 1 := by
+lemma abs_mixM_le (μ v : ℝ) : |mixM μ v| ≤ 1 := by
   calc |mixM μ v| ≤ ∑ j, |(mixW j : ℝ) * ScalarErf.erf ((mixK j : ℝ) * μ / Real.sqrt (mixR j v))| :=
         Finset.abs_sum_le_sum_abs _ _
     _ ≤ ∑ j, (mixW j : ℝ) := Finset.sum_le_sum fun j _ => by
@@ -318,33 +318,34 @@ private lemma abs_mixM_le (μ v : ℝ) : |mixM μ v| ≤ 1 := by
         exact mul_le_of_le_one_right (mix_facts.1 j).le (abs_erf_le_one _)
     _ = 1 := mix_facts.2.2.1
 
-private lemma mixG_neg (μ v : ℝ) : mixG (-μ) v = mixG μ v := by
+lemma mixG_neg (μ v : ℝ) : mixG (-μ) v = mixG μ v := by
   simp [mixG, mixGj]
 
-private lemma mixGv_neg (μ v : ℝ) : mixGv (-μ) v = mixGv μ v := by
+lemma mixGv_neg (μ v : ℝ) : mixGv (-μ) v = mixGv μ v := by
   simp [mixGv, mixGj]
 
-private lemma mixM_neg (μ v : ℝ) : mixM (-μ) v = -mixM μ v := by
+lemma mixM_neg (μ v : ℝ) : mixM (-μ) v = -mixM μ v := by
   simp [mixM, ErfBridge.erf_neg, neg_div, Finset.sum_neg_distrib]
 
-private lemma mixMv_neg (μ v : ℝ) : mixMv (-μ) v = -mixMv μ v := by
+lemma mixMv_neg (μ v : ℝ) : mixMv (-μ) v = -mixMv μ v := by
   simp [mixMv, mixGj, neg_div, Finset.sum_neg_distrib]
 
 section Continuity
 
-variable {μ v : ℝ → ℝ} (hμ : Continuous μ) (hv : Continuous v) (h0 : ∀ x, 0 ≤ v x) (j : Fin 3)
+variable {α : Type*} [TopologicalSpace α] {μ v : α → ℝ} (hμ : Continuous μ) (hv : Continuous v)
+  (h0 : ∀ x, 0 ≤ v x) (j : Fin 3)
 
 include hv in
-private lemma continuous_mixR : Continuous fun x => mixR j (v x) := by
+lemma continuous_mixR : Continuous fun x => mixR j (v x) := by
   unfold mixR
   fun_prop
 
 include hv in
-private lemma continuous_sqrt_mixR : Continuous fun x => Real.sqrt (mixR j (v x)) :=
+lemma continuous_sqrt_mixR : Continuous fun x => Real.sqrt (mixR j (v x)) :=
   Real.continuous_sqrt.comp (continuous_mixR hv j)
 
 include hμ hv h0 in
-private lemma continuous_mixGj : Continuous fun x => mixGj j (μ x) (v x) := by
+lemma continuous_mixGj : Continuous fun x => mixGj j (μ x) (v x) := by
   unfold mixGj
   exact (continuous_const.div (continuous_sqrt_mixR hv j) fun x =>
       (Real.sqrt_pos.mpr (by linarith [mixR_ge_one (h0 x) j])).ne').mul
@@ -352,23 +353,23 @@ private lemma continuous_mixGj : Continuous fun x => mixGj j (μ x) (v x) := by
       (by linarith [mixR_ge_one (h0 x) j] : (0 : ℝ) < mixR j (v x)).ne').neg)
 
 include hμ hv h0 in
-private lemma continuous_mixG : Continuous fun x => mixG (μ x) (v x) :=
+lemma continuous_mixG : Continuous fun x => mixG (μ x) (v x) :=
   continuous_finsetSum _ fun j _ => continuous_mixGj hμ hv h0 j
 
 include hμ hv h0 in
-private lemma continuous_mixM : Continuous fun x => mixM (μ x) (v x) :=
+lemma continuous_mixM : Continuous fun x => mixM (μ x) (v x) :=
   continuous_finsetSum _ fun j _ => continuous_const.mul (continuous_erf.comp
     ((continuous_const.mul hμ).div (continuous_sqrt_mixR hv j) fun x =>
       (Real.sqrt_pos.mpr (by linarith [mixR_ge_one (h0 x) j])).ne'))
 
 include hμ hv h0 in
-private lemma continuous_mixMv : Continuous fun x => mixMv (μ x) (v x) :=
+lemma continuous_mixMv : Continuous fun x => mixMv (μ x) (v x) :=
   (continuous_finsetSum _ fun j _ => (continuous_mixGj hμ hv h0 j).mul
     ((continuous_const.mul hμ).div (continuous_mixR hv j) fun x =>
       (by linarith [mixR_ge_one (h0 x) j] : (0 : ℝ) < mixR j (v x)).ne')).neg
 
 include hμ hv h0 in
-private lemma continuous_mixGv : Continuous fun x => mixGv (μ x) (v x) :=
+lemma continuous_mixGv : Continuous fun x => mixGv (μ x) (v x) :=
   continuous_finsetSum _ fun j _ => (continuous_mixGj hμ hv h0 j).mul
     ((((continuous_const.mul (hμ.pow 2)).div ((continuous_mixR hv j).pow 2) fun x =>
         (pow_pos (mixR_pos j (h0 x)) 2).ne')).sub

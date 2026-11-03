@@ -3,7 +3,7 @@
 theorem per chunk (checked by Check/Quad4.lean) and one per channel total.
 
     python -m tools.order_one_cert.two_step_cert --programs   # write Programs.lean and Nodes.lean
-    python -m tools.order_one_cert.two_step_cert --write      # write the certificate files (not committed: large)
+    python -m tools.order_one_cert.two_step_cert --write      # write the certificate files Cert/*.lean
     python -m tools.order_one_cert.two_step_cert --sample 20  # write every 20th chunk of every channel to Cert/Sample/
 """
 import argparse
@@ -20,6 +20,7 @@ from .program import ALL_PROGRAMS, WIDTH, hoist, lean_instr, wrap
 ROOT = Path(__file__).resolve().parents[2] / "formal/TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep"
 MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep"
 NS = "TensorEngine.LearningRateTransfer.Instance.TwoStep.Check"
+DYADIC = "TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Dyadic"
 FILE_COST = 600  # modelled kernel seconds per certificate module
 
 # program → (Lean split name, fixed params): the shipped channels' box lengths (tests/test_two_step_cert.py)
@@ -46,17 +47,13 @@ def header(imports: list[str], what: str, opts: str = "") -> str:
 FOOTER = f"\nend {NS}\n"
 
 
-def lean_list(items: list[str], head: str, tail: str = "]") -> str:
-    return wrap(head, items, tail) if items else head + tail
-
-
 def lean_split(name: str, doc: str, sp) -> str:
     (pre, pre_outs), (main, outs) = sp
     return (f"/-- {doc} -/\ndef {name} : Split where\n"
-            + lean_list([lean_instr(i) for i in pre], "  pre := [") + "\n"
-            + lean_list(list(map(str, pre_outs)), "  preOuts := [") + "\n"
-            + lean_list([lean_instr(i) for i in main], "  main := [") + "\n"
-            + lean_list(list(map(str, outs)), "  outs := [") + "\n")
+            + wrap("  pre := [", [lean_instr(i) for i in pre], "]") + "\n"
+            + wrap("  preOuts := [", list(map(str, pre_outs)), "]") + "\n"
+            + wrap("  main := [", [lean_instr(i) for i in main], "]") + "\n"
+            + wrap("  outs := [", list(map(str, outs)), "]") + "\n")
 
 
 def programs_file() -> str:
@@ -86,8 +83,8 @@ def nodes_file() -> str:
 COMMITTED = {"Check/Programs.lean": programs_file, "Check/Nodes.lean": nodes_file}
 
 
-def lean_box(name: str, box: list) -> str:
-    return lean_list(list(map(lean_ival, box)), f"def {name} : List Ival := [") + "\n"
+def lean_box(ch: ts.Chan) -> str:
+    return wrap(f"def {ch.name}_box : List Ival := [", list(map(lean_ival, ch.box)), "]") + "\n"
 
 
 def lean_tree(nd: q4.Node) -> str:
@@ -135,7 +132,7 @@ class Part:
     """A channel's chunks (Lean definitions and check theorems) and their modelled kernel times."""
 
     def __init__(self, ch: ts.Chan):
-        self.ch, self.tag = ch, ch.name
+        self.ch = ch
         self.split = split_name(ch)
         self.two = ts.plane(ch.prog, len(ch.box))
         main = ts.split_of(ch)[1]
@@ -144,7 +141,7 @@ class Part:
         self.costs = [float(cost(c)) for c in self.chunks]
 
     def name(self, j: int) -> str:
-        return f"{self.tag}_{j}"
+        return f"{self.ch.name}_{j}"
 
     def data(self, j: int) -> str:
         return (chunk2 if self.two else chunk1)(self.name(j), self.chunks[j])
@@ -154,19 +151,15 @@ class Part:
         return theorem(f"{self.name(j)}_ok", stmt)
 
 
-def boxes(ch: ts.Chan) -> str:
-    return lean_box(f"{ch.name}_box", ch.box)
-
-
 def structure(pt: Part) -> str:
     """The channel's Lean structure: its chunks (by name) and totals."""
     ch = pt.ch
-    total = lean_list(list(map(lean_ival, ch.total)), "  [", "]⟩")
+    total = wrap("  [", list(map(lean_ival, ch.total)), "]⟩")
     names = [pt.name(j) for j in range(len(pt.chunks))]
     if not pt.two:
-        return lean_list(names, f"def {ch.name} : Channel := ⟨[", "],") + f"\n{total}\n"
+        return wrap(f"def {ch.name} : Channel := ⟨[", names, "],") + f"\n{total}\n"
     return (f"def {ch.name} : Channel2 := ⟨\n" + words("  ⟨", lean_top(ch.part) + ",") + "\n"
-            + lean_list(names, "    [", "]⟩,") + f"\n{total}\n")
+            + wrap("    [", names, "]⟩,") + f"\n{total}\n")
 
 
 def chain(pt: Part) -> str:
@@ -198,7 +191,7 @@ def files(bs, checks) -> dict[str, str]:
     out = {}
     for ch in channels(bs, checks):
         box_mod = f"{ch.name}_Box"
-        out[box_mod] = header([progs], f"the parameter box of {ch.name}") + boxes(ch) + FOOTER
+        out[box_mod] = header([DYADIC], f"the parameter box of {ch.name}") + lean_box(ch) + FOOTER
         pt = Part(ch)
         groups, cur, acc = [], [], 0.0
         for j, c in enumerate(pt.costs):
@@ -210,7 +203,7 @@ def files(bs, checks) -> dict[str, str]:
         groups.append(cur)
         mods = [f"{ch.name}{g}" for g in range(len(groups))]
         for m, js in zip(mods, groups):
-            out[m] = (header([module(box_mod)], f"chunks {js[0]}–{js[-1]} of {ch.name}")
+            out[m] = (header([module(box_mod), progs], f"chunks {js[0]}–{js[-1]} of {ch.name}")
                       + "\n".join(pt.data(j) + "\n" + pt.check(j) for j in js) + FOOTER)
         out[ch.name] = (header([module(m) for m in mods], f"the channel {ch.name}") + structure(pt) + "\n"
                         + channel_ok(pt) + FOOTER)
@@ -227,12 +220,12 @@ def sample(bs, checks, every: int) -> tuple[dict, dict]:
     for ch in channels(bs, checks):
         pt = Part(ch)
         js = list(range(every // 2, len(pt.chunks), every)) or [len(pt.chunks) // 2]
-        body = boxes(ch) + "\n" + "\n".join(pt.data(j) + "\n" + pt.check(j) for j in js)
+        body = lean_box(ch) + "\n" + "\n".join(pt.data(j) + "\n" + pt.check(j) for j in js)
         what = f"a {len(js)}/{len(pt.chunks)} sample of the chunks of {ch.name}"
         out[ch.name] = header([progs], what, opts) + body + FOOTER
         model[ch.name] = (sum(pt.costs[j] for j in js), sum(pt.costs), len(js), len(pt.chunks))
         data = "\n".join(pt.data(j) for j in range(len(pt.chunks)))
-        out[f"{ch.name}_chain"] = (header([progs], f"the chunks and the chain check of {ch.name}", opts) + boxes(ch)
+        out[f"{ch.name}_chain"] = (header([progs], f"the chunks and the chain check of {ch.name}", opts) + lean_box(ch)
                                    + "\n" + data + "\n" + structure(pt) + "\n"
                                    + theorem(f"{ch.name}_chain", chain(pt)) + FOOTER)
     return out, model

@@ -129,7 +129,7 @@ def chunk_sum(prog, box, flat: bool, start: int, pts: list[int]) -> list[Ival]:
 
 
 def gauss(i: Ival, tail: int = TAIL) -> Ival:
-    """`gaussIval`: 2·I ± 2^-40 (± tail·2^-P)."""
+    """`gaussTail`: 2·I ± tail·2^-P (2^-40 by default)."""
     return Ival(2 * i.lo - tail, 2 * i.hi + tail)
 
 

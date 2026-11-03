@@ -120,8 +120,7 @@ def firstOf (b : Base) (S : Ival) (c : Col1) (r : Row) : List Ival :=
 /-- The gates of one check (`two_step.gates` but the output's), the inverses the formulas take, and the channel
 boxes' containing the formulas' parameter enclosures. -/
 def checkGates (b : Base) (S : Ival) (c : Col1) (r : Row) (k : Col2) (B1 B2 B3 B4 : List Ival) : Bool :=
-  c.v0.pos && r.omega.pos && leOne r.omega && r.F.hiLt 1 && leOne r.disp2 && (envOf c k).hiLt 8 && b.beta.pos &&
-    leOne b.beta && S.pos && decide (S.hi ≤ (Ival.ofRat (7 / 4) (7 / 4)).hi) && b.q.invOk && b.beta.invOk &&
+  r.omega.pos && leOne r.omega && r.F.hiLt 1 && leOne r.disp2 && (envOf c k).hiLt 8 && S.pos && decide (S.hi ≤ (Ival.ofRat (7 / 4) (7 / 4)).hi) && b.q.invOk && b.beta.invOk &&
     (Ival.sqrt c.v0).invOk && (Ival.sqrt r.omega).invOk && (Ival.mul b.beta (Ival.sqrt r.omega)).invOk &&
     (Ival.mulNat (Ival.sqrt c.v0) 2).invOk && boxSub [b.beta, S] B1 && boxSub [S, b.q, c.C, c.Q, c.D] B2 &&
     boxSub (firstOf b S c r ++ [r.tau, r.eps]) B3 && boxSub (firstOf b S c r ++ [k.k0, k.kh, k.Q2, k.mB, k.mN]) B4
@@ -206,9 +205,9 @@ theorem check_sound (hS : ChannelSound) (hS2 : Channel2Sound) {b : Base} (hb : b
   subst hc hr hk
   obtain ⟨hq, hβ, hα0, hχ⟩ := hb
   simp only [checkGates, Bool.and_eq_true, decide_eq_true_eq] at hg
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, g2⟩, g3⟩, g4⟩, g5⟩, g6⟩, -⟩, -⟩, g9⟩, g10⟩, g11⟩, g12⟩, g13⟩, g14⟩, g15⟩, g16⟩,
-    hb1⟩, hb2⟩, hb3⟩, hb4⟩ := hg
-  have hs0 : 0 < s := Ival.pos_sound g9 hs
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨g1, g2⟩, g3⟩, g4⟩, g5⟩, g6⟩, g7⟩, g8⟩, g9⟩, g10⟩, g11⟩, g12⟩, g13⟩, hb1⟩, hb2⟩, hb3⟩,
+    hb4⟩ := hg
+  have hs0 : 0 < s := Ival.pos_sound g6 hs
   have hs4 : s ≤ 7 / 4 := by
     have h := hs.2
     have h' : (S.hi : ℝ) / 2 ^ P ≤ ((Ival.ofRat (7 / 4) (7 / 4)).hi : ℝ) / 2 ^ P := by
@@ -218,7 +217,7 @@ theorem check_sound (hS : ChannelSound) (hS2 : Channel2Sound) {b : Base} (hb : b
   have hsne : s ≠ 0 := hs0.ne'
   have habs : |s| ≤ 7 / 4 := (abs_of_pos hs0).trans_le hs4
   have hv := residual_variance_pos hsne
-  obtain ⟨hec, heq, hed, hiq, hsq⟩ := ledger2_mem hq g11
+  obtain ⟨hec, heq, hed, hiq, hsq⟩ := ledger2_mem hq g8
   -- the first column
   have m1 := hS _ _ _ h1 _ (inBox_of_sub (l := [beta, s]) (.cons hβ (.cons hs .nil)) hb1)
     [cInt beta s, qInt beta s, dInt beta s] (by
@@ -262,10 +261,10 @@ theorem check_sound (hS : ChannelSound) (hS2 : Channel2Sound) {b : Base} (hb : b
     (Ival.mem_mul mem_t1 hn) hLe
   have hω : (rowOf b S c r1.total).omega.Mem (omega s) := by
     rw [omega, div_eq_mul_inv]
-    exact Ival.memAt_sub hS11 (Ival.mem_mul (Ival.mem_sq hrho) (Ival.mem_inv hβ g12))
+    exact Ival.memAt_sub hS11 (Ival.mem_mul (Ival.mem_sq hrho) (Ival.mem_inv hβ g9))
   have hα : (rowOf b S c r1.total).disp2.Mem (disp2 s) := Ival.mem_mul hs (Ival.memAt_sub Ival.mem_one hF)
-  have hα1 := leOne_sound g5 hα
-  have hω1 : omega s ≤ 1 := (abs_le.mp (leOne_sound g3 hω)).2
+  have hα1 := leOne_sound g4 hα
+  have hω1 : omega s ≤ 1 := (abs_le.mp (leOne_sound g2 hω)).2
   -- the second column
   set r := rowOf b S c r1.total
   obtain ⟨p0, p1, p2, p3, p4⟩ := reg2_col s hα1 hω1
@@ -292,18 +291,18 @@ theorem check_sound (hS : ChannelSound) (hS2 : Channel2Sound) {b : Base} (hb : b
     exact Ival.memAt_sub hkh (Ival.mem_mul (Ival.mem_mul hC hiq) hk0)
   have hl0 : (col2Of b S c r c2.total).ell0.Mem (ell0 s) := by
     rw [ell0, div_eq_mul_inv, div_eq_mul_inv]
-    exact Ival.memAt_sub (Ival.memAt_add (Ival.mem_mul hmB (Ival.mem_inv hβ g12)) (Ival.mem_mul hs hk0))
-      (Ival.mem_mul (Ival.mem_mul hrho hmN) (Ival.mem_inv (Ival.mem_mul hβ (Ival.mem_sqrt hω)) g15))
+    exact Ival.memAt_sub (Ival.memAt_add (Ival.mem_mul hmB (Ival.mem_inv hβ g9)) (Ival.mem_mul hs hk0))
+      (Ival.mem_mul (Ival.mem_mul hrho hmN) (Ival.mem_inv (Ival.mem_mul hβ (Ival.mem_sqrt hω)) g12))
   have hl1 : (col2Of b S c r c2.total).ell1.Mem (ell1 s) := by
     rw [ell1, div_eq_mul_inv]
-    exact Ival.memAt_add (Ival.mem_mul hmN (Ival.mem_inv (Ival.mem_sqrt hω) g14)) (Ival.mem_mul hα hkh)
+    exact Ival.memAt_add (Ival.mem_mul hmN (Ival.mem_inv (Ival.mem_sqrt hω) g11)) (Ival.mem_mul hα hkh)
   set k := col2Of b S c r c2.total
   have hE : (envOf c k).Mem (|kperp s| / Real.sqrt (sigmaSq s) + |ell0 s| + |ell1 s|) := by
     rw [div_eq_mul_inv]
-    exact Ival.memAt_add (Ival.memAt_add (Ival.mem_mul (mem_absHull hkp) (Ival.mem_inv (Ival.mem_sqrt hv0) g13))
+    exact Ival.memAt_add (Ival.memAt_add (Ival.mem_mul (mem_absHull hkp) (Ival.mem_inv (Ival.mem_sqrt hv0) g10))
       (mem_absHull hl0)) (mem_absHull hl1)
   have henv : |kperp s| / Real.sqrt (sigmaSq s) + |ell0 s| + |ell1 s| < 8 := by
-    simpa using Ival.hiLt_sound g6 hE
+    simpa using Ival.hiLt_sound g5 hE
   -- the output
   have m4 := hS2 _ _ _ h4 _ (inBox_of_sub
     (l := [s, q, beta, C s, Q s, D s, F s, rho s, S11 s, k0 s, kh s, Q2 s, mB s, mN s])
@@ -314,21 +313,19 @@ theorem check_sound (hS : ChannelSound) (hS2 : Channel2Sound) {b : Base} (hb : b
       exact reg2_fin hsne habs hα1 henv) (computes_fin _)
   have hkp2 : (Ival.mul (absHull k.kperp) (Ival.inv (Ival.mulNat (Ival.sqrt c.v0) 2))).Mem
       (|kperp s| / (2 * Real.sqrt (sigmaSq s))) := by
-    have h := Ival.mem_mul (mem_absHull hkp) (Ival.mem_inv (Ival.memAt_mulNat (Ival.mem_sqrt hv0) 2) g16)
+    have h := Ival.mem_mul (mem_absHull hkp) (Ival.mem_inv (Ival.memAt_mulNat (Ival.mem_sqrt hv0) 2) g13)
     rwa [show |kperp s| * (Real.sqrt (sigmaSq s) * ((2 : ℕ) : ℝ))⁻¹ = |kperp s| / (2 * Real.sqrt (sigmaSq s)) by
       push_cast
       ring] at h
-  refine ⟨by simpa using Ival.hiLt_sound g4 hF, Ival.pos_sound g2 hω, mem_widen (forall₂_nth m4 0 _ rfl)
+  refine ⟨by simpa using Ival.hiLt_sound g3 hF, Ival.pos_sound g1 hω, mem_widen (forall₂_nth m4 0 _ rfl)
     (Ival.memAt_add (Ival.mem_mul mem_t0 (Ival.memAt_add hn (mem_absHull hα)))
       (Ival.mem_mul mem_t1 (Ival.memAt_add (Ival.memAt_add hkp2 (mem_absHull hl0)) (mem_absHull hl1))))
     (final_ledger approx_two_step hsne)⟩
 
 /-! ### The whole certificate -/
 
-/-- The K gates (`two_step.k_gates`): 7829/10⁴ < K < 7832/10⁴, and 1/K at least 1/15000 inside J. -/
-def kGates (K : Ival) : Bool :=
-  K.loGt (7829 / 10000) && K.hiLt (7832 / 10000) && K.hiLt (14685000 / 18750979) &&
-    K.loGt (117435000 / 149992171)
+/-- The K gate (`two_step.k_gates`): 1/K at least 1/15000 inside J (so 7829/10⁴ < K < 7832/10⁴). -/
+def kGates (K : Ival) : Bool := K.hiLt (14685000 / 18750979) && K.loGt (117435000 / 149992171)
 
 /-- The output gates (`two_step.gates`'s "f2"): f₂(7/5) < 1, f₂(7/4) > 1, f₂ < 49/50 on J. -/
 def outGates (lo hi J : Ival) : Bool := lo.hiLt 1 && hi.loGt 1 && J.hiLt (49 / 50)
@@ -343,7 +340,7 @@ theorem bounds_of_checks {b : Base} (hb : b.Mem) (hK : kGates b.K = true) {flo f
     (hJ : ∀ s ∈ Icc (1250 / 979 : ℝ) (10000 / 7829), F s < 1 ∧ 0 < omega s ∧ fJ.Mem (f2 s))
     (hout : outGates flo fhi fJ = true) : TwoStepBounds := by
   simp only [kGates, outGates, Bool.and_eq_true] at hK hout
-  obtain ⟨⟨-, hK1⟩, hK2⟩ := hK
+  obtain ⟨hK1, hK2⟩ := hK
   obtain ⟨⟨ho1, ho2⟩, ho3⟩ := hout
   have hKm := K_mem hb
   refine ⟨by simpa using Ival.loGt_sound hK2 hKm, by simpa using Ival.hiLt_sound hK1 hKm, fun η hη => ?_,

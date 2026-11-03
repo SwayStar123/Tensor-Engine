@@ -38,7 +38,7 @@ def test_base_contains_oracle(run):
 
 def test_every_gate_passes(run):
     bs, checks, ok = run
-    assert ts.k_gates(bs.K) == {"K bracket": True, "1/K inside J": True}
+    assert ts.k_gates(bs.K) == {"1/K inside J": True}
     assert {ch.name: [k for k, v in ch.gates.items() if not v] for ch in checks} == {n: [] for n in ts.CHECKS}
     assert all(ts.margin(ch.name, ch.m["f2"]) >= ts.MARGIN for ch in checks)
     assert ok
@@ -46,12 +46,12 @@ def test_every_gate_passes(run):
 
 def test_node_checks_pass():
     """The Python mirror of `fineNodeOk` passes at every node Check/Nodes.lean checks (49 blocks of 16), and the
-    tolerances cover the node tolerances plus the interpolation slacks and the tails; looser node tolerances are
-    needed for no node (a node check that cannot fail is no check: halving the d tolerance fails some)."""
+    tolerances cover the node tolerances plus the interpolation slacks and the tails; either node check can fail
+    (halving the tanh or the d tolerance fails some node)."""
     assert ts.node_slack_ok()
     assert all(ts.node_ok(j) for j in range(-(-ts.NODES // 16) * 16))
-    tight = (ts.NODE_TOL[0], ts.NODE_TOL[1] / 2)
-    assert not all(ts.node_ok(j, tight) for j in range(ts.NODES))
+    for tight in ((ts.NODE_TOL[0] / 2, ts.NODE_TOL[1]), (ts.NODE_TOL[0], ts.NODE_TOL[1] / 2)):
+        assert not all(ts.node_ok(j, tight) for j in range(ts.NODES)), tight
 
 
 @pytest.mark.parametrize("name", list(ts.CHECKS))
@@ -158,9 +158,9 @@ def tiles_1d(chunks) -> bool:
     return edge == q4.X_ROOT[1]
 
 
-def tiles_2d(top: q4.Node) -> bool:
-    """The split tree halves each cell at its midpoint, and its claimed subtrees, in order, are disjoint cells of the
-    root whose areas add up to the root's."""
+def tiling_2d(top: q4.Node) -> dict:
+    """The split tree is rooted at the root cell and halves each cell at its midpoint (so its claimed subtrees are
+    disjoint), and the claimed subtrees' areas add up to the root's (no unclaimed leaf above the chunks)."""
     def halves(nd):
         a, b, c, d = nd.r
         if nd.dir == "x":
@@ -172,12 +172,20 @@ def tiles_2d(top: q4.Node) -> bool:
             return nd.claim is not None or not nd.kids
         return all(k.r == h and sound(k) for k, h in zip(nd.kids, halves(nd)))
 
-    rects = [c.r for c in q4.chunks_of(top)]
-    disjoint = all(a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2]
-                   for i, a in enumerate(rects) for b in rects[:i])
-    area = sum((b - a) * (d - c) for a, b, c, d in rects)
+    area = sum((b - a) * (d - c) for a, b, c, d in (c.r for c in q4.chunks_of(top)))
     r = q4.ROOT
-    return top.r == r and sound(top) and disjoint and area == (r[1] - r[0]) * (r[3] - r[2])
+    return {"root": top.r == r, "sound": sound(top), "area": area == (r[1] - r[0]) * (r[3] - r[2])}
+
+
+def tiles_2d(top: q4.Node) -> bool:
+    return all(tiling_2d(top).values())
+
+
+def unclaim_first(nd: q4.Node) -> q4.Node:
+    """The tree with its first claimed subtree replaced by an unclaimed leaf."""
+    if nd.claim is not None:
+        return nd._replace(dir=None, kids=(), claim=None)
+    return nd._replace(kids=(unclaim_first(nd.kids[0]),) + nd.kids[1:])
 
 
 def test_every_channel_tiles_its_domain(run):
@@ -188,14 +196,16 @@ def test_every_channel_tiles_its_domain(run):
 
 
 def test_tiling_checks_fail_on_a_gap_and_an_overlap(run):
-    """The checks can fire: a dropped chunk or a shifted start fails a 1-D channel, a dropped subtree a 2-D one."""
+    """The checks can fire: a dropped chunk or a shifted start fails a 1-D channel; a 2-D one fails `sound` with a
+    subtree in place of its sibling and `area` alone with an unclaimed leaf above the chunks."""
     bs, checks, _ = run
     chans = cert.channels(bs, checks)
     one = next(c for c in chans if not ts.plane(c.prog, len(c.box)) and len(c.part) > 1)
     assert not tiles_1d(one.part[1:]) and not tiles_1d(one.part[:-1])
     assert not tiles_1d([one.part[0]._replace(start=1)] + one.part[1:])
     two = next(c for c in chans if ts.plane(c.prog, len(c.box)) and c.part.dir is not None)
-    assert not tiles_2d(two.part._replace(kids=(two.part.kids[0],) * 2))
+    assert not tiling_2d(two.part._replace(kids=(two.part.kids[0],) * 2))["sound"]
+    assert tiling_2d(unclaim_first(two.part)) == {"root": True, "sound": True, "area": False}
 
 
 def test_emitted_cert_files_are_current(run):

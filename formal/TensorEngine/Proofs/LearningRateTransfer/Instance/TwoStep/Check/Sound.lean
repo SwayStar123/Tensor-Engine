@@ -29,7 +29,7 @@ def Computes2 (p : List Instr) (ks : List ℕ) (ρ : ℝ → ℕ → ℝ) (gs : 
 
 /-- A channel over [0, 8] certified by `chunkOk1` encloses ∫ g dγ for every parameter vector ρ in the box and all
 even continuous g with |g x| ≤ 32 (1 + x²) whose products with φ the main part's output slots compute at the
-prelude's outputs (the tail 2^−32 of `gauss2`). -/
+prelude's outputs (the tail 2^−32 of `gaussTail 32`). -/
 def ChannelSound : Prop :=
   ∀ (sp : Split) (box : List Ival) (ch : Channel), Channel.Ok4 sp box ch → ∀ ρ : ℕ → ℝ, InBox box ρ →
     ∀ gs : List (ℝ → ℝ), (∀ g ∈ gs, Continuous g ∧ (∀ x, g (-x) = g x) ∧ ∀ x, |g x| ≤ 32 * (1 + x ^ 2)) →
@@ -292,15 +292,6 @@ theorem flat2Of_mem {f : ℝ → ℝ → ℝ} (hf : Continuous (Function.uncurry
 
 /-! ### Lists -/
 
-lemma forall₂_forall {α β γ : Type} {R : γ → α → β → Prop} {S : γ → Prop} :
-    ∀ {as : List α} {bs : List β}, as.length = bs.length → (∀ y, S y → List.Forall₂ (R y) as bs) →
-      List.Forall₂ (fun a b => ∀ y, S y → R y a b) as bs
-  | [], [], _, _ => .nil
-  | _ :: _, _ :: _, hl, h => .cons (fun y hy => (List.forall₂_cons.mp (h y hy)).1)
-    (forall₂_forall (by simpa using hl) fun y hy => (List.forall₂_cons.mp (h y hy)).2)
-  | [], _ :: _, hl, _ => absurd hl (by simp)
-  | _ :: _, [], hl, _ => absurd hl (by simp)
-
 lemma forall₂_imp {α β : Type} {R S : α → β → Prop} :
     ∀ {as : List α} {bs : List β}, List.Forall₂ R as bs → (∀ a ∈ as, ∀ b, R a b → S a b) → List.Forall₂ S as bs
   | _, _, .nil, _ => .nil
@@ -357,55 +348,10 @@ theorem chunk4Sum_mem {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks 
       ((hc k hk).intervalIntegrable _ _)]
     exact Ival.memAt_add hI hJ
 
-/-- Contiguous chunks whose claims enclose their integrals: the claims sum to enclosures of the integrals from a
-to 8. -/
-theorem chainSum_mem {ks : List ℕ} {f : ℕ → ℝ → ℝ} (hc : ∀ k ∈ ks, Continuous (f k)) :
-    ∀ (cs : List Chunk) (a : ℕ) {Is : List Ival}, chainSum ks a cs = some Is →
-      (∀ c ∈ cs, List.Forall₂ (fun k (J : Ival) => J.Mem (∫ x in pt c.start..pt (lastPt c.start c.pts), f k x))
-        ks c.claim) →
-      List.Forall₂ (fun k (I : Ival) => I.Mem (∫ x in pt a..8, f k x)) ks Is
-  | [], a, Is, h, _ => by
-    simp only [chainSum] at h
-    split_ifs at h with ha
-    obtain rfl := (Option.some_inj.mp h).symm
-    have h8 : pt a = 8 := by
-      rw [pt_nat, ha]
-      norm_num [Window.Check.G]
-    refine forall₂_map_same.mpr fun k _ => ?_
-    rw [h8, intervalIntegral.integral_same]
-    exact Ival.mem_zero
-  | c :: cs, a, Is, h, hcs => by
-    simp only [chainSum] at h
-    split_ifs at h with ha
-    obtain ⟨K, hK, rfl⟩ := Option.map_eq_some_iff.mp h
-    have hrest := chainSum_mem hc cs _ hK fun c' hc' => hcs c' (List.mem_cons_of_mem _ hc')
-    rw [← ha]
-    refine forall₂_zipWith (fun k hk I J hI hJ => ?_) (hcs c List.mem_cons_self) hrest
-    rw [← intervalIntegral.integral_add_adjacent_intervals ((hc k hk).intervalIntegrable _ _)
-      ((hc k hk).intervalIntegrable _ _)]
-    exact Ival.memAt_add hI hJ
-
-/-- The Gaussian expectation from an enclosure of twice the half-domain integral and the tail 2^−32. -/
-lemma mem_gauss2 {I : Ival} {v E : ℝ} (hI : I.Mem v) (hE : |E - 2 * v| ≤ 2 ^ (-32 : ℤ)) : (gauss2 I).Mem E := by
-  have h32 : (Ival.pow2 (P - 32) : ℝ) / 2 ^ P = 2 ^ (-32 : ℤ) := by
-    simp only [Ival.pow2_eq, P]
-    norm_num
-  obtain ⟨h1, h2⟩ := abs_le.mp hE
-  constructor
-  · simp only [gauss2, Int.cast_sub, Int.cast_mul, sub_div, h32]
-    have := hI.1
-    push_cast
-    rw [mul_div_assoc]
-    generalize (2 : ℝ) ^ (-32 : ℤ) = c at h1 ⊢
-    generalize (I.lo : ℝ) / 2 ^ P = l at this ⊢
-    linarith
-  · simp only [gauss2, Int.cast_add, Int.cast_mul, add_div, h32]
-    have := hI.2
-    push_cast
-    rw [mul_div_assoc]
-    generalize (2 : ℝ) ^ (-32 : ℤ) = c at h2 ⊢
-    generalize (I.hi : ℝ) / 2 ^ P = u at this ⊢
-    linarith
+/-- The tail 2^−32 of the two-step channels at precision P. -/
+lemma tail32 : (Ival.pow2 (P - 32) : ℝ) / 2 ^ P = 2 ^ (-32 : ℤ) := by
+  simp only [Ival.pow2_eq, P]
+  norm_num
 
 /-! ### The main part's parameters -/
 
@@ -552,9 +498,9 @@ theorem channelSound : ChannelSound := by
   case h_2 => exact absurd hchain (by decide)
   rename_i I hI
   refine boxSub_forall₂ (f := fun g : ℝ → ℝ => ∫ x, g x ∂γ) (List.forall₂_map_right_iff.mpr (forall₂_comb
-    (fun k g hgm J hkg hJ => ?_) hden (chainSum_mem hcont ch.chunks 0 hI hclaims))) hchain
+    (fun k g hgm J hkg hJ => ?_) hden (chainSum_mem hcont ch.chunks 0 hI fun c hc => by simpa only [pt_nat] using hclaims c hc))) hchain
   rw [show denote sp.main k (sp.args ρ []) = fun x => g x * gaussianPDFReal 0 1 x from funext hkg] at hJ
-  refine mem_gauss2 (by simpa [pt] using hJ) ((gaussian_tail_poly (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2
+  refine mem_gaussTail (by simpa using hJ) (tail32 ▸ (gaussian_tail_poly (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2
     (by norm_num)).trans tail_poly_eight_le)
 
 
@@ -614,7 +560,7 @@ theorem channel2Sound : Channel2Sound := by
     norm_num [Rect.root, pt, gridPow, Ival.pow2_eq, Window.Check.G]
   rw [rectInt, h8.1, h8.2.1, h8.2.2.1, h8.2.2.2, hk, ← setIntegral_rect (hgc g hgm) (by norm_num)
     (by norm_num)] at hJ
-  exact mem_gauss2 hJ ((gaussian_tail_poly₂ (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2 (by norm_num)).trans
+  exact mem_gaussTail hJ (tail32 ▸ (gaussian_tail_poly₂ (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2 (by norm_num)).trans
     tail_poly₂_eight_le)
 
 end TensorEngine.LearningRateTransfer.Instance.TwoStep.Check

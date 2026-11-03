@@ -27,10 +27,7 @@ as inverses (one instance of each), and closes each output's equation up to asso
 by `ring_nf` where it needs distributivity (the first row's merged terms). -/
 macro "bridgeSplit" sp:ident : tactic => `(tactic| (
   simp only [List.forall₂_cons, List.forall₂_nil_left_iff, and_true, $sp:ident, Split.args, pdf_mul_pdf]
-  dsimp only [denote, Ops.run, Ops.step, Ops.slot, Slots.push, Slots.get, SlotTree.get, valOps, Nat.reduceAdd,
-    Nat.reduceSub, Nat.reduceMul, Nat.reduceDiv, Nat.reduceBEq, Bool.cond_true, Bool.cond_false, Option.bind_some,
-    Option.elim_some, List.length_cons, List.length_nil, List.map, List.cons_append, List.nil_append,
-    List.append_nil, params]
+  dsimp_denote [List.map, List.cons_append, List.nil_append, List.append_nil, params]
   simp only [List.getD_cons_zero, List.getD_cons_succ, cInt, qInt, dInt, innerV, outerInt, rhoInt, s11Int, tauInt,
     epsInt, tiltW, tiltD, tiltB, tiltXi, tiltZeta, mixC, mixC2, rawV0, rowMu, rowJ, rowV, rowA, colK0Int, colKhInt,
     colMBInt, colMNInt, colGInt, colMean, colScale, colU1, rawOmega, finInt, mixG, mixM, mixGj, mixR,

@@ -243,6 +243,14 @@ def valOps (ρ : ℕ → ℝ) (x : ℝ) : Ops ℝ where
 def denote (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (x : ℝ) : ℝ :=
   ((valOps ρ x).run p [] 0).elim 0 fun st => (valOps ρ x).slot st p.length k
 
+/-- Unfolds `denote` of a concrete program to its slots' real expressions (with the further definitions given). -/
+syntax "dsimp_denote" " [" Lean.Parser.Tactic.simpLemma,* "]" : tactic
+
+macro_rules
+  | `(tactic| dsimp_denote [$xs,*]) => `(tactic| dsimp only [denote, Ops.run, Ops.step, Ops.slot, Slots.push,
+      Slots.get, SlotTree.get, valOps, Nat.reduceAdd, Nat.reduceSub, Nat.reduceMul, Nat.reduceDiv, Nat.reduceBEq,
+      Bool.cond_true, Bool.cond_false, Option.bind_some, Option.elim_some, List.length_cons, List.length_nil, $xs,*])
+
 /-- A real 2-jet: value, first derivative and half the second derivative. -/
 structure RJ where
   v : ℝ

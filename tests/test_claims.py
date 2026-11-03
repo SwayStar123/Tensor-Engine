@@ -389,16 +389,20 @@ def _check_library_proofs(area: str, library: str, found: dict[str, frozenset[st
 
 
 def test_other_library_proofs_are_roots_of_their_library_only():
-    """Each non-default library's axiom checks are roots of it in formal/lakefile.toml, and the default library never
-    imports them (nor the proofs they check), so `lake build` does not build the certificates."""
+    """Each non-default library's axiom checks are roots of it in formal/lakefile.toml and its proof file exists;
+    the modules only that library reaches hold its axiom check, its proof and more (the certificate), so `lake build`
+    builds none of them."""
     assert OTHER_LIBRARIES      # the mechanism is exercised
     libs = {lib["name"]: lib.get("roots", [lib["name"]])
             for lib in tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))["lean_lib"]}
     default = reachable_project_modules(FORMAL, libs[DEFAULT_LIBRARY])
     for area, library in OTHER_LIBRARIES:
         stem = claims.proof_stem(area, library)
+        assert (FORMAL / "TensorEngine" / "Proofs" / f"{stem}.lean").is_file()
         assert f"TensorEngine.Axioms.{stem}" in libs[library]
-        assert {f"TensorEngine.Axioms.{stem}", f"TensorEngine.Proofs.{stem}"}.isdisjoint(default)
+        own = reachable_project_modules(FORMAL, libs[library]) - default
+        checks = {f"TensorEngine.Axioms.{stem}", f"TensorEngine.Proofs.{stem}"}
+        assert checks < own, (library, sorted(checks - own))
 
 
 @requires_lean

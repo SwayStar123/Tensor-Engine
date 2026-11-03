@@ -374,6 +374,8 @@ WIDTH = 120
 
 def wrap(head: str, items: list[str], tail: str, indent: str = "    ") -> str:
     """head + items joined by ", " + tail, wrapped at WIDTH."""
+    if not items:
+        return head + tail
     lines, cur = [], head
     for k, item in enumerate(items):
         piece = item + (tail if k == len(items) - 1 else ",")

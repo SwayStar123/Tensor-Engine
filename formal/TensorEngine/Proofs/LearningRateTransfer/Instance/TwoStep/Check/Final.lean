@@ -39,11 +39,13 @@ def stages (S : Ival) (c1 r : Channel) (c2 : Channel2) : Col1 × Row × Col2 :=
 
 /-- The gates of a check. -/
 def checkAt (S : Ival) (c1 r : Channel) (c2 : Channel2) (B1 B2 B3 B4 : List Ival) : Bool :=
-  checkGates base S (stages S c1 r c2).1 (stages S c1 r c2).2.1 (stages S c1 r c2).2.2 B1 B2 B3 B4
+  let (c, rr, k) := stages S c1 r c2
+  checkGates base S c rr k B1 B2 B3 B4
 
 /-- The f₂ enclosure of a check. -/
 def f2At (S : Ival) (c1 r : Channel) (c2 f : Channel2) : Ival :=
-  f2Of (stages S c1 r c2).1 (stages S c1 r c2).2.1 (stages S c1 r c2).2.2 f.total
+  let (c, rr, k) := stages S c1 r c2
+  f2Of c rr k f.total
 
 /-- The checks' s-enclosures (`two_step.CHECKS`). -/
 def sLo : Ival := Ival.ofRat (7 / 5) (7 / 5)
@@ -63,23 +65,20 @@ def certGates : Bool :=
 
 theorem cert_gates : certGates = true := by decide +kernel
 
-/-- `TwoStepBounds` from the soundness of the channel checks. -/
-theorem two_step_bounds_of_sound (hS : ChannelSound) (hS2 : Channel2Sound) : TwoStepBounds := by
+/-- The two-step certificate's bounds. -/
+theorem two_step_bounds : TwoStepBounds := by
   have h := cert_gates
   simp only [certGates, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨hB, hK⟩, hlo⟩, hhi⟩, hJ⟩, hout⟩ := h
-  have hb := base_sound hS q2Ch_ok beta2Ch_ok alphaCh_ok chiCh_ok hB
+  have hb := base_sound channelSound q2Ch_ok beta2Ch_ok alphaCh_ok chiCh_ok hB
   refine bounds_of_checks hb hK
-    (check_sound hS hS2 hb lo_col1_ok lo_row_ok lo_col2_ok lo_fin_ok rfl rfl rfl hlo
+    (check_sound channelSound channel2Sound hb lo_col1_ok lo_row_ok lo_col2_ok lo_fin_ok rfl rfl rfl hlo
       (by simpa [sLo] using Ival.mem_rat (7 / 5)))
-    (check_sound hS hS2 hb hi_col1_ok hi_row_ok hi_col2_ok hi_fin_ok rfl rfl rfl hhi
+    (check_sound channelSound channel2Sound hb hi_col1_ok hi_row_ok hi_col2_ok hi_fin_ok rfl rfl rfl hhi
       (by simpa [sHi] using Ival.mem_rat (7 / 4)))
-    (fun s hs => check_sound hS hS2 hb J_col1_ok J_row_ok J_col2_ok J_fin_ok rfl rfl rfl hJ
+    (fun s hs => check_sound channelSound channel2Sound hb J_col1_ok J_row_ok J_col2_ok J_fin_ok rfl rfl rfl hJ
       (Ival.mem_ofRat ((by norm_num : ((1250 / 979 : ℚ) : ℝ) = 1250 / 979).trans_le hs.1)
         (hs.2.trans_eq (by norm_num)))) hout
-
-/-- The two-step certificate's bounds. -/
-theorem two_step_bounds : TwoStepBounds := two_step_bounds_of_sound channelSound channel2Sound
 
 end TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 

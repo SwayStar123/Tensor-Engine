@@ -177,14 +177,11 @@ def chunkOk2 (sp : Split) (box : List Ival) (c : Chunk2) : Bool :=
 
 /-! ### Channels -/
 
-/-- 2·I ± 2^−32: a Gaussian expectation from its integral over the half domain, 2^−32 bounding the tail of the
-two-step integrands (envelopes 32(1 + x²) and 32(1 + x² + y²)). -/
-def gauss2 (I : Ival) : Ival := ⟨2 * I.lo - Ival.pow2 (P - 32), 2 * I.hi + Ival.pow2 (P - 32)⟩
-
-/-- #90's chunks are contiguous over [0, 8] and their claims give `total`, with the tail 2^−32. -/
+/-- #90's chunks are contiguous over [0, 8] and their claims give `total`, with the tail 2^−32 of the two-step
+integrands (envelope 32(1 + x²)). -/
 def Channel.chain4Ok (ks : List ℕ) (ch : Channel) : Bool :=
   match chainSum ks 0 ch.chunks with
-  | some I => boxSub (I.map gauss2) ch.total
+  | some I => boxSub (I.map (gaussTail 32)) ch.total
   | none => false
 
 /-- A #90 channel over [0, 8] certified by `chunkOk1`. -/
@@ -196,10 +193,10 @@ structure Channel2 where
   part : Part2
   total : List Ival
 
-/-- The chunks tile the plane and their claims give `total`. -/
+/-- The chunks tile the plane and their claims give `total`, with the tail 2^−32 (envelope 32(1 + x² + y²)). -/
 def Channel2.chainOk (ch : Channel2) : Bool :=
   match ch.part.sum with
-  | some I => boxSub (I.map gauss2) ch.total
+  | some I => boxSub (I.map (gaussTail 32)) ch.total
   | none => false
 
 /-- A channel of the plane is certified by `chunkOk2`. -/
