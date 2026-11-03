@@ -15,6 +15,7 @@ from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.damping import damping
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Count, Reduction
+from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import newton_schulz_polynomial
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import orthogonalise
@@ -31,7 +32,7 @@ from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_s
                                       take_unreached)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from .tp_checks import (GAIN, LOWER, UPPER, assert_muon_spectra, flat_failures, limit_vs_finite, linear_cubic,
+from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, flat_failures, limit_vs_finite, linear_cubic,
                         log_slope, participation, record_muon)
 from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
                         mlp_unequal_sides, mlp_zero_readout, unit)
@@ -103,7 +104,7 @@ def test_damped_muon_series_is_newton_schulz_at_true_scale(grow, gap):
 
 
 def _damped_hyper(eps):
-    transform = SimpleNamespace(momentum_filter=lambda betas: (1.0, 0.0, 0.0))
+    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)))
     return SimpleNamespace(transform=transform, betas=(0.0, 0.0), eps=eps, lr=Scalar(0.1, Fraction(0)),
                            mult=Scalar(1.0, Fraction(0)))
 
@@ -284,16 +285,25 @@ def test_four_adam_steps_of_a_deep_transformer_match_the_executed_network():
     rules = parameterize(d, ADAM)
     tokens, targets = _tf_data()
     ratios = {"depth": 4.0}
-    lims = [LimitModel(g, d, rules, ADAM, TF_BASE, {"stream": 1}, ratios, base_lr=0.02, virtual=128, sample=32,
-                       seed=s).train(tokens, targets, 4) for s in range(2)]
-    fins = [finite_trace(g, d, rules, ADAM, TF_BASE, {"width": 16.0, **ratios}, tokens, targets, 4,
-                         base_depth={"stream": 1}, base_lr=0.02, seed=s) for s in range(3)]
-    assert all(0 < tr.fill < 0.1 for tr in lims)
-    for name in ("res_attn", "res_mlp"):
-        keys = [(name, layer) for layer in range(4)]
-        lim = math.sqrt(sum((tr.values[4][k] - tr.values[3][k]).value_rms(16) ** 2 for tr in lims for k in keys)
-                        / (2 * 4))
-        fin = math.sqrt(sum(rms(f["values"][4][k] - f["values"][3][k]) ** 2 for f in fins for k in keys) / (3 * 4))
+    names = ("res_attn", "res_mlp")
+
+    def limit_sq(seed):                                             # its own scope: the run is freed on return
+        tr = LimitModel(g, d, rules, ADAM, TF_BASE, {"stream": 1}, ratios, base_lr=0.02, virtual=128, sample=32,
+                        seed=seed).train(tokens, targets, 4)
+        assert 0 < tr.fill < 0.1
+        return {name: [(tr.values[4][(name, layer)] - tr.values[3][(name, layer)]).value_rms(16) ** 2
+                       for layer in range(4)] for name in names}
+
+    def finite_sq(seed):
+        f = finite_trace(g, d, rules, ADAM, TF_BASE, {"width": 16.0, **ratios}, tokens, targets, 4,
+                         base_depth={"stream": 1}, base_lr=0.02, seed=seed)
+        return {name: [rms(f["values"][4][(name, layer)] - f["values"][3][(name, layer)]) ** 2 for layer in range(4)]
+                for name in names}
+    lims, fins = [limit_sq(s) for s in range(2)], [finite_sq(s) for s in range(3)]
+    lim_sq = {name: sum(x for r in lims for x in r[name]) for name in names}
+    fin_sq = {name: sum(x for r in fins for x in r[name]) for name in names}
+    for name in names:
+        lim, fin = math.sqrt(lim_sq[name] / (2 * 4)), math.sqrt(fin_sq[name] / (3 * 4))
         assert abs(fin / lim - 1) < 0.08, (name, fin, lim)
 
 
@@ -437,6 +447,18 @@ def test_zero_init_readout_learns_features_from_step_two():
     assert all("from step 1" in r.verdict for r in bad if r.step == 0)
 
 
+def test_rows_read_from_the_transient_orders_name_their_assumption():
+    """A "TP smaller" row annotated with the engine's order (`onset.orders`) rests on `TRANSIENT_PROPAGATION`; a run
+    whose rows read none of them names nothing."""
+    from tensor_engine.onset import TRANSIENT_PROPAGATION
+
+    rows = _verdicts(mlp_zero_readout(), SGD, MLP_BASE, lr=0.5)
+    annotated = [r for r in rows if r.verdict.startswith("TP smaller") and "engine" in r.verdict]
+    assert annotated and all(r.note == TRANSIENT_PROPAGATION.name for r in annotated)
+    assert all(TRANSIENT_PROPAGATION.name not in r.note for r in rows if r not in annotated)
+    assert all(TRANSIENT_PROPAGATION.name not in r.note for r in _verdicts(mlp(depth=3, act="tanh"), SGD, MLP_BASE))
+
+
 def _tf_data():
     gen = torch.Generator().manual_seed(0)
     return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)
@@ -557,7 +579,7 @@ def test_participation_slope_reads_the_flat_null(seed):
 
 def test_momentum_history_breaks_the_per_direction_polar_premise_from_step_two(monkeypatch):
     """Every first-step Muon gradient of the MLP's limit is polar (`spectrum_status`); from step 2 the momentum history
-    over the same batch adds directions below a^-K (findings 2026-10-25), so `ORTHOGONAL_SATURATED_BRANCH`'s
+    over the same batch adds directions below a^-K (findings 2026-10-25), so `orthogonal_saturated_branch`'s
     per-direction premise fails for the hidden (grown) and the one-growing-side (explicit) matrices. Pinned."""
     record = record_muon(monkeypatch)
     graph = mlp(depth=2)
@@ -590,7 +612,7 @@ def test_newton_schulz_core_runs_both_branches_of_a_flat_spectrum():
         eye = torch.eye(r, dtype=torch.float64)
         out = newton_schulz_core(eye, eye, eye)
         assert torch.allclose(out, eye * newton_schulz_polynomial(r ** -0.5), atol=1e-12)
-        assert LOWER <= out[0, 0].item() <= UPPER
+        assert LO <= out[0, 0].item() <= HI
     eye = torch.eye(2, dtype=torch.float64)
     for r in (1e7, 1e8, 1e9):
         s = r ** -0.5

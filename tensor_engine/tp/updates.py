@@ -29,8 +29,8 @@ from ..calculus import Transform
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS     # Muon's quintic, as executed
 from .nulltest import Resolution
 from .claim_bridge import sum_power
-from .series import (Origin, Scalar, Series, WINDOW, derivation_origin, odd_product, par_merge, par_mul, product_origin,
-                     sum_origin)
+from .series import (Families, Origin, Scalar, Series, WINDOW, derivation_origin, odd_product, par_merge, par_mul,
+                     product_origin, sum_origin)
 
 
 @dataclass
@@ -55,7 +55,7 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         best = e if best is None else max(best, e)
     if best is None:
         return None
-    ds, xs, pd, px, dd, dx, origins = [], [], None, None, frozenset(), frozenset(), []
+    ds, xs, pd, px, dd, dx, origins = [], [], None, None, Families(), Families(), []
     for d, x in pairs:
         if d.is_zero or x.is_zero or d.lead + x.lead != best:
             continue
@@ -320,7 +320,7 @@ class AdamPairs:
     cols: torch.Tensor | None = None
     par_d: dict | None = None
     par_x: dict | None = None
-    dependencies: frozenset = frozenset()
+    dependencies: Families = Families()
 
     def __post_init__(self):
         self.cols = torch.randperm(self.c_in, generator=self.gen)[:min(self.sample, self.c_in)]

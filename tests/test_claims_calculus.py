@@ -13,15 +13,18 @@ import pytest
 import torch
 
 from tensor_engine import Mono, calculus
+from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import Envelope
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
 from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                                  ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS, ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM,
-                                  SIGN_STEP, SPECTRAL_ENTRY_SCALE)
-from tensor_engine import dual
+                                  MAX_NORM_STEP, NEWTON_SCHULZ_BAND, ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS,
+                                  ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
+from tensor_engine import dual, max_norm
 from tensor_engine.dual import Dual
-from tests.patching import patch_claim
+from tensor_engine.max_norm import bound
+from tensor_engine.unit_ball import UnitBall
+from tests.patching import patch_claim, without_facts
 
 F = Fraction
 ONE = Mono()
@@ -49,7 +52,8 @@ def _scalar(claim, **inputs):
 
 def test_every_claim_of_the_area_is_covered_here():
     names = {c.name for c in CALCULUS.CLAIMS}
-    assert names == {"rank_one_frobenius", "spectral_entry_scale", "dual_step", "flat_singular_value", "gram_eigenvalue",
+    assert names == {"rank_one_frobenius", "spectral_entry_scale", "dual_step", "max_norm_step", "tangent_duality",
+                     "flat_singular_value", "gram_eigenvalue",
                      "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "sign_step", "sgd_momentum",
                      "adam_damping", "orthogonal_damping", "kronecker_damping", "graft_norm", "rotated_rank_one",
                      "rotated_damping"}
@@ -70,7 +74,10 @@ def test_identity_and_elementwise_entries(g):
     assert Elementwise().entry(g, N, N) == _scalar(ADAM_STEP_BOUND, grad=g) == ONE
     assert Elementwise(damped=False).entry(g, N, N) == _scalar(SIGN_STEP, grad=g) == ONE
     assert Elementwise().eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) == g
-    assert Elementwise(power=2).eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) * 2     # Adafactor: eps1 added to v
+    assert Elementwise(power=2).eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) * 2     # eps1 added to g^2
+    assert Elementwise(power=2, moment="factored").eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) * 2   # Adafactor
+    assert Elementwise(moment="block").eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g)                   # Adam-mini
+    assert Elementwise(moment="factored").entry(g, N, N) == _scalar(ADAM_STEP_BOUND, grad=g) == ONE
     assert Elementwise(damped=False).eps(g, N, N) is None
 
 
@@ -263,6 +270,27 @@ def test_soap_rank_one_rotation_model():
     assert torch.allclose(QL @ signs @ QR.T, torch.outer(a / a.norm(), b / b.norm()), atol=1e-9)
 
 
+def test_rotated_rank_one_reads_its_proved_fact(monkeypatch):
+    """The rank-one two-sided step's aligned structure is `rotated_rank_one`'s own-eigenbasis fact: without it the rule
+    falls back to the sign structure."""
+    rank_one, full = Rotated(True, True), Rotated(True, True, rank="full")
+    assert rank_one.structure is Structure.ALIGNED
+    fact = "own_eigenbasis_sign_step_is_unit_rank_one"
+    patch_claim(monkeypatch, calculus, "ROTATED_RANK_ONE",
+                without_facts(ROTATED_RANK_ONE, fact))
+    assert rank_one.structure is Structure.SIGN
+    assert full.structure is Structure.FLAT                          # the full-rank reading is not this claim's
+
+
+def test_blocked_rotated_rank_one_is_not_read_as_the_unit_rank_one_step(monkeypatch):
+    """The fact is about unblocked two-sided rotation: blocked SOAP on its own eigenbases keeps the general (sign)
+    reading even though the fact is present."""
+    blocked = Rotated(True, True, block=(Mono.of(width=F(1, 2)), ONE))
+    assert "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts
+    assert blocked.structure is Structure.SIGN
+    assert Rotated(True, True).structure is Structure.ALIGNED
+
+
 def test_grafting_keeps_the_norm_of_the_first_transform():
     """`graft_norm`: ||(||A||_F / ||B||_F) B||_F = ||A||_F."""
     gen = torch.Generator().manual_seed(10)
@@ -286,6 +314,45 @@ def test_dual_entries_and_eps(g, fans):
     assert sign.entry(g, ONE, ONE) == ONE and sign.eps(g, ONE, ONE) is None
 
 
+@pytest.mark.parametrize("shape", [(7, 3), (3, 7), (4, 4)])
+def test_tangent_duality_holds_for_the_executed_projection_and_balls(shape):
+    """`tangent_duality` on the executed code (`tangent.normal`, `UnitBall`), at a W off the manifold: each executed
+    normal part N has the claim's form, W S (tall Stiefel) or S W (wide) with S symmetric ((a), (e)), diag(c) W (per-row
+    sphere, (c)), W diag(c) (per-column) or c W (Frobenius) ((e)); what it leaves of A is tangent ((b), (d), (e)), so N
+    drops out of the pairing with it (<N, A> = 0, (i)'s premise); every point of each executed ball pairs with X at
+    most the dual value <X, lmo(X)> ((g), (h); the matrix ball is `dual_step`'s)."""
+    from tensor_engine.tangent import normal
+    generator = torch.Generator().manual_seed(5)
+    w, a, g = (torch.randn(*shape, generator=generator, dtype=torch.float64) for _ in range(3))
+
+    def check(n, form, tangency):
+        torch.testing.assert_close(n, form, rtol=0, atol=1e-12)
+        assert tangency(a - n).abs().max() < 1e-12
+        assert math.isclose(((g - n) * (a - n)).sum().item(), (g * (a - n)).sum().item(), rel_tol=1e-12)
+
+    n = normal(w, "stiefel", "matrix", "in")(a)
+    if shape[0] >= shape[1]:
+        s = torch.linalg.lstsq(w, n).solution
+        check(n, w @ s, lambda t: w.T @ t + t.T @ w)
+    else:
+        s = torch.linalg.lstsq(w.T, n.T).solution.T
+        check(n, s @ w, lambda t: w @ t.T + t @ w.T)
+    torch.testing.assert_close(s, s.T, rtol=0, atol=1e-12)
+    n = normal(w, None, "row", "in")(a)
+    check(n, w * ((n * w).sum(1, keepdim=True) / (w * w).sum(1, keepdim=True)), lambda t: (w * t).sum(1))
+    n = normal(w, None, "row", "out")(a)
+    check(n, w * ((n * w).sum(0, keepdim=True) / (w * w).sum(0, keepdim=True)), lambda t: (w * t).sum(0))
+    n = normal(w, None, "matrix", "in")(a)
+    check(n, w * ((n * w).sum() / (w * w).sum()), lambda t: (w * t).sum())
+    for ball in (UnitBall("matrix", (0.5, -0.5)), UnitBall("columns", (0.5, 0.0)), UnitBall("rows", (0.0, -0.5)),
+                 UnitBall("entries")):
+        dual = (g * ball.lmo(g)).sum().item()
+        assert math.isclose(ball.norm(ball.lmo(g)), 1.0, rel_tol=1e-12)
+        for _ in range(20):
+            b = ball.project(3 * torch.randn(*shape, generator=generator, dtype=torch.float64))
+            assert ball.norm(b) <= 1 + 1e-12 and (g * b).sum().item() <= dual * (1 + 1e-12)
+
+
 def test_executed_dual_singular_values_are_the_claims():
     """`dual_step`'s singular values sqrt(m / n): the executed spectral step's within Newton-Schulz's band (a 12 x 20
     Gaussian's spectrum is far from 0), a column's and a row's exactly."""
@@ -297,6 +364,44 @@ def test_executed_dual_singular_values_are_the_claims():
     row = Dual(kind="rows").execute(g[:1], {}, 1, (0.9, 0.99), 1e-12)
     assert math.isclose(torch.linalg.svdvals(column).item(), math.sqrt(12), rel_tol=1e-9)
     assert math.isclose(torch.linalg.svdvals(row).item(), math.sqrt(1 / 20), rel_tol=1e-9)
+
+
+@pytest.mark.parametrize("ball", [UnitBall("rows", (0.0, -0.5)), UnitBall("columns", (0.5, 0.0))],
+                         ids=["rows", "columns"])
+def test_the_damped_line_step_is_the_claimed_approximate_maximiser(ball):
+    """`max_norm_step` (h) on the executed `UnitBall.lmo` with eps: in the ball and <X, L> >= (1 - gamma) ||X||_*,
+    gamma = eps / (mu + eps), mu the smallest nonzero line norm (a zero line in X); equal when every nonzero line has
+    norm mu, so gamma is not loose."""
+    generator = torch.Generator().manual_seed(2)
+    x = torch.randn(6, 5, generator=generator, dtype=torch.float64)
+    x.select(ball.axis ^ 1, 0).zero_()          # one zero line
+    eps = 0.3
+    for x in (x, x / x.norm(dim=ball.axis, keepdim=True).clamp_min(1e-300) * 0.7):
+        lines = x.norm(dim=ball.axis)
+        mu = lines[lines > 0].min().item()
+        step = ball.lmo(x, eps)
+        assert ball.norm(step) <= 1 + 1e-12
+        value, bound = (x * step).sum().item(), (1 - eps / (mu + eps)) * ball.dual(x).item()
+        assert value >= bound * (1 - 1e-12)
+        assert math.isclose(value, bound, rel_tol=1e-12) == bool(torch.allclose(lines[lines > 0], lines.max()))
+
+
+# the four forms of a use norm on a (rows, cols) view, unit scales; lines: 0 columns, 1 rows
+_OP, _COLUMN, _ROW, _ENTRY = UnitBall("matrix"), UnitBall("columns"), UnitBall("rows"), UnitBall("entries")
+
+
+@pytest.mark.parametrize("rows,cols", FANS)
+def test_use_norm_bounds_are_the_claims_square_roots_of_counts(rows, cols):
+    """`max_norm.bound` on exponents: the bounds that need no count are the scales' ratio (1); the rest are
+    `max_norm_step`'s reading of one count: a line's length, the number of lines, or rows x cols."""
+    def root(size):
+        return _scalar(MAX_NORM_STEP, size=size)
+    view = (rows, cols)
+    assert bound(_ENTRY, _OP, view, view) == bound(_COLUMN, _OP, view, view) == bound(_ROW, _ROW, view, view) == ONE
+    assert bound(_COLUMN, _ENTRY, view, view) == bound(_COLUMN, _ROW, view, view) == root(rows) == rows / 2
+    assert bound(_ROW, _COLUMN, view, view) == root(cols)
+    assert bound(_OP, _COLUMN, view, view) == root(cols) and bound(_OP, _ROW, view, view) == root(rows)
+    assert bound(_OP, _ENTRY, view, view) == root(rows + cols)
 
 
 # ---------------------------------------------------------------- (b) the transforms compute from the claims
@@ -311,19 +416,27 @@ def test_identity_and_elementwise_entries_come_from_their_claims(monkeypatch):
     _patch(monkeypatch, "SGD_MOMENTUM", SGD_MOMENTUM, grad=2)
     assert Identity().entry(g, N, N) == g * 2
     _patch(monkeypatch, "ADAM_STEP_BOUND", ADAM_STEP_BOUND, grad=1)
-    assert Elementwise().entry(g, N, N) == g
+    assert Elementwise().entry(g, N, N) == g == Elementwise(power=2, moment="factored").entry(g, N, N)
     assert Elementwise(damped=False).entry(g, N, N) == ONE          # the sign claim is separate
     _patch(monkeypatch, "SIGN_STEP", SIGN_STEP, grad=1)
     assert Elementwise(damped=False).entry(g, N, N) == g
     _patch(monkeypatch, "ADAM_DAMPING", ADAM_DAMPING, grad=3)
     assert Elementwise().eps(g, N, N) == g * 3
     assert Elementwise(power=2).eps(g, N, N) == g * 6
+    assert Elementwise(power=2, moment="factored").eps(g, N, N) == g * 6
 
 
 def test_dual_comes_from_its_claim(monkeypatch):
     fi, fo = N, Mono.of(width=F(1, 2))
     patch_claim(monkeypatch, dual, "DUAL_STEP", _with_terms(DUAL_STEP, _coefs(DUAL_STEP, fan_out=1, fan_in=0)))
     assert Dual(kind="spectral", fan_in=fi, fan_out=fo).entry(ONE, ONE, ONE) == fo + (fi.min(fo) - fi - fo) / 2
+
+
+def test_use_norm_bounds_come_from_their_claim(monkeypatch):
+    rows, cols = N, Mono.of(width=F(1, 2))
+    patch_claim(monkeypatch, max_norm, "MAX_NORM_STEP", _with_terms(MAX_NORM_STEP, _coefs(MAX_NORM_STEP, size=1)))
+    view = (rows, cols)
+    assert bound(_COLUMN, _ENTRY, view, view) == rows and bound(_OP, _ENTRY, view, view) == rows + cols
 
 
 # needs rule integration
@@ -363,7 +476,6 @@ def test_kronecker_comes_from_its_claims(monkeypatch):
 def test_rotated_and_grafted_come_from_their_claims(monkeypatch):
     g, fi, fo = Mono.of(width=-1), N, Mono.of(width=F(1, 2))
     _patch(monkeypatch, "SPECTRAL_ENTRY_SCALE", SPECTRAL_ENTRY_SCALE, sing=1, rank=1, fan_in=-1, fan_out=-1)
-    assert Rotated(True, True).entry(g, fi, fo) == -(fi + fo)           # r = 1 (ROTATED_RANK_ONE reading)
     assert Rotated(True, True, rank="full").entry(g, fi, fo) == fi.min(fo) - fi - fo
     monkeypatch.undo()
     _patch(monkeypatch, "GRAFT_NORM", GRAFT_NORM, norm_entry=2)
@@ -392,12 +504,14 @@ def _sides(t, fi, fo):
 @pytest.mark.parametrize("g,fans", list(itertools.product(GRADS, FANS)))
 def test_rotated_eps_is_the_rotated_damping_reading(g, fans):
     """`Rotated.eps` (rank one, any sides / spread / block) is the claim's reading: g + rotated_out/2 + rotated_in/2;
-    `Rotated.entry` off the two-sided spread-0 case is minus the collected norm (grad = 1)."""
+    `Rotated.entry` is minus the collected norm (grad = 1): two-sided at spread 0, the unit rank-one step's entries
+    (`rotated_rank_one`, the r = 1, sing = 1 case of `spectral_entry_scale`)."""
     fi, fo = fans
     for t in ROTATIONS:
         assert t.eps(g, fi, fo) == _scalar(ROTATED_DAMPING, grad=g, **_sides(t, fi, fo)), t
-        if not (t.left and t.right and t._spreads == (0, 0)):
-            assert t.entry(g, fi, fo) == -_scalar(ROTATED_DAMPING, grad=ONE, **_sides(t, fi, fo)), t
+        assert t.entry(g, fi, fo) == -_scalar(ROTATED_DAMPING, grad=ONE, **_sides(t, fi, fo)), t
+    unit = _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=ONE, fan_in=fi, fan_out=fo)
+    assert Rotated(True, True).entry(g, fi, fo) == unit
 
 
 def test_executed_soap_first_step_damping():
@@ -438,6 +552,7 @@ def test_rotated_eps_comes_from_its_claim(monkeypatch):
     changed = _with_terms(ROTATED_DAMPING, _coefs(ROTATED_DAMPING, rotated_out=1, rotated_in=F(1, 4)))
     patch_claim(monkeypatch, calculus, "ROTATED_DAMPING", changed)
     assert Rotated(True, True).eps(g, fi, fo) == g + fo + fi / 4
+    assert Rotated(True, True).entry(g, fi, fo) == -(fo + fi / 4)
     assert Rotated(True, False).eps(g, fi, fo) == g + fo
     assert Rotated(True, False).entry(g, fi, fo) == -fo
     assert Rotated(False, True, spread=F(1, 2)).eps(g, fi, fo) == g + fi / 8
@@ -513,10 +628,13 @@ def _quintic(t, k):
 
 
 def test_executed_newton_schulz_orbit_and_band():
-    """`spectral_entry_scale` (second part): the executed `orthogonalise` maps normalised singular values t by the
-    quintic's k-th iterate with min(3^k t, 17/25) <= p^k(t) <= min(3.4445^k t, 121/100); with 3^k t_min >= 17/25
-    every t in [t_min, 1] is in the band; ||O||_F^2 lies between (17/25)^2 #{in band} and (121/100)^2 #{s != 0}."""
+    """`spectral_entry_scale` (second part, constants lo, hi, g read from the claim): the executed `orthogonalise` maps
+    normalised singular values t by the quintic's k-th iterate with min(g^k t, lo) <= p^k(t) <= min(3.4445^k t, hi);
+    with g^k t_min >= lo every t in [t_min, 1] is in the band; ||O||_F^2 lies between lo^2 #{in band} and
+    hi^2 #{s != 0}; a flat spectrum is in the band at 5 steps up to r = delta^-2 (delta of `newton_schulz_band`)."""
     from tensor_engine.torch_optim import orthogonalise
+    band_lo, band_hi, growth = (float(SPECTRAL_ENTRY_SCALE.value(k)) for k in ("lo", "hi", "growth"))
+    assert all(SPECTRAL_ENTRY_SCALE.value(k) == NEWTON_SCHULZ_BAND.value(k) for k in ("lo", "hi", "growth"))
     m, n, r = 40, 30, 30
     U, V = _semi_orthogonal(m, r, 21), _semi_orthogonal(n, r, 22)
     s = torch.logspace(-6, 0, r, dtype=torch.float64)
@@ -529,22 +647,25 @@ def test_executed_newton_schulz_orbit_and_band():
             assert torch.allclose(U @ torch.diag(out) @ V.T, O, atol=1e-12)
             t = s / (s.norm() + eps)
             assert torch.allclose(out, _quintic(t, k), atol=1e-12)
-            lo = torch.minimum(3.0 ** k * t, torch.full_like(t, 17 / 25))
-            hi = torch.minimum(3.4445 ** k * t, torch.full_like(t, 121 / 100))
+            lo = torch.minimum(growth ** k * t, torch.full_like(t, band_lo))
+            hi = torch.minimum(3.4445 ** k * t, torch.full_like(t, band_hi))
             assert torch.all(out >= lo - 1e-12) and torch.all(out <= hi + 1e-12)
-            tmin = (17 / 25) / 3.0 ** k
+            tmin = band_lo / growth ** k
             band = t >= tmin
-            assert torch.all(out[band] >= 17 / 25 - 1e-12) and torch.all(out[band] <= 121 / 100 + 1e-12)
+            assert band.any() and not band.all()
+            assert torch.all(out[band] >= band_lo - 1e-12) and torch.all(out[band] <= band_hi + 1e-12)
             frob = O.pow(2).sum().item()
             in_band = int(((s > 0) & (s >= tmin * (s.norm() + eps))).sum())
-            assert (17 / 25) ** 2 * in_band <= frob * (1 + 1e-12)
-            assert frob <= (121 / 100) ** 2 * int((s != 0).sum()) * (1 + 1e-12)
-    # flat spectrum of rank r: t = r^-1/2; five steps keep it in the band only while 3^5 / sqrt(r) >= 17/25
-    for rank in (10 ** 3, 10 ** 5, 10 ** 7):
+            assert band_lo ** 2 * in_band <= frob * (1 + 1e-12)
+            assert frob <= band_hi ** 2 * int((s != 0).sum()) * (1 + 1e-12)
+    # flat spectrum of rank r: t = r^-1/2, in the band after five steps for r <= delta^-2 (proved threshold)
+    r_max = int(NEWTON_SCHULZ_BAND.value("delta") ** -2)
+    assert growth ** 5 * r_max ** -0.5 >= band_lo
+    for rank in (10 ** 3, 10 ** 5, r_max, 10 ** 7):
         out = _quintic(rank ** -0.5, 5)
         assert out <= 3.4445 ** 5 * rank ** -0.5 + 1e-12
-        if 3 ** 5 * rank ** -0.5 >= 17 / 25:
-            assert 17 / 25 <= out <= 121 / 100
+        if rank <= r_max:
+            assert band_lo <= out <= band_hi
     assert _quintic(1e-7 ** 0.5, 5) < 0.2                     # r = 1e7: far below 1 (exponent -rank/2 at fixed k)
 
 
@@ -586,9 +707,7 @@ def test_marchenko_pastur_knee_and_nesterov_effective_sample_range():
     assert below_status.effective_rank_fraction > above_status.effective_rank_fraction + 0.15
 
     mu, length, width = 0.95, 32, 64
-    a, c, r = Orthogonal(momentum=mu).momentum_filter(None)
-    token_weights = torch.cat([torch.tensor([a], dtype=torch.float64),
-                               c * r ** torch.arange(1, length, dtype=torch.float64)])
+    token_weights = torch.tensor(Orthogonal(momentum=mu).momentum_filter(None)(np.arange(length)), dtype=torch.float64)
     effective_per_batch = token_weights.square().sum().square() / token_weights.pow(4).sum()
     generator = torch.Generator().manual_seed(7)
 

@@ -1,0 +1,120 @@
+/- Complete convergence versus almost-sure convergence under a coupling. The Tensor Programs master theorem is proved in probability at each width `n` on its own space
+`(Ω n, μ n)`. Almost-sure statements need a coupling. We show:
+
+* under any coupling `W n : Ω' → Ω n` with law `μ n`, complete convergence
+  (`∑ μ n (bad n) < ∞`) gives almost-sure convergence (first Borel–Cantelli);
+* under Yang's independent product coupling `Measure.infinitePi μ`, the two are equivalent
+  (second Borel–Cantelli). -/
+import Mathlib.MeasureTheory.Order.Group.Lattice
+import Mathlib.Probability.BorelCantelli
+import Mathlib.Probability.ProductMeasure
+
+open MeasureTheory ProbabilityTheory Filter Set
+open scoped ENNReal Topology
+
+namespace TensorEngine.ProgramsAS
+
+section AnyCoupling
+
+variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+  {Ω' : Type*} [MeasurableSpace Ω']
+
+/-- First Borel–Cantelli under any coupling; no measurability of `A n` is needed. -/
+theorem ae_eventually_of_summable {A : ∀ n, Set (Ω n)} (hA : ∑' n, μ n (A n) ≠ ∞)
+    (P : Measure Ω') (W : ∀ n, Ω' → Ω n) (hW : ∀ n, Measurable (W n))
+    (hlaw : ∀ n, P.map (W n) = μ n) :
+    ∀ᵐ ω ∂P, ∀ᶠ n in atTop, W n ω ∉ A n := by
+  have hle : ∀ n, P (W n ⁻¹' A n) ≤ μ n (A n) := fun n => by
+    rw [← hlaw n]
+    exact Measure.le_map_apply (hW n).aemeasurable _
+  refine ae_eventually_notMem (s := fun n => W n ⁻¹' A n) ?_
+  exact ne_top_of_le_ne_top hA (ENNReal.tsum_le_tsum hle)
+
+/-- Complete convergence implies almost-sure convergence under any coupling. -/
+theorem ae_tendsto_of_summable {X : ∀ n, Ω n → ℝ} {c : ℝ}
+    (hX : ∀ ε > 0, ∑' n, μ n {ω | ε ≤ |X n ω - c|} ≠ ∞)
+    (P : Measure Ω') (W : ∀ n, Ω' → Ω n) (hW : ∀ n, Measurable (W n))
+    (hlaw : ∀ n, P.map (W n) = μ n) :
+    ∀ᵐ ω ∂P, Tendsto (fun n => X n (W n ω)) atTop (𝓝 c) := by
+  have hk : ∀ k : ℕ, ∀ᵐ ω ∂P, ∀ᶠ n in atTop, |X n (W n ω) - c| < 1 / ((k : ℝ) + 1) := by
+    intro k
+    have hpos : (0 : ℝ) < 1 / ((k : ℝ) + 1) := by positivity
+    filter_upwards [ae_eventually_of_summable (hX _ hpos) P W hW hlaw] with ω hω
+    filter_upwards [hω] with n hn
+    simpa using hn
+  filter_upwards [ae_all_iff.2 hk] with ω hω
+  rw [Metric.tendsto_atTop]
+  intro ε hε
+  obtain ⟨k, hk⟩ := exists_nat_one_div_lt hε
+  obtain ⟨N, hN⟩ := eventually_atTop.1 (hω k)
+  exact ⟨N, fun n hn => (Real.dist_eq _ _ ▸ (hN n hn).trans hk)⟩
+
+end AnyCoupling
+
+section ProductCoupling
+
+variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+  [∀ n, IsProbabilityMeasure (μ n)]
+
+/-- Coordinate events are independent under the product measure. -/
+theorem iIndepSet_coord {A : ∀ n, Set (Ω n)} (hA : ∀ n, MeasurableSet (A n)) :
+    iIndepSet (fun n => {ω : ∀ n, Ω n | ω n ∈ A n}) (Measure.infinitePi μ) := by
+  have hm : ∀ n, MeasurableSet {ω : ∀ n, Ω n | ω n ∈ A n} := fun n =>
+    (measurable_pi_apply n) (hA n)
+  rw [iIndepSet_iff_meas_biInter hm]
+  intro s
+  have : ⋂ i ∈ s, {ω : ∀ n, Ω n | ω i ∈ A i} = Set.pi (s : Set ℕ) A := by
+    ext ω
+    simp
+  rw [this, Measure.infinitePi_pi μ (fun i _ => hA i)]
+  refine Finset.prod_congr rfl fun i _ => ?_
+  rw [← Measure.infinitePi_map_eval μ i, Measure.map_apply (measurable_pi_apply i) (hA i)]
+  rfl
+
+/-- Second Borel–Cantelli under the independent product coupling: a.s. eventual avoidance of the
+bad sets is equivalent to complete convergence. -/
+theorem summable_iff_ae_product {A : ∀ n, Set (Ω n)} (hA : ∀ n, MeasurableSet (A n)) :
+    (∀ᵐ ω ∂(Measure.infinitePi μ), ∀ᶠ n in atTop, ω n ∉ A n) ↔ ∑' n, μ n (A n) ≠ ∞ := by
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · by_contra hs
+    have hm : ∀ n, MeasurableSet {ω : ∀ n, Ω n | ω n ∈ A n} := fun n =>
+      (measurable_pi_apply n) (hA n)
+    have hsum : ∑' n, Measure.infinitePi μ {ω : ∀ n, Ω n | ω n ∈ A n} = ∞ := by
+      rw [← hs]
+      refine tsum_congr fun n => ?_
+      rw [← Measure.infinitePi_map_eval μ n,
+        Measure.map_apply (measurable_pi_apply n) (hA n)]
+      rfl
+    have h1 := measure_limsup_eq_one hm (iIndepSet_coord hA) hsum
+    have h0 : Measure.infinitePi μ (limsup (fun n => {ω : ∀ n, Ω n | ω n ∈ A n}) atTop) = 0 := by
+      rw [ae_iff] at h
+      convert h using 2
+      ext ω
+      simp [mem_limsup_iff_frequently_mem, Filter.Frequently]
+    rw [h0] at h1
+    exact zero_ne_one h1
+  · exact ae_eventually_of_summable h _ (fun n (ω : ∀ n, Ω n) => ω n) (fun n => measurable_pi_apply n)
+      (fun n => Measure.infinitePi_map_eval μ n)
+
+/-- Almost-sure convergence under the product coupling is equivalent to complete convergence. -/
+theorem ae_tendsto_product_iff {X : ∀ n, Ω n → ℝ} (hX : ∀ n, Measurable (X n)) {c : ℝ} :
+    (∀ᵐ ω ∂(Measure.infinitePi μ), Tendsto (fun n => X n (ω n)) atTop (𝓝 c)) ↔
+      ∀ ε > 0, ∑' n, μ n {ω | ε ≤ |X n ω - c|} ≠ ∞ := by
+  refine ⟨fun h ε hε => ?_, fun h => ?_⟩
+  · have hmeas : ∀ n, MeasurableSet {ω | ε ≤ |X n ω - c|} := fun n =>
+      measurableSet_le measurable_const (((hX n).sub_const c).abs)
+    rw [← summable_iff_ae_product hmeas]
+    filter_upwards [h] with ω hω
+    have := (Metric.tendsto_atTop.1 hω) ε hε
+    obtain ⟨N, hN⟩ := this
+    filter_upwards [eventually_ge_atTop N] with n hn
+    have := hN n hn
+    rw [Real.dist_eq] at this
+    simp only [not_le]
+    exact this
+  · exact ae_tendsto_of_summable h _ (fun n (ω : ∀ n, Ω n) => ω n) (fun n => measurable_pi_apply n)
+      (fun n => Measure.infinitePi_map_eval μ n)
+
+end ProductCoupling
+
+end TensorEngine.ProgramsAS

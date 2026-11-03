@@ -17,9 +17,9 @@ from fractions import Fraction
 import torch
 
 from tensor_engine import derive_for, parameterize
-from tensor_engine.calculus import FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, Orthogonal
+from tensor_engine.calculus import FLAT_SPECTRUM, Orthogonal, orthogonal_saturated_branch
+from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, spectrum_status
-from tensor_engine.step_constants import rank_cap_constants
 from tensor_engine import newton_schulz
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import EngineOptimizer
@@ -131,8 +131,7 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
 
 # ----- Muon's executed limit spectrum ---------------------------------------------------------------------------------
 
-UPPER, LOWER, EDGE = (float(c) for c in rank_cap_constants())    # claims.muon_rank_cap: s >= EDGE maps into
-POLAR_BAND = (LOWER, UPPER)                                       # [LOWER, UPPER] after the executed K >= 5 steps
+DELTA, LO, HI = (float(NEWTON_SCHULZ_BAND.value(k)) for k in ("delta", "lo", "hi"))  # s >= DELTA maps into [LO, HI]
 
 
 def linear_cubic() -> float:
@@ -180,7 +179,7 @@ class MuonCall:
 
     @property
     def lifted(self) -> torch.Tensor:
-        return (self.update >= LOWER) & (self.update <= UPPER)
+        return (self.update >= LO) & (self.update <= HI)
 
 
 def participation(g: torch.Tensor) -> float:
@@ -238,12 +237,12 @@ def record_muon(monkeypatch) -> MuonRecord:
         finally:
             state["ratio"] = None
 
-    def spied_direction(self, group, st, g):
+    def spied_direction(self, group, st, g, weight):
         if state["ratio"] is None:
             raise RuntimeError("record_muon: an EngineOptimizer step outside `finite.finite_trace`")
         state["matrix"] = (group["name"].rsplit("__", 1)[0], st["t"])
         try:
-            return direction(self, group, st, g)
+            return direction(self, group, st, g, weight)
         finally:
             state["matrix"] = None
 
@@ -275,16 +274,16 @@ def record_muon(monkeypatch) -> MuonRecord:
 
 
 def assert_muon_spectra(record: MuonRecord, steps: int) -> dict[int, set[str]]:
-    """Every limit Muon update went through Newton-Schulz at every step, lifts each normalised gradient value >= EDGE
-    into the polar band (claims.muon_rank_cap) and maps every value to at most a^K times itself. Neither says the
+    """Every limit Muon update went through Newton-Schulz at every step, lifts each normalised gradient value >= DELTA
+    into the polar band (claims.newton_schulz_band) and maps every value to at most a^K times itself. Neither says the
     values are comparable (`flat_failures` does). Returns, per step, the kinds of matrix with a value below a^-K, where
-    the per-direction polar premise (`calculus.ORTHOGONAL_SATURATED_BRANCH`) fails."""
+    the per-direction polar premise (`calculus.orthogonal_saturated_branch`) fails."""
     assert record.skipped == []
     calls = record.calls
     assert {c.step for c in calls} == set(range(1, steps + 1))
     for c in calls:
         roundoff = math.sqrt(c.terms * torch.finfo(c.update.dtype).eps) * float(c.update.abs().max())
-        assert bool(c.lifted[c.gradient >= EDGE].all()), c
+        assert bool(c.lifted[c.gradient >= DELTA].all()), c
         assert bool((c.update <= GAIN * c.gradient + roundoff).all()), c
     return {t: {c.kind for c in calls if c.step == t and not c.polar} for t in range(1, steps + 1)}
 
@@ -315,4 +314,4 @@ def flat_failures(record: MuonRecord, graph, optimizer) -> dict[tuple[str, int],
 def assert_engine_polar(derivation):
     """Every trained matrix's rule states the polar branch the limit runs at step 1."""
     matrices = [name for name, r in derivation.params.items() if r.param.is_matrix and r.param.trainable]
-    assert matrices and all(ORTHOGONAL_SATURATED_BRANCH in derivation.param_stated[name] for name in matrices)
+    assert matrices and all(orthogonal_saturated_branch() in derivation.param_stated[name] for name in matrices)

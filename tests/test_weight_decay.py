@@ -11,8 +11,8 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine import (ADAM, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere, UnitInit, derive_for,
-                           parameterize, sde)
+from tensor_engine import (ADAFACTOR, ADAM, ADEMAMIX, MARS, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere,
+                           UnitInit, derive_for, parameterize, sde)
 from tensor_engine import calculus
 from tensor_engine import Envelope, solve
 from tensor_engine.exponents import mono_max, mono_min
@@ -20,7 +20,7 @@ from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_
 from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.walk import decay_correlation_factor, lag_correlation
+from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.patching import patch_claim
 
@@ -202,8 +202,8 @@ def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction,
     torch.manual_seed(1729)
     eta, wd, size = 0.01, 1.0, 64
     weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
-    kwargs = {"betas": (momentum, 0.99)} if direction == "adam" else {"momentum": momentum}
-    opt = EngineOptimizer([{"params": [weight], "lr": eta, "weight_decay": wd,
+    betas, kwargs = ((momentum, 0.99), {}) if direction == "adam" else ((0.9, 0.99), {"momentum": momentum})
+    opt = EngineOptimizer([{"betas": betas, "params": [weight], "lr": eta, "weight_decay": wd,
                             "direction": direction, "sphere": False, "out_ndim": 1}], **kwargs)
     transform = opt.param_groups[0]["transform"]
     betas = opt.param_groups[0]["betas"]
@@ -230,8 +230,8 @@ def test_adam_ema_correlation_closed_form():
     """Adam's EMA filter has rho_d = beta1^d and the finite geometric expression for K_a."""
     a, beta = 0.97, 0.9
     transform = calculus.group_transform({"direction": "adam"})
-    kappa, r = lag_correlation(*transform.momentum_filter((beta, 0.99)))
-    assert (kappa, r) == pytest.approx((1.0, beta))
+    rho = transform.momentum_filter((beta, 0.99)).autocorrelation()
+    assert rho.taps == (1.0,) and len(rho.tails) == 1 and rho.tails[0] == pytest.approx((1.0, beta))
     closed = (1 + a * beta) / (1 - a * beta)
     numeric = 1 + 2 * sum((a * beta) ** d for d in range(1, 10000))
     assert closed == pytest.approx(numeric, rel=1e-14)
@@ -242,9 +242,9 @@ def test_adam_ema_correlation_closed_form():
     (calculus.ADAM, (True, True, True, True)),
     (calculus.SGD, (True, True, True, True)),
     (calculus.LION, (True, True, True, True)),
-    # The calculus models Adafactor's factored transform but does not execute it; torch groups would run different
-    # (entrywise) semantics, so none are plain executable steps.
-    (calculus.ADAFACTOR, (False, False, False, False)),
+    # Factored and block second moments read row / column statistics: not entrywise, so EngineOptimizer runs them.
+    (ADAFACTOR, (False, False, False, False)),
+    (calculus.ADAM_MINI, (False, False, False, False)),
     (calculus.MUON, (False, False, True, False)),
     (calculus.SHAMPOO, (False, False, True, False)),
     (calculus.SHAMPOO2, (False, False, True, False)),
@@ -266,6 +266,8 @@ def test_adam_ema_correlation_closed_form():
      (False, False, True, False)),
     (calculus.Chain(calculus.Grafted(calculus.Orthogonal(), calculus.Orthogonal())),
      (False, False, True, False)),
+    (ADEMAMIX, (False, False, False, False)),
+    (MARS, (False, False, False, False)),
 ], ids=lambda value: value.name if isinstance(value, calculus.Optimizer) else None)
 def test_plain_step_matches_each_optimizer_geometry(opt, expected):
     from tensor_engine import Graph
@@ -283,7 +285,7 @@ def test_plain_step_matches_each_optimizer_geometry(opt, expected):
         assert rules[name].plain_step is plain, name
         transform = opt.transform_for(r.param, r.geometry)
         assert (opt.manifold_for(r.param, r.geometry) is None
-                and transform.executable and transform.entrywise) is plain, name
+                and transform.plain_step) is plain, name
 
 
 def test_rule_requires_plain_step_and_frozen_rules_have_no_step():

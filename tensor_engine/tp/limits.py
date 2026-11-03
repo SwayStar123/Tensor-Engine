@@ -3,7 +3,7 @@
 A `LimitRule` says how a parameter trained by one transform changes in `program.LimitModel`: a grown matrix (both
 sides grow: `program.GrownMatrix`, updated through its gradient factors) or an explicitly stored one (at most one
 growing side: a series of arrays). Momentum enters as the transform's own filter on the gradient sequence
-(`Transform.momentum_filter`: h_0 = a, h_k = c r^k), applied to the stored gradient history. Validation tooling:
+(`Transform.momentum_filter`, a `linear_filter.Filter`), applied to the stored gradient history. Validation tooling:
 only the transforms with a rule here (SGD, Adam, Muon) can be run in the limit.
 """
 from __future__ import annotations
@@ -13,14 +13,8 @@ from fractions import Fraction
 
 import torch
 
-from .series import Scalar, Series, par_merge, sum_origin
+from .series import Families, Scalar, Series, par_merge, sum_origin
 from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core
-
-
-def filter_weight(filt: tuple[float, float, float], k: int) -> float:
-    """h_k of a momentum filter (a, c, r): the weight of the gradient k steps back."""
-    a, c, r = filt
-    return a if k == 0 else c * r ** k
 
 
 def _filtered(history: list[Series], filt) -> Series:
@@ -28,7 +22,7 @@ def _filtered(history: list[Series], filt) -> Series:
     out = Series()
     t = len(history)
     for s, g in enumerate(history, start=1):
-        out = out + g.scale(filter_weight(filt, t - s))
+        out = out + g.scale(filt(t - s))
     return out.prune()
 
 
@@ -76,7 +70,7 @@ class Linear(LimitRule):
         h, added = m.hyper, []
         filt = h.transform.momentum_filter(h.betas)
         for s, pairs in enumerate(m.history, start=1):
-            c = -h.lr.coef * h.mult.coef ** 2 * filter_weight(filt, t - s)
+            c = -h.lr.coef * h.mult.coef ** 2 * filt(t - s)
             for d, x in pairs:
                 if d.is_zero or x.is_zero:
                     continue
@@ -104,11 +98,11 @@ class Orthogonal(LimitRule):
         live = [(s, f) for s, f in live if f[2] + f[3] == top]
         ds = torch.cat([f[0] for _, f in live], 1)
         xs = torch.cat([f[1] for _, f in live], 1)
-        coefs = torch.cat([torch.full((f[0].shape[1],), filter_weight(filt, t - s), dtype=ds.dtype) for s, f in live])
+        coefs = torch.cat([torch.full((f[0].shape[1],), filt(t - s), dtype=ds.dtype) for s, f in live])
         e_d, e_x = live[0][1][2], live[0][1][3]
         pd, px = live[0][1][4], live[0][1][5]
-        dd = frozenset().union(*(f[6] for _, f in live))
-        dx = frozenset().union(*(f[7] for _, f in live))
+        dd = Families().union(*(f[6] for _, f in live))
+        dx = Families().union(*(f[7] for _, f in live))
         origin = sum_origin(*(f[8] for _, f in live))
         if m.members > 1:        # a stack whose members grow in number: each member's matrix is orthogonalised on its own
             return self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx, origin)
@@ -196,7 +190,7 @@ class AdamEntrywise(LimitRule):
         return m.own.step_rms()
 
     def new_state(self):
-        return {"adam": None, "par": None, "dependencies": frozenset(), "origin": None, "top": None}
+        return {"adam": None, "par": None, "dependencies": Families(), "origin": None, "top": None}
 
     def explicit_step(self, model, key, node, g, t, h, state):
         lead = g.lead

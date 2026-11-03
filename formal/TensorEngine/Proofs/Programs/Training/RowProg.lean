@@ -10,7 +10,7 @@
      in: near the kink a small change of θ flips relu', but that region has vanishing mass when the limit
      pre-activation has no atom at 0 (`LPS.jump`, the sandwich argument).
    * closure of `LPS` under rows of polynomial growth, coordinates, +, −, ×, finite sums, Lipschitz maps of one
-     or two variables, jump maps (`LPS.jump`) and Adam's ratio m / (N + ε) with |m| ≤ K N (`LPS.ratio`);
+     or two variables, jump maps (`LPS.jump`) and Adam's ratio m / (N + ε) (`LPS.ratio`);
    * `lln_LPS`: the law of large numbers at random parameters converging coordinatewise;
    * `rowProg_limit`: if the realised scalars satisfy θ_p = g_p((1/n) Σ_i F_p(θ, E i)) with F_p reading only
      θ_0..θ_(p-1), then θ_p → θ*_p (`progStar`, the limit recursion), by strong induction. -/
@@ -294,36 +294,35 @@ lemma LPS.jump {F : (ℕ → ℝ) → (Fin k → ℝ) → ℝ} (hF : LPS T F θ0
           hsame.trans (mul_le_mul_of_nonneg_left hd hL)
       _ ≤ (M + L * C) * (1 + ‖r‖) ^ q * pd T θ θ0 := by nlinarith [mul_nonneg hM0 hs]
 
-/-- **Adam's ratio.** m / (N + ε) with N ≥ 0 and |m| ≤ K N at θ0 is `LPS` (ε > 0). -/
+/-- **Adam's ratio.** m / (N + ε) with N ≥ 0 is `LPS` (ε > 0): |m/(N + ε)| ≤ |m|/ε has polynomial growth, so no
+    bound of m by N is needed. -/
 lemma LPS.ratio {F N : (ℕ → ℝ) → (Fin k → ℝ) → ℝ} (hF : LPS T F θ0) (hN : LPS T N θ0)
-    (hN0 : ∀ θ r, 0 ≤ N θ r) {K : ℝ} (hK : 0 ≤ K) (hFN : ∀ r, |F θ0 r| ≤ K * N θ0 r) {ε : ℝ} (hε : 0 < ε) :
+    (hN0 : ∀ θ r, 0 ≤ N θ r) {ε : ℝ} (hε : 0 < ε) :
     LPS T (fun θ r => F θ r / (N θ r + ε)) θ0 := by
   obtain ⟨B₁, hB₁, hFm, C1, hC1, q1, hF⟩ := hF
   obtain ⟨B₂, hB₂, hNm, C2, hC2, q2, hN'⟩ := hN
+  have hC : C1 ≤ C1 + C1 * C2 / ε := le_add_of_nonneg_right (by positivity)
   refine ⟨fun δ => B₁ δ ∪ B₂ δ, hB₁.union hB₂, fun θ => (hFm θ).div ((hNm θ).add measurable_const),
-    (C1 + K * C2) / ε, by positivity, q1 + q2, fun θ r h => ⟨?_, fun δ hδ hr => ?_⟩⟩
+    (C1 + C1 * C2 / ε) / ε, by positivity, q1 + q2, fun θ r h => ⟨?_, fun δ hδ hr => ?_⟩⟩
   · obtain ⟨hF1, -⟩ := hF θ r h
     have hpos : 0 < N θ r + ε := by linarith [hN0 θ r]
-    have e1 := pow_le_pow_add_left r q1 q2
-    rw [abs_div, abs_of_pos hpos]
-    have hpw : 0 ≤ (1 + ‖r‖) ^ (q1 + q2) := by positivity
+    rw [abs_div, abs_of_pos hpos, div_mul_eq_mul_div]
     calc |F θ r| / (N θ r + ε) ≤ |F θ r| / ε :=
           div_le_div_of_nonneg_left (abs_nonneg _) hε (by linarith [hN0 θ r])
-      _ ≤ C1 * (1 + ‖r‖) ^ (q1 + q2) / ε := by
+      _ ≤ _ := by
           gcongr
-          exact hF1.trans (mul_le_mul_of_nonneg_left e1 hC1)
-      _ ≤ (C1 + K * C2) / ε * (1 + ‖r‖) ^ (q1 + q2) := by
-          rw [div_mul_eq_mul_div]
-          gcongr
-          nlinarith [mul_nonneg (mul_nonneg hK hC2) hpw]
+          exact hF1.trans (mul_le_mul hC (pow_le_pow_add_left r q1 q2) (by positivity) (by positivity))
   · simp only [Set.mem_union, not_or] at hr
     obtain ⟨-, hF2⟩ := hF θ r h
     obtain ⟨-, hN2⟩ := hN' θ r h
-    have e1 := pow_le_pow_add_left r q1 q2
-    have e2 := pow_le_pow_add_right r q1 q2
+    obtain ⟨hF0, -⟩ := hF θ0 r (by rw [pd_self]; exact zero_le_one)
+    set P := 1 + ‖r‖
+    have hP : 0 ≤ P := by positivity
     have hp := pd_nonneg T θ θ0
     have hpos : 0 < N θ r + ε := by linarith [hN0 θ r]
     have hpos0 : 0 < N θ0 r + ε := by linarith [hN0 θ0 r]
+    -- |F θ0 / (N θ0 + ε)| ≤ K with K polynomial in r
+    set K := C1 * P ^ q1 / ε
     have key : |F θ r / (N θ r + ε) - F θ0 r / (N θ0 r + ε)|
         ≤ (|F θ r - F θ0 r| + K * |N θ r - N θ0 r|) / ε := by
       have e : F θ r / (N θ r + ε) - F θ0 r / (N θ0 r + ε)
@@ -331,8 +330,9 @@ lemma LPS.ratio {F N : (ℕ → ℝ) → (Fin k → ℝ) → ℝ} (hF : LPS T F 
         field_simp
         ring
       have hq : |F θ0 r / (N θ0 r + ε)| ≤ K := by
-        rw [abs_div, abs_of_pos hpos0, div_le_iff₀ hpos0]
-        nlinarith [hFN r, hN0 θ0 r]
+        rw [abs_div, abs_of_pos hpos0]
+        exact (div_le_div_of_nonneg_left (abs_nonneg _) hε (by linarith [hN0 θ0 r])).trans
+          (div_le_div_of_nonneg_right hF0 hε.le)
       rw [e]
       have t1 : |(F θ r - F θ0 r) / (N θ r + ε)| ≤ |F θ r - F θ0 r| / ε := by
         rw [abs_div, abs_of_pos hpos]
@@ -344,17 +344,19 @@ lemma LPS.ratio {F N : (ℕ → ℝ) → (Fin k → ℝ) → ℝ} (hF : LPS T F 
             refine (abs_add_le _ _).trans (le_of_eq ?_)
             rw [abs_mul]
         _ ≤ |F θ r - F θ0 r| / ε + K * (|N θ r - N θ0 r| / ε) :=
-            add_le_add t1 (mul_le_mul hq t2 (abs_nonneg _) hK)
+            add_le_add t1 (mul_le_mul hq t2 (abs_nonneg _) (by positivity))
         _ = _ := by ring
     refine key.trans ?_
     rw [div_le_iff₀ hε]
-    have h1 := (hF2 δ hδ hr.1).trans (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left e1 hC1) hp)
-    have h2 := (hN2 δ hδ hr.2).trans (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left e2 hC2) hp)
-    have : (C1 + K * C2) / ε * (1 + ‖r‖) ^ (q1 + q2) * pd T θ θ0 * ε
-        = C1 * (1 + ‖r‖) ^ (q1 + q2) * pd T θ θ0 + K * (C2 * (1 + ‖r‖) ^ (q1 + q2) * pd T θ θ0) := by
+    have h1 := (hF2 δ hδ hr.1).trans (mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_left (pow_le_pow_add_left r q1 q2) hC1) hp)
+    have h2 := mul_le_mul_of_nonneg_left (hN2 δ hδ hr.2) (by positivity : 0 ≤ K)
+    have : (C1 + C1 * C2 / ε) / ε * P ^ (q1 + q2) * pd T θ θ0 * ε
+        = C1 * P ^ (q1 + q2) * pd T θ θ0 + K * (C2 * P ^ q2 * pd T θ θ0) := by
+      simp only [K, pow_add]
       field_simp
     rw [this]
-    nlinarith [mul_le_mul_of_nonneg_left h2 hK]
+    linarith
 
 end Closure
 

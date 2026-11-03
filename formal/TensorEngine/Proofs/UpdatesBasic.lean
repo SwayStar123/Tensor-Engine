@@ -295,29 +295,33 @@ lemma nsPoly_le {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) : nsPoly t ≤ 1
     mul_nonneg (mul_nonneg h0 h0) (sq_nonneg (t - 5545 / 10000)),
     mul_nonneg h0 (sq_nonneg (t - 5545 / 10000))]
 
-lemma nsPoly_ge_three {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 3 / 10) : 3 * t ≤ nsPoly t := by
+lemma nsPoly_ge_growth {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 43 / 200) : 321 / 100 * t ≤ nsPoly t := by
   rw [nsPoly_eq]
-  nlinarith [mul_nonneg h0 (sub_nonneg.2 h1), sq_nonneg t,
-    mul_nonneg (mul_nonneg h0 h0) (mul_nonneg h0 (sub_nonneg.2 h1)), mul_nonneg h0 (mul_nonneg h0 h0)]
+  nlinarith [mul_nonneg (mul_nonneg h0 (sub_nonneg.2 h1)) (by linarith : (0 : ℝ) ≤ t + 43 / 200),
+    pow_nonneg h0 5]
 
-lemma nsPoly_ge_band {t : ℝ} (h0 : 3 / 10 ≤ t) (h1 : t ≤ 121 / 100) : 17 / 25 ≤ nsPoly t := by
+lemma nsPoly_ge_band {t : ℝ} (h0 : 43 / 200 ≤ t) (h1 : t ≤ 121 / 100) : 17 / 25 ≤ nsPoly t := by
   rw [nsPoly_eq]
-  nlinarith [sq_nonneg (t - 105 / 100), mul_nonneg (sub_nonneg.2 h0) (sub_nonneg.2 h1),
-    mul_nonneg (sub_nonneg.2 h0) (sq_nonneg (t - 105 / 100)),
-    mul_nonneg (mul_nonneg (sub_nonneg.2 h0) (sub_nonneg.2 h0)) (sq_nonneg (t - 105 / 100))]
-
-/-- One step: p(t) ≥ min(3t, lo) and p(t) ≤ hi on [0, hi]. -/
-lemma nsPoly_step {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) :
-    min (3 * t) (17 / 25) ≤ nsPoly t ∧ nsPoly t ≤ 121 / 100 := by
-  refine ⟨?_, nsPoly_le h0 h1⟩
   rcases le_total t (3 / 10) with h | h
-  · exact (min_le_left _ _).trans (nsPoly_ge_three h0 h)
+  · nlinarith [mul_nonneg (sub_nonneg.2 h0) (sub_nonneg.2 h), mul_nonneg (sub_nonneg.2 h0) (sq_nonneg t),
+      mul_nonneg (mul_nonneg (sub_nonneg.2 h0) (sub_nonneg.2 h)) (sq_nonneg t), sq_nonneg t,
+      mul_nonneg (sub_nonneg.2 h0) (by linarith : (0 : ℝ) ≤ t)]
+  · nlinarith [sq_nonneg (t - 105 / 100), mul_nonneg (sub_nonneg.2 h) (sub_nonneg.2 h1),
+      mul_nonneg (sub_nonneg.2 h) (sq_nonneg (t - 105 / 100)),
+      mul_nonneg (mul_nonneg (sub_nonneg.2 h) (sub_nonneg.2 h)) (sq_nonneg (t - 105 / 100))]
+
+/-- One step: p(t) ≥ min(g t, lo) (g = 321/100) and p(t) ≤ hi on [0, hi]. -/
+lemma nsPoly_step {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) :
+    min (321 / 100 * t) (17 / 25) ≤ nsPoly t ∧ nsPoly t ≤ 121 / 100 := by
+  refine ⟨?_, nsPoly_le h0 h1⟩
+  rcases le_total t (43 / 200) with h | h
+  · exact (min_le_left _ _).trans (nsPoly_ge_growth h0 h)
   · exact (min_le_right _ _).trans (nsPoly_ge_band h h1)
 
-/-- k steps: p^k(t) ≥ min(3^k t, lo) and p^k(t) ≤ hi on [0, hi]: small singular values grow at least 3x per
-    step until they enter the band. -/
-lemma nsPoly_iterate {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) (k : ℕ) :
-    min (3 ^ k * t) (17 / 25) ≤ nsPoly^[k] t ∧ nsPoly^[k] t ≤ 121 / 100 := by
+/-- k steps: p^k(t) ≥ min(g^k t, lo) (g = 321/100) and p^k(t) ≤ hi on [0, hi]: small singular values grow at
+    least g-fold per step until they enter the band. -/
+lemma nsPoly_iterate_growth {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) (k : ℕ) :
+    min ((321 / 100) ^ k * t) (17 / 25) ≤ nsPoly^[k] t ∧ nsPoly^[k] t ≤ 121 / 100 := by
   induction k generalizing t with
   | zero => simp [h1]
   | succ k ih =>
@@ -326,17 +330,26 @@ lemma nsPoly_iterate {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) (k : ℕ) :
     obtain ⟨ih1, ih2⟩ := ih hp0 hs2
     rw [Function.iterate_succ_apply]
     refine ⟨le_trans (le_min ?_ (min_le_right _ _)) ih1, ih2⟩
-    have h3 : (0 : ℝ) < 3 ^ k := by positivity
-    have hk : (1 : ℝ) ≤ 3 ^ k := one_le_pow₀ (by norm_num)
-    rcases le_total (3 * t) (17 / 25) with h | h
+    have h3 : (0 : ℝ) < (321 / 100) ^ k := by positivity
+    have hk : (1 : ℝ) ≤ (321 / 100) ^ k := one_le_pow₀ (by norm_num)
+    rcases le_total (321 / 100 * t) (17 / 25) with h | h
     · rw [min_eq_left h] at hs1
-      calc min (3 ^ (k + 1) * t) (17 / 25) ≤ 3 ^ (k + 1) * t := min_le_left _ _
-        _ = 3 ^ k * (3 * t) := by ring
-        _ ≤ 3 ^ k * nsPoly t := mul_le_mul_of_nonneg_left hs1 h3.le
+      calc min ((321 / 100) ^ (k + 1) * t) (17 / 25) ≤ (321 / 100) ^ (k + 1) * t := min_le_left _ _
+        _ = (321 / 100) ^ k * (321 / 100 * t) := by ring
+        _ ≤ (321 / 100) ^ k * nsPoly t := mul_le_mul_of_nonneg_left hs1 h3.le
     · rw [min_eq_right h] at hs1
-      calc min (3 ^ (k + 1) * t) (17 / 25) ≤ 17 / 25 := min_le_right _ _
-        _ ≤ 3 ^ k * (17 / 25) := by nlinarith
-        _ ≤ 3 ^ k * nsPoly t := mul_le_mul_of_nonneg_left hs1 h3.le
+      calc min ((321 / 100) ^ (k + 1) * t) (17 / 25) ≤ 17 / 25 := min_le_right _ _
+        _ ≤ (321 / 100) ^ k * (17 / 25) := by nlinarith
+        _ ≤ (321 / 100) ^ k * nsPoly t := mul_le_mul_of_nonneg_left hs1 h3.le
+
+/-- The band: after k ≥ 5 steps every t ∈ [1/500, hi] lands in [lo, hi] (g^5 / 500 ≥ lo). -/
+lemma nsPoly_band {t : ℝ} {k : ℕ} (hk : 5 ≤ k) (hδ : 1 / 500 ≤ t) (h1 : t ≤ 121 / 100) :
+    17 / 25 ≤ nsPoly^[k] t ∧ nsPoly^[k] t ≤ 121 / 100 := by
+  obtain ⟨hlo, hhi⟩ := nsPoly_iterate_growth (t := t) (by linarith) h1 k
+  refine ⟨le_trans (le_min ?_ le_rfl) hlo, hhi⟩
+  have hg : ((321 : ℝ) / 100) ^ 5 ≤ (321 / 100) ^ k := pow_le_pow_right₀ (by norm_num) hk
+  calc (17 / 25 : ℝ) ≤ (321 / 100) ^ 5 * (1 / 500) := by norm_num
+    _ ≤ (321 / 100) ^ k * t := mul_le_mul hg hδ (by norm_num) (by positivity)
 
 end Updates
 

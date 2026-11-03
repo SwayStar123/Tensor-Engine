@@ -14,6 +14,7 @@ import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.MeasureTheory.Measure.LevyConvergence
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import TensorEngine.Proofs.Programs.GS
+import TensorEngine.Proofs.Programs.Gauss
 
 open MeasureTheory ProbabilityTheory Matrix Finset Filter Topology
 open scoped RealInnerProductSpace
@@ -94,6 +95,44 @@ theorem integral_mulVec_stdG (A : Matrix β α ℝ) (G : (β → ℝ) → ℝ) (
   have hmA : Measurable (matCLM A) := (matCLM A).continuous.measurable
   rw [hA', ← Measure.map_map (by fun_prop) (hmA.comp (by fun_prop)), ← Measure.map_map hmA (by fun_prop),
     stdG_map_toLp, rows_gauss, integral_map (by fun_prop) hG.aestronglyMeasurable]
+
+/-- **An uncorrelated linear functional averages out**: E[f(k_0·ξ, …, k_(t−1)·ξ) (r·ξ)] = 0 when r ⊥ every k_i
+    (k_i, r read through an injective coordinate map). -/
+theorem integral_mul_perp {t d K : ℕ} (e : Fin d → Fin K) (he : Function.Injective e) (k : Fin t → Fin d → ℝ)
+    (r : Fin d → ℝ) (hkr : ∀ i, ∑ b, k i b * r b = 0) (f : (Fin t → ℝ) → ℝ) (hf : Measurable f) :
+    ∫ ξ, f (fun i => ∑ b, k i b * ξ (e b)) * ∑ b, r b * ξ (e b) ∂(stdPi K) = 0 := by
+  set P : Matrix (Fin d) (Fin K) ℝ := Matrix.of fun b l => if l = e b then 1 else 0
+  have hP : ∀ ξ : Fin K → ℝ, P *ᵥ ξ = fun b => ξ (e b) := fun ξ => by
+    funext b
+    simp [P, Matrix.mulVec, dotProduct]
+  have hPP : P * P.transpose = 1 := by
+    ext b b'
+    simp only [P, Matrix.mul_apply, Matrix.transpose_apply, Matrix.of_apply, mul_ite, mul_one, mul_zero,
+      Matrix.one_apply]
+    rw [sum_eq_single (e b) (fun l _ hl => by simp [hl]) (by simp)]
+    simp [he.eq_iff]
+  -- the rows k_0, …, k_(t−1), ±r: the sign of r does not change the Gram matrix
+  set M : ℝ → Matrix (Option (Fin t)) (Fin d) ℝ := fun σ => Matrix.of fun i b => i.elim (σ * r b) fun j => k j b
+  have hM : (M 1 * P) * (M 1 * P).transpose = (M (-1) * P) * (M (-1) * P).transpose := by
+    rw [Matrix.transpose_mul, Matrix.transpose_mul, Matrix.mul_assoc, ← Matrix.mul_assoc P, hPP, Matrix.one_mul,
+      Matrix.mul_assoc, ← Matrix.mul_assoc P, hPP, Matrix.one_mul]
+    ext i j
+    have hkr' : ∀ j, ∑ b, r b * k j b = 0 := fun j => by simpa only [mul_comm] using hkr j
+    cases i <;> cases j <;> simp [M, Matrix.mul_apply, hkr, hkr']
+  set G : (Option (Fin t) → ℝ) → ℝ := fun y => f (fun i => y (some i)) * y none
+  have hG : Measurable G :=
+    (hf.comp (measurable_pi_iff.2 fun i => measurable_pi_apply (some i))).mul (measurable_pi_apply none)
+  have h₁ := Blocks.integral_mulVec_stdG (M 1 * P) G hG
+  have h₂ := Blocks.integral_mulVec_stdG (M (-1) * P) G hG
+  rw [hM, ← h₂] at h₁
+  have hv : ∀ (A : Matrix (Option (Fin t)) (Fin d) ℝ) ξ, (A * P) *ᵥ ξ = A *ᵥ fun b => ξ (e b) := fun A ξ => by
+    rw [← Matrix.mulVec_mulVec, hP]
+  simp only [G, hv, M, Matrix.mulVec, dotProduct, Matrix.of_apply, Option.elim, one_mul, neg_mul,
+    sum_neg_distrib, mul_neg, integral_neg] at h₁
+  change ∫ ξ, f (fun i => ∑ b, k i b * ξ (e b)) * ∑ b, r b * ξ (e b) ∂(stdG (Fin K))
+    = -∫ ξ, f (fun i => ∑ b, k i b * ξ (e b)) * ∑ b, r b * ξ (e b) ∂(stdG (Fin K)) at h₁
+  change ∫ ξ, f (fun i => ∑ b, k i b * ξ (e b)) * ∑ b, r b * ξ (e b) ∂(stdG (Fin K)) = 0
+  linarith
 
 /-- **Lévy continuity for Gaussians**: the N(0, G) expectation of a bounded continuous function is continuous in the
     covariance G along positive semidefinite matrices (singular ones included). -/

@@ -10,7 +10,7 @@ noncomputable section
 namespace TensorEngine.BatchLimit
 
 open TensorEngine.Programs
-open TensorEngine.Programs.GenX (Lip MsStab AvgStab msStab_eg continuous_eg msStab_comp_bdd msStab_smul msStab_sub
+open TensorEngine.Programs.GenX (Lip MsStab AvgStab msStab_eg msStab_comp_bdd msStab_smul msStab_sub
   msStab_add msStab_smulc msStab_finset_sum msStab_comp msStab_congr msStab_const avgStab_mul avgStab_congr
   avgStab_const_zero)
 

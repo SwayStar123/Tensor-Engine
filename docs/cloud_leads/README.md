@@ -9,17 +9,17 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 2, 3, 4, 5, 7, 9 | done (train 2, #33) |
 | 6, 10, 11 | done (train 3, #43) |
 | 19 | done (#43) |
-| 8 | start now (`lint()` is on master) |
+| 8 | in progress (launched 2026-10-31) |
 | 12, 13 | done; landing in 26 |
 | 14 | done (#37); landing in train 5 |
 | 15–17 | in progress |
-| 18 | in progress (remove the lr-free research) |
+| 18 | done (#58) |
 | 20 | test suite speed and memory; start now |
 | 21 | done; landing in 26 |
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
 | 23 | JUPITER pipeline submit-ready (dry run, requeue, robustness); start now |
 | 24 | done; landing in 26 |
-| 25 | close the open coefficient certificates (todo item 3); start now |
+| 25 | PR #48 open: 105 of 121 coefficients certified; W_q / W_k open |
 | 26 | integration train 4: #42, #39, #45, #35; start now |
 | 27 | frontend reach 2 (torch top-k MoE dispatch, width-dependent tables, T5 bias, Whisper Conv1d); start now |
 | 28 | no silent failures on the library path (lineage overlap, layout views, an audit); start now |
@@ -30,6 +30,33 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 33 | the rectangular-class Z-dot theorem behind the fan_in / fan_out decomposition; start now |
 | 34 | module conformance on both release models (unblocks gate 1a.1); start now |
 | 35 | CPU transfer evidence on real HF models through the public API; start now |
+| 36 | faster derivations and a sharded suite, no behaviour change; start now, lands after #46 and #54 |
+| 37 | routed experts' changes add as √k, not aligned (route over-estimate found by #49); start now |
+| 38 | DeepSeek passes gate 1a.1 on its merits (every #49 miss fixed at its root); stacks on #49 |
+| 39 | Master Theorem with almost-sure convergence (Lean); from #51's head |
+| 40 | NETSOR⊤+ moments without rank stability (Lean); from #51's head |
+| 41 | Master Theorem beyond Gaussian init: universality, then Haar-orthogonal (Lean); from #51's head |
+| 42 | which ViT parameter group's coefficient is off (per-group lr diagnostic); from #53's head |
+| 43 | the engine's soundness theorem: derive() returns the maximal-update parametrization (Lean) |
+| 44 | a multi-layer transformer trained under Adam, every layer, every step (Lean) |
+| 45 | the joint width-depth limit for gradient-trained residual stacks (Lean); launch when limits allow |
+| 46 | finite-width error bounds and the engine's minimum width (Lean + engine); launch when limits allow |
+| 47 | an SDE theorem for Adam's batch and duration rules (Lean + theory); launch when limits allow |
+| 48 | HDiT with independent stage widths and depths: the merge / split defect, multi-axis transfer |
+| 49 | speed bundle: #46 + #60 with one full verification (Lean differential included) |
+| 50 | integration train 5a, engine core: #37, #44, #48, #50, #55, #56 |
+| 51 | integration train 5b, library and optimizers: #52, #53, #57, #59 |
+| 52 | test suite and Lean build in minutes, not hours |
+| 53 | astra: learning-rate transfer for nonlinear networks (Codex Cloud) |
+| 54 | astra: block depth 2, TP6 vs CompleteP (Codex Cloud) |
+| 55 | astra: a central limit theorem for Tensor Programs (Codex Cloud) |
+| 56 | astra: the Master Theorem with variable dimensions (Codex Cloud) |
+| 57 | astra: long training, the width limit uniform in time (Codex Cloud) |
+| 58 | adjudicate and fix the Lean statement audit (27 must-fix) |
+| 59 | integration train 6, Lean TP: #51, #62–#69 |
+| 60 | moonshots lead (local): tasks 53–57 and the gpt-6-pro proofs, formalised with local sol |
+| 61 | integration train 7, moonshots: #76–#79, #81, #83, #86, #88, #89, #92 |
+| 62 | integration train 8, engine: #74, #82, #91, #99, #84, #70, #103, #40, #41 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -51,7 +78,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - completeness claims without coverage.
   An honest "open, here is why" in `docs/todo.md` beats a fake "done".
 - **Fully general.** Knowledge lives only in per-primitive and per-transform rules. Roles are derived from graph
-  structure, never from names. A growing set of hooks for one family is the warning sign.
+  structure, never from names. A growing set of hooks for one family is the warning sign. Derive what the engine can
+  derive: expected values in tests, gates and experiments come from the derivation, never hand-written cases.
 - **Engine first.** The engine's job ends at coefficients plus the assumptions they rest on. No tuning helpers, no
   per-group constant estimation, nothing fitted.
 - **No backwards compatibility.** There are no users. Update callers in the same change, and never keep shims or
@@ -67,7 +95,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - Opus for judgement calls and theory.
   - Name the model on every subagent call.
 - **You run in the cloud, not on the user's PC.** The local-machine limits in the lead's notes (no full suite, no
-  Lake builds) don't apply to you: run the full suite and the Lean builds yourself.
+  Lake builds) don't apply to you: run the tests and the Lean builds yourself.
 - **You are a lead: delegate, don't do the work yourself.** CLAUDE.md's "at most 3 local workers per lead" protects
   the user's PC and does not apply here.
   - First split the task into independent sub-items. Give each one its own subagent, with a self-contained prompt:
@@ -99,10 +127,16 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - build every module you touch, plus all their transitive importers (`tools/lean_import_graph.py --changed <module>`);
   - build `lake build rulecheck`;
   - run `python tools/lean_imports.py --write` after moving declarations.
+  - give a new claims area its one-line reason in `tools/formalization_map.py`, then regenerate `docs/formalization_map.md`
+    (`python -m tools.formalization_map --write`, after a full build). `test_formalization_map` fails otherwise.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
-- **Full Python suite** (`python -m pytest -n auto --dist loadfile`) before opening the PR. Paste the real summary
-  line(s) into the PR.
+- **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean"`) plus every touched or added test file in
+  full (slow tests included), at the final head; paste the real summary lines into the PR. The full suite
+  (`python -m pytest -n auto --dist loadfile`) runs once per integration train, at its final head; a task whose file
+  says to run it does too.
+  Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
+  `tests/test_community_model_corpus.py` by design.
 - **Git.**
   - Work on a branch `cl-<short-name>` from origin/master, or on the branch the task names.
   - Commit in small pieces and push often.

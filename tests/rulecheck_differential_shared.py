@@ -7,7 +7,8 @@ the multi-axis coupling pass), and its exact evaluation (`solve._evaluated`) is 
 `rules.delta` (every channel), `rules.backward` and `rules.param_activation` wrapped: each call's op, inputs, parameter
 scales, context (channel, resolved multiplier, exact input scale, assumptions) becomes a query, and its result, the
 `ctx.require_le` checks and the `ctx.emit` terms it made are the expected answer. The helpers `sum_gains`,
-`init_gain`, `update_gains`, `propagation_gain`, `_effective_count` and `_prune` are also queried directly on a grid.
+`init_gain`, `update_gains`, `propagation_gain`, `_effective_count`, `value_change_gains` and `_prune` are also queried
+directly on a grid.
 
 Equality is exact: the same list of monomials in the same order (rational exponents), the same checks, the same
 emitted terms; in Lean's one `prop` channel, the engine's merged PROP / PROP_GROWN change, the same sets (their
@@ -42,6 +43,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import functools
+import gc
 import importlib
 import pickle
 import re
@@ -61,12 +63,14 @@ from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import Reduction, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
+from tests.cached import cache, copied
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
+from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start, stack_depth
@@ -120,6 +124,16 @@ def keyed_mix_graph() -> Graph:
     weights = g.input("weights", n, encoding="dense")
     values = g.input("values", (n, d), encoding="dense")
     g.loss(g.mix(weights, values, n, "mix", keys=keys.size))
+    return g
+
+
+def targets_mix_graph() -> Graph:
+    """A mix into a growing number of targets: its values' gradient sums over them (`Mix.backward`)."""
+    g = Graph()
+    n, targets, d = g.dim("n"), g.dim("targets", width=1), g.dim("hidden", width=1)
+    weights = g.input("weights", (n, targets), encoding="dense")
+    values = g.input("values", (n, d), encoding="dense")
+    g.loss(g.mix(weights, values, n, "mix"))
     return g
 
 
@@ -238,13 +252,15 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
     return g
 
 
-def route_graph(*, normalize: bool = True) -> Graph:
+def route_graph(*, normalize: bool = True, softmax: bool = False) -> Graph:
     g = Graph()
     members = g.dim("members", base_size=1, experts=1)
     top = Mono.of(experts=Fraction(1, 2))
     hidden = g.dim("hidden", width=1)
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     scores = g.linear(source, members, "W_scores")
+    if softmax:         # router probabilities over the members
+        scores = g.feature_softmax(scores, members, "probs")
     values = g.linear(source, (members, hidden), "W_values")
     routed = g.route(scores, values, members, top, "routed", normalize=normalize, top_base_size=1,
                      scale=Mono.of(experts=Fraction(-1, 3)))
@@ -298,6 +314,7 @@ GRAPHS = {
     "frontier_depth_read_random": random_query_depth_read_graph,
     "frontier_mix": mix_graph,
     "frontier_mix_keyed": keyed_mix_graph,
+    "frontier_mix_targets": targets_mix_graph,
     "frontier_grouped": grouped_block,
     "frontier_grouped_routed": grouped_routed_graph,
     "frontier_grouped_routed_zero": lambda: grouped_routed_graph(zero_init=True),
@@ -310,6 +327,8 @@ GRAPHS = {
     "frontier_gated_broadcast": lambda: M.gated_residual(broadcast=True),
     "frontier_route": route_graph,
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
+    "frontier_feature_softmax": lambda: route_graph(normalize=False, softmax=True),
+    "frontier_score_bias": score_bias_graph,
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
     "frontier_hyper_residual": hyper_residual_graph,
@@ -432,6 +451,7 @@ def _assumption_fields(a: Assumptions) -> dict:
             # a name's cap is the last entry of the dict; the sentinel `USES_RANK` goes in its own list
             "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in dict(a.update_ranks).items() if m != USES_RANK) or "-",
             "uru": "|".join(_name(n) for n, m in dict(a.update_ranks).items() if m == USES_RANK) or "-", "ic": ic,
+            "ca": "|".join(_name(n) for n in a.coherent_averages or ()) or "-",
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
             "bm": "|".join(f"{_name(n)}>{_o(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
@@ -941,7 +961,8 @@ def _sweep_query(args, values_only: bool = False, calls=None):
 
 def _sweep_answer(args, values_only: bool = False, calls=None) -> tuple[str, tuple]:
     """solve's own run of `_propagate` (every call recorded; the last one is the result), its convergence and the
-    streams it ends with. ``values_only``: every tensor's forward scale and change per channel instead."""
+    streams it ends with. ``values_only``: per tensor name (inputs, then op outputs), its forward scale and change per
+    channel instead."""
     graph = args[0]
     assert calls is None or args[2].propagation is not None, "recorded calls are of the pinned evaluation"
     args = _pinned(args)
@@ -964,10 +985,9 @@ def _sweep_answer(args, values_only: bool = False, calls=None) -> tuple[str, tup
     calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations]
     scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
     inputs = [t for t in graph.tensors.values() if t.producer is None]
-    if values_only:
-        return [[fwd[t], change[t]["shared"], change[t]["local"], merged_change(change[t])]
-                for t in inputs + [op.output for op in graph.ops]]
     order = inputs + [op.output for op in graph.ops]
+    if values_only:
+        return {t.name: [fwd[t], change[t]["shared"], change[t]["local"], merged_change(change[t])] for t in order}
     assert len(order) == len(graph.tensors) == len(fwd), "every tensor is a graph input or one op's output"
     index = {t: i for i, t in enumerate(order)}
     encoded = []
@@ -1050,6 +1070,13 @@ def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_in
     return captured[-1]
 
 
+def final_values(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
+                 init_independent_of: tuple = ()) -> dict[str, list]:
+    """Per tensor name, its forward scale and shared, local and merged changes in the evaluation `derive_for` ends
+    with: the values `sweep_builtin` has the Lean model check for the same arguments."""
+    return _sweep_answer(_final_evaluation(graph, optimizer, assumptions, init_independent_of), values_only=True)
+
+
 def _expect(fn, *args) -> tuple | str:
     """The expected answer of a helper call (a list of monomials), or ERROR if rules.py raises."""
     try:
@@ -1087,6 +1114,11 @@ def _helper_queries(queries: dict) -> None:
             add("sum_gains", rules.sum_gains, size=size, how=how)
             add("init_gain", rules.init_gain, size=size)
             add("effective_count", rules._effective_count, size=size, how=how)
+        for alignment in ("aligned", "independent"):
+            for beta in ("1", "1/2", "0"):
+                a = Assumptions(activation_alignment=alignment, value_independence=beta)
+                queries[_query("value_change_gains", {"size": _o(size), **_assumption_fields(a)})] = _expect(
+                    rules.value_change_gains, size, a)
     for fi in sizes:
         for fo in sizes:
             for how in ["aligned", "independent", "sign", "flat", "1/2"]:
@@ -1188,6 +1220,8 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
             assumptions=Assumptions(propagation=Propagation(default=None))))
     if graphs is None or {"frontier_delta_rule", "frontier_hyper_residual"} & set(graphs):
         queries.update(_frontier_variant_queries())
+    if graphs is None:
+        queries.update(_coherent_average_queries())
     if not builtin:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
@@ -1197,6 +1231,9 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
         (on its own multi-axis graph) bound them globally; the separate `sweep` comparisons cover only `_rays`."""
         try:
             _, expected = _sweep_query(args)
+            if any(op.kind in LEAN_BELOW_MERGED for op in args[0].ops):
+                # the Lean model's reading is what solve's own sweep gives here, not only below it
+                assert _sweep_answer(args)[1] == expected, ("solve's sweep differs from the Lean reading", name)
         except _Piecewise:
             expected = ("sweep_bound", _sweep_query(args, values_only=True))
         queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
@@ -1321,13 +1358,13 @@ def test_the_gate_catches_a_rule_branch_no_query_reaches():
     assert taken(("mlp2_relu", "pretrained_mlp"))[GROWN_PART] is True
 
 
-def _bounds(answer: str, values: list) -> bool:
+def _bounds(answer: str, values: dict) -> bool:
     """Whether a `sweep` answer's values bound ``values`` (solve's, piecewise) from above on every ray."""
     fields = dict(tok.split("=", 1) for tok in answer[3:].split(" ")) if answer.startswith("ok ") else {}
     lean = [[_parse_opt(v) for v in t.split("~")] for t in fields.get("vals", "-").split(";")]
     return len(lean) == len(values) and all(
         len(l) == len(v) and all((a is None) == (b is None) and (a is None or b.le(a)) for a, b in zip(l, v))
-        for l, v in zip(lean, values))
+        for l, v in zip(lean, values.values()))
 
 
 def _lean_form(q: str, answer: tuple) -> tuple:
@@ -1423,6 +1460,11 @@ def test_lean_rule_model_equals_rules_py():
     # weight reuse (init-coherent ops) and capped Muon ranks occur among the queries
     assert any(" ic=" in q and " ic=_ " not in q and " ic=- " not in q for q in lines)
     assert any(" ur=" in q and " ur=- " not in q for q in lines)
+    # coherent averages: read by the op they name, and named for another op (each kind both ways)
+    for kind in ("attend", "pool", "delta_rule", "route", "depth_read"):
+        assert any(q.startswith("forward ") and f" kind={kind} " in q and " ca=- " not in q and " ca=other " not in q
+                   for q in lines), kind
+        assert any(q.startswith("forward ") and f" kind={kind} " in q and " ca=other " in q for q in lines), kind
     # the whole propagation: every derivation's sweep, residual streams iterated to their fixed point
     sweeps = [queries[q][1] for q in lines if q.startswith("sweep ")]
     assert len(sweeps) == len({q.split(" ops=", 1)[1] for q in lines if q.startswith("sweep ")})
@@ -1578,17 +1620,32 @@ NEW_KIND_GRAPHS = {
     "shortconv": shortconv_graph,
     "sink_softmax": sink_softmax_graph,
     "route": route_graph,
+    "feature_softmax": lambda: route_graph(normalize=False, softmax=True),
+    "score_bias": score_bias_graph,
     "sinkhorn": sinkhorn_graph,
     "delta_rule": delta_rule_graph,
     "hyper_residual": hyper_residual_graph,
 }
 
 
+class _EmitShifted:
+    """The wrapped rule context with every emitted term moved by one width power; all else is read through."""
+
+    def __init__(self, ctx):
+        self._ctx = ctx
+
+    def emit(self, channel, term):
+        self._ctx.emit(channel, term + Mono.of(width=1))
+
+    def __getattr__(self, name):
+        return getattr(self._ctx, name)
+
+
 @pytest.mark.parametrize(("kind", "direction"), [
     (kind, direction)
     for kind in NEW_KIND_GRAPHS
     for direction in (("forward", "delta", "backward", "param_activation") if kind in
-                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax"}
+                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax", "score_bias"}
                       else ("forward", "delta", "backward"))
 ])
 @requires_lean
@@ -1611,13 +1668,7 @@ def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkey
         if op.kind != kind:
             return real(op, *args)
         if direction == "delta":        # emitted terms too: a routing emit moves a term, it is still the rule's result
-            ctx = args[-1]
-            emit = ctx.emit
-            ctx.emit = lambda channel, term: emit(channel, term + Mono.of(width=1))
-            try:
-                result = real(op, *args)
-            finally:
-                ctx.emit = emit
+            result = real(op, *args[:-1], _EmitShifted(args[-1]))
         else:
             result = real(op, *args)
         if direction == "param_activation":
@@ -1725,6 +1776,23 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
                         Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviation)
     assert (expected == ERROR) == expected_error
     return {q: expected}
+
+
+def _coherent_average_queries() -> dict:
+    """Each averaging primitive's forward with its average read coherent (`Assumptions.coherent_averages`), and with
+    another op's average read coherent (its own read as before)."""
+    queries = {}
+    for graph, kind, p in ((GRAPHS["attn_plain"](), "attend", None),
+                           (random_bias_pool_graph(), "pool", rules.ParamScales(Mono(), None, None)),
+                           (delta_rule_variant(decay="absent", erase=False), "delta_rule", None),
+                           (route_graph(), "route", None),
+                           (attnres_graph(), "depth_read", rules.ParamScales(None, None, None))):
+        op = next(op for op in graph.ops if op.kind == kind)
+        xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(len(op.inputs))]
+        for named in (op.output.name, "other"):
+            queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+                                         assumptions=Assumptions(coherent_averages=(named,))))
+    return queries
 
 
 def _frontier_variant_queries() -> dict:
@@ -2256,26 +2324,44 @@ def _build_attribute_corpus():
     return queries, failed, arms, tuple(calls.values()), frozenset(rule_arms)
 
 
-@functools.cache
+@contextlib.contextmanager
+def _gc_paused():
+    """Around a load only: millions of long-lived objects are created, and collection passes over them cost more than
+    they free (during a build, pausing saves no time and costs memory)."""
+    enabled = gc.isenabled()
+    gc.collect()                                          # the graphs are cyclic: drop earlier copies before a new one
+    gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
+
+
+@cache
 def _attribute_corpus_payload():
     return pickle.dumps(_build_attribute_corpus())
 
 
 def _attribute_corpus():
-    return pickle.loads(_attribute_corpus_payload())
+    payload = _attribute_corpus_payload()                   # a first build's garbage is collected before the load
+    with _gc_paused():
+        return pickle.loads(payload)
 
 
 @pytest.mark.slow
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     queries, _, _, calls, _ = _attribute_corpus()
+    assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
+    channels = {args[10] for args, _ in calls if args[1] == "delta"}
+    del calls                                               # one corpus copy alive at a time
     assert _attribute_corpus_payload() is _attribute_corpus_payload()
     again = _attribute_corpus()[0]
     assert again == queries and again is not queries
-    assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
     assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
     assert any(rank == USES_RANK for a in assumptions for _, rank in a.update_ranks)
-    assert {args[10] for args, _ in calls if args[1] == "delta"} == set(rules.Channel)
+    assert channels == set(rules.Channel)
 
 
 @pytest.mark.slow
@@ -2289,7 +2375,7 @@ def test_attribute_corpus_preserves_mutated_query_owners():
     assert {False, True} in states.values()
 
 
-@functools.cache
+@copied
 def _attribute_supplemental_calls():
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
@@ -2356,8 +2442,9 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
                 else:
                     pair = values.get(attr, (Mono(), Mono.of(width=1)))
-                if attr in {"over", "targets"}:
-                    pair = tuple(Reduction((value,)) if owner.kind == "norm" else (value,) for value in pair)
+                if attr in {"over", "targets"}:          # mutated in the representation the op stores (a dim, or dims)
+                    pair = tuple(Reduction((value,)) if owner.kind == "norm" else
+                                 (value,) if isinstance(saved.get(attr), tuple) else value for value in pair)
                 calls = []
                 try:
                     for value in pair:
@@ -2399,13 +2486,15 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     return witnesses
 
 
-@functools.cache
+@cache
 def _attribute_witness_payload():
     return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
 
 
 def _attribute_encoding_witnesses():
-    return pickle.loads(_attribute_witness_payload())
+    payload = _attribute_witness_payload()
+    with _gc_paused():
+        return pickle.loads(payload)
 
 
 def _attribute_witness_calls(witnesses):
@@ -2437,11 +2526,6 @@ def _isolated_attribute_corpus():
     isolated_calls = tuple((args, {owner: set(attrs) for owner, attrs in reads.items()})
                            for args, reads in calls)
     return queries, list(failed), arms, isolated_calls, rule_arms
-
-
-def _isolated_attribute_supplemental_calls():
-    candidates, calls = _attribute_supplemental_calls()
-    return list(candidates), tuple(calls)
 
 
 def test_slots_attribute_witness_encoding(monkeypatch):
@@ -2516,7 +2600,7 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
 def isolated_attribute_corpora(monkeypatch):
     module = importlib.import_module(__name__)
     for name, corpus in (("_attribute_corpus", _isolated_attribute_corpus()),
-                         ("_attribute_supplemental_calls", _isolated_attribute_supplemental_calls())):
+                         ("_attribute_supplemental_calls", _attribute_supplemental_calls())):
         monkeypatch.setattr(module, name, functools.cache(lambda corpus=corpus: corpus))
 
 
@@ -2525,14 +2609,17 @@ def test_attribute_mutation_corpora_leave_shared_cache_untouched():
     first = _attribute_corpus()
     args, reads = first[3][0]
     reads.setdefault(args[2], set()).add("cache_probe")
+    del first, args, reads                                  # one corpus copy alive at a time
     second = _attribute_corpus()
     assert all("cache_probe" not in attrs for _, owner_reads in second[3]
                for attrs in owner_reads.values())
+    del second
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
         isolated = _attribute_corpus()
         args, reads = isolated[3][0]
         reads.setdefault(args[2], set()).add("cache_probe")
+    del isolated, args, reads
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
         fresh = _attribute_corpus()
@@ -2634,8 +2721,10 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
 
 
 @pytest.mark.slow
-def test_attribute_witness_search_restores_owner_attributes():
-    candidates, _ = _attribute_supplemental_calls()
+def test_attribute_witness_search_restores_owner_attributes(monkeypatch):
+    supplemental = _attribute_supplemental_calls()                  # a copy per call: pin the one the search uses
+    monkeypatch.setattr(importlib.import_module(__name__), "_attribute_supplemental_calls", lambda: supplemental)
+    candidates, _ = supplemental
     owners = {op: op.attrs.copy() for _, op in candidates}
     _build_attribute_encoding_witnesses(trust_recorded_reads=True)
     for owner, attrs in owners.items():

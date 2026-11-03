@@ -3,12 +3,10 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.RuleBundles
 import TensorEngine.Proofs.RuleBundles.Attained
-import TensorEngine.Proofs.RuleBundles.LinearValues
-import TensorEngine.Proofs.RuleBundles.Orth
-import TensorEngine.Proofs.RuleBundles.Spread
+import TensorEngine.Proofs.RuleBundles.WitAttendSpread
 import TensorEngine.Proofs.RuleBundles.WitAttnNet
 import TensorEngine.Proofs.RuleBundles.WitDeepNet
-import TensorEngine.Proofs.RuleBundles.WitResidual
+import TensorEngine.Proofs.RuleBundles.WitLastMatrix
 
 open MeasureTheory ProbabilityTheory
 
@@ -39,6 +37,12 @@ theorem attend_spread_product_identity_holds : attend_spread_product_identity :=
 theorem attend_claims_real_identity_holds : attend_claims_real_identity :=
   fun R => R.claims
 
+theorem attend_claims_spread_identity_holds : attend_claims_spread_identity := by
+  intro A r keys eff ag Ω _ _ T d n D hag hT hdpos q s M c hP hs hM hc kv sd2 zz z W hV hW2 horth hsd hz hind Km
+    hgram hDV2 K1 K3 p1 p3
+  exact (Rules.Bundles.AttendReal.ofSpreadLinear D hag hT hdpos q s M c hP hs hM hc kv sd2 zz z W hV hW2 horth hsd
+    hz hind Km hgram hDV2 K1 K3 p1 p3).claims
+
 theorem residual_depth_sums_identity_holds : residual_depth_sums_identity := by
   intro Ω _ _ n M y hy
   refine ⟨Rules.Bundles.ms_sum_integral y hy, fun ω => Rules.Bundles.ms_sum_le (fun m i => y m i ω),
@@ -68,5 +72,11 @@ theorem residual_stack_forward_real_identity_holds : residual_stack_forward_real
 
 theorem residual_claims_real_identity_holds : residual_claims_real_identity :=
   fun R => R.claims
+
+theorem residual_claims_last_matrix_identity_holds : residual_claims_last_matrix_identity := by
+  intro A r k Ω _ _ n Lb m D hL hk2 hX2 hB2 hDX2 hDB2 W w dw hB hDB hW2 hw2 hdw2 hW0 hindX hindB hindD
+  exact ((Rules.Bundles.ResidualBase.ofLastMatrix D hL hk2 hX2 hB2 hDX2 hDB2 W w hB hW2 hw2 hW0 hindX hindB).toDeep
+    fun N => Rules.Bundles.cross_zero_of_last_matrices (D.DB 2 N) (W N) (dw N) (hDB N) (hDB2 2 N) (hdw2 N) (hW2 N)
+      (hW0 N) (hindD N)).claims
 
 end TensorEngine

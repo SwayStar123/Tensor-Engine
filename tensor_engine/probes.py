@@ -15,7 +15,7 @@ from typing import Mapping, Sequence
 import torch
 from torch import Tensor, nn
 
-from .calculus import Elementwise, Identity, Transform, group_transform
+from .calculus import StepForm, Transform, group_transform
 
 
 Gradient = Mapping[nn.Parameter, Tensor]
@@ -88,9 +88,9 @@ def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor 
         raise ValueError(f"unknown metric {metric!r}")
     if "transform" in group or "direction" in group:
         transform = group_transform(group)
-        if isinstance(transform, Identity):
+        if transform.step_form is StepForm.SGD:
             return None
-        if isinstance(transform, Elementwise) and transform.damped and transform.power == 1:
+        if transform.step_form is StepForm.ADAM:
             return _adam_metric(parameter, group, optimizer)
         raise ValueError(f"the {transform.name} update is not a fixed diagonal quadratic metric, so B_noise is "
                          "undefined for it; pass metric=<a parameter-to-diagonal mapping> to choose one")
@@ -225,52 +225,6 @@ def gradient_noise_scale(
     else:
         estimates["overall"] = estimates[names[0]]
     return estimates
-
-
-class OnlineNoiseScale:
-    """Exponentially smoothed live noise scale with propagated uncertainty.
-
-    The ratio ``noise / signal`` of a single estimate is not averaged: one estimate with a non-positive signal is
-    infinite and would poison the average for good.  Instead the signal, the noise and their jackknife (co)variances
-    are averaged separately with new-observation weight ``smoothing`` = a, and the reported noise scale is the ratio of
-    the averages.  For independent estimates the variance of an average obeys ``V_t = (1-a)² V_(t-1) + a² Vhat_t``
-    (applied to the signal's, the noise's and their covariance); ``variance`` is the delta-method variance of the
-    ratio of the averages from those three.  Training estimates are serially correlated, which this recurrence does
-    not model, so it is a lower bound for the uncertainty.
-    """
-
-    def __init__(self, smoothing: float = 0.1):
-        if not 0 < smoothing <= 1:
-            raise ValueError("smoothing must be in (0, 1]")
-        self.smoothing = smoothing
-        self._means: list[float] | None = None          # signal, noise
-        self._variances: list[float] | None = None      # their variances, then covariance
-
-    def update(self, estimate: NoiseScaleEstimate) -> float:
-        """Fold one estimate in and return the smoothed noise scale."""
-        means = [estimate.signal, estimate.noise]
-        variances = [estimate.signal_variance, estimate.noise_variance, estimate.covariance]
-        if self._means is None:
-            self._means, self._variances = means, variances
-        else:
-            a = self.smoothing
-            self._means = [(1 - a) * old + a * new for old, new in zip(self._means, means)]
-            self._variances = [(1 - a) ** 2 * old + a**2 * new for old, new in zip(self._variances, variances)]
-        return self.noise_scale
-
-    @property
-    def noise_scale(self) -> float:
-        """Ratio of the averaged noise to the averaged signal (infinite while the averaged signal is not positive)."""
-        if self._means is None:
-            raise ValueError("no estimate has been added yet")
-        return _ratio(*self._means)
-
-    @property
-    def variance(self) -> float:
-        """Delta-method variance of `noise_scale` (NaN while the averaged signal is not positive)."""
-        if self._means is None:
-            raise ValueError("no estimate has been added yet")
-        return _ratio_variance(*self._means, *self._variances)
 
 
 def effective_positions(use_gradients: Sequence[Tensor], *, query: int | None = None) -> Tensor:
@@ -562,6 +516,7 @@ def optimizer_response_fraction(
     histories: Sequence[Sequence[Tensor]] | None = None,
     betas: tuple[float, float] = (0.9, 0.999),
     eps: float = 0.0,
+    weight: Tensor | None = None,
 ) -> Tensor:
     """Measure conditional action of an optimizer's actual gradient transform.
 
@@ -569,7 +524,8 @@ def optimizer_response_fraction(
     summed into ``signals.T @ values`` before the calculus transform is applied.
     ``histories`` optionally supplies earlier already-aggregated gradients for each
     state.  Inputs are never centred, so an intercept remains in the response.
-    Each state's row-aggregated squared cosine is computed, then the states are averaged.
+    Each state's row-aggregated squared cosine is computed, then the states are averaged. ``weight``: the parameter
+    the transform updates (the gradient's shape), required by a weight-relative transform (`LAMB`).
     """
     if len(states) == 0:
         raise ValueError("optimizer-response probe has no conditional states")
@@ -598,7 +554,7 @@ def optimizer_response_fraction(
         state = {}
         update = None
         for step, item in enumerate(tensors, 1):
-            update = transform.execute(item, state, step, betas, eps)
+            update = transform.execute(item, state, step, betas, eps, weight=weight)
         assert update is not None
         if tested.shape != update.shape:
             raise ValueError(f"optimizer-response state {index} tested values do not match update rows")

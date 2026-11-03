@@ -16,15 +16,6 @@ open Stab
 
 variable {M : ℕ}
 
-lemma bddInProb_sum {ι : Type*} (S : Finset ι) {Y : ι → RV M} (h : ∀ i ∈ S, BddInProb (Y i)) :
-    BddInProb fun n Ws => ∑ i ∈ S, Y i n Ws := by
-  classical
-  induction S using Finset.induction_on with
-  | empty => simpa using bddInProb_const (M := M) 0
-  | insert j S hj ih =>
-      simp_rw [Finset.sum_insert hj]
-      exact bddInProb_add (h j (mem_insert_self j S)) (ih fun i hi => h i (mem_insert_of_mem hi))
-
 /-- The Lipschitz-type bound of an outer nonlinearity. -/
 def OuterLipT {D : ℕ} (Q : (Fin D → ℝ) → (Fin D → ℝ) → ℝ) (L B : ℝ) : Prop :=
   ∀ u u' w w', |Q u w - Q u' w'| ≤ L * ‖u - u'‖ * ‖w‖ ^ 2 + L * ‖u'‖ * ‖w - w'‖ * ‖w‖ + B * ‖w - w'‖
@@ -118,18 +109,18 @@ theorem close_outer {D : ℕ} {R R' : (n : ℕ) → (Idx M n → ℝ) → Fin n 
     rw [abs_of_nonneg (nsq_nonneg _)]
     exact (nsq_le _).trans (le_abs_self _)
   have hNR' : BddInProb (M := M) fun n Ws => nsq (R' n Ws) :=
-    bddInProb_of_le (fun n Ws => nsq_le _) (bddInProb_sum _ fun d _ => hR' d)
+    Tight.mono (.of_forall fun n Ws => nsq_le _) (Tight.sum _ fun d _ => hR' d)
   have hNdB : BddInProb (M := M) fun n Ws => nsq (fun i => R n Ws i - R' n Ws i) :=
     bddInProb_of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero]) hNd ε hε
   have hNR : BddInProb (M := M) fun n Ws => nsq (R n Ws) :=
-    bddInProb_of_le (fun n Ws => nsq_sub_le _ (R' n Ws))
-      (bddInProb_add (bddInProb_const_mul hNdB (by norm_num)) (bddInProb_const_mul hNR' (by norm_num)))
+    Tight.mono (.of_forall fun n Ws => nsq_sub_le _ (R' n Ws))
+      (Tight.add (Tight.const_mul hNdB (by norm_num)) (Tight.const_mul hNR' (by norm_num)))
   have hZ : BddInProb (M := M) fun n Ws => 3 * (L ^ 2 * nsq (R n Ws) ^ 2 + L ^ 2 * (nsq (R n Ws) * nsq (R' n Ws))
       + B ^ 2) := by
-    refine bddInProb_const_mul (bddInProb_add (bddInProb_add (bddInProb_const_mul
-      (bddInProb_pow hNR (fun n Ws => nsq_nonneg _) 2) (sq_nonneg L)) (bddInProb_const_mul
-        (bddInProb_mul hNR hNR' (fun n Ws => nsq_nonneg _) (fun n Ws => nsq_nonneg _)) (sq_nonneg L)))
-      (bddInProb_const _)) (by norm_num)
+    refine Tight.const_mul (Tight.add (Tight.add (Tight.const_mul
+      (Tight.pow hNR (fun n Ws => nsq_nonneg _) 2) (sq_nonneg L)) (Tight.const_mul
+        (Tight.mul hNR hNR' (fun n Ws => nsq_nonneg _)) (sq_nonneg L)))
+      (tight_const _)) (by norm_num)
   rw [Close, msToZero_iff]
   refine toZero_of_le_mul hNd hZ fun n Ws => ?_
   rw [abs_of_nonneg (ms_nonneg _), abs_of_nonneg (nsq_nonneg _)]

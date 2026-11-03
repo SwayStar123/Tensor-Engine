@@ -59,4 +59,4 @@ def test_readme_library_python_blocks_run():
     for block in blocks:
         exec(compile(block, "README.md", "exec"), namespace)
     assert "W_h" in namespace["format_table"](namespace["parameterize"](
-        namespace["derive"](namespace["graph"]), namespace["ADAM"]))
+        namespace["derive_for"](namespace["graph"], namespace["ADAM"]), namespace["ADAM"]))

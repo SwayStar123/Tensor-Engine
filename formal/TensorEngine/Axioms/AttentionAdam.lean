@@ -11,5 +11,11 @@ namespace TensorEngine
 #print axioms attention_adam_matrix_invariant_identity_holds
 #print axioms attention_adam_run_executed_identity_holds
 #print axioms attention_adam_weights_rank_s_identity_holds
+#print axioms attention_adam_t_steps_executed_identity_holds
+#print axioms attention_adam_outer_consistent_identity_holds
+#print axioms attention_adam_limit_identity_holds
+#print axioms attention_adam_avg_limit_identity_holds
+#print axioms attention_adam_step1_output_sign_identity_holds
+#print axioms attention_adam_step1_pivot_vanishes_identity_holds
 
 end TensorEngine

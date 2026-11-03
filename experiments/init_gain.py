@@ -22,7 +22,7 @@ import torch
 from tensor_engine import ADAM, SGD, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import BASE_EPS, _inputs, _objective, _ratios
+from tensor_engine.validate import BASE_EPS, _inputs, _mean_loss, _ratios
 from tensor_engine.model_zoo import models as M
 
 CASES = {
@@ -66,11 +66,12 @@ def gains(case: str, optimizer, base_width: int, ratios, seeds: int, widen: dict
             inputs = _inputs(graph, shape, 2, 8)
             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
             targets = torch.randint(0, spec["classes"], (2, 8))
-            sum(_objective(t, y, targets, 2) for t, y in zip(graph.loss_inputs, logits)).backward()
+            _mean_loss(graph, logits, targets, 2).backward()
             before = rec[spec["tensor"]][0].detach().clone()
             w0 = {name: next(v for k, v in model.params.items() if k.startswith(name + "__")).detach().clone()
                   for name in spec["weights"]}
-            EngineOptimizer(param_groups(model, 1e-3, BASE_EPS, optimizer=optimizer)).step()
+            EngineOptimizer(param_groups(model, 1e-3, BASE_EPS / 8, optimizer=optimizer,
+                                         base_betas=(0.9, 0.99))).step()   # base_eps / seq
             with torch.no_grad():
                 _, rec2 = model(None, record=True, inputs=inputs)
             dx = rec2[spec["tensor"]][0] - before

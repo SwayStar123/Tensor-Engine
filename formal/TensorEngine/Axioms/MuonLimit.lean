@@ -9,5 +9,11 @@ namespace TensorEngine
 #print axioms muon_orthogonalise_core_identity_holds
 #print axioms muon_mlp_t_steps_executed_identity_holds
 #print axioms muon_mlp_t_steps_limit_identity_holds
+#print axioms muon_mlp_trained_averages_identity_holds
+#print axioms muon_mlp_t_steps_pivots_identity_holds
+#print axioms muon_eps0_one_step_identity_holds
+#print axioms muon_eps0_degenerate_no_limit_identity_holds
+#print axioms muon_tau_alternative_needed_identity_holds
+#print axioms muon_eps0_degenerate_undetermined_identity_holds
 
 end TensorEngine

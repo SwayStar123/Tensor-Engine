@@ -8,8 +8,9 @@ from numpy.polynomial.legendre import leggauss
 from scipy.integrate import quad
 from scipy.special import ndtr
 
-from tensor_engine import newton_schulz, walk
+from tensor_engine import newton_schulz
 from tensor_engine.calculus import Orthogonal
+from tensor_engine.step_correlation import filter_gram
 
 
 def _closed_moments(mu: float) -> tuple[float, float, float]:
@@ -62,10 +63,9 @@ def test_gaussian_sign_response_and_covariance_exponents():
 
 @pytest.mark.parametrize("mu", [0.0, 0.5, 0.9, 0.99, 0.999])
 def test_muon_nesterov_filter_power_sums_match_executed_filter(mu, monkeypatch):
-    """Closed moments and walk correlations use the transform's complete taps."""
+    """Closed moments and lag correlations use the transform's complete taps."""
     transform = Orthogonal(momentum=mu)
-    filt = walk.momentum_filter(transform, None)
-    a, c, r = filt
+    filt = transform.momentum_filter(None)
     captured = []
 
     def capture(value, *, eps):
@@ -78,11 +78,11 @@ def test_muon_nesterov_filter_power_sums_match_executed_filter(mu, monkeypatch):
         gradient = torch.tensor([[1.0 if step == 0 else 0.0]], dtype=torch.double)
         transform.execute(gradient, state, step + 1, (mu, 0.0), 1e-8)
     executed_taps = [value.item() for value in captured]
-    assert executed_taps == pytest.approx([a] + [c * r**j for j in range(1, 6)])
+    assert executed_taps == pytest.approx([1 + mu] + [mu * mu**j for j in range(1, 6)])
+    assert executed_taps == pytest.approx(list(filt(np.arange(6))))
 
     count = 6 if mu == 0 else max(6, math.ceil(math.log(1e-14) / math.log(mu)))
-    taps = [(1 - mu) * a]
-    taps.extend((1 - mu) * c * r**j for j in range(1, count))
+    taps = list((1 - mu) * filt(np.arange(count)))
     brute = [math.fsum(w**p for w in taps) for p in (2, 3, 4)]
     closed = _closed_moments(mu)
     assert taps[0] == pytest.approx(1 - mu**2)
@@ -93,13 +93,13 @@ def test_muon_nesterov_filter_power_sums_match_executed_filter(mu, monkeypatch):
     assert tau == pytest.approx(math.fsum(w**3 for w in taps) / math.fsum(w**2 for w in taps) ** 1.5)
     assert n_cov_per_batch == pytest.approx(math.fsum(w**2 for w in taps) ** 2 / math.fsum(w**4 for w in taps))
 
-    kappa, ratio = walk.lag_correlation(*filt)
+    rho = filt.autocorrelation()
     for lag in (1, 2, 5):
         direct = math.fsum(taps[j] * taps[j + lag] for j in range(len(taps) - lag)) / brute[0]
-        assert direct == pytest.approx(kappa * ratio**lag, rel=2e-11, abs=1e-15)
+        assert direct == pytest.approx(rho(lag), rel=2e-11, abs=1e-15)
 
     start, stop = 20_000, 20_006
     indices = np.arange(stop - start)
     distances = np.abs(np.subtract.outer(indices, indices))
-    stationary = np.where(distances == 0, 1.0, kappa * ratio**distances)
-    np.testing.assert_allclose(walk.filter_gram(filt, start, stop), stationary, rtol=2e-12, atol=1e-15)
+    stationary = rho(distances)
+    np.testing.assert_allclose(filter_gram(filt, start, stop), stationary, rtol=2e-12, atol=1e-15)

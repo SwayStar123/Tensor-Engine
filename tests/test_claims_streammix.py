@@ -24,7 +24,7 @@ from tensor_engine.claims.streammix import (AREA, ATTAINS_ENTRIES, CLAIMS, COEFF
                                             WEIGHTED_SUM_VJP)
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_ops import sinkhorn
-from tests.patching import patch_claim
+from tests.patching import patch_claim, without_facts
 
 F = Fraction
 DT = torch.float64
@@ -306,7 +306,7 @@ def test_sinkhorn_fixed_sums_reads_executed_claim(monkeypatch):
     rows, cols = graph.dim("rows", width=1), graph.dim("cols", width=1)
     op = graph.sinkhorn(graph.input("z", (rows, cols), encoding="dense"), rows, cols, "B", eps=0).producer
     assert of(op).fixed_sums(op) == frozenset({"rows"})
-    patch_claim(monkeypatch, rules, "SINKHORN_EXECUTED", replace(SINKHORN_EXECUTED, facts=frozenset()))
+    patch_claim(monkeypatch, rules, "SINKHORN_EXECUTED", without_facts(SINKHORN_EXECUTED, "eps_zero_column_sums_one"))
     assert of(op).fixed_sums(op) == frozenset()
 
 

@@ -5,7 +5,7 @@ from .core import F, Claim, claim_exports
 
 AREA = "Capture"
 LEAN_IMPORTS = ( "Mathlib.Analysis.SpecificLimits.Normed",
-                "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
+                "TensorEngine.Ops.Sinkhorn", "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 CAPTURE_FRAME = Claim(
@@ -56,41 +56,84 @@ LINEAR_MEAN_DECOMPOSITION = Claim(
 """,
 )
 
+def _closed_form(filt) -> float:
+    L = len(filt.taps)
+    head = sum(k * abs(filt(k)) for k in range(L))
+    return head + sum(abs(c) * abs(r) ** L * (L * (1 - abs(r)) + abs(r)) / (1 - abs(r)) ** 2 for c, r in filt.tails)
+
+
+def _ledger(constants, *, filt, start=None) -> float:
+    """The constant for ``filt`` (`linear_filter.Filter`, L = len(taps), rho_i = |r_i|), sum_{k < L} k |h_k| +
+    sum_i |c_i| rho_i^L (L (1 - rho_i) + rho_i) / (1 - rho_i)^2 (sum_k k |h_k| when the tails' terms past the taps
+    share a sign, an upper bound otherwise), plus the same closed form of ``start`` (e: the filtered gradient minus
+    e_T G_0; None: no such term)."""
+    return _closed_form(filt) + (0.0 if start is None else _closed_form(start))
+
+
 LEDGER_BOUND = Claim(
     name="momentum_ledger",
-    used_by="capture.certificates (the persistence obligation's constant mu^2 / (1 - mu), `ledger`)",
-    statement="Nesterov momentum leakage outside the current input frame satisfies the stated ledger bound.",
+    used_by="capture._persistence (the persistence obligation's constant for the executed filter normalised to unit "
+            "DC gain, with its first-step term `Transform.zero_state_term`)",
+    statement=("Momentum leakage outside the current input frame: for any filter of leading taps plus geometric tails "
+               "run from a zero state, if each old gradient's projection is at most q_s times the input drift "
+               "accumulated since step s, the projected filtered gradient is at most max q · max d times a closed form "
+               "that equals sum_k k |h_k| when the tails' terms past the taps share a sign and bounds it otherwise. "
+               "Subtracting a first-step term e_T G_0, e another such filter, adds e's closed form (e = 0: the bound "
+               "alone)."),
     terms=(),
+    evaluator=_ledger,
     lean_identity="""
-∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (μ qmax dmax : ℝ) (T : ℕ) (G : ℕ → E) (P : E →ₗ[ℝ] E)
-    (q d : ℕ → ℝ), 0 ≤ μ → μ < 1 →
-  (1 - μ) • (G T + μ • ∑ s ∈ Finset.range (T + 1), μ ^ (T - s) • G s)
-      = (1 - μ) • G T + μ • ∑ s ∈ Finset.range (T + 1), ((1 - μ) * μ ^ (T - s)) • G s ∧
-  (P (G T) = 0 → (∀ s ∈ Finset.range (T + 1), ‖P (G s)‖ ≤ q s * ∑ k ∈ Finset.Ioc s T, d k) →
-    ‖P ((1 - μ) • G T + μ • ∑ s ∈ Finset.range (T + 1), ((1 - μ) * μ ^ (T - s)) • G s)‖
-      ≤ μ * ∑ s ∈ Finset.range (T + 1), (1 - μ) * μ ^ (T - s) * (q s * ∑ k ∈ Finset.Ioc s T, d k)) ∧
-  ((∀ s, 0 ≤ q s ∧ q s ≤ qmax) → (∀ k, 0 ≤ d k ∧ d k ≤ dmax) →
-    μ * ∑ s ∈ Finset.range (T + 1), (1 - μ) * μ ^ (T - s) * (q s * ∑ k ∈ Finset.Ioc s T, d k)
-      ≤ μ ^ 2 / (1 - μ) * qmax * dmax)
+∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (L n L' n' T : ℕ) (f f' : ℕ → ℝ) (c r : Fin n → ℝ)
+    (c' r' : Fin n' → ℝ) (qmax dmax : ℝ) (G : ℕ → E) (P : E →ₗ[ℝ] E) (q d : ℕ → ℝ),
+  let h : ℕ → ℝ := fun k => f k + if 1 ≤ k then ∑ i, c i * r i ^ k else 0
+  let e : ℕ → ℝ := fun k => f' k + if 1 ≤ k then ∑ i, c' i * r' i ^ k else 0
+  (∀ s ∈ Finset.range (T + 1), ‖P (G s)‖ ≤ q s * ∑ k ∈ Finset.Ioc s T, d k) →
+  (∀ k, L ≤ k → f k = 0) → (∀ i, |r i| < 1) → (∀ k, L' ≤ k → f' k = 0) → (∀ i, |r' i| < 1) →
+  (∀ s, 0 ≤ q s ∧ q s ≤ qmax) → (∀ k, 0 ≤ d k ∧ d k ≤ dmax) →
+  ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s - e T • G 0)‖
+    ≤ (∑ k ∈ Finset.range L, (k : ℝ) * |h k| +
+        ∑ i, |c i| * |r i| ^ L * (L * (1 - |r i|) + |r i|) / (1 - |r i|) ^ 2 +
+        (∑ k ∈ Finset.range L', (k : ℝ) * |e k| +
+          ∑ i, |c' i| * |r' i| ^ L' * (L' * (1 - |r' i|) + |r' i|) / (1 - |r' i|) ^ 2)) * qmax * dmax
 """,
 )
 
+_CAUSAL_SHIFT = """∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
+  Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s"""
+_SHIFT = "∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s"
+# a shift of the keys' operand by b0 at every key position shifts each query's scores by a constant along the keys
+_CONTRACT_SHIFT = """∀ (Tq Tk d : ℕ) (k : ℝ) (a : Fin Tq → Fin d → ℝ) (b : Fin Tk → Fin d → ℝ) (b0 : Fin d → ℝ),
+  Ops.contract k a (fun j c => b j c + b0 c) = fun i j => Ops.contract k a b i j + (∑ c, a i c * b0 c) * k"""
+# softmax weights p (rows summing to one) and inputs x whose every position has the same component c along v
+_KEY_SOFTMAX_GRADIENT = """∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
+    (v : Fin n → ℝ) (c : ℝ),
+  (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →"""
+# the key projection's gradient, the softmax VJP written inline (not Ops's backward maps), annihilates v
+_POSITION_NULL = "∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0"
+
 KEY_POSITION_NULL = Claim(
     name="key_position_null",
-    used_by=("primitives.softmax.Softmax.invariance (KEYS) and primitives.contract.Contract.invariance (POSITION on "
-             "the keys' operand), which `onset.invariances` composes into capture's ``position_null``"),
-    statement=("Causal softmax is shift-invariant and its key-projection gradient annihilates position-constant "
-               "input directions."),
+    used_by=("primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, "
+             "`softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' "
+             "operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``"),
+    statement=("Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and "
+               "`Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a "
+               "row-constant score shift (`contract_key_shift`). End to end "
+               "(`key_gradient_annihilates_position_constants`, not read by a rule): for keys k_j = x_j W, rows p_i "
+               "summing to one, any upstream g and queries q, the explicit formula sum_j (sum_i p_ij (g_ij - "
+               "sum_j' p_ij' g_ij') q_i) x_j for the key projection's gradient (the softmax VJP written inline, not "
+               "Ops's executable backward maps) annihilates every input direction v with x_j . v the same at every "
+               "position. That chain is linear -> contract -> softmax only; the engine's composition "
+               "also passes through reshape, scale, add and bias ops, which it does not cover."),
     terms=(),
-    lean_identity="""
-(∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
-  Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧
-∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ) (v : Fin n → ℝ) (c : ℝ),
-  (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
+    facts={"causal_softmax_shift_invariant": _CAUSAL_SHIFT, "softmax_shift_invariant": _SHIFT,
+           "contract_key_shift": _CONTRACT_SHIFT,
+           "key_gradient_annihilates_position_constants": _KEY_SOFTMAX_GRADIENT + "\n  " + _POSITION_NULL},
+    lean_identity=("(" + _CAUSAL_SHIFT + ") ∧\n(" + _SHIFT + ") ∧\n(" + _CONTRACT_SHIFT + ") ∧\n"
+                   + _KEY_SOFTMAX_GRADIENT) + """
   (∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0) ∧
   (∀ a, ∑ j, ∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a = 0) ∧
-  (∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0)
-""",
+  (""" + _POSITION_NULL + ")",
 )
 
 CONE_BOUND = Claim(
@@ -118,11 +161,6 @@ TIED_COHERENCE = Claim(
   0 < ∑ i, ∑ j, (2 * G i j) * u i j
 """,
 )
-
-
-def ledger(mu: float) -> float:
-    """`LEDGER_BOUND` (3)'s constant mu^2 / (1 - mu): old momentum's leak per unit q d / F."""
-    return mu ** 2 / (1 - mu)
 
 
 CLAIMS: tuple[Claim, ...] = (

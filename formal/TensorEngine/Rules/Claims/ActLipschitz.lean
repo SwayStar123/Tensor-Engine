@@ -8,6 +8,6 @@ open TensorEngine.Rules
 
 /-- `act_lipschitz` -/
 def ACT_LIPSCHITZ : Claim :=
-  { name := "act_lipschitz", terms := [[("dx", (1 : Rat))]], constants := [] }
+  { name := "act_lipschitz", terms := [[("dx", (1 : Rat))]], constants := [("relu", (1 : Rat)), ("tanh", (1 : Rat)), ("sigmoid", (1 / 4 : Rat)), ("silu", (3 / 2 : Rat)), ("gelu", (5 / 4 : Rat))] }
 
 end TensorEngine.Rules.Claims

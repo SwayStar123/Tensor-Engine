@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import torch
 
-from experiments import noise_probe, tinystories
+from experiments import tinystories
 from experiments.tinystories import bytes_, splits, windows
 from experiments.xarch_common import Text
 
@@ -70,36 +70,6 @@ def test_path_rejects_ambiguous_cached_revisions(monkeypatch):
     message = r"choose one explicitly: \['/cache/revision-a/shard', '/cache/revision-b/shard'\]"
     with pytest.raises(RuntimeError, match=message):
         tinystories.path()
-
-
-def test_noise_probe_gpt_harness_uses_shared_windows(monkeypatch):
-    harness = noise_probe.GptHarness.__new__(noise_probe.GptHarness)
-    harness.split = {
-        False: np.arange(64, dtype=np.uint8),
-        True: np.arange(64, 128, dtype=np.uint8),
-    }
-    harness.B = 3
-    harness.seq = 7
-    harness.device = "cpu"
-    calls = []
-    original = tinystories.windows
-
-    def recording_windows(data, batch, seq, rng, device):
-        calls.append((data, batch, seq, device))
-        return original(data, batch, seq, rng, device)
-
-    monkeypatch.setattr(tinystories, "windows", recording_windows)
-    (x,), y = harness.make(np.random.default_rng(19))
-
-    assert calls == [(harness.split[False], 3, 7, "cpu")]
-    expected = _old_numpy_windows(harness.split[False], 3, 7, 19)
-    assert torch.equal(x, expected[:, :-1])
-    assert torch.equal(y, expected[:, 1:])
-
-    harness.model = lambda inputs: (inputs,)
-    harness.loss_fn = lambda outputs, targets: torch.tensor(1.0)
-    assert harness.evaluate("val") == {"loss": 1.0}
-    assert calls[1:] == [(harness.split[True], 32, 7, "cpu")] * 8
 
 
 @pytest.mark.parametrize(

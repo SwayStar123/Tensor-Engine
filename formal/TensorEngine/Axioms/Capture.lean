@@ -11,6 +11,10 @@ namespace TensorEngine
 #print axioms linear_mean_decomposition_identity_holds
 #print axioms momentum_ledger_identity_holds
 #print axioms key_position_null_identity_holds
+#print axioms key_position_null_causal_softmax_shift_invariant_holds
+#print axioms key_position_null_softmax_shift_invariant_holds
+#print axioms key_position_null_contract_key_shift_holds
+#print axioms key_position_null_key_gradient_annihilates_position_constants_holds
 #print axioms depth_cone_identity_holds
 #print axioms tied_coherence_identity_holds
 

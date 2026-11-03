@@ -53,7 +53,8 @@ from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS
 from .gaussian import GaussianMatrix
 from .claim_bridge import gaussian_weight_power, sum_power
-from .series import Saturated, Scalar, Series, Term, par_generic, source
+from ..provenance import source
+from .series import Saturated, Scalar, Series, Term, par_generic
 from .nulltest import Resolution
 from .tape import Layout, Node, Tape
 from .updates import Hyper, take_unreached
@@ -657,18 +658,19 @@ class LimitModel:
     def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None,
                  loss_grads: dict[str, torch.Tensor] | None = None) -> None:
         """Seed every loss input and differentiate the tape once. Explicit ``loss_grads`` (fixed cotangents per loss
-        input, the same at every step) replace the cross-entropy seed; otherwise a loss input is the cross-entropy over its classes
-        against ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise (batch,
-        queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), the
-        cross-entropy over its visible keys against a uniformly random visible key per row, summed over positions and
-        averaged over the batch (as `validate._objective`); with several loss inputs every one is normalised that way, a
-        single one is the mean over positions (`torch_model.loss_fn`). ``weights`` (batch, positions), summing to 1: the loss is
-        instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target distributions (batch,
-        positions, classes): a batch of repeated examples given by their counts, at the cost of its distinct ones."""
+        input, the same at every step) replace the cross-entropy seed; otherwise a loss input is the cross-entropy over
+        its classes against ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise
+        (batch, queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`),
+        the cross-entropy over its visible keys against a uniformly random visible key per row; the loss is their sum
+        divided by B T, T the loss inputs' common position count (a pairwise input's: its queries), as
+        `validate._mean_loss` (different counts raise, as there). ``weights`` (batch, positions), summing to 1: the
+        loss is instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target
+        distributions (batch, positions, classes): a batch of repeated examples given by their counts, at the cost of
+        its distinct ones."""
         expected_losses = {t.name for t in self.graph.loss_inputs}
         if loss_grads is not None and set(loss_grads) != expected_losses:
             raise ValueError(f"loss gradients name {set(loss_grads)}, expected {expected_losses}")
-        seeds = []
+        seeds, counts = [], set()
         for t in self.graph.loss_inputs:
             node = self.values[(t.name, self._final_layer(t))]
             lead = node.value.lead
@@ -682,7 +684,9 @@ class LimitModel:
                 if grad.shape != base.shape:
                     raise ValueError(f"loss gradient for {t.name!r} has shape {tuple(grad.shape)}, expected {tuple(base.shape)}")
             elif "K" in node.axes:
-                grad = self._objective_seed(node, base)
+                batch, positions = self._loss_rows(node)
+                counts.add(positions)
+                grad = self._objective_seed(node, base) / (batch * positions)
             else:
                 if len(t.dims) != 1 or t.dims[0] not in node.axes:
                     raise NotImplementedError(f"cross-entropy over {t.name!r} requires one traced class axis")
@@ -708,21 +712,32 @@ class LimitModel:
                                          f"physical target shape {tuple(expected)}")
                     grad = (probabilities - dist) * weights[slices].to(self.dtype).unsqueeze(-1)
                 else:
-                    norm = math.prod(expected) if len(self.graph.loss_inputs) == 1 else node.shape[node.axes.index("B")]
-                    grad = (probabilities - dist) / norm
+                    batch, positions = self._loss_rows(node)
+                    counts.add(positions)
+                    grad = (probabilities - dist) / (batch * positions)
                 grad = grad.movedim(-1, class_axis)
             seeds.append((node, Series.of(grad, 0, par_generic(par))))
+        if len(counts) > 1:
+            raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
         self.tape.backward(seeds)
 
+    @staticmethod
+    def _loss_rows(node: Node) -> tuple[int, int]:
+        """(batch, positions) of a loss input: its "B" axis and its position axes (a pairwise tensor's queries, not its
+        keys "K")."""
+        positions = math.prod(size for axis, size in zip(node.axes, node.shape)
+                              if axis == "P" or isinstance(axis, tuple) and axis[0] == "P")
+        return node.shape[node.axes.index("B")], positions
+
     def _objective_seed(self, node: Node, scores: torch.Tensor) -> torch.Tensor:
-        """The gradient of a pairwise objective (see `backward`) at the scores' limit (0 where they vanish)."""
+        """The summed gradient of a pairwise objective (see `backward`) at the scores' limit (0 where they vanish)."""
         visible = torch.ones(node.shape, dtype=torch.bool) if node.mask is None else ~node.mask
         rows = visible.movedim(2, -1).reshape(-1, node.shape[2])
         live = rows.any(1, keepdim=True)
         logits = scores.masked_fill(~visible, float("-inf")).movedim(2, -1).reshape(-1, node.shape[2])
         p = torch.softmax(torch.where(live, logits, torch.zeros_like(logits)), -1) * live
         chosen = torch.multinomial(torch.where(live, rows, torch.ones_like(rows)).to(self.dtype), 1, generator=self.gen)
-        grad = (p - F.one_hot(chosen.squeeze(1), node.shape[2]).to(self.dtype) * live) / node.shape[0]
+        grad = p - F.one_hot(chosen.squeeze(1), node.shape[2]).to(self.dtype) * live
         shape = (node.shape[0], node.shape[1]) + tuple(node.shape[3:]) + (node.shape[2],)
         return grad.reshape(shape).movedim(-1, 2)
 

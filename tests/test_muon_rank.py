@@ -5,7 +5,7 @@ against the executed Newton-Schulz direction (`newton_schulz.orthogonalise`), fl
   fixed the update is the rank-one-like one, with R >> width the full-rank flat one, and the regime follows from
   min(R, fan_in, fan_out), the exponent algebra of `Orthogonal.entry`; no threshold is chosen.
 * The executed direction obeys the proved rank cap (`claims.muon_batch.MUON_RANK_CAP`): ||O||_F^2 <= (121/100)^2 rank(G),
-  and >= (17/25)^2 x the number of normalised singular values >= 7/2500 (after >= 5 steps).
+  and >= (17/25)^2 x the number of normalised singular values >= 1/500 (after >= 5 steps).
 * The measured effective rank r_eff = ||O||_F^2 of G = A B^T (K independent uses, Gaussian) is within a factor 2 of
   min(K, n) at every K/n, saturates at K ~ n (the switch), and the entry slope along rays K = n^rho is the engine's
   rho/2 - 1 (rho <= 1), -1/2 beyond.
@@ -25,9 +25,10 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
-from tensor_engine.calculus import (MUON, ORTHOGONAL_LINEAR_BRANCH, ORTHOGONAL_SATURATED_BRANCH, Chain, Elementwise,
-                                    Grafted, MemoryClocks, Orthogonal)
+from tensor_engine.calculus import (MUON, ORTHOGONAL_LINEAR_BRANCH, Chain, Elementwise, Grafted, MemoryClocks,
+                                    Orthogonal, orthogonal_saturated_branch)
 from tensor_engine.capture import Law
+from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.exponents import ONE
 from tensor_engine.errors import DerivationError
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise, spectrum_status
@@ -35,13 +36,14 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import TrainingScale
 from tensor_engine.update_norms import UnitRMS
 from tensor_engine.model_zoo import models as M
-from .tp_checks import EDGE, GAIN, LOWER, UPPER, linear_cubic
+from .tp_checks import GAIN, linear_cubic
 from .tp_models import dense_tanh_mlp
 
 D = torch.float64
 AUTO = Chain(Orthogonal(rank="auto"), "muon")
 ONE_RANK = Chain(Orthogonal(rank="one"), "muon")
 SEEDS = (0, 1, 2)
+DELTA, LO, HI = (float(MUON_RANK_CAP.value(k)) for k in ("delta", "lo", "hi"))
 
 
 # ----- the derivation -----------------------------------------------------------------------------------------------
@@ -147,7 +149,7 @@ def _direction(n, K, seed, eps=1e-8):
     G = A @ B.T
     O = orthogonalise(G, eps=eps)
     sv = torch.linalg.svdvals(G / (torch.linalg.norm(G) + eps))
-    return float((O ** 2).sum()), int((sv >= 7 / 2500).sum()), int(torch.linalg.matrix_rank(G))
+    return float((O ** 2).sum()), int((sv >= DELTA).sum()), int(torch.linalg.matrix_rank(G))
 
 
 @pytest.mark.parametrize("n", [48, 96])
@@ -156,8 +158,8 @@ def test_executed_direction_obeys_the_proved_rank_cap_and_band(n):
     for K in [1, 2, 3, 5, 8, n // 2, n - 1, n, n + 1, 2 * n, 8 * n]:
         for seed in SEEDS:
             r_eff, above, rank = _direction(n, K, seed)
-            assert r_eff <= (121 / 100) ** 2 * rank + 1e-9                    # muon_rank_cap (1)
-            assert r_eff >= (17 / 25) ** 2 * above - 1e-9                      # muon_rank_cap (2)
+            assert r_eff <= HI ** 2 * rank + 1e-9                              # muon_rank_cap (1)
+            assert r_eff >= LO ** 2 * above - 1e-9                             # muon_rank_cap (2)
 
 
 @pytest.mark.parametrize("n", [64, 128])
@@ -202,7 +204,7 @@ LINEAR = Chain(Orthogonal(branch="linear"), "muon")
 
 
 def _lifted(values) -> int:
-    return int(((values >= LOWER) & (values <= UPPER)).sum())
+    return int(((values >= LO) & (values <= HI)).sum())
 
 
 def test_flat_spectrum_is_polar_below_and_linear_above_the_absolute_crossover():
@@ -248,7 +250,7 @@ def test_linear_branch_keeps_mu_and_eps_and_raises_the_lr_by_root_counted_rank()
         assert linear_rules[name].eps == polar_rules[name].eps, name
         assert linear_rules[name].lr == polar_rules[name].lr + rank / 2, name
         assert linear_rules[name].weight_decay == polar_rules[name].weight_decay - rank / 2, name
-        branch = ORTHOGONAL_SATURATED_BRANCH if rank == ONE else ORTHOGONAL_LINEAR_BRANCH   # a fixed rank stays polar
+        branch = orthogonal_saturated_branch() if rank == ONE else ORTHOGONAL_LINEAR_BRANCH   # a fixed rank stays polar
         assert branch in linear.param_stated[name], name
         grown += rank != ONE
         assert linear.capture[name] == polar.capture[name], name      # the gradient's flat spectrum: same capture
@@ -274,7 +276,7 @@ def test_linear_branch_entries_do_not_depend_on_the_rank(rho):
         with pytest.raises(ValueError, match="only the polar branch"):
             Orthogonal(rank=fixed_rank, branch="linear")
         fixed = Orthogonal(rank=fixed_rank)
-        assert ORTHOGONAL_SATURATED_BRANCH in fixed.assumes and fixed.input_law is None
+        assert orthogonal_saturated_branch() in fixed.assumes and fixed.input_law is None
     geometry = next(iter(param_geometry(M.deep_transformer()).values()))
     assert Orthogonal(rank="auto", branch="linear").resolved(geometry) == Orthogonal(rank="one")
     fixed_fans = Orthogonal(rank=Mono.of(width=1), branch="linear").resolved(param_geometry(M.mlp(2))["W_in"])
@@ -286,7 +288,7 @@ def test_linear_branch_refuses_shape_matched_rms():
     executed map is polar, ~sqrt(min(rows, cols)) / a^K away, so `UnitRMS(by="shape")` has nothing to divide by."""
     g = torch.randn(64, 64, generator=torch.Generator().manual_seed(0), dtype=D)
     executed = orthogonalise(g, eps=0.0).square().mean().sqrt().item()
-    assert executed <= UPPER * Orthogonal().full_rank_rms(64, 64)    # muon_rank_cap (1): polar-sized
+    assert executed <= HI * Orthogonal().full_rank_rms(64, 64)    # muon_rank_cap (1): polar-sized
     assert executed < GAIN / 64 / 50                    # the linear rule's a^K / sqrt(rows cols) is ~60x it
     assert Orthogonal(branch="linear").full_rank_rms(64, 64) is None
     assert not UnitRMS(Orthogonal(branch="linear")).executable
@@ -302,7 +304,7 @@ def test_linear_branch_refuses_shape_matched_rms():
 def test_momentum_history_rank_and_its_lifted_count():
     """After t steps the executed Nesterov-filtered gradient of B P outer products per step has rank t B P (fresh
     orthonormal directions reach the bound), but its geometric weights h_k (`momentum_filter`) lift only the lags
-    with h_k / (||h|| sqrt(B P)) >= EDGE for sure and none with a^K times that below LOWER: the lifted count stops
+    with h_k / (||h|| sqrt(B P)) >= DELTA for sure and none with a^K times that below LO: the lifted count stops
     growing at k* lags, independent of t. Executed at B P = 1 and 2 (k* falls from one to the other) and on the
     polynomial at B P up to 64 (k* falls strictly). So `uses` needs no step count at a fixed momentum."""
     n, steps = 256, 128
@@ -310,7 +312,7 @@ def test_momentum_history_rank_and_its_lifted_count():
     filt = transform.momentum_filter(None)
 
     def normalised(t, uses):
-        h = torch.tensor([filt[0]] + [filt[1] * filt[2] ** k for k in range(1, t)], dtype=D)
+        h = torch.tensor(filt(np.arange(t)), dtype=D)
         return h / (h.norm() * math.sqrt(uses))
     gen = torch.Generator().manual_seed(3)
     left = torch.linalg.qr(torch.randn(n, n, generator=gen, dtype=D))[0]
@@ -326,7 +328,7 @@ def test_momentum_history_rank_and_its_lifted_count():
                 assert int((sv > 1e-10).sum()) == t * bp
                 s = normalised(t, bp)
                 lifted[t] = _lifted(sv)
-                assert bp * int((s >= EDGE).sum()) <= lifted[t] <= bp * int((GAIN * s >= LOWER).sum())
+                assert bp * int((s >= DELTA).sum()) <= lifted[t] <= bp * int((GAIN * s >= LO).sum())
         assert lifted[1] == bp and lifted[50] == 50 * bp
         assert lifted[110] == lifted[steps] < steps * bp
         lags[bp] = lifted[steps] // bp

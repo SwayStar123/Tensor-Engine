@@ -330,7 +330,7 @@ def test_muon_steps_satisfy_the_bound_and_attain_it():
     rng = np.random.default_rng(7)
     for (m, n) in [(24, 40), (40, 24), (32, 32)]:
         lr, T = 0.03, 3
-        Ws, grads, xs = _run("muon", m, n, lr, T, rng, momentum=0.95, eps=1e-7)
+        Ws, grads, xs = _run("muon", m, n, lr, T, rng, momentum=0.95, eps=1e-7, betas=(0.9, 0.99))
         dW, G = Ws[T] - Ws[T - 1], Ws[T - 1] - Ws[0]
         s = (1.21 * lr) ** 2
         Tg = max(1, T - 1)

@@ -20,14 +20,14 @@ from fractions import Fraction
 
 import torch
 
-from .series import (Origin, Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear,
+from .series import (Families, Origin, Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear,
                      derivation_origin, odd_product, par_mul, product_origin,
                      smooth as series_smooth)
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED
 from .claim_bridge import sum_power
 from ..graph import Dim, Graph
-from ..provenance import OWN
+from ..provenance import OWN, Parity, source_mask
 
 
 DERIVED = "@"         # a source restricted to some of its axes (`Layout.collapsed`)
@@ -41,6 +41,7 @@ class Layout:
     def __init__(self, graph: Graph, base: dict, virtual: int):
         self.graph, self.base, self.virtual = graph, dict(base), virtual
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
+        self._along_masks: dict[tuple, tuple[int, int]] = {}    # `_masks`, per summed dims and derived keys made
         for d in graph.dims.values():
             d.validate_extent(self.base[d.name])
             if DERIVED in d.name:
@@ -58,6 +59,7 @@ class Layout:
         if DERIVED in key:
             raise ValueError(f"source {key}: {DERIVED!r} marks a derived source (`collapsed`)")
         self.sources[key] = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+        self._along_masks = {}
 
     def dims(self, key: str) -> frozenset[str] | None:
         """The growing dims a parity key's source varies along (a derived ``S@a@b``: the dims it names); None if
@@ -65,40 +67,56 @@ class Layout:
         base, *derived = key.removesuffix(OWN).split(DERIVED)
         return frozenset(derived) if derived else self.sources.get(base)
 
-    def along(self, parity: dict, dims) -> dict:
+    def along(self, parity: dict, dims) -> Parity:
         """The part of ``parity`` that can zero a sum over the particles of ``dims``: the sources whose entries vary
         along one of them. A source not indexed by the summed dims is one draw shared by every particle of the sum (a
         weight of fixed size, or one indexed by other dims, e.g. a value copied along the summed dim by `expand`): a part
         odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
         draws. (Unregistered keys are kept.)"""
-        names = {d.name for d in dims if isinstance(d, Dim) and self.grows(d)}
-        kept = {k: v for k, v in parity.items() if (d := self.dims(k)) is None or d & names}
-        _reject_shared_draws(kept, names)
+        names = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+        drop, derived = self._masks(names)
+        kept = Parity.of(parity).without(drop)
+        if (kept.odd | kept.mixed) & derived:
+            _reject_shared_draws(kept, names)
         return kept
+
+    def _masks(self, names: frozenset[str]) -> tuple[int, int]:
+        """(the bits of the sources `along` drops for a sum over ``names``, the bits of every derived key)."""
+        key = (names, len(_DERIVED))            # a derived key made since changes both
+        masks = self._along_masks.get(key)
+        if masks is None:
+            drop = source_mask(k for source, varies in (*self.sources.items(), *_DERIVED.items()) if not varies & names
+                               for k in (source, source + OWN))
+            masks = self._along_masks[key] = (drop, source_mask(k for d in _DERIVED for k in (d, d + OWN)))
+        return masks
 
     def keeps_derived_axes(self, parity: dict, axes, name: str) -> None:
         """Raise if a map onto ``axes`` drops or renames the axes of a derived source (``along`` matches dims by name).
         Base sources are not checked: every growing-heads attention renames them (``merge``, docs/todo.md item 5)."""
+        parity = Parity.of(parity)
+        if not (parity.odd | parity.mixed) & self._masks(frozenset())[1]:
+            return
         names = {d.name for d in axes if isinstance(d, Dim)}
         lost = sorted(k for k in parity if DERIVED in k and not self.dims(k) <= names)
         if lost:
             raise NotImplementedError(f"{name}: the map drops or renames the axes of CLT-fluctuation sources {lost}")
 
-    def collapsed(self, parity: dict, kept) -> dict:
+    def collapsed(self, parity: dict, kept) -> Parity:
         """The parity of the CLT fluctuation of a sum with output axes ``kept``: per output coordinate a global variable
         of the draws it sums over. A source stays one only along the output's growing axes it varies along (derived
         ``S@axes``, `dims`: a later sum over them is again a CLT) and is dropped when none remain; unregistered sources
         are dropped. A derived source is correlated with its base (`_reject_shared_draws`)."""
         out_names = {d.name for d in kept if isinstance(d, Dim) and self.grows(d)}
-        out = {}
-        for key, value in parity.items():
+        out = Parity()
+        for key, value in Parity.of(parity).items():
             base = key.removesuffix(OWN)
             dims = self.dims(base)
             remaining = frozenset() if dims is None else dims & out_names
             if not remaining:
                 continue
             if remaining != dims:
-                key = DERIVED.join((base.split(DERIVED)[0], *sorted(remaining))) + key[len(base):]
+                derived = _derived(base.split(DERIVED)[0], remaining)
+                key = derived + key[len(base):]
             out = par_mul(out, {key: value})        # two sources can collapse into one derived key
         return out
 
@@ -195,6 +213,16 @@ class _Entry:
     exact: bool = False         # vjp reads the output node (its covered part) and returns `Pull`s
 
 
+_DERIVED: dict[str, frozenset[str]] = {}    # every derived key made so far -> its dims (the ones its name lists)
+
+
+def _derived(source: str, dims: frozenset[str]) -> str:
+    """The key of ``source`` restricted to ``dims`` (``S@a@b``), recorded so `Layout.along` masks it by bits."""
+    key = DERIVED.join((source, *sorted(dims)))
+    _DERIVED.setdefault(key, dims)
+    return key
+
+
 def _reject_shared_draws(parity: dict, names) -> None:
     """A sum over ``names`` of a term depending on one source through two keys that both vary along them (S and a CLT
     fluctuation S@i of a sum over S, or two such): the fluctuation contains the summands it is multiplied by (sum_ij
@@ -278,7 +306,7 @@ class Tape:
             even = [(c * coef, p, d) for c, p, d in t.parts() if not odd_product(self.layout.along(p, dims), {})]
             if odd:       # one Gaussian: the particles' sum of every odd part (their joint sample)
                 total = sum((c for c, _, _ in odd[1:]), odd[0][0])
-                dependencies = frozenset().union(*(d for _, _, d in odd))
+                dependencies = Families().union(*(d for _, _, d in odd))
                 out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {}, Origin.CLT,
                              dependencies=dependencies)
             if even:
@@ -297,7 +325,7 @@ class Tape:
             odd = [(mapfn(c), p, d) for c, p, d in t.parts() if odd_product(self.layout.along(p, dims), {})]
             if odd:
                 total = sum((c for c, _, _ in odd[1:]), odd[0][0])
-                dependencies = frozenset().union(*(d for _, _, d in odd))
+                dependencies = Families().union(*(d for _, _, d in odd))
                 out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {}, Origin.CLT,
                              dependencies=dependencies)
             for c, p, d in t.parts():
@@ -464,7 +492,7 @@ class Tape:
         return Pull(terms)
 
     def _add_gradient(self, out: Series, node: Node, inp: Node, exponent, array: torch.Tensor, par_g: dict,
-                      par_other: dict, second: torch.Tensor | None = None, dependencies=frozenset(),
+                      par_other: dict, second: torch.Tensor | None = None, dependencies=Families(),
                       origin: Origin = Origin.ALGEBRAIC) -> None:
         """One term of the gradient of ``inp`` (``array``: the vjp summed over every dim the input was broadcast along;
         ``second``: the same sum of the squared terms, for `_split_null`), a sum over those dims (`_add_sum`)."""
@@ -472,7 +500,7 @@ class Tape:
                       inp.name, dependencies, origin)
 
     def _add_sum(self, out: Series, exponent, array: torch.Tensor, parity: dict, summed, second: torch.Tensor | None,
-                 name: str, dependencies=frozenset(), origin: Origin = Origin.ALGEBRAIC) -> None:
+                 name: str, dependencies=Families(), origin: Origin = Origin.ALGEBRAIC) -> None:
         """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum. A
         growing dim is a sum over n = base r coordinates of products: with an even integrand a law of large numbers,
         base * mean (one power of r per dim); with an odd one (exactly zero mean in the limit: independent mean-zero
@@ -490,7 +518,7 @@ class Tape:
 
     def _split_null(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
                     power: int, parity: dict, origin: Origin = Origin.ALGEBRAIC, name: str = "", terms: int = 0,
-                    dependencies=frozenset()) -> None:
+                    dependencies=Families()) -> None:
         """A law-of-large-numbers sum (base * mean, r^power) whose mean parity cannot prove zero, nor an exact fact
         remove (`_weighted`). Its sample mean over the V particles has standard error sqrt(second) (the sum of squares: the
         sum of V terms of zero mean has exactly that spread), so an entry within the threshold z (`nulltest.threshold`)

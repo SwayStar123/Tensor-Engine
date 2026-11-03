@@ -2,11 +2,11 @@
    relu'(0) = 0) and the regularity hypotheses shared by all files of this area.
 
    The executed identities of `Programs/Adam/Exec.lean` hold for every configuration (`AdamMlp.run_identity`), so
-   they apply to `rcfg` as they are; what changes for relu is the limit: relu' is a unit step, so the row functions
-   of the ideal program are piecewise (`NonSmooth.PExpr`), not pseudo-Lipschitz, and act is unbounded. -/
-import TensorEngine.Proofs.Programs.Adam.TanhAdam
-import TensorEngine.Proofs.Programs.NonSmooth.Defs
-import TensorEngine.OpsReal.Elementwise
+   they apply to `rcfg` as they are; what changes for relu is the limit: relu' is the unit step step(var 0)
+   (`NonSmooth.eval_step_var`), so the row functions of the ideal program are piecewise (`NonSmooth.PExpr`), not
+   pseudo-Lipschitz, and act is unbounded: the act-generic limit (`AdamMlp.RegA`, `RegR.regA`). -/
+import TensorEngine.Proofs.Programs.Adam.IdealPL
+import TensorEngine.Proofs.Programs.NonSmooth.Reg
 
 open Finset
 
@@ -28,31 +28,14 @@ structure RegR (c : Cfg) : Prop where
   β₂lt : c.β₂ < 1
   εpos : 0 < c.ε
 
-lemma lip_relu : Lip Ops.relu :=
-  ⟨1, zero_le_one, fun x y => by
-    simpa [Ops.relu_real] using abs_max_sub_max_le_abs x y 0⟩
-
 lemma regR_rcfg {dl : ℝ → ℝ} (hdl : Lip dl) {η β₁ β₂ ε : ℝ} (h1 : 0 < β₂) (h2 : β₂ < 1) (h3 : 0 < ε) :
     RegR (rcfg dl η β₁ β₂ ε) :=
   ⟨rfl, rfl, hdl, h1, h2, h3⟩
 
 variable {c : Cfg}
 
-/-- A tame configuration with the same Adam parameters, for the lemmas of the Adam files that need `Reg`
-    (they read only η, β₁, β₂, ε through `adS`). -/
-abbrev tame (c : Cfg) : Cfg := tanhCfg c.η c.β₁ c.β₂ c.ε
+lemma RegR.regA (hc : RegR c) : RegA c := ⟨hc.act ▸ lip_relu, hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos⟩
 
-lemma RegR.reg (hc : RegR c) : Reg (tame c) := reg_tanhCfg hc.β₂pos hc.β₂lt hc.εpos
-
-lemma Uf_tame (t : ℕ) (p : Fin t → ℝ) : Uf (tame c) t p = Uf c t p := rfl
-
-lemma QF_tame (t : ℕ) : QF (tame c) t = QF c t := rfl
-
-lemma QG_tame (t : ℕ) : QG (tame c) t = QG c t := rfl
-
-/-- Adam's update of a history is a pseudo-Lipschitz function of degree 0 (globally Lipschitz). -/
-lemma RegR.adS_pl (hc : RegR c) (t : ℕ) : ∃ L, Limits.PseudoLipschitz (fun g : Fin t → ℝ => adS c g) L 0 := by
-  obtain ⟨L, -, hL⟩ := adS_lip hc.β₂pos hc.β₂lt hc.εpos (c := c) t
-  exact ⟨L, fun g g' => by simpa using hL g g'⟩
+lemma RegR.dactB (hc : RegR c) : ∃ B, ∀ x, |c.dact x| ≤ B := ⟨1, fun x => hc.dact ▸ abs_heav_le x⟩
 
 end TensorEngine.Programs.AdamRelu
