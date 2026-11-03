@@ -37,4 +37,5 @@ F(s) = J(s) E[d(H)d(H_s⁺)] + s E[φ(H)φ(H_s⁺)]; a 2-D outer integral form; 
   pivots F ≠ 1, ω > 0), the reductions (34), (35), and every consequence from the numeric bounds
   (`tanh_two_step_order_one_displacement_of_bounds`). The bounds themselves are re-certified only in Python
   (`tools/order_one_cert/two_step.py`, fresh adaptive partitions; K ∈ [0.783026, 0.783065]); p5e's 300–400 2-D cells
-  per integral are not reproducible with second-order bounds. P5e's ω > 1/8 fails near s = 1 (ω(1) ≈ 0.115).
+  per integral are not reproducible with second-order bounds. **Correction to the gpt-6-pro answer:** p5e's claim v₀, ω > 1/8 on [1, 2] (after (30)) is false for ω near s = 1
+  (ω(1) ≈ 0.115, ω < 1/8 for s ≲ 1.09; v₀ ≥ 0.138 holds); only ω > 0 at 7/5, 7/4 and on J is used.
