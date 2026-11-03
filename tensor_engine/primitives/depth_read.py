@@ -121,12 +121,15 @@ class DepthRead(Primitive):
         n = sources(op)
         partial = xs[1] if _partial(op) else None
         if p.sigma is None:
-            # a zero query: exactly uniform weights (claims.depthmix_uniform_weights), the mean of uncorrelated sources
-            return rules._present(DEPTHMIX_MEAN, x=xs[0], sources=n, p=partial)
-        # a random query: its logits sum over the features (CLT) and must be O(1); the weights then depend on the
-        # sources, so the read is bounded by its sources (claims.depthmix_convex_bound)
-        ctx.require_le(p.sigma + rules.init_gain(op.output.size), ONE,
-                       f"{op.output.name}: the mixture's logits are O(1) at init")
+            # a zero query: exactly uniform weights (claims.depthmix_uniform_weights), the mean of uncorrelated sources;
+            # of sources that meet (`rules.average_coherence`), bounded by them (claims.depthmix_convex_bound)
+            if rules.average_coherence(op, ctx.assumptions, Coherence.INDEPENDENT) == Coherence.INDEPENDENT:
+                return rules._present(DEPTHMIX_MEAN, x=xs[0], sources=n, p=partial)
+        else:
+            # a random query: its logits sum over the features (CLT) and must be O(1); the weights then depend on the
+            # sources, so the read is bounded by its sources (claims.depthmix_convex_bound)
+            ctx.require_le(p.sigma + rules.init_gain(op.output.size), ONE,
+                           f"{op.output.name}: the mixture's logits are O(1) at init")
         return [t for x in xs for t in DEPTHMIX_CONVEX_BOUND.exponent(x=x)]
 
     def delta(self, op, xs, dxs, p, ctx):

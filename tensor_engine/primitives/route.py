@@ -36,7 +36,8 @@ from .. import provenance, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE, Coherence, GradientScale,
                            JointLaw, Stated)
 from ..capture import Law, averaged
-from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
+from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS,
+                      WEIGHTED_SUM_COHERENT)
 from ..claims.core import ALL_INPUTS, gradient_of, read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Op, Tensor
@@ -87,7 +88,8 @@ class Route(Primitive):
     output_factor = True
     assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, FIXED_SELECTION, BALANCED_EXPOSURE)
 
-    claims = ("ROUTE_NORMALIZER", "ROUTE_FORWARD", "ROUTE_BACKWARD_VALUES", "ROUTE_WEIGHT_CHANGE", "SPARSE_RMS")
+    claims = ("ROUTE_NORMALIZER", "ROUTE_FORWARD", "ROUTE_BACKWARD_VALUES", "ROUTE_WEIGHT_CHANGE", "SPARSE_RMS",
+              "WEIGHTED_SUM_COHERENT")
     # its change: `rules._product_delta` (claims.MUL_DELTA) and the shared sum gains (claims.EQUICORRELATED_SUM)
 
     builders = ("route",)
@@ -165,6 +167,9 @@ class Route(Primitive):
 
     def forward(self, op, xs, p, ctx):
         weight, _ = self.weights(op, xs[0])
+        if rules.average_coherence(op, ctx.assumptions, Coherence.INDEPENDENT) == Coherence.ALIGNED:
+            # weights meeting the members' outputs: the Cauchy-Schwarz bound over the top k (`rules.average_coherence`)
+            return WEIGHTED_SUM_COHERENT.exponent(size=op.attrs["top"], weight=weight, x=xs[1], factor=ctx.factor(op))
         return ROUTE_FORWARD.exponent(scale=ctx.factor(op), weight=weight, top=op.attrs["top"], value=xs[1])
 
     def delta(self, op, xs, dxs, p, ctx):

@@ -85,8 +85,8 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import explore
 from .parametric_verify import atlas_envelope, verify_atlas
-from .provenance import (backward_regimes, broadcast_parameter_means, copy_common, damp_propagation, derive_propagation,
-                         extrapolate_propagation, init_coherence)
+from .provenance import (COHERENT_AVERAGE, backward_regimes, broadcast_parameter_means, coherent_averages, copy_common,
+                         damp_propagation, derive_propagation, extrapolate_propagation, init_coherence, stated_for)
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
@@ -1919,7 +1919,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     # the solver's zero init scales (a pretrained one's grown part is its init: `_build`)
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     _check_frozen(graph, zero)
-    _check_averages(graph)
+    _check_averages(graph, assumptions)
     from .copies import exact_copies
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
     onset(graph, zero)                        # raises DegenerateInit, a DerivationError
@@ -2099,6 +2099,8 @@ def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
     ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`);
+    ``coherent_averages`` None -> the averages over a growing count whose operands meet
+    (`provenance.coherent_averages`);
     ``depth_tied`` None -> the stream updates whose L writes are the same vector (`roles.depth_tied_residuals`);
     ``copy_common`` None -> the sums over copies whose gradients have a common part
     (`provenance.copy_common`)."""
@@ -2115,6 +2117,12 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
+    if assumptions.coherent_averages is None:
+        assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
+    averaged = {op.output.name for op in graph.ops if primitives.of(op).dependence(op).averaged is not None}
+    unknown = sorted(set(assumptions.coherent_averages) - averaged)
+    if unknown:
+        raise DerivationError(f"coherent_averages names no average of this graph (`Dependence.averaged`): {unknown}")
     inferred_means = dict(broadcast_parameter_means(graph))
     supplied_means = dict(assumptions.broadcast_means or ())
     unknown_means = sorted(supplied_means.keys() - inferred_means.keys())
@@ -3129,14 +3137,15 @@ def _copy_stated(a: Assumptions) -> tuple:
                    "gradients and updates smaller than this reading; the part's size is not derived"),)
 
 
-def _check_averages(graph: Graph) -> None:
-    """An average whose weights depend on its values (`provenance.correlated_operands`) over a count that grows has no
-    exponent rule: the rules read it as an average of independent terms."""
+def _check_averages(graph: Graph, assumptions: Assumptions) -> None:
+    """An average whose operands meet over a growing count (`provenance.correlated_operands`) that the assumptions do
+    not read coherent (`Assumptions.coherent_averages`) has no exponent rule: the rules read independent terms."""
     from .provenance import correlated_operands     # cycle: provenance imports solve
-    refused = [f"{c}, averaged over a count growing along {', '.join(c.growing)}"
-               for c in correlated_operands(graph)[0] if c.growing]
+    refused = sorted({c.op for c in correlated_operands(graph)[0] if c.growing} - set(assumptions.coherent_averages))
     if refused:
-        raise DerivationError("; ".join(refused) + ": no exponent rule for an average of correlated operands")
+        raise DerivationError(f"coherent_averages leaves out {refused}, averages over a growing count whose operands "
+                              "meet at init: their independent reading has no exponent rule (leave coherent_averages "
+                              "None to derive the coherent one)")
 
 
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
@@ -3146,6 +3155,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) 
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
               *correlated_operands(graph)[1],
+              *((stated_for(COHERENT_AVERAGE, assumptions.coherent_averages),) if assumptions.coherent_averages else ()),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
     growing = [change[op.output] for op in graph.ops if primitives.of(op).stream_role == "update"
                and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]

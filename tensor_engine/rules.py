@@ -136,6 +136,12 @@ def init_coherent(op: Op, assumptions: Assumptions) -> bool:
     return any(output.source is op.output.source for output in assumptions.init_coherent or ())
 
 
+def average_coherence(op: Op, assumptions: Assumptions, otherwise: Coherence | str) -> Coherence | str:
+    """How ``op``'s average over its count adds at init: aligned where its operands meet
+    (`Assumptions.coherent_averages`: claims.WEIGHTED_SUM_COHERENT's bound), else ``otherwise``."""
+    return Coherence.ALIGNED if op.output.name in (assumptions.coherent_averages or ()) else otherwise
+
+
 def sum_gains(size: Mono, how: Coherence | str) -> list[Mono]:
     """A sum of K = `size` terms of size 1, as a list of terms whose max is its size.
 

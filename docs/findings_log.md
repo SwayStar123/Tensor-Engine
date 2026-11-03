@@ -3,6 +3,36 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-03 — An average over a growing count whose operands meet is a coherent sum
+
+Refines the entry below. For o = Σ_s w_s v_s over T positions whose weights (softmax weights, a delta rule's scores
+q·k_s) and values read one source at the same coordinates, the cross moment E[w_s v_s | weights] at one position is
+generically nonzero and does not shrink with T (positions are fresh draws given the weights: E[o²] ⊃ T² |E[w v | W]|²),
+so the sum is a law-of-large-numbers sum: a normalised average keeps the values' scale (count^0, not count^-½), an
+unnormalised one gains the count (T, not T^½). The engine reads every such average coherent
+(`Assumptions.coherent_averages`, derived from `provenance.correlated_operands`; `COHERENT_AVERAGE` stated): the
+Cauchy–Schwarz bound (claims ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1)), an upper
+bound for every joint law, so the derived multipliers and lrs are on the stable side; attained while the cross moment
+is Θ(1). Its size is a data / init statistic: `predicted_rms`, first-step constants and unit scaling refuse. Executed
+under the derived parameterization (float64, 4 seeds, an input of 4 features, d = 64; `validate.conformance` in tests):
+- attention, T = 16 / 64 / 256 / 1024: 0.376 / 0.355 / 0.381 / 0.351 (engine T^0); values of their own input
+  0.274 / 0.166 / 0.086 / 0.040 (engine T^-½);
+- MLA, a fixed latent of 8: 0.794 / 0.766 / 0.746 / 0.717 (T^0); values of a latent of their own: slope −0.47 over the
+  last two (T^-½);
+- pool, r = 4 / 16 / 64 / 256: 0.652 / 0.493 / 0.455 / 0.444 (r^0); logits of their own input 0.605 / 0.327 / 0.164 /
+  0.083 (r^-½);
+- delta rule without decay, T = 16 / 64 / 256: the raw read 75 / 294 / 1137 (∝ T), flat (−0.02) under the derived
+  parameterization; values of their own input slope −0.45 (engine T^-½);
+- a zero-query depth read of a stack written through depth-tied weights, L = 2 / 8 / 32: 0.611 / 0.542 / 0.559 (engine
+  L^0); untied slope −0.34 (engine L^-½; the layer average is shallower, as before).
+The CLT part fades as the count grows (E[o²] = a n + b n²): the delta rule's slope is −0.18 off the engine's over
+T = 8..128 at 16 features, −0.08 over T = 32..512 at 4.
+Open: over a growing d of distinct inputs, or a fixed-size input behind a growing map, lineage drops the input (each
+entry's dependence is O(n^-½)) though the conditional cross moment is relatively n^-½ (distinct inputs: T / d against
+(T / d)^½) or Θ(1) (a rank-r input: the delta rule executes 89 / 341 / 1112 at T = 16 / 64 / 256 against the engine's
+T^½). A rule needs the meeting's relative size through growing maps (the shared source's rank): max(n^-½, T^-½) for a
+normalised average. Until then the user can list such an average in `coherent_averages` (the upper bound).
+
 ## 2026-11-02 — Weighted reads of one input's maps over a growing count do not average down
 
 Review of train 5b. A read o = Σ_s w_s v_s whose weights (delta rule q·k_s, a softmax of scores in attention or

@@ -451,6 +451,7 @@ def _assumption_fields(a: Assumptions) -> dict:
             # a name's cap is the last entry of the dict; the sentinel `USES_RANK` goes in its own list
             "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in dict(a.update_ranks).items() if m != USES_RANK) or "-",
             "uru": "|".join(_name(n) for n, m in dict(a.update_ranks).items() if m == USES_RANK) or "-", "ic": ic,
+            "ca": "|".join(_name(n) for n in a.coherent_averages or ()) or "-",
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
             "bm": "|".join(f"{_name(n)}>{_o(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
@@ -1219,6 +1220,8 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
             assumptions=Assumptions(propagation=Propagation(default=None))))
     if graphs is None or {"frontier_delta_rule", "frontier_hyper_residual"} & set(graphs):
         queries.update(_frontier_variant_queries())
+    if graphs is None:
+        queries.update(_coherent_average_queries())
     if not builtin:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
@@ -1768,6 +1771,21 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
                         Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviation)
     assert (expected == ERROR) == expected_error
     return {q: expected}
+
+
+def _coherent_average_queries() -> dict:
+    """Each averaging primitive's forward with its average read coherent (`Assumptions.coherent_averages`)."""
+    queries = {}
+    for graph, kind, p in ((GRAPHS["attn_plain"](), "attend", None),
+                           (random_bias_pool_graph(), "pool", rules.ParamScales(Mono(), None, None)),
+                           (delta_rule_variant(decay="absent", erase=False), "delta_rule", None),
+                           (route_graph(), "route", None),
+                           (attnres_graph(), "depth_read", rules.ParamScales(None, None, None))):
+        op = next(op for op in graph.ops if op.kind == kind)
+        xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(len(op.inputs))]
+        queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+                                     assumptions=Assumptions(coherent_averages=(op.output.name,))))
+    return queries
 
 
 def _frontier_variant_queries() -> dict:

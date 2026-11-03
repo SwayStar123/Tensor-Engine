@@ -157,6 +157,7 @@ def _ablations(derivation: Derivation):
     from .primitives import of
     structural_items = {
         "init_coherent": tuple(graph.tensors.values()),
+        "coherent_averages": tuple(op.output.name for op in graph.ops if of(op).dependence(op).averaged is not None),
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
     }
@@ -207,7 +208,7 @@ def _ablations(derivation: Derivation):
                     yield f"assumption:propagation:default:{default}", replace(
                         assumptions, propagation=Propagation(value.shares, default))
             continue
-        elif name in ("init_coherent", "depth_tied", "copy_common"):
+        elif name in ("init_coherent", "coherent_averages", "depth_tied", "copy_common"):
             # These have already been structurally resolved by derive. Toggle one selected
             # item at a time, including applicable items absent from an empty override.
             selected = value or ()

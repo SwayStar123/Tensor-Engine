@@ -129,11 +129,12 @@ class Dependence:
     """What a primitive's init rules read as independent: input ``pairs``; the entries of an input along a feature dim
     (``along``: (input, dim)) or over its stream's layers (``layers``: input indices); ``averaged``: how the count they
     are averaged over grows (None: a sum or a product), an average of dependent terms keeping its exponent only over a
-    fixed count; ``weights``: the parameter whose zero init makes it that average (random: a convex bound); ``sum``:
+    fixed count (over a growing one it is read coherent, which the op's forward reads: `rules.average_coherence`);
+    ``weights``: the parameter whose zero init makes it that average (random: a convex bound); ``sum``:
     its init moment adds its pairs' second moments, which needs only their cross moments to vanish; ``given_input``: its
     rules read the pairs given the input they share, so a dependence only through that input's norm (`lineage.normed`)
-    is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed count: given the
-    input, one map's entries at s and s' meet through x_s . x_s', a part that does not average down); ``uncorrelated``:
+    is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed count: over a
+    growing one their cross moment at each position does not average down); ``uncorrelated``:
     the entries of an input along a fixed dim it reads as uncorrelated where lineage cannot tell (a rotation and a copy
     read alike): stated where they repeat a source."""
     pairs: tuple[tuple[int, int], ...] = ()

@@ -760,12 +760,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - mixers report diluted transpose-reuse coherence to downstream weights. A readout after a read along the head
       dim is measured n^-0.6 against Θ(1);
     - derive the effective memory from the decay's and erasure's scales;
-    - weights and values meeting across positions (findings 2026-11-02 'Weighted reads of one input's maps over a
-      growing count do not average down'): refused over a fixed-size input (delta rule, attention, pool); missed over
-      a growing d, where Linear's lineage drops the input, though the coherent part T / d dominates the CLT one once
-      T ≫ d (the seq exponent off by ½). Needs the weights-values cross moment across positions as a coherence rule:
-      an exponent rule for averages of one fixed-size latent's maps over positions, which MLA (fixed kv latent,
-      DeepSeek-V2 / V3, Kimi K2) needs to derive along seq (refused now, `test_lineage`);
+    - weights and values meeting at each position (findings 2026-11-03 'An average over a growing count whose operands
+      meet is a coherent sum'): read coherent where lineage sees the meeting (MLA along seq derives); missed over a
+      growing d, or a fixed-size input behind a growing map, where Linear's lineage drops the input though the
+      conditional cross moment is relatively n^-½ (Θ(1) at a fixed input rank): needs the meeting's size through
+      growing maps (the shared source's rank) as a coherence rule, max(n^-½, T^-½) for a normalised average;
     - the delta rule's output gradient has a heavy tail: not an engine quantity (P0.5, SGD_PEAK bullet).
   - **Open, compression:**
     - the indexer's auxiliary objective is an O(1)-sensitivity loss input (stated). V4 does not publish its loss;
@@ -823,8 +822,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        explicitly; `buffer` scale statistics ignore the table values (open). Operands read as independent
        (`Primitive.dependence`, declared by every primitive) that share a source entry are found on every graph
        (`provenance.correlated_operands`): exponents rest on the stated non-cancellation, constants read from their
-       independence reject, averages of dependent entries over a growing count are refused; a scalar function of a
-       tensor Gaussian at init (`Primitive.law`) gets its Gaussian init moment (`scalar_maps`, `GAUSSIAN_SOURCE`
+       independence reject, averages of dependent entries over a growing count are read coherent (constants refuse); a
+       scalar function of a tensor Gaussian at init (`Primitive.law`) gets its Gaussian init moment (`scalar_maps`, `GAUSSIAN_SOURCE`
        stated). Contractions and routes, attention, pools and delta rules over a fixed count, read
        operands given their shared input (`GIVEN_INPUT`, stated): through a fixed-size input's norm a self-score is off
        by E|x|⁴ / E[|x|²]² (1.40 executed at k = 5); a contraction's coordinates along a fixed `over` are stated

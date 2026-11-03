@@ -68,10 +68,12 @@ theorem fwdHyp_softmax_of_claim {op : OpInfo} (hk : op.kind = "softmax") {kx : E
     mean-zero noise ξ_·c of second moment s²), from claims.ATTEND_MEAN_PLUS_NOISE applied to every feature c, with the
     weights p FIXED (not random: the claim's hypothesis; a softmax of random scores is not covered). The output's
     expected mean square is at most T² ms(p) m² + T ms(p) (m² + s²) over the T keys, T of order N^keys (`SizeTheta`); the
-    values' common part is read with the effective count `eff` (`hcommon`: m² N^eff ≤ Km (m² + s²), the value-independence assumption).
+    values' common part is read with the effective count `eff` (`hcommon`: m² N^eff ≤ Km (m² + s²), the value-independence
+    assumption; eff = 0 for an average read coherent, `averageCoherence`).
     The inputs' quantities: ms(p) and the values' second moment m² + s². -/
 theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff : Exp} (hkeys : op.keys = some kx)
-    {p : Option ParamScales} {ctx : Ctx} (heff : effectiveCount kx ctx.assumptions.valueIndependence = pure eff)
+    {p : Option ParamScales} {ctx : Ctx}
+    (heff : effectiveCount kx (averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence) = pure eff)
     {rest : List (ℝ → ℝ)} (T d : ℝ → ℕ) (hd : ∀ N, 0 < d N) (pw : ∀ N, Fin (T N) → ℝ) (mv sv : ℝ → ℝ)
     (ξ : ∀ N, Fin (T N) → Fin (d N) → Ω N → ℝ)
     (hξ2 : ∀ N k c, MemLp (ξ N k c) 2) (horth : ∀ N c k k', k ≠ k' → ∫ ω, ξ N k c ω * ξ N k' c ω = 0)

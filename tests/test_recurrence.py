@@ -418,7 +418,7 @@ SEQUENCE_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "
 
 def _sequence_graph(memory, erase, decay=True, own_inputs=False):
     """``own_inputs``: the values and gates read inputs of their own, not the scores' (a growing memory of maps of one
-    fixed-size input refuses: `test_a_growing_memory_over_maps_of_the_scores_input_refuses`)."""
+    fixed-size input is read coherent: `test_a_growing_memory_over_maps_of_the_scores_input_is_coherent`)."""
     g = Graph(seq=Mono.of(seq=1))
     d_in, d, heads, dk, dv, hv, out = (g.dim(s) for s in ("in", "d", "heads", "dk", "dv", "hv", "out"))
 
@@ -460,7 +460,7 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
     with the desiderata the gate must learn and the values pay another 1/seq (W_v sigma seq^-2). Measured along the sequence
     length (3 seeds), neither derivation conforms (the read decays like seq^-1 where both state seq^-1/2 or seq^-3/2): the
     models to measure are the consistent ones above (`_sequence_checks`), whose derivations the desiderata leave unchanged."""
-    # own inputs: values and gates of the scores' input meet them across positions, a refusal pinned below
+    # own inputs: values and gates of the scores' input meet them at each position, a coherent read pinned below
     graph = _sequence_graph(Mono.of(seq=1), False, own_inputs=True)
     pure = derive_for(graph, ADAM, Assumptions(desiderata=()))
     default = derive_for(graph, ADAM)
@@ -473,9 +473,8 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
 def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():
     """Linear attention without decay (memory = T), values and gates of their own inputs: at init the read's measured
     exponent along T lies within 0.1 of [1/2, 1] (the CLT and aligned readings; ~0.45 measured) and the engine reads
-    T^1/2. (Of the scores' input: ~T^0.76, a coherent part across positions that dominates once T exceeds ~ d, which
-    refuses.)"""
-    # own inputs: values and gates of the scores' input meet them across positions, a refusal pinned below
+    T^1/2. (Of the scores' input: coherent, `test_a_growing_memory_over_maps_of_the_scores_input_is_coherent`.)"""
+    # own inputs: values and gates of the scores' input meet them at each position, a coherent read pinned below
     checks = _sequence_checks(Mono.of(seq=1), False, decay=False, own_inputs=True)
     c, v = checks[("forward", "o")], checks[("forward", "W_v")]
     memory_slope = c.measured - v.measured
@@ -484,14 +483,27 @@ def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():
 
 
 @pytest.mark.parametrize("decay", [True, False])
-def test_a_growing_memory_over_maps_of_the_scores_input_refuses(decay):
-    """Values and gates of the fixed-size input the scores read meet them across positions (x_s . x_s', not only its
-    norm): E[o^2] gains a coherent T^2 term, an exponent the CLT reading misses, so the read over a growing memory
-    refuses (claims.DELTA_RULE_READOUT_MOMENT reads them independent)."""
-    with pytest.raises(DerivationError, match=r"^o: delta_rule reads q and W_v as independent at init, but both read "
-                                              r"'W_x', 'x' at the same coordinates, averaged over a count growing along "
-                                              r"seq; .*: no exponent rule for an average of correlated operands$"):
-        derive_for(_sequence_graph(Mono.of(seq=1), False, decay), ADAM)
+def test_a_growing_memory_over_maps_of_the_scores_input_is_coherent(decay):
+    """Values and gates of the fixed-size input the scores read meet them at each position (E[(q . k_s) v_s] does not
+    vanish with T): the read over a growing memory is a coherent sum (claims.DELTA_RULE_READOUT_MOMENT (1): T, not the
+    CLT T^1/2)."""
+    from tensor_engine.provenance import correlated_operands
+    graph = _sequence_graph(Mono.of(seq=1), False, decay)
+    assert str(correlated_operands(graph)[0][0]).startswith(
+        "o: delta_rule reads q and W_v as independent at init, but both read 'W_x', 'x' at the same coordinates, "
+        "averaged over a count growing along seq: read as a coherent (LLN) sum")
+    assert derive_for(graph, ADAM).assumptions.coherent_averages == ("o",)
+
+
+def test_a_coherent_growing_memory_conforms():
+    """Without decay, over a scores' input of 4 features its values and gates also map: the engine's read exponent along
+    T over the values' is the coherent 1 and the executed one over T = 32..512 is within 0.15 of the engine's (E[o^2]
+    = a T + b T^2: the CLT part fades as T grows; -0.18 over T = 8..128)."""
+    graph = _sequence_graph(Mono.of(seq=1), False, decay=False)
+    kwargs = {**SEQUENCE_KWARGS, "base": {**SEQUENCE_KWARGS["base"], "in": 4}, "ratios": (4, 16, 64)}
+    checks = {(c.quantity, c.name): c for c in conformance(graph, ADAM, "seq", **kwargs)}
+    c, v = checks[("forward", "o")], checks[("forward", "W_v")]
+    assert c.engine - v.engine == pytest.approx(1) and abs(c.error) < 0.15, str(c)
 
 
 def test_a_fixed_memory_over_maps_of_the_scores_input_is_read_given_it():
