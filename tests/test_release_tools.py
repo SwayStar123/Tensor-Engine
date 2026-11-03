@@ -261,6 +261,9 @@ def test_identity_requires_embedded_fields_and_distinguishes_beta_control():
 
 def test_analysis_math_and_claim():
     assert analyze.parabola_optimum([-1, 0, 1], [4, 1, 2]) == pytest.approx(0.25)
+    for ys in ([1, 2, 3], [3, 2, 1], [4, 1, math.inf], [math.inf, 1, 2]):    # an edge minimum or a diverged neighbour
+        with pytest.raises(ValueError, match="lacks a finite interior minimum"):
+            analyze.parabola_optimum([-1, 0, 1], ys)
     assert analyze.drift_slope([2, 4, 8], [1, 1.5, 2]) == pytest.approx(0.5)
     assert analyze.claim_verdict([1, 1.2, 1.1], [1.1, 1.2, 1.15])["matches"]
     assert not analyze.claim_verdict([2, 2.1, 2.05], [1, 1.1, 1.05])["matches"]
@@ -499,10 +502,11 @@ def test_gate_1b1_pass_fail_and_missing(tmp_path):
 
 def test_stage1b_summary_reports_the_release_size_engine_trace(tmp_path):
     payload = _environment_payload()
-    payload["trace"]["llama"].update(seconds=310.5, max_rss_gib=14.2, lint_findings=0)
+    payload["trace"]["llama"].update(seconds=310.5, cumulative_peak_rss_gib=14.2, lint_findings=0)
     (tmp_path / "check_env.json").write_text(json.dumps(payload))
     collect.collect("1b", tmp_path)
     summary = (tmp_path / "collect" / "1b" / "summary.md").read_text()
+    assert "cumulative peak RSS (GiB)" in summary
     assert "| llama | 310.5 | 14.2 | 0 |" in summary
     assert "| deepseek | 1.0 | None | None |" in summary    # absent fields show as None
 
@@ -548,6 +552,16 @@ def test_a_bench_run_resumed_in_its_last_steps_has_no_throughput_and_fails_the_g
         path.write_text(json.dumps({**row, "tokens_per_s": None, "mfu": None}))    # what train.py writes for a late resume
     assert _gate_status("1b", tmp_path, "1b.2") == "FAIL"
     collect.collect("1b", tmp_path)
+
+
+def test_a_finished_bench_row_without_throughput_fails_1b_2_naming_it_instead_of_a_smaller_micro_batch_winning(tmp_path):
+    _write_bench_matrix(tmp_path)
+    assert _gate_status("1b", tmp_path, "1b.2") == "PASS"
+    rows = [(path, json.loads(path.read_text())) for path in (tmp_path / "runs").glob("*/final.json")]
+    path, victim = max(((p, r) for p, r in rows if r["arch"] == "llama"), key=lambda item: item[1]["micro_seqs"])
+    path.write_text(json.dumps({**victim, "tokens_per_s": None, "mfu": None}))
+    assert _gate_status("1b", tmp_path, "1b.2") == "FAIL"
+    assert f"no throughput measured for {victim['name']}" in (collect.collect("1b", tmp_path) / "summary.md").read_text()
 
 
 def test_collect_picks_largest_safe_micro_and_writes_calibration(tmp_path):
@@ -890,6 +904,59 @@ def test_gate_2_3_fails_when_tuned_sp_diverged_at_every_seed_1_grid_point(tmp_pa
     assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # no baseline: not a traceback, not a vacuous pass
 
 
+def test_gate_2_3_waits_for_every_seed_1_tuned_sp_grid_point_before_failing(tmp_path):
+    _stage2_fixture(tmp_path)
+    grid = sorted(
+        (row for row in analyze.load_runs(tmp_path)
+         if row["stage"] == "T" and row["arch"] == "llama" and analyze.target_arm(row) == "tuned sp" and row["seed"] == 1),
+        key=lambda row: row["log2_lr"],
+    )
+    assert len(grid) == sweep.TARGET_SP_POINTS
+    for row in grid[:-1]:
+        path = row["path"] / "final.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), **DIVERGED}))
+    last = grid[-1]["path"] / "final.json"
+    saved = last.read_text()
+    last.unlink()    # four diverged, one not reported yet
+    assert _gate_status("2", tmp_path, "2.3") == "MISSING"
+    last.write_text(json.dumps({**json.loads(saved), **DIVERGED}))
+    assert _gate_status("2", tmp_path, "2.3") == "FAIL"
+
+
+def _set_val_loss(root, selects, loss):
+    for row in analyze.load_runs(root):
+        if selects(row):
+            path = row["path"] / "final.json"
+            path.write_text(json.dumps({**json.loads(path.read_text()), "val_loss": loss(row)}))
+
+
+def test_gate_2_5_covers_an_exploratory_role_scan_curve(tmp_path):
+    _synthetic_small_run(tmp_path)
+    _passing_parity(tmp_path)
+    assert _gate_status("2", tmp_path, "2.5") == "PASS"
+    _set_val_loss(    # seed-1 minimum at the scan's lowest lr: monotone in the scanned role's lr
+        tmp_path,
+        lambda row: row["stage"] == "X" and row["arch"] == "llama" and row.get("scan_role") == "hidden" and row["gauge"] == "mup",
+        lambda row: 1 + math.log2(row["role_lr"]["hidden"]) / 100,
+    )
+    assert _gate_status("2", tmp_path, "2.5") == "FAIL"
+
+
+def test_gate_2_5_also_requires_the_seed_averaged_minimum_to_be_interior(tmp_path):
+    _synthetic_small_run(tmp_path)
+    _passing_parity(tmp_path)
+    assert _gate_status("2", tmp_path, "2.5") == "PASS"
+    def loss(row):    # seed 1: best at -8 (interior), a near-best edge at -9.5; seeds 2 and 3 are bad where they ran
+        return 10.0 if row["seed"] > 1 else {-8.0: 1.0, -9.5: 1.1}.get(row["log2_lr"], 5.0)
+
+    _set_val_loss(
+        tmp_path,
+        lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine" and row["width"] == 256,
+        loss,
+    )
+    assert _gate_status("2", tmp_path, "2.5") == "FAIL"    # the seed-1 anchor is interior, the averaged minimum is the edge
+
+
 def test_beta_control_gap_with_infinite_losses():
     inf = math.inf
     assert analyze.beta_control_gap([1.0, 1.0, inf], [5.0])[2]
@@ -1165,21 +1232,3 @@ def test_gpt2_reference_rejects_bad_inputs(tmp_path):
         gpt2_reference.evaluate(source, data, "small", torch.device("cpu"))
     with pytest.raises(SystemExit):
         gpt2_reference.main(["--root", str(tmp_path), "--variant", "small", "--source", str(source)])    # --data is required
-
-
-def test_coord_records_the_logit_change_per_width_without_gating_on_it(tmp_path, monkeypatch):
-    from experiments.release import coord
-
-    monkeypatch.setattr(coord, "engine_conformance", lambda cfg, **options: {})
-    out = tmp_path / "coord.json"
-    monkeypatch.setattr(
-        "sys.argv",
-        ["coord", "--arch", "llama", "--widths", "128,256", "--seeds", "1", "--steps", "2", "--out", str(out), "--device", "cpu"],
-    )
-    coord.main()
-    result = json.loads(out.read_text())
-    assert not any("delta" in item["tensor"] for item in result["criteria"])    # reported only
-    for arm in ("sp", "mup", "engine"):
-        rms = result["logit_change"][arm]["rms"]
-        assert set(rms) == {"128", "256"} and all(value > 0 for value in rms.values())
-        assert result["logit_change"][arm]["slope"] == pytest.approx(math.log2(rms["256"] / rms["128"]))

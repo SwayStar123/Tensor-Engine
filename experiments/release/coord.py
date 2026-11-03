@@ -1,19 +1,25 @@
-"""Stage 0.4 coordinate check on random token batches."""
+"""Gate 1a.1: measured width slopes of every arm against the exponents derived for that arm, on random token batches."""
 
 import argparse
 import json
+import math
 from pathlib import Path
 import numpy as np
 import torch
 import torch.nn.functional as F
 
-from tensor_engine.validate import UnsupportedMeasurementError
+from tensor_engine import Mono
+from tensor_engine.frontend import _symbolic_trace
+from tensor_engine.validate import (HeldSelection, UnsupportedMeasurementError, _change, _ModuleRecorder,
+                                    _node_positions, _recorded_values, _rms, compare)
 
-from .arms import build, engine_conformance
+from .arms import _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
 
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
+SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
+ARMS = ("sp", "mup", "engine")
 
 
 def _config(args, arch, arm, width, seed, widths):
@@ -96,33 +102,97 @@ def conformance_failures(args, widths):
     return failures, None
 
 
-def _measure(model, tokens):
+def gated_positions(cfg, traced):
+    """{engine tensor: structural position} of every stack's stream and every loss input, mapped from the trace's base
+    build as `validate._module_measure` maps them."""
+    builder, _ = _builders(_engine_key(cfg))
+    base = {axis: traced.bases[axis] for axis in traced.build_axes}
+    with torch.random.fork_rng():
+        model = builder(**base) if traced.build_with_keywords else builder(base["width"])
+    at = _node_positions(_symbolic_trace(model), traced.stacks)
+    nodes = {**traced.layout_nodes, **traced.tensor_nodes}
+    positions = {}
+    for prefix in traced.stacks:
+        if f"{prefix}.stream" not in traced.graph.tensors:
+            raise UnsupportedMeasurementError(f"stack {prefix!r} has no stream tensor in the graph")
+        positions[f"{prefix}.stream"] = ("stream", prefix)
+    for tensor in traced.graph.loss_inputs:
+        if tensor.name not in nodes:
+            raise UnsupportedMeasurementError(f"loss input {tensor.name}: no traced FX node records it")
+        positions[tensor.name] = at[nodes[tensor.name]]
+    return positions
+
+
+def _record(model, tokens, stacks, positions):
+    """The values at ``positions`` of one eval-mode pass."""
+    model.eval()
+    with torch.no_grad():
+        recorder = _ModuleRecorder(model, stacks)
+        recorder.run(tokens)
+    return {name: [x.detach().clone() for x in _recorded_values(recorder, name, position)]
+            for name, position in positions.items()}
+
+
+def measure(model, groups, tokens, steps, stacks, positions):
+    """{(quantity, tensor): RMS}: forward at init, delta after ``steps`` AdamW steps; top-k selections held fixed through
+    every pass (`validate.HeldSelection`, as module_conformance holds them)."""
+    optimizer = torch.optim.AdamW(groups)
+    with HeldSelection() as held:
+        before = _record(model, tokens, stacks, positions)
+        for _ in range(steps):
+            held.rewind()
+            model.train()
+            optimizer.zero_grad(set_to_none=True)
+            logits = model(tokens)
+            F.cross_entropy(logits.flatten(0, 1), tokens.flatten()).backward()
+            optimizer.step()
+        held.rewind()
+        after = _record(model, tokens, stacks, positions)
     values = {}
-    handles = []
-    stacks = (
-        model.blocks if hasattr(model, "blocks") else list(model.enc) + list(model.dec)
-    )
-    for index, block in enumerate(stacks):
-        handles.append(
-            block.register_forward_hook(
-                lambda _m, _i, output, key=f"block_{index}": values.__setitem__(
-                    key, float(output.detach().square().mean().sqrt())
-                )
-            )
-        )
-    norm = model.norm
-    handles.append(
-        norm.register_forward_pre_hook(
-            lambda _m, inputs: values.__setitem__(
-                "final_residual", float(inputs[0].detach().square().mean().sqrt())
-            )
-        )
-    )
-    logits = model(tokens)
-    values["logits"] = float(logits.detach().square().mean().sqrt())
-    for handle in handles:
-        handle.remove()
-    return values, logits
+    for name, xs in before.items():
+        if len(after[name]) != len(xs):
+            raise ValueError(f"{name}: recording changed across the optimizer steps")
+        values["forward", name] = _rms(xs)
+        values["delta", name] = _rms([_change(x, y) for x, y in zip(after[name], xs)])
+    return values
+
+
+def criteria(arm, traced, derivation, widths, rms):
+    """One row per measured quantity: the derived width exponent (forward: `Derivation.forward`, delta: the one-step
+    `Derivation.delta`), the measured slope (`validate.compare`), and whether they agree within SLOPE_TOLERANCE. A
+    quantity without a single derived exponent (missing, an Envelope, Undetermined, non-finite) is undetermined: it
+    does not pass."""
+    ratios = tuple(width / widths[0] for width in widths)
+    keys = list(rms[widths[0]])
+    data = {ratio: {} for ratio in ratios}
+    reasons = {}
+    for quantity, name in keys:
+        exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
+        if isinstance(exponent, Mono):
+            for ratio, width in zip(ratios, widths):
+                data[ratio][quantity, name] = rms[width][quantity, name]
+        else:
+            reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
+    checks = {(check.quantity, check.name): check for check in compare(traced.graph, derivation, "width", ratios, data)}
+    rows = []
+    for key in keys:
+        check = checks.get(key)
+        reason = reasons.get(key)
+        if reason is None and check is None:
+            reason = "validate.compare left it out (a structural zero)"
+        elif reason is None and not math.isfinite(check.engine):
+            reason = f"non-finite derived slope {check.engine}"
+        rows.append({
+            "arm": arm,
+            "quantity": key[0],
+            "tensor": key[1],
+            "predicted": None if reason else check.engine,
+            "measured": None if check is None else check.measured,
+            "rms": {str(width): rms[width][key] for width in widths},
+            "undetermined": reason,
+            "passed": reason is None and not check.exceeds(SLOPE_TOLERANCE),
+        })
+    return rows
 
 
 def main():
@@ -140,98 +210,56 @@ def main():
     if output.exists():
         return 0
     widths = [int(value) for value in args.widths.split(",")]
-    collected = {arm: {} for arm in ("sp", "mup", "engine")}
-    logit_change = {arm: {} for arm in collected}    # reported, not gated: rms(logits_t - logits_0) per width
-    for arm in collected:
+    rows, issues = [], {}
+    for arm in ARMS:
+        args.log2_lr = -8 if arm == "engine" else -10
+        traced, derivation = predicted(_config(args, args.arch, arm, widths[0], 1, widths))
+        issues[arm] = [str(issue) for issue in derivation.issues]    # reported: an arm's issues do not block its exponents
+        positions = gated_positions(_config(args, args.arch, arm, widths[0], 1, widths), traced)
+        rms = {}
         for width in widths:
             samples = []
-            changes = []
             for seed in range(1, args.seeds + 1):
-                args.log2_lr = -8 if arm == "engine" else -10
                 cfg = _config(args, args.arch, arm, width, seed, widths)
                 model, groups, _ = build(cfg)
                 model.to(args.device)
-                optimizer = torch.optim.AdamW(groups)
                 generator = torch.Generator(device=args.device).manual_seed(seed)
                 tokens = torch.randint(
                     0, cfg.vocab, (8, cfg.seq), generator=generator, device=args.device
                 )
-                initial, logits_0 = _measure(model, tokens)
-                for _ in range(args.steps):
-                    optimizer.zero_grad(set_to_none=True)
-                    _, logits = _measure(model, tokens)
-                    F.cross_entropy(logits.flatten(0, 1), tokens.flatten()).backward()
-                    optimizer.step()
-                final, logits_t = _measure(model, tokens)
-                changes.append(float((logits_t - logits_0).detach().square().mean().sqrt()))
-                samples.append(
-                    {f"init_{key}": value for key, value in initial.items()}
-                    | {f"trained_{key}": value for key, value in final.items()}
-                )
-            logit_change[arm][width] = float(np.mean(changes))
-            collected[arm][width] = {
-                key: float(np.mean([sample[key] for sample in samples]))
-                for key in samples[0]
-            }
-    failed = False
-    criteria = []
+                samples.append(measure(model, groups, tokens, args.steps, traced.stacks, positions))
+            rms[width] = {key: float(np.mean([sample[key] for sample in samples])) for key in samples[0]}
+        rows += criteria(arm, traced, derivation, widths, rms)
     failures, unmeasurable = conformance_failures(args, widths)
     for failure in failures:
         print(f"conformance FAIL {failure}")
     if unmeasurable is not None:
         print(f"conformance unmeasurable (reported, not gated): {unmeasurable}")
-    x = np.log2(widths)
-    for arm, by_width in collected.items():
-        print(arm)
-        for key in next(iter(by_width.values())):
-            slope = float(
-                np.polyfit(x, np.log2([by_width[width][key] for width in widths]), 1)[0]
-            )
-            meets = (
-                abs(slope) <= 0.15
-                if arm in {"mup", "engine"}
-                else key != "trained_logits" or slope >= 0.3
-            )
-            failed |= not meets
-            threshold = 0.15 if arm in {"mup", "engine"} else 0.3
-            when, tensor = key.split("_", 1)
-            criteria.append(
-                {
-                    "arm": arm,
-                    "tensor": tensor,
-                    "when": when,
-                    "slope": slope,
-                    "threshold": threshold,
-                    "passed": meets,
-                }
-            )
-            print(f"  {key}: slope={slope:+.4f} {'PASS' if meets else 'FAIL'}")
-    logit_slopes = {
-        arm: float(np.polyfit(x, np.log2([by_width[width] for width in widths]), 1)[0])
-        for arm, by_width in logit_change.items()
-    }
-    for arm, slope in logit_slopes.items():
-        print(f"{arm} rms(logits_t - logits_0): slope={slope:+.4f} (reported, not gated)")
+    for row in rows:
+        verdict = "PASS" if row["passed"] else f"UNDETERMINED ({row['undetermined']})" if row["undetermined"] else "FAIL"
+        predicted_slope = "n/a" if row["predicted"] is None else f"{row['predicted']:+.3f}"
+        measured_slope = "n/a" if row["measured"] is None else f"{row['measured']:+.3f}"
+        print(f"{row['arm']:6s} {row['quantity']:7s} {row['tensor']:24s} derived {predicted_slope} "
+              f"measured {measured_slope} {verdict}")
+    passed = all(row["passed"] for row in rows) and not failures
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         json.dumps(
             {
                 "arch": args.arch,
                 "widths": widths,
-                "criteria": criteria,
-                "logit_change": {
-                    arm: {"rms": {str(w): v for w, v in by_width.items()}, "slope": logit_slopes[arm]}
-                    for arm, by_width in logit_change.items()
-                },
+                "steps": args.steps,
+                "criteria": rows,
+                "issues": issues,
                 "conformance_failures": failures,
                 "conformance_unmeasurable": unmeasurable,
-                "passed": not failed and not failures,
+                "passed": passed,
             },
             indent=2,
         )
         + "\n"
     )
-    return int(failed or bool(failures))
+    return int(not passed)
 
 
 if __name__ == "__main__":

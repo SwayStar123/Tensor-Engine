@@ -142,7 +142,7 @@ BENCH_VARIANTS = ("small", "medium")    # Stage 1b calibrates the pilot's and ME
 def _bench_calibration(runs):
     bench = [row for row in runs if row.get("bench") is True]
     if not bench:
-        return "MISSING", {}
+        return "MISSING", {}, ""
     expected_rows = list({
         row["name"]: row
         for variant in BENCH_VARIANTS
@@ -151,7 +151,13 @@ def _bench_calibration(runs):
     expected = {(sweep.shape_key(row), row["micro_seqs"]) for row in expected_rows}
     actual = {(sweep.shape_key(row), row.get("micro_seqs")) for row in bench}
     if actual != expected:
-        return "FAIL", {}
+        return "FAIL", {}, ""
+    unmeasured = sorted(    # None: a job resumed in its last steps measured none; 1b.2 cannot compare its micro-batch
+        row["name"] for row in bench
+        if row.get("finished") is True and not ((row.get("tokens_per_s") or 0) > 0 and (row.get("mfu") or 0) > 0)
+    )
+    if unmeasured:
+        return "FAIL", {}, "no throughput measured for " + ", ".join(unmeasured)
     selected = {}
     for key in {sweep.shape_key(row) for row in expected_rows}:
         candidates = [
@@ -161,11 +167,9 @@ def _bench_calibration(runs):
             and row.get("steps", 0) >= 60
             and row.get("max_mem_gb") is not None
             and row["max_mem_gb"] <= 88
-            and (row.get("tokens_per_s") or 0) > 0    # None: a job resumed in its last steps measured none
-            and (row.get("mfu") or 0) > 0
         ]
         if not candidates:
-            return "FAIL", {}
+            return "FAIL", {}, ""
         if candidates[0].get("arch") == "deepseek":
             pairs = {}
             for row in candidates:
@@ -177,7 +181,7 @@ def _bench_calibration(runs):
                 and (row["micro_seqs"], True) in pairs
             }
             if not micros:
-                return "FAIL", {}
+                return "FAIL", {}, ""
             micro = max(micros)
             sparse, dense = pairs[(micro, False)], pairs[(micro, True)]
             selected[key] = {
@@ -187,11 +191,7 @@ def _bench_calibration(runs):
             }
         else:
             selected[key] = max(candidates, key=lambda row: row["micro_seqs"])
-    return "PASS", selected
-
-
-def _throughput(runs):
-    return _bench_calibration(runs)[0]
+    return "PASS", selected, ""
 
 
 def _data_order(runs):
@@ -314,7 +314,9 @@ def _stage2(runs, root):
             math.isfinite(ys[index])
             for index in range(max(0, best - 1), min(len(ys), best + 2))
         )
-        if key[0] == "W" and any(math.isfinite(value) for value in ys):    # located by the seed-averaged parabola
+        interior = analyze.interior_minimum(ys) is not None    # also required of the seed-averaged curve
+        stable &= interior
+        if key[0] == "W" and interior:    # located by the seed-averaged parabola
             optima[(key[1], key[2], key[3])] = analyze.parabola_optimum(xs, ys)
     gate21 = "MISSING"
     if all(
@@ -341,10 +343,14 @@ def _stage2(runs, root):
         )
     targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
     transfer = "MISSING"
-    sp_diverged = any(    # tuned SP has seed-1 results, all diverged: no baseline to compare the engine with
-        row["stage"] == "T" and row["seed"] == 1 and row.get("diverged") is not None
-        and analyze.target_arm(row) == "tuned sp" and not targets[row["arch"]]["tuned sp"]
-        for row in runs
+    sp_diverged = any(    # every seed-1 point of tuned SP's target grid reported, all diverged: no baseline (FAIL, not a vacuous pass)
+        not targets[arch]["tuned sp"]
+        and len({
+            row["log2_lr"] for row in runs
+            if row.get("stage") == "T" and row["arch"] == arch and row["seed"] == 1
+            and analyze.target_arm(row) == "tuned sp" and row.get("diverged") is not None
+        }) == sweep.TARGET_SP_POINTS
+        for arch in targets
     )
     if sp_diverged:
         transfer = "FAIL"
@@ -475,7 +481,15 @@ def gate_rows(stage, root, runs, output):
         return [
             (
                 "1a.1 coordinates",
-                "all slopes satisfy arm criteria; unmeasurable conformance (reported): "
+                "measured slopes match the engine's derived exponents (±0.15); undetermined: "
+                + "; ".join(
+                    f"{row['arch']} {item['arm']} {item['quantity']} {item['tensor']}"
+                    for row in coords
+                    if row is not None
+                    for item in row.get("criteria", [])
+                    if item.get("undetermined")
+                )
+                + "; unmeasurable conformance (reported): "
                 + "; ".join(
                     f"{row['arch']}: {row['conformance_unmeasurable']}"
                     for row in coords
@@ -496,6 +510,7 @@ def gate_rows(stage, root, runs, output):
         ], failed
     if stage == "1b":
         env = root / "check_env.json"
+        throughput, _, throughput_detail = _bench_calibration(runs)
         return [
             (
                 "1b.1 environment",
@@ -504,8 +519,8 @@ def gate_rows(stage, root, runs, output):
             ),
             (
                 "1b.2 throughput",
-                "all planned W/L/T shapes, 60 steps",
-                _throughput(runs),
+                "all planned W/L/T shapes, 60 steps" + (f"; {throughput_detail}" if throughput_detail else ""),
+                throughput,
             ),
             ("1b.3 requeue", "checkpoint, requeue, resume", _requeue(runs)),
             (
@@ -539,11 +554,11 @@ def collect(stage, root):
         traces = json.loads(env.read_text()).get("trace", {}) if env.exists() else {}
         if traces:    # reported, not gated
             lines.extend(("", "## Engine trace at release sizes", "",
-                          "| arch | seconds | peak RSS (GiB) | lint findings |", "|---|---:|---:|---:|"))
-            lines.extend(f"| {arch} | {item.get('seconds')} | {item.get('max_rss_gib')} | {item.get('lint_findings')} |"
+                          "| arch | seconds | cumulative peak RSS (GiB) | lint findings |", "|---|---:|---:|---:|"))
+            lines.extend(f"| {arch} | {item.get('seconds')} | {item.get('cumulative_peak_rss_gib')} | {item.get('lint_findings')} |"
                          for arch, item in sorted(traces.items()))
         benches = [row for row in runs if row.get("bench") is True]
-        calibration_status, selected = _bench_calibration(benches)
+        calibration_status, selected, _ = _bench_calibration(benches)
         if calibration_status == "PASS":
             calibration = root / "calibration"
             calibration.mkdir(parents=True, exist_ok=True)

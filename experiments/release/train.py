@@ -221,12 +221,17 @@ def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world):
     torch.save(rng, partial / f"rng_{rank}.pt")
     _sync(partial / f"rng_{rank}.pt")
     model_state, optimizer_state = get_state_dict(model, optimizer)
+    stateless = sorted(    # parameters that never had a gradient: the resume must drop exactly these
+        name for group in optimizer_state["param_groups"] for name in group["params"] if name not in optimizer_state["state"]
+    )
     # collective: returns only after every rank's files (rng included) and the global metadata are written
     dcp.save({"model": model_state, "optimizer": optimizer_state}, checkpoint_id=partial)
     if rank == 0:
         _write_durable(
             partial / "meta.json",
-            json.dumps({"step": step, "gpu_seconds": gpu_seconds, "world": world, "log_bytes": log_bytes}),
+            json.dumps({
+                "step": step, "gpu_seconds": gpu_seconds, "world": world, "log_bytes": log_bytes, "stateless": stateless,
+            }),
         )
         _sync(partial)
         if target.exists():    # only an unusable one: a step is saved once, and the final save skips a step the timer saved
@@ -235,7 +240,7 @@ def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world):
         _sync(path)
         # the newest older usable checkpoint: a newer entry is an abandoned timeline whose log offset no longer fits
         previous = next(
-            (name for name in _manifest(path) if int(name.removeprefix("step_")) < step and _usable(path / name)),
+            (name for name in _manifest(path) if int(name.removeprefix("step_")) < step and _unusable(path / name) is None),
             None,
         )
         _keep(path, [target.name] + ([previous] if previous else []))
@@ -264,13 +269,14 @@ def _finish(run, final):
     _prune(run, final)
 
 
-def _usable(candidate):
+def _unusable(candidate):
+    """Why ``candidate`` cannot be resumed from, or None if it can."""
     try:
         meta = json.loads((candidate / "meta.json").read_text())
-    except (OSError, json.JSONDecodeError):
-        return False
-    required = [candidate / ".metadata"] + [candidate / f"rng_{rank}.pt" for rank in range(meta["world"])]
-    return all(item.exists() for item in required)
+    except (OSError, json.JSONDecodeError) as error:
+        return f"meta.json unreadable ({error!r})"
+    missing = [item.name for item in [candidate / ".metadata"] + [candidate / f"rng_{rank}.pt" for rank in range(meta["world"])] if not item.exists()]
+    return f"missing {', '.join(missing)}" if missing else None
 
 
 def _load(path, model, optimizer, rank, world):
@@ -278,7 +284,13 @@ def _load(path, model, optimizer, rank, world):
     names = _manifest(path)
     if not names:
         return 0, 0.0, 0
-    target = next((path / name for name in names if _usable(path / name)), None)
+    target = None
+    for name in names:
+        reason = _unusable(path / name)
+        if reason is None:
+            target = path / name
+            break
+        print(f"skipping checkpoint {path / name}: {reason}", file=sys.stderr)
     if target is None:
         raise RuntimeError(f"no complete checkpoint in {path}")
     meta = json.loads((target / "meta.json").read_text())
@@ -289,13 +301,18 @@ def _load(path, model, optimizer, rank, world):
         )
     model_state, optimizer_state = get_state_dict(model, optimizer)
     saved = dcp.FileSystemReader(target).read_metadata().state_dict_metadata
-    # a parameter that never had a gradient has no saved optimizer state and must keep none (hence strict=False;
-    # dcp.load still fails on any missing model or present-parameter key)
-    optimizer_state["state"] = {
+    # strict=False below because a parameter that never had a gradient has no saved optimizer state and keeps none
+    kept = {
         name: value
         for name, value in optimizer_state["state"].items()
         if any(key.startswith(f"optimizer.state.{name}.") for key in saved)
     }
+    dropped = sorted(set(optimizer_state["state"]) - set(kept))
+    if dropped != meta["stateless"]:
+        raise RuntimeError(f"{target} has no optimizer state for {dropped}, but its parameters without a gradient were {meta['stateless']}")
+    if dropped and rank == 0:
+        print(f"no optimizer state restored for parameters that never had a gradient: {dropped}", file=sys.stderr)
+    optimizer_state["state"] = kept
     state = {"model": model_state, "optimizer": optimizer_state}
     dcp.load(state, checkpoint_id=target)
     set_model_state_dict(model, state["model"])

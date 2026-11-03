@@ -213,7 +213,7 @@ def test_a_diverged_zero_shot_transfer_neither_qualifies_nor_stops_the_ladder(tm
     assert "- mup llama-retuned: gap" in report and "llama-zero" not in report
 
 
-def test_a_fully_diverged_retuned_grid_skips_its_gauge_in_xtransfer_seeds(tmp_path, monkeypatch):
+def test_a_fully_diverged_retuned_grid_skips_its_gauge_in_xtransfer_seeds(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sweep, "fitted_role_lrs", lambda rows, arch, gauge: {"in": 2.0})
     mup = _retuned(1.0)
     unit = [{**row, "name": row["name"].replace("mup", "unit"), "gauge": "unit", "val_loss": None, "test_loss": None}
@@ -221,6 +221,7 @@ def test_a_fully_diverged_retuned_grid_skips_its_gauge_in_xtransfer_seeds(tmp_pa
     _write_x(tmp_path, mup + unit)
     runs = sweep.generate("small", "X", "xtransfer-seeds", tmp_path / "runs")
     assert [(run["gauge"], run["log2_lr"], run["seed"]) for run in runs] == [("mup", -9.0, 2), ("mup", -9.0, 3)]
+    assert "skipping the unit gauge" in capsys.readouterr().err
     _write_x(tmp_path / "only-unit", unit)
     with pytest.raises(ValueError, match="missing mup retuned transfer grid"):
         sweep.generate("small", "X", "xtransfer-seeds", tmp_path / "only-unit" / "runs")
@@ -310,10 +311,12 @@ def _w_sp(seed_1, seeds_2_3):
     return rows
 
 
-def test_target_sp_center_anchors_on_the_seed_1_best_like_gate_2_5():
+def test_target_sp_center_requires_the_seed_1_best_and_the_seed_averaged_minimum_to_be_interior():
     seed_1 = (1.2, 1.0, 1.1, 1.3, 1.4)    # best at -10.0, interior
-    moved = _w_sp(seed_1, {-10.5: 0.1, -10.0: 1.0, -9.5: 1.1})    # seeds 2 and 3 move the averaged best to the edge
-    assert sweep.target_sp_center(moved, "llama", 2**20) == -10.5    # located by the seed-averaged parabola
+    for seeds_2_3 in ({-10.5: 1.2, -10.0: 1.0, -9.5: 1.1}, {-10.5: 1.3, -10.0: 0.9, -9.5: 1.0}):
+        assert sweep.target_sp_center(_w_sp(seed_1, seeds_2_3), "llama", 2**20) == -10.0
+    with pytest.raises(ValueError, match="lacks a finite interior optimum"):    # seeds 2 and 3 move the averaged minimum to the edge
+        sweep.target_sp_center(_w_sp(seed_1, {-10.5: 0.1, -10.0: 1.0, -9.5: 1.1}), "llama", 2**20)
     with pytest.raises(ValueError, match="lacks a finite interior optimum"):
         sweep.target_sp_center(_w_sp((1.0, 1.1, 1.2, 1.3, 1.4), {}), "llama", 2**20)
     with pytest.raises(ValueError, match="lacks a finite interior optimum"):    # a diverged neighbour of the seed-1 best

@@ -101,7 +101,7 @@ def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
     assert [(g, o, t) for g, o, t, _ in linted] == [(traced, check_env.ADAM, ("training", traced))] * 2    # as the train test lints
     assert (llama["lint_findings"], deepseek["lint_findings"]) == (0, 1)
     assert deepseek["lint_messages"] == ["dead parameter x"]
-    assert llama["max_rss_gib"] > 0
+    assert llama["cumulative_peak_rss_gib"] > 0
 
 
 def test_slurm_jobs_resolve_repository_from_submit_directory():
@@ -837,6 +837,15 @@ def test_advance_aborts_when_squeue_fails(cluster_with_venv, tmp_path):
     result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
     assert result.returncode == 1 and calls == []
     assert "squeue failed" in result.stderr and not (root / "advance" / "STOPPED").exists()
+
+
+def test_advance_without_squeue_fails_naming_it_instead_of_stopping_on_a_missing_run(cluster_with_venv, tmp_path):
+    root = tmp_path / "root"
+    _calibrate(root)
+    _logged_phase(root, ["77"])
+    result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])    # the stub cluster has no squeue
+    assert result.returncode == 1 and calls == []
+    assert "squeue is not on PATH" in result.stderr and not (root / "advance" / "STOPPED").exists()
 
 
 def test_advance_follow_up_writes_stopped_with_the_failing_command(cluster_with_venv, tmp_path):

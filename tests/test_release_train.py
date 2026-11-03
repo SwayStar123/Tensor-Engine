@@ -675,6 +675,37 @@ def test_checkpoint_falls_back_to_previous_complete_checkpoint(tmp_path):
     assert _load(tmp_path, model, optimizer, 0, 1) == (1, 1.0, 0)
 
 
+def test_a_skipped_unusable_checkpoint_is_reported_with_its_reason(tmp_path, capsys):
+    model = torch.nn.Linear(2, 2)
+    optimizer = torch.optim.AdamW(model.parameters())
+    _save(tmp_path, model, optimizer, 1, 1.0, 0, 0, 1)
+    _save(tmp_path, model, optimizer, 2, 2.0, 0, 0, 1)
+    (tmp_path / "step_2" / "rng_0.pt").unlink()
+    assert _load(tmp_path, model, optimizer, 0, 1)[0] == 1
+    assert f"skipping checkpoint {tmp_path / 'step_2'}: missing rng_0.pt" in capsys.readouterr().err
+
+
+def test_dropped_optimizer_state_must_be_exactly_the_parameters_without_a_gradient(tmp_path, capsys):
+    model = torch.nn.Sequential(torch.nn.Linear(3, 4), torch.nn.Linear(4, 2))
+    optimizer = torch.optim.AdamW(model.parameters())
+    model[0](torch.randn(2, 3)).sum().backward()
+    model[1].weight.grad = None
+    model[1].bias.grad = None
+    optimizer.step()
+    _save(tmp_path, model, optimizer, 1, 2.0, 5, 0, 1)
+
+    def restore():
+        restored = torch.nn.Sequential(torch.nn.Linear(3, 4), torch.nn.Linear(4, 2))
+        _load(tmp_path, restored, torch.optim.AdamW(restored.parameters()), 0, 1)
+
+    restore()
+    assert "['1.bias', '1.weight']" in capsys.readouterr().err
+    meta = tmp_path / "step_1" / "meta.json"
+    meta.write_text(json.dumps({**json.loads(meta.read_text()), "stateless": ["1.bias"]}))
+    with pytest.raises(RuntimeError, match=r"no optimizer state for \['1.bias', '1.weight'\]"):
+        restore()
+
+
 def test_checkpoint_refuses_another_world_size_and_an_unreadable_manifest(tmp_path):
     model = torch.nn.Linear(2, 2)
     optimizer = torch.optim.AdamW(model.parameters())
@@ -1065,7 +1096,7 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
-def test_engine_arm_lint_has_no_unexpected_findings(tmp_path, arch):
+def test_engine_arm_lint_has_no_findings(tmp_path, arch):
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
     traced, derivation, _ = arms._engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(traced), derivation=derivation)
@@ -1089,6 +1120,15 @@ def test_engine_arm_refuses_rules_adamw_would_drop(tmp_path, tamper):
         expected = "never be updated"
     with pytest.raises(ValueError, match=expected):
         arms.make_groups(cfg, model, info)
+
+
+def test_engine_arm_refuses_a_group_missing_an_adamw_hyperparameter(tmp_path):
+    cfg, _ = _tiny_config(tmp_path, "drop-incomplete", "llama")
+    model, groups, info = build(cfg)
+    arms._require_adamw_executes_rules(info["rules"], model, groups)
+    del groups[0]["eps"]
+    with pytest.raises(ValueError, match=f"missing an AdamW hyperparameter.*{groups[0]['name']}"):
+        arms._require_adamw_executes_rules(info["rules"], model, groups)
 
 
 def test_the_trainer_waits_as_long_as_the_probe_for_the_slowest_rank_to_trace(monkeypatch):

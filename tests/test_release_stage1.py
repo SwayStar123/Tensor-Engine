@@ -1,14 +1,17 @@
 import argparse
 from datetime import timedelta
 import json
+import math
 from pathlib import Path
 
 import pytest
 import torch
 
 from experiments.models.deepseek import DeepSeekV41, Dims, MoE, STREAMS
-from experiments.release import check_env, collect, coord, sweep
+from experiments.release import arms, check_env, collect, coord, sweep
+from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
+from tensor_engine import ADAM, SGD
 from tensor_engine.validate import Check
 
 
@@ -159,17 +162,93 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
     assert seen["arm"] == "engine"
 
 
-def test_coord_reports_unmeasurable_conformance_without_gating_it(tmp_path, monkeypatch):
-    def unmeasurable(cfg, **options):
-        raise ValueError("delta keymask: non-finite or negative RMS")
-
-    monkeypatch.setattr(coord, "engine_conformance", unmeasurable)
+def _run_coord(tmp_path, widths, steps, **patches):
+    """coord.main on llama (1 seed, CPU) with ``patches`` on coord; (exit code, JSON)."""
     out = tmp_path / "coord.json"
-    args = ["--arch", "llama", "--widths", "128,256,512", "--seeds", "1", "--steps", "1", "--out", str(out), "--device", "cpu"]
-    monkeypatch.setattr("sys.argv", ["coord", *args])
-    code = coord.main()
-    result = json.loads(out.read_text())
+    args = ["--arch", "llama", "--widths", widths, "--seeds", "1", "--steps", str(steps), "--out", str(out),
+            "--device", "cpu"]
+    with pytest.MonkeyPatch.context() as patch:
+        for name, value in patches.items():
+            patch.setattr(coord, name, value)
+        patch.setattr("sys.argv", ["coord", *args])
+        code = coord.main()
+    return code, json.loads(out.read_text())
+
+
+def _unmeasurable(cfg, **options):
+    raise ValueError("delta keymask: non-finite or negative RMS")
+
+
+@pytest.fixture(scope="module")
+def coord_run(tmp_path_factory):
+    return _run_coord(tmp_path_factory.mktemp("coord"), "128,256,512", 2, engine_conformance=_unmeasurable)
+
+
+def _row(result, arm, quantity, tensor):
+    (row,) = [row for row in result["criteria"]
+              if (row["arm"], row["quantity"], row["tensor"]) == (arm, quantity, tensor)]
+    return row
+
+
+def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
+    code, result = coord_run
+    assert {row["arm"] for row in result["criteria"]} == {"sp", "mup", "engine"}
+    assert {(row["quantity"], row["tensor"]) for row in result["criteria"]} == {
+        (quantity, tensor) for quantity in ("forward", "delta") for tensor in ("blocks.stream", "out.weight")}
+    for row in result["criteria"]:
+        assert row["undetermined"] is None and math.isfinite(row["predicted"]) and math.isfinite(row["measured"])
+        assert row["passed"] is (abs(row["measured"] - row["predicted"]) <= coord.SLOPE_TOLERANCE)
+    for arm in ("engine", "mup"):    # the logits' init scale and one-step change derived for the μP family
+        assert _row(result, arm, "forward", "out.weight")["predicted"] == pytest.approx(-0.5)
+        assert _row(result, arm, "delta", "out.weight")["predicted"] == pytest.approx(0.0)
+    assert _row(result, "sp", "forward", "out.weight")["predicted"] != pytest.approx(-0.5)
+    assert result["issues"]["sp"] and not result["issues"]["engine"]
     assert result["conformance_failures"] == []
     assert result["conformance_unmeasurable"] == "ValueError: delta keymask: non-finite or negative RMS"
-    assert result["passed"] is all(item["passed"] for item in result["criteria"])
+    assert result["passed"] is all(row["passed"] for row in result["criteria"])
     assert code == int(not result["passed"])
+
+
+def test_coord_fails_an_undetermined_prediction(tmp_path):
+    def without_logit_change(cfg):
+        traced, derivation = predicted(cfg)
+        if cfg.arm == "mup":    # evaluated afresh for each call: the engine's cached derivation is untouched
+            del derivation.delta[traced.graph.loss_inputs[0].name]
+        return traced, derivation
+
+    code, result = _run_coord(tmp_path, "128,256", 1, predicted=without_logit_change,
+                              engine_conformance=lambda cfg, **options: {})
+    row = _row(result, "mup", "delta", "out.weight")
+    assert row["undetermined"] == "the derivation's delta exponent is None" and row["predicted"] is None
+    assert row["passed"] is False and result["passed"] is False and code == 1
+
+
+def test_coord_criteria_fail_a_slope_off_the_derived_exponent():
+    cfg = coord._config(_coord_args(), "llama", "engine", 128, 1, [128, 256, 512])
+    traced, derivation = predicted(cfg)
+    widths = [128, 256, 512]
+    off = {width: {("forward", "out.weight"): float(width)} for width in widths}         # slope +1, derived -1/2
+    on = {width: {("forward", "out.weight"): width ** -0.5} for width in widths}
+    (failed,) = coord.criteria("engine", traced, derivation, widths, off)
+    (passed,) = coord.criteria("engine", traced, derivation, widths, on)
+    assert failed["predicted"] == pytest.approx(-0.5) and failed["measured"] == pytest.approx(1.0)
+    assert failed["passed"] is False and failed["undetermined"] is None
+    assert passed["measured"] == pytest.approx(-0.5) and passed["passed"] is True
+
+
+def test_ordinary_scales_reject_an_unreadable_init_and_a_gradient_dependent_step(monkeypatch):
+    cfg = coord._config(_coord_args(), "llama", "mup", 128, 1, [128, 256, 512])
+    traced, _ = predicted(cfg)
+    with pytest.raises(ValueError, match="on .*the update depends on the gradient"):
+        arms.ordinary_scales(cfg, traced, SGD)
+    construct = arms.construct
+
+    def random_gain(cfg, **options):
+        model = construct(cfg, **options)
+        with torch.no_grad():
+            model.norm.weight.normal_()
+        return model
+
+    monkeypatch.setattr(arms, "construct", random_gain)
+    with pytest.raises(ValueError, match="norm.weight: left as constructed but not constant-valued"):
+        arms.ordinary_scales(cfg, traced, ADAM)

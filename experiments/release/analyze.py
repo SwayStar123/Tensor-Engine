@@ -140,14 +140,20 @@ def plot_landscapes(rows, output):
         figure.savefig(output / name, dpi=120, bbox_inches="tight")
 
 
+def interior_minimum(ys):
+    """Index of the curve's minimum (lowest lr on a tie) if it is not a grid edge and its neighbours are finite, else None."""
+    i = min(range(len(ys)), key=lambda j: (ys[j], j))
+    if i in (0, len(ys) - 1) or not all(math.isfinite(ys[j]) for j in (i - 1, i, i + 1)):
+        return None
+    return i
+
+
 def parabola_optimum(xs, ys):
-    i = min(range(len(ys)), key=lambda j: (ys[j], xs[j]))
-    lo = max(0, i - 1)
-    hi = min(len(xs), i + 2)
-    if hi - lo < 3:
-        return float(xs[i])
-    a, b, _ = np.polyfit(np.asarray(xs[lo:hi]), np.asarray(ys[lo:hi]), 2)
-    return float(-b / (2 * a)) if a > 0 else float(xs[i])    # a diverged neighbour makes a nan: the grid point
+    i = interior_minimum(ys)
+    if i is None:
+        raise ValueError("the curve lacks a finite interior minimum")
+    a, b, _ = np.polyfit(np.asarray(xs[i - 1 : i + 2]), np.asarray(ys[i - 1 : i + 2]), 2)
+    return float(-b / (2 * a)) if a > 0 else float(xs[i])    # a flat top: the grid point
 
 
 def drift_slope(sizes, optima):
@@ -225,11 +231,7 @@ def main(argv=None):
             float(np.mean([measured_loss({"val_loss": value}) for value in points[x]]))
             for x in xs
         ]
-        optimum = (
-            math.nan
-            if not all(math.isfinite(value) for value in ys)
-            else parabola_optimum(xs, ys)
-        )
+        optimum = math.nan if interior_minimum(ys) is None else parabola_optimum(xs, ys)
         opt.append((*key.__dict__.values(), optimum))
     with (out / "optima.csv").open("w", newline="") as f:
         w = csv.writer(f)

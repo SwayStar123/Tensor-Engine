@@ -48,7 +48,8 @@ source "$repo/experiments/release/slurm/preflight.sh"
 log=$RELEASE_ROOT/advance/log.jsonl
 mkdir -p "$RELEASE_ROOT/advance"
 active=()
-if [[ -f $log ]] && command -v squeue >/dev/null; then    # every job of the user but this follow-up itself
+if [[ -f $log ]]; then    # every job of the user but this follow-up itself
+    command -v squeue >/dev/null || { echo "squeue is not on PATH: cannot tell which jobs are active" >&2; exit 1; }
     # %F: the array base id the log stores (%A is per element, gone from the queue once the base record leaves it)
     listed=false
     for attempt in 1 2 3; do    # a transient slurmctld error is the likeliest failure of a follow-up

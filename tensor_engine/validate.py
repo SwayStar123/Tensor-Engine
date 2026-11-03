@@ -709,6 +709,13 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
     return {(c.quantity, c.name) for c in checks}
 
 
+def compare(graph, derivation: Derivation, axis: str, ratios, data) -> list[Check]:
+    """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): value}}), against the
+    derivation at its own gradient scale."""
+    return _checks(graph, derivation, None, None, axis, ratios, data, derivation.assumptions.gradient_scale,
+                   init_independent_of=("depth",), positions=ONE, seq=16)
+
+
 def _structural_zeros(graph):
     """Whether onset predicts a measurement identically zero at the first step."""
     o = onset(graph, strict=False)

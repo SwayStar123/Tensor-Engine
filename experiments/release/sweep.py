@@ -8,6 +8,7 @@ import json
 import math
 import os
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import torch
@@ -111,6 +112,9 @@ def _calibration():
     )
     path = root / "calibration" / "micro.json"
     return path, json.loads(path.read_text()) if path.exists() else None
+
+
+TARGET_SP_POINTS = 5    # tuned SP's target grid; collect's gate 2.3 waits for every seed-1 point of it
 
 
 def half_grid(center: float, points: int) -> list[float]:
@@ -360,7 +364,11 @@ def target_sp_center(rows, arch, target_params):
         xs = sorted(by_lr)
         ys = [sum(by_lr[x]) / len(by_lr[x]) for x in xs]
         best = xs.index(analyze.best_lr(values))    # gate 2.5's anchor: the seed-1 best, where seeds 2 and 3 ran
-        if best in (0, len(xs) - 1) or not all(math.isfinite(ys[i]) for i in (best - 1, best, best + 1)):
+        if (
+            best in (0, len(xs) - 1)
+            or not all(math.isfinite(ys[i]) for i in (best - 1, best, best + 1))
+            or analyze.interior_minimum(ys) is None
+        ):
             raise ValueError(f"{arch} W curve at width {width} lacks a finite interior optimum")
         lr = analyze.parabola_optimum(xs, ys)
         points.append((math.log2(values[0]["nonembedding_params"]), lr))
@@ -547,7 +555,7 @@ def generate(variant, stage, phase, results):
             w, d = _shape("T", arch, variant)[0]
             target = nonembedding_params(base_config(variant, "T", arch, "sp", w, d, 0.0, 1))
             center = target_sp_center(rows, arch, target)
-            for lr in half_grid(center, 5):
+            for lr in half_grid(center, TARGET_SP_POINTS):
                 configs.append(base_config(variant, "T", arch, "sp", w, d, lr, 1))
             engine_lr = proxy_lr(rows, arch)
             for seed in (1, 2, 3):
@@ -761,7 +769,8 @@ def generate(variant, stage, phase, results):
                 raise ValueError(f"missing {gauge} retuned transfer grid")
             point = analyze.best_point(candidates)
             if not point:
-                continue    # every seed-1 run diverged: the source does not qualify, as in xtarget
+                print(f"xtransfer-seeds: skipping the {gauge} gauge, its retuned grid diverged at every point", file=sys.stderr)
+                continue    # the source does not qualify, as in xtarget
             lr = point[0]["log2_lr"]
             for seed in (2, 3):
                 c = base_config(
