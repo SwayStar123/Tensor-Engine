@@ -53,6 +53,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_two_step_cert.py::test_base_contains_oracle",
     "test_two_step_cert.py::test_every_gate_passes",
     "test_two_step_cert.py::test_check_contains_oracle",
+    "test_two_step_cert.py::test_every_channel_tiles_its_domain",
+    "test_two_step_cert.py::test_tiling_checks_fail_on_a_gap_and_an_overlap",
+    "test_two_step_cert.py::test_emitted_cert_files_are_current",
 ))
 
 

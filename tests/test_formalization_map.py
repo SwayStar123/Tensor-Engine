@@ -97,6 +97,7 @@ def test_every_lean_file_has_an_area():
     known |= {f"TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.{m}"
               for m in ("Quadrature", "Tilt", "Ledger", "Approx", "Check.Jet4", "Check.Quad4", "Check.Programs",
                         "Check.Nodes")}
+    known |= {m for m in unattributed if ".Instance.TwoStep.Cert." in m}
     assert set(unattributed) <= known, unattributed
     assert areas["TensorEngine.Proofs.SchedulesNoise"] == "Schedules"
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"

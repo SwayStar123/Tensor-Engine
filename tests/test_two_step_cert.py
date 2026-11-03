@@ -3,13 +3,15 @@ the shipped run contains the float oracle's value (tools/order_one_cert/two_step
 quadrature of the integrals as defined in TwoStep.lean), at both ends of each check and the midpoint of J, and every
 gate passes with the output margin; the node checks behind the mixture tolerances pass; the 4-jets are the Taylor
 coefficients, the prelude split changes no enclosure, the Lean splits are the channels', and Check/Programs.lean and
-Check/Nodes.lean are current. The shipped run takes about 20 seconds."""
+Check/Nodes.lean are current; every channel's chunks tile its domain exactly and the committed Cert/*.lean files are
+what the shipped run emits. The shipped run takes about 20 seconds."""
 from fractions import Fraction
 
 import mpmath
 import pytest
 
 from tools.order_one_cert import dyadic as dy
+from tools.order_one_cert import quad4 as q4
 from tools.order_one_cert import two_step as ts
 from tools.order_one_cert import two_step_cert as cert
 from tools.order_one_cert.program import ALL_PROGRAMS as PROGRAMS, eval_ival, eval_jet4, eval_jxy, hoist
@@ -143,3 +145,64 @@ def test_splits_are_the_channels(run):
 def test_committed_files_are_current(path):
     """formal/.../Instance/TwoStep/Check/{Programs,Nodes}.lean are what `two_step_cert --programs` emits."""
     assert (cert.ROOT / path).read_text(encoding="utf-8") == cert.COMMITTED[path]()
+
+
+def tiles_1d(chunks) -> bool:
+    """Chunk j covers the cells from its start through its points (their right ends): contiguous from 0 to 8."""
+    edge = 0
+    for c in chunks:
+        ends = [c.start] + list(c.pts)
+        if ends[0] != edge or any(a >= b for a, b in zip(ends, ends[1:])):
+            return False
+        edge = ends[-1]
+    return edge == q4.X_ROOT[1]
+
+
+def tiles_2d(top: q4.Node) -> bool:
+    """The split tree halves each cell at its midpoint, and its claimed subtrees, in order, are disjoint cells of the
+    root whose areas add up to the root's."""
+    def halves(nd):
+        a, b, c, d = nd.r
+        if nd.dir == "x":
+            return (a, (a + b) // 2, c, d), ((a + b) // 2, b, c, d)
+        return (a, b, c, (c + d) // 2), (a, b, (c + d) // 2, d)
+
+    def sound(nd):
+        if nd.claim is not None or nd.dir is None:
+            return nd.claim is not None or not nd.kids
+        return all(k.r == h and sound(k) for k, h in zip(nd.kids, halves(nd)))
+
+    rects = [c.r for c in q4.chunks_of(top)]
+    disjoint = all(a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2]
+                   for i, a in enumerate(rects) for b in rects[:i])
+    area = sum((b - a) * (d - c) for a, b, c, d in rects)
+    r = q4.ROOT
+    return top.r == r and sound(top) and disjoint and area == (r[1] - r[0]) * (r[3] - r[2])
+
+
+def test_every_channel_tiles_its_domain(run):
+    bs, checks, _ = run
+    for ch in cert.channels(bs, checks):
+        two = ts.plane(ch.prog, len(ch.box))
+        assert (tiles_2d(ch.part) if two else tiles_1d(ch.part)), ch.name
+
+
+def test_tiling_checks_fail_on_a_gap_and_an_overlap(run):
+    """The checks can fire: a dropped chunk or a shifted start fails a 1-D channel, a dropped subtree a 2-D one."""
+    bs, checks, _ = run
+    chans = cert.channels(bs, checks)
+    one = next(c for c in chans if not ts.plane(c.prog, len(c.box)) and len(c.part) > 1)
+    assert not tiles_1d(one.part[1:]) and not tiles_1d(one.part[:-1])
+    assert not tiles_1d([one.part[0]._replace(start=1)] + one.part[1:])
+    two = next(c for c in chans if ts.plane(c.prog, len(c.box)) and c.part.dir is not None)
+    assert not tiles_2d(two.part._replace(kids=(two.part.kids[0],) * 2))
+
+
+def test_emitted_cert_files_are_current(run):
+    """Cert/*.lean is exactly what `two_step_cert --write` emits from the shipped run (no stale or extra file)."""
+    bs, checks, _ = run
+    emitted = cert.files(bs, checks)
+    folder = cert.ROOT / "Cert"
+    assert {f.stem for f in folder.glob("*.lean")} == set(emitted)
+    stale = [k for k, text in emitted.items() if (folder / f"{k}.lean").read_text(encoding="utf-8") != text]
+    assert stale == []
