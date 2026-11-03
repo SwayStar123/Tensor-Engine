@@ -1,7 +1,8 @@
-"""Share the Lean build outputs (`formal/.lake/build`) between machines through `lean-cache/<platform>/<commit>` branches.
+"""Share the Lean build outputs (`formal/.lake/build`) between machines through `lean-cache/<platform>/<commit>`
+branches.
 
     python tools/lean_cache.py fetch      # Mathlib cache, then the build of the nearest cached ancestor of HEAD
-    python tools/lean_cache.py publish    # after `lake build` at a master commit: push it as `lean-cache/<platform>/<commit>`
+    python tools/lean_cache.py publish    # after `lake build` at a master commit: push it as its branch
 
 Sound because Lake rebuilds from its traces (source, import and toolchain hashes), never from file times. The platform
 is in the branch name because native objects (the `primcheck*` executables) are only trusted on their own platform.
@@ -22,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
 BUILD = FORMAL / ".lake" / "build"
 PREFIX = f"lean-cache/{platform.system().lower()}-{platform.machine().lower()}/"
+IDENTITY = {f"GIT_{who}_{field}": value for who in ("AUTHOR", "COMMITTER")
+            for field, value in (("NAME", "lean-cache"), ("EMAIL", "lean-cache@localhost"))}
 LAKE_NEEDS_BUILD = 3        # exit code of `lake build --no-build` when something would be built
 TARGETS = tomllib.loads((FORMAL / "lakefile.toml").read_text())["defaultTargets"]
 
@@ -78,30 +81,61 @@ def nearest_cached(remote: str, head: str) -> str | None:
     return nearest(commits, head)
 
 
+def store_dir() -> Path:
+    """The cache's own bare repository (shared by worktrees): its depth-1 fetches never make the clone shallow, and a
+    fetch downloads one build, not the chain of builds behind it."""
+    path = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "lean-cache.git"
+    if not path.exists():
+        git("init", "--bare", "--quiet", str(path))
+    return path
+
+
+def store(*args: str, env: dict | None = None) -> str:
+    return git("--git-dir", str(store_dir()), *args, env=env)
+
+
+def fetch_build(remote: str, commit: str) -> str:
+    """The published build of ``commit``, fetched into the store: its ref there."""
+    ref = f"refs/builds/{commit}"
+    store("fetch", "--quiet", "--depth=1", git("remote", "get-url", remote), f"+refs/heads/{PREFIX}{commit}:{ref}")
+    return ref
+
+
+def swap_in(staging: Path) -> None:
+    """Put ``staging`` in place of the build; if that fails, the old build is put back."""
+    old = BUILD.with_name("build.old")
+    if old.exists():
+        shutil.rmtree(old)
+    if BUILD.exists():
+        BUILD.rename(old)
+    try:
+        staging.rename(BUILD)
+    except BaseException:
+        if old.exists():
+            old.rename(BUILD)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
+
+
 def fetch(remote: str) -> None:
     lake("exe", "cache", "get", check=True)
     commit = nearest_cached(remote, git("rev-parse", "HEAD"))
     if commit is None:
         print("no published build is an ancestor of HEAD: `lake build` builds the project from scratch")
         return
-    ref = f"refs/remotes/{remote}/{PREFIX}{commit}"
-    git("fetch", remote, f"refs/heads/{PREFIX}{commit}:{ref}")
+    ref = fetch_build(remote, commit)
     staging = BUILD.with_name("build.restoring")
-    old = BUILD.with_name("build.old")
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
     try:
-        archive = subprocess.Popen(["git", "archive", ref], cwd=ROOT, stdout=subprocess.PIPE)
+        archive = subprocess.Popen(["git", "--git-dir", str(store_dir()), "archive", ref], stdout=subprocess.PIPE)
         tar = subprocess.run(["tar", "-x", "-C", str(staging)], stdin=archive.stdout)
+        archive.stdout.close()          # a tar that stopped early ends git archive (SIGPIPE) instead of blocking it
         if archive.wait() or tar.returncode:
-            raise SystemExit(f"extracting {ref} failed: the old build is unchanged")
-        shutil.rmtree(old, ignore_errors=True)
-        if BUILD.exists():
-            BUILD.rename(old)
-        staging.rename(BUILD)
+            raise SystemExit(f"extracting the build of {commit[:12]} failed: the old build is unchanged")
+        swap_in(staging)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-    shutil.rmtree(old, ignore_errors=True)
     print(f"restored the build of {commit[:12]} ({git('rev-list', '--count', f'{commit}..HEAD')} commits behind HEAD)")
 
 
@@ -123,14 +157,13 @@ def publish(remote: str) -> None:
         print("WARNING: no earlier published build is an ancestor of HEAD: this publish uploads the full build "
               "(~268 MB)", file=sys.stderr)
     else:       # parent: the push then sends only the artifacts the base build lacks
-        git("fetch", remote, f"refs/heads/{PREFIX}{base}:refs/remotes/{remote}/{PREFIX}{base}")
-        parents = ["-p", f"refs/remotes/{remote}/{PREFIX}{base}"]
+        parents = ["-p", fetch_build(remote, base)]
     with tempfile.TemporaryDirectory() as tmp:
         index = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
-        git("--work-tree", str(BUILD), "add", "--all", "--force", "--", ".", ":!*.setup.json", env=index)
-        tree = git("write-tree", env=index)
-    commit = git("commit-tree", tree, *parents, "-m", f"Lean build of {head}")
-    git("push", remote, f"{commit}:refs/heads/{PREFIX}{head}")
+        store("--work-tree", str(BUILD), "add", "--all", "--force", "--", ".", ":!*.setup.json", env=index)
+        tree = store("write-tree", env=index)
+    commit = store("commit-tree", tree, *parents, "-m", f"Lean build of {head}", env=IDENTITY)
+    store("push", "--quiet", git("remote", "get-url", remote), f"{commit}:refs/heads/{PREFIX}{head}")
     print(f"published the build of {head[:12]} as {PREFIX}{head}")
 
 

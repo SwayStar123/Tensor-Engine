@@ -847,7 +847,8 @@ def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
 
 def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int,
                             seeds: Sequence[int], base_depth: dict | None = None, data=None,
-                            derivation: Derivation | None = None, init_independent_of=("depth",)) -> dict[str, list[np.ndarray]]:
+                            derivation: Derivation | None = None,
+                            init_independent_of=("depth",)) -> dict[str, list[np.ndarray]]:
     """`measure_signals` at every seed of ``seeds`` in one forward and backward vectorised over the seeds
     (`torch.func.vmap` of the shipped `GraphModel`, its parameters, inputs and targets stacked): per name and layer a
     (seed, batch, positions, features) array. Seed s's parameters, inputs and targets are drawn exactly as

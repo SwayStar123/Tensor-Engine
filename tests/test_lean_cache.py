@@ -235,7 +235,7 @@ def test_fetching_the_cache_does_not_make_a_full_clone_shallow(project):
 
 def test_a_failing_extraction_keeps_the_old_build_and_leaves_no_staging_dir(project, monkeypatch):
     repo, _, (_, older, _) = project
-    write_build(repo, {"x/a.olean": "1"})
+    write_build(repo, {"x/a.olean": "1" * (1 << 20)})          # larger than a pipe: git archive must not block
     run(repo, "checkout", "-q", older)
     lean_cache.publish("origin")
     run(repo, "checkout", "-q", "master")
@@ -252,6 +252,48 @@ def test_a_failing_extraction_keeps_the_old_build_and_leaves_no_staging_dir(proj
     build = repo / "formal" / ".lake" / "build"
     assert (build / "old").read_text() == "keep" and not (build / "x").exists()
     assert not build.with_name("build.restoring").exists() and not build.with_name("build.old").exists()
+
+
+def test_a_failing_swap_puts_the_old_build_back(project, monkeypatch):
+    repo, _, (_, older, _) = project
+    write_build(repo, {"x/a.olean": "1"})
+    run(repo, "checkout", "-q", older)
+    lean_cache.publish("origin")
+    run(repo, "checkout", "-q", "master")
+    shutil.rmtree(repo / "formal" / ".lake" / "build")
+    write_build(repo, {"old": "keep"})
+    build = repo / "formal" / ".lake" / "build"
+    real = Path.rename
+
+    def locked(self, target):
+        if self.name == "build.restoring":
+            raise PermissionError("in use")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "rename", locked)
+    with pytest.raises(PermissionError):
+        lean_cache.fetch("origin")
+    assert (build / "old").read_text() == "keep" and not (build / "x").exists()
+    assert not build.with_name("build.restoring").exists() and not build.with_name("build.old").exists()
+
+
+def test_fetching_a_chained_build_downloads_that_build_only(project, tmp_path, monkeypatch):
+    repo, remote, (_, older, head) = project
+    write_build(repo, {"x/a.olean": "1"})
+    run(repo, "checkout", "-q", older)
+    lean_cache.publish("origin")
+    run(repo, "checkout", "-q", "master")
+    write_build(repo, {"x/a.olean": "2"})
+    lean_cache.publish("origin")
+    branch = f"refs/heads/{lean_cache.PREFIX}{head}"
+    assert run(remote, "rev-list", "--count", branch) == "2"    # chained on the remote
+    clone = tmp_path / "clone"
+    run(tmp_path, "clone", "-q", str(remote), str(clone))
+    use(monkeypatch, clone)
+    lean_cache.fetch("origin")
+    assert (clone / "formal" / ".lake" / "build" / "x" / "a.olean").read_text() == "2"
+    assert lean_cache.store("rev-list", "--count", f"refs/builds/{head}") == "1"
+    assert run(clone, "rev-parse", "--is-shallow-repository") == "false"
 
 
 def test_a_build_published_for_another_platform_is_not_restored(project, monkeypatch, capsys):

@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (20438 of 234218 lines); **claim-count share: 22%** (186 of 834 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 13%** (29476 of 234218 lines).
+- **single-source (claims the engine reads): 9%** (20438 of 234406 lines); **claim-count share: 22%** (186 of 834 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 13%** (29476 of 234406 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 21%; 21% including TP. Generated Lean is not counted in those hand-written shares: 33511 lines, of which 19822 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,7 +70,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 248 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 19823 | 8.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 61266 | 26.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 61454 | 26.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 101150 | 43.2% | none (research) |
 | unreached | 1755 | 0.7% | none (no root uses it) |
 
@@ -112,9 +112,9 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | StableDegree | 2066 | 0% | research | 0 / 9 | - | 154 (0) |
 | AttnBall | 1913 | 6% | research | 2 / 24 | primitives | 252 (0) |
 | ProgramsAS | 1892 | 0% | research | 0 / 16 | - | 336 (0) |
+| Solver | 1867 | 0% | extra | 0 / 3 | - | 18965 (18949) |
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
 | RuleModel | 1717 | 100% | rule model | - | - | 565 (0) |
-| Solver | 1679 | 0% | cited | 0 / 3 | - | 18965 (18949) |
 | StreamMix | 1649 | 96% | rule | 10 / 10 | primitives | 208 (0) |
 | UpdateActions | 1574 | 54% | rule model | 0 / 10 | - | 66 (0) |
 | Schedules | 1465 | 46% | cited | 10 / 18 | calculus, sde, walk | 263 (0) |
@@ -206,7 +206,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedAttention | 6 / 13 | 0 / 66 |
 | TrainedStack | 7 / 22 | 0 / 133 |
 
-319 of 2633 theorem roots.
+319 of 2639 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 

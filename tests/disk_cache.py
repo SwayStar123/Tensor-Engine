@@ -19,11 +19,13 @@ ROOT: Path | None = Path(os.environ["DISK_CACHE_ROOT"]).resolve() if "DISK_CACHE
 REPO = Path(__file__).resolve().parent.parent
 
 
-def build_key(files, root: Path = REPO) -> str:
-    """The digest of every file's relative path and bytes, the interpreter and the installed distributions."""
+def build_key(files, root: Path | None = REPO) -> str:
+    """The digest of every file's path (relative to ``root``; absolute without one) and bytes, the interpreter and the
+    installed distributions."""
     digest = hashlib.sha256()
     for file in sorted(files):
-        digest.update(file.relative_to(root).as_posix().encode() + b"\0" + file.read_bytes() + b"\0")
+        name = file.relative_to(root) if root is not None else file.resolve()
+        digest.update(name.as_posix().encode() + b"\0" + file.read_bytes() + b"\0")
     digest.update(sys.version.encode())
     named = ((d.metadata["Name"], d.version) for d in importlib.metadata.distributions() if d.metadata is not None)
     for name, version in sorted((n, v) for n, v in named if n):
@@ -63,9 +65,9 @@ _BUILD = ("import hashlib, importlib, json, sys\n"
 
 
 def check_keyed(loaded=None) -> None:
-    """Raise if a module of the repository this build process loaded (default: every loaded module) is not among the
-    sources its entry is keyed on (``DISK_CACHE_SOURCES``; unset outside a `payload` build). Builders that spawn
-    processes call it in each."""
+    """Raise if a repository module this build process imported (``loaded``: their files; default: `sys.modules`'s;
+    files read without an import are not seen) is not among the sources its entry is keyed on (``DISK_CACHE_SOURCES``;
+    unset outside a `payload` build). Builders that spawn processes call it in each."""
     if "DISK_CACHE_SOURCES" not in os.environ:
         return
     keyed = set(json.loads(Path(os.environ["DISK_CACHE_SOURCES"]).read_text()))
@@ -78,14 +80,14 @@ def check_keyed(loaded=None) -> None:
 
 def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
     """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
-    ``sources`` (default: `default_sources`); the build fails if it loads a repository module outside them. The builder
-    runs in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory."""
+    ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+    in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory."""
     module, function = builder.split(":")
     if ROOT is None:
         return getattr(importlib.import_module(module), function)(*args)
+    keyed = source_key() if sources is None else build_key(sources, None)
     sources = default_sources() if sources is None else list(sources)
-    key = hashlib.sha256("\0".join([source_key() if sources == default_sources() else build_key(sources, Path(REPO.anchor)), builder,
-                                     json.dumps(args)]).encode()).hexdigest()
+    key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
     folder = ROOT / "disk_cache"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / f"{name}-{key}.bin"
@@ -97,21 +99,21 @@ def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryvi
         if body is None:
             fd, temp = tempfile.mkstemp(dir=folder)
             os.close(fd)
-            keyed = Path(f"{temp}.sources")
-            keyed.write_text(json.dumps([str(p.resolve()) for p in sources]))
+            listing = Path(f"{temp}.sources")
+            listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
             python_path = os.pathsep.join([str(REPO), *filter(None, [os.environ.get("PYTHONPATH")])])
             try:
                 done = subprocess.run([sys.executable, "-c", _BUILD, builder, json.dumps(args), temp], cwd=REPO,
                                       stderr=subprocess.PIPE, text=True,
                                       env={**os.environ, "PYTHONPATH": python_path, "DISK_CACHE_ROOT": str(ROOT),
-                                           "DISK_CACHE_SOURCES": str(keyed)})
+                                           "DISK_CACHE_SOURCES": str(listing)})
                 if done.returncode:
                     raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
                 # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
                 os.replace(temp, path)
             finally:
                 Path(temp).unlink(missing_ok=True)
-                keyed.unlink(missing_ok=True)
+                listing.unlink(missing_ok=True)
             body = _read(path)
             if body is None:
                 raise RuntimeError(f"the entry {path.name} does not match its checksum right after it was built")
