@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from typing import Callable, Mapping, Sequence
 
 import numpy as np
@@ -382,6 +383,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
         x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
                             dtype=float)) / float(positions.get(axis))
     structural_zero = _structural_zeros(graph)
+    unsound = d.unsound_along({axis: Fraction(1)})
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -411,6 +413,9 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
             m = None if r is None else rules[name].multiplier + r.grad
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
+        if (quantity, name) in unsound:
+            raise ValueError(f"{quantity} {name}: the derivation's exponent rests on rule requirements violated along "
+                             f"{axis}, so bounds nothing: {[v.issue for v in unsound[quantity, name]]}")
         # the engine's slope over the same range (an envelope's slope can vary along the axis)
         engine = float(np.polyfit(np.log(np.array(ratios, dtype=float)),
                                   [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])

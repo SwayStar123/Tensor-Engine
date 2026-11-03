@@ -2,6 +2,7 @@ import argparse
 import copy
 from dataclasses import replace
 from datetime import timedelta
+from fractions import Fraction
 import json
 import math
 from pathlib import Path
@@ -197,8 +198,13 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
     assert {row["arm"] for row in result["criteria"]} == {"sp", "mup", "engine"}
     assert {(row["quantity"], row["tensor"]) for row in result["criteria"]} == {
         (quantity, tensor) for quantity in ("forward", "delta") for tensor in ("blocks.stream", "out.weight")}
+    unsound = _derivation("sp")[1].unsound_along({"width": Fraction(1)})
     for row in result["criteria"]:
-        assert row["undetermined"] is None and math.isfinite(row["predicted"]) and math.isfinite(row["measured"])
+        assert math.isfinite(row["measured"])
+        if row["arm"] == "sp" and (row["quantity"], row["tensor"]) in unsound:    # see the next test
+            assert row["undetermined"] and row["predicted"] is None and row["passed"] is False
+            continue
+        assert row["undetermined"] is None and math.isfinite(row["predicted"])
         assert row["passed"] is (abs(row["measured"] - row["predicted"]) <= coord.SLOPE_TOLERANCE)
     for arm in ("engine", "mup"):    # the logits' init scale and one-step change derived for the μP family
         assert _row(result, arm, "forward", "out.weight")["predicted"] == pytest.approx(-0.5)
@@ -226,18 +232,53 @@ def test_coord_fails_an_undetermined_prediction(tmp_path):
     assert row["passed"] is False and result["passed"] is False and code == 1
 
 
+def _derivation(arm):
+    """(traced, derivation) of a llama arm, evaluated afresh (no cached state is touched by changing it)."""
+    return predicted(coord._config(_coord_args(log2_lr=-10), "llama", arm, 128, 1, [128, 256, 512]))
+
+
+def _criteria(arm, derivation):
+    """coord.criteria on llama's gated quantities, every RMS growing like the width."""
+    keys = [(quantity, name) for quantity in ("forward", "delta") for name in ("blocks.stream", "out.weight")]
+    rms = {width: {key: float(width) for key in keys} for width in (128, 256, 512)}
+    return {(row["quantity"], row["tensor"]): row for row in coord.criteria(arm, derivation, [128, 256, 512], rms)}
+
+
+def test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermined():
+    """SP's residual branches outgrow the stream along width (its forward rule keeps only the stream's own term), and
+    its SiLU reads an input growing with width: the stream's scales, and the logits' change, rest on those violations
+    (`Derivation.unsound`) and read undetermined with them; the logits' init scale (behind the final norm) is compared."""
+    derivation = _derivation("sp")[1]
+    unsound = derivation.unsound_along({"width": Fraction(1)})
+    rows = _criteria("sp", derivation)
+    assert {key for key, row in rows.items() if row["undetermined"]} == set(unsound) & set(rows) == {
+        ("forward", "blocks.stream"), ("delta", "blocks.stream"), ("delta", "out.weight")}
+    for key, violations in unsound.items():
+        if key in rows:
+            assert rows[key]["predicted"] is None and rows[key]["passed"] is False
+            assert rows[key]["measured"] == pytest.approx(1.0)
+            assert all(v.issue in rows[key]["undetermined"] for v in violations)
+    assert any(v.issue.startswith("violated: branches of") for v in unsound["forward", "blocks.stream"])
+    assert rows["forward", "out.weight"]["undetermined"] is None
+
+
+def test_coord_compares_a_quantity_whose_violations_hold_along_width():
+    """μP's residual multiplier 1 outgrows the stream over depth only (L^1/2): a width slope rests on nothing violated."""
+    derivation = _derivation("mup")[1]
+    assert derivation.unsound and not derivation.unsound_along({"width": Fraction(1)})
+    assert all(row["undetermined"] is None for row in _criteria("mup", derivation).values())
+
+
 def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():
     """An unconverged evaluation (DeepSeek's SP stream sweep) leaves exponents like n^119205: undetermined, not a crash;
     the other quantities are still compared."""
-    traced, derivation = predicted(coord._config(_coord_args(), "llama", "sp", 128, 1, [128, 256, 512]))
+    traced, derivation = _derivation("mup")
     logits = traced.graph.loss_inputs[0].name
-    derivation.delta[logits] = Mono.of(width=119205)    # evaluated afresh per call: no cached state is touched
-    keys = [(quantity, name) for quantity in ("forward", "delta") for name in ("blocks.stream", logits)]
-    rms = {width: {key: float(width) for key in keys} for width in (128, 256, 512)}
-    rows = {(row["quantity"], row["tensor"]): row for row in coord.criteria("sp", derivation, [128, 256, 512], rms)}
+    derivation.delta[logits] = Mono.of(width=119205)
+    rows = _criteria("mup", derivation)
     row = rows["delta", logits]
     assert "no finite value" in row["undetermined"] and row["passed"] is False and row["measured"] == pytest.approx(1.0)
-    assert rows["forward", logits]["undetermined"] is None and rows["forward", logits]["predicted"] == pytest.approx(0.5)
+    assert rows["forward", logits]["undetermined"] is None and rows["forward", logits]["predicted"] == pytest.approx(-0.5)
 
 
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):

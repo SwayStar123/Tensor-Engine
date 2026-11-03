@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+from fractions import Fraction
 import json
 import math
 from pathlib import Path
@@ -186,15 +187,21 @@ def criteria(arm, derivation, widths, rms):
     """One row per measured quantity: the derived width exponent (forward: `Derivation.forward`, delta: the one-step
     `Derivation.delta`), the measured slope (`validate.compare`), and whether they agree within SLOPE_TOLERANCE. The
     delta measured is the cumulative change after ``--steps`` steps, compared with the one-step prediction. A quantity
-    without a single derived exponent (missing, an Envelope, Undetermined, not finitely evaluable) is undetermined: it does not
-    pass, and its measured slope is still reported (None only where the RMS is zero)."""
+    without a single derived exponent (missing, an Envelope, Undetermined, not finitely evaluable, or resting on a rule
+    requirement violated along width, `Derivation.unsound_along`) is undetermined: it does not pass, and its measured
+    slope is still reported (None only where the RMS is zero)."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     data = {ratio: {} for ratio in ratios}
     reasons = {}
+    unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
-        if isinstance(exponent, Mono) and not _evaluable(exponent, ratios):
+        unsound = unsound_along_width.get((quantity, name))
+        if unsound:
+            reasons[quantity, name] = (f"the derivation's {quantity} exponent rests on violated rule requirements: "
+                                       + "; ".join(f"{v.tensor} {v.quantity}: {v.issue}" for v in unsound))
+        elif isinstance(exponent, Mono) and not _evaluable(exponent, ratios):
             reasons[quantity, name] = (f"the derivation's {quantity} exponent {exponent} has no finite value at the "
                                        "measured widths (an unconverged evaluation; see the arm's issues)")
         elif isinstance(exponent, Mono):
