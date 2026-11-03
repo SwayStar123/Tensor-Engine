@@ -200,8 +200,13 @@ def _delta_variance(statistic, nodes: int = NODES):
     return np.array(variances)
 
 
+def bonferroni_quantile(comparisons: int) -> float:
+    """The two-sided normal quantile at FALSE_FAILURE_RATE / comparisons."""
+    return NormalDist().inv_cdf(1 - FALSE_FAILURE_RATE / (2 * comparisons))
+
+
 def _tolerance(statistic):
-    quantile = NormalDist().inv_cdf(1 - FALSE_FAILURE_RATE / (2 * COMPARISONS))   # two-sided at FALSE_FAILURE_RATE / N
+    quantile = bonferroni_quantile(COMPARISONS)
     return quantile * np.sqrt(_delta_variance(statistic) / (PARTICLES * SEEDS))[list(STATISTICS[statistic].classes)]
 
 

@@ -1,0 +1,186 @@
+"""The pseudo-Lipschitz real-ratio VarDim limit certified by `netsor_master_vardim_real_pl` against the TP calculator's
+GaussianMatrix, on the SwiGLU-type program of the Lean witness `VardimPL.swigluSpec` at rho = (sqrt 2, 1).
+
+Class false is the model width, class true the hidden width, rho_false / rho_true = sqrt 2 (irrational). Matrices W, V
+(false -> true) and the transposed reuse of W, with the product gate G(a, b) (not Lipschitz, pseudo-Lipschitz of degree 1):
+  0: W 1                    Z_0, class true                  (Lean h0)
+  1: V 1                    Z_1, class true                  (Lean h1)
+  2: W^T G(Z_0, Z_1)        Z_2, class false; reverse history instruction 0 (Lean h3)
+  3: W G(Z_2)               Z_3, class true, G(Z_2) = SiLU(Z_2) Z_2; reverse history instruction 2 (Lean h4)
+The Lean program's down-projection h2 = U G(h0, h1) is dropped: no later instruction reads it (the last gate reads h3
+only), so the joint law of the others is unchanged, and the Gauss-Hermite grid of the claim's evaluator
+(`claims/vardim_recursion.py`) has one dimension per instruction. Two gates: `swiglu` (G = SiLU(a) b, the Lean one) and
+`biased` (G = SiLU(a) (1 + b), a biased value branch). The Lean gate is odd in b, so Z_2 is symmetric and the Z-dot
+coefficients of the transposed reuse vanish; the biased gate breaks the symmetry and exercises them.
+
+`LimitModel` cannot express this program (see `test_claims_vardim_real.py`: a transposed forward reuse of a weight on
+its own output is not a graph), so the engine is `GaussianMatrix`, whose ratio convention is `rho = n_out / n_in`
+(the float of 1 / sqrt 2 for W and V).
+
+The evaluator is the real-ratio recursion `real_ratio_limit`, which `netsor_master_vardim_real_pl` shares with
+`cdc_master_real_ratios` (reached here through the latter until the former is registered in `tensor_engine.claims`).
+
+Tolerances, fixed from theory before the comparison, as in `test_claims_vardim_real.py`:
+  * quadrature: the integrands are smooth and analytic in a strip, so the Gauss-Hermite error decays geometrically in
+    the node count; `test_quadrature_converged` bounds it by QUADRATURE_ERROR and `_tolerance` asserts the engine
+    tolerances are at least 100 times larger, so the quadrature does not enter the comparison.
+  * engine vs claim: delta method (see `_delta_variance`) on the particle means, S seeds divide the variance by S, each
+    of the N compared (variant, statistic, class) cells two-sided at FALSE_FAILURE_RATE / N (Bonferroni).
+  * ratio control: the claim's value at the commensurate (1, 1) and the inverted (1, sqrt 2) ratios differs from its
+    value at RHO by at least DISCRIMINATION engine tolerances on some compared class (claim against claim, hence
+    deterministic and outside the Bonferroni budget).
+
+Statistics (psi on the four rows, off-class rows zeroed): `gate` E G(Z_2) and `energy_false` E Z_2^2 on class false;
+`energy_true` E Z_3^2, the class energy of the gated output, and `cross` E Z_0 Z_3 (`GaussianMatrix`'s E[x x'], the same
+oriented class as W's first use) on class true.
+"""
+import functools
+import math
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine.claims import CDC_MASTER_REAL_RATIOS
+from tensor_engine.claims.vardim_recursion import Instruction, Program
+from tensor_engine.gaussian_quadrature import normal_nodes
+from tensor_engine.provenance import par_generic
+from tensor_engine.tp.gaussian import GaussianMatrix
+
+from tests.test_claims_vardim_real import (D, DISCRIMINATION, INVERTED, PARTICLES, SEEDS, SQUARE, Statistic,
+                                           _covariance, bonferroni_quantile)
+
+NODES, DELTA_NODES = 24, 48
+QUADRATURE_ERROR = 1e-6
+RHO = {False: math.sqrt(2), True: 1.0}
+RHO_W = RHO[True] / RHO[False]            # GaussianMatrix rho = n_out / n_in of W and V, the float of 1 / sqrt 2
+
+
+def _silu(xp, x):
+    return x / (1 + xp.exp(-x))
+
+
+GATES = {"swiglu": lambda xp, a, b: _silu(xp, a) * b, "biased": lambda xp, a, b: _silu(xp, a) * (1 + b)}
+
+
+def _program(gate):
+    ones = lambda u: np.ones(len(u))
+    return Program(source={0: False, 1: False}, target={0: True, 1: True},
+                   instructions=(Instruction(0, False, 1.0, ones), Instruction(1, False, 1.0, ones),
+                                 Instruction(0, True, 1.0, lambda u: gate(np, u[:, 0], u[:, 1])),
+                                 Instruction(0, False, 1.0, lambda u: _silu(np, u[:, 2]) * u[:, 2])))
+
+
+def _zero(xp, z):
+    return 0 * z
+
+
+STATISTICS = {
+    "gate": Statistic(lambda u: _silu(np, u[..., 2]) * u[..., 2], lambda xp, z2: _silu(xp, z2) * z2,
+                      lambda xp, z0, z3: 0 * z0, (0,)),
+    "energy_false": Statistic(lambda u: u[..., 2] ** 2, lambda xp, z2: z2 ** 2, lambda xp, z0, z3: 0 * z0, (0,)),
+    "energy_true": Statistic(lambda u: u[..., 3] ** 2, _zero, lambda xp, z0, z3: z3 ** 2, (1,)),
+    "cross": Statistic(lambda u: u[..., 0] * u[..., 3], _zero, lambda xp, z0, z3: z0 * z3, (1,)),
+}
+CELLS = [(g, s) for g in GATES for s in STATISTICS]
+COMPARISONS = sum(len(STATISTICS[s].classes) for _, s in CELLS)
+
+
+def _certified(gate, statistic, nodes=NODES, rho=RHO):
+    psi = STATISTICS[statistic].psi
+    return np.array([CDC_MASTER_REAL_RATIOS.evaluate(program=_program(GATES[gate]), rho=rho, c=c, psi=psi, nodes=nodes) for c in (False, True)])
+
+
+@pytest.mark.parametrize("gate,statistic", CELLS)
+def test_quadrature_converged(gate, statistic):
+    """The claim's value at NODES against 1.25 x as many nodes."""
+    assert _certified(gate, statistic) == pytest.approx(_certified(gate, statistic, NODES * 5 // 4),
+                                                        abs=QUADRATURE_ERROR)
+
+
+@functools.cache
+def _engine_means(gate):
+    """Per seed and statistic: the statistic's mean over class false and over class true."""
+    out = []
+    for seed in range(SEEDS):
+        gen = torch.Generator().manual_seed(seed)
+        w = GaussianMatrix("W", PARTICLES, PARTICLES, RHO_W, gen)
+        v = GaussianMatrix("V", PARTICLES, PARTICLES, RHO_W, gen)
+        ones = torch.ones(PARTICLES, 1, dtype=D)
+        z0, p0 = w.apply(ones, {})
+        z1, p1 = v.apply(ones, {})
+        z2, p2 = w.apply_t(GATES[gate](torch, z0, z1), par_generic(p0, p1))
+        z3, _ = w.apply(_silu(torch, z2) * z2, par_generic(p2))
+        out.append([(s.false(torch, z2).mean().item(), s.true(torch, z0, z3).mean().item())
+                    for s in STATISTICS.values()])
+    return np.array(out).mean(0)                    # (statistic, class)
+
+
+def _delta_variance(gate, statistic):
+    """N times the delta-method variance of the engine's two class averages of `statistic`.
+
+    Engine (`GaussianMatrix`) on this program: class true coordinates (u, v, xi) iid N(0, 1), Z_0 = u, Z_1 = v and
+    g = G(u, v); class false Z_2 = h + kappa with h iid N(0, rho M2) (M2 = mean g^2) and kappa = rho mean(u g) / mean(u^2)
+    (Z-dot on the unit leaf u of the first use of W), X_2 = SiLU(Z_2) Z_2; Z_3 = u p + s xi + beta g with p = mean X_2,
+    s^2 = mean X_2^2 - p^2 (Z-hat conditioned on the vector W applied before) and beta the slope of the regression of
+    X_2 on h with an intercept (Z-dot). Each mean is perturbed by an offset; the gradient at 0 is the influence of that
+    mean, its covariance (quadrature) the summands' covariance.
+    """
+    stat, gate_fn = STATISTICS[statistic], GATES[gate]
+    z, w = normal_nodes(DELTA_NODES)
+    wt = torch.tensor(np.einsum("i,j,k->ijk", w, w, w).ravel(), dtype=D)
+    u, v, xi2 = (torch.tensor(a.ravel(), dtype=D) for a in np.meshgrid(z, z, z, indexing="ij"))
+    xi, wf = torch.tensor(z, dtype=D), torch.tensor(w, dtype=D)
+    g = gate_fn(torch, u, v)
+
+    def summands(lt, lf):
+        m2, su, q = (wt @ g ** 2) + lt[0], (wt @ (u * g)) + lt[1], (wt @ u ** 2) + lt[2]
+        h = torch.sqrt(RHO_W * m2) * xi
+        z2 = h + RHO_W * su / q
+        x2 = _silu(torch, z2) * z2
+        false = [stat.false(torch, z2), x2, x2 ** 2, x2 * h, h, h ** 2]   # statistic, then the means X_2 is built from
+        mf = [wf @ a + lf[i] for i, a in enumerate(false)]
+        out_false, p, q2, mxh, mh, mh2 = mf
+        beta = (mxh - p * mh) / (mh2 - mh ** 2)
+        z3 = u * p + torch.sqrt(q2 - p ** 2) * xi2 + beta * g
+        true = stat.true(torch, u, z3)
+        return [g ** 2, u * g, u ** 2, true], false, out_false, wt @ true + lt[3]
+
+    lt, lf = torch.zeros(4, dtype=D, requires_grad=True), torch.zeros(6, dtype=D, requires_grad=True)
+    true_s, false_s, out_false, out_true = summands(lt, lf)
+    vt, vf = torch.stack(true_s).detach(), torch.stack(false_s).detach()
+    variances = []
+    for out in (out_false, out_true):
+        gt, gf = (a.detach() for a in torch.autograd.grad(out, (lt, lf), retain_graph=True,
+                                                 materialize_grads=True, allow_unused=True))
+        variances.append(float(gt @ _covariance(vt, wt) @ gt + gf @ _covariance(vf, wf) @ gf))
+    return np.array(variances)
+
+
+def _compared(statistic, values):
+    return np.asarray(values)[list(STATISTICS[statistic].classes)]
+
+
+def _tolerance(gate, statistic):
+    tolerance = bonferroni_quantile(COMPARISONS) * np.sqrt(
+        _delta_variance(gate, statistic) / (PARTICLES * SEEDS))[list(STATISTICS[statistic].classes)]
+    assert (tolerance >= 100 * QUADRATURE_ERROR).all(), tolerance
+    return tolerance
+
+
+@pytest.mark.parametrize("gate,statistic", CELLS)
+def test_engine_gaussian_matrix_reproduces_the_certified_values(gate, statistic):
+    index = list(STATISTICS).index(statistic)
+    difference = np.abs(_compared(statistic, _engine_means(gate)[index] - _certified(gate, statistic)))
+    tolerance = _tolerance(gate, statistic)
+    assert (difference <= tolerance).all(), (difference, tolerance)
+
+
+@pytest.mark.parametrize("gate", GATES)
+@pytest.mark.parametrize("wrong", [SQUARE, INVERTED], ids=["square", "inverted"])
+def test_the_wrong_ratio_is_discriminated(gate, wrong):
+    """Every statistic of the gate, at the wrong ratio, leaves the engine's tolerance by DISCRIMINATION."""
+    for statistic in STATISTICS:
+        gap = np.abs(_compared(statistic, _certified(gate, statistic, rho=wrong) - _certified(gate, statistic)))
+        ratio = gap / _tolerance(gate, statistic)
+        assert ratio.max() >= DISCRIMINATION, (statistic, ratio)
