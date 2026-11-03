@@ -32,6 +32,7 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _load, _save, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, derive_for, lint, trace
+from tensor_engine.exponents import Mono
 
 
 TINY_DIMS = {
@@ -1096,13 +1097,21 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
-def test_engine_arm_lint_has_no_findings(tmp_path, arch):
+def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
+    """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
+    and starved groups, whose exposure the rules carry (`training=`); nothing dead, lazy, vanishing or undetermined."""
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
-    traced, derivation, _ = arms._engine(cfg)
+    traced, derivation, rules = arms._engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(traced), derivation=derivation)
-    # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes; the DeepSeek
-    # indexer is live through `keymask.objective` (its KL loss), so nothing is dead
-    assert not findings, "\n".join(map(str, findings))
+    # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
+    assert {finding.kind for finding in findings} <= {"gauge", "starved"}, "\n".join(map(str, findings))
+    _, groups, _ = arms.build(cfg)
+    decay = {traced.engine_name(group["name"]): group["weight_decay"] for group in groups}
+    for finding in findings:
+        if finding.kind == "gauge":
+            assert all(decay[name] > 0 for name in finding.params), finding
+        else:
+            assert all(rules[name].exposure.scale != Mono() for name in finding.params), finding
     assert derivation.issues == []
 
 

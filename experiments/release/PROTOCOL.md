@@ -488,16 +488,17 @@ command and requeues an array element when any trainer exits with the checkpoint
 env.sh's, under `$RELEASE_ROOT`), then the `sbatch` lines `"${release_python[@]}" -m experiments.p06_jupiter tasks
 --out-dir DIR` prints.
 
-## Engine lint (2026-10-29)
+## Engine lint (2026-11-03)
 
-`lint(traced, ADAM, training=…)` on the engine arm's trace (trace axes width 256/512, depth 1/2, experts 4/8; the
-test pins the same at smaller vocab / seq / widths):
-- Llama (vocab 4096, seq 1024) and DeepSeek (vocab 512, seq 256): 0 findings, 0 derivation issues (12 and 31 stated
-  assumptions). DeepSeek's indexer is live only through `keymask.objective` (its KL loss; hard top-k gives it no LM
-  gradient), by design.
-- At vocab 50304 / seq 1024 (over 11 GB) the 1b environment job runs it and reports the findings.
+`lint(traced, ADAM, training=…)` on the engine arm's trace, at the tests' smoke vocab / seq / widths (lint reads the
+graph's structure, not its sizes; the 1b environment job reruns it at release size, over 11 GB):
+- Llama and DeepSeek: 0 derivation issues. Every finding is a rescaling gauge (the loss is invariant to rescaling
+  norm gains against the weights they feed, q/k under qk-norm, ...) or, for DeepSeek, the routed experts and routers
+  `starved` (exposure E ∝ 1/experts at fixed top-k, carried by the rules' batch / duration clocks). The arm executes
+  each gauge's fix: every parameter a gauge names has weight decay > 0. No dead, lazy, vanishing or undetermined
+  findings; DeepSeek's indexer is live through `keymask.objective` (its KL loss).
 - `arms.make_groups` refuses rules AdamW cannot execute (non-plain steps, ungrouped parameters, missing
-  coefficients). `tests/test_release_train.py::test_engine_arm_lint_has_no_unexpected_findings` pins the empty set.
+  coefficients). `tests/test_release_train.py::test_engine_arm_executes_every_lint_fix` pins this.
 
 ## Change log
 

@@ -221,7 +221,7 @@ def main():
             samples = []
             for seed in range(1, args.seeds + 1):
                 cfg = _config(args, args.arch, arm, width, seed, widths)
-                model, groups, _ = build(cfg)
+                model, groups, _ = build(cfg, sparse_moe=False)    # the traced dense MoE; train checks sparse equals it
                 model.to(args.device)
                 generator = torch.Generator(device=args.device).manual_seed(seed)
                 tokens = torch.randint(

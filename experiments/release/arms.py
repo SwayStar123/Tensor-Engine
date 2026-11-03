@@ -136,8 +136,8 @@ def _require_adamw_executes_rules(rules, model, groups):
         raise ValueError(f"engine groups missing an AdamW hyperparameter (torch would default it): {incomplete}")
 
 
-def build(cfg):
-    model = construct(cfg)
+def build(cfg, *, sparse_moe=None):
+    model = construct(cfg, sparse_moe=sparse_moe)
     info = initialize(cfg, model)
     return model, make_groups(cfg, model, info), info
 
