@@ -153,8 +153,8 @@ theorem swiglu_real_pl_instance (c : Bool) (j l : Fin 5) (n : ℕ → Bool → �
         (fun m W => empiricalAverage swigluSpec (n m) (execute swigluSpec (n m) W 5) c fun u => u j * u l)
         (swigluSpec.realLimit tanhRatio c fun u => u j * u l) ∧
       ContinuousAt (fun ρ => swigluSpec.realLimit ρ c fun u => u j * u l) tanhRatio :=
-  netsor_master_vardim_real_pl swigluSpec swigluSpec_pl c _ (pseudoLipschitz_mul_coord j l) tanhRatio tanhRatio_pos
-    n hn
+  (netsor_master_vardim_real_pl swigluSpec swigluSpec_pl c _ (pseudoLipschitz_mul_coord j l) tanhRatio tanhRatio_pos
+    n hn).imp_right And.left
 
 /-- The SwiGLU limit of `h³`'s energy at (√2, 1) is E[SiLU(g)²] / √2 > 0, and √2 times larger at (1, 1). -/
 theorem swiglu_real_pl_limit :
@@ -174,8 +174,8 @@ theorem geglu_real_pl_instance (c : Bool) (j l : Fin 5) (n : ℕ → Bool → �
         (fun m W => empiricalAverage gegluSpec (n m) (execute gegluSpec (n m) W 5) c fun u => u j * u l)
         (gegluSpec.realLimit tanhRatio c fun u => u j * u l) ∧
       ContinuousAt (fun ρ => gegluSpec.realLimit ρ c fun u => u j * u l) tanhRatio :=
-  netsor_master_vardim_real_pl gegluSpec gegluSpec_pl c _ (pseudoLipschitz_mul_coord j l) tanhRatio tanhRatio_pos
-    n hn
+  (netsor_master_vardim_real_pl gegluSpec gegluSpec_pl c _ (pseudoLipschitz_mul_coord j l) tanhRatio tanhRatio_pos
+    n hn).imp_right And.left
 
 /-- The GEGLU limit of `h³`'s energy at (√2, 1) is E[GELU(g)²] / √2 > 0, and √2 times larger at (1, 1). -/
 theorem geglu_real_pl_limit :

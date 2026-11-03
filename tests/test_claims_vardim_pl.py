@@ -44,18 +44,18 @@ import numpy as np
 import pytest
 import torch
 
+from tensor_engine import Graph, SGD, derive_for, parameterize
 from tensor_engine.claims import NETSOR_MASTER_VARDIM_REAL_PL
 from tensor_engine.claims.vardim_recursion import Instruction, Program
 from tensor_engine.gaussian_quadrature import normal_nodes
-from tensor_engine.provenance import par_generic
-from tensor_engine.tp.gaussian import GaussianMatrix
-
+from tensor_engine.tp.program import LimitModel
 from tests.vardim_stats import (D, DISCRIMINATION, INVERTED, PARTICLES, SEEDS, SQUARE, Statistic, bonferroni_quantile,
                                 covariance)
 
 NODES, DELTA_NODES = 24, 48
 QUADRATURE_ERROR = 1e-6
 RHO = {False: math.sqrt(2), True: 1.0}
+BASE = {"F": RHO[False], "T": RHO[True], "scalar": 1}
 RHO_W = RHO[True] / RHO[False]            # GaussianMatrix rho = n_out / n_in of W and V, the float of 1 / sqrt 2
 
 
@@ -114,6 +114,7 @@ def _statistics(gate):
 
 STATISTICS = {gate: _statistics(gate) for gate in GATES}
 CELLS = [(g, s) for g in GATES for s in CLASSES]
+PARTICLES_BY_CLASS = np.array([round(RHO[True] * PARTICLES), round(RHO[False] * PARTICLES)])   # N_T, N_F
 COMPARISONS = sum(len(CLASSES[s]) for _, s in CELLS)
 
 
@@ -131,33 +132,46 @@ def test_quadrature_converged(gate, statistic):
                                                         abs=QUADRATURE_ERROR)
 
 
+ACTS = {"swiglu": "silu", "biased": "silu", "geglu": "gelu", "geglu_biased": "gelu"}
+
+
+def _graph(gate):
+    """The gate's program as an engine graph: classes false / true are the growing dims F / T, W, V: F -> T."""
+    g = Graph()
+    f, t, scalar = g.dim("F", width=1), g.dim("T", width=1), g.dim("scalar")
+    one = g.input("one", scalar, encoding="dense")
+    ones_f = g.expand(one, (f,), "ones_f")
+    z0, z1 = g.linear(ones_f, t, "W"), g.linear(ones_f, t, "V")
+    if GATES[gate][1]:
+        z1 = g.add(z1, g.expand(one, (t,), "bias"), "1+z1")
+    z2 = g.linear(g.mul(g.act(z0, ACTS[gate], name="a0"), z1, "gate"), f, "Wt", shared="W")
+    g.loss(g.linear(g.mul(g.act(z2, ACTS[gate], name="a2"), z2, "glu"), t, "W2", shared="W"))
+    return g
+
+
 @functools.cache
-def _engine_means():
-    """Per gate, seed-averaged (statistic, class) means of one GaussianMatrix draw per seed.
-
-    The gates are the columns of one batched application of the same W and V: each column's law is its own program's
-    (the other columns only add unobserved directions), so the per-gate marginals are exact; the gates share the draw,
-    which the union bound of the Bonferroni quantile does not mind.
-    """
-    out = []
+def _engine_means(gate):
+    """Per statistic and seed, the (class false, class true) means of `LimitModel` at base sizes RHO."""
+    graph = _graph(gate)
+    derivation = derive_for(graph, SGD)
+    rules = parameterize(derivation, SGD)
+    inputs = {"one": torch.ones(1, 1, 1, dtype=D)}
+    out = {name: [] for name in CLASSES}
     for seed in range(SEEDS):
-        gen = torch.Generator().manual_seed(seed)
-        w = GaussianMatrix("W", PARTICLES, PARTICLES, RHO_W, gen)
-        v = GaussianMatrix("V", PARTICLES, PARTICLES, RHO_W, gen)
-        ones = torch.ones(PARTICLES, 1, dtype=D)
-        z0, p0 = w.apply(ones, {})
-        z1, p1 = v.apply(ones, {})
-        z2, p2 = w.apply_t(torch.cat([_gate(g, torch, z0, z1) for g in GATES], 1), par_generic(p0, p1))
-        z3, _ = w.apply(torch.cat([_glu(g, torch, z2[:, k:k + 1]) for k, g in enumerate(GATES)], 1), par_generic(p2))
-        out.append([[(s.false(torch, z2[:, k:k + 1]).mean().item(), s.true(torch, z0, z3[:, k:k + 1]).mean().item())
-                     for s in STATISTICS[g].values()] for k, g in enumerate(GATES)])
-    return dict(zip(GATES, np.array(out).mean(0)))   # gate -> (statistic, class)
+        model = LimitModel(graph, derivation, rules, SGD, BASE, virtual=PARTICLES, sample=16, seed=seed)
+        values = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs=inputs)
+        z0, z2, z3 = (values[(name, 0)].value.coef(0) for name in ("W", "Wt", "W2"))
+        for name, stat in STATISTICS[gate].items():
+            out[name].append((stat.false(torch, z2).mean().item(), stat.true(torch, z0, z3).mean().item()))
+    assert model.params["W__0"].gauss.rho == pytest.approx(RHO_W, rel=1e-15)         # from the base sizes
+    return {name: np.array(v).mean(0) for name, v in out.items()}
 
 
+@functools.cache
 def _delta_variance(gate, statistic):
-    """N times the delta-method variance of the engine's two class averages of `statistic`.
+    """Per class average of `statistic`, (grad_T' Sigma_T grad_T, grad_F' Sigma_F grad_F) to divide by N_T and N_F.
 
-    Engine (`GaussianMatrix`) on this program: class true coordinates (u, v, xi) iid N(0, 1), Z_0 = u, Z_1 = v and
+    Engine (`LimitModel`'s GaussianMatrix for W, V) on this program: class true coordinates (u, v, xi) iid N(0, 1), Z_0 = u, Z_1 = v and
     g = G(u, v); class false Z_2 = h + kappa with h iid N(0, rho M2) (M2 = mean g^2) and
     kappa = rho mean(u g) / mean(u^2)
     (Z-dot on the unit leaf u of the first use of W), X_2 = act(Z_2) Z_2; Z_3 = u p + s xi + beta g with p = mean X_2,
@@ -192,7 +206,7 @@ def _delta_variance(gate, statistic):
     for out in (out_false, out_true):
         gt, gf = (a.detach() for a in torch.autograd.grad(out, (lt, lf), retain_graph=True,
                                                  materialize_grads=True, allow_unused=True))
-        variances.append(float(gt @ covariance(vt, wt) @ gt + gf @ covariance(vf, wf) @ gf))
+        variances.append((float(gt @ covariance(vt, wt) @ gt), float(gf @ covariance(vf, wf) @ gf)))
     return np.array(variances)
 
 
@@ -200,17 +214,17 @@ def _compared(statistic, values):
     return np.asarray(values)[list(CLASSES[statistic])]
 
 
+@functools.cache
 def _tolerance(gate, statistic):
-    tolerance = bonferroni_quantile(COMPARISONS) * np.sqrt(
-        _delta_variance(gate, statistic) / (PARTICLES * SEEDS))[list(CLASSES[statistic])]
+    variance = _delta_variance(gate, statistic) @ (1 / PARTICLES_BY_CLASS) / SEEDS
+    tolerance = bonferroni_quantile(COMPARISONS) * np.sqrt(variance)[list(CLASSES[statistic])]
     assert (tolerance >= 100 * QUADRATURE_ERROR).all(), tolerance
     return tolerance
 
 
 @pytest.mark.parametrize("gate,statistic", CELLS)
-def test_engine_gaussian_matrix_reproduces_the_certified_values(gate, statistic):
-    index = list(CLASSES).index(statistic)
-    difference = np.abs(_compared(statistic, _engine_means()[gate][index] - _certified(gate, statistic)))
+def test_engine_limit_model_reproduces_the_certified_values(gate, statistic):
+    difference = np.abs(_compared(statistic, _engine_means(gate)[statistic] - _certified(gate, statistic)))
     tolerance = _tolerance(gate, statistic)
     assert (difference <= tolerance).all(), (difference, tolerance)
 

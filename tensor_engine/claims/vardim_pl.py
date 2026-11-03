@@ -180,12 +180,14 @@ NETSOR_MASTER_VARDIM_REAL_PL = Claim(
         "nonlinearities are pseudo-Lipschitz, |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such "
         "as SiLU(a) b and GELU(a) b allowed, arbitrary matrix reuse and transposes), and a test psi pseudo-Lipschitz "
         "of any degree pPsi (the energy x^2, cross moments x_j x_l, polynomials), every width sequence with "
-        "n_c(m)/m -> rho_c > 0 has its class-c average of psi converge in probability to E psi(Z_rho) "
+        "n_c(m)/m -> rho_c > 0 has its class-c average of psi converge in probability and in every L^r (r >= 1 "
+        "natural; the r-th absolute deviation is eventually integrable) to E psi(Z_rho) "
         "(VardimReal.Spec.realLimit, the real-ratio Z_VarDim recursion of cdc_master_real_ratios), and rho -> E "
         "psi(Z_rho) is continuous at rho. Proof: clip every argument at K (the clipped program is l1-Lipschitz, the "
         "clipped test degree-1 pseudo-Lipschitz, so cdc_master_real_ratios applies), the clipping error is O(1/K) in "
         "L1 uniformly over balanced widths (truncation_l1, from uniform_moments_pl), the clipped limits converge "
-        "(vardim_pl_law_stability), epsilon/3 split. NOT covered: convergence in probability only (not L^r), scalar "
+        "(vardim_pl_law_stability), epsilon/3 split; L^r from eventually bounded 2r-th moments of the class average "
+        "(uniform_moments_pl at balanced widths). NOT covered: scalar "
         "instructions or moment feedback into "
         "nonlinearities (so no RMSNorm / LayerNorm), initial arrays (the first input is a constant), uniform "
         "moments with moment feedback (open)."),
@@ -196,7 +198,12 @@ NETSOR_MASTER_VARDIM_REAL_PL = Claim(
   ∀ (ρ : C → ℝ), (∀ c, 0 < ρ c) → ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
     Programs.CvP (fun m => VardimReal.law S (n m))
       (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ) ∧
-      ContinuousAt (fun ρ' => S.realLimit ρ' c ψ) ρ
+      ContinuousAt (fun ρ' => S.realLimit ρ' c ψ) ρ ∧
+      ∀ r : ℕ, 1 ≤ r →
+        (∀ᶠ m in atTop, Integrable (fun W => |VardimReal.empiricalAverage S (n m)
+          (VardimReal.execute S (n m) W T) c ψ - S.realLimit ρ c ψ| ^ r) (VardimReal.law S (n m))) ∧
+        Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
+          S.realLimit ρ c ψ| ^ r ∂VardimReal.law S (n m)) atTop (𝓝 0)
 """,
     evaluator=real_ratio_limit,
 )

@@ -1,10 +1,10 @@
 # Done
 - **p7c round D: real-ratio master theorem for pseudo-Lipschitz programs and tests (2026-11-03).**
   `netsor_master_vardim_real_pl` (`claims/vardim_pl.py`): moment-free programs, pseudo-Lipschitz φ and tests of any
-  degree, real ratios, continuity in ρ; by truncation (`truncation_l1`, O(1/K) in L¹ from `uniform_moments_pl`) and
-  law stability (`vardim_pl_law_stability`). SwiGLU/GEGLU witnesses at (√2, 1) (`pl_master_witnesses`, GEGLU Lipschitz
-  for no constant); `GaussianMatrix` on the SwiGLU program matches the claim's evaluator, wrong ratios rejected. Open:
-  Lʳ convergence (only in probability), moment feedback with uniform moments, initial arrays.
+  degree, real ratios, in probability and every Lʳ, continuity in ρ; by truncation (`truncation_l1`, O(1/K) in L¹
+  from `uniform_moments_pl`) and law stability (`vardim_pl_law_stability`). SwiGLU/GEGLU witnesses at (√2, 1)
+  (`pl_master_witnesses`, GEGLU Lipschitz for no constant); `GaussianMatrix` on the SwiGLU program matches the claim's
+  evaluator, wrong ratios rejected. Open: moment feedback with uniform moments, initial arrays.
 - **Task 56 real ratios, degree-1 tests and moment feedback (2026-11-02).** `netsor_master_vardim_real_deg1_test`:
   degree-1 pseudo-Lipschitz tests (energy x², cross moments) at real ratios, continuity in ρ included;
   `netsor_plus_master_vardim_real_pl`: pseudo-Lipschitz moment feedback by freezing, no rank hypothesis, with a

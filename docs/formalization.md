@@ -1368,10 +1368,9 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
 - **Proved in Lean:** `VardimReal.netsor_master_vardim_real_pl` (claim `netsor_master_vardim_real_pl`, with
   `vardim_pl_law_stability`, `truncation_l1`, `pl_master_witnesses`, on `uniform_moments_pl`): moment-free programs with
   pseudo-Lipschitz φ of any degree (SiLU(a)b, GELU(a)b, W-transpose reuse) and pseudo-Lipschitz tests of any degree,
-  real ratios, continuity in ρ. Route: clip at K (ℓ¹-Lipschitz, degree-1 test), L¹ error Ctr/K from the uniform moments,
-  clipped limits converge by law stability, ε/3. Witnesses `swiglu_real_pl_instance`, `geglu_real_pl_instance` at
-  (√2, 1).
-- **Open:** convergence in every finite Lʳ (p7c (9.1); only convergence in probability is proved).
+  real ratios, in probability and every Lʳ, continuity in ρ. Route: clip at K (ℓ¹-Lipschitz, degree-1 test), L¹ error
+  Ctr/K from the uniform moments, clipped limits converge by law stability, ε/3; Lʳ from eventually bounded 2r-th
+  moments (p7c (9.8)). Witnesses `swiglu_real_pl_instance`, `geglu_real_pl_instance` at (√2, 1).
 - **Open:** uniform moments with moment feedback, hence RMSNorm without ε and degree > 1 φ or tests combined with
   feedback; inputs with initial arrays.
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a

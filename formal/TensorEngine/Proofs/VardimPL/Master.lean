@@ -101,7 +101,133 @@ theorem limit_clip_bias
     (by simpa using tendsto_const_nhds.add (tendsto_const_div_atTop_nhds_zero_nat Ctr))
     ((eventually_ge_atTop 1).mono h)
 
+/-! ### `Lʳ` convergence (p7 §5, p7c (9.8)) -/
+
+/-- p7c (9.8): convergence in probability with eventually bounded `2r`-th moments gives `Lʳ` convergence. -/
+theorem tendsto_integral_pow_of_cvp {A : ∀ m, Ω m → ℝ} {ℓ Mb : ℝ} (hA : CvP μ A ℓ)
+    (hm : ∀ m, Measurable (A m)) {r : ℕ} (hr : 1 ≤ r)
+    (hb : ∀ᶠ m in atTop, Integrable (fun ω => |A m ω - ℓ| ^ (2 * r)) (μ m) ∧
+      ∫ ω, |A m ω - ℓ| ^ (2 * r) ∂μ m ≤ Mb) :
+    (∀ᶠ m in atTop, Integrable (fun ω => |A m ω - ℓ| ^ r) (μ m)) ∧
+      Tendsto (fun m => ∫ ω, |A m ω - ℓ| ^ r ∂μ m) atTop (𝓝 0) := by
+  have hY (m : ℕ) : Measurable fun ω => |A m ω - ℓ| :=
+    continuous_abs.measurable.comp ((hm m).sub measurable_const)
+  have hint : ∀ᶠ m in atTop, Integrable (fun ω => |A m ω - ℓ| ^ r) (μ m) := hb.mono fun m ⟨hi, _⟩ =>
+    (show Integrable (fun ω => 1 + |A m ω - ℓ| ^ (2 * r)) (μ m) from (integrable_const 1).add hi).mono' ((hY m).pow_const r).aestronglyMeasurable (ae_of_all _ fun ω => by
+      have hy := abs_nonneg (A m ω - ℓ)
+      rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+      rcases le_total |A m ω - ℓ| 1 with h | h
+      · linarith [pow_le_one₀ hy h (n := r), pow_nonneg hy (2 * r)]
+      · linarith [pow_le_pow_right₀ h (show r ≤ 2 * r by omega)])
+  refine ⟨hint, tendsto_order.2 ⟨fun a ha => Eventually.of_forall fun m =>
+    ha.trans_le (integral_nonneg fun ω => by positivity), fun δ hδ => ?_⟩⟩
+  set ε := min 1 (δ / 4)
+  have hε : 0 < ε := lt_min one_pos (by positivity)
+  set t := 1 + 4 * |Mb| / δ
+  have ht : 1 ≤ t := le_add_of_nonneg_right (by positivity)
+  have hεr : ε ^ r ≤ δ / 4 :=
+    (pow_le_of_le_one hε.le (min_le_left _ _) (by omega)).trans (min_le_right _ _)
+  have hMt : Mb / t ^ r ≤ δ / 4 := by
+    have htr : t ≤ t ^ r := le_self_pow₀ ht (by omega)
+    have hδt : δ * t = δ + 4 * |Mb| := by
+      simp only [t]
+      field_simp
+    rw [div_le_iff₀ (by positivity)]
+    nlinarith [le_abs_self Mb]
+  have hP : ∀ᶠ m in atTop, t ^ r * (μ m).real {ω | ε ≤ |A m ω - ℓ|} < δ / 4 := by
+    have h := ((ENNReal.tendsto_toReal ENNReal.zero_ne_top).comp (hA ε hε)).const_mul (t ^ r)
+    rw [ENNReal.toReal_zero, mul_zero] at h
+    exact h.eventually (gt_mem_nhds (by positivity))
+  filter_upwards [hb, hint, hP] with m ⟨hi, hv⟩ hir hPm
+  set E := {ω | ε ≤ |A m ω - ℓ|}
+  have hE : MeasurableSet E := measurableSet_le measurable_const (hY m)
+  have hI1 : Integrable (fun ω => ε ^ r + E.indicator (fun _ => t ^ r) ω) (μ m) :=
+    (integrable_const _).add ((integrable_const _).indicator hE)
+  have hpt (ω : Ω m) : |A m ω - ℓ| ^ r ≤
+      ε ^ r + E.indicator (fun _ => t ^ r) ω + |A m ω - ℓ| ^ (2 * r) / t ^ r := by
+    have hy := abs_nonneg (A m ω - ℓ)
+    have hind : 0 ≤ E.indicator (fun _ => t ^ r) ω := Set.indicator_nonneg (fun _ _ => by positivity) ω
+    have hq : 0 ≤ |A m ω - ℓ| ^ (2 * r) / t ^ r := by positivity
+    rcases lt_or_ge |A m ω - ℓ| ε with h | h
+    · linarith [pow_le_pow_left₀ hy h.le r]
+    rw [Set.indicator_of_mem (show ω ∈ E from h)]
+    rcases le_total |A m ω - ℓ| t with h' | h'
+    · linarith [pow_le_pow_left₀ hy h' r, pow_nonneg hε.le r]
+    have htr : t ^ r ≤ |A m ω - ℓ| ^ r := pow_le_pow_left₀ (by linarith) h' r
+    have : |A m ω - ℓ| ^ r ≤ |A m ω - ℓ| ^ (2 * r) / t ^ r := by
+      rw [le_div_iff₀ (by positivity), two_mul, pow_add]
+      exact mul_le_mul_of_nonneg_left htr (by positivity)
+    linarith [pow_nonneg hε.le r, pow_nonneg (by linarith : (0 : ℝ) ≤ t) r]
+  calc ∫ ω, |A m ω - ℓ| ^ r ∂μ m
+      ≤ ∫ ω, (ε ^ r + E.indicator (fun _ => t ^ r) ω + |A m ω - ℓ| ^ (2 * r) / t ^ r) ∂μ m :=
+        integral_mono hir (hI1.add (hi.div_const _)) hpt
+    _ = ε ^ r + (μ m).real E * t ^ r + (∫ ω, |A m ω - ℓ| ^ (2 * r) ∂μ m) / t ^ r := by
+        rw [integral_add hI1 (hi.div_const _), integral_add (integrable_const _)
+          ((integrable_const _).indicator hE), integral_const, integral_indicator_const _ hE, integral_div]
+        simp [smul_eq_mul]
+    _ < δ := by
+        have := div_le_div_of_nonneg_right hv (by positivity : (0 : ℝ) ≤ t ^ r)
+        linarith [mul_comm ((μ m).real E) (t ^ r)]
+
 end L1
+
+/-! ### Moments of the class average -/
+
+section Moments
+
+variable {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {N : C → ℕ}
+
+/-- The `(q+1)`-th power of a class average's deviation from `a`, against the instructions' empirical moments. -/
+theorem pow_abs_empiricalAverage_sub_le {ψ : (Fin T → ℝ) → ℝ} {Lψ : ℝ} {pψ : ℕ}
+    (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (a : ℝ) {c : C} (hn : 0 < N c) (q : ℕ) (W : WIdx S N → ℝ) :
+    |empiricalAverage S N (execute S N W T) c ψ - a| ^ (q + 1) ≤
+      (|ψ 0 - a| + |Lψ|) ^ (q + 1) * ((T : ℝ) + 1) ^ (pψ * (q + 1) + q) *
+        (1 + ∑ j : Fin T, empMoment S N W j (pψ * (q + 1) + q + 1)) := by
+  have hn' : (0 : ℝ) < N c := by exact_mod_cast hn
+  set e := pψ * (q + 1) + q
+  set D := |ψ 0 - a| + |Lψ|
+  set h : Fin (N c) → Fin T → ℝ := fun i => history S c (execute S N W T) i
+  have hf : Limits.PseudoLipschitz (fun u => ψ u - a) Lψ pψ := fun u v => by simpa using hψ u v
+  have hpt (i : Fin (N c)) : |ψ (h i) - a| ^ (q + 1) ≤
+      D ^ (q + 1) * ((T : ℝ) + 1) ^ e * (1 + ∑ j, |h i j| ^ (e + 1)) := by
+    have hs := Limits.pi_norm_le_sum_abs (h i)
+    have h1 : |ψ (h i) - a| ≤ D * (1 + ∑ j, |h i j|) ^ (pψ + 1) := (hf.growth (h i)).trans (by gcongr)
+    calc |ψ (h i) - a| ^ (q + 1) ≤ (D * (1 + ∑ j, |h i j|) ^ (pψ + 1)) ^ (q + 1) :=
+          pow_le_pow_left₀ (abs_nonneg _) h1 _
+      _ = D ^ (q + 1) * (1 + ∑ j, |h i j|) ^ (e + 1) := by
+          rw [mul_pow, ← pow_mul]
+          congr 2
+          ring
+      _ ≤ _ := by
+          rw [mul_assoc]
+          gcongr
+          exact one_add_sum_pow_le (x := fun j => |h i j|) (fun j => abs_nonneg _) e
+  have hA : empiricalAverage S N (execute S N W T) c ψ - a = (∑ i, (ψ (h i) - a)) / N c := by
+    rw [sum_sub_distrib, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, sub_div,
+      mul_div_cancel_left₀ _ hn'.ne']
+    rfl
+  have hJ := pow_sum_div_card_le_sum_pow (s := univ) (f := fun i : Fin (N c) => |ψ (h i) - a|)
+    (fun i _ => abs_nonneg _) q
+  rw [card_univ, Fintype.card_fin] at hJ
+  calc |empiricalAverage S N (execute S N W T) c ψ - a| ^ (q + 1)
+      ≤ ((∑ i, |ψ (h i) - a|) / N c) ^ (q + 1) := by
+        rw [hA, abs_div, abs_of_pos hn']
+        gcongr
+        exact abs_sum_le_sum_abs _ _
+    _ = (∑ i, |ψ (h i) - a|) ^ (q + 1) / (N c : ℝ) ^ q / N c := by rw [div_pow, div_div, ← pow_succ]
+    _ ≤ (∑ i, |ψ (h i) - a| ^ (q + 1)) / N c := by gcongr
+    _ ≤ (∑ i, D ^ (q + 1) * ((T : ℝ) + 1) ^ e * (1 + ∑ j, |h i j| ^ (e + 1))) / N c := by
+        gcongr with i
+        exact hpt i
+    _ = D ^ (q + 1) * ((T : ℝ) + 1) ^ e * (1 + ∑ j, (∑ i, |h i j| ^ (e + 1)) / N c) := by
+        rw [← mul_sum, sum_add_distrib, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, sum_comm,
+          ← sum_div]
+        field_simp
+    _ ≤ _ := by
+        gcongr with j
+        exact pow_avg_le S W c j (by omega)
+
+end Moments
 
 /-! ### Eventual balance (p7c (9.6)) -/
 
@@ -169,15 +295,19 @@ theorem tendsto_comp_clip {k : ℕ} {β : Type*} [TopologicalSpace β] (g : (Fin
 
 /-! ### The master theorem (p7c (9.1)–(9.2)) -/
 
-/-- p7c Theorem `netsor_master_vardim_real_pseudoLipschitz` (9.1)–(9.2). -/
+/-- p7c Theorem `netsor_master_vardim_real_pseudoLipschitz` (9.1)–(9.2): in probability and in every `Lʳ`. -/
 theorem netsor_master_vardim_real_pl {C : Type} [DecidableEq C] [Fintype C] (S : Spec C) {T : ℕ} {L Lψ : ℝ}
     {p pψ : ℕ} (P : PLProgram S T L p) (c : C) (ψ : (Fin T → ℝ) → ℝ)
     (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :
     CvP (fun m => law S (n m)) (fun m W => empiricalAverage S (n m) (execute S (n m) W T) c ψ)
       (S.realLimit ρ c ψ) ∧
-      ContinuousAt (fun ρ' => S.realLimit ρ' c ψ) ρ := by
-  refine ⟨?_, S.realLimit_pl_continuousAt P c ψ hψ ρ hρ⟩
+      ContinuousAt (fun ρ' => S.realLimit ρ' c ψ) ρ ∧
+      ∀ r : ℕ, 1 ≤ r →
+        (∀ᶠ m in atTop, Integrable (fun W => |empiricalAverage S (n m) (execute S (n m) W T) c ψ -
+          S.realLimit ρ c ψ| ^ r) (law S (n m))) ∧
+        Tendsto (fun m => ∫ W, |empiricalAverage S (n m) (execute S (n m) W T) c ψ - S.realLimit ρ c ψ| ^ r
+          ∂law S (n m)) atTop (𝓝 0) := by
   obtain ⟨R, hR⟩ := eventually_balanced hρ hn
   obtain ⟨B, -, hB⟩ := exists_bias_bound S T
   obtain ⟨Ctr, hCtr⟩ := truncation_l1 S (R := R) P hB hψ
@@ -188,11 +318,39 @@ theorem netsor_master_vardim_real_pl {C : Type} [DecidableEq C] [Fintype C] (S :
   have htr (K : ℕ) (hK : 1 ≤ K) := hR.mono fun m ⟨ν, hB⟩ => hCtr (n m) ν hB c (K := K) (by exact_mod_cast hK)
   have hK (K : ℕ) (_ : 1 ≤ K) := netsor_master_vardim_real_deg1_test (S.clipped K) ρ hρ
     (P.clipped K.cast_nonneg) c _ (pl1_of_lipschitz (by positivity) (clipTest_sub_le hψ K.cast_nonneg)) n hn
-  exact cvp_of_l1_truncation htr hK fun K hK1 => limit_clip_bias htr hK hℓ hK1
+  have hcvp := cvp_of_l1_truncation htr hK fun K hK1 => limit_clip_bias htr hK hℓ hK1
+  refine ⟨hcvp, S.realLimit_pl_continuousAt P c ψ hψ ρ hρ, fun r hr => ?_⟩
+  obtain ⟨M, hM⟩ := uniform_moments_pl (R := R) S P hB
+  set ℓ := S.realLimit ρ c ψ
+  obtain ⟨q, hq⟩ : ∃ q, 2 * r = q + 1 := ⟨2 * r - 1, by omega⟩
+  set e := pψ * (q + 1) + q + 1
+  set G := (|ψ 0 - ℓ| + |Lψ|) ^ (q + 1) * ((T : ℝ) + 1) ^ (pψ * (q + 1) + q)
+  have hG : 0 ≤ G := by positivity
+  refine tendsto_integral_pow_of_cvp hcvp (fun m => (continuous_empiricalAverage S P hψ.continuous c).measurable)
+    hr (Mb := G * (1 + ∑ j : Fin T, M j e)) ?_
+  rw [hq]
+  filter_upwards [hR] with m ⟨ν, hBm⟩
+  have hmom (j : Fin T) := hM (n m) ν hBm j j.isLt e
+  have hI : Integrable (fun W => G * (1 + ∑ j : Fin T, empMoment S (n m) W j e)) (law S (n m)) :=
+    ((integrable_const 1).add (integrable_finsetSum _ fun j _ => (hmom j).1)).const_mul _
+  have hle (W : WIdx S (n m) → ℝ) := pow_abs_empiricalAverage_sub_le S hψ ℓ (hBm.pos c) q W
+  have hi : Integrable (fun W => |empiricalAverage S (n m) (execute S (n m) W T) c ψ - ℓ| ^ (q + 1))
+      (law S (n m)) :=
+    hI.mono' ((((continuous_empiricalAverage S P hψ.continuous c).sub continuous_const).abs.pow _).aestronglyMeasurable)
+      (ae_of_all _ fun W => by
+        rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+        exact hle W)
+  refine ⟨hi, (integral_mono hi hI hle).trans ?_⟩
+  rw [integral_const_mul, integral_add (integrable_const 1) (integrable_finsetSum _ fun j _ => (hmom j).1),
+    integral_finsetSum _ fun j _ => (hmom j).1, integral_const, probReal_univ, one_smul]
+  gcongr with j
+  exact (hmom j).2
 
 #print axioms deterministic_limits_l1_comparison
 #print axioms cvp_of_l1_truncation
 #print axioms limit_clip_bias
+#print axioms tendsto_integral_pow_of_cvp
+#print axioms pow_abs_empiricalAverage_sub_le
 #print axioms eventually_balanced
 #print axioms pseudoLipschitz_comp_clip
 #print axioms PLProgram.clip_pl
