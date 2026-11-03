@@ -2,7 +2,6 @@
    TrainTransfer). -/
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Identify
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Selector
-import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
 
 open MeasureTheory Set Filter Topology
 open TensorEngine.Programs TensorEngine.Programs.GenX

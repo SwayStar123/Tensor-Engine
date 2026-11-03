@@ -1,6 +1,6 @@
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Elementary
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Erf
-import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
 
 /-! Straight-line programs over ℝ with parameters, read at several output slots (shared subterms are computed once
 for all outputs), their real values and first and half-second x-derivatives, and interval and interval-jet
