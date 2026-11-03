@@ -6,7 +6,8 @@ from dataclasses import replace
 from functools import reduce
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING, VANISHING_Z_DOT
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
+                           VANISHING_Z_DOT)
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import is_lookup_input
@@ -321,8 +322,8 @@ class Linear(Primitive):
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     def sum_rule(self, op, d):
-        """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `assumes`) and the weight
-        gradient. A one-hot input selects a column: no forward sum, and its weight gradient is a row's
+        """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the
+        weight gradient. A one-hot input selects a column: no forward sum, and its weight gradient is a row's
         (`_row_gradient`). A routed use's output gradient is nonzero on k of the N members (`Graph.route`; the others
         add exact zeros): its sums count the nonzero terms, k / N of them, and the input gradient's gain is read over
         their RMS, (N / k)^1/2 the RMS over all that the backward rule reads."""
@@ -345,7 +346,7 @@ class Linear(Primitive):
             active = share if over in summed else ONE
             sums.append(Accumulation("input gradient", fo + total_size(members) + active,
                                      contribution - factor - entry - p.grad_out + active / 2,
-                                     trained + (self.assumes if members else ()) + (routed if over in summed else ())))
+                                     trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())))
         if op.param.trainable:
             gradient = weight_gradient(op, d, semantics.quantity(POSITIONS, op), share)
             sums.append(replace(gradient, assumes=gradient.assumes + routed))

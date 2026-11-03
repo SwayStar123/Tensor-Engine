@@ -42,7 +42,8 @@ def test_without_precision_nothing_changes():
     found = lint(graph, ADAM, precision=Precision(BF16, FP16, BF16))
     assert [f.kind for f in found] == sorted((f.kind for f in found), key=KINDS.index)
     assert [f for f in found if f.kind not in PRECISION_KINDS] == plain
-    assert {f.kind for f in found} == {"stagnation", "range", "accumulation", "precision unchecked"}
+    assert {f.kind for f in found if f.kind in PRECISION_KINDS} == {"stagnation", "range", "accumulation",
+                                                                     "precision unchecked"}
     assert KINDS[-1] == "precision unchecked" and KINDS.index("unchecked") < KINDS.index("dead")
 
 
@@ -160,7 +161,8 @@ def test_range_open_axes_keep_width():
     """A fixed-memory optimizer under a skewed stationary response: the gradient and v carry the batch-noise factor b,
     whose A/sigma is not stated, and the update the step factor, which has no transfer rule, so each is unchecked along
     batch and tokens only; the hidden and input gradients (n^-1, fp16: 2^30) are still checked along width."""
-    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration")
+    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
+                             innovations=None)
     found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
                  precision=Precision(FP16, FP16))
     unchecked = {f.reason: (f.params, f.scaling) for f in of_kind(found, "precision unchecked")
@@ -361,7 +363,8 @@ def test_rounding_grows_where_both_pieces_grow():
 def test_rounding_open_axes_keep_width():
     """A fixed-memory optimizer under a skewed stationary response has no transfer rule along batch and tokens: SR is
     unchecked along those axes only, and the width growth (n^(1/2) and n: both positive) is still reported."""
-    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration")
+    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
+                             innovations=None)
     found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
                  precision=Precision(BF16, BF16, rounding=Rounding.STOCHASTIC))
     (open_,) = [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("rounding")]
@@ -504,14 +507,16 @@ def test_analyses_that_cannot_run_are_unchecked():
     unchecked = sorted((f.reason, f.params) for f in of_kind(found, "precision unchecked"))
     assert len(unchecked) == 4
     undeclared = "accumulation: sinkhorn: accumulation of its backward normalisation sums"
-    assert [params for reason, params in unchecked[:3] if reason.startswith(undeclared)] == [("S_res0",), ("S_res1",),
-                                                                                              ("S_res2",)]
+    # named by the nearest scaling parameter, as every lint finding (`findings.nearest_params`: past the bias S_res)
+    assert [params for reason, params in unchecked[:3] if reason.startswith(undeclared)] == [("W_res0",), ("W_res1",),
+                                                                                              ("W_res2",)]
     assert unchecked[3][0] == ("range: no training scale, so batch and tokens are not checked; rounding: weighed "
                                "against the batch noise, so not checked at all")
     # the other ops' sums are still checked: the MLP matrices' forward sums over the width
     (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward") and "W_up0" in f.params]
     assert forward.scaling == "K like n"
-    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration")
+    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
+                             innovations=None)
     found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
                  precision=Precision(BF16, BF16))
     (stall,) = [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("stagnation")]

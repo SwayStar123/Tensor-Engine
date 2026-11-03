@@ -1106,6 +1106,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         follows the encoding's uniform-id law (`UNIFORM_IDS`): a Zipf vocabulary gives the top id more. LayerNorm's
         feature mean is read at the uncorrelated gain sqrt(K) (`LAYER_NORM_UNCORRELATED`: latest swamping onset), sums stating
         `TRAINED_GAIN_READING` / `SHARED_BATCH_MEAN` at the aligned gain (earliest): decide one reading or report both.
+      - AdEMAMix's `bias_corrected` is its inner Adam's: the slow EMA added to the numerator is uncorrected, its
+        partial sum O(1) on its clock, so the exponents hold, but the flag test covers one-filter steps only.
       - `lint` does not report `stagnation.schedule_tail` (the last T% of a schedule that stalls): it needs base values.
     - **Pathwise precision effects (cloud task 17; findings 2026-10-29/30).** Open:
       - seeded escape (`seeded`): λ where the path's curvature block outgrows the cross block (its sign, a task

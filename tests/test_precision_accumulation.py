@@ -28,8 +28,8 @@ from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums
 from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES, conformance_graph as delta_rule_graph
 from tensor_engine.primitives.depth_read import UNCORRELATED, attnres_graph, source_keys
-from tensor_engine.primitives.feature_reduce import INDEPENDENT_COORDINATES
-from tensor_engine.primitives.grouped import ALIGNED_MEMBERS
+from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES
+from tensor_engine.assumptions import ALIGNED_MEMBERS
 from tensor_engine.primitives.hyper_residual import FIXED_MIXING, conformance_graph as hyper_graph
 from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.pool import SPREAD_POOLING
@@ -961,7 +961,7 @@ def test_declared_lengths_and_gains():
     assert sums(None, "gate", routed_graph)["input gradient"] == (Mono(), Mono(), (trained,) + routed)
     assert sums(None, "expert_up", routed_graph)["weight gradient"] == (b - n, (b - n) * half, routed)
     assert sums("reductions", "pooled") == {"reduction": (seq, seq * half, (INDEPENDENT_POSITIONS,))}
-    assert sums("reductions", "mean") == {"reduction": (n, n, (INDEPENDENT_COORDINATES, trained))}
+    assert sums("reductions", "mean") == {"reduction": (n, n, (ALIGNED_CHANGES, trained))}
     assert sums("pooled", "pooled") == {"denominator": (c, c, ()), "pooled values": (c, c, (SPREAD_POOLING, trained)),
                                         "weighted gradient": (c, c, (trained,)),
                                         "weight gradient": (b - c, (b - c) * half, ())}

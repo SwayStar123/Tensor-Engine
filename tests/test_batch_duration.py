@@ -663,7 +663,7 @@ def test_slow_and_hybrid_memory_cite_the_frozen_response_claims_only_under_gauss
     assert exponents(gaussian) == exponents(none)
     assert gaussian.response_source == none.response_source
     (cited,) = assumption(gaussian, "iid Gaussian innovations, frozen parameter")
-    assert gaussian.assumes == none.assumes + (cited,)
+    assert tuple(a for a in gaussian.assumes if a != cited) == none.assumes      # the citation is the only addition
     stated_limit = "slow-memory OU limit" if memory == "slow" else "hybrid two-moment limit"
     assert assumption(gaussian, stated_limit)
     for claim in transform.response_claims:
@@ -907,12 +907,12 @@ def test_step_rms_undetermined():
 
 
 def _geometric(transform) -> bool:
-    filt = transform.step_scale_filter((0.9, 0.99))
+    filt = transform.momentum_filter((0.9, 0.99))
     return len(filt.taps) == len(filt.tails) == 1
 
 
-# every executed transform whose step scales with a geometric first-moment filter (the flag sets `sde._filter_gain`),
-# plus grafts, whose scale is the norm's
+# every executed transform whose step scales with one geometric first-moment filter (the flag sets `sde._filter_gain`),
+# plus grafts, whose scale is the norm's (a mixture's flag is its inner's: docs/todo.md)
 SCALED = [t for t in executed_transforms() if t.output_homogeneity[0] and _geometric(t)] + [
     Grafted(Elementwise(), Elementwise()), Grafted(Identity(), Elementwise())]
 

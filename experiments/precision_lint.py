@@ -41,7 +41,7 @@ import numpy as np
 import torch
 
 from tensor_engine import ADAM, SGD, Precision, derive_for, lint, parameterize
-from tensor_engine.findings import upstream_params
+from tensor_engine.findings import nearest_params
 from tensor_engine.formats import BF16, E4M3, FP16
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.parameterize import MultiplierFree, UnitInit
@@ -315,7 +315,7 @@ def check_range(setup_name, rows, d, optimizer, gauge, widths):
         known = KNOWN.get((setup_name, key))
         if abs(slope) >= cut and not known:
             owners = [("param", t.param)] if t.param else [("tensor", t.name)] + [
-                ("param", p) for p in upstream_params(d.graph, t.name)]
+                ("param", p) for p in nearest_params(d.graph, t.name)]
             found.update({(key[0], key[2], *owner): int(np.sign(slope)) for owner in owners})
         if abs(slope - power) >= RESOLUTION:
             (lines if known else failures).append(
