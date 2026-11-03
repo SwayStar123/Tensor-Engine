@@ -269,7 +269,7 @@ PL_MASTER_WITNESSES = Claim(
         "netsor_master_vardim_real_pl applies to the SwiGLU-type program of pl_witness_moments and to its GEGLU "
         "twin (same wiring, GELU(a) b): both are pseudo-Lipschitz of degree 1 (L = 2) and the GEGLU one is "
         "Lipschitz for no constant (degree 0 fails, so cdc_master_real_ratios does not apply). At the irrational "
-        "ratios (sqrt 2, 1) (model class 1, hidden class sqrt 2) with product tests u_j u_l (the energy for j = l) "
+        "ratios (sqrt 2, 1) (model class false at sqrt 2, hidden class true at 1) with product tests u_j u_l (the energy for j = l) "
         "the class averages converge in probability to the real-ratio limit, which is continuous in the ratios. "
         "Hence the headline is satisfiable and its hypotheses are met by programs with W^T reuse."),
     terms=(),
