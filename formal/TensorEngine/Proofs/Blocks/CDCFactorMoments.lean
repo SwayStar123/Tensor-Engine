@@ -2,7 +2,7 @@
    the test outputs under the fixed Gaussian limit law. -/
 import TensorEngine.Proofs.Blocks.CDCFactor
 import TensorEngine.Proofs.Blocks.CDCMarginal
-import TensorEngine.Proofs.StableDegree.Clip
+import TensorEngine.Proofs.Limits.Clip
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -11,7 +11,6 @@ noncomputable section
 namespace TensorEngine.Blocks.CDC
 
 open Programs Programs.GenX
-open Programs.StableDeg
 
 variable {C : Type} [DecidableEq C] {D : ℕ} {S : Spec C D}
 

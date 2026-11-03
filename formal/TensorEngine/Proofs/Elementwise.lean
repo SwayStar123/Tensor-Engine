@@ -8,7 +8,6 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Elementwise
-import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Gelu.Elementwise
 import TensorEngine.Proofs.Norm
 

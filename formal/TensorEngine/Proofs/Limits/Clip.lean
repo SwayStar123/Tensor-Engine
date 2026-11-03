@@ -1,6 +1,5 @@
 /- The scalar clip `max (-K) (min K x)`: it stays within `K`, fixes `[-K, K]`, is 1-Lipschitz and moves a point by at
    most its size. -/
-import Mathlib.Algebra.Order.Group.Abs
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Linarith
 
