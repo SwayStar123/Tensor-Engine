@@ -109,20 +109,20 @@ def add_all(xs: list[Ival], ys: list[Ival]) -> list[Ival]:
     return [dy.add(x, y) for x, y in zip(xs, ys)]
 
 
-def chunk_sum(prog, box, flat: bool, start: int, pts: list[int]) -> list[Ival]:
+def chunk_sum(prog, box, flat: bool, start: int, pts: list[int], bound=cell_bound) -> list[Ival]:
     """`chunkSum`, the sums of the cell bounds over start, pts (raises on a refused cell)."""
     total, a = [dy.ZERO] * len(prog[1]), start
     for b in pts:
-        c = cell_bound(prog, box, flat, a, b)
+        c = bound(prog, box, flat, a, b)
         if c is None:
             raise ValueError(f"cell [{a}, {b}]·2^-{G} refused (an inv or sqrt argument not bounded away from 0)")
         total, a = add_all(c, total), b
     return total
 
 
-def gauss(i: Ival) -> Ival:
-    """`gaussIval`: 2·I ± 2^-40."""
-    return Ival(2 * i.lo - TAIL, 2 * i.hi + TAIL)
+def gauss(i: Ival, tail: int = TAIL) -> Ival:
+    """`gaussIval`: 2·I ± 2^-40 (± tail·2^-P)."""
+    return Ival(2 * i.lo - tail, 2 * i.hi + tail)
 
 
 class Chunk(NamedTuple):
@@ -197,22 +197,32 @@ def cell_cost(prog, flat: bool) -> Fraction:
     return len(prog[0]) * (FLAT_COST if flat else 1)
 
 
-def channel(name: str, prog: str, box: list, box_lean: str, budgets) -> Channel:
-    p = PROGRAMS[prog]
+def chunks_of(name: str, p, box, cells, cost, bound=cell_bound) -> list[Chunk]:
+    """Runs of consecutive cells (a, b, flat) of one rule, each up to CHUNK_COST, with their claimed sums."""
     chunks, run = [], []
-    for a, b, flat in refine(p, box, budgets) + [(None, None, None)]:
-        if run and (flat != run[0][2] or (len(run) + 1) * cell_cost(p, flat) > CHUNK_COST):
+    for a, b, flat in cells + [(None, None, None)]:
+        if run and (flat != run[0][2] or (len(run) + 1) * cost(flat) > CHUNK_COST):
             try:
-                claim = chunk_sum(p, box, run[0][2], run[0][0], [c[1] for c in run])
+                claim = chunk_sum(p, box, run[0][2], run[0][0], [c[1] for c in run], bound)
             except ValueError as err:
-                raise ValueError(f"channel {name} ({prog}): {err}") from None
+                raise ValueError(f"channel {name}: {err}") from None
             chunks.append(Chunk(run[0][0], [c[1] for c in run], run[0][2], claim))
             run = []
         run.append((a, b, flat))
-    total = [dy.ZERO] * len(p[1])
+    return chunks
+
+
+def sum_claims(n: int, chunks: list[Chunk]) -> list[Ival]:
+    total = [dy.ZERO] * n
     for c in chunks:
         total = add_all(c.claim, total)
-    return Channel(name, prog, box, box_lean, chunks, [gauss(t) for t in total])
+    return total
+
+
+def channel(name: str, prog: str, box: list, box_lean: str, budgets, tail: int = TAIL) -> Channel:
+    p = PROGRAMS[prog]
+    chunks = chunks_of(f"{name} ({prog})", p, box, refine(p, box, budgets), lambda flat: cell_cost(p, flat))
+    return Channel(name, prog, box, box_lean, chunks, [gauss(t, tail) for t in sum_claims(len(p[1]), chunks)])
 
 
 # ---- Gates.lean ----
@@ -277,12 +287,17 @@ def endpoint_box(iq: Ival, s: Fraction, tot: list[Ival]) -> list[Ival]:
     return [rat(s), iq, c, d, sigma(lg, c, q)]
 
 
+def outer_f(lg: Ledger, s: Ival, c: Ival, d: Ival, f: Ival) -> Ival:
+    """F from the F̃ total, widened by the outer ledger (19) tol·(|J| + s√q) (s > 0)."""
+    j = dy.mul(s, dy.add(c, d))
+    return widen(f, dy.mul(rat(TOL), dy.add(abs_hull(j), dy.mul(s, lg.sq))))
+
+
 def endpoint_f(iq: Ival, s: Fraction, tot: list[Ival], f: Ival) -> Ival:
     """F(s) from the Fout total and the outer ledger (19) (`endpointF`)."""
     lg = ledger(iq)
     c, _, d = values(lg, *tot)
-    j = dy.mul(rat(s), dy.add(c, d))
-    return widen(f, dy.mul(rat(TOL), dy.add(abs_hull(j), dy.mul(rat(s), lg.sq))))
+    return outer_f(lg, rat(s), c, d, f)
 
 
 ENDPOINT_GATES = {Fraction(3): lambda f: dy.lo_gt(f, Fraction(9, 10)) and dy.hi_lt(f, Fraction(19, 20)),

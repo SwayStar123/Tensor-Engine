@@ -41,8 +41,11 @@ class Builder:
         raise AttributeError(op)
 
 
-def _sum3(b: Builder, terms: list[int]) -> int:
-    return b.add(b.add(terms[0], terms[1]), terms[2])
+def _sum(b: Builder, terms: list[int]) -> int:
+    acc = terms[0]
+    for t in terms[1:]:
+        acc = b.add(acc, t)
+    return acc
 
 
 def _d(b: Builder, u: int) -> int:
@@ -81,7 +84,7 @@ def _mix(b: Builder, mu: int, v: int, kind: str) -> int:
         else:
             inner = b.sub(b.mul(b.mul(b.rat(2 * k**4), b.sq(mu)), b.sq(b.inv(r))), b.mul(b.rat(k * k), b.inv(r)))
             terms.append(b.mul(_gj(b, j, mu, r), inner))
-    s = _sum3(b, terms)
+    s = _sum(b, terms)
     return b.neg(s) if kind == "Mv" else s
 
 
@@ -161,13 +164,13 @@ def _nodes() -> Program:
     """tanh x − φ̃ x and d x − d̃ x."""
     b = Builder()
     x = b.var()
-    phi = _sum3(b, [b.mul(b.rat(MIX_W[j]), b.erf(b.mul(b.rat(MIX_K[j]), x))) for j in range(3)])
+    phi = _sum(b, [b.mul(b.rat(MIX_W[j]), b.erf(b.mul(b.rat(MIX_K[j]), x))) for j in range(3)])
     terms = []
     for j in range(3):
         k, w = MIX_K[j], MIX_W[j]
         coef = b.mul(b.rat(2 * w * k), b.inv(b.sqrt(b.pi())))
         terms.append(b.mul(coef, b.exp(b.neg(b.mul(b.rat(k * k), b.sq(x))))))
-    return b.prog, [b.sub(b.tanh(x), phi), b.sub(_d(b, x), _sum3(b, terms))]
+    return b.prog, [b.sub(b.tanh(x), phi), b.sub(_d(b, x), _sum(b, terms))]
 
 
 # Lean name → (docstring, program); φ is the standard Gaussian density.
@@ -179,7 +182,113 @@ DEFS = {
     "outerProg": ("`outerInt` s p c dd e x · φ(x) (params s, p, c, dd, e).", _outer()),
     "nodeProg": ("tanh x − φ̃ x and d x − d̃ x.", _nodes()),
 }
-PROGRAMS = {name: prog for name, (_, prog) in DEFS.items()}
+
+
+# ---- the two-step integrands (tools/order_one_cert/two_step.py) ----
+
+def _chi() -> Program:
+    """tanh(√p x)² times the density (param 0 = p)."""
+    b = Builder()
+    x = b.var()
+    return b.prog, [b.mul(b.sq(b.tanh(b.mul(b.sqrt(b.param(0)), x))), _pdf(b, x))]
+
+
+def _tilt(b: Builder, a, r: int, mu: int, j: int, j2: int) -> tuple[int, int, int]:
+    """ξ = −2aμj/r, ζ = 1 − 2aj²/r and 2a/r of the tilt of a Gaussian component c e^{−a H₁²} (p5e (41))."""
+    bb = b.mul(b.rat(2 * a), b.inv(r))
+    return b.neg(b.mul(bb, b.mul(mu, j))), b.sub(b.rat(1), b.mul(bb, j2)), bb
+
+
+def _first_row() -> Program:
+    """outerInt, rhoInt, s11Int, tauInt, epsInt times the density (params s, p, c, dd, e)."""
+    b = Builder()
+    r = _row(b)
+    j2 = b.mul(b.sq(r.jj), b.sq(r.dh))
+    rho, tau, eps, s11 = [], [], [], []
+    for i in range(3):
+        k = MIX_K[i]
+        ri = _mix_r(b, i, r.v)
+        w = _gj(b, i, r.mu, ri)
+        xi, ze, bi = _tilt(b, k * k, ri, r.mu, r.j, j2)
+        rho.append(b.mul(w, b.add(b.add(ze, b.sq(xi)), b.mul(r.a, xi))))
+        tau.append(b.mul(w, b.add(xi, r.a)))
+        eps.append(b.mul(w, b.sub(b.mul(r.j, b.sub(b.mul(b.sq(bi), b.sq(r.mu)), bi)), b.mul(b.mul(r.a, bi), r.mu))))
+    for i in range(3):
+        for k in range(i, 3):
+            a = MIX_K[i] ** 2 + MIX_K[k] ** 2
+            c = (4 if i == k else 8) * MIX_W[i] * MIX_W[k] * MIX_K[i] * MIX_K[k]
+            rr = b.add(b.rat(1), b.mul(b.rat(2 * a), r.v))
+            w = _gauss(b, b.mul(b.rat(c), b.inv(b.pi())), a, r.mu, rr)
+            xi, ze, _ = _tilt(b, a, rr, r.mu, r.j, j2)
+            s11.append(b.mul(w, b.add(ze, b.sq(b.add(xi, r.a)))))
+    outs = [r.f, b.mul(r.dh, _sum(b, rho)), _sum(b, s11), b.mul(r.h, _sum(b, tau)), b.mul(b.sqrt(r.e), _sum(b, eps))]
+    pdf = _pdf(b, r.x)
+    return b.prog, [b.mul(o, pdf) for o in outs]
+
+
+def _pdf2(b: Builder, x: int, y: int) -> int:
+    return b.mul(b.inv(b.mul(b.rat(2), b.pi())), b.exp(b.neg(b.mul(b.add(b.sq(x), b.sq(y)), b.rat(Fraction(1, 2))))))
+
+
+def _column(b: Builder, u: int, y: int) -> list[int]:
+    """colInt (params s, β, κ₀, κ₁, ϱ, ω, α; variables u, y)."""
+    s, bb, k0, k1, r, om, al = (b.param(i) for i in range(7))
+    big_b = b.mul(b.sqrt(bb), y)
+    u1 = b.add(u, b.mul(b.mul(s, _d(b, u)), big_b))
+    h0, h1 = b.tanh(u), b.tanh(u1)
+    ad = b.mul(al, _d(b, u1))
+    mc = b.add(b.add(b.mul(b.add(k0, b.mul(s, r)), h0), b.mul(k1, h1)), b.mul(b.mul(r, b.inv(bb)), big_b))
+    m = b.add(u1, b.mul(ad, mc))
+    jc = b.mul(ad, b.sqrt(om))
+    v = b.sq(jc)
+    mm, gm = _mix(b, m, v, "M"), _mix(b, m, v, "G")
+    return [b.mul(h0, mm), b.mul(h1, mm), b.mul(big_b, mm), b.mul(jc, gm), gm]
+
+
+def _final(b: Builder, x: int, z: int) -> list[int]:
+    """finInt (params s, p, c, dd, e, k₀, k⊥, ℓ₀, ℓ₁, α, v₂; variables x, z)."""
+    s, p, c, dd, e, k0, kp, l0, l1, al, v2 = (b.param(i) for i in range(11))
+    h = b.mul(b.sqrt(p), x)
+    eh = _d(b, h)
+    jj = b.mul(s, b.add(c, dd))
+    sig = b.sqrt(b.add(e, b.mul(b.sq(jj), b.sq(eh))))
+    isg = b.inv(sig)
+    t = b.mul(b.mul(jj, eh), isg)
+    se = b.sqrt(e)
+    nu = b.mul(se, isg)
+    yy = b.add(b.mul(b.mul(c, b.inv(p)), h), b.mul(sig, z))
+    ar = b.add(b.mul(t, z), b.mul(s, b.tanh(h)))
+    dy_ = _d(b, yy)
+    l0e = b.mul(l0, eh)
+    mu = b.add(b.add(b.add(b.mul(b.mul(k0, b.inv(p)), h), b.mul(b.mul(kp, isg), z)), b.mul(b.mul(l0e, t), z)),
+               b.mul(b.mul(l1, ar), dy_))
+    lam = b.add(b.add(b.neg(b.mul(b.mul(kp, b.inv(se)), t)), b.mul(l0e, nu)), b.mul(b.mul(l1, nu), dy_))
+    v = b.add(v2, b.sq(lam))
+    return [b.add(b.mul(b.add(ar, b.mul(al, b.tanh(yy))), _mix(b, mu, v, "M")),
+                  b.mul(b.mul(nu, lam), _mix(b, mu, v, "G")))]
+
+
+def _plane(f, n: int, jet_x: bool) -> Program:
+    """f(x, y) φ(x) φ(y) with x the variable and y = param n (jet_x), or the reverse."""
+    b = Builder()
+    x, y = (b.var(), b.param(n)) if jet_x else (b.param(n), b.var())
+    outs = f(b, x, y)
+    pdf = _pdf2(b, x, y)
+    return b.prog, [b.mul(o, pdf) for o in outs]
+
+
+TWO_STEP_DEFS = {
+    "chiProg": ("tanh(√p x)² φ(x) (param p), the integrand of χ at p = q.", _chi()),
+    "rowProg": ("`outerInt`, `rhoInt`, `s11Int`, `tauInt`, `epsInt` s p c dd e x · φ(x) (params s, p, c, dd, e).",
+                _first_row()),
+    "colXProg": ("`colInt` · φ(u)φ(y) in u (params s, β, κ₀, κ₁, ϱ, ω, α, y).", _plane(_column, 7, True)),
+    "colYProg": ("`colInt` · φ(u)φ(y) in y (params s, β, κ₀, κ₁, ϱ, ω, α, u).", _plane(_column, 7, False)),
+    "finXProg": ("`finInt` · φ(x)φ(z) in x (params s, p, c, dd, e, k₀, k⊥, ℓ₀, ℓ₁, α, v₂, z).",
+                 _plane(_final, 11, True)),
+    "finYProg": ("`finInt` · φ(x)φ(z) in z (params s, p, c, dd, e, k₀, k⊥, ℓ₀, ℓ₁, α, v₂, x).",
+                 _plane(_final, 11, False)),
+}
+PROGRAMS = {name: prog for name, (_, prog) in {**DEFS, **TWO_STEP_DEFS}.items()}
 
 
 def show(ins: tuple) -> str:
