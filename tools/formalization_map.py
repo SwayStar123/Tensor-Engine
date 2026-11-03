@@ -153,6 +153,8 @@ ASSUMPTION_DISPOSITIONS = {
     "shifted zero weights": "conservative reading — a shift added to attention weights that are zero at hidden keys "
                             "counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits "
                             "at its zero init",
+    "canonical built part": "conditional modelling assumption — the part of a change built through W^T is k W^T v and the rest is independent of W and mean zero, so the propagation split's two terms add exactly (`claims.steps.TRANSPOSE_REUSE_MIXED`); for any other built part it is an upper bound",
+    "unit crossover constant": "diagnostic convention, not proved — a crossover's terms with no fixed constants are read equal where their exponent readings are (counts at base, other arguments at 1); it locates where an exponent is measurable, not the exponent",
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
                             "as Theta(1) when its RMS drifts by at most the two builds' sampling noise (a slow drift of "

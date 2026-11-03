@@ -346,10 +346,10 @@ class Linear(Primitive):
                             None if None in fans else min(fans))]
         over = op.attrs.get("support_over")
         if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
-            top = op.attrs["exposure_constant"] * over.base_size
+            top = None if over.base_size is None else op.attrs["exposure_constant"] * over.base_size
             counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
                        BaseCount("top", f"members selected of {over.name}", op.attrs["support"],
-                                 int(top) if top.denominator == 1 else None)]
+                                 int(top) if top is not None and top.denominator == 1 else None)]
         return tuple(counts)
 
     # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
