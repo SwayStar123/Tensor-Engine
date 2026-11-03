@@ -2,6 +2,7 @@
    Y' = Σ_j g'_j X'_j, the expectations of a C² test function with bounded derivatives satisfy
    |E f(Y) - E f(Y')| ≤ (C₂ / 2) Σ_ac |Γ_ac - Γ'_ac| (Γ, Γ' the Gram matrices of the arrays X, X'). The path
    cos θ Y + sin θ Y' has derivative sin θ cos θ Σ_ac (Γ'_ac - Γ_ac) E ∂_a∂_c f (Stein's identity). -/
+import TensorEngine.Proofs.Limits.PseudoLipschitz
 import TensorEngine.Proofs.Programs.Stein
 import TensorEngine.Proofs.Programs.Univ.Layered.Rows
 
@@ -99,11 +100,6 @@ lemma hasFDerivAt_pd {f : (Fin B → ℝ) → ℝ} (hf : ContDiff ℝ 2 f) (a : 
       ((fderiv ℝ (fderiv ℝ f) x).flip (Pi.single a 1)) x := by simpa using this
   exact h2
 
-
-lemma norm_le_sum_abs (w : Fin B → ℝ) : ‖w‖ ≤ ∑ a, |w a| := by
-  refine (pi_norm_le_iff_of_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _)).2 fun a => ?_
-  simpa using Finset.single_le_sum (f := fun a => |w a|) (fun _ _ => abs_nonneg _) (Finset.mem_univ a)
-
 section Prod
 
 variable {β : Type*} [MeasurableSpace β] (ν' : Measure β) [IsProbabilityMeasure ν']
@@ -151,10 +147,10 @@ lemma norm_mixY_le {c s : ℝ} (hc : |c| ≤ 1) (hs : |s| ≤ 1) (p : (Fin n →
   refine (norm_add_le _ _).trans (add_le_add ?_ ?_)
   · rw [norm_smul, Real.norm_eq_abs]
     calc |c| * ‖rowS X p.1‖ ≤ 1 * ‖rowS X p.1‖ := mul_le_mul_of_nonneg_right hc (norm_nonneg _)
-      _ ≤ _ := by rw [one_mul]; exact norm_le_sum_abs _
+      _ ≤ _ := by rw [one_mul]; exact Limits.pi_norm_le_sum_abs _
   · rw [norm_smul, Real.norm_eq_abs]
     calc |s| * ‖rowS X' p.2‖ ≤ 1 * ‖rowS X' p.2‖ := mul_le_mul_of_nonneg_right hs (norm_nonneg _)
-      _ ≤ _ := by rw [one_mul]; exact norm_le_sum_abs _
+      _ ≤ _ := by rw [one_mul]; exact Limits.pi_norm_le_sum_abs _
 
 instance : IsProbabilityMeasure ((stdPi n).prod (stdPi n')) := by
   unfold stdPi

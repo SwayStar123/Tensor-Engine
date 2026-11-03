@@ -37,12 +37,14 @@ theorem prefixPL_coord {i n : ℕ} (hi : i < n) : PrefixPL n 1 0 fun h => h i :=
   simp only [one_mul, zero_add, pow_one]
   linarith
 
-theorem PrefixPL.nonneg {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F) : 0 ≤ K := by
+theorem PrefixPL.nonneg {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ}
+    (hF : PrefixPL n K e F) : 0 ≤ K := by
   have h := hF.2 0
   simp only [Pi.zero_apply, abs_zero, sum_const_zero, add_zero, one_pow, mul_one] at h
   exact (abs_nonneg _).trans h
 
-theorem PrefixPL.mono {n n' : ℕ} {K K' : ℝ} {e e' : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F) (hn : n ≤ n')
+theorem PrefixPL.mono {n n' : ℕ} {K K' : ℝ} {e e' : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F)
+    (hn : n ≤ n')
     (hK : K ≤ K') (he : e ≤ e') : PrefixPL n' K' e' F := by
   have hK0 := hF.nonneg
   have hs : ∀ g : ℕ → ℝ, ∑ s : Fin n, |g s| ≤ ∑ s : Fin n', |g s| := fun g =>
@@ -55,7 +57,8 @@ theorem PrefixPL.mono {n n' : ℕ} {K K' : ℝ} {e e' : ℕ} {F : (ℕ → ℝ) 
       (mul_nonneg (hK0.trans hK) (by positivity))
   · exact mul_le_mul hK (one_add_pow_le (hp h) (hs h) (by omega)) (by positivity) (hK0.trans hK)
 
-theorem PrefixPL.add {n : ℕ} {K₁ K₂ : ℝ} {e : ℕ} {F₁ F₂ : (ℕ → ℝ) → ℝ} (h₁ : PrefixPL n K₁ e F₁)
+theorem PrefixPL.add {n : ℕ} {K₁ K₂ : ℝ} {e : ℕ} {F₁ F₂ : (ℕ → ℝ) → ℝ}
+    (h₁ : PrefixPL n K₁ e F₁)
     (h₂ : PrefixPL n K₂ e F₂) : PrefixPL n (K₁ + K₂) e fun h => F₁ h + F₂ h :=
   ⟨fun h h' => by
     rw [add_sub_add_comm, add_mul, add_mul]
@@ -63,7 +66,8 @@ theorem PrefixPL.add {n : ℕ} {K₁ K₂ : ℝ} {e : ℕ} {F₁ F₂ : (ℕ →
     rw [add_mul]
     exact (abs_add_le _ _).trans (add_le_add (h₁.2 h) (h₂.2 h))⟩
 
-theorem PrefixPL.const_mul {n : ℕ} {K M c : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F) (hc : |c| ≤ M) :
+theorem PrefixPL.const_mul {n : ℕ} {K M c : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F)
+    (hc : |c| ≤ M) :
     PrefixPL n (M * K) e fun h => c * F h :=
   ⟨fun h h' => by
     rw [← mul_sub, abs_mul, mul_assoc, mul_assoc]
@@ -90,7 +94,8 @@ def compK (L B : ℝ) (p : ℕ) (K : ℝ) : ℝ := B + L * (1 + 2 * K) ^ p * K
 def compE (p e : ℕ) : ℕ := e * p + e + p
 
 /-- A pseudo-Lipschitz function of prefix-pseudo-Lipschitz functions is prefix-pseudo-Lipschitz. -/
-theorem PrefixPL.comp {n k : ℕ} {K L B : ℝ} {e p : ℕ} {F : Fin k → (ℕ → ℝ) → ℝ} (hF : ∀ t, PrefixPL n K e (F t))
+theorem PrefixPL.comp {n k : ℕ} {K L B : ℝ} {e p : ℕ} {F : Fin k → (ℕ → ℝ) → ℝ}
+    (hF : ∀ t, PrefixPL n K e (F t))
     (hK : 0 ≤ K) {f : (Fin k → ℝ) → ℝ} (hf : Limits.PseudoLipschitz f L p) (hL : 0 ≤ L) (hb : |f 0| ≤ B) :
     PrefixPL n (compK L B p K) (compE p e) fun h => f fun t => F t h := by
   have hB : 0 ≤ B := (abs_nonneg _).trans hb
@@ -196,7 +201,8 @@ theorem PrefixPL.euclid {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ
     _ = _ := by rw [mul_pow, pow_succ]; ring
 
 /-- Coordinates at most d bound a prefix-pseudo-Lipschitz function by K (1 + n)^(e+1) (1 + d)^(e+1). -/
-theorem PrefixPL.abs_le_of_dom {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F) {h : ℕ → ℝ}
+theorem PrefixPL.abs_le_of_dom {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F)
+    {h : ℕ → ℝ}
     {d : ℝ} (hd0 : 0 ≤ d) (hd : ∀ s, |h s| ≤ d) : |F h| ≤ K * (1 + n) ^ (e + 1) * (1 + d) ^ (e + 1) := by
   refine (hF.2 _).trans ?_
   rw [mul_assoc, ← mul_pow]
@@ -204,11 +210,13 @@ theorem PrefixPL.abs_le_of_dom {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) 
   have : ∑ s : Fin n, |h s| ≤ n * d := by simpa using sum_le_sum fun (s : Fin n) (_ : s ∈ univ) => hd s
   nlinarith [(Nat.cast_nonneg n : (0 : ℝ) ≤ n)]
 
-theorem PrefixPL.abs_le_euclid {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F) {m : ℕ}
+theorem PrefixPL.abs_le_euclid {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F)
+    {m : ℕ}
     (v : EuclideanSpace ℝ (Fin m)) : |F (padHats v)| ≤ K * (1 + n) ^ (e + 1) * (1 + ‖v‖) ^ (e + 1) :=
   hF.abs_le_of_dom (norm_nonneg v) (abs_padHats_le v)
 
-theorem PrefixPL.continuous {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F) (m : ℕ) :
+theorem PrefixPL.continuous {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F)
+    (m : ℕ) :
     Continuous fun v : EuclideanSpace ℝ (Fin m) => F (padHats v) := by
   refine continuous_iff_continuousAt.2 fun v₀ => tendsto_iff_dist_tendsto_zero.2 <|
     squeeze_zero (fun _ => dist_nonneg) (fun w => (Real.dist_eq _ _).trans_le (hF.euclid w v₀)) ?_
@@ -217,7 +225,8 @@ theorem PrefixPL.continuous {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) →
   simpa using hc.tendsto v₀
 
 /-- A prefix-pseudo-Lipschitz function of the padded hats is in L² of any Gaussian. -/
-theorem PrefixPL.memLp_gaussian {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F) {m : ℕ}
+theorem PrefixPL.memLp_gaussian {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F)
+    {m : ℕ}
     (μ : Measure (EuclideanSpace ℝ (Fin m))) [IsGaussian μ] :
     MemLp (fun v : EuclideanSpace ℝ (Fin m) => F (padHats v)) 2 μ := by
   have hg : MemLp (fun v : EuclideanSpace ℝ (Fin m) => K * (1 + n) ^ (e + 1) * (1 + ‖v‖) ^ (e + 1)) 2 μ := by
@@ -320,7 +329,8 @@ theorem Spec.prefixPL_row (P : PLProgram S T L p) (hB : 0 ≤ B) (hb : ∀ i < T
         linarith
 
 /-- Every coefficient array has a bound on its first k rows. -/
-theorem exists_coef_bound (a : ℕ → ℕ → ℝ) (k : ℕ) : ∃ M, 0 ≤ M ∧ ∀ i < k, ∀ l < i, |a i l| ≤ M := by
+theorem exists_coef_bound (a : ℕ → ℕ → ℝ)
+    (k : ℕ) : ∃ M, 0 ≤ M ∧ ∀ i < k, ∀ l < i, |a i l| ≤ M := by
   refine ⟨∑ i ∈ range k, ∑ l ∈ range i, |a i l|, sum_nonneg fun _ _ => sum_nonneg fun _ _ => abs_nonneg _,
     fun i hi l hl => ?_⟩
   calc |a i l| ≤ ∑ l ∈ range i, |a i l| :=
@@ -342,7 +352,8 @@ theorem Spec.exists_prefixPL_rowInput (P : PLProgram S T L p) (a : ℕ → ℕ �
   exact ⟨_, _, (S.prefixPL_row P hB hb hM0 hk hM).2 i hik hi⟩
 
 /-- For any coefficients, each entry of the first k rows is prefix-pseudo-Lipschitz in the hats. -/
-theorem Spec.exists_prefixPL_row (P : PLProgram S T L p) (a : ℕ → ℕ → ℝ) {k : ℕ} (hk : k ≤ T) (t : Fin k) :
+theorem Spec.exists_prefixPL_row (P : PLProgram S T L p) (a : ℕ → ℕ → ℝ) {k : ℕ} (hk : k ≤ T)
+    (t : Fin k) :
     ∃ K e, PrefixPL k K e fun h => S.row a h k t := by
   obtain ⟨M, hM0, hM⟩ := exists_coef_bound a k
   obtain ⟨B, hB, hb⟩ := exists_bias_bound S T

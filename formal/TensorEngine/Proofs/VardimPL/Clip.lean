@@ -54,19 +54,25 @@ theorem norm_clip_le {k : ℕ} {K : ℝ} (hK : 0 ≤ K) (u : Fin k → ℝ) :
 
 variable {C : Type} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
 
+/-- A pseudo-Lipschitz function of the clipped argument is `ℓ¹`-Lipschitz with constant `|L| (1 + 2K)^p`. -/
+theorem Limits.PseudoLipschitz.clip_l1 {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+    (hf : Limits.PseudoLipschitz f L p) {K : ℝ} (hK : 0 ≤ K) (u v : Fin k → ℝ) :
+    |f (fun j => clip K (u j)) - f (fun j => clip K (v j))| ≤ |L| * (1 + 2 * K) ^ p * ∑ j, |u j - v j| := by
+  have hn : (1 + ‖fun j => clip K (u j)‖ + ‖fun j => clip K (v j)‖) ^ p ≤ (1 + 2 * K) ^ p :=
+    pow_le_pow_left₀ (by positivity) (by linarith [norm_clip_le hK u, norm_clip_le hK v]) p
+  have hs : ‖(fun j => clip K (u j)) - fun j => clip K (v j)‖ ≤ ∑ j, |u j - v j| :=
+    (Limits.pi_norm_le_sum_abs _).trans (sum_le_sum fun j _ => clip_lipschitz K _ _)
+  refine (hf.abs_const _ _).trans ?_
+  gcongr
+
 /-- p7c (5.3): the clipped program is `ℓ¹`-Lipschitz with constant `L (1 + 2K)^p`. -/
 theorem PLProgram.clipped (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) :
     LipschitzProgram (S.clipped K) T (L * (1 + 2 * K) ^ p) where
   L_nonneg := mul_nonneg P.L_nonneg (by positivity)
   momentFree k hk μ μ' u := P.momentFree k hk μ μ' _
   lipschitz k hk u v := by
-    have hn : (1 + ‖fun j => clip K (u j)‖ + ‖fun j => clip K (v j)‖) ^ p ≤ (1 + 2 * K) ^ p :=
-      pow_le_pow_left₀ (by positivity) (by linarith [norm_clip_le hK u, norm_clip_le hK v]) p
-    have hs : ‖(fun j => clip K (u j)) - fun j => clip K (v j)‖ ≤ ∑ j, |u j - v j| :=
-      (Limits.pi_norm_le_sum_abs _).trans (sum_le_sum fun j _ => clip_lipschitz K _ _)
-    refine (P.pl k hk _ _).trans ?_
-    have := P.L_nonneg
-    gcongr
+    rw [← abs_of_nonneg P.L_nonneg]
+    exact Limits.PseudoLipschitz.clip_l1 (P.pl k hk) hK u v
 
 /-- p7c: `f^K(0) = f(0)`. -/
 theorem clipped_bias {K : ℝ} (hK : 0 ≤ K) (k : ℕ) :

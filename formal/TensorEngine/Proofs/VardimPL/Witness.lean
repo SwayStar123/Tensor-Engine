@@ -1,6 +1,6 @@
-/- p7c round C witnesses: a SwiGLU-type program (matrix reuse forward, transposed and forward again, the product
-   nonlinearity SiLU(a)·b), pseudo-Lipschitz of degree 1 and not Lipschitz, and the transpose-reusing
-   `Aᵀ ReLU(A·1)` program, Lipschitz. -/
+/- p7c round C witnesses: a gated program (matrix reuse forward, transposed and forward again, the product
+   nonlinearity f(a)·b; SwiGLU for f = SiLU), pseudo-Lipschitz of degree 1 and not Lipschitz, and the
+   transpose-reusing `Aᵀ ReLU(A·1)` program, Lipschitz. -/
 import TensorEngine.Proofs.VardimPL.Defs
 import TensorEngine.Proofs.VardimReal.Propagate
 
@@ -51,48 +51,37 @@ theorem silu_lipschitz (x y : ℝ) : |silu x - silu y| ≤ 2 * |x - y| := by
       (fun t (_ : t ∈ Set.univ) => hb t) (convex_univ : Convex ℝ (Set.univ : Set ℝ))
       (Set.mem_univ y) (Set.mem_univ x)
 
-/-- `|SiLU(a) b - SiLU(a') b'| ≤ |a| |b - b'| + 2 |b'| |a - a'|`. -/
-theorem silu_mul_le (a b a' b' : ℝ) :
-    |silu a * b - silu a' * b'| ≤ |a| * |b - b'| + 2 * |b'| * |a - a'| := by
-  have hs := abs_silu_le a
-  have hl := silu_lipschitz a a'
-  have e : silu a * b - silu a' * b' = silu a * (b - b') + b' * (silu a - silu a') := by ring
-  rw [e]
-  calc |silu a * (b - b') + b' * (silu a - silu a')|
-      ≤ |silu a| * |b - b'| + |b'| * |silu a - silu a'| := by
-        rw [← abs_mul, ← abs_mul]
-        exact abs_add_le _ _
-    _ ≤ |a| * |b - b'| + |b'| * (2 * |a - a'|) := by gcongr
-    _ = |a| * |b - b'| + 2 * |b'| * |a - a'| := by ring
-
 /-- `x / 2 ≤ silu x` for `x ≥ 0`. -/
 theorem half_le_silu {x : ℝ} (hx : 0 ≤ x) : x / 2 ≤ silu x := by
   have h : Real.exp (-x) ≤ 1 := Real.exp_le_one_iff.2 (by linarith)
   rw [silu, div_le_div_iff₀ two_pos (by positivity)]
   nlinarith
 
-/-- The SwiGLU nonlinearity: constant input `1` for the two up-projections, `SiLU(h⁰) h¹` for the two
-    down-projections, `SiLU(h³) h³` for the last instruction. -/
-def swigluGate : (k : ℕ) → (Fin k → ℝ) → ℝ
+/-- The gated nonlinearity with activation `f`: constant input `1` for the two up-projections, `f(h⁰) h¹` for the
+    two down-projections, `f(h³) h³` for the last instruction. -/
+def gluGate (f : ℝ → ℝ) : (k : ℕ) → (Fin k → ℝ) → ℝ
   | 0, _ => 1
   | 1, _ => 1
-  | 2, u => silu (u 0) * u 1
-  | 3, u => silu (u 0) * u 1
-  | _ + 4, u => silu (u 3) * u 3
+  | 2, u => f (u 0) * u 1
+  | 3, u => f (u 0) * u 1
+  | _ + 4, u => f (u 3) * u 3
 
 /-- Class `false` is the model width, `true` the hidden width; matrices `W, V` (model → hidden), `U`
-    (hidden → model). Program: `h⁰ = W 1`, `h¹ = V 1`, `h² = U (SiLU h⁰ ⊙ h¹)`, `h³ = Wᵀ (SiLU h⁰ ⊙ h¹)`,
-    `h⁴ = W (SiLU h³ ⊙ h³)`. -/
-def swigluSpec : Spec Bool where
+    (hidden → model). Program: `h⁰ = W 1`, `h¹ = V 1`, `h² = U (f(h⁰) ⊙ h¹)`, `h³ = Wᵀ (f(h⁰) ⊙ h¹)`,
+    `h⁴ = W (f(h³) ⊙ h³)`. -/
+def gluSpec (f : ℝ → ℝ) : Spec Bool where
   M := 3
   source := ![false, false, true]
   target := ![true, true, false]
   mat := fun k => if k = 1 then 1 else if k = 2 then 2 else 0
   tr := fun k => decide (k = 3)
   σ := fun _ => 1
-  φ := fun k _ u => swigluGate k u
+  φ := fun k _ u => gluGate f k u
   ψ := fun _ _ _ => 0
   momentClass := fun _ => false
+
+/-- The SwiGLU-type program: activation SiLU. -/
+abbrev swigluSpec : Spec Bool := gluSpec silu
 
 /-- SwiGLU wiring: the five instructions' input and output classes; the fourth is the first matrix transposed and
     the fifth reuses it forward, reading the transpose's output. -/
@@ -103,48 +92,58 @@ theorem swigluSpec_classes :
       swigluSpec.outputClass 3, swigluSpec.outputClass 4) = (true, true, false, false, true) ∧
     swigluSpec.mat 3 = swigluSpec.mat 0 ∧ swigluSpec.tr 3 = true ∧
     swigluSpec.mat 4 = swigluSpec.mat 0 ∧ swigluSpec.tr 4 = false := by
-  simp [Spec.inputClass, Spec.outputClass, swigluSpec]
+  simp [Spec.inputClass, Spec.outputClass, swigluSpec, gluSpec]
 
 /-- The SwiGLU program's bias terms are at most 1. -/
 theorem swigluSpec_bias (k : ℕ) : |swigluSpec.σ k * swigluSpec.φ k 0 0| ≤ 1 := by
   match k with
-  | 0 => simp [swigluSpec, swigluGate]
-  | 1 => simp [swigluSpec, swigluGate]
-  | 2 => simp [swigluSpec, swigluGate]
-  | 3 => simp [swigluSpec, swigluGate]
-  | _ + 4 => simp [swigluSpec, swigluGate]
+  | 0 | 1 | 2 | 3 | _ + 4 => simp [gluSpec, gluGate]
 
 /-- The product gate reading coordinates `a, b` is pseudo-Lipschitz with `L = 2`, degree 1. -/
-private theorem silu_gate_pl {m : ℕ} (a b : Fin m) (u v : Fin m → ℝ) :
-    |silu (u a) * u b - silu (v a) * v b| ≤ 2 * (1 + ‖u‖ + ‖v‖) * ‖u - v‖ := by
+private theorem gate_pl {f : ℝ → ℝ} (hb : ∀ x, |f x| ≤ |x|) (hl : ∀ x y, |f x - f y| ≤ 2 * |x - y|) {m : ℕ}
+    (a b : Fin m) (u v : Fin m → ℝ) :
+    |f (u a) * u b - f (v a) * v b| ≤ 2 * (1 + ‖u‖ + ‖v‖) * ‖u - v‖ := by
   have hu : |u a| ≤ ‖u‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm u a
   have hv : |v b| ≤ ‖v‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm v b
   have ha : |u a - v a| ≤ ‖u - v‖ := norm_le_pi_norm (u - v) a
-  have hb : |u b - v b| ≤ ‖u - v‖ := norm_le_pi_norm (u - v) b
-  have h := silu_mul_le (u a) (u b) (v a) (v b)
-  nlinarith [mul_le_mul hu hb (abs_nonneg _) (norm_nonneg u), mul_le_mul hv ha (abs_nonneg _) (norm_nonneg v),
+  have hb' : |u b - v b| ≤ ‖u - v‖ := norm_le_pi_norm (u - v) b
+  have h : |f (u a) * u b - f (v a) * v b| ≤ |u a| * |u b - v b| + 2 * |v b| * |u a - v a| := by
+    rw [show f (u a) * u b - f (v a) * v b = f (u a) * (u b - v b) + v b * (f (u a) - f (v a)) by ring]
+    refine (abs_add_le _ _).trans ?_
+    rw [abs_mul, abs_mul]
+    nlinarith [mul_le_mul_of_nonneg_right (hb (u a)) (abs_nonneg (u b - v b)),
+      mul_le_mul_of_nonneg_left (hl (u a) (v a)) (abs_nonneg (v b))]
+  nlinarith [mul_le_mul hu hb' (abs_nonneg _) (norm_nonneg u), mul_le_mul hv ha (abs_nonneg _) (norm_nonneg v),
     norm_nonneg (u - v), norm_nonneg u, norm_nonneg v]
 
-/-- The SwiGLU program is pseudo-Lipschitz with `L = 2`, degree 1. -/
-theorem swigluSpec_pl : PLProgram swigluSpec 5 2 1 := by
+/-- For `|f x| ≤ |x|` and `f` 2-Lipschitz the gated program is pseudo-Lipschitz with `L = 2`, degree 1. -/
+theorem gluSpec_pl {f : ℝ → ℝ} (hb : ∀ x, |f x| ≤ |x|) (hl : ∀ x y, |f x - f y| ≤ 2 * |x - y|) :
+    PLProgram (gluSpec f) 5 2 1 := by
   refine ⟨by norm_num, fun _ _ _ _ _ => rfl, fun k _ u v => ?_⟩
-  simp only [swigluSpec, one_mul, pow_one]
+  simp only [gluSpec, one_mul, pow_one]
   match k, u, v with
   | 0, _, _ | 1, _, _ =>
-    simp only [swigluGate, sub_self, abs_zero]
+    simp only [gluGate, sub_self, abs_zero]
     positivity
-  | 2, u, v => exact silu_gate_pl 0 1 u v
-  | 3, u, v => exact silu_gate_pl 0 1 u v
-  | m + 4, u, v => exact silu_gate_pl 3 3 u v
+  | 2, u, v | 3, u, v => exact gate_pl hb hl 0 1 u v
+  | m + 4, u, v => exact gate_pl hb hl 3 3 u v
 
-/-- The SwiGLU program is not Lipschitz for any constant: at `h²`, `u = (t, 1)`, `v = (t, 0)` have gap
-    `|SiLU t| ≥ t / 2` at `ℓ¹` distance 1. -/
-theorem swigluSpec_not_lipschitz (L : ℝ) : ¬ LipschitzProgram swigluSpec 5 L := by
+/-- For `t / 2 ≤ f t` (`t ≥ 0`) the gated program is not Lipschitz for any constant: at `h²`, `u = (t, 1)`,
+    `v = (t, 0)` have gap `|f t| ≥ t / 2` at `ℓ¹` distance 1. -/
+theorem gluSpec_not_lipschitz {f : ℝ → ℝ} (hf : ∀ t, 0 ≤ t → t / 2 ≤ f t) (L : ℝ) :
+    ¬ LipschitzProgram (gluSpec f) 5 L := by
   intro P
   have h := P.lipschitz 2 (by norm_num) ![2 * L + 2, 1] ![2 * L + 2, 0]
-  simp [swigluSpec, swigluGate, Fin.sum_univ_two] at h
-  have := half_le_silu (show 0 ≤ 2 * L + 2 by linarith [P.L_nonneg])
-  linarith [le_abs_self (silu (2 * L + 2))]
+  simp [gluSpec, gluGate, Fin.sum_univ_two] at h
+  have := hf _ (show 0 ≤ 2 * L + 2 by linarith [P.L_nonneg])
+  linarith [le_abs_self (f (2 * L + 2))]
+
+/-- The SwiGLU program is pseudo-Lipschitz with `L = 2`, degree 1. -/
+theorem swigluSpec_pl : PLProgram swigluSpec 5 2 1 := gluSpec_pl abs_silu_le silu_lipschitz
+
+/-- The SwiGLU program is not Lipschitz for any constant. -/
+theorem swigluSpec_not_lipschitz (L : ℝ) : ¬ LipschitzProgram swigluSpec 5 L :=
+  gluSpec_not_lipschitz (fun _ => half_le_silu) L
 
 /-- The nonlinearity of `Aᵀ ReLU(A 1)`: constant `1`, then `ReLU` of the first vector. -/
 def reluGate : (k : ℕ) → (Fin k → ℝ) → ℝ
@@ -191,6 +190,8 @@ theorem reluGramSpec_pl : PLProgram reluGramSpec 2 1 0 := by
   | m + 1, u, v => exact (abs_max_sub_max_le_abs (u 0) (v 0) 0).trans (norm_le_pi_norm (u - v) 0)
 
 #print axioms swigluSpec_classes
+#print axioms gluSpec_pl
+#print axioms gluSpec_not_lipschitz
 #print axioms swigluSpec_bias
 #print axioms swigluSpec_pl
 #print axioms swigluSpec_not_lipschitz

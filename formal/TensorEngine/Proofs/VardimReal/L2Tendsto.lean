@@ -51,7 +51,8 @@ theorem L2Tendsto.of_lipschitz {n : ℕ} {u : Fin n → ℕ → Ω → ℝ} {v :
 theorem L2Tendsto.const {g : Ω → ℝ} (hg : MemLp g 2 μ) : L2Tendsto μ (fun _ => g) g :=
   ⟨fun _ => hg, hg, by simp⟩
 
-theorem L2Tendsto.add {f f' : ℕ → Ω → ℝ} {g g' : Ω → ℝ} (hf : L2Tendsto μ f g) (hf' : L2Tendsto μ f' g') :
+theorem L2Tendsto.add {f f' : ℕ → Ω → ℝ} {g g' : Ω → ℝ} (hf : L2Tendsto μ f g)
+    (hf' : L2Tendsto μ f' g') :
     L2Tendsto μ (fun j ω => f j ω + f' j ω) (fun ω => g ω + g' ω) := by
   refine L2Tendsto.of_lipschitz (u := ![f, f']) (v := ![g, g']) (K := 1) (fun i => ?_)
     (fun j => (hf.1 j).add (hf'.1 j)) (hf.2.1.add hf'.2.1) (fun j ω => ?_)
@@ -93,12 +94,14 @@ theorem L2Tendsto.integral_mul {f f' : ℕ → Ω → ℝ} {g g' : Ω → ℝ} (
   simp_rw [← inner_toLp (hf.1 _) (hf'.1 _), ← inner_toLp hf.2.1 hf'.2.1]
   exact hf.tendsto_toLp.inner hf'.tendsto_toLp
 
-theorem L2Tendsto.tendsto_integral [IsFiniteMeasure μ] {f : ℕ → Ω → ℝ} {g : Ω → ℝ} (h : L2Tendsto μ f g) :
+theorem L2Tendsto.tendsto_integral [IsFiniteMeasure μ] {f : ℕ → Ω → ℝ} {g : Ω → ℝ}
+    (h : L2Tendsto μ f g) :
     Tendsto (fun j => ∫ ω, f j ω ∂μ) atTop (𝓝 (∫ ω, g ω ∂μ)) := by
   simpa using h.integral_mul (L2Tendsto.const (memLp_const 1))
 
 /-- Two L²-small differences chain. -/
-theorem L2Tendsto.of_sub {f c : ℕ → Ω → ℝ} {g : Ω → ℝ} (hf : ∀ j, MemLp (f j) 2 μ) (hc : L2Tendsto μ c g)
+theorem L2Tendsto.of_sub {f c : ℕ → Ω → ℝ} {g : Ω → ℝ} (hf : ∀ j, MemLp (f j) 2 μ)
+    (hc : L2Tendsto μ c g)
     (hfc : Tendsto (fun j => ∫ ω, (f j ω - c j ω) ^ 2 ∂μ) atTop (𝓝 0)) : L2Tendsto μ f g := by
   refine ⟨hf, hc.2.1, ?_⟩
   have hle : ∀ j, ∫ ω, (f j ω - g ω) ^ 2 ∂μ ≤
@@ -138,7 +141,8 @@ theorem HasMoments.of_le {G H : Ω → ℝ} (hG : HasMoments μ G) (hH : AEStron
 
 /-- Pseudo-Lipschitz images, with common constants and pointwise-convergent maps, of L²-convergent variables
 dominated by a function with moments converge in L². -/
-theorem L2Tendsto.comp_pl [IsProbabilityMeasure μ] {n : ℕ} {u : ℕ → Ω → Fin n → ℝ} {v : Ω → Fin n → ℝ}
+theorem L2Tendsto.comp_pl [IsProbabilityMeasure μ] {n : ℕ} {u : ℕ → Ω → Fin n → ℝ}
+    {v : Ω → Fin n → ℝ}
     {G : Ω → ℝ} (hu : ∀ t, L2Tendsto μ (fun j ω => u j ω t) fun ω => v ω t) (hG : HasMoments μ G)
     (huG : ∀ j ω, ‖u j ω‖ ≤ G ω) (hvG : ∀ ω, ‖v ω‖ ≤ G ω) {f : ℕ → (Fin n → ℝ) → ℝ}
     {g : (Fin n → ℝ) → ℝ} {L B : ℝ} {p : ℕ} (hf : ∀ j, Limits.PseudoLipschitz (f j) L p)
@@ -153,12 +157,14 @@ theorem L2Tendsto.comp_pl [IsProbabilityMeasure μ] {n : ℕ} {u : ℕ → Ω �
     (AEMeasurable.of_eval fun t => (hu t).2.1.aestronglyMeasurable.aemeasurable).aestronglyMeasurable
   set c := B + |L|
   have hc0 : 0 ≤ c := add_nonneg ((abs_nonneg _).trans (hb 0)) (abs_nonneg L)
-  have hgrow : ∀ {F : (Fin n → ℝ) → ℝ}, Limits.PseudoLipschitz F L p → |F 0| ≤ B → ∀ x (y : ℝ), ‖x‖ ≤ y →
+  have hgrow : ∀ {F : (Fin n → ℝ) → ℝ}, Limits.PseudoLipschitz F L p → |F 0| ≤ B → ∀ x
+      (y : ℝ), ‖x‖ ≤ y →
       |F x| ≤ c * (1 + y) ^ (p + 1) := fun hF hF0 x y hx =>
     (hF.growth x).trans (mul_le_mul (add_le_add_left hF0 _) (pow_le_pow_left₀ (by positivity) (by linarith) _)
       (by positivity) hc0)
   have hmem : ∀ {F : (Fin n → ℝ) → ℝ}, Limits.PseudoLipschitz F L p → |F 0| ≤ B →
-      ∀ {w : Ω → Fin n → ℝ}, AEStronglyMeasurable w μ → (∀ ω, ‖w ω‖ ≤ G ω) → MemLp (fun ω => F (w ω)) 2 μ :=
+      ∀ {w : Ω → Fin n → ℝ}, AEStronglyMeasurable w μ → (∀ ω, ‖w ω‖ ≤ G ω) → MemLp
+          (fun ω => F (w ω)) 2 μ :=
     fun hF hF0 w hw hwG => (hG.memLp (p + 1) c).of_le (hF.continuous.comp_aestronglyMeasurable hw)
       (ae_of_all _ fun ω => by
         rw [Real.norm_eq_abs, Real.norm_eq_abs,
@@ -167,7 +173,8 @@ theorem L2Tendsto.comp_pl [IsProbabilityMeasure μ] {n : ℕ} {u : ℕ → Ω �
   have h2 : L2Tendsto μ (fun j ω => f j (v ω)) fun ω => g (v ω) := by
     refine ⟨fun j => hmem (hf j) (hb j) hvm hvG, hmem hg hg0 hvm hvG, ?_⟩
     have h := tendsto_integral_of_dominated_convergence (F := fun j ω => (f j (v ω) - g (v ω)) ^ 2)
-      (f := fun _ => 0) (fun ω => (2 * c) ^ 2 * (1 + G ω) ^ ((p + 1) * 2)) (fun j => (((hf j).continuous.comp_aestronglyMeasurable hvm).sub
+      (f := fun _ => 0) (fun ω => (2 * c) ^ 2 * (1 + G ω) ^ ((p + 1) * 2))
+          (fun j => (((hf j).continuous.comp_aestronglyMeasurable hvm).sub
         (hg.continuous.comp_aestronglyMeasurable hvm)).pow 2) ((hG.integrable _).const_mul _)
       (fun j => ae_of_all _ fun ω => ?_) (ae_of_all _ fun ω => ?_)
     · simpa using h
@@ -181,7 +188,8 @@ theorem L2Tendsto.comp_pl [IsProbabilityMeasure μ] {n : ℕ} {u : ℕ → Ω �
       (memLp_const (0 : ℝ))
       fun j ω => by rw [sub_zero, one_mul, abs_of_nonneg (sum_nonneg fun _ _ => abs_nonneg _)]
   set c' : ℝ := 2 ^ (2 * p + 1) * |L| ^ 2
-  have hpt : ∀ j ω, (f j (u j ω) - f j (v ω)) ^ 2 ≤ c' * (1 + G ω) ^ (2 * p + 1) * ∑ t, |u j ω t - v ω t| := by
+  have hpt : ∀ j ω, (f j (u j ω) - f j (v ω)) ^ 2 ≤ c' * (1 + G ω) ^
+      (2 * p + 1) * ∑ t, |u j ω t - v ω t| := by
     intro j ω
     set d := ‖u j ω - v ω‖
     have hd : d ≤ ∑ t, |u j ω t - v ω t| := Limits.pi_norm_le_sum_abs _
@@ -229,7 +237,8 @@ theorem historyGram_toLp {K : ℕ} {H : Type*} [NormedAddCommGroup H] [InnerProd
 theorem continuous_toEuclideanLin_clm (K : ℕ) :
     Continuous fun M : Matrix (Fin K) (Fin K) ℝ => (Matrix.toEuclideanLin M).toContinuousLinearMap :=
   LinearMap.continuous_of_finiteDimensional (𝕜 := ℝ)
-    ((LinearMap.toContinuousLinearMap : (EuclideanSpace ℝ (Fin K) →ₗ[ℝ] EuclideanSpace ℝ (Fin K)) ≃ₗ[ℝ] _).toLinearMap
+    ((LinearMap.toContinuousLinearMap : (EuclideanSpace ℝ (Fin K) →ₗ[ℝ] EuclideanSpace ℝ (Fin K)) ≃ₗ[ℝ]
+        _).toLinearMap
       ∘ₗ (Matrix.toEuclideanLin (𝕜 := ℝ) (m := Fin K) (n := Fin K)).toLinearMap)
 
 #print axioms L2Tendsto.comp_pl

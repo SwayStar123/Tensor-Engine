@@ -1,6 +1,6 @@
-/- p7c §7 (7.3) / p7 §3 `execution_clip_l1`: on the shipped evaluator, the empirical average of a pseudo-Lipschitz test
-   on a pseudo-Lipschitz program differs from that of the `K`-clipped program and clipped test by `O(1/K)` in `L¹`,
-   uniformly in the width. Tail of the test against class-average moments, clipped part against `clipGap`. -/
+/- p7c §7 (7.3) / p7 `execution_clip_l1`: a pseudo-Lipschitz test on a pseudo-Lipschitz program differs from its
+   `K`-clipped version by `O(1/K)` in `L¹`, uniformly in width (test tail against moments, program via `clipGap`). -/
+import TensorEngine.Proofs.VardimPL.Clip
 import TensorEngine.Proofs.VardimPL.Moments
 import TensorEngine.Proofs.VardimReal.Coupled
 
@@ -12,12 +12,14 @@ noncomputable section
 namespace TensorEngine.VardimReal
 
 /-- The test with clipped arguments, ψ^K = ψ ∘ clip_K. -/
-def clipTest {T : ℕ} (K : ℝ) (ψ : (Fin T → ℝ) → ℝ) : (Fin T → ℝ) → ℝ := fun u => ψ fun j => clip K (u j)
+def clipTest {T : ℕ} (K : ℝ) (ψ : (Fin T → ℝ) → ℝ) : (Fin T → ℝ) → ℝ :=
+    fun u => ψ fun j => clip K (u j)
 
 /-! ### The test -/
 
 /-- Clipping the argument costs nothing inside `[-K, K]` and `O(‖u‖^{p+2} / K)` outside. -/
-theorem clipTest_tail_le {T : ℕ} {Lψ : ℝ} {pψ : ℕ} {ψ : (Fin T → ℝ) → ℝ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+theorem clipTest_tail_le {T : ℕ} {Lψ : ℝ} {pψ : ℕ} {ψ : (Fin T → ℝ) → ℝ}
+    (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     {K : ℝ} (hK : 1 ≤ K) (u : Fin T → ℝ) :
     |ψ u - ψ fun j => clip K (u j)| ≤ |Lψ| * 2 ^ pψ * (1 + ∑ j, |u j|) ^ (pψ + 2) / K := by
   have hK0 : 0 < K := by linarith
@@ -48,15 +50,11 @@ theorem clipTest_tail_le {T : ℕ} {Lψ : ℝ} {pψ : ℕ} {ψ : (Fin T → ℝ)
       _ = _ := by rw [mul_pow]; ring
 
 /-- The clipped test is Lipschitz in the `ℓ¹` norm with constant `|Lψ| (1 + 2K)^pψ`. -/
-theorem clipTest_sub_le {T : ℕ} {Lψ : ℝ} {pψ : ℕ} {ψ : (Fin T → ℝ) → ℝ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+theorem clipTest_sub_le {T : ℕ} {Lψ : ℝ} {pψ : ℕ} {ψ : (Fin T → ℝ) → ℝ}
+    (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     {K : ℝ} (hK : 0 ≤ K) (u v : Fin T → ℝ) :
-    |clipTest K ψ u - clipTest K ψ v| ≤ |Lψ| * (1 + 2 * K) ^ pψ * ∑ j, |u j - v j| := by
-  have hn : (1 + ‖fun j => clip K (u j)‖ + ‖fun j => clip K (v j)‖) ^ pψ ≤ (1 + 2 * K) ^ pψ :=
-    pow_le_pow_left₀ (by positivity) (by linarith [norm_clip_le hK u, norm_clip_le hK v]) pψ
-  have hs : ‖(fun j => clip K (u j)) - fun j => clip K (v j)‖ ≤ ∑ j, |u j - v j| :=
-    (Limits.pi_norm_le_sum_abs _).trans (sum_le_sum fun j _ => clip_lipschitz K _ _)
-  refine (hψ.abs_const _ _).trans ?_
-  gcongr
+    |clipTest K ψ u - clipTest K ψ v| ≤ |Lψ| * (1 + 2 * K) ^ pψ * ∑ j, |u j - v j| :=
+  Limits.PseudoLipschitz.clip_l1 hψ hK u v
 
 /-! ### Rows of the execution -/
 
@@ -158,7 +156,8 @@ private theorem abs_sub_le_majorant {ψ : (Fin T → ℝ) → ℝ} (hψ : Limits
     _ ≤ A0 * (n + ∑ j : Fin T, n * empMoment S N W j (pψ + 2)) + B0 * ∑ j : Fin T, n * clipGap S N K W j := by
         have hA : 0 ≤ A0 := by positivity
         have hB : 0 ≤ B0 := by positivity
-        have s1 : ∑ j : Fin T, ∑ i : Fin (N c), |h i j| ^ (pψ + 2) ≤ ∑ j : Fin T, n * empMoment S N W j (pψ + 2) :=
+        have s1 : ∑ j : Fin T, ∑ i : Fin (N c), |h i j| ^ (pψ + 2) ≤ ∑ j : Fin T, n * empMoment S N W j
+            (pψ + 2) :=
           sum_le_sum fun j _ => e1 j
         have s2 : ∑ j : Fin T, ∑ i : Fin (N c), |h i j - h' i j| ≤ ∑ j : Fin T, n * clipGap S N K W j :=
           sum_le_sum fun j _ => e2 j
@@ -194,7 +193,8 @@ private theorem clipErr_nonneg (hL : 0 ≤ L) (R J : ℝ) (Mo : ℕ → ℕ → 
 /-- `L¹` bound of the clipping gap by AM-GM against its second moment (p7c (5.7)). -/
 private theorem integral_clipGap_le (P : PLProgram S T L p) (hB : Balanced N R ν) {J : ℝ}
     (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) {k : ℕ} (hk : k < T) {Mo : ℕ → ℕ → ℝ}
-    (hMo : ∀ j < k, ∀ r : ℕ, ∫⁻ W, ENNReal.ofReal (empMoment S N W j r) ∂law S N ≤ ENNReal.ofReal (Mo j r))
+    (hMo : ∀ j < k, ∀ r : ℕ, ∫⁻ W, ENNReal.ofReal (empMoment S N W j r) ∂law S N ≤
+        ENNReal.ofReal (Mo j r))
     (β : ℕ) {K : ℝ} (hK : 1 ≤ K) :
     Integrable (fun W => clipGap S N K W k) (law S N) ∧
       ∫ W, clipGap S N K W k ∂law S N ≤
@@ -238,7 +238,8 @@ private theorem integral_clipGap_le (P : PLProgram S T L p) (hB : Balanced N R �
 
 /-- p7c Lemma `whole_program_and_test_clipping_L1` (7.3) / p7 `execution_clip_l1` (3.5). -/
 theorem truncation_l1 (S : Spec C) {T : ℕ} {L B Lψ R : ℝ} {p pψ : ℕ} (P : PLProgram S T L p)
-    (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B) {ψ : (Fin T → ℝ) → ℝ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
+    (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B) {ψ : (Fin T → ℝ) → ℝ}
+        (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
     ∃ Ctr : ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ (c : C) {K : ℝ}, 1 ≤ K →
       Integrable (fun W => |empiricalAverage S N (execute S N W T) c ψ -
         empiricalAverage (S.clipped K) N (execute (S.clipped K) N W T) c (clipTest K ψ)|) (law S N) ∧
@@ -272,10 +273,12 @@ theorem truncation_l1 (S : Spec C) {T : ℕ} {L B Lψ R : ℝ} {p pψ : ℕ} (P 
     have hct : Continuous (clipTest K ψ) := hψ.continuous.comp
       (continuous_pi fun j => continuous_const.max (continuous_const.min (continuous_apply j)))
     have hc1 : Continuous fun W : WIdx S N → ℝ => empiricalAverage S N (execute S N W T) c ψ :=
-      (continuous_finsetSum (univ : Finset (Fin (N c))) fun i _ => hψ.continuous.comp (continuous_history S (N := N) P c i)).div_const _
+      (continuous_finsetSum (univ : Finset (Fin (N c))) fun i _ =>
+          hψ.continuous.comp (continuous_history S (N := N) P c i)).div_const _
     have hc2 : Continuous fun W : WIdx S N → ℝ =>
         empiricalAverage (S.clipped K) N (execute (S.clipped K) N W T) c (clipTest K ψ) :=
-      (continuous_finsetSum (univ : Finset (Fin (N c))) fun i _ => hct.comp (continuous_history (S.clipped K) (N := N) h1 c i)).div_const _
+      (continuous_finsetSum (univ : Finset (Fin (N c))) fun i _ =>
+          hct.comp (continuous_history (S.clipped K) (N := N) h1 c i)).div_const _
     exact (hc1.sub hc2).abs
   have hG : Integrable (fun W => A * (1 + ∑ j : Fin T, empMoment S N W j (pψ + 2)) +
       B0 * ∑ j : Fin T, clipGap S N K W j) (law S N) := hG1.add hG2
@@ -300,7 +303,8 @@ theorem truncation_l1 (S : Spec C) {T : ℕ} {L B Lψ R : ℝ} {p pψ : ℕ} (P 
       rw [hB0, mul_assoc, ← mul_pow]
       gcongr
       linarith
-    calc B0 * ∫ W, clipGap S N K W j ∂law S N ≤ B0 * ((1 + clipErr R ((S.M : ℝ) + 1) L p M j (T * p + pψ + 1)) / 2 *
+    calc B0 * ∫ W, clipGap S N K W j ∂law S N ≤ B0 *
+        ((1 + clipErr R ((S.M : ℝ) + 1) L p M j (T * p + pψ + 1)) / 2 *
           (K ^ ((j + 1) * p) / K ^ (T * p + pψ + 1))) := mul_le_mul_of_nonneg_left (hgap j).2 (by positivity)
       _ ≤ (|Lψ| * 3 ^ pψ * K ^ pψ) * ((1 + clipErr R ((S.M : ℝ) + 1) L p M j (T * p + pψ + 1)) / 2 *
           (K ^ ((j + 1) * p) / K ^ (T * p + pψ + 1))) := mul_le_mul_of_nonneg_right hB1 (by positivity)

@@ -1,6 +1,5 @@
-/- p7c §9: the real-ratio VarDim master theorem for pseudo-Lipschitz programs and tests by truncation. The clipped
-   program is Lipschitz and its clipped test degree-1 pseudo-Lipschitz, so the Lipschitz master theorem applies to
-   it; the clipping error is O(1/K) in L¹ and the clipped limits converge, which closes an ε/3 split. -/
+/- p7c §9: the real-ratio VarDim master theorem for pseudo-Lipschitz programs and tests. The clipped program is
+   Lipschitz, so the Lipschitz master theorem applies; the clipping error is O(1/K) in L¹, closing an ε/3 split. -/
 import TensorEngine.Proofs.Programs.Univ.Markov
 import TensorEngine.Proofs.VardimPL.Truncation
 import TensorEngine.Proofs.VardimReal.Identified
@@ -17,7 +16,8 @@ open Programs
 
 section L1
 
-variable {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)] {μ : ∀ m, Measure (Ω m)} [∀ m, IsProbabilityMeasure (μ m)]
+variable {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)] {μ : ∀ m, Measure (Ω m)}
+    [∀ m, IsProbabilityMeasure (μ m)]
 
 /-- p7 Lemma `deterministic_limits_l1_comparison`, for a difference dominated by integrable `g`. -/
 theorem deterministic_limits_l1_comparison {U V : ∀ m, Ω m → ℝ} {u v d : ℝ} (hU : CvP μ U u) (hV : CvP μ V v)
@@ -29,13 +29,15 @@ theorem deterministic_limits_l1_comparison {U V : ∀ m, Ω m → ℝ} {u v d : 
   have hd0 : 0 ≤ d := (integral_nonneg fun ω => (abs_nonneg _).trans (hle₀ ω)).trans hgd₀
   set ε := (|u - v| - d) / 3 with hεd
   have hε : 0 < ε := by positivity
-  have hcov : ∀ᶠ m in atTop, 1 ≤ μ m {ω | ε ≤ |U m ω - V m ω - (u - v)|} + ENNReal.ofReal (d / (d + 2 * ε)) := by
+  have hcov : ∀ᶠ m in atTop, 1 ≤ μ m
+      {ω | ε ≤ |U m ω - V m ω - (u - v)|} + ENNReal.ofReal (d / (d + 2 * ε)) := by
     filter_upwards [hd] with m ⟨g, hg, hle, hgd⟩
     have hM := (Univ.meas_ge_le_ofReal_integral hg (fun ω => (abs_nonneg _).trans (hle ω))
       (show 0 < d + 2 * ε by positivity)).trans
       (ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right hgd (by positivity)))
     calc (1 : ENNReal) = μ m Set.univ := measure_univ.symm
-      _ ≤ μ m ({ω | ε ≤ |U m ω - V m ω - (u - v)|} ∪ {ω | d + 2 * ε ≤ g ω}) := measure_mono fun ω _ => by
+      _ ≤ μ m ({ω | ε ≤ |U m ω - V m ω - (u - v)|} ∪ {ω | d + 2 * ε ≤ g ω}) :=
+          measure_mono fun ω _ => by
           by_contra! h
           simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at h
           have := abs_sub_abs_le_abs_sub (u - v) (U m ω - V m ω)
@@ -52,7 +54,8 @@ variable {A : ∀ m, Ω m → ℝ} {AK : ℕ → ∀ m, Ω m → ℝ} {ℓK : �
 theorem cvp_of_l1_truncation
     (htr : ∀ K : ℕ, 1 ≤ K → ∀ᶠ m in atTop,
       Integrable (fun ω => |A m ω - AK K m ω|) (μ m) ∧ ∫ ω, |A m ω - AK K m ω| ∂μ m ≤ Ctr / K)
-    (hK : ∀ K : ℕ, 1 ≤ K → CvP μ (AK K) (ℓK K)) (hbias : ∀ K : ℕ, 1 ≤ K → |ℓK K - ℓ| ≤ Ctr / K) :
+    (hK : ∀ K : ℕ, 1 ≤ K → CvP μ (AK K) (ℓK K))
+        (hbias : ∀ K : ℕ, 1 ≤ K → |ℓK K - ℓ| ≤ Ctr / K) :
     CvP μ A ℓ := by
   intro ε hε
   rw [ENNReal.tendsto_nhds_zero]
@@ -71,7 +74,8 @@ theorem cvp_of_l1_truncation
     rw [div_le_iff₀ (by positivity)]
     nlinarith [min_le_right (ε / 3) (r * ε / 6)]
   calc μ m {ω | ε ≤ |A m ω - ℓ|}
-      ≤ μ m ({ω | ε / 3 ≤ |A m ω - AK K m ω|} ∪ {ω | ε / 3 ≤ |AK K m ω - ℓK K|}) := measure_mono fun ω hω => by
+      ≤ μ m ({ω | ε / 3 ≤ |A m ω - AK K m ω|} ∪ {ω | ε / 3 ≤ |AK K m ω - ℓK K|}) :=
+          measure_mono fun ω hω => by
         by_contra! h
         simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at h hω
         have := abs_sub_le (A m ω) (AK K m ω) ℓ
@@ -84,11 +88,13 @@ theorem cvp_of_l1_truncation
 theorem limit_clip_bias
     (htr : ∀ K : ℕ, 1 ≤ K → ∀ᶠ m in atTop,
       Integrable (fun ω => |A m ω - AK K m ω|) (μ m) ∧ ∫ ω, |A m ω - AK K m ω| ∂μ m ≤ Ctr / K)
-    (hK : ∀ K : ℕ, 1 ≤ K → CvP μ (AK K) (ℓK K)) (hℓ : Tendsto ℓK atTop (𝓝 ℓ)) {K : ℕ} (hK1 : 1 ≤ K) :
+    (hK : ∀ K : ℕ, 1 ≤ K → CvP μ (AK K) (ℓK K)) (hℓ : Tendsto ℓK atTop (𝓝 ℓ)) {K : ℕ}
+        (hK1 : 1 ≤ K) :
     |ℓK K - ℓ| ≤ Ctr / K := by
   have h : ∀ L : ℕ, 1 ≤ L → |ℓK K - ℓK L| ≤ Ctr / K + Ctr / L := fun L hL =>
     deterministic_limits_l1_comparison (hK K hK1) (hK L hL) (((htr K hK1).and (htr L hL)).mono
-      fun m ⟨⟨iK, eK⟩, ⟨iL, eL⟩⟩ => ⟨fun ω => |A m ω - AK K m ω| + |A m ω - AK L m ω|, iK.add iL, fun ω => by
+      fun m ⟨⟨iK, eK⟩, ⟨iL, eL⟩⟩ =>
+          ⟨fun ω => |A m ω - AK K m ω| + |A m ω - AK L m ω|, iK.add iL, fun ω => by
         simpa only [sub_sub_sub_cancel_left, add_comm] using abs_sub (A m ω - AK L m ω) (A m ω - AK K m ω), by
         rw [integral_add iK iL]
         linarith⟩)
@@ -155,7 +161,8 @@ theorem PLProgram.clip_pl {C : Type} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ} 
   pl k hk := pseudoLipschitz_comp_clip (P.pl k hk) P.L_nonneg hK
 
 /-- Clipping at level `K → ∞` converges to the identity pointwise, after any map. -/
-theorem tendsto_comp_clip {k : ℕ} {β : Type*} [TopologicalSpace β] (g : (Fin k → ℝ) → β) (u : Fin k → ℝ) :
+theorem tendsto_comp_clip {k : ℕ} {β : Type*} [TopologicalSpace β] (g : (Fin k → ℝ) → β)
+    (u : Fin k → ℝ) :
     Tendsto (fun K : ℕ => g fun j => clip K (u j)) atTop (𝓝 (g u)) :=
   tendsto_const_nhds.congr' ((tendsto_natCast_atTop_atTop.eventually_ge_atTop ‖u‖).mono fun K hK => by
     dsimp only
@@ -165,9 +172,12 @@ theorem tendsto_comp_clip {k : ℕ} {β : Type*} [TopologicalSpace β] (g : (Fin
 
 /-- p7c Theorem `netsor_master_vardim_real_pseudoLipschitz` (9.1)–(9.2). -/
 theorem netsor_master_vardim_real_pl {C : Type} [DecidableEq C] [Fintype C] (S : Spec C) {T : ℕ} {L Lψ : ℝ}
-    {p pψ : ℕ} (P : PLProgram S T L p) (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :
-    CvP (fun m => law S (n m)) (fun m W => empiricalAverage S (n m) (execute S (n m) W T) c ψ) (S.realLimit ρ c ψ) ∧
+    {p pψ : ℕ} (P : PLProgram S T L p) (c : C) (ψ : (Fin T → ℝ) → ℝ)
+        (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+    (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ)
+        (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :
+    CvP (fun m => law S (n m)) (fun m W => empiricalAverage S (n m) (execute S (n m) W T) c ψ)
+        (S.realLimit ρ c ψ) ∧
       ContinuousAt (fun ρ' => S.realLimit ρ' c ψ) ρ := by
   refine ⟨?_, S.realLimit_pl_continuousAt P c ψ hψ ρ hρ⟩
   obtain ⟨R, hR⟩ := eventually_balanced hρ hn

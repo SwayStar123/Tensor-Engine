@@ -1,8 +1,5 @@
-/- p7 Theorem `vardim_pl_law_stability`: E ψ(Z_ρ) of a pseudo-Lipschitz program is stable when ρ, the nonlinearities
-   and the test converge, at common pseudo-Lipschitz constants. Induction over instructions: hat covariances converge,
-   coefficients stay bounded (`Identify.gaussian_covariance_solution_pl`), and rows converge in L² under every
-   L²-convergent coupling of the hats dominated by a function with moments; at a MatMul the dot term converges by
-   `Identify.normalEquations_L2` through rank changes, and `Identify.psd_sqrt_coupling` feeds the covariance step. -/
+/- p7 `vardim_pl_law_stability`: E ψ(Z_ρ) of a pseudo-Lipschitz program is stable when ρ, the nonlinearities and the
+   test converge, by induction over instructions (hat covariances, bounded coefficients, L² convergence of rows). -/
 import TensorEngine.Proofs.VardimReal.CfcPinv
 import TensorEngine.Proofs.VardimReal.L2Tendsto
 import TensorEngine.Proofs.VardimReal.RealRecursionStep
@@ -24,6 +21,18 @@ theorem exists_abs_le_of_tendsto {x : ℕ → ℝ} {a : ℝ} (h : Tendsto x atTo
 
 variable {C : Type} [DecidableEq C] (S : Spec C)
 
+/-! ### Bounds for convergent data -/
+
+omit [DecidableEq C] in
+/-- Pointwise convergent biases have a common bound. -/
+theorem exists_bias_bound_of_tendsto {T : ℕ} (φs : ℕ → (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
+    (hφ : ∀ k < T, Tendsto (fun j => S.σ k * φs j k 0 0) atTop (𝓝 (S.σ k * S.φ k 0 0))) :
+    ∃ B, 0 ≤ B ∧ (∀ j, ∀ i < T, |S.σ i * φs j i 0 0| ≤ B) ∧ ∀ i < T, |S.σ i * S.φ i 0 0| ≤ B := by
+  choose b hb0 hb hb₀ using fun i : Fin T => exists_abs_le_of_tendsto (hφ i i.isLt)
+  have hle : ∀ i : Fin T, b i ≤ ∑ i, b i := fun i => single_le_sum (fun i _ => hb0 i) (mem_univ i)
+  exact ⟨∑ i, b i, sum_nonneg fun i _ => hb0 i, fun j i hi => (hb ⟨i, hi⟩ j).trans (hle _),
+    fun i hi => (hb₀ ⟨i, hi⟩).trans (hle _)⟩
+
 /-! ### Functions of Gaussian hats -/
 
 section Hats
@@ -36,11 +45,14 @@ structure HatLaw (μ : Measure Ω) {m : ℕ} (V : Matrix (Fin m) (Fin m) ℝ)
   measurable : Measurable H
   map_eq : μ.map H = multivariateGaussian 0 V
 
+/-- Expectations of continuous functions of the hats are Gaussian integrals. -/
 theorem HatLaw.integral_eq {m : ℕ} {V : Matrix (Fin m) (Fin m) ℝ} {H : Ω → EuclideanSpace ℝ (Fin m)}
-    (hH : HatLaw μ V H) {F : (ℕ → ℝ) → ℝ} (hF : Continuous fun v : EuclideanSpace ℝ (Fin m) => F (padHats v)) :
+    (hH : HatLaw μ V H) {F : (ℕ → ℝ) → ℝ}
+        (hF : Continuous fun v : EuclideanSpace ℝ (Fin m) => F (padHats v)) :
     ∫ ω, F (padHats (H ω)) ∂μ = ∫ v, F (padHats v) ∂multivariateGaussian 0 V := by
   rw [← hH.map_eq, integral_map hH.measurable.aemeasurable hF.aestronglyMeasurable]
 
+/-- Prefix pseudo-Lipschitz functions of the hats are in `L²`. -/
 theorem HatLaw.memLp {m : ℕ} {V : Matrix (Fin m) (Fin m) ℝ} {H : Ω → EuclideanSpace ℝ (Fin m)}
     (hH : HatLaw μ V H) {n : ℕ} {K : ℝ} {e : ℕ} {F : (ℕ → ℝ) → ℝ} (hF : PrefixPL n K e F) :
     MemLp (fun ω => F (padHats (H ω))) 2 μ := by
@@ -208,7 +220,8 @@ variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
 /-- A product of two functions of the first k hats has its stage-k mean under any coupling of m ≥ k hats. -/
 theorem Spec.integral_coupling_mul (P : PLProgram S T L p) (hρ : ∀ c, 0 < ρ c) {k m : ℕ} (hkm : k ≤ m)
     (hmT : m ≤ T) {H : Ω → EuclideanSpace ℝ (Fin m)} (hH : HatLaw μ ((S.stage ρ m).hatCov m) H)
-    {F₁ F₂ : (ℕ → ℝ) → ℝ} {K₁ K₂ : ℝ} {e₁ e₂ : ℕ} (h1 : PrefixPL k K₁ e₁ F₁) (h2 : PrefixPL k K₂ e₂ F₂) :
+    {F₁ F₂ : (ℕ → ℝ) → ℝ} {K₁ K₂ : ℝ} {e₁ e₂ : ℕ} (h1 : PrefixPL k K₁ e₁ F₁)
+        (h2 : PrefixPL k K₂ e₂ F₂) :
     ∫ ω, F₁ (padHats (H ω)) * F₂ (padHats (H ω)) ∂μ = (S.stage ρ k).expect k fun h => F₁ h * F₂ h := by
   rw [hH.integral_eq (F := fun h => F₁ h * F₂ h) ((h1.continuous m).mul (h2.continuous m))]
   exact S.expect_stage_of_le ρ (P.mono hmT) hρ hkm (fun h => F₁ h * F₂ h)
@@ -219,7 +232,8 @@ theorem Spec.integral_coupling_mul (P : PLProgram S T L p) (hρ : ∀ c, 0 < ρ 
 theorem Spec.gram_coupling [IsProbabilityMeasure μ] (P : PLProgram S T L p) (hρ : ∀ c, 0 < ρ c) {k m : ℕ}
     (hk : k < T) (hkm : k ≤ m) (hmT : m ≤ T) {H : Ω → EuclideanSpace ℝ (Fin m)}
     (hH : HatLaw μ ((S.stage ρ m).hatCov m) H)
-    (hY : ∀ i : Fin k, MemLp (fun ω => if S.reverse k i then (S.stage ρ k).input S k i (padHats (H ω)) else 0) 2 μ) :
+    (hY : ∀ i : Fin k, MemLp (fun ω =>
+        if S.reverse k i then (S.stage ρ k).input S k i (padHats (H ω)) else 0) 2 μ) :
     Matrix.gram ℝ (fun i => (hY i).toLp _) = (S.stage ρ k).gram S k := by
   ext a b
   rw [Matrix.gram_apply, inner_toLp]
@@ -261,7 +275,8 @@ theorem Spec.continuousAt_hatScale {ρ₀ : C → ℝ} (hρ₀ : ∀ c, 0 < ρ�
 
 section Along
 
-variable (φs : ℕ → (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (ρs : ℕ → C → ℝ) (ρ₀ : C → ℝ)
+variable (φs : ℕ → (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (ρs : ℕ → C → ℝ)
+    (ρ₀ : C → ℝ)
 
 /-- The program with the j-th nonlinearities. -/
 abbrev Spec.along (j : ℕ) : Spec C := { S with φ := φs j }
@@ -293,7 +308,8 @@ moments, the first k rows converge in L². -/
 def Spec.RowConv (T k : ℕ) : Prop :=
   ∀ {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] {m : ℕ}, k ≤ m → m ≤ T →
     ∀ (H : ℕ → Ω → EuclideanSpace ℝ (Fin m)) (H₀ : Ω → EuclideanSpace ℝ (Fin m)) (D : Ω → ℝ),
-    (∀ j, HatLaw μ (((S.along φs j).stage (ρs j) m).hatCov m) (H j)) → HatLaw μ ((S.stage ρ₀ m).hatCov m) H₀ →
+    (∀ j, HatLaw μ (((S.along φs j).stage (ρs j) m).hatCov m) (H j)) → HatLaw μ
+        ((S.stage ρ₀ m).hatCov m) H₀ →
     HasMoments μ D → (∀ j ω i, |padHats (H j ω) i| ≤ D ω) → (∀ ω i, |padHats (H₀ ω) i| ≤ D ω) →
     (∀ i < k, L2Tendsto μ (fun j ω => padHats (H j ω) i) fun ω => padHats (H₀ ω) i) →
     ∀ t : Fin k, L2Tendsto μ
@@ -304,7 +320,8 @@ variable {S φs ρs ρ₀} {T : ℕ} {L : ℝ} {p : ℕ} {B : ℝ}
 
 /-- Rows with coefficients at most M at hats at most d are at most K (1 + k)^(e+1) (1 + d)^(e+1). -/
 theorem Spec.norm_row_le {S' : Spec C} (P' : PLProgram S' T L p) (hB : 0 ≤ B)
-    (hb : ∀ i < T, |S'.σ i * S'.φ i 0 0| ≤ B) {M : ℝ} (hM0 : 0 ≤ M) {k : ℕ} (hk : k ≤ T) {a : ℕ → ℕ → ℝ}
+    (hb : ∀ i < T, |S'.σ i * S'.φ i 0 0| ≤ B) {M : ℝ} (hM0 : 0 ≤ M) {k : ℕ} (hk : k ≤ T)
+        {a : ℕ → ℕ → ℝ}
     (ha : ∀ i < k, ∀ l < i, |a i l| ≤ M) {h : ℕ → ℝ} {d : ℝ} (hd0 : 0 ≤ d) (hd : ∀ s, |h s| ≤ d) :
     ‖fun t : Fin k => S'.row a h k t‖ ≤ rowK L B M p k * (1 + k) ^ (rowE p k + 1) * (1 + d) ^ (rowE p k + 1) :=
   (pi_norm_le_iff_of_nonneg (mul_nonneg (mul_nonneg (rowK_nonneg P'.L_nonneg hB hM0 p k) (by positivity))
@@ -367,7 +384,8 @@ private theorem coef_succ_le (S' : Spec C) (ρ : C → ℝ) {k : ℕ} {M M' : �
   intro i hi l hl
   rw [S'.stage_succ_coef]
   split_ifs with hik hlk
-  · have hl' : |(S'.stage ρ k).coefVec S' ρ k ⟨l, hlk⟩| ≤ ‖WithLp.toLp 2 ((S'.stage ρ k).coefVec S' ρ k)‖ := by
+  · have hl' : |(S'.stage ρ k).coefVec S' ρ k ⟨l, hlk⟩| ≤ ‖WithLp.toLp 2
+      ((S'.stage ρ k).coefVec S' ρ k)‖ := by
       simpa using PiLp.norm_apply_le (WithLp.toLp 2 ((S'.stage ρ k).coefVec S' ρ k)) ⟨l, hlk⟩
     exact le_add_of_nonneg_of_le hM0 (hl'.trans hn)
   · omega
@@ -377,7 +395,8 @@ private theorem coef_succ_le (S' : Spec C) (ρ : C → ℝ) {k : ℕ} {M M' : �
 theorem Spec.Stable.dot_conv [IsProbabilityMeasure μ] (h : S.Stable φs ρs ρ₀ T L p B) {M M' : ℝ} (hM0 : 0 ≤ M)
     (hM'0 : 0 ≤ M') {k m : ℕ} (hk : k < T) (hkm : k ≤ m) (hmT : m ≤ T) (hM : S.CoefBdd φs ρs ρ₀ k M)
     (hn : ∀ j, ‖WithLp.toLp 2 (((S.along φs j).stage (ρs j) k).coefVec (S.along φs j) (ρs j) k)‖ ≤ M')
-    (hn₀ : ‖WithLp.toLp 2 ((S.stage ρ₀ k).coefVec S ρ₀ k)‖ ≤ M') {H : ℕ → Ω → EuclideanSpace ℝ (Fin m)}
+    (hn₀ : ‖WithLp.toLp 2 ((S.stage ρ₀ k).coefVec S ρ₀ k)‖ ≤ M')
+        {H : ℕ → Ω → EuclideanSpace ℝ (Fin m)}
     {H₀ : Ω → EuclideanSpace ℝ (Fin m)} {D : Ω → ℝ}
     (hH : ∀ j, HatLaw μ (((S.along φs j).stage (ρs j) m).hatCov m) (H j))
     (hH₀ : HatLaw μ ((S.stage ρ₀ m).hatCov m) H₀) (hD : HasMoments μ D)
@@ -389,7 +408,8 @@ theorem Spec.Stable.dot_conv [IsProbabilityMeasure μ] (h : S.Stable φs ρs ρ�
     L2Tendsto μ
       (fun j ω => ∑ i : Fin k, ((S.along φs j).stage (ρs j) k).coefVec (S.along φs j) (ρs j) k i *
         ((S.along φs j).stage (ρs j) k).input (S.along φs j) k i (padHats (H j ω)))
-      fun ω => ∑ i : Fin k, (S.stage ρ₀ k).coefVec S ρ₀ k i * (S.stage ρ₀ k).input S k i (padHats (H₀ ω)) := by
+      fun ω => ∑ i : Fin k, (S.stage ρ₀ k).coefVec S ρ₀ k i * (S.stage ρ₀ k).input S k i
+          (padHats (H₀ ω)) := by
   set st := fun j => (S.along φs j).stage (ρs j) k
   set st₀ := S.stage ρ₀ k
   have hX : ∀ i ≤ k, L2Tendsto μ (fun j ω => (st j).input (S.along φs j) k i (padHats (H j ω)))
@@ -437,7 +457,8 @@ theorem Spec.Stable.dot_conv [IsProbabilityMeasure μ] (h : S.Stable φs ρs ρ�
           (S.along φs j).gram_coupling (ρs j) (h.Ps j) (h.hρs j) hk hkm hmT (hH j) fun i => (hY i).1 j
         rw [historyGram_toLp, hg, ((S.along φs j).coefVec_normal (ρs j) (h.Ps j) (h.hρs j) hk).1]
         rfl)
-      (by rw [historyGram_toLp, S.gram_coupling ρ₀ h.P h.hρ₀ hk hkm hmT hH₀, (S.coefVec_normal ρ₀ h.P h.hρ₀ hk).1])
+      (by rw [historyGram_toLp, S.gram_coupling ρ₀ h.P h.hρ₀ hk hkm hmT hH₀,
+          (S.coefVec_normal ρ₀ h.P h.hρ₀ hk).1])
       (hn j) hn₀
   have hYn : ∀ i, Tendsto (fun j => ‖Yl j i - Yl₀ i‖) atTop (𝓝 0) := fun i =>
     tendsto_iff_norm_sub_tendsto_zero.1 (hY i).tendsto_toLp
@@ -476,12 +497,14 @@ theorem Spec.Stable.dot_conv [IsProbabilityMeasure μ] (h : S.Stable φs ρs ρ�
 
 /-- The covariance step: the square-root coupling carries the stage-k moments E[X_i X_l]. -/
 theorem Spec.Stable.expect_conv (h : S.Stable φs ρs ρ₀ T L p B) {M : ℝ} (hM0 : 0 ≤ M) {k : ℕ} (hk : k ≤ T)
-    (hcov : S.CovConv φs ρs ρ₀ k) (hM : S.CoefBdd φs ρs ρ₀ k M) (hrow : S.RowConv φs ρs ρ₀ T k) {i l : ℕ}
+    (hcov : S.CovConv φs ρs ρ₀ k) (hM : S.CoefBdd φs ρs ρ₀ k M) (hrow : S.RowConv φs ρs ρ₀ T k)
+        {i l : ℕ}
     (hi : i ≤ k) (hl : l ≤ k) (hiT : i < T) (hlT : l < T) :
     Tendsto (fun j => ((S.along φs j).stage (ρs j) k).expect k fun x =>
         ((S.along φs j).stage (ρs j) k).input (S.along φs j) k i x *
           ((S.along φs j).stage (ρs j) k).input (S.along φs j) k l x)
-      atTop (𝓝 ((S.stage ρ₀ k).expect k fun x => (S.stage ρ₀ k).input S k i x * (S.stage ρ₀ k).input S k l x)) := by
+      atTop (𝓝 ((S.stage ρ₀ k).expect k fun x => (S.stage ρ₀ k).input S k i x *
+          (S.stage ρ₀ k).input S k l x)) := by
   have hVs := fun j => (S.along φs j).stage_posSemidef (ρs j) (h.Ps j) (h.hρs j) hk
   have hV₀ := S.stage_posSemidef ρ₀ h.P h.hρ₀ hk
   obtain ⟨τ, -, hτj, hτ₀, hD⟩ := sqrt_coupling_dom hVs hV₀ hcov
@@ -492,7 +515,8 @@ theorem Spec.Stable.expect_conv (h : S.Stable φs ρs ρ₀ T L p B) {M : ℝ} (
   have hrows := hrow (m := k) (stdGaussian _) le_rfl hk (fun j => H j) H₀ (fun g => τ * ‖g‖)
     (fun j => hatLaw_sqrt _) (hatLaw_sqrt _) hD hHD hH₀D fun i' _ => sqrt_coupling_conv hVs hV₀ hcov i'
   have he : ∀ {S' : Spec C} {ρ : C → ℝ}, PLProgram S' T L p → (∀ c, 0 < ρ c) →
-      ∫ g, (S'.stage ρ k).input S' k i (padHats (Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt ((S'.stage ρ k).hatCov k)) g))
+      ∫ g, (S'.stage ρ k).input S' k i
+          (padHats (Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt ((S'.stage ρ k).hatCov k)) g))
         * (S'.stage ρ k).input S' k l
           (padHats (Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt ((S'.stage ρ k).hatCov k)) g)) ∂stdGaussian _ =
       (S'.stage ρ k).expect k fun x => (S'.stage ρ k).input S' k i x * (S'.stage ρ k).input S' k l x :=
@@ -527,7 +551,8 @@ theorem Spec.Stable.rowConv_succ (h : S.Stable φs ρs ρ₀ T L p B) {M M' : �
     S.RowConv φs ρs ρ₀ T (k + 1) := by
   intro Ω _ μ _ m hkm hmT H H₀ D hH hH₀ hD hHD hH₀D hhat t
   have hrowk := hrow μ (by omega) hmT H H₀ D hH hH₀ hD hHD hH₀D fun i hi => hhat i (by omega)
-  have hcongr : ∀ (S' : Spec C) (ρ : C → ℝ) x, S'.row (S'.stage ρ (k + 1)).coef x k = S'.row (S'.stage ρ k).coef x k :=
+  have hcongr : ∀ (S' : Spec C) (ρ : C → ℝ) x, S'.row (S'.stage ρ (k + 1)).coef x k = S'.row
+      (S'.stage ρ k).coef x k :=
     fun S' ρ x => S'.row_congr (fun i hi j => by simp [S'.stage_succ_coef, hi.ne]) fun _ _ => rfl
   have hnew : ∀ (S' : Spec C) (ρ : C → ℝ) x, S'.row (S'.stage ρ (k + 1)).coef x (k + 1) (Fin.last k) =
       x k + ∑ i : Fin k, (S'.stage ρ k).coefVec S' ρ k i * (S'.stage ρ k).input S' k i x := fun S' ρ x => by
@@ -556,7 +581,8 @@ theorem Spec.Stable.conv_of_le (h : S.Stable φs ρs ρ₀ T L p B) {k : ℕ} (h
       h.rowConv_succ hM0 hM'0 (by omega) hM hn hn₀ hrow⟩
 
 /-- Law stability under the hypotheses `Spec.Stable`, for tests converging pointwise at common constants. -/
-theorem Spec.Stable.realLimit_tendsto (h : S.Stable φs ρs ρ₀ T L p B) (c : C) {ψs : ℕ → (Fin T → ℝ) → ℝ}
+theorem Spec.Stable.realLimit_tendsto (h : S.Stable φs ρs ρ₀ T L p B) (c : C)
+    {ψs : ℕ → (Fin T → ℝ) → ℝ}
     {ψ : (Fin T → ℝ) → ℝ} {Lψ Bψ : ℝ} {pψ : ℕ} (hψs : ∀ j, Limits.PseudoLipschitz (ψs j) Lψ pψ)
     (hψb : ∀ j, |ψs j 0| ≤ Bψ) (hψ : ∀ x, Tendsto (fun j => ψs j x) atTop (𝓝 (ψ x))) :
     Tendsto (fun j => (S.along φs j).realLimit (ρs j) c (ψs j)) atTop (𝓝 (S.realLimit ρ₀ c ψ)) := by
@@ -564,11 +590,14 @@ theorem Spec.Stable.realLimit_tendsto (h : S.Stable φs ρs ρ₀ T L p B) (c : 
   have hVs := fun j => (S.along φs j).stage_posSemidef (ρs j) (h.Ps j) (h.hρs j) le_rfl
   have hV₀ := S.stage_posSemidef ρ₀ h.P h.hρ₀ le_rfl
   obtain ⟨τ, hτ, hτj, hτ₀, hD⟩ := sqrt_coupling_dom hVs hV₀ hcov
-  set A := fun (S' : Spec C) (ρ : C → ℝ) => Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt ((S'.stage ρ T).hatCov T))
+  set A := fun (S' : Spec C) (ρ : C → ℝ) => Matrix.toEuclideanCLM (𝕜 := ℝ)
+      (CFC.sqrt ((S'.stage ρ T).hatCov T))
   set X := fun (S' : Spec C) (ρ : C → ℝ) (x : ℕ → ℝ) (t : Fin T) =>
     if S'.outputClass t = c then S'.row (S'.stage ρ T).coef x T t else 0
-  have hlimit : ∀ {S' : Spec C} {ρ : C → ℝ} {f : (Fin T → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ}, PLProgram S' T L p →
-      Limits.PseudoLipschitz f Lf pf → S'.realLimit ρ c f = ∫ g, f (X S' ρ (padHats (A S' ρ g))) ∂stdGaussian _ :=
+  have hlimit : ∀ {S' : Spec C} {ρ : C → ℝ} {f : (Fin T → ℝ) → ℝ} {Lf : ℝ}
+      {pf : ℕ}, PLProgram S' T L p →
+      Limits.PseudoLipschitz f Lf pf → S'.realLimit ρ c f = ∫ g, f
+          (X S' ρ (padHats (A S' ρ g))) ∂stdGaussian _ :=
     fun {S'} {ρ} {f} _ _ P' hf => ((hatLaw_sqrt _).integral_eq (F := fun x => f (X S' ρ x))
       (hf.continuous.comp (continuous_pi fun t => continuous_if_const _ (fun _ => by
         obtain ⟨K, e, hF⟩ := S'.exists_prefixPL_row P' (S'.stage ρ T).coef le_rfl t
@@ -579,12 +608,15 @@ theorem Spec.Stable.realLimit_tendsto (h : S.Stable φs ρs ρ₀ T L p B) (c : 
     (abs_padHats_le _ i).trans (hτj j g)
   have hH₀D : ∀ g i, |padHats (A S ρ₀ g) i| ≤ τ * ‖g‖ := fun g i => (abs_padHats_le _ i).trans (hτ₀ g)
   have hrows := hrow (m := T) (stdGaussian _) le_rfl le_rfl (fun j => A (S.along φs j) (ρs j)) (A S ρ₀)
-    (fun g => τ * ‖g‖) (fun j => hatLaw_sqrt _) (hatLaw_sqrt _) hD hHD hH₀D fun i _ => sqrt_coupling_conv hVs hV₀ hcov i
+    (fun g => τ * ‖g‖) (fun j => hatLaw_sqrt _)
+        (hatLaw_sqrt _) hD hHD hH₀D fun i _ => sqrt_coupling_conv hVs hV₀ hcov i
   set c' := rowK L B M p T * (1 + T) ^ (rowE p T + 1)
   have hc' : 0 ≤ c' := mul_nonneg (rowK_nonneg h.P.L_nonneg h.B_nonneg hM0 p T) (by positivity)
   have hXle : ∀ {S' : Spec C} {ρ : C → ℝ}, PLProgram S' T L p → (∀ i < T, |S'.σ i * S'.φ i 0 0| ≤ B) →
-      (∀ i < T, ∀ l < i, |(S'.stage ρ T).coef i l| ≤ M) → ∀ g, (∀ i, |padHats (A S' ρ g) i| ≤ τ * ‖g‖) →
-      ‖X S' ρ (padHats (A S' ρ g))‖ ≤ c' * (1 + τ * ‖g‖) ^ (rowE p T + 1) := fun {S'} {ρ} P' hb' ha g hg =>
+      (∀ i < T, ∀ l < i, |(S'.stage ρ T).coef i l| ≤ M) → ∀ g,
+          (∀ i, |padHats (A S' ρ g) i| ≤ τ * ‖g‖) →
+      ‖X S' ρ (padHats (A S' ρ g))‖ ≤ c' * (1 + τ * ‖g‖) ^ (rowE p T + 1) :=
+          fun {S'} {ρ} P' hb' ha g hg =>
     (pi_norm_le_iff_of_nonneg (by positivity)).2 fun t => by
       have hn := Spec.norm_row_le P' h.B_nonneg hb' hM0 le_rfl ha (by positivity) hg
       simp only [X]
@@ -611,16 +643,6 @@ end Family
 
 end Along
 
-omit [DecidableEq C] in
-/-- Pointwise convergent biases have a common bound. -/
-theorem exists_bias_bound_of_tendsto {T : ℕ} (φs : ℕ → (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
-    (hφ : ∀ k < T, Tendsto (fun j => S.σ k * φs j k 0 0) atTop (𝓝 (S.σ k * S.φ k 0 0))) :
-    ∃ B, 0 ≤ B ∧ (∀ j, ∀ i < T, |S.σ i * φs j i 0 0| ≤ B) ∧ ∀ i < T, |S.σ i * S.φ i 0 0| ≤ B := by
-  choose b hb0 hb hb₀ using fun i : Fin T => exists_abs_le_of_tendsto (hφ i i.isLt)
-  have hle : ∀ i : Fin T, b i ≤ ∑ i, b i := fun i => single_le_sum (fun i _ => hb0 i) (mem_univ i)
-  exact ⟨∑ i, b i, sum_nonneg fun i _ => hb0 i, fun j i hi => (hb ⟨i, hi⟩ j).trans (hle _),
-    fun i hi => (hb₀ ⟨i, hi⟩).trans (hle _)⟩
-
 /-- p7 Theorem `vardim_pl_law_stability`: along ρs → ρ, nonlinearities and tests converging pointwise at common
 pseudo-Lipschitz constants, E ψ(Z_ρ) converges. -/
 theorem Spec.realLimit_pl_stability {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
@@ -629,16 +651,19 @@ theorem Spec.realLimit_pl_stability {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
     (hφ : ∀ k < T, ∀ u, Tendsto (fun j => S.σ k * φs j k 0 u) atTop (𝓝 (S.σ k * S.φ k 0 u)))
     (ψs : ℕ → (Fin T → ℝ) → ℝ) (ψ : (Fin T → ℝ) → ℝ)
     (hψs : ∀ j, Limits.PseudoLipschitz (ψs j) Lψ pψ) (hψ : ∀ x, Tendsto (fun j => ψs j x) atTop (𝓝 (ψ x)))
-    {ρs : ℕ → C → ℝ} {ρ : C → ℝ} (hρs : ∀ j c, 0 < ρs j c) (hρ : ∀ c, 0 < ρ c) (hlim : Tendsto ρs atTop (𝓝 ρ))
+    {ρs : ℕ → C → ℝ} {ρ : C → ℝ} (hρs : ∀ j c, 0 < ρs j c) (hρ : ∀ c, 0 < ρ c)
+        (hlim : Tendsto ρs atTop (𝓝 ρ))
     (c : C) :
-    Tendsto (fun j => ({ S with φ := φs j } : Spec C).realLimit (ρs j) c (ψs j)) atTop (𝓝 (S.realLimit ρ c ψ)) := by
+    Tendsto (fun j => ({ S with φ := φs j } : Spec C).realLimit (ρs j) c (ψs j)) atTop
+        (𝓝 (S.realLimit ρ c ψ)) := by
   obtain ⟨B, hB, hb, hb₀⟩ := exists_bias_bound_of_tendsto S φs fun k hk => hφ k hk 0
   obtain ⟨Bψ, -, hψb, -⟩ := exists_abs_le_of_tendsto (hψ 0)
   exact Spec.Stable.realLimit_tendsto ⟨P, Ps, hφ, hρs, hρ, hlim, hB, hb, hb₀⟩ c hψs hψb hψ
 
 /-- ρ ↦ E ψ(Z_ρ) is continuous at every positive ρ₀ for a pseudo-Lipschitz program and test. -/
 theorem Spec.realLimit_pl_continuousAt [Fintype C] {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : PLProgram S T L p)
-    (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ρ₀ : C → ℝ) (hρ₀ : ∀ c, 0 < ρ₀ c) :
+    (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ρ₀ : C → ℝ)
+        (hρ₀ : ∀ c, 0 < ρ₀ c) :
     ContinuousAt (fun ρ => S.realLimit ρ c ψ) ρ₀ := by
   rw [ContinuousAt, tendsto_nhds_iff_seq_tendsto]
   intro u hu

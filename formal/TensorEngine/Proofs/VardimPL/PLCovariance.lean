@@ -1,5 +1,5 @@
-/- p7c §8: the Gaussian-reflection coefficient bound for pseudo-Lipschitz tests, ‖c‖ ≤ K (1 + 2τ)^e E(1 + ‖g‖)^(e+2)
-   when ‖A g‖ ≤ τ ‖g‖, and the square-root coupling bound ‖√V g‖ ≤ √(tr V) ‖g‖. -/
+/- p7c §8: the Gaussian-reflection coefficient bound for pseudo-Lipschitz tests,
+   ‖c‖ ≤ K (1 + 2τ)^e E(1 + ‖g‖)^(e+2) if ‖A g‖ ≤ τ‖g‖, and ‖√V g‖ ≤ √(tr V)‖g‖. -/
 import TensorEngine.Proofs.VardimReal.IdentifyLemmas
 
 noncomputable section
@@ -35,13 +35,15 @@ theorem gaussian_covariance_solution_pl (A : E →L[ℝ] E) (F : E → U → ℝ
   set Φ : E → ℝ := fun g => K * (1 + 2 * τ) ^ e * (1 + ‖g‖) ^ e
   have hK' : 0 ≤ K * (1 + 2 * τ) ^ e := by positivity
   have hint := integrable_one_add_norm_pow (stdGaussian E) (e + 2)
-  have hle : ∀ q g, |Φ g * ⟪q, g⟫ ^ 2| ≤ ‖q‖ ^ 2 * (K * (1 + 2 * τ) ^ e * (1 + ‖g‖) ^ (e + 2)) := fun q g => by
+  have hle : ∀ q g, |Φ g * ⟪q, g⟫ ^ 2| ≤ ‖q‖ ^ 2 * (K * (1 + 2 * τ) ^ e * (1 + ‖g‖) ^ (e + 2)) :=
+      fun q g => by
     have h1 : ⟪q, g⟫ ^ 2 ≤ ‖q‖ ^ 2 * (1 + ‖g‖) ^ 2 := by
       rw [← mul_pow, ← sq_abs]
       exact pow_le_pow_left₀ (abs_nonneg _) ((abs_real_inner_le_norm q g).trans
         (mul_le_mul_of_nonneg_left (by linarith [norm_nonneg g]) (norm_nonneg q))) 2
     rw [abs_of_nonneg (by positivity), pow_add]
-    calc Φ g * ⟪q, g⟫ ^ 2 ≤ Φ g * (‖q‖ ^ 2 * (1 + ‖g‖) ^ 2) := mul_le_mul_of_nonneg_left h1 (by positivity)
+    calc Φ g * ⟪q, g⟫ ^ 2 ≤ Φ g * (‖q‖ ^ 2 * (1 + ‖g‖) ^ 2) :=
+        mul_le_mul_of_nonneg_left h1 (by positivity)
       _ = _ := by ring
   have hΦi : ∀ q, Integrable (fun g => Φ g * ⟪q, g⟫ ^ 2) (stdGaussian E) := fun q =>
     ((hint.const_mul (K * (1 + 2 * τ) ^ e)).const_mul (‖q‖ ^ 2)).mono'

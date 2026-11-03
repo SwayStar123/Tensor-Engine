@@ -94,7 +94,7 @@ private theorem inputE_sub_norm_le {k : ℕ} (H H' : Fin k → ℕ → ℝ) {L :
   simpa only [inputE, PiLp.sub_apply, PiLp.toLp_apply, input, hMF _ 0 _, g] using
     hLip (history S c H i) (history S c H' i)
 
-/-- Unnormalised input energy: the bias over the input class plus the history norms. -/
+/-- The per-column unnormalised bound that `inputE_execute_le` needs: bias over the input class plus history norms. -/
 private theorem inputE_norm_le {k : ℕ} (H : Fin k → ℕ → ℝ) {L : ℝ} (hL : 0 ≤ L)
     (hMF : ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
     (hLip : ∀ u v, |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|) :
