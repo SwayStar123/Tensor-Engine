@@ -53,10 +53,14 @@ def _pdf(b: Builder, x: int) -> int:
     return b.mul(b.inv(b.sqrt(b.mul(b.rat(2), b.pi()))), b.exp(b.neg(b.mul(b.sq(x), b.rat(Fraction(1, 2))))))
 
 
+def _gauss(b: Builder, c: int, a, mu: int, r: int) -> int:
+    """c r^{-1/2} e^{-a μ²/r}: the Gaussian expectation of c e^{-a x²} at x ~ N(μ, v), r = 1 + 2av."""
+    return b.mul(b.mul(c, b.inv(b.sqrt(r))), b.exp(b.neg(b.mul(b.mul(b.rat(a), b.sq(mu)), b.inv(r)))))
+
+
 def _gj(b: Builder, j: int, mu: int, r: int) -> int:
     k, w = MIX_K[j], MIX_W[j]
-    coef = b.mul(b.mul(b.rat(2 * w * k), b.inv(b.sqrt(b.pi()))), b.inv(b.sqrt(r)))
-    return b.mul(coef, b.exp(b.neg(b.mul(b.mul(b.rat(k * k), b.sq(mu)), b.inv(r)))))
+    return _gauss(b, b.mul(b.rat(2 * w * k), b.inv(b.sqrt(b.pi()))), k * k, mu, r)
 
 
 def _mix_r(b: Builder, j: int, v: int) -> int:
@@ -115,9 +119,23 @@ def _beta() -> Program:
     return b.prog, [b.mul(b.sq(_d(b, b.mul(b.sqrt(b.param(0)), x))), _pdf(b, x))]
 
 
-def _outer() -> Program:
-    """outerInt times the density (params s, p, c, dd, e)."""
-    b = Builder()
+class Row(NamedTuple):
+    """Slots of the conditional first row given H = h = √p x: H₁ ~ N(μ, v), v = e + j², j = J d(h), a = s tanh h."""
+    x: int
+    s: int
+    e: int
+    h: int
+    dh: int
+    jj: int
+    mu: int
+    v: int
+    j: int
+    a: int
+    f: int
+
+
+def _row(b: Builder) -> Row:
+    """The slots of outerInt (params s, p, c, dd, e); f is outerInt itself."""
     x = b.var()
     s, p, c, dd, e = (b.param(i) for i in range(5))
     h = b.mul(b.sqrt(p), x)
@@ -125,8 +143,18 @@ def _outer() -> Program:
     jj = b.mul(s, b.add(c, dd))
     mu = b.mul(b.mul(c, b.inv(p)), h)
     v = b.add(e, b.mul(b.sq(jj), b.sq(dh)))
-    f = b.add(b.mul(b.mul(jj, dh), _mix(b, mu, v, "G")), b.mul(b.mul(s, b.tanh(h)), _mix(b, mu, v, "M")))
-    return b.prog, [b.mul(f, _pdf(b, x))]
+    j = b.mul(jj, dh)
+    fg = b.mul(j, _mix(b, mu, v, "G"))
+    a = b.mul(s, b.tanh(h))
+    f = b.add(fg, b.mul(a, _mix(b, mu, v, "M")))
+    return Row(x, s, e, h, dh, jj, mu, v, j, a, f)
+
+
+def _outer() -> Program:
+    """outerInt times the density (params s, p, c, dd, e)."""
+    b = Builder()
+    r = _row(b)
+    return b.prog, [b.mul(r.f, _pdf(b, r.x))]
 
 
 def _nodes() -> Program:
