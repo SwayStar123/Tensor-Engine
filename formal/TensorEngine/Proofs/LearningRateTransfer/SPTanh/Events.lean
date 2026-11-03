@@ -2,6 +2,7 @@
    conditioning (Fubini over the product law of `SP.gaussianArrays_law`): the kernel LLN, the readout's second
    and fourth moments, the hidden operator norm, the readout's tail and its atoms. -/
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Gaussian
+import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Net
 import TensorEngine.Proofs.LearningRateTransferSPGaussian
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 
@@ -12,6 +13,8 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.SPTanh
 
 open Programs
+open Instance (d q integrable_bounded)
+open Rates (integral_sq_std)
 
 variable {n : ℕ}
 
@@ -384,8 +387,9 @@ theorem prob_kernel (hn : 0 < n) {ε : ℝ} (hε : 0 < ε) :
       (ENNReal.ofReal_le_ofReal ?_)
     have h4 : ∫ x, (Real.tanh x ^ 2) ^ 2 ∂gaussianReal 0 1 ≤ 1 := by
       calc ∫ x, (Real.tanh x ^ 2) ^ 2 ∂gaussianReal 0 1 ≤ ∫ _, (1 : ℝ) ∂gaussianReal 0 1 := by
-            refine integral_mono (integrable_of_abs_le_one (by fun_prop) fun x => ?_) (integrable_const 1)
-              fun x => ?_
+            have hm : Measurable fun x : ℝ => (Real.tanh x ^ 2) ^ 2 := by fun_prop
+            refine integral_mono (integrable_bounded (B := 1) hm.aestronglyMeasurable fun x => ?_)
+              (integrable_const 1) fun x => ?_
             · have := tanh_sq_nonneg_le_one x
               rw [abs_of_nonneg (by positivity)]
               nlinarith

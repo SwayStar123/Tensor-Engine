@@ -16,10 +16,6 @@ namespace TensorEngine.LearningRateTransfer.Instance.Window
 lemma d_neg (x : ℝ) : d (-x) = d x := by
   simp only [d, Real.tanh_neg, neg_sq]
 
-lemma abs_d_le (x : ℝ) : |d x| ≤ 1 := by
-  rw [abs_of_nonneg (d_bounds x).1]
-  exact (d_bounds x).2
-
 lemma abs_tanh_le_one (x : ℝ) : |Real.tanh x| ≤ 1 :=
   (Real.abs_tanh_lt_one x).le
 

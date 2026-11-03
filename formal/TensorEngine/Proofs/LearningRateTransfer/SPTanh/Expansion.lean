@@ -1,8 +1,8 @@
 /- One gradient displacement of the SP tanh MLP at any width n ≥ 1 under size bounds `Bounds`: the output expansion
    `abs_out_disp_sub_le`, the bounds after the step `Bounds.disp`, and the kernel drift `abs_kernel_disp_sub_le`. -/
-import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.DepthRay.OpNorm
+import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Net
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Tanh
-import TensorEngine.Proofs.Programs.Stability.Basic
 
 open Finset
 
@@ -11,6 +11,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.SPTanh
 
 open Programs
+open Instance (d)
 
 variable {n : ℕ}
 
@@ -71,10 +72,6 @@ lemma sum_sq_mulVec_le {A : Fin n → Fin n → ℝ} {α : ℝ} (hA : Stab.OpNor
     ∑ i, (∑ j, A i j * x j) ^ 2 ≤ (α * X) ^ 2 :=
   (hA x).trans (by rw [mul_pow]; exact mul_le_mul_of_nonneg_left hx (sq_nonneg α))
 
-lemma opNormLe_mono {A : Fin n → Fin n → ℝ} {α β : ℝ} (hA : Stab.OpNormLe A α) (hα : 0 ≤ α) (h : α ≤ β) :
-    Stab.OpNormLe A β := fun x =>
-  (hA x).trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hα h 2) (sum_nonneg fun _ _ => sq_nonneg _))
-
 /-- Minkowski in ℓ⁴, with weight c. -/
 lemma sum_add_four_le {c : ℝ} (hc : 0 ≤ c) (hX : 0 ≤ X) (hY : 0 ≤ Y) (hx : c * ∑ i, x i ^ 4 ≤ X ^ 4)
     (hy : c * ∑ i, y i ^ 4 ≤ Y ^ 4) : c * ∑ i, (x i + y i) ^ 4 ≤ (X + Y) ^ 4 := by
@@ -118,7 +115,7 @@ lemma Bounds.mono {α' ν' μ' : ℝ} (hb : Bounds θ α ν μ) (hα : α ≤ α
   α_nonneg := hb.α_nonneg.trans hα
   ν_nonneg := hb.ν_nonneg.trans hν
   μ_nonneg := hb.μ_nonneg.trans hμ
-  opNorm := opNormLe_mono hb.opNorm hb.α_nonneg hα
+  opNorm := DepthRay.opNormLe_mono hb.opNorm hb.α_nonneg hα
   v_sq := hb.v_sq.trans (pow_le_pow_left₀ hb.ν_nonneg hν 2)
   v_four := hb.v_four.trans (pow_le_pow_left₀ hb.μ_nonneg hμ 4)
 

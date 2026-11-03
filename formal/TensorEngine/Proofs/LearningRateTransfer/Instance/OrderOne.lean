@@ -201,9 +201,7 @@ def D' (s : ℝ) : ℝ := ∫ w, dSlope s w ∂columnLaw
 
 lemma hasDerivAt_d (x : ℝ) : HasDerivAt d (-2 * Real.tanh x * d x) x := by
   convert (hasDerivAt_const x (1 : ℝ)).sub ((hasDerivAt_tanh' x).pow 2) using 1
-  · rfl
-  · unfold d
-    ring
+  ring
 
 lemma hasDerivAt_u (s : ℝ) (w : ℝ × ℝ) : HasDerivAt (fun t => u t w) (uSlope w) s := by
   convert (((hasDerivAt_id s).mul_const (d w.1)).mul_const (Real.sqrt beta * w.2)).const_add w.1 using 1

@@ -1,5 +1,6 @@
 /- The canonical SP tanh MLP with all three groups trained at one shared learning rate:
    input weights u, hidden matrix A, readout v; a = tanh u, h = A a, F = v · tanh h. -/
+import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
 import TensorEngine.Proofs.NetLaw.Defs
 
 open Finset
@@ -9,9 +10,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.SPTanh
 
 open Programs Programs.GenX
-
-/-- tanh' = 1 − tanh². -/
-abbrev d (x : ℝ) : ℝ := 1 - Real.tanh x ^ 2
+open Instance (d)
 
 /-- Canonical SP parameters. -/
 structure Par (n : ℕ) where

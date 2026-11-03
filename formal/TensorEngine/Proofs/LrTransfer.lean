@@ -20,7 +20,7 @@ theorem tanh_lr_transfer_order_one_every_horizon_identity_holds : tanh_lr_transf
 
 theorem tanh_argmin_set_transfer_identity_holds : tanh_argmin_set_transfer_identity :=
   fun y a b _ _ hab ht => ⟨LearningRateTransfer.tanh_argminSet_nonempty y hab ht,
-    LearningRateTransfer.tanh_executed_argmin_exists y hab _ _,
+    (LearningRateTransfer.Instance.exists_measurable_argmin_selector_on y a b hab _ _).imp fun _ h => h.2,
     fun eta harg => LearningRateTransfer.tanh_argmin_set_transfer y a b ht eta harg⟩
 
 theorem tanh_crossing_zero_stability_identity_holds : tanh_crossing_zero_stability_identity :=

@@ -2,8 +2,8 @@
    variance comparison (coupling χ(s) = E tanh²(√s Z)), the moments E Z⁸ = 105 and E|Z| ≤ 1, Chebyshev for
    iid averages on `Measure.pi`, and the joint law of (A a, g) for a fixed vector a. -/
 import Mathlib.Analysis.Calculus.Deriv.Polynomial
-import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Tanh
+import TensorEngine.Proofs.Rates.Gaussian
 
 open MeasureTheory ProbabilityTheory Polynomial
 
@@ -11,10 +11,10 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.SPTanh
 
-/-! ### The constants -/
+open Instance (d d_bounds q integrable_bounded integrable_tanh_sq integrable_d_sq)
+open Rates (integral_sq_std integrable_sq_std abs_sqrt_sub_le)
 
-/-- q = E tanh(Z)², the input feature second moment. -/
-def q : ℝ := ∫ x, Real.tanh x ^ 2 ∂gaussianReal 0 1
+/-! ### The constants -/
 
 /-- χ(s) = E tanh(√s Z)². -/
 def chi (s : ℝ) : ℝ := ∫ x, Real.tanh x ^ 2 ∂gaussianReal 0 s.toNNReal
@@ -39,30 +39,11 @@ lemma tanh_sq_nonneg_le_one (x : ℝ) : 0 ≤ Real.tanh x ^ 2 ∧ Real.tanh x ^ 
   ⟨sq_nonneg _, Programs.GenX.tanh_sq_le_one x⟩
 
 lemma d_sq_le_one (x : ℝ) : d x ^ 2 ≤ 1 := by
-  nlinarith [d_nonneg x, d_le_one x]
+  nlinarith [(d_bounds x).1, (d_bounds x).2]
 
 @[fun_prop] lemma measurable_tanh : Measurable Real.tanh := continuous_tanh'.measurable
 
-@[fun_prop] lemma measurable_d : Measurable d := by
-  unfold d
-  fun_prop
-
-/-- A measurable function bounded by 1 is integrable under a probability measure. -/
-lemma integrable_of_abs_le_one {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProbabilityMeasure μ]
-    {f : α → ℝ} (hm : Measurable f) (hb : ∀ x, |f x| ≤ 1) : Integrable f μ :=
-  Integrable.of_bound hm.aestronglyMeasurable 1 (ae_of_all _ fun x => by simpa using hb x)
-
-lemma integrable_tanh_sq {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProbabilityMeasure μ]
-    {f : α → ℝ} (hm : Measurable f) : Integrable (fun x => Real.tanh (f x) ^ 2) μ :=
-  integrable_of_abs_le_one (by fun_prop) fun x => by
-    rw [abs_of_nonneg (sq_nonneg _)]
-    exact Programs.GenX.tanh_sq_le_one _
-
-lemma integrable_d_sq {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProbabilityMeasure μ]
-    {f : α → ℝ} (hm : Measurable f) : Integrable (fun x => d (f x) ^ 2) μ :=
-  integrable_of_abs_le_one ((measurable_d.comp hm).pow_const 2) fun x => by
-    rw [abs_of_nonneg (sq_nonneg _)]
-    exact d_sq_le_one _
+@[fun_prop] lemma measurable_d : Measurable d := Instance.continuous_d.measurable
 
 /-- E tanh(X)² > 0 for a non-degenerate centred Gaussian X. -/
 lemma tanh_sq_integral_pos {v : NNReal} (hv : v ≠ 0) : 0 < ∫ x, Real.tanh x ^ 2 ∂gaussianReal 0 v := by
@@ -113,12 +94,6 @@ lemma abs_tanh_sq_sub_le (x y : ℝ) : |Real.tanh x ^ 2 - Real.tanh y ^ 2| ≤ 1
   exact abs_d_sub_le y x
 
 /-! ### Gaussian moments -/
-
-lemma integral_sq_std : ∫ x, x ^ 2 ∂gaussianReal 0 1 = 1 := by
-  simpa using integral_sq_gaussianReal_zero 1
-
-lemma integrable_sq_std : Integrable (fun x : ℝ => x ^ 2) (gaussianReal 0 1) := by
-  simpa using Limits.integrable_abs_pow_gaussian 2 1
 
 lemma integral_abs_std_le_one : ∫ x, |x| ∂gaussianReal 0 1 ≤ 1 := by
   calc ∫ x, |x| ∂gaussianReal 0 1 ≤ ∫ x, (1 + x ^ 2) / 2 ∂gaussianReal 0 1 :=
@@ -174,7 +149,7 @@ lemma abs_integral_gaussian_sub_le {f : ℝ → ℝ} (hm : Measurable f) (hb : �
     |∫ x, f x ∂gaussianReal 0 s.toNNReal - ∫ x, f x ∂gaussianReal 0 t.toNNReal|
       ≤ L * |Real.sqrt s - Real.sqrt t| := by
   have hint : ∀ r : ℝ, Integrable (fun z => f (r * z)) (gaussianReal 0 1) := fun r =>
-    integrable_of_abs_le_one (hm.comp (measurable_const_mul r)) fun z => hb _
+    integrable_bounded (B := 1) (hm.comp (measurable_const_mul r)).aestronglyMeasurable fun z => hb _
   rw [integral_gaussian_sqrt hm hs, integral_gaussian_sqrt hm ht, ← integral_sub (hint _) (hint _)]
   have hc : 0 ≤ L * |Real.sqrt s - Real.sqrt t| := mul_nonneg hL0 (abs_nonneg _)
   calc |∫ z, f (Real.sqrt s * z) - f (Real.sqrt t * z) ∂gaussianReal 0 1|
@@ -188,17 +163,6 @@ lemma abs_integral_gaussian_sub_le {f : ℝ → ℝ} (hm : Measurable f) (hb : �
         rw [← sub_mul, abs_mul, mul_assoc]
     _ = L * |Real.sqrt s - Real.sqrt t| * ∫ z, |z| ∂gaussianReal 0 1 := integral_const_mul _ _
     _ ≤ L * |Real.sqrt s - Real.sqrt t| := mul_le_of_le_one_right hc integral_abs_std_le_one
-
-lemma abs_sqrt_sub_le {s t : ℝ} (hs : 0 ≤ s) (ht : 0 < t) :
-    |Real.sqrt s - Real.sqrt t| ≤ |s - t| / Real.sqrt t := by
-  have hst : 0 < Real.sqrt t := Real.sqrt_pos.2 ht
-  rw [le_div_iff₀ hst]
-  have he : |s - t| = |Real.sqrt s - Real.sqrt t| * (Real.sqrt s + Real.sqrt t) := by
-    rw [← abs_of_nonneg (add_nonneg (Real.sqrt_nonneg s) hst.le), ← abs_mul]
-    congr 1
-    nlinarith [Real.sq_sqrt hs, Real.sq_sqrt ht.le]
-  rw [he]
-  exact mul_le_mul_of_nonneg_left (by linarith [Real.sqrt_nonneg s]) (abs_nonneg _)
 
 /-- |χ(s) + s β(s) − K| ≤ kerLip |s − q|. -/
 theorem abs_mean_sub_K_le {s : ℝ} (hs : 0 ≤ s) : |chi s + s * beta s - K| ≤ kerLip * |s - q| := by
@@ -297,7 +261,7 @@ abbrev pairLaw (s : ℝ) : Measure (ℝ × ℝ) := (gaussianReal 0 s.toNNReal).p
 theorem integral_kerTerm (s : ℝ) : ∫ w, kerTerm s w ∂pairLaw s = chi s + s * beta s := by
   have h1 : Integrable (fun w : ℝ × ℝ => Real.tanh w.1 ^ 2) (pairLaw s) := integrable_tanh_sq measurable_fst
   have h2 : Integrable (fun w : ℝ × ℝ => d w.1 ^ 2 * w.2 ^ 2) (pairLaw s) :=
-    (integrable_d_sq (f := fun x => x) measurable_id).mul_prod integrable_sq_std
+    (integrable_d_sq (h := fun x => x) measurable_id).mul_prod integrable_sq_std
   unfold kerTerm
   rw [integral_add h1 (h2.const_mul s), integral_const_mul,
     integral_prod_mul (fun x => d x ^ 2) (fun y => y ^ 2), integral_sq_std, mul_one,

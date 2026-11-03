@@ -1,6 +1,6 @@
 /- Scalar tanh facts with explicit constants for the SP tanh expansion: d = 1 − tanh² is 1-Lipschitz,
    0 ≤ d ≤ 1, and the first-order Taylor remainder of tanh is at most h². -/
-import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Net
+import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
 import TensorEngine.Proofs.Programs.General.X.MlpTanh
 import TensorEngine.Proofs.Routing
 
@@ -9,10 +9,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.SPTanh
 
 open Programs.GenX
-
-lemma d_nonneg (x : ℝ) : 0 ≤ d x := sub_nonneg.2 (tanh_sq_le_one x)
-
-lemma d_le_one (x : ℝ) : d x ≤ 1 := sub_le_self _ (sq_nonneg _)
+open Instance (d d_bounds)
 
 /-- A function on ℝ whose derivative is bounded by 1 is 1-Lipschitz. -/
 private lemma abs_sub_le_of_deriv_one {f f' : ℝ → ℝ} (hf : ∀ x, HasDerivAt f (f' x) x) (hb : ∀ x, |f' x| ≤ 1)
@@ -35,7 +32,7 @@ lemma abs_d_sub_le (x y : ℝ) : |d x - d y| ≤ |x - y| := by
 
 lemma abs_d_sq_sub_le (x y : ℝ) : |d x ^ 2 - d y ^ 2| ≤ 2 * |x - y| := by
   rw [sq_sub_sq, abs_mul]
-  have h : |d x + d y| ≤ 2 := abs_le.2 ⟨by linarith [d_nonneg x, d_nonneg y], by linarith [d_le_one x, d_le_one y]⟩
+  have h : |d x + d y| ≤ 2 := abs_le.2 ⟨by linarith [(d_bounds x).1, (d_bounds y).1], by linarith [(d_bounds x).2, (d_bounds y).2]⟩
   exact mul_le_mul h (abs_d_sub_le x y) (abs_nonneg _) zero_le_two
 
 /-- First-order Taylor remainder of tanh. -/

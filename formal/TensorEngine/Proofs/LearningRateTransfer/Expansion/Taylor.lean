@@ -11,7 +11,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.Expansion
 
 open Programs Programs.GenX Programs.Stab LearningRateTransferOneStep
-open Instance (d d_bounds d_lipschitz)
+open Instance (d d_bounds d_lipschitz abs_d_le)
 
 variable {n : ℕ}
 
@@ -192,10 +192,6 @@ lemma tanh_taylor (x x' : ℝ) :
     refine key c ?_ (by linear_combination -he)
     rw [abs_of_neg (sub_neg.mpr hc.2), abs_of_neg (sub_neg.mpr h)]
     linarith [hc.1]
-
-lemma abs_d_le (x : ℝ) : |d x| ≤ 1 := by
-  rw [abs_of_nonneg (d_bounds x).1]
-  exact (d_bounds x).2
 
 lemma ms_mul_le {x m : Fin n → ℝ} (h : ∀ i, |m i| ≤ 1) : ms (fun i => x i * m i) ≤ ms x := by
   simpa using ms_mul_bounded x m zero_le_one h

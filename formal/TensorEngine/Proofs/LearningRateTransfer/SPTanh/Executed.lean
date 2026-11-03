@@ -1,5 +1,4 @@
 /- The canonical SP tanh net of `Net.lean` is the executed GenX network (the engine's graph) in raw coordinates. -/
-import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Net
 import TensorEngine.Proofs.LearningRateTransferSP
 
@@ -10,6 +9,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.SPTanh
 
 open Programs Programs.GenX
+open Instance (d)
 
 variable {n : ℕ}
 
@@ -132,11 +132,7 @@ private def CtsPar {P : Type*} [TopologicalSpace P] (θ : P → Par n) : Prop :=
 
 attribute [local fun_prop] continuous_tanh'
 
-private lemma continuous_d : Continuous d := by
-  unfold d
-  fun_prop
-
-attribute [local fun_prop] continuous_d
+attribute [local fun_prop] Instance.continuous_d
 
 section Continuity
 

@@ -134,7 +134,7 @@ private lemma first_moment_nonpos {μ s : ℝ} (hμ : 0 ≤ μ) (hs : 0 ≤ s) :
         rw [abs_of_nonneg (by linarith : 0 ≤ μ + -s * z), abs_le]
         constructor <;> linarith)
       exact mul_nonpos_of_nonpos_of_nonneg hz (by linarith)
-  simp only [mul_sub] at hp
+  simp_rw [mul_sub (_ : ℝ) (d _) (d _)] at hp
   rw [integral_sub (integrable_zd μ s) (integrable_zd μ (-s))] at hp
   linarith
 
