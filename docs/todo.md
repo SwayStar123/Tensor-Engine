@@ -231,7 +231,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      by-cases) and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu
      work added `RowPW` / `IdealPW` / `Exist` to each;
    - Universality beyond Gaussian init (done: `docs/formalization.md` "L4 — universality"). Open, each with its first
-     missing lemma there: relu² outside layered programs; rectangular hidden matrices; Lipschitz φ under finite moments;
+     missing lemma there: relu² outside layered programs; arbitrary rectangular ratios and Stiefel; Lipschitz φ under finite moments;
      relu SGD; Adam, Muon, norm and attention training; a nonzero trained-output limit; Haar with transposes (free
      probability). Vector-like parameters are not universal (limits change), so never provable.
    - Finite-width rates (task 46; formalization.md "L4 — rates"). Usable proved widths exist for chains and residual
@@ -248,6 +248,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      table product as a scalar multiple;
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
+   - Task 56: proved fixed natural CDC sizes, rank-stable class averages, literal iid channel law, every-degree
+     smooth iid universality, scalar Gaussian/adjoint-regression representation (rank-stable Gaussian NETSOR+ too), executed rectangular
+     ReLU MLP/broadcast-stack forward and transpose-cotangent limits, genuine moment feedback, and nonlinear SiLU
+     universality (`claims/vardim.py`). Real ratios `n_c(m)/m → ρ_c > 0`: limit E ψ(Z_ρ) for Lipschitz moment-free
+     programs and Lipschitz tests (`cdc_master_real_ratios`). Open there: pseudo-Lipschitz φ and tests (needs uniform
+     all-order moment tightness), moment-dependent inputs.
+     Layered Stiefel: rectangular Gaussian–Stiefel coupling;
+     transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
    - Muon's rank regime (flat vs `rank="one"`): the engine side is done as an option (2026-10-03, T3):
      `Orthogonal(rank="auto")` reads R from `ParamGeometry.uses` (the componentwise max of its ops' hard use counts) and
@@ -262,8 +270,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Parked 2026-10-22 (attempt on `w-tpmuon-attempt`): derive the resulting rule and validate it on the executed
      Newton–Schulz map and on the shipped default MUON in the MoE / grouped-stack TP tests; also open: a TP check
      against `Structure.FLAT`;
-   - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
-     limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
+   - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth single-input MLP
+     hidden statistics for finite pseudo-Lipschitz test families, and fresh fixed-dimensional `GenX` readouts
+     (including hidden transposes/reuse), with explicit covariance and a
+     Lipschitz readout rate. `LimitModel(fluctuations=True)` samples a conditionally Gaussian fresh readout with empirical
+     Gram; its Monte Carlo error vanishes with particle count (linear witness excess kurtosis `6/V`). Runtime unchanged.
+     The hidden-statistic covariance includes propagated kernel variance. Nonhomogeneous shifted-tanh/cosine has a
+     nonzero propagated contribution beyond layer 1; the joint energy/next-statistic CLT is proved at every depth.
+     The independence assumption in `moment_fluctuation`'s RMS for deeper-layer, growing-output zero-limit moments
+     has neither a proof nor a counterexample.
+     Proved: multi-input Gram fluctuations of layered programs jointly with the next statistics, singular kernels
+     for C² maps and tests, and history statistics of used-once NETSOR programs (`netsor_clt`). Open: singular
+     kernels with non-smooth maps or tests (the finite-width Gram stays in the face ker K ⊆ ker Q_n, so the missing
+     pieces are that invariant and the gradient along the face, ½ Cov(ψ, (K⁺X)_a (K⁺X)_b)); netsor_clt at zero
+     limit variances; multi-input history programs (k vectors per instruction);
+     one SGD step (`sgd_fluctuation_expansion`, shared-weight update/readout terms); centered transpose statistics
+     (`resampling_fluctuation_expansion`, projection/Ż fluctuations); Berry–Esseen (`conditional_be_step`, conditional
+     third moments and smoothing); growing-output moments,
      and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch
      `w-tpfluct-attempt`): growing outputs need per-term coordinate provenance that survives reductions, renames and
      mixed shared/independent sources (e.g. U[j] B[i]); the attempt did not reach it without regressing delta-rule limits;
@@ -413,6 +436,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           nonlinear blocks, several inputs, T ≥ 2, finite rates; the trained weighted-insertion lemma; α = ½ nGPT; the
           init double limit n, L → ∞ (Euler-scheme ODE q' = c0² F(q)) for the single-matrix `Programs.PreNorm` recursion (not closed at finite n; the
           two-matrix relu block is done, `two_matrix_joint_ray`).
+      - Task 54, two-matrix identity blocks: T=1 first-block laziness is Gaussian decorrelation for every
+        α∈[½,1] under the bounded-χ/ray hypotheses, not an α-choice theorem; χ≠0 is required with probability →1.
+        T=2 separation is proved for matched Gaussian n=L⁴ data and fixed conservative base constants:
+        gap/|true linear term| →0 at α=½ (|lin_½| ≥ 2⁻¹⁴c₀²η₀ w.h.p.) and =Θ(1) at α=1, both at one explicit
+        point, no finite-depth rate;
+        the α=½ absolute gap →0 for all constants; the learned mean is negative Θ(1) at the matched (explicit) constants.
+        Open: α=1 at base constants c₀, η₀ = Θ(1) (needs probabilistic signal propagation), tanh blocks.
+        A first-block relative witness replaces the misleading absolute-threshold claim. First remaining gaps:
+        quantitative signal/propagation bounds for broader α=1 constants/losses, sharp α=½ learned-pairing rate,
+        T≥3 learned moments, trained positive response energy, activation remainder, uniform loss/optimum control.
       - Task 57, long training (#80, `Proofs/UniformInTime/`): the executed μP tanh net's width limit holds for all t
         on the small-target basin (η ≤ 1/784, |y| ≤ 2⁻⁷⁹) and for order-one targets (|y| ≤ 1, η ≤ 2⁻⁹⁶⁰), reduced to the
         repo's fixed-time limit, with certified first-step feature motion (claims area `UniformInTime`). Open: several
@@ -1330,6 +1363,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P3 — larger refactors
 
+- **Lean helper duplicates (train 7 audit; on master unless marked).** tanh: `hasDerivAt_tanh'` / `GenX.hasDerivAt_tanh` /
+  `UniformInTime.Tanh.tanh_deriv`; private `Training.tanh_lip` (`AdamMoveLimit.lean`) vs `GenX.lip_tanh`; `continuous_tanh'` / `ActLower.continuous_tanh` / `Univ.continuous_tanh`;
+  `GenX.tanh_sq_le_one` (Mathlib `Real.tanh_sq_lt_one`); `UniformInTime.D_interval`. Gaussian second moments:
+  `integral_sq_gaussianReal_zero`, `Rates.integral_sq_gaussian`, `ActLower.integral_sq_gauss`, `NonSmooth.gauss_sq`,
+  `Univ.integral_gaussian_sq`, `Training.integral_sq_std`, `sched_gauss_sq`. `Univ/Haar/Witness.isClosed_opNormLe`
+  (per-block `DepthRay.isClosed_opNormLe`). Near-duplicates: `CDC.Spec` vs `VardimReal.Spec` (train 7), `CDC.Backprop.Stacked`
+  vs `StackedMLP`, `CLT.cvp_of_tendsto` (train 7) vs `Blocks.cvp_of_tendsto`. One copy each where the import cost allows.
 - **TorchLean / FloatLib (later).** github.com/lean-dojo/TorchLean (MIT; arXiv 2602.22631) is a Lean 4
   framework for neural networks: typed graph IR with semantics, verified autograd, CROWN/IBP certificate
   checking. It depends on FloatLib (proved rounding semantics, certified intervals).
@@ -1380,6 +1420,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     outcomes remain unverified.
 
 ## Open questions (not tasks yet)
+
+- **Nonlinear learning-rate transfer.** Every fixed-T Gaussian tanh uniform loss/conditional argmin transfer,
+  one-step zero-readout rates (loss exactly (ηqₙ − 1)²/2: LLN rates for one feature moment, not the T-step network),
+  and arbitrary-T stability at a sample-dependent η_n → deterministic η₀ are proved in Lean. Linear SP witness, all
+  groups trained: the smallest compact argmin →P 0, the largest does not →P 0 (n ≥ 10⁶ eventually). First missing lemmas:
+  root-n centered η-sensitivity/increment bound with uniform pivot control for the original Gaussian
+  fourth-root rate; limiting response after slowing one group. One-step transfer at y = 1/512 is
+  unconditional (`tanh_one_step_lr_transfer`). Open (`docs/research/lr_transfer_instance.md`): order-one
+  targets (§2 interval certificate); the rate. Argmin-set transfer without uniqueness (every T, t ≤ T) and
+  sign-change zero stability are proved (`tanh_argmin_set_transfer`, `tanh_crossing_zero_stability`); the sign
+  hypothesis is witnessed only at T = t = 1. Slope tyK at η = 0 holds at every horizon (`tanh_horizon_noncollapse`);
+  its explicit non-collapse radius (~1e-25) is vacuous in practice. Only T = t = 1 localises the optimum (1/K).
+  At a zero readout the hidden gradients vanish at step 1, so the first-step loss cannot detect the hidden lrs (a
+  step-1 fact; its engine bridge is tested). Task 53's engine tie (a changed exponent sends η_n to 0/∞) is not done. Adam needs optimizer-state continuity/tail bounds; growing T
+  needs uniform-in-T control of the recursion bounds.
 
 - Merge/split under-updating in HDiT with independent level widths.
 - CNN lr grid not bracketed.

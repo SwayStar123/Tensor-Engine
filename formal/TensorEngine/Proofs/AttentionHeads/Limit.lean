@@ -16,7 +16,7 @@ namespace TensorEngine.Programs.Heads
 
 open GenX
 open TensorEngine.Limits (PseudoLipschitz)
-open Programs.AttnNet (nMat nIns pMat pTr pPhi pPsi pG linprog_limit lip_sub softmaxRow_continuous cvp_zero_of_odd
+open Programs.AttnNet (nMat nIns pMat pTr pPhi pPsi pG linprog_limit softmaxRow_continuous cvp_zero_of_odd
   flipE flipE_apply flipE_measurePreserving flipW)
 
 variable {S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)

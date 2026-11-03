@@ -3,10 +3,10 @@
    form of its two forms against the limit Gram table (`RE.mstar_eq_bil`), evaluated in program order down to the
    step-2 score `Step2G.score2` at G. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AttentionLimit.Limit
+import TensorEngine.Proofs.AttentionLimit.FormsPl
 import TensorEngine.Proofs.AttentionLimit.RowEval
-import TensorEngine.Proofs.AttentionLimit.Step2G
 import TensorEngine.Proofs.AttentionLimit.Step2Forms
+import TensorEngine.Proofs.AttentionLimit.Step2G
 
 open Finset
 
@@ -129,7 +129,7 @@ variable {x η y}
 /-- Every moment is the bilinear form of its two forms against the Gram table. -/
 theorem mm_eq_bil (a : Tag S d 2) :
     mm x η y a = RE.bil (numbering S d 2) (sp2 x η y) ((sp2 x η y).pa a (mm x η y)) ((sp2 x η y).pb a (mm x η y)) :=
-  RE.mstar_eq_bil (attn_regular (fun p => lip_sub (y p)) x) (attn_wellOrdered x) a
+  RE.mstar_eq_bil (attn_regular (fun p => Programs.GenX.lip_sub (y p)) x) (attn_wellOrdered x) a
 
 /-! ### Plumbing: the forms of each tag, the Gram table, the weights -/
 

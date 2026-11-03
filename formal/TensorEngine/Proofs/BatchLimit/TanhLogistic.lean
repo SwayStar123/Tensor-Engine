@@ -29,12 +29,6 @@ lemma hasDerivAt_logY (y f : ℝ) : HasDerivAt (fun f => logistic (y * f)) (dlog
   have h := (hasDerivAt_logistic (y * f)).comp f ((hasDerivAt_id f).const_mul y)
   exact h.congr_deriv (by simp only [dlogY]; ring)
 
-lemma dtanh_bdd (x : ℝ) : |1 - Real.tanh x ^ 2| ≤ 1 := by
-  have h1 := tanh_sq_le_one x
-  have h2 : 0 ≤ Real.tanh x ^ 2 := sq_nonneg _
-  rw [abs_le]
-  constructor <;> linarith
-
 /-- The tanh network with per-example logistic losses (labels y_b). -/
 def tanhCfg (d B E T : ℕ) (hB : 0 < B) (X : ℕ → ℕ → ℝ) (y : ℕ → ℝ) (η : ℝ) : Cfg :=
   ⟨d, B, E, T, hB, X, Real.tanh, fun x => 1 - Real.tanh x ^ 2, fun b => dlogY (y b), η⟩
@@ -49,7 +43,7 @@ theorem tanhLogistic_exec_out {t : ℕ} (ht : t ≤ T) {b : ℕ} (hb : b < B + E
       ((tanhCfg d B E T hB X y η).tState Ws t).2.2 ((tanhCfg d B E T hB X y η).inp b)
       - (tanhCfg d B E T hB X y η).momLim ((tanhCfg d B E T hB X y η).outIdx (t * (B + E) + b))|})
       Filter.atTop (nhds 0) :=
-  Cfg.exec_out_limit_free (c := tanhCfg d B E T hB X y η) lip_tanh lip_dtanh dtanh_bdd
+  Cfg.exec_out_limit_free (c := tanhCfg d B E T hB X y η) lip_tanh lip_dtanh Programs.GenX.abs_dtanh_le_one
     (fun b => lip_dlogY (y b)) ht hb ε hε
 
 end Limit

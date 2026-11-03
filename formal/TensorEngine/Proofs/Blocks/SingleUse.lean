@@ -1,7 +1,7 @@
 /- Single-use block programs (round 4, T10): forward passes in which no block matrix is used twice before the horizon
-   (a layer with distinct weights at init) and no moments. The embedded square program then uses every square matrix
-   at most once, so (1) it is rank stable with no hypothesis (`singleUse_rankStable`), and (2) its limit row map is
-   diagonal (Yang's gradient-independence form, `NonSmooth.zG_star_diag`): Z_c = ℓ_c ξ_c with ℓ_c² the limit mean
+   (a layer with distinct weights at init). The embedded square program then uses every square matrix at most once,
+   so (1) it is rank stable with no hypothesis, moments allowed (`singleUse_rankStable`), and (2) without moments
+   its limit row map is diagonal (Yang's gradient-independence form, `NonSmooth.zG_star_diag`): Z_c = ℓ_c ξ_c with ℓ_c² the limit mean
    square of the input of square instruction c (`bell`, defined by recursion on c), for ANY measurable nonlinearities,
    piecewise ones included (`zG_singleUse`). -/
 import Mathlib.Analysis.Real.Sqrt

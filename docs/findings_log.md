@@ -156,6 +156,21 @@ at most 5e-7 (their float32 softmax's rounding) when normalised. Lint on the rea
 experts starve and the routed write (~k/N of an expert's output) fades as experts^-1; normalised, the router starves
 with the experts. The router's exponents in the feature_softmax conformance case are unchanged.
 
+## 2026-11-02 — SP's one-step argmin collapse depends on the selection
+
+Contradicts Hayou's `thm:std-noHP` (`docs/papers/mup_lr_proof.md:96`: SP, every one-step argmin on [0, η̄] →P 0) with
+its footnote's extension to trainable W_0, V (`mup_lr_proof.md:9`, [setup.tex:8]); with frozen endpoints at L = 1 the
+output is linear in η and the theorem holds. The witness is the paper's SP network at L = 1, d = 1 (`stepOutput_eq`:
+plain GD on (A, u, v) at one η; the executed second input column stays 0), m = 1, Ky = −1, η̄ = 2. The contradiction
+rests on a reading: the footnote prescribes W_0's lr only for μP (η·n); we read SP's extension as the common η on W_0
+and V (c = 0 for every trained matrix). Checked against the source-anchored notes; the TeX itself was not re-read. On the executed linear SP network with all three groups trained at one lr (single input, target −1, [0, 2]),
+`SP.gaussian_sp_argmin_selection_contrast` (Lean) proves the smallest measurable argmin →P 0 (P(> 1/n) → 0) while
+the largest stays ≥ 1/100 with probability ≥ P(N(0,1) ∈ [1.5, 2])/2 ≈ 0.02, so it does not →P 0. Cause: training the
+endpoints makes this L = 1 output a cubic whose degree-2 coefficient is Θ(n) (proved for the witness,
+`coefficient_bounds`: [0.9n, 4n]; `lemma:sp_convergence`'s hypothesis (2) fails, §9a item 4 there), which gives a
+second O(1) zero. The same mechanism suggests the paper's own frozen-endpoint setting fails at L = 2 (heuristic, not proved).
+Bounds hold only for n ≥ 10⁶ (`coefficient_bounds`).
+
 ## 2026-11-01 — A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm
 
 Review of the lineage sweep (task 28). `feature_reduce` read every sum as CLT: `relu(z).mean(-1)` over the width

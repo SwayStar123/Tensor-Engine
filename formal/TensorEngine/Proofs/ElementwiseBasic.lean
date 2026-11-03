@@ -190,6 +190,19 @@ lemma relu_sq_add (z : ℝ) : (Ops.relu z) ^ 2 + (Ops.relu (-z)) ^ 2 = z ^ 2 := 
   · simp [max_eq_left h, max_eq_right (neg_nonpos.mpr h)]
   · simp [max_eq_right h, max_eq_left (neg_nonneg.mpr h)]
 
+lemma relu_mul_nonneg {ℓ : ℝ} (hℓ : 0 ≤ ℓ) (x : ℝ) : Ops.relu (ℓ * x) = ℓ * Ops.relu x := by
+  simp only [Ops.relu_real]
+  rcases le_total x 0 with hx | hx
+  · rw [max_eq_right (mul_nonpos_of_nonneg_of_nonpos hℓ hx), max_eq_right hx, mul_zero]
+  · rw [max_eq_left (mul_nonneg hℓ hx), max_eq_left hx]
+
+lemma relu_pow_four_add (z : ℝ) : Ops.relu z ^ 4 + Ops.relu (-z) ^ 4 = z ^ 4 := by
+  simp only [Ops.relu_real]
+  rcases le_total 0 z with h | h
+  · simp [max_eq_left h, max_eq_right (neg_nonpos.mpr h)]
+  · simp [max_eq_right h, max_eq_left (neg_nonneg.mpr h)]
+    ring
+
 theorem gaussian_relu_sq (v : NNReal) : ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * (1 / 2) := by
   set μ := gaussianReal 0 v with hμ
   have hsq : Integrable (fun z : ℝ => z ^ 2) μ := (memLp_id_gaussianReal (μ := 0) (v := v) 2).integrable_sq
@@ -256,6 +269,11 @@ lemma abs_sub_le_of_deriv {f f' : ℝ → ℝ} {C : ℝ} (hf : ∀ y, HasDerivAt
     (fun y _ => (hf y).differentiableAt) (fun y _ => by rw [(hf y).deriv]; simpa using hb y) convex_univ
     (Set.mem_univ _) (Set.mem_univ _)
   simpa [Real.norm_eq_abs] using this
+
+lemma abs_tanh_sub_le (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := by
+  simpa only [one_mul] using abs_sub_le_of_deriv (C := 1) hasDerivAt_tanh' (fun t => by
+    rw [abs_of_nonneg (by nlinarith [Real.tanh_sq_lt_one t])]
+    nlinarith [sq_nonneg (Real.tanh t)]) x y
 
 lemma abs_sub_sq_le {a b c : ℝ} (h : |a| ≤ c * |b|) : a ^ 2 ≤ c ^ 2 * b ^ 2 := by
   have := pow_le_pow_left₀ (abs_nonneg a) h 2

@@ -5,7 +5,7 @@
    is the same statement under `matsLaw` and under `netLawD`.
 
    * `netLawD_flipV` (P1): the flip is measure preserving;
-   * `CvP.unique` (P2), `CvP.eq_zero_of_odd` (P3): uniqueness of limits; odd observables have limit 0;
+   * `CvP.eq_zero_of_odd` (P3): odd observables have limit 0 (uniqueness of limits, P2, is `CvP.unique`);
    * `netLawD_out0_null` (P4): P(f_0 = 0) = 0 when act vanishes only at 0;
    * `cvp_V`, `cvp_H` (P5): (Σ v_i²)/n → 1 and (Σ U_i0²)/n → 1;
    * `cvP_matsLaw_iff_netLawD` (P6): the transfer between the program's array law and `netLawD 2`. -/
@@ -27,16 +27,6 @@ section Cvp
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
   {X : ∀ n, Ω n → ℝ}
-
-/-- **P2.** Limits in probability are unique. -/
-lemma CvP.unique {c d : ℝ} (hc : CvP μ X c) (hd : CvP μ X d) : c = d := by
-  by_contra hne
-  have hε : 0 < |c - d| / 2 := half_pos (abs_pos.2 (sub_ne_zero.2 hne))
-  refine CvP.false_of_cover (hc _ hε) (hd _ hε) fun n ω => ?_
-  by_contra hω
-  simp only [Set.mem_ofPred_eq, not_or, not_le] at hω
-  have := abs_sub_le c (X n ω) d
-  linarith [abs_lt.1 hω.1, abs_lt.1 hω.2, abs_sub_comm c (X n ω)]
 
 /-- A limit 0 in probability excludes |X_n| ≥ δ with probability tending to 1. -/
 lemma CvP.false_of_ge {δ : ℝ} (hδ : 0 < δ) (h : CvP μ X 0)

@@ -22,10 +22,14 @@ Scope and approximations (each one says where a mismatch with finite width could
   (`Tape.smooth`'s ``radial``);
 * moments are their LLN limits; their r^-1/2 fluctuations are dropped, except that a moment whose LLN limit is
   exactly zero and whose output has fixed dimension (the logits of a muP head, a LoRA's A x with the rank fixed) is
-  kept as its fluctuation: a sampled Gaussian term of the series (`series.bilinear`), shared by every later use.
+  kept as its fluctuation: a scaled particle contraction (`series.bilinear`), shared by every later use. For a
+  normalized fresh Gaussian readout with V particles this is V^-1/2 sum_i v_i F_i, conditionally Gaussian with
+  covariance V^-1 sum_i F_i F_i^T. This is a Monte Carlo approximation of the limiting covariance; under the
+  fresh-readout theorem's assumptions its error vanishes as V -> infinity. The unconditional finite-V law can
+  be a Gaussian mixture (the unit-variance linear witness has excess kurtosis 6/V).
   Other zero-limit moments (growing output) are reported with their fluctuation at init in `Trace.fluctuations`
-  (exact at init: coordinates are i.i.d. there); `fluctuations=False` reports all of them there (the LLN-only limit,
-  in which a LoRA's adapters never move);
+  (an RMS estimate under independent centered-coordinate assumptions); `fluctuations=False` reports all of them there
+  (the LLN-only limit, in which a LoRA's adapters never move);
 * entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`);
 * Gaussian conditioning and Z-dot regressions are in-sample over the particles: their error grows with `Trace.fill`,
   which every step raises
@@ -584,9 +588,9 @@ class LimitModel:
             self.issues.append(message)
 
     def moment_fluctuation(self, fn, a: Series, b: Series, summed) -> tuple | None:
-        """At init, a moment ``fn(a, b)`` over growing dims whose LLN limit is exactly zero (odd integrand)
-        fluctuates by r^-1/2: (1/sqrt n) sum_j a_j b_j -> N(0, base * E[a^2 b^2]) per output entry
-        (independent coordinates). (exponent, RMS coefficient) of its leading order."""
+        """Estimate the CLT-order exponent and RMS coefficient of a zero-limit moment at init.
+        The RMS formula assumes independent centered coordinate products with finite second moment;
+        parity alone does not establish those assumptions or a Gaussian limit."""
         coef, power = self.layout.sum_factor(summed)
         best = None
         for ea, ta in a.terms.items():

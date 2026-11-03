@@ -336,7 +336,7 @@ class Context:
     """What an op's execution needs besides its inputs and parameter, at the model's current shape.
     Model quantities are callables of the op (not every op has a factor or an init scale)."""
     size: Callable[[Dim], int]                    # a dim's size at the current shape
-    base_size: Callable[[Dim], int]               # a dim's size at the base shape
+    base_size: Callable[[Dim], float]             # a dim's size at the base shape (real for a growing dim of the limit)
     factor: Callable[[Op], float]                 # the op's fused multiplier (fixed, or derived x its base value)
     init_scale: Callable[[Op], float | None]      # its parameter's init scale from the rules (None: zero init)
     multiplier: Callable[[Op], float]             # its parameter's forward multiplier
