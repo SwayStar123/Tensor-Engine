@@ -228,7 +228,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      moment feedback (RMSNorm without ε, degree > 1 tests combined with feedback): `Energy`'s estimates,
      `continuous_execute` and `Clip`'s defect must carry the moment channel (|μ| bounded on the operator event,
      W-Lipschitz moments, clipped moment arguments); freezing gives only the frozen program's moments. Inputs with
-     initial arrays.
+     initial arrays. Lʳ for real r (Lyapunov from the natural case; not stated).
      Layered Stiefel: rectangular Gaussian–Stiefel coupling;
      transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
