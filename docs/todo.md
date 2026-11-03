@@ -838,7 +838,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        contracts with refuses: lineage counts a read through softmax weights of scores summed over the growing width,
        a relative n^-½ effect, as a same-coordinate meeting; `test_frontend` pins it), exact cancellation
        (`proj(h) - proj(h)`, undetected), random-query tied depth reads (`Primitive.stated` cannot see the found
-       records), unit scaling of tied embeddings (refused).
+       records), first-step constants of a tied head (refused: its weight's two-use gradient law; its init moment is
+       derived, `own_rows`), an own-row readout through ops with no exact `own_gains` (refused).
        Remove opt-outs after exact execution is supported.
        Open rejections of norms over executed axes: their TP limit (physical-axis l2, BatchNorm), the init prediction
        and first-step coefficients of BatchNorm (rms / layer over executed axes), the TP limit of a clamped l2 whose

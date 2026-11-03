@@ -10,7 +10,7 @@ from .. import rulelang
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import KEPT, Dependence, Primitive, rescaled
+from .base import KEPT, MOVES_COORDINATES, Dependence, Primitive, own_first, rescaled
 from .dependence import Gather
 
 
@@ -67,8 +67,8 @@ class Expand(Gather, Primitive):
     def dependence(self, op):
         return Dependence()     # its input's entries copied
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def own_gains(self, op):
+        return own_first(MOVES_COORDINATES)
 
     def forward_zero(self, op, z, pz):
         return z[0]

@@ -20,6 +20,9 @@ class InitLaw(Choice):
     ORTHOGONAL = "orthogonal"
 
 
+ENTRY_KURTOSIS = {InitLaw.GAUSSIAN: 3.0, InitLaw.UNIFORM: 1.8}     # E w^4 / (E w^2)^2 of an i.i.d. entry
+
+
 def matrices(param, numel: Callable, transposed: bool = False) -> tuple[int, int]:
     """A stored parameter as (members, rows): storage flattens `Param.shape` (group + out + in) in order, so a member is
     numel(group) and its rows numel(out); stored transposed (in + out), the rows are its fan-in. ``numel`` sizes

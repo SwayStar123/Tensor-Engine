@@ -11,7 +11,7 @@ from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, Dependence, Primitive, equal, mix,
-                   passes, released_zeros_stated, rescaled, stored_std, weight_std)
+                   own_first, passes, released_zeros_stated, rescaled, stored_std, weight_std)
 from .dependence import param_copies, pointwise
 
 
@@ -98,8 +98,8 @@ class Bias(Primitive):
         # db adds its own update (`Transform.keeps_sign`); a shifted x fed to a trained matrix: no sign rule for x . x'
         return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def own_gains(self, op):
+        return own_first()                  # a bias independent of the rows
 
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):

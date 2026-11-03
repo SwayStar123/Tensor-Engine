@@ -10,7 +10,7 @@ from ..claims.core import gradient_of, read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, factor, least
-from .base import ALL, Dependence, DepthShare, Primitive, mix, passes, rescaled
+from .base import ALL, Dependence, DepthShare, OwnGains, Primitive, mix, passes, rescaled
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -281,10 +281,10 @@ class HyperResidual(Primitive):
         # parameters come after this block's write in the unrolled network
         return (1,)
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        stream, _, _, branch = ins
-        written = None if branch is None else branch + ctx.factor(op) + fwd[op.inputs[2]]
-        return mono_max([v for v in (stream, written) if v is not None])
+    def own_gains(self, op):
+        # the branch written into the stream times its learned write weights
+        return OwnGains(lambda xs, y, a: (a.one, None, None, a.mul(a.factor(op), xs[2])),
+                        "its streams mix through learned weights, whose coefficient is not derived")
 
     # ----- structural zeros: M^T X + f c b -------------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

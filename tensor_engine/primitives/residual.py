@@ -16,7 +16,7 @@ from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, NOTHING, ONE_, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import POSITION, Dependence, DepthShare, Primitive, equal, mix, passes, rescaled
+from .base import POSITION, Dependence, DepthShare, OwnGains, Primitive, equal, mix, passes, rescaled
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
 # the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
@@ -224,9 +224,9 @@ class Residual(Primitive):
     def parameter_multiplied_inputs(self, op):
         return (1,) if _normalized(op) else ()
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        stream, branch = ins
-        return mono_max([v for v in (stream, None if branch is None else branch + ctx.factor(op)) if v is not None])
+    def own_gains(self, op):
+        return OwnGains(lambda xs, y, a: (a.one, a.factor(op)),
+                        "a normalised residual renormalises its sum" if _normalized(op) else None)
 
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
     def invariance(self, op, out, copies):

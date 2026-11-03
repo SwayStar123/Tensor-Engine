@@ -5,7 +5,8 @@ from .. import rulelang
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import KEPT, PARAM, POSITION, ZERO, Dependence, Primitive, mapped_parameter, passes, rescaled
+from .base import (KEPT, PARAM, POSITION, ZERO, Dependence, OwnGains, Primitive, init_value, mapped_parameter, passes,
+                   rescaled)
 from .dependence import param_copies, pointwise
 
 
@@ -76,9 +77,8 @@ class Gain(Primitive):
     def dependence(self, op):
         return Dependence()     # its input times a parameter deterministic at init
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        sigma = scales[op.param.name].sigma
-        return None if sigma is None else ins[0] + sigma
+    def own_gains(self, op):
+        return OwnGains(lambda xs, y, a: (a.param(op),))
 
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
@@ -123,12 +123,7 @@ class Gain(Primitive):
         return torch_ops.gain(xs[0], aligned(op, w))
 
     def predict(self, op, xs, ctx):
-        value = ctx.init_scale(op)
-        value = None if value is None else value * ctx.multiplier(op)
-        if "parameter_map" in op.attrs:
-            value, _ = mapped_parameter(op.attrs["parameter_map"], value)
-        value = 0.0 if value is None else value
-        return xs[0][0] * abs(value), xs[0][1]
+        return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
         import torch

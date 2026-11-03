@@ -16,7 +16,7 @@ from .. import rulelang
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, X
-from .base import KEPT, Dependence, Primitive
+from .base import KEPT, Dependence, Primitive, own_first
 
 
 class StopGradient(Primitive):
@@ -48,8 +48,8 @@ class StopGradient(Primitive):
     def dependence(self, op):
         return Dependence()     # the identity
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def own_gains(self, op):
+        return own_first()
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

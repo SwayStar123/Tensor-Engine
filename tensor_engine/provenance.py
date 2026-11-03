@@ -21,7 +21,7 @@ From that the module derives what the engine otherwise configures:
 * `correlated_operands`: the ops whose rules read two operands as independent that read one source entry at one
   coordinate (each tensor's `lineage`, tracked in the same sweep): their exponents rest on a stated non-cancellation
   (`solve.derive`), every constant read from their independence rejects (`Correlated.reject`), except the init moment
-  of a scalar function of one Gaussian tensor (`scalar_maps`).
+  of a scalar function of one Gaussian tensor (`scalar_maps`) and of a use reading its weight's own rows (`own_rows`).
 * `transpose_history`: for matrices with two growing sides, whether a product W x sees an input that
   passed through W^T (TP's Z-dot term): a coherent part of the init action. (Same order as the
   Gaussian part for a matrix whose sides grow alike, so no exponent changes.)
@@ -529,8 +529,11 @@ class Correlated:
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
 
+    def refusal(self, what: str) -> str:
+        return f"{self}: its {what} has no rule for correlated operands"
+
     def reject(self, what: str):
-        raise NotImplementedError(f"{self}: its {what} has no rule for correlated operands")
+        raise NotImplementedError(self.refusal(what))
 
 
 def _names(sources) -> str:
@@ -624,6 +627,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     if any(not c.derived for c in found):
         from .scalar_maps import GAUSSIAN_SOURCE, scalar_maps     # cycle: scalar_maps reads provenance
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
+    from .own_rows import OWN_ROW, own_rows                         # cycle: own_rows reads provenance
+    stated += [OWN_ROW] * any(row.missing is None for row in own_rows(graph, prov).values())
     stated += [_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated)) if labels]
     return found, tuple(dict.fromkeys(stated))
 
