@@ -1365,9 +1365,13 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   they are small. Witness `moment_feedback_real_ratio_instance` (`feedbackSpec`, (ρ_false, ρ_true) = (√2, 1)): moment 1
   is the mean square of Z_0 (→ α_1 = tanh² 1), input 2 is moment 1 alone, fed through a fresh Bᵀ; the energy of Z_2 →
   (ρ_true/ρ_false) α_1² = tanh⁴ 1 / √2 > 0.
-- **Open:** inputs pseudo-Lipschitz in the history (φ = u², moment-free or not) at real ratios, and tests of degree
-  above 1: the ℓ² norm of (1 + |h_i|) Δ_i is not controlled by class energies, so both wait on a uniform-moment bound for
-  the finite executions. Normalisation without ε is outside the class.
+- **Proved in Lean:** `VardimReal.netsor_master_vardim_real_pl` (claim `netsor_master_vardim_real_pl`, with
+  `vardim_pl_law_stability`, `truncation_l1`, `pl_master_witnesses`, on `uniform_moments_pl`): moment-free programs with
+  pseudo-Lipschitz φ of any degree (SiLU(a)b, GELU(a)b, W-transpose reuse) and pseudo-Lipschitz tests of any degree, real
+  ratios, continuity in ρ. Route: clip at K (ℓ¹-Lipschitz, degree-1 test), L¹ error Ctr/K from the uniform moments,
+  clipped limits converge by law stability, ε/3. Witnesses `swiglu_real_pl_instance`, `geglu_real_pl_instance` at (√2, 1).
+- **Open:** uniform moments with moment feedback, hence RMSNorm without ε and degree > 1 φ or tests combined with
+  feedback; inputs with initial arrays.
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
   separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios
   need uniform-in-ratio moment bounds; the two-use theorem and broadcast stack above are individual instances.

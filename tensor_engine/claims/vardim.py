@@ -473,7 +473,7 @@ CDC_MASTER_REAL_RATIOS = Claim(
         "correction coefficients gamma_B^-1 C^+ b (gamma_B = rho_out / rho_in); initial vectors are constants "
         "(sigma_0 phi_0 of the empty history). NOT covered: products of history entries (gating, attention scores) "
         "and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz phi of degree >= 1 and tests of "
-        "degree above 1, moment-dependent inputs (cdc_plus_master_real_ratios)."
+        "degree above 1 (netsor_master_vardim_real_pl), moment-dependent inputs (cdc_plus_master_real_ratios)."
     ),
     terms=(),
     lean_identity="""

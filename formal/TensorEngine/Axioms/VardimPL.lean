@@ -6,6 +6,10 @@ import TensorEngine.Proofs.VardimPL
 
 namespace TensorEngine
 
+#print axioms netsor_master_vardim_real_pl_identity_holds
+#print axioms vardim_pl_law_stability_identity_holds
+#print axioms truncation_l1_identity_holds
+#print axioms pl_master_witnesses_identity_holds
 #print axioms uniform_moments_pl_identity_holds
 #print axioms pl_witness_moments_identity_holds
 #print axioms lipschitz_program_moments_identity_holds

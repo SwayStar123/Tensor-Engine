@@ -17,8 +17,7 @@ coefficients of the transposed reuse vanish; the biased gate breaks the symmetry
 its own output is not a graph), so the engine is `GaussianMatrix`, whose ratio convention is `rho = n_out / n_in`
 (the float of 1 / sqrt 2 for W and V).
 
-The evaluator is the real-ratio recursion `real_ratio_limit`, which `netsor_master_vardim_real_pl` shares with
-`cdc_master_real_ratios` (reached here through the latter until the former is registered in `tensor_engine.claims`).
+The evaluator is the real-ratio recursion `real_ratio_limit`, of `netsor_master_vardim_real_pl` (shared with `cdc_master_real_ratios`).
 
 Tolerances, fixed from theory before the comparison, as in `test_claims_vardim_real.py`:
   * quadrature: the integrands are smooth and analytic in a strip, so the Gauss-Hermite error decays geometrically in
@@ -41,7 +40,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine.claims import CDC_MASTER_REAL_RATIOS
+from tensor_engine.claims import NETSOR_MASTER_VARDIM_REAL_PL
 from tensor_engine.claims.vardim_recursion import Instruction, Program
 from tensor_engine.gaussian_quadrature import normal_nodes
 from tensor_engine.provenance import par_generic
@@ -88,7 +87,7 @@ COMPARISONS = sum(len(STATISTICS[s].classes) for _, s in CELLS)
 
 def _certified(gate, statistic, nodes=NODES, rho=RHO):
     psi = STATISTICS[statistic].psi
-    return np.array([CDC_MASTER_REAL_RATIOS.evaluate(program=_program(GATES[gate]), rho=rho, c=c, psi=psi, nodes=nodes) for c in (False, True)])
+    return np.array([NETSOR_MASTER_VARDIM_REAL_PL.evaluate(program=_program(GATES[gate]), rho=rho, c=c, psi=psi, nodes=nodes) for c in (False, True)])
 
 
 @pytest.mark.parametrize("gate,statistic", CELLS)
