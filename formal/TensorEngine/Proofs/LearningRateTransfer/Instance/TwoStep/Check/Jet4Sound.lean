@@ -181,11 +181,11 @@ lemma inv_rule {V : Ival} (h : V.invOk = true) :
     fun u hu => ?_⟩
   have hI := Ival.mem_inv hu h
   have hu0 := Ival.ne_zero_of_invOk h hu
-  have d := hasDerivAt_inv hu0
+  have d : HasDerivAt (·⁻¹) (-(u⁻¹ ^ 2)) u := (hasDerivAt_inv hu0).congr_deriv (by rw [inv_pow])
   exact ⟨⟨hI, Ival.memAt_neg (Ival.mem_sq hI), Ival.mem_mul hI (Ival.mem_sq hI),
     Ival.memAt_neg (Ival.mem_sq (Ival.mem_sq hI)), Ival.mem_mul hI (Ival.mem_sq (Ival.mem_sq hI))⟩,
-    d.congr_deriv (by rw [inv_pow]), (d.pow 2).neg.congr_deriv (by field_simp; ring),
-    (d.mul (d.pow 2)).congr_deriv (by field_simp; ring), ((d.pow 2).pow 2).neg.congr_deriv (by field_simp; ring)⟩
+    d, (d.pow 2).neg.congr_deriv (by ring), (d.mul (d.pow 2)).congr_deriv (by simp only [Pi.pow_apply]; ring),
+    ((d.pow 2).pow 2).neg.congr_deriv (by simp only [Pi.pow_apply]; ring)⟩
 
 lemma sqrt_rule {V : Ival} (hp : V.pos = true) (hs : V.sqrt.invOk = true) :
     Jet4Rel V.Mem Real.sqrt ⟨V.sqrt, V.sqrt.inv.divNat 2, ((V.sqrt.inv.mul V.sqrt.inv.sq).divNat 8).neg,
@@ -205,8 +205,8 @@ lemma sqrt_rule {V : Ival} (hp : V.pos = true) (hs : V.sqrt.invOk = true) :
     Ival.memAt_neg (mem_divNat (mem_five (Ival.mem_mul (Ival.mem_mul (Ival.mem_mul hR (Ival.mem_sq hR))
       (Ival.mem_sq hR)) (Ival.mem_sq hR))) 128)⟩,
     (hasDerivAt_sqrt' hu0).congr_deriv (by ring), (d.div_const 2).congr_deriv (by ring),
-    (d.mul (d.pow 2)).div_const 8 |>.neg |>.congr_deriv (by ring),
-    (((d.mul (d.pow 2)).mul (d.pow 2)).div_const 16).congr_deriv (by ring)⟩
+    (d.mul (d.pow 2)).div_const 8 |>.neg |>.congr_deriv (by simp only [Pi.pow_apply]; ring),
+    (((d.mul (d.pow 2)).mul (d.pow 2)).div_const 16).congr_deriv (by simp only [Pi.pow_apply, Pi.mul_apply]; ring)⟩
 
 lemma tanh_rule (V : Ival) :
     Jet4Rel V.Mem Real.tanh ⟨V.tanh, Ival.one.sub V.tanh.sq, (V.tanh.mul (Ival.one.sub V.tanh.sq)).neg,
@@ -222,8 +222,10 @@ lemma tanh_rule (V : Ival) :
   exact ⟨⟨hT, hU, Ival.memAt_neg (Ival.mem_mul hT hU),
     mem_divNat (Ival.mem_mul hU (Ival.memAt_sub (mem_three (Ival.mem_sq hT)) Ival.mem_one)) 3,
     mem_divNat (Ival.mem_mul (Ival.mem_mul hT hU) (Ival.memAt_sub h2 (mem_three (Ival.mem_sq hT)))) 3⟩, d,
-    ((d.pow 2).const_sub 1).congr_deriv (by ring), (d.mul ((d.pow 2).const_sub 1)).neg.congr_deriv (by ring),
-    ((((d.pow 2).const_sub 1).mul (((d.pow 2).mul_const 3).sub_const 1)).div_const 3).congr_deriv (by ring)⟩
+    ((d.pow 2).const_sub 1).congr_deriv (by ring),
+    (d.mul ((d.pow 2).const_sub 1)).neg.congr_deriv (by simp only [Pi.pow_apply]; ring),
+    ((((d.pow 2).const_sub 1).mul (((d.pow 2).mul_const 3).sub_const 1)).div_const 3).congr_deriv
+      (by simp only [Pi.pow_apply]; ring)⟩
 
 /-- erf's jet, its value enclosed by W and its derivatives by V. -/
 lemma erf_rule (V W : Ival) :
@@ -245,5 +247,102 @@ lemma erf_rule (V W : Ival) :
     ((d.mul ((dx.mul_const 2).sub_const 1)).div_const 3).congr_deriv (by ring)⟩
 
 end Jet4Rel
+
+
+/-! ### Programs -/
+
+/-- Real values of the slots as functions of a point s, at parameters ρ s and input x s. -/
+def ptOps {σ : Type} (ρ : σ → ℕ → ℝ) (x : σ → ℝ) : Ops (σ → ℝ) where
+  rat q _ := q
+  pi _ := Real.pi
+  param i s := ρ s i
+  var := x
+  add a b s := a s + b s
+  sub a b s := a s - b s
+  mul a b s := a s * b s
+  neg a s := -a s
+  sq a s := a s ^ 2
+  inv a := some fun s => (a s)⁻¹
+  sqrt a := some fun s => Real.sqrt (a s)
+  exp a s := Real.exp (a s)
+  tanh a s := Real.tanh (a s)
+  erf a s := ScalarErf.erf (a s)
+
+lemma pt_val {σ : Type} (ρ : σ → ℕ → ℝ) (x : σ → ℝ) (s : σ) :
+    Ops.Sound (fun F a => F s = a) (ptOps ρ x) (valOps (ρ s) (x s)) where
+  rat _ := rfl
+  pi := rfl
+  param _ := rfl
+  var := rfl
+  add ha hb := by simp only [ptOps, valOps, ← ha, ← hb]
+  sub ha hb := by simp only [ptOps, valOps, ← ha, ← hb]
+  mul ha hb := by simp only [ptOps, valOps, ← ha, ← hb]
+  neg ha := by simp only [ptOps, valOps, ← ha]
+  sq ha := by simp only [ptOps, valOps, ← ha]
+  inv ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
+  sqrt ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
+  exp ha := by simp only [ptOps, valOps, ← ha]
+  tanh ha := by simp only [ptOps, valOps, ← ha]
+  erf ha := by simp only [ptOps, valOps, ← ha]
+
+/-- An algebra related to `ptOps` relates each output slot's real function to its output. -/
+theorem pt_outs {σ β : Type} {ρ : σ → ℕ → ℝ} {x : σ → ℝ} {R : (σ → ℝ) → β → Prop} {O : Ops β}
+    (h : Ops.Sound R (ptOps ρ x) O) {p : List Instr} {ks : List ℕ} {Bs : List β} (hB : O.outs p ks = some Bs) :
+    ∃ H : ℕ → β, Bs = ks.map H ∧ ∀ k ∈ ks, R (fun s => denote p k (ρ s) (x s)) (H k) := by
+  obtain ⟨St, hSt, rfl⟩ := Option.map_eq_some_iff.mp hB
+  obtain ⟨st, hst, hrel⟩ := Ops.slot_rel h hSt
+  refine ⟨_, rfl, fun k _ => ?_⟩
+  have he : (ptOps ρ x).slot st p.length k = fun s => denote p k (ρ s) (x s) := funext fun s => by
+    obtain ⟨st', h'⟩ := valOps_run (ρ s) (x s) p [] 0
+    obtain ⟨st'', h1, h2⟩ := Ops.run_rel (pt_val ρ x s) p 0 .nil h'
+    obtain rfl := Option.some_inj.mp (hst.symm.trans h1)
+    simp only [denote, h', Option.elim_some, Ops.slot]
+    exact Slots.get_rel (R := fun (F : σ → ℝ) a => F s = a) rfl h2 _
+  exact he ▸ hrel k
+
+lemma Jet4Rel.val {T : ℝ → Prop} {f : ℝ → ℝ} {A : J4} (h : Jet4Rel T f A) (t : ℝ) (ht : T t) : A.v.Mem (f t) := by
+  obtain ⟨_, _, _, _, h⟩ := h
+  exact (h t ht).1.1
+
+lemma jet4_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox box ρ) :
+    Ops.Sound (Jet4Rel X.Mem) (ptOps (fun _ : ℝ => ρ) id) (jet4Ops box X) where
+  rat q := Jet4Rel.const (Ival.mem_rat q)
+  pi := Jet4Rel.const Ival.mem_pi
+  param i := Jet4Rel.const (hρ i)
+  var := Jet4Rel.seed
+  add := Jet4Rel.add
+  sub := Jet4Rel.sub
+  mul := Jet4Rel.mul
+  neg := Jet4Rel.neg
+  sq := Jet4Rel.sq
+  inv {a A B} ha hB := by
+    cases h : A.v.invOk <;>
+      simp only [jet4Ops, h, Bool.cond_false, Bool.cond_true, reduceCtorEq, Option.some_inj] at hB
+    exact ⟨_, rfl, hB ▸ ha.comp ha.val (Jet4Rel.inv_rule h)⟩
+  sqrt {a A B} ha hB := by
+    cases h : A.v.pos && A.v.sqrt.invOk <;>
+      simp only [jet4Ops, h, Bool.cond_false, Bool.cond_true, reduceCtorEq, Option.some_inj] at hB
+    obtain ⟨hp, hs⟩ := Bool.and_eq_true_iff.mp h
+    exact ⟨_, rfl, hB ▸ ha.comp ha.val (Jet4Rel.sqrt_rule hp hs)⟩
+  exp ha := ha.comp ha.val (Jet4Rel.exp_rule _)
+  tanh ha := ha.comp ha.val (Jet4Rel.tanh_rule _)
+  erf ha := ha.comp (fun t ht => ⟨ha.val t ht, ha.val t ht⟩) (Jet4Rel.erf_rule _ _)
+
+/-- Jet evaluation over X encloses the jet of every output slot's function of x, for every ρ in the box. -/
+theorem jet4_mem {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {p : List Instr} {ks : List ℕ} {As : List J4}
+    (hρ : InBox box ρ) (h : (jet4Ops box X).outs p ks = some As) :
+    ∃ H : ℕ → J4, As = ks.map H ∧ ∀ k ∈ ks, Jet4Rel X.Mem (denote p k ρ) (H k) :=
+  pt_outs (jet4_sound hρ) h
+
+/-- The x-jets over X (y in Y) and the y-jets over Y (x in X) of a function of (x, y). -/
+def Jet2Rel (X Y : Ival) (F : ℝ × ℝ → ℝ) (A : J4 × J4) : Prop :=
+  (∀ y, Y.Mem y → Jet4Rel X.Mem (fun x => F (x, y)) A.1) ∧ ∀ x, X.Mem x → Jet4Rel Y.Mem (fun y => F (x, y)) A.2
+
+lemma Jet2Rel.unary {X Y : Ival} {F : ℝ × ℝ → ℝ} {A : J4 × J4} {g : ℝ → ℝ}
+    {G : Ival → J4} (h : Jet2Rel X Y F A) (hg : ∀ V : Ival, Jet4Rel V.Mem g (G V)) :
+    Jet2Rel X Y (fun s => g (F s)) ((A.1.comp (G A.1.v).v (G A.1.v).d1 (G A.1.v).d2 (G A.1.v).d3 (G A.1.v).d4),
+      (A.2.comp (G A.1.v).v (G A.1.v).d1 (G A.1.v).d2 (G A.1.v).d3 (G A.1.v).d4)) :=
+  ⟨fun y hy => (h.1 y hy).comp (h.1 y hy).val (hg _), fun x hx => (h.2 x hx).comp
+    (fun y hy => (h.1 y hy).val x hx) (hg _)⟩
 
 end TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
