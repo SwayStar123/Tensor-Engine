@@ -54,6 +54,12 @@ lemma integrable_mul_of_sq {α : Type*} [MeasurableSpace α] {μ : Measure α} {
 
 /-! ### Row-law moments -/
 
+lemma continuous_a1 (s : ℝ) : Continuous (a1 s) := by
+  unfold a1
+  fun_prop
+
+attribute [local fun_prop] continuous_a1
+
 lemma row_fst (f : ℝ → ℝ) : ∫ w, f w.1.1 ∂rowLaw = ∫ x, f x ∂γ := by
   rw [integral_fun_fst (μ := γ.prod γ) (ν := γ) (fun p => f p.1), integral_fun_fst (μ := γ) (ν := γ) f]
   simp only [probReal_univ, one_smul]
@@ -82,7 +88,7 @@ lemma integrable_VdH2 : Integrable (fun w : (ℝ × ℝ) × ℝ => (w.2 * d (H w
 
 lemma integrable_a1_sq (s : ℝ) : Integrable (fun w => a1 s w ^ 2) rowLaw :=
   ((integrable_V2.const_mul 2).add (integrable_const (2 * s ^ 2))).mono'
-    (Continuous.aestronglyMeasurable (by unfold a1; fun_prop)) (ae_of_all _ fun w => by
+    (Continuous.aestronglyMeasurable (by fun_prop)) (ae_of_all _ fun w => by
       change |a1 s w ^ 2| ≤ 2 * w.2 ^ 2 + 2 * s ^ 2
       rw [abs_of_nonneg (sq_nonneg _), a1]
       have h := abs_rowA_le s w.1.1
@@ -117,7 +123,9 @@ lemma integral_a1_sq (s : ℝ) : ∫ w, a1 s w ^ 2 ∂rowLaw = 1 + s ^ 2 * chi :
     (integral_prod_mul (μ := γ.prod γ) (ν := γ) (fun p => 2 * s * Real.tanh (H p.1)) fun v => v).trans
       (by rw [integral_id_gaussianReal, mul_zero])
   rw [integral_congr_ae (ae_of_all _ fun w => show a1 s w ^ 2 =
-      w.2 ^ 2 + 2 * s * Real.tanh (H w.1.1) * w.2 + s ^ 2 * Real.tanh (H w.1.1) ^ 2 by rw [a1]; ring),
+      w.2 ^ 2 + 2 * s * Real.tanh (H w.1.1) * w.2 + s ^ 2 * Real.tanh (H w.1.1) ^ 2 by
+        rw [a1]
+        ring),
     integral_add (f := fun w : (ℝ × ℝ) × ℝ => w.2 ^ 2 + 2 * s * Real.tanh (H w.1.1) * w.2) (integrable_V2.add hm) ht,
     integral_add integrable_V2 hm, h0, integral_const_mul,
     row_snd (fun v => v ^ 2), gaussian_sq, row_fst (fun x => Real.tanh (H x) ^ 2)]
@@ -144,12 +152,12 @@ lemma row_gap {ω : (ℝ × ℝ) × ℝ → ℝ} (hω : Integrable ω rowLaw) (h
 lemma row_cs {f : (ℝ × ℝ) × ℝ → ℝ} (hf : Continuous f) (hf2 : Integrable (fun w => f w ^ 2) rowLaw) (s : ℝ) :
     ∫ w, |f w * a1 s w| ∂rowLaw ≤ Real.sqrt (∫ w, f w ^ 2 ∂rowLaw) * rowN s := by
   have h := integral_abs_mul_le hf.aestronglyMeasurable hf2
-    (Continuous.aestronglyMeasurable (by unfold a1; fun_prop)) (integrable_a1_sq s)
+    (Continuous.aestronglyMeasurable (by fun_prop)) (integrable_a1_sq s)
   rwa [integral_a1_sq] at h
 
 lemma integrable_row_mul {f : (ℝ × ℝ) × ℝ → ℝ} (hf : Continuous f) (hf2 : Integrable (fun w => f w ^ 2) rowLaw)
     (s : ℝ) : Integrable (fun w => f w * a1 s w) rowLaw :=
-  integrable_mul_of_sq hf.aestronglyMeasurable hf2 (Continuous.aestronglyMeasurable (by unfold a1; fun_prop))
+  integrable_mul_of_sq hf.aestronglyMeasurable hf2 (Continuous.aestronglyMeasurable (by fun_prop))
     (integrable_a1_sq s)
 
 lemma abs_dT_le' (hA : ApproxBound) (y : ℝ) : |dT y| ≤ 1 + tol := abs_le_of_close (abs_d_le y) (hA y).2
@@ -166,7 +174,7 @@ theorem row_ledger (hA : ApproxBound) {s : ℝ} (hs : s ≠ 0) :
   have gap {f : (ℝ × ℝ) × ℝ → ℝ} (hf : Continuous f) (hf2 : Integrable (fun w => f w ^ 2) rowLaw) :
       |∫ w, f w * a1 s w * d (Hplus s w) ∂rowLaw - ∫ w, f w * a1 s w * dT (Hplus s w) ∂rowLaw| ≤
         tol * (Real.sqrt (∫ w, f w ^ 2 ∂rowLaw) * rowN s) :=
-    (row_gap (integrable_row_mul hf hf2 s) (by unfold a1; fun_prop) continuous_d continuous_dT abs_d_le
+    (row_gap (integrable_row_mul hf hf2 s) (by fun_prop) continuous_d continuous_dT abs_d_le
       (fun y => (hA y).2) s).trans (mul_le_mul_of_nonneg_left (row_cs hf hf2 s) ht)
   refine ⟨outer_bound hA conv_identities s, ?_, ?_, ?_, ?_⟩
   · have h := gap (f := fun w => w.2 * d (H w.1.1)) (by fun_prop) integrable_VdH2
@@ -174,7 +182,7 @@ theorem row_ledger (hA : ApproxBound) {s : ℝ} (hs : s ≠ 0) :
     rw [rho]
     simp only [p1, ← mul_assoc]
     linarith
-  · have h := row_gap (integrable_a1_sq s) (by unfold a1; fun_prop) (φ := fun y => d y ^ 2)
+  · have h := row_gap (integrable_a1_sq s) (by fun_prop) (φ := fun y => d y ^ 2)
       (ψ := fun y => dT y ^ 2) (by fun_prop) (by fun_prop) (B := 1) (ε := tol * (2 + tol))
       (fun y => by
         rw [abs_of_nonneg (sq_nonneg _)]
@@ -372,5 +380,165 @@ theorem column_ledger (hA : ApproxBound) (s : ℝ) :
     simp only [one_mul, abs_one, integral_const, probReal_univ, one_smul, mul_one] at h
     rw [Q2_eq, show ∀ a b : ℝ, 1 - a - (1 - b) = -(a - b) from fun a b => by ring, abs_neg]
     exact h
+
+/-! ### The erf-mixture output (`finXProg`; params s, p, bb, c, qq, dd, f, rho, s11, k0, kh, q2, mb, mn) -/
+
+/-- The integrand of f̃₂: `f2Int` with M, G in place of the smoothings, at raw parameters (k_⊥, v₂ by (23), ℓ₀, ℓ₁
+    by (28), and σ, t, ν, Y, A_r, μ, λ as in `Reduce`). -/
+def finInt (s p bb c qq dd f rho s11 k0 kh q2 mb mn x z : ℝ) : ℝ :=
+  let v0 := rawV0 p c qq
+  let om := rawOmega bb rho s11
+  let al := s * (1 - f)
+  let kp := kh - c / p * k0
+  let v2 := q2 - k0 ^ 2 / p - kp ^ 2 / v0
+  let l0 := mb / bb + s * k0 - rho * mn / (bb * Real.sqrt om)
+  let l1 := mn / Real.sqrt om + al * kh
+  let h := Real.sqrt p * x
+  let jj := s * (c + dd)
+  let σ := Real.sqrt (v0 + jj ^ 2 * d h ^ 2)
+  let t := jj * d h / σ
+  let ν := Real.sqrt v0 / σ
+  let y := c / p * h + σ * z
+  let a := t * z + s * Real.tanh h
+  let μ := k0 / p * h + kp / Real.sqrt v0 * ν * z + l0 * d h * t * z + l1 * a * d y
+  let lam := -(kp / Real.sqrt v0) * t + l0 * d h * ν + l1 * ν * d y
+  (a + al * Real.tanh y) * mixM μ (v2 + lam ^ 2) + ν * lam * mixG μ (v2 + lam ^ 2)
+
+lemma finInt_eq (s : ℝ) (w : ℝ × ℝ) :
+    finInt s q beta (C s) (Q s) (D s) (F s) (rho s) (S11 s) (k0 s) (kh s) (Q2 s) (mB s) (mN s) w.1 w.2 =
+      (Ar s w + disp2 s * Real.tanh (Y s w)) * mixM (mu2 s w) (v2 s + lam2 s w ^ 2) +
+        rotN s w.1 * lam2 s w * mixG (mu2 s w) (v2 s + lam2 s w ^ 2) := by
+  simp only [finInt, rawV0, rawOmega, Ar, Y, R, mu2, lam2, rotT, rotN, J, H, v2, kperp, ell0, ell1, disp2, omega,
+    sigmaSq]
+
+attribute [local fun_prop] measurable_rotT measurable_rotN continuous_Y
+
+lemma measurable_finInt (s : ℝ) :
+    Measurable fun w => (Ar s w + disp2 s * Real.tanh (Y s w)) * mixM (mu2 s w) (v2 s + lam2 s w ^ 2) +
+      rotN s w.1 * lam2 s w * mixG (mu2 s w) (v2 s + lam2 s w ^ 2) := by
+  unfold mixM mixG mixGj mixR mu2 lam2 Ar
+  fun_prop
+
+lemma abs_rot_le {s : ℝ} (hs : 0 < sigmaSq s) (x : ℝ) :
+    |rotT s x| ≤ 1 ∧ |rotN s x| ≤ 1 ∧ |rotT s x * rotN s x| ≤ 1 / 2 := by
+  have hu := rot_unit hs x
+  refine ⟨(sq_le_one_iff_abs_le_one _).1 (by nlinarith [sq_nonneg (rotN s x)]),
+    (sq_le_one_iff_abs_le_one _).1 (by nlinarith [sq_nonneg (rotT s x)]), ?_⟩
+  rw [abs_mul]
+  nlinarith [sq_abs (rotT s x), sq_abs (rotN s x), sq_nonneg (|rotT s x| - |rotN s x|)]
+
+/-- |ν λ| ≤ |k_⊥|/(2√v₀) + |ℓ₀| + |ℓ₁|, from t² + ν² = 1. -/
+lemma abs_rotN_lam2_le {s : ℝ} (hs : 0 < sigmaSq s) (w : ℝ × ℝ) :
+    |rotN s w.1 * lam2 s w| ≤ |kperp s| / (2 * Real.sqrt (sigmaSq s)) + |ell0 s| + |ell1 s| := by
+  obtain ⟨-, hn, htn⟩ := abs_rot_le hs w.1
+  have hσ := Real.sqrt_pos.2 hs
+  have hn2 : |rotN s w.1 * rotN s w.1| ≤ 1 := by
+    rw [abs_mul]
+    nlinarith [abs_nonneg (rotN s w.1)]
+  have e : rotN s w.1 * lam2 s w = -(kperp s / Real.sqrt (sigmaSq s)) * (rotT s w.1 * rotN s w.1) +
+      ell0 s * d (H w.1) * (rotN s w.1 * rotN s w.1) + ell1 s * (rotN s w.1 * rotN s w.1) * d (Y s w) := by
+    simp only [lam2]
+    ring
+  have h1 : |-(kperp s / Real.sqrt (sigmaSq s)) * (rotT s w.1 * rotN s w.1)| ≤
+      |kperp s| / (2 * Real.sqrt (sigmaSq s)) := by
+    rw [abs_mul, abs_neg, abs_div, abs_of_pos hσ, div_mul_eq_mul_div, div_le_div_iff₀ hσ (by positivity)]
+    nlinarith [mul_le_mul_of_nonneg_left htn (abs_nonneg (kperp s))]
+  have h2 := abs_mul_mul_le (c := ell0 s) (abs_d_le (H w.1)) hn2
+  have h3 := abs_mul_mul_le (c := ell1 s) hn2 (abs_d_le (Y s w))
+  rw [mul_one] at h2 h3
+  rw [e]
+  exact (abs_add_le _ _).trans (add_le_add ((abs_add_le _ _).trans (add_le_add h1 h2)) h3)
+
+lemma measurable_Ar (s : ℝ) : Measurable (Ar s) := by
+  unfold Ar
+  fun_prop
+
+/-- E A_r² ≤ 1 + s²χ (t² ≤ 1), so E|A_r| ≤ n. -/
+lemma integral_abs_Ar_le {s : ℝ} (hs : 0 < sigmaSq s) : ∫ w, |Ar s w| ∂columnLaw ≤ rowN s := by
+  have ht : ∀ x, rotT s x ^ 2 ≤ 1 := fun x => by nlinarith [rot_unit hs x, sq_nonneg (rotN s x)]
+  have hT2 : Integrable (fun x => rotT s x ^ 2) γ :=
+    integrable_bounded ((measurable_rotT s).pow_const 2).aestronglyMeasurable fun x => by
+      rw [abs_of_nonneg (sq_nonneg _)]
+      exact ht x
+  have hc : Integrable (fun x => 2 * s * rotT s x * Real.tanh (H x)) γ :=
+    integrable_bounded (B := |2 * s|) (by fun_prop) fun x => by
+      have h1 := mul_le_mul (abs_rot_le hs x).1 (abs_tanh_le_one (H x)) (abs_nonneg _) zero_le_one
+      rw [abs_mul, abs_mul]
+      nlinarith [abs_nonneg (2 * s), abs_nonneg (rotT s x), abs_nonneg (Real.tanh (H x))]
+  have i₁ : Integrable (fun w : ℝ × ℝ => rotT s w.1 ^ 2 * w.2 ^ 2) columnLaw := hT2.mul_prod integrable_sq_gaussian
+  have i₂ : Integrable (fun w : ℝ × ℝ => 2 * s * rotT s w.1 * Real.tanh (H w.1) * w.2) columnLaw :=
+    hc.mul_prod integrable_id_gaussian
+  have i₃ : Integrable (fun w : ℝ × ℝ => s ^ 2 * Real.tanh (H w.1) ^ 2) columnLaw :=
+    ((integrable_tanh_sq continuous_H.measurable).const_mul _).comp_fst γ
+  have hsq : Integrable (fun w => Ar s w ^ 2) columnLaw :=
+    ((i₁.add i₂).add i₃).congr (ae_of_all _ fun w => by
+      simp only [Ar, Pi.add_apply]
+      ring)
+  have hE : ∫ w, Ar s w ^ 2 ∂columnLaw ≤ 1 + s ^ 2 * chi := by
+    rw [integral_congr_ae (ae_of_all _ fun w => show Ar s w ^ 2 = rotT s w.1 ^ 2 * w.2 ^ 2 +
+        2 * s * rotT s w.1 * Real.tanh (H w.1) * w.2 + s ^ 2 * Real.tanh (H w.1) ^ 2 by
+          simp only [Ar]
+          ring),
+      integral_add (f := fun w : ℝ × ℝ => rotT s w.1 ^ 2 * w.2 ^ 2 + 2 * s * rotT s w.1 * Real.tanh (H w.1) * w.2)
+        (i₁.add i₂) i₃, integral_add i₁ i₂,
+      integral_prod_mul (μ := γ) (ν := γ) (fun x => rotT s x ^ 2) fun z => z ^ 2,
+      integral_prod_mul (μ := γ) (ν := γ) (fun x => 2 * s * rotT s x * Real.tanh (H x)) fun z => z,
+      integral_fun_fst (μ := γ) (ν := γ) (fun x => s ^ 2 * Real.tanh (H x) ^ 2), gaussian_sq,
+      integral_id_gaussianReal, integral_const_mul]
+    simp only [probReal_univ, one_smul, mul_one, mul_zero, add_zero, chi]
+    have h1 : ∫ x, rotT s x ^ 2 ∂γ ≤ 1 :=
+      (integral_mono hT2 (integrable_const 1) ht).trans_eq (by simp)
+    linarith
+  have hm : MemLp (Ar s) 2 columnLaw :=
+    (memLp_two_iff_integrable_sq (measurable_Ar s).aestronglyMeasurable).2 hsq
+  exact Real.le_sqrt_of_sq_le ((mean_abs_sq_le hm).trans hE)
+
+/-- **The output ledger (P5e (44))**: f₂ against `finInt` at the true upstream moments, with the allowance
+    tol(n + |α| + |k_⊥|/(2√v₀) + |ℓ₀| + |ℓ₁|) of `two_step.f2_err`. -/
+theorem final_ledger (hA : ApproxBound) {s : ℝ} (hs : s ≠ 0) :
+    |f2 s - ∫ w, finInt s q beta (C s) (Q s) (D s) (F s) (rho s) (S11 s) (k0 s) (kh s) (Q2 s) (mB s) (mN s)
+        w.1 w.2 ∂columnLaw| ≤
+      tol * (rowN s + |disp2 s| + |kperp s| / (2 * Real.sqrt (sigmaSq s)) + |ell0 s| + |ell1 s|) := by
+  have hv := residual_variance_pos hs
+  set c₀ := |disp2 s| + |kperp s| / (2 * Real.sqrt (sigmaSq s)) + |ell0 s| + |ell1 s|
+  have hAr : Integrable (fun w => |Ar s w|) columnLaw :=
+    ((integrable_id_gaussian.abs.comp_snd γ).add (integrable_const |s|)).mono'
+      (measurable_Ar s).abs.aestronglyMeasurable (ae_of_all _ fun w => by
+        rw [Real.norm_eq_abs, abs_abs]
+        refine (abs_add_le _ _).trans (add_le_add ?_ (abs_rowA_le s w.1))
+        rw [abs_mul]
+        exact mul_le_of_le_one_left (abs_nonneg _) (abs_rot_le hv w.1).1)
+  have hh : Integrable (fun w => tol * (|Ar s w| + c₀)) columnLaw := (hAr.add (integrable_const c₀)).const_mul tol
+  have hpt : ∀ w, |f2Int s w - ((Ar s w + disp2 s * Real.tanh (Y s w)) * mixM (mu2 s w) (v2 s + lam2 s w ^ 2) +
+      rotN s w.1 * lam2 s w * mixG (mu2 s w) (v2 s + lam2 s w ^ 2))| ≤ tol * (|Ar s w| + c₀) := fun w => by
+      have hv2 := v2_nonneg s
+      have h1 := mS_gap hA (mu2 s w) (add_nonneg hv2 (sq_nonneg (lam2 s w)))
+      have h2 := kS_gap hA (mu2 s w) (add_nonneg hv2 (sq_nonneg (lam2 s w)))
+      have hα : |disp2 s * Real.tanh (Y s w)| ≤ |disp2 s| := by
+        rw [abs_mul]
+        exact mul_le_of_le_one_right (abs_nonneg _) (abs_tanh_le_one _)
+      have hY : |Ar s w + disp2 s * Real.tanh (Y s w)| ≤ |Ar s w| + |disp2 s| :=
+        (abs_add_le _ _).trans (add_le_add le_rfl hα)
+      have hN := abs_rotN_lam2_le hv w
+      rw [f2Int, show ∀ a b m k M G : ℝ, a * m + b * k - (a * M + b * G) = a * (m - M) + b * (k - G) from
+        fun _ _ _ _ _ _ => by ring]
+      refine (abs_add_le _ _).trans ?_
+      rw [abs_mul, abs_mul]
+      have ht := tol_nonneg
+      nlinarith [mul_le_mul hY h1 (abs_nonneg _) (by positivity), mul_le_mul hN h2 (abs_nonneg _) (by positivity),
+        abs_nonneg (Ar s w + disp2 s * Real.tanh (Y s w)), abs_nonneg (rotN s w.1 * lam2 s w)]
+  have hgap := integral_gap (integrable_f2Int hs) (measurable_finInt s).aestronglyMeasurable hh hpt
+  rw [integral_const_mul, integral_add hAr (integrable_const c₀), integral_const, probReal_univ, one_smul] at hgap
+  rw [f2_eq hs]
+  simp only [finInt_eq]
+  have hn := integral_abs_Ar_le hv
+  have ht := tol_nonneg
+  calc _ ≤ _ := hgap
+    _ ≤ tol * (rowN s + c₀) := mul_le_mul_of_nonneg_left (by linarith) ht
+    _ = _ := by ring
+
+#print axioms row_ledger
+#print axioms column_ledger
+#print axioms final_ledger
 
 end TensorEngine.LearningRateTransfer.Instance

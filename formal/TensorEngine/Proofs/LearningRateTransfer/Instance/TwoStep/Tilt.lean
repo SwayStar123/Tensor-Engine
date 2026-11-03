@@ -178,11 +178,15 @@ theorem tilt {A : ℝ} (hA : 0 ≤ A) (m j : ℝ) {v₀ : ℝ} (hv : 0 < v₀) (
       c * (tiltW 1 A m (σ ^ 2) * (p₀ + b₁ * -(tiltB A (σ ^ 2) * (m * σ)) +
         b₂ * ((tiltB A (σ ^ 2) * (m * σ)) ^ 2 + 1 / tiltD A (σ ^ 2)))) := by
     rw [← integral_quad_tilt hA m σ p₀ b₁ b₂, ← integral_const_mul]
-    exact integral_congr_ae (ae_of_all _ fun z => by simp only [g]; ring)
+    exact integral_congr_ae (ae_of_all _ fun z => by
+      simp only [g]
+      ring)
   have hg₂ : ∫ z, q₂ * g z ∂γ = q₂ * c * (tiltW 1 A m (σ ^ 2) * (1 + 0 * -(tiltB A (σ ^ 2) * (m * σ)) +
       0 * ((tiltB A (σ ^ 2) * (m * σ)) ^ 2 + 1 / tiltD A (σ ^ 2)))) := by
     rw [← integral_quad_tilt hA m σ 1 0 0, ← integral_const_mul]
-    exact integral_congr_ae (ae_of_all _ fun z => by simp only [g]; ring)
+    exact integral_congr_ae (ae_of_all _ fun z => by
+      simp only [g]
+      ring)
   have k₀ : ∫ w : ℝ × ℝ, (p₀ + b₁ * w.1 + b₂ * w.1 ^ 2) * g w.1 * 1 ∂columnLaw =
       ∫ z, (p₀ + b₁ * z + b₂ * z ^ 2) * g z ∂γ :=
     (integral_prod_mul (μ := γ) (ν := γ) (fun z => (p₀ + b₁ * z + b₂ * z ^ 2) * g z) fun _ => (1 : ℝ)).trans
@@ -223,8 +227,10 @@ theorem tilt_identities {A : ℝ} (hA : 0 ≤ A) (m j : ℝ) {v₀ : ℝ} (hv : 
   · simpa using h 1 0 0 0 0
   · simpa using h 0 1 0 0 0
   · simpa using h 0 0 1 0 0
-  · convert h 0 0 0 1 0 using 1 <;> simp [e, v]; ring
-  · convert h 0 0 0 0 1 using 1 <;> simp [e, v]; ring
+  · convert h 0 0 0 1 0 using 1 <;> simp [e, v]
+    ring
+  · convert h 0 0 0 0 1 using 1 <;> simp [e, v]
+    ring
 
 /-! ### Conditioning the row law on x -/
 
@@ -260,8 +266,12 @@ lemma abs_quad_le (p₀ p₁ p₂ p₃ p₄ : ℝ) (w : ℝ × ℝ) :
 lemma integrable_env2 : Integrable (fun w : ℝ × ℝ => 1 + w.1 ^ 2 + w.2 ^ 2) columnLaw :=
   ((integrable_const 1).add (integrable_sq_gaussian.comp_fst γ)).add (integrable_sq_gaussian.comp_snd γ)
 
+lemma continuous_quad (p₀ p₁ p₂ p₃ p₄ : ℝ) : Continuous (quad p₀ p₁ p₂ p₃ p₄) := by
+  unfold quad
+  fun_prop
+
 lemma integrable_quad (p₀ p₁ p₂ p₃ p₄ : ℝ) : Integrable (quad p₀ p₁ p₂ p₃ p₄) columnLaw :=
-  (integrable_env2.const_mul _).mono' (by unfold quad; fun_prop)
+  (integrable_env2.const_mul _).mono' (continuous_quad p₀ p₁ p₂ p₃ p₄).aestronglyMeasurable
     (ae_of_all _ fun w => by simpa only [Real.norm_eq_abs] using abs_quad_le p₀ p₁ p₂ p₃ p₄ w)
 
 lemma abs_gauss_sum_le {ι : Type*} [Fintype ι] (c A : ι → ℝ) (hA : ∀ k, 0 ≤ A k) (y : ℝ) :
@@ -288,8 +298,10 @@ theorem row_moment {ι : Type*} [Fintype ι] {s : ℝ} (hs : s ≠ 0) (c A : ι 
   have hΦ : Integrable Φ (γ.prod columnLaw) := by
     have henv : Integrable (fun y : ℝ × (ℝ × ℝ) => (1 + |y.1|) * (1 + y.2.1 ^ 2 + y.2.2 ^ 2)) (γ.prod columnLaw) :=
       ((integrable_const (1 : ℝ)).add integrable_id_gaussian.abs).mul_prod integrable_env2
-    refine (henv.const_mul ((∑ k, |c k|) * K)).mono' (Continuous.aestronglyMeasurable (by unfold Φ quad; fun_prop))
-      (ae_of_all _ fun y => ?_)
+    have hc : Continuous Φ := by
+      unfold Φ quad
+      fun_prop
+    refine (henv.const_mul ((∑ k, |c k|) * K)).mono' hc.aestronglyMeasurable (ae_of_all _ fun y => ?_)
     rw [Real.norm_eq_abs, abs_mul]
     have hq := (abs_quad_le (p₀ y.1) (p₁ y.1) (p₂ y.1) (p₃ y.1) (p₄ y.1) y.2).trans
       (mul_le_mul_of_nonneg_right (hK y.1) (by positivity))
@@ -300,7 +312,9 @@ theorem row_moment {ι : Type*} [Fintype ι] {s : ℝ} (hs : s ≠ 0) (c A : ι 
   have hrow : ∫ w, quad (p₀ w.1.1) (p₁ w.1.1) (p₂ w.1.1) (p₃ w.1.1) (p₄ w.1.1) (w.1.2, w.2) *
       ∑ k, c k * Real.exp (-(A k * Hplus s w ^ 2)) ∂rowLaw = ∫ y, Φ y ∂(γ.prod columnLaw) := by
     rw [← (measurePreserving_prodAssoc γ γ γ).integral_comp' Φ]
-    exact integral_congr_ae (ae_of_all _ fun w => by simp only [Φ, Hplus_eq]; rfl)
+    exact integral_congr_ae (ae_of_all _ fun w => by
+      simp only [Φ, Hplus_eq]
+      rfl)
   rw [hrow, integral_prod Φ hΦ]
   refine integral_congr_ae (ae_of_all _ fun x => ?_)
   simp only [Φ, Finset.mul_sum]
@@ -361,7 +375,8 @@ def epsInt (s p c qq dd x : ℝ) : ℝ :=
 lemma dT_eq (y : ℝ) : dT y = ∑ j, mixC j * Real.exp (-((mixK j : ℝ) ^ 2 * y ^ 2)) := rfl
 
 lemma dT_sq (y : ℝ) :
-    dT y ^ 2 = ∑ ik : Fin 3 × Fin 3, mixC2 ik.1 ik.2 * Real.exp (-(((mixK ik.1 : ℝ) ^ 2 + (mixK ik.2 : ℝ) ^ 2) * y ^ 2)) := by
+    dT y ^ 2 =
+      ∑ ik : Fin 3 × Fin 3, mixC2 ik.1 ik.2 * Real.exp (-(((mixK ik.1 : ℝ) ^ 2 + (mixK ik.2 : ℝ) ^ 2) * y ^ 2)) := by
   rw [dT_eq, sq, Finset.sum_mul_sum, ← Finset.sum_product']
   refine Finset.sum_congr rfl fun ik _ => ?_
   have hπ0 := Real.sqrt_pos.2 Real.pi_pos
@@ -410,7 +425,9 @@ theorem rho_mix {s : ℝ} (hs : s ≠ 0) :
       linarith [abs_d_le (H x)]) (by positivity)
   rw [integral_congr_ae (ae_of_all _ fun w => show w.2 * d (H w.1.1) * a1 s w * dT (Hplus s w) =
       quad 0 (d (H w.1.1) * (s * Real.tanh (H w.1.1))) (d (H w.1.1)) 0 0 (w.1.2, w.2) *
-        ∑ j, mixC j * Real.exp (-((mixK j : ℝ) ^ 2 * Hplus s w ^ 2)) by rw [← dT_eq, quad, a1]; ring), h]
+        ∑ j, mixC j * Real.exp (-((mixK j : ℝ) ^ 2 * Hplus s w ^ 2)) by
+      rw [← dT_eq, quad, a1]
+      ring), h]
   refine integral_congr_ae (ae_of_all _ fun x => ?_)
   dsimp only
   rw [row_close]
@@ -461,7 +478,9 @@ theorem tau_mix {s : ℝ} (hs : s ≠ 0) :
       nlinarith [abs_nonneg (H x), abs_nonneg x, abs_nonneg (s * Real.tanh (H x))]
   rw [integral_congr_ae (ae_of_all _ fun w => show H w.1.1 * a1 s w * dT (Hplus s w) =
       quad (H w.1.1 * (s * Real.tanh (H w.1.1))) (H w.1.1) 0 0 0 (w.1.2, w.2) *
-        ∑ j, mixC j * Real.exp (-((mixK j : ℝ) ^ 2 * Hplus s w ^ 2)) by rw [← dT_eq, quad, a1]; ring), h]
+        ∑ j, mixC j * Real.exp (-((mixK j : ℝ) ^ 2 * Hplus s w ^ 2)) by
+      rw [← dT_eq, quad, a1]
+      ring), h]
   refine integral_congr_ae (ae_of_all _ fun x => ?_)
   dsimp only
   rw [row_close]
@@ -479,11 +498,21 @@ theorem eps_mix {s : ℝ} (hs : s ≠ 0) :
       linarith [abs_rowA_le s x]) (by positivity)
   rw [integral_congr_ae (ae_of_all _ fun w => show w.1.2 * a1 s w * dT (Hplus s w) =
       quad 0 0 0 (s * Real.tanh (H w.1.1)) 1 (w.1.2, w.2) *
-        ∑ j, mixC j * Real.exp (-((mixK j : ℝ) ^ 2 * Hplus s w ^ 2)) by rw [← dT_eq, quad, a1]; ring), h]
+        ∑ j, mixC j * Real.exp (-((mixK j : ℝ) ^ 2 * Hplus s w ^ 2)) by
+      rw [← dT_eq, quad, a1]
+      ring), h]
   refine integral_congr_ae (ae_of_all _ fun x => ?_)
   dsimp only
   rw [row_close]
   simp only [epsInt, Finset.mul_sum, rowA, H]
   exact Finset.sum_congr rfl fun j _ => by ring
+
+#print axioms tilt
+#print axioms tilt_identities
+#print axioms row_moment
+#print axioms rho_mix
+#print axioms s11_mix
+#print axioms tau_mix
+#print axioms eps_mix
 
 end TensorEngine.LearningRateTransfer.Instance
