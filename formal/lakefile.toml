@@ -22,6 +22,7 @@ name = "TwoStepCert"
 roots = ["TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Quadrature",
          "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Ledger",
          "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Programs",
+         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Sound",
          "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Approx",
          "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.J_col1",
          "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.J_col2",
