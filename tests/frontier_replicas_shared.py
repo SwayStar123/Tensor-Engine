@@ -11,21 +11,32 @@ the file that runs it (`SHARDS`; anything unlisted runs in the main file `test_f
 reduced ones (`REDUCED`, task PRs: every sublayer kind of a block once). Assertions on the full replicas' exact
 configuration are ``full_replica``; their reduced counterparts generate the expectation from the replica's own graph.
 
-The structural bugs the full replicas found, each reproduced by the reduced ones (with the fix reverted, the named test
-fails on them):
-* Muon's flat structure kept the whole-matrix bound over a routed output, so stream gradients and eps grew with the
-  experts (d03493463): the issues and shared-predictions tests (K3's residual streams no longer settle).
-* router nondegeneracy is not coordinatewise: the routers' reads vanish on the joint ray experts = width (91886720d;
-  findings_log 2026-10-14): the issues test.
-* coupled envelopes are returned only if the exact evaluation at them is clean (a3146d55e): the issues test.
-* built shares jumping inside the cone under mHC are read on each axis alone, not off the unsettled iterate
-  (findings_log 2026-10-14): the issues and shared-predictions tests (a refused 40-monomial share).
-* expert granularity trades expert width for count; partial RoPE (8a767bc12): the granularity and partial-RoPE trace
-  tests.
-* positive-eps Sinkhorn, eps derived at the inverse composed depth (c0d931af1, 3b200ba2a): the Sinkhorn test.
-* every instance of a loss is a liveness root; lint had called DeepSeek's layer-0 indexers dead (252caf4bc): the
-  indexer liveness test.
-* the mHC Sinkhorn copied-stream defect is exactly zero only at eps = 0 (06c3ddbba): the shared-predictions test.
+The structural bugs the full replicas found, with the fix reverted by hand in a scratch worktree (2026-11-03; the
+commits cited in earlier drafts are pre-squash branch commits, objects but not ancestors of master; the hash below is
+where the fix first lands on master). Per class: the failing test, reduced / full tier; all fail on both:
+* Muon's flat structure kept the whole-matrix bound over a routed output (83a2153bf, rulelang form 956453e05):
+  `test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-muon]`.
+* router nondegeneracy is not coordinatewise, the joint ray experts = width (83a2153bf; findings_log 2026-10-14;
+  revert: `_vanishing_ray` on axes alone): the same test.
+* coupled envelopes are returned only if their exact evaluation is clean (83a2153bf; revert: `_at_returned_rules`
+  always returns them): the same test.
+* built shares jumping inside the cone are read on each axis alone (83a2153bf; revert: `INTERIOR_SWEEPS` unbounded and
+  no per-axis read): `test_replica_issues_...[deepseek_v4-adam]` (the 40-monomial share).
+* positive-eps Sinkhorn, eps at the inverse composed depth (83a2153bf; revert: eps width-constant):
+  `test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[deepseek_v4-adam]`.
+* every instance of a loss is a liveness root (b40ff1fcf; revert: last instance only):
+  `test_every_layers_indexer_is_live_through_its_own_objective` (V4 and V4.1).
+* the Sinkhorn copied-stream defect is zero only at eps = 0 (83a2153bf; revert: eps > 0 copied as exact):
+  `test_shared_parameters_have_the_frozen_full_predictions[deepseek_v4/adam]` (full tier:
+  `test_derived_predictions_are_frozen`).
+  Reverting only `Sinkhorn.fixed_sums` (eps = 0 condition) fails no replica test, reduced or full.
+* expert granularity and partial RoPE (83a2153bf) are replica-model features, not engine rules: model-level reverts
+  (granularity ignored; RoPE on the whole head) fail `test_every_advertised_replica_axis_changes_the_model` and
+  `test_deepseek_attention_partial_rope_logits_and_output_match_reference`, which do not read the tier's trace. NOT
+  reproduced: the engine's granularity fan rule (`constants.py`) was not reverted, so the reduced replicas' coverage
+  of it is unverified.
+Transitions the reduced replicas drop, covered by the full tier only: V4's MoE after HCA (`hca_moe=False`) and K3's
+KDA -> KDA stacking (`kda_layers=1`); no reduced test fails for either.
 Only the full block reproduces the size-driven blow-ups (normal-form Cartesian choices, 200-sweep coupled envelopes),
 so the full tier runs at every integration train."""
 import re

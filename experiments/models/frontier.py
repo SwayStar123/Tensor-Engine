@@ -1,6 +1,7 @@
 """The frontier replicas (`experiments.frontier_check`'s registry): DeepSeek-V4, DeepSeek-V4.1-Flash, Kimi K3; and their
 reduced forms (`REDUCED`): every sublayer kind of a block once (K3: 1 KDA + 1 MLA layer; V4: CSA, MoE, HCA). V4.1-Flash's
-encoder and decoder blocks already hold each kind once."""
+encoder and decoder blocks already hold each kind once. Dropped, covered by the full tier only: V4's MoE after HCA
+(`hca_moe=False`) and K3's KDA -> KDA stacking (`kda_layers=1`)."""
 from __future__ import annotations
 
 from experiments.frontier_check import Replica
