@@ -442,6 +442,7 @@ python -m experiments.coord_check --axis depth
 
 ```bash
 python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change
+python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean" --replicas reduced  # task-PR tier
 python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: the merge gate
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
@@ -451,16 +452,34 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
 
-On 4 cores in a 14 GB memory cgroup the full suite with the Lean tests takes ~80 min at `-n 4` (peak 11.9 GB of
-anonymous memory over all workers); the fast tier ~12 min. `--dist loadfile` runs each file on one worker, so module
+The suite is CPU-bound; the rulecheck attribute corpus is built once per run, on every core,
+and shared by the workers through `tests/disk_cache.py`. `--dist loadfile` runs each file on one worker, so module
 fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one worker and never overlap, and work units
 go out longest first by `tests/file_times.json`. It needs pytest-xdist (in the `dev` extra). Each worker's intra-op
 threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale
 per-user temp directory. The markers only select tests; an unmarked run executes everything (`tests/conftest.py` lists
 them): `lean` runs `lake`, `slow` takes more than about 10 s.
+`--replicas full|reduced` (default `full`; the header prints it) picks the frontier replicas the replica tests derive:
+task PRs run `reduced` (every sublayer kind of a block once, `experiments.models.frontier.REDUCED`; the structural bug
+classes are listed in `tests/frontier_replicas_shared.py`), integration trains `full`. `full_replica` tests assert the
+full replicas' exact configuration and skip under `reduced`.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
-tests run when `lake` is on PATH and are skipped otherwise. After editing a claim, run
+tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; instead fetch the
+Mathlib cache and the build of the nearest published ancestor commit, then `lake build` rebuilds only what changed
+(Lake checks each module's source, imports and toolchain hashes, so a restored artifact is never trusted for a changed
+input):
+
+```bash
+python tools/lean_cache.py fetch      # once per VM / checkout (Mathlib cache + project build)
+python tools/lean_cache.py publish    # after a full `lake build` of a master commit: share it as lean-cache/<platform>/<commit>
+```
+
+Published builds are commits on branches `lean-cache/<platform>/<commit>` of `origin`, for master commits only, each
+chained to the previous one so a publish uploads only changed artifacts; a build is restored only on its own platform.
+Cloud sessions cannot delete branches: prune old ones from a local checkout.
+
+After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.
 
 Design principles and the full project brief: [`CLAUDE.md`](CLAUDE.md).

@@ -11,7 +11,8 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
 from tensor_engine.exponents import Affine, Var
-from tensor_engine.lp import exact_dual, farkas_support
+from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
+                              violated)
 from tensor_engine.model_zoo.models import mlp, transformer
 
 F = Fraction
@@ -22,6 +23,23 @@ def _rows(rows):
     """'sum coef * var <= bound' over the width axis, as the rows of `solve._build` (expr <= 0)."""
     return [(Affine(Mono.of(width=-bound), tuple((v, F(c)) for v, c in coefs.items())), f"row {k}")
             for k, (coefs, bound) in enumerate(rows)]
+
+
+def test_violated_rows_are_the_rows_dot_finds_violated():
+    """`violated` (integers over the point's common denominator) agrees with `dot` and Fraction comparison, rows with
+    fractional coefficients, integer entries and bounds within 1/1000 of the value included."""
+    rng = random.Random(0)
+    for _ in range(3000):
+        n = rng.randint(1, 8)
+        point = [rng.choice([F(rng.randint(-50, 50), rng.randint(1, 1000)), rng.randint(-3, 3)]) for _ in range(n)]
+        rows = []
+        for _ in range(rng.randint(0, 6)):
+            form = {i: rng.choice([F(rng.randint(-3, 3)), F(rng.randint(-9, 9), rng.randint(1, 7))])
+                    for i in rng.sample(range(n), rng.randint(0, n))}
+            rows.append((form, dot(form, point) + rng.choice([0, F(1, 1000), -F(1, 1000), F(rng.randint(-3, 3), 7)])))
+        expected = [r for r, (form, bound) in enumerate(rows) if dot(form, point) > bound]
+        assert list(violated(rows, point)) == expected
+        assert satisfies(rows, point) == (not expected)
 
 
 def test_lexicographic_maximum_of_a_small_lp():
@@ -151,6 +169,101 @@ def test_memo_hit_on_an_infeasible_solve_names_its_own_rows(with_desideratum):
                 solve._solve_axis(rows, [A, B], [A, B], "width", {}, desiderata)
             conflicts.append(set(raised.value.conflict.rows))
         assert conflicts == [{"first a <= -1", "first a >= 1"}, {"second a <= -1", "second a >= 1"}]
+    finally:
+        solve._solve_memo.reset(token)
+
+
+def _lexmax_fresh(*args):
+    """`_lexicographic_max` outside any memo: (solution, last solve's values, certificates)."""
+    point, certificates = [], []
+    memo_token, token = solve._solve_memo.set(None), solve._solve_certificates.set(certificates)
+    try:
+        return solve._lexicographic_max(*args, point), point, certificates
+    finally:
+        solve._solve_certificates.reset(token)
+        solve._solve_memo.reset(memo_token)
+
+
+def test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses():
+    """Inside `derive`'s memo an equal LP returns what a fresh solve does (solution, ``point``, certificate) in
+    containers of its own; a change of any input the solve reads is a new entry, again equal to a fresh solve."""
+    rows = _rows([({A: 1, B: 1}, 1), ({A: -1}, 0), ({B: -1}, 0), ({C: 1, A: -1}, 2), ({C: -1}, 0)])
+    base = (rows, [A, B, C], [A, B, C], "width", {})
+    variants = [
+        (rows[:-1] + [(rows[-1][0], "renamed")], [A, B, C], [A, B, C], "width", {}),       # a why
+        (rows[:-1] + _rows([({C: -1}, 1)]), [A, B, C], [A, B, C], "width", {}),             # a row
+        (rows, [B, A, C], [A, B, C], "width", {}),                                          # variable numbering
+        (rows, [A, B, C], [B, A, C], "width", {}),                                          # objective order
+        (rows, [A, B, C], [A, B, C], {"width": F(1)}, {}),                                  # axis as rates
+        (rows, [A, B, C], [A, B, C], {"width": F(2)}, {}),                                  # rates
+        (rows, [A, B, C], [A, B, C], "width", {A: F(0)}),                                   # a pin
+        (rows, [A, B, C], [A, B, C], "width", {A: 0}),                                      # its type (it is returned)
+        (rows, [A, B, C], [A, B, C], "width", {A: F(0), B: F(1)}),                          # pin values
+        (rows, [A, B, C], [A, B, C], "width", {B: F(1), A: F(0)}),                          # and their order
+    ]
+    memo, certificates = {}, []
+    memo_token, token = solve._solve_memo.set(memo), solve._solve_certificates.set(certificates)
+    try:
+        for args in [base, base, *variants, *variants]:
+            fresh = _lexmax_fresh(*args)
+            point = []
+            solution = solve._lexicographic_max(*args, point)
+            assert (solution, point, certificates[-1:]) == fresh
+            assert type(solution[A]) is type(fresh[0][A])
+            solution[A] += 1                     # a caller's changes reach neither the memo nor a later hit
+            certificates[-1].point[0] += 1
+            certificates[-1].rows[0][0][0] += 1
+            certificates[-1].steps[0][1].clear()
+        assert len([key for key in memo if key[0] == "lexmax"]) == 1 + len(variants)
+        solve._solve_certificates.set(None)         # (reset with ``token``)
+        assert solve._lexicographic_max(*base) == _lexmax_fresh(*base)[0]      # not certifying: an entry of its own
+        assert len([key for key in memo if key[0] == "lexmax"]) == 2 + len(variants)
+    finally:
+        solve._solve_certificates.reset(token)
+        solve._solve_memo.reset(memo_token)
+
+
+def test_row_forms_are_shared_only_between_equal_index_and_weights():
+    """`_row_forms` in `derive`'s memo equals its computation outside, per (index, weights), and is shared by the
+    expression object; `_exact_rows` is its exact part."""
+    exprs = [expr for expr, _ in _rows([({A: 1, B: F(1, 3)}, 1), ({C: -2}, 0)])] + [Affine(Mono.of(depth=1), ((A, F(1)),))]
+    cases = [([A, B, C], {"width": F(1)}), ([C, B, A], {"width": F(1)}), ([A, B, C], {"width": F(2)}),
+             ([A, B, C], {"width": F(1), "depth": F(1)})]
+    indexed = [({v: i for i, v in enumerate(variables)}, weights) for variables, weights in cases]
+    fresh = [solve._row_forms(exprs, index, weights) for index, weights in indexed]
+    assert len({repr(forms) for forms in fresh}) == len(cases)
+    memo = {}
+    token = solve._solve_memo.set(memo)
+    try:
+        for _ in range(2):
+            assert [solve._row_forms(exprs, index, weights) for index, weights in indexed] == fresh
+        first = solve._row_forms(exprs, *indexed[0])
+        assert all(a is b for a, b in zip(first, solve._row_forms(exprs, *indexed[0])))
+        equal = [Affine(e.const, e.coeffs) for e in exprs]       # equal expressions, other objects: their own rows
+        assert solve._row_forms(equal, *indexed[0]) == first
+        assert all(a is not b for a, b in zip(first, solve._row_forms(equal, *indexed[0])))
+        assert [exact for exact, _ in solve._exact_rows(exprs, *indexed[0])] == [form[0] for form in first]
+    finally:
+        solve._solve_memo.reset(token)
+    assert len([key for key in memo if key[0] == "rows"]) == len(cases)
+
+
+def test_lexicographic_memo_keeps_no_failure_but_the_infeasible_one_names_its_own_rows():
+    """An unbounded solve raises again on a repeat; an infeasible one is remembered (as `_solve_axis` does) and its
+    conflict names the repeat's rows and its constraint set."""
+    token = solve._solve_memo.set({})
+    try:
+        for _ in range(2):
+            with pytest.raises(solve.Unbounded):
+                solve._lexicographic_max(_rows([({A: 1}, 1)]), [A, B], [B], "width", {})
+        conflicts = []
+        for name in ("first", "second"):
+            rows = [(expr, f"{name} {why}") for expr, why in _rows([({A: 1}, -1), ({A: -1}, -1)])]
+            with pytest.raises(solve.Infeasible) as raised:
+                solve._lexicographic_max(rows, [A], [A], "width", {}, None, name)
+            assert name in str(raised.value)
+            conflicts.append(set(raised.value.conflict.rows))
+        assert conflicts == [{"first row 0", "first row 1"}, {"second row 0", "second row 1"}]
     finally:
         solve._solve_memo.reset(token)
 
@@ -784,3 +897,65 @@ def test_exact_dual_of_a_dependent_support_is_basic():
     sets y_1 = 0 and y_0 = -1, so the dual is solved on a basic support: y = (0, 1/1001)."""
     rows = [({0: F(-1)}, F(0)), ({0: F(1001)}, F(1001))]
     assert exact_dual(rows, (), {0: F(1)}, [0.5, 1.5 / 1001]) == {1: F(1, 1001)}
+
+
+def _random_forms(rng, count=40):
+    value = lambda: F(rng.randint(-40, 40), rng.choice([1, 2, 3, 7, 1000]))
+    forms = [{i: value() for i in rng.sample(range(8), rng.randint(0, 6))} for _ in range(count)]
+    return forms, [value() for _ in range(8)]
+
+
+def test_dot_and_combination_equal_the_fraction_sums():
+    rng = random.Random(0)
+    forms, point = _random_forms(rng)
+    for form in forms:
+        assert dot(form, point) == sum(c * point[i] for i, c in form.items())
+    dual = {r: F(rng.randint(0, 9), rng.choice([1, 4, 1000])) for r in range(len(forms))}
+    rows = [(form, F(0)) for form in forms]
+    expected: dict[int, F] = {}
+    for r, y in dual.items():
+        for i, c in forms[r].items():
+            expected[i] = expected.get(i, F(0)) + y * c
+    assert combination(rows, dual) == expected and list(combination(rows, dual)) == list(expected)
+
+
+def test_adjusted_equals_the_fraction_difference():
+    rng = random.Random(1)
+    forms, point = _random_forms(rng)
+    for form in forms:
+        fixed = {i: point[i] for i in rng.sample(range(8), rng.randint(0, 8))}
+        bound = F(rng.randint(-9, 9), rng.choice([1, 3, 1000]))
+        got = adjusted((form, bound), fixed)
+        assert type(got) is F and got == bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)
+
+
+def test_a_polyhedron_built_from_the_row_forms_floats_is_the_one_built_from_its_rows():
+    """`Polyhedron` given `solve._row_forms`'s floats has the matrix, bounds and optima of the one converting the rows."""
+    rng = random.Random(3)
+    variables = [Var("mu", str(k)) for k in range(6)]
+    index = {v: i for i, v in enumerate(variables)}
+    for _ in range(60):
+        exprs = [Affine(Mono.of(width=F(rng.randint(-9, 9), rng.choice([1, 2, 7]))),
+                        tuple((v, F(rng.randint(-5, 5), rng.choice([1, 3, 1000])))
+                              for v in rng.sample(variables, rng.randint(0, 4))))
+                 for _ in range(rng.randint(0, 12))]
+        exprs += [Affine(Mono.of(width=-3), ((v, F(sign)),)) for v in variables for sign in (1, -1)]    # bounded
+        forms = solve._row_forms(exprs, index, {"width": F(1)})
+        rows = [(exact, bound) for exact, bound, *_ in forms]
+        built, given = Polyhedron(rows, 6), Polyhedron(rows, 6, [(floats, bound) for _, _, floats, bound in forms])
+        for name in ("data", "indices", "indptr"):
+            assert np.array_equal(getattr(built._matrix, name), getattr(given._matrix, name))
+        assert np.array_equal(built._upper, given._upper) and built._upper.dtype == given._upper.dtype
+        objective = {i: float(rng.randint(-2, 2)) for i in range(6)}
+        fixed = {i: F(rng.randint(-2, 2)) for i in rng.sample(range(6), rng.randint(0, 2))}
+        first, second = built.maximize(objective, fixed), given.maximize(objective, fixed)
+        assert (first.status, first.value) == (second.status, second.value)
+        for name in ("x", "dual"):
+            assert np.array_equal(getattr(first, name), getattr(second, name))
+
+
+def test_rational_cache_equals_a_fresh_rationalisation_for_every_float():
+    for value in [0.0, -0.0, 1 / 3, 0.1, 2.5, -7.123456, 1e-12, 1e12, np.float64(0.3), np.float64(1 / 7)]:
+        assert rational(value) == F(float(value)).limit_denominator(1000)
+        assert rational(value) == F(float(value)).limit_denominator(1000)       # the cached answer
+    assert rational(1 / 3) != rational(0.1) and rational(0.1) != rational(0.1 + 1e-4)

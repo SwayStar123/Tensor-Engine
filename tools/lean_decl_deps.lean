@@ -47,20 +47,31 @@ open Lean Meta
 
 namespace DeclDeps
 
-/-- The module of a project declaration (TensorEngine.*, PrimCheck*, RuleCheckExe), or none. -/
-def projectModule (env : Environment) (n : Name) : Option Name := do
-  let idx ← env.getModuleIdxFor? n
-  let mod := env.header.moduleNames[idx.toNat]!
-  if (`TensorEngine).isPrefixOf mod || (`PrimCheck).isPrefixOf mod || mod == `RuleCheckExe then some mod else none
+/-- Whether a module is the project's (TensorEngine.*, PrimCheck*, RuleCheckExe). -/
+def isProjectModule (mod : Name) : Bool :=
+  (`TensorEngine).isPrefixOf mod || (`PrimCheck).isPrefixOf mod || mod == `RuleCheckExe
+
+/-- The module of every project declaration (indexing `env.header.moduleNames` per declaration costs ~0.3 ms each and
+    made the dump take over an hour). -/
+abbrev ModuleOf := Std.HashMap Name Name
+
+/-- The module of a project declaration, or none. -/
+def projectModule (moduleOf : ModuleOf) (n : Name) : Option Name := moduleOf[n]?
 
 /-- The project declarations `n` uses directly (in its type or value). -/
-def projectUses (env : Environment) (n : Name) : Array Name :=
+def projectUses (env : Environment) (moduleOf : ModuleOf) (n : Name) : Array Name :=
   match env.find? n with
   | none => #[]
-  | some info => info.getUsedConstantsAsSet.toArray.filter fun c => (projectModule env c).isSome
+  | some info => info.getUsedConstantsAsSet.toArray.filter fun c => (projectModule moduleOf c).isSome
+
+/-- `projectUses` of every project declaration, computed once (each group's searches share it). -/
+abbrev UseTable := Std.HashMap Name (Array Name)
+
+def useTable (env : Environment) (moduleOf : ModuleOf) (project : Array (Name × Name)) : UseTable :=
+  project.foldl (fun table (n, _) => table.insert n (projectUses env moduleOf n)) {}
 
 /-- The project declarations the roots use, transitively (the roots included). -/
-def depClosure (env : Environment) (roots : Array Name) : NameSet := Id.run do
+def depClosure (table : UseTable) (roots : Array Name) : NameSet := Id.run do
   let mut seen : NameSet := {}
   let mut todo : Array Name := roots
   while !todo.isEmpty do
@@ -68,7 +79,7 @@ def depClosure (env : Environment) (roots : Array Name) : NameSet := Id.run do
     todo := todo.pop
     if seen.contains n then continue
     seen := seen.insert n
-    for c in projectUses env n do
+    for c in table.getD n #[] do
       if !seen.contains c then
         todo := todo.push c
   return seen
@@ -97,8 +108,8 @@ def isValueFunction (type : Expr) : MetaM Bool := do
 /-- A function of the evaluator (`evaluator`: its modules): a definition there whose type is a function returning a
     value. Structure fields and instances are data access, not evaluation; constants and literal tables take no
     argument; the exponent algebra's modules are not in `evaluator`. -/
-def isEvaluation (env : Environment) (evaluator : NameSet) (c : Name) : MetaM Bool := do
-  let some mod := projectModule env c | return false
+def isEvaluation (env : Environment) (moduleOf : ModuleOf) (evaluator : NameSet) (c : Name) : MetaM Bool := do
+  let some mod := projectModule moduleOf c | return false
   if !evaluator.contains mod || env.isProjectionFn c || (← isInstance c) then return false
   match env.find? c with
   | some (.defnInfo v) => isValueFunction v.type
@@ -108,8 +119,8 @@ def isEvaluation (env : Environment) (evaluator : NameSet) (c : Name) : MetaM Bo
 /-- Whether the statement of `root` mentions a function of the evaluator (`isEvaluation`). Definitions are expanded
 because a statement may reach the evaluation through a predicate defined elsewhere. `clean` collects constants known
 not to reach it across roots. -/
-def statementUsesModel (env : Environment) (evaluator : NameSet) (root : Name) (clean : IO.Ref NameSet) :
-    MetaM Bool := do
+def statementUsesModel (env : Environment) (moduleOf : ModuleOf) (evaluator : NameSet) (root : Name)
+    (clean : IO.Ref NameSet) : MetaM Bool := do
   let some info := env.find? root | return false
   let mut seen : NameSet := {}
   let mut todo : Array Name := info.type.getUsedConstants
@@ -118,8 +129,8 @@ def statementUsesModel (env : Environment) (evaluator : NameSet) (root : Name) (
     todo := todo.pop
     if seen.contains c || (← clean.get).contains c then continue
     seen := seen.insert c
-    if (projectModule env c).isNone then continue
-    if ← isEvaluation env evaluator c then return true
+    if (projectModule moduleOf c).isNone then continue
+    if ← isEvaluation env moduleOf evaluator c then return true
     match env.find? c with
     | some (.defnInfo v) => todo := todo ++ v.type.getUsedConstants ++ v.value.getUsedConstants
     | some (.opaqueInfo v) => todo := todo ++ v.type.getUsedConstants ++ v.value.getUsedConstants
@@ -133,7 +144,8 @@ def statementUsesModel (env : Environment) (evaluator : NameSet) (root : Name) (
     without a source range and through the definitions `seeThrough` accepts (a definition is not a proof step; the
     theorems its value applies are). A structure's proof field (`h.bound` of a hypothesis bundle) reads a
     hypothesis; it applies no lemma. -/
-def directTheorems (env : Environment) (seeThrough : Name → Bool) (root : Name) : MetaM (Array Name) := do
+def directTheorems (env : Environment) (moduleOf : ModuleOf) (seeThrough : Name → Bool) (root : Name) :
+    MetaM (Array Name) := do
   let some (.thmInfo info) := env.find? root | return #[]
   let mut seen : NameSet := {}
   let mut out : Array Name := #[]
@@ -141,7 +153,7 @@ def directTheorems (env : Environment) (seeThrough : Name → Bool) (root : Name
   while !todo.isEmpty do
     let c := todo.back!
     todo := todo.pop
-    if seen.contains c || c == root || (projectModule env c).isNone || env.isProjectionFn c then continue
+    if seen.contains c || c == root || (projectModule moduleOf c).isNone || env.isProjectionFn c then continue
     seen := seen.insert c
     let ranged := (← findDeclarationRanges? c).isSome
     match env.find? c with
@@ -151,8 +163,8 @@ def directTheorems (env : Environment) (seeThrough : Name → Bool) (root : Name
   return out
 
 /-- `<module> <start line>` of a project declaration with a source range. -/
-def location (env : Environment) (n : Name) : MetaM (Option String) := do
-  let some mod := projectModule env n | return none
+def location (moduleOf : ModuleOf) (n : Name) : MetaM (Option String) := do
+  let some mod := projectModule moduleOf n | return none
   let some ranges ← findDeclarationRanges? n | return none
   return some s!"{mod} {ranges.range.pos.line}"
 
@@ -174,10 +186,20 @@ def dumpDeps : MetaM Unit := do
     for line in (← IO.FS.readFile file).splitOn "\n" do
       if let module :: area@(_ :: _) := line.splitOn " " then
         areaOf := areaOf.insert module.toName (" ".intercalate area)
-  let project := env.constants.map₁.toList.filterMap fun (n, _) => (projectModule env n).map (n, ·)
+  let mut project : Array (Name × Name) := #[]
   let mut byModule : Std.HashMap Name (Array Name) := {}
-  for (n, mod) in project do
-    byModule := byModule.insert mod ((byModule.getD mod #[]).push n)
+  let mut moduleOf : ModuleOf := {}
+  let moduleNames := env.header.moduleNames
+  let moduleData := env.header.moduleData
+  for h : i in [0:moduleNames.size] do
+    let mod := moduleNames[i]
+    if isProjectModule mod then
+      let names := moduleData[i]!.constNames
+      project := project ++ names.map (·, mod)
+      byModule := byModule.insert mod names
+      for n in names do
+        moduleOf := moduleOf.insert n mod
+  let table := useTable env moduleOf project
   -- the roots of every group
   let mut groups : Array String := #[]
   let mut rootsOf : Std.HashMap String (Array Name) := {}
@@ -206,7 +228,7 @@ def dumpDeps : MetaM Unit := do
     let clean ← IO.mkRef ({} : NameSet)
     let mut flagged : Array Name := #[]
     for (root, _) in requestedRoots do
-      if (← statementUsesModel env evaluator root clean) then
+      if (← statementUsesModel env moduleOf evaluator root clean) then
         flagged := flagged.push root
     modelRoots := flagged.qsort (fun a b => a.toString < b.toString)
     if !groups.contains group then
@@ -218,9 +240,9 @@ def dumpDeps : MetaM Unit := do
   let mut users : Std.HashMap Name (Array String) := {}
   for group in groups do
     let roots := rootsOf.getD group #[]
-    for n in depClosure env roots do
+    for n in depClosure table roots do
       reach := reach.insert n ((reach.getD n #[]).push group)
-    for n in depClosure env (roots.foldl (fun acc r => acc ++ projectUses env r) #[]) do
+    for n in depClosure table (roots.foldl (fun acc r => acc ++ table.getD r #[]) #[]) do
       users := users.insert n ((users.getD n #[]).push group)
   let mut out : Array String := #[]
   for (n, mod) in project do
@@ -243,10 +265,10 @@ def dumpDeps : MetaM Unit := do
       expanded := expanded.insert (n, area)
       if !listed.contains n then
         listed := listed.insert n
-        let some here ← location env n | IO.eprintln s!"theorem {n} has no source range"
+        let some here ← location moduleOf n | IO.eprintln s!"theorem {n} has no source range"
         out := out.push (s!"theorem {n} {here} " ++ " ".intercalate (users.getD n #[]).toList)
-      let inArea := fun c => (projectModule env c).bind areaOf.get? == some area
-      for c in ← directTheorems env inArea n do
+      let inArea := fun c => (projectModule moduleOf c).bind areaOf.get? == some area
+      for c in ← directTheorems env moduleOf inArea n do
         if inArea c then
           out := out.push s!"apply {n} {c}"
           todo := todo.push c

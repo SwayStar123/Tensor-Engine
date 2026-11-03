@@ -1,6 +1,8 @@
 """Exact exploration and factorisation of parametric linear programs."""
 from __future__ import annotations
 
+import heapq
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
 from fractions import Fraction
@@ -29,11 +31,17 @@ class _SparseFactorization:
         self.k = k
         self.column_weight = column_weight
         self.rows: list[tuple[int, dict[int, Fraction], Affine]] = []
+        self.pivots: dict[int, int] = {}        # pivot column -> its row's index
 
     def add(self, form: dict[int, Fraction], right: Affine, *, required: bool = False) -> bool:
         row = {column: value for column, value in form.items() if value}
         rhs = right
-        for pivot, existing, existing_rhs in self.rows:
+        # the rows whose pivot the row holds, in row order: a row holds no earlier row's pivot, so eliminating one
+        # brings in only later rows' pivots
+        pending = [self.pivots[column] for column in row if column in self.pivots]
+        heapq.heapify(pending)
+        while pending:
+            pivot, existing, existing_rhs = self.rows[heapq.heappop(pending)]
             factor = row.pop(pivot, None)
             if factor is None:              # the row holds only nonzero entries
                 continue
@@ -42,6 +50,8 @@ class _SparseFactorization:
                     continue
                 updated = row.get(column, Fraction(0)) - factor * value
                 if updated:
+                    if column not in row and column in self.pivots:
+                        heapq.heappush(pending, self.pivots[column])
                     row[column] = updated
                 else:
                     row.pop(column, None)
@@ -54,6 +64,7 @@ class _SparseFactorization:
         scale = row[pivot]
         row = {column: value / scale for column, value in row.items()}
         rhs = _affine_scale(Fraction(1, 1) / scale, rhs)
+        self.pivots[pivot] = len(self.rows)
         self.rows.append((pivot, row, rhs))
         return True
 
@@ -102,8 +113,8 @@ def _regional_map(family: ParametricFamily, parameter: tuple[Fraction, ...],
     tight = [index for index, (form, bound) in enumerate(rows)
              if sum(value * point[i] for i, value in form.items()) == bound]
     candidate_forms = [form for form, _ in equations] + [rows[index][0] for index in tight]
-    column_weight = {column: sum(column in form for form in candidate_forms)
-                     for column in range(len(family.names))}
+    uses = Counter(column for form in candidate_forms for column in form)
+    column_weight = {column: uses[column] for column in range(len(family.names))}
     factorization = _SparseFactorization(len(family.names), len(parameter), column_weight)
     for form, bound in equations:
         factorization.add(form, bound, required=True)

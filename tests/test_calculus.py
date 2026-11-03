@@ -16,6 +16,9 @@ from tensor_engine.update_norms import ADAFACTOR, Clipped
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 
+pytestmark = pytest.mark.usefixtures("one_thread")
+
+
 n = lambda p: Mono.of(width=p)  # noqa: E731
 MATRICES = ("W_in", "W_h1", "W_out")
 

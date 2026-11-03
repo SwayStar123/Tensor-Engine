@@ -187,11 +187,11 @@ class Layer(nn.Module):
 
 
 class K3Block(nn.Module):
-    """3 KDA layers and a Gated-MLA layer (plain residual stream)."""
+    """``kda_layers`` KDA layers and a Gated-MLA layer (plain residual stream)."""
 
-    def __init__(self, d: int, experts: int, granularity: int):
+    def __init__(self, d: int, experts: int, granularity: int, kda_layers: int = 3):
         super().__init__()
-        self.layers = nn.ModuleList([Layer(d, KDA(d), experts, granularity) for _ in range(3)]
+        self.layers = nn.ModuleList([Layer(d, KDA(d), experts, granularity) for _ in range(kda_layers)]
                                     + [Layer(d, GatedMLA(d), experts, granularity)])
 
     def forward(self, x):
@@ -217,11 +217,12 @@ class AttnResLayer(nn.Module):
 
 
 class K3AttnResBlock(nn.Module):
-    """One AttnRes block: 3 KDA layers and a Gated-MLA layer adding into the block's partial sum, pushed at the end."""
+    """One AttnRes block: ``kda_layers`` KDA layers and a Gated-MLA layer adding into the block's partial sum, pushed at
+    the end."""
 
-    def __init__(self, d: int, experts: int, granularity: int):
+    def __init__(self, d: int, experts: int, granularity: int, kda_layers: int = 3):
         super().__init__()
-        self.layers = nn.ModuleList([AttnResLayer(d, KDA(d), experts, granularity) for _ in range(3)]
+        self.layers = nn.ModuleList([AttnResLayer(d, KDA(d), experts, granularity) for _ in range(kda_layers)]
                                     + [AttnResLayer(d, GatedMLA(d), experts, granularity)])
 
     def forward(self, stack):
@@ -232,15 +233,16 @@ class K3AttnResBlock(nn.Module):
 
 
 class KimiK3(nn.Module):
-    """``attnres``: Block Attention Residuals (K3); else a plain pre-norm residual stream."""
+    """``attnres``: Block Attention Residuals (K3); else a plain pre-norm residual stream. ``kda_layers``: delta-rule
+    layers per block (K3: 3; the reduced replica: 1)."""
 
     def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, vocab: int = 256, attnres: bool = True,
-                 granularity: int = 1):
+                 granularity: int = 1, kda_layers: int = 3):
         super().__init__()
         self.attnres = attnres
         self.embed = nn.Embedding(vocab, width)
         block = K3AttnResBlock if attnres else K3Block
-        self.blocks = nn.ModuleList([block(width, experts, granularity) for _ in range(depth)])
+        self.blocks = nn.ModuleList([block(width, experts, granularity, kda_layers) for _ in range(depth)])
         if attnres:
             self.q_out = nn.Parameter(torch.zeros(width))
         self.norm = nn.RMSNorm(width)

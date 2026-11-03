@@ -5,6 +5,7 @@ import pytest
 
 from tests.lean_runner import requires_lean
 from tools import lean_imports
+from tools.lean_import_closure import strip_comments
 from tools.lean_import_graph import import_graph, reverse_dependents
 
 FORMAL = Path(__file__).parents[1] / "formal"
@@ -48,6 +49,15 @@ def test_import_graph_accepts_lean_import_forms(tmp_path: Path):
     assert graph["TensorEngine.Root"] == {
         "TensorEngine.Plain", "TensorEngine.Public", "TensorEngine.Meta", "TensorEngine.All",
     }
+
+
+@pytest.mark.parametrize("source, stripped", [
+    ("a -- b\nc", "a \nc"), ("a /- b -/ c", "a  c"), ("a /- x /- y -/ z -/ b", "a  b"), ("a /-- doc -/ b", "a  b"),
+    ("a -/ b", "a -/ b"), ("a /- -- -/ b", "a  b"), ("-/- x", "-"), ("a /- open", "a "),
+    ("a --", "a "), ("a --- b\nc", "a \nc"),
+])
+def test_strip_comments_handles_nesting_and_line_comments(source, stripped):
+    assert strip_comments(source) == stripped
 
 
 def test_import_graph_ignores_comments_and_reads_multi_module_lines(tmp_path: Path):
@@ -112,6 +122,20 @@ def test_declaration_dump_imports_every_checked_module(tmp_path: Path, monkeypat
     command, kwargs = calls[0]
     assert command[-2:] == ["TensorEngine.ExeOnly", "TensorEngine.Root"]
     assert kwargs == {"cwd": lean_imports.FORMAL, "check": True}
+
+
+def test_external_closure_is_the_cached_union_of_module_closures(tmp_path: Path, monkeypatch):
+    package = tmp_path / ".lake" / "packages" / "dep"
+    package.mkdir(parents=True)
+    for name, text in {"A": "", "B": "import A\n", "C": "import B\nimport D\n", "D": "import A\n", "E": ""}.items():
+        (package / f"{name}.lean").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(lean_imports, "FORMAL", tmp_path)
+    external = lean_imports.External()
+    for _ in range(2):
+        assert external.closure(["C"]) == {"A", "B", "C", "D"}
+        assert external.closure(["D", "E"]) == {"A", "D", "E"}
+        assert external.closure([]) == set()
+    assert external.reduce({"A", "B", "C", "E"}) == ["C", "E"]
 
 
 def test_checker_reports_redundant_project_and_keeps_sole_external_import(tmp_path: Path, monkeypatch):

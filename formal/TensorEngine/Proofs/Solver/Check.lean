@@ -193,11 +193,14 @@ def pruningCheck (baseRows : List Row) (lp : Certificate) (trace : PruningTrace)
 /-! ### Retained exhaustive searches
 
 An enforced desideratum is a union of polyhedra.  The runtime retains the adaptive split tree: each leaf is either
-an ordinary lexicographic certificate for the rows on its path, or a Farkas certificate that the path is empty. -/
+an ordinary lexicographic certificate for the rows on its path, or a Farkas certificate that the path is empty.
+A split is on a group of disjunctions whose `k`-th alternatives differ by one row for every `k` (`shiftedOk`): its
+`k`-th child adds every member's `k`-th alternative, since all members hold exactly where one `k` has all of theirs
+hold (the `k` of least common part). -/
 
 inductive SearchTree where
   | leaf (certificate : Certificate)
-  | split (disjunction : Nat) (children : List SearchTree)
+  | split (group : List Nat) (children : List SearchTree)
 
 structure SearchCertificate where
   rows : List Row
@@ -222,6 +225,29 @@ def lexLE (order : List Nat) (x y : Nat → Rat) : Bool :=
   | [] => true
   | i :: rest => x i < y i || (x i == y i && lexLE rest x y)
 
+/-- `a - b`: its form takes `a`'s value less `b`'s, its bound `a`'s less `b`'s. -/
+def rowShift (a b : Row) : Row := ⟨a.form ++ b.form.map (fun e => (e.1, -e.2)), a.bound - b.bound⟩
+
+/-- Two rows of equal value and bound everywhere. -/
+def sameRow (a b : Row) : Bool := clean (rowShift a b).form == [] && a.bound == b.bound
+
+/-- The group is nonempty without repeats, and every member's alternatives are its first member's shifted by one
+row. -/
+def shiftedOk (ds : List (List Row)) : List Nat → Bool
+  | [] => false
+  | g :: group =>
+      decide (g :: group).Nodup &&
+      match ds[g]? with
+      | none => false
+      | some base => group.all fun d =>
+          match ds[d]? with
+          | none => false
+          | some alts => alts.length == base.length &&
+              (List.zipWith rowShift alts base).all (sameRow · ((List.zipWith rowShift alts base).headD ⟨[], 0⟩))
+
+/-- The `k`-th alternative of disjunction `d` (a missing one reads as the valid row `0 ≤ 0`). -/
+def altRow (ds : List (List Row)) (d k : Nat) : Row := (ds.getD d []).getD k ⟨[], 0⟩
+
 /-- Check the shape of every split and reconstruct every leaf's rows from its root-to-leaf path. -/
 def searchTreeOk (ds : List (List Row)) (pins : List Nat) (pinValues : List (Nat × Rat))
     (objectives : List Nat) :
@@ -232,17 +258,15 @@ def searchTreeOk (ds : List (List Row)) (pins : List Nat) (pinValues : List (Nat
         pinValues.all (fun p => c.at p.1 == p.2) &&
         if c.infeasible.isEmpty then c.order == objectives && check c
         else c.steps.isEmpty && infeasibleOk rows pins c.at c.infeasible
-  | fuel + 1, baseRowCount, remaining, rows, .split d children =>
-      remaining.contains d &&
-        match ds[d]? with
-        | none => false
-        | some alternatives => children.length == alternatives.length &&
-            (List.range alternatives.length).all fun i =>
-              match alternatives[i]?, children[i]? with
-              | some alternative, some child =>
-                  searchTreeOk ds pins pinValues objectives fuel baseRowCount (remaining.erase d)
-                    (rows ++ [alternative]) child
-              | _, _ => false
+  | fuel + 1, baseRowCount, remaining, rows, .split group children =>
+      shiftedOk ds group && group.all remaining.contains &&
+        children.length == (ds.getD (group.headD 0) []).length &&
+          (List.range children.length).all fun k =>
+            match children[k]? with
+            | some child =>
+                searchTreeOk ds pins pinValues objectives fuel baseRowCount (remaining.filter (!group.contains ·))
+                  (rows ++ group.map (altRow ds · k)) child
+            | none => false
 
 def searchHoldsAt (r : Row) (x : Nat → Rat) : Bool := decide (eval r.form x ≤ r.bound)
 
@@ -784,6 +808,143 @@ def wrongPinnedInfeasibleSearch : SearchCertificate where
   result := none
 
 theorem rejects_infeasible_leaf_with_wrong_pin : searchCheck wrongPinnedInfeasibleSearch = false := by decide +kernel
+
+/- Two shifted disjunctions, `x ≤ 0 ∨ y ≤ 0` and `x ≤ 1/2 ∨ y ≤ 1/2`, over the unit box: one split on the pair covers
+their union with two cases (`x ≤ 0, x ≤ 1/2` and `y ≤ 0, y ≤ 1/2`), not four. -/
+def mergedLeaf0 : Certificate where
+  names := ["x", "y"]
+  baseRowCount := 4
+  rows := [⟨[(0, 1)], 1⟩, ⟨[(1, 1)], 1⟩, ⟨[(0, -1)], 0⟩, ⟨[(1, -1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(0, 1)], 1/2⟩]
+  pins := []
+  point := [0, 1]
+  steps := [⟨0, [(4, 1)]⟩, ⟨1, [(1, 1)]⟩]
+
+def mergedLeaf1 : Certificate where
+  names := ["x", "y"]
+  baseRowCount := 4
+  rows := [⟨[(0, 1)], 1⟩, ⟨[(1, 1)], 1⟩, ⟨[(0, -1)], 0⟩, ⟨[(1, -1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(1, 1)], 1/2⟩]
+  pins := []
+  point := [1, 0]
+  steps := [⟨0, [(0, 1)]⟩, ⟨1, [(4, 1)]⟩]
+
+def mergedSearch : SearchCertificate where
+  rows := [⟨[(0, 1)], 1⟩, ⟨[(1, 1)], 1⟩, ⟨[(0, -1)], 0⟩, ⟨[(1, -1)], 0⟩]
+  pins := []
+  pinValues := []
+  objectives := [0, 1]
+  disjunctions := [[⟨[(0, 1)], 0⟩, ⟨[(1, 1)], 0⟩], [⟨[(0, 1)], 1/2⟩, ⟨[(1, 1)], 1/2⟩]]
+  tree := .split [0, 1] [.leaf mergedLeaf0, .leaf mergedLeaf1]
+  result := some [1, 0]
+
+theorem accepts_merged_split : searchCheck mergedSearch = true := by decide +kernel
+
+/- `x ≤ 0 ∨ y ≤ 0` and `x + y ≤ 1/2 ∨ 2y ≤ 1/2` over the unit box: the `k`-th alternatives differ by the
+nonconstant row `y ≤ 1/2` (`clean` cancels `x`), so one split on the pair is exhaustive. -/
+def formShiftLeaf0 : Certificate where
+  names := ["x", "y"]
+  baseRowCount := 4
+  rows := mergedSearch.rows ++ [⟨[(0, 1)], 0⟩, ⟨[(0, 1), (1, 1)], 1/2⟩]
+  pins := []
+  point := [0, 1/2]
+  steps := [⟨0, [(4, 1)]⟩, ⟨1, [(5, 1)]⟩]
+
+def formShiftLeaf1 : Certificate where
+  names := ["x", "y"]
+  baseRowCount := 4
+  rows := mergedSearch.rows ++ [⟨[(1, 1)], 0⟩, ⟨[(1, 2)], 1/2⟩]
+  pins := []
+  point := [1, 0]
+  steps := [⟨0, [(0, 1)]⟩, ⟨1, [(4, 1)]⟩]
+
+def formShiftSearch : SearchCertificate where
+  rows := mergedSearch.rows
+  pins := []
+  pinValues := []
+  objectives := [0, 1]
+  disjunctions := [[⟨[(0, 1)], 0⟩, ⟨[(1, 1)], 0⟩], [⟨[(0, 1), (1, 1)], 1/2⟩, ⟨[(1, 2)], 1/2⟩]]
+  tree := .split [0, 1] [.leaf formShiftLeaf0, .leaf formShiftLeaf1]
+  result := some [1, 0]
+
+theorem accepts_form_shifted_split : searchCheck formShiftSearch = true := by decide +kernel
+
+/- `x ≤ 0 ∨ y ≤ 0` and `y ≤ 1/2 ∨ x ≤ 1/2` are not one shift apart: `(0, 1)` holds both with no common case.  A
+split on the pair with consistent leaves claims max `y` is `1/2`; only `shiftedOk` rejects it. -/
+def unshiftedLeaf0 : Certificate where
+  names := ["x", "y"]
+  baseRowCount := 4
+  rows := mergedSearch.rows ++ [⟨[(0, 1)], 0⟩, ⟨[(1, 1)], 1/2⟩]
+  pins := []
+  point := [0, 1/2]
+  steps := [⟨1, [(5, 1)]⟩, ⟨0, [(4, 1)]⟩]
+
+def unshiftedLeaf1 : Certificate where
+  names := ["x", "y"]
+  baseRowCount := 4
+  rows := mergedSearch.rows ++ [⟨[(1, 1)], 0⟩, ⟨[(0, 1)], 1/2⟩]
+  pins := []
+  point := [1/2, 0]
+  steps := [⟨1, [(4, 1)]⟩, ⟨0, [(5, 1)]⟩]
+
+def unshiftedSearch : SearchCertificate where
+  rows := mergedSearch.rows
+  pins := []
+  pinValues := []
+  objectives := [1, 0]
+  disjunctions := [[⟨[(0, 1)], 0⟩, ⟨[(1, 1)], 0⟩], [⟨[(1, 1)], 1/2⟩, ⟨[(0, 1)], 1/2⟩]]
+  tree := .split [0, 1] [.leaf unshiftedLeaf0, .leaf unshiftedLeaf1]
+  result := some [0, 1/2]
+
+/-- `searchCheck` on a one-split tree with the split's `shiftedOk` conjunct dropped. -/
+def searchCheckUnshifted (s : SearchCertificate) : Bool :=
+  match s.tree, s.result with
+  | .split group children, some result =>
+      s.pins == s.pinValues.map (·.1) && group.all (List.range s.disjunctions.length).contains &&
+        children.length == (s.disjunctions.getD (group.headD 0) []).length &&
+        (List.range children.length).all (fun k => match children[k]? with
+          | some child => searchTreeOk s.disjunctions s.pins s.pinValues s.objectives 1 s.rows.length []
+              (s.rows ++ group.map (altRow s.disjunctions · k)) child
+          | none => false) &&
+        s.rows.all (searchHoldsAt · (result.getD · 0)) && searchDisjOk s.disjunctions (result.getD · 0) &&
+        s.pinValues.all (fun p => result.getD p.1 0 == p.2) && leavesLE s.objectives (result.getD · 0) 2 s.tree
+  | _, _ => false
+
+/-- The control is meaningful: the forged search passes every other conjunct, so the checker is unsound without
+`shiftedOk`. -/
+theorem unshifted_search_passes_all_but_shiftedOk : searchCheckUnshifted unshiftedSearch = true := by decide +kernel
+
+/-- Only `shiftedOk` rejects the wrong claim of `unshiftedSearch`: `searchCheck` is unsound without it. -/
+theorem rejects_merged_split_of_unshifted_disjunctions : searchCheck unshiftedSearch = false := by decide +kernel
+
+/- A split listing `x ≤ 0 ∨ y ≤ 0` twice, with leaves for the repeated rows: sound, but `shiftedOk` asks for no
+repeats. -/
+def repeatedLeaf0 : Certificate where
+  names := ["x", "y"]
+  baseRowCount := 4
+  rows := mergedSearch.rows ++ [⟨[(0, 1)], 0⟩, ⟨[(0, 1)], 0⟩]
+  pins := []
+  point := [0, 1]
+  steps := [⟨0, [(4, 1)]⟩, ⟨1, [(1, 1)]⟩]
+
+def repeatedLeaf1 : Certificate where
+  names := ["x", "y"]
+  baseRowCount := 4
+  rows := mergedSearch.rows ++ [⟨[(1, 1)], 0⟩, ⟨[(1, 1)], 0⟩]
+  pins := []
+  point := [1, 0]
+  steps := [⟨0, [(0, 1)]⟩, ⟨1, [(4, 1)]⟩]
+
+def repeatedSearch : SearchCertificate where
+  rows := mergedSearch.rows
+  pins := []
+  pinValues := []
+  objectives := [0, 1]
+  disjunctions := [[⟨[(0, 1)], 0⟩, ⟨[(1, 1)], 0⟩]]
+  tree := .split [0, 0] [.leaf repeatedLeaf0, .leaf repeatedLeaf1]
+  result := some [1, 0]
+
+theorem repeated_search_passes_all_but_shiftedOk : searchCheckUnshifted repeatedSearch = true := by decide +kernel
+
+theorem rejects_repeated_split_member : searchCheck repeatedSearch = false := by decide +kernel
 
 end Controls
 

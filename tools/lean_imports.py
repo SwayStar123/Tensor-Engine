@@ -183,6 +183,7 @@ class External:
                       for pkg in (FORMAL / ".lake" / "packages").iterdir() for p in pkg.rglob("*.lean")
                       if ".lake" not in p.relative_to(pkg).parts}
         self._imports: dict[str, list[str]] = {}
+        self._closures: dict[str, frozenset[str]] = {}
 
     def imports(self, m: str) -> list[str]:
         if m not in self._imports:
@@ -193,14 +194,18 @@ class External:
                                 if command.public or not module]
         return self._imports[m]
 
+    def _closure_of(self, m: str) -> frozenset[str]:
+        if m not in self._closures:
+            seen, todo = set(), [m]
+            while todo:
+                if (x := todo.pop()) not in seen:
+                    seen.add(x)
+                    todo += self.imports(x)
+            self._closures[m] = frozenset(seen)
+        return self._closures[m]
+
     def closure(self, mods) -> set[str]:
-        seen, todo = set(), list(mods)
-        while todo:
-            m = todo.pop()
-            if m not in seen:
-                seen.add(m)
-                todo += self.imports(m)
-        return seen
+        return set().union(*(self._closure_of(m) for m in mods))
 
     def reduce(self, mods: set[str]) -> list[str]:
         """The modules of `mods` no other module of `mods` imports (transitively): importing them reaches `mods`."""
