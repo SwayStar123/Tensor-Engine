@@ -145,7 +145,7 @@ VARS: dict[str, Callable] = {
     "share": lambda env: rules.built_share(env.a, env.op),
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
 }
-ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "size", "top",
+ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
          "memory", "defect")
 STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),

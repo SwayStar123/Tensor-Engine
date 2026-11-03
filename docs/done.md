@@ -14,6 +14,11 @@
 - **Depth-tied `hyper_residual` (2026-11-02).** Writes read as one vector (`Assumptions.depth_tied`) take the
   coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT, proved on the executed `Ops.hyperUpdate` recursion):
   writes bypassing the stream are rejected at L^-1/2; lint reads their init depth sum.
+- **Attention query counts (2026-11-02).** The keys' and values' gradients read the queries that see each key
+  (`attrs["queries"]`, carried by `KeyRestriction` through `hidden_after` ops: a window's min(w, Q), block causality's
+  Q, top-k's routed max(1, Q k / K) under balanced exposure) and gate their regimes on it; a contraction sums over the
+  union of its gradient readers' pairs (`base.read_pairs`); the frontend records the traced mask's. The five
+  fixed-sequence zoo graphs no longer state them (103 parameters before).
 - **Train 5b merges train 6 (2026-11-02).** Train 6's `coherence_sign` and `netsor` hooks sit beside this train's (new
   primitives keep the conservative defaults); its optimizer callers pass betas per group. A matrix tied across depth
   makes `predicted_rms` refuse the stream's residual sum, so `min_widths` reports a structural refusal first, else that

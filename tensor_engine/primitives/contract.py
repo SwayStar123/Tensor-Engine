@@ -12,10 +12,11 @@ from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
-from ..rulelang import (DX, G, K, ONE_, X, Attr, Change, Else, Expr, Flag, If, Input, Or, Str, Sum, Var, aligned_gain,
-                        claim, present, trained_common)
+from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, aligned_gain, claim, present,
+                        trained_common)
 from .base import (KEYS, POSITION, Dependence, Primitive, UnsupportedFirstStepError, count_attrs, first_step_keys,
                    passes, rescaled)
+from . import softmax
 from .softmax import ScoreClasses
 
 
@@ -28,18 +29,19 @@ INDEPENDENT_ROWS = Stated(
 
 OVER, ALIGNMENT = Var("over_size"), Str("activation_alignment")
 SCORE = dict(a=X, b=Input(1), size=OVER, factor=K)
-KEY_COUNT = Else(Attr("keys"), ONE_)    # the key positions (default: one)
 
 
-def _score_gradient(name: str, other: Expr) -> Expr:
-    """An operand's gradient: the keys' (queries') sum of the score gradient times the other operand."""
-    return claim(name, grad=G, factor=K, count=KEY_COUNT, noise=other,
-                 mean=Sum(other, trained_common(KEY_COUNT, Str("value_independence"))))
+def _score_gradient(name: str, other: Expr, count: Expr) -> Expr:
+    """An operand's gradient: the sum over ``count`` pairs (the keys a query sees for a, the queries that see a key
+    for b) of the score gradient times the other operand."""
+    return claim(name, grad=G, factor=K, count=count, noise=other,
+                 mean=Sum(other, trained_common(count, Str("value_independence"))))
 
 
 class Contract(Primitive):
     kind = "contract"
     assumes = (PRODUCT_CHANGE_MOMENTS,)
+    contracts_pairs = True
     output_factor = True
     bilinear_score = True
 
@@ -55,10 +57,11 @@ class Contract(Primitive):
     @staticmethod
     def contract(graph: Graph, a: Tensor, b: Tensor, over: Dim | tuple[Dim, ...], name: str,
                  scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None,
-                 keys: Mono | None = None, key_count=None) -> Tensor:
+                 keys: Mono | None = None, queries: Mono | None = None, key_count=None) -> Tensor:
         """Scaled inner product of two activations over ``over`` (a suffix of both), e.g. q . k per head, for every
-        (query, key) pair of positions; ``keys``: how the number of key positions grows (default: the graph's
-        ``seq``); ``key_count``: the key positions' finite count expression when it is not the queries'.
+        (query, key) pair of positions; ``keys`` / ``queries``: how the numbers of key and query positions grow
+        (default: the graph's ``seq``; its readers narrow them, `base.read_pairs`); ``key_count``: the key
+        positions' finite count expression when it is not the queries'.
 
         The scale is fused (as in attention kernels): the unscaled product is never a
         tensor of its own. ``scale=None`` makes it a free multiplier for the engine to
@@ -68,7 +71,7 @@ class Contract(Primitive):
         over = graph._suffix(a, as_dims(over))
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
                          factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys,
-                         **count_attrs(key_count))
+                         queries=graph.seq if queries is None else queries, **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
@@ -88,11 +91,12 @@ class Contract(Primitive):
         delta=Sum(present("MUL_DELTA", a=X, da=DX, b=Input(1), db=Change(1)), aligned_gain(OVER, ALIGNMENT), K),
         # dS is treated as independent of the operands' noise (gradient independence); the init beta reading is exact
         # for repeated content only (claims.CONTRACT_BACKWARD_KEYS). Scores S_ij = a_i . b_j over the implicit key
-        # positions: da_i = sum_j dS_ij b_j sums over the keys, db_j = sum_i dS_ij a_i over the queries (coherent once
-        # training correlates dS with b) (claims.CONTRACT_BACKWARD_KEYS / _QUERIES). The other operand's part aligned
-        # with dS: all of it once training correlates dS with it, else a common part of relative size T^-beta/2
-        # (value_independence).
-        backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", Input(1)), _score_gradient("CONTRACT_BACKWARD_QUERIES", X)))
+        # positions: da_i = sum_j dS_ij b_j sums over the keys each query sees, db_j = sum_i dS_ij a_i over the queries
+        # that see each key (coherent once training correlates dS with b) (claims.CONTRACT_BACKWARD_KEYS / _QUERIES).
+        # The other operand's part aligned with dS: all of it once training correlates dS with it, else a common part
+        # of relative size T^-beta/2 (value_independence), T the count of its sum.
+        backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", Input(1), softmax.VISIBLE),
+                  _score_gradient("CONTRACT_BACKWARD_QUERIES", X, softmax.ATTENDING)))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null
 
     def rescaling(self, op):

@@ -68,27 +68,29 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
       (hqa : Upper A r qa σs) (h0 : Nonneg qg ∧ Nonneg kk ∧ Nonneg qa) (K : ℝ)
       (hids : ∀ N : ℝ, 1 ≤ N → qgs N ≤ K * qg N) (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * qa N * qg N)) :
       BwdHyp A r op xs (some ⟨some σs, μ, gr⟩) (some k) a qg [qgs, qgb]
-  | contract {op : OpInfo} {a : Assumptions} {eff k x y : Exp} {xr : List Exp} {p : Option ParamScales}
-      {qg qga qgb kk n qma qmb qx qy : ℝ → ℝ} (hk : op.kind = "contract")
-      (heff : effectiveCount (op.keys.getD one)
-        (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure eff)
-      (hkk : Upper A r kk k) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (op.keys.getD one))
-      (hmb : Upper A r qmb (y.add ((eff.neg).smul (1 / 2)))) (hy : Upper A r qy y)
-      (hma : Upper A r qma (x.add ((eff.neg).smul (1 / 2)))) (hx : Upper A r qx x)
+  | contract {op : OpInfo} {a : Assumptions} {kc qc effK effQ k x y : Exp} {xr : List Exp} {p : Option ParamScales}
+      {qg qga qgb kk nk nq qma qmb qx qy : ℝ → ℝ} (hk : op.kind = "contract") (hkeys : op.keys = some kc)
+      (hqueries : op.queries = some qc)
+      (heffK : effectiveCount kc (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure effK)
+      (heffQ : effectiveCount qc (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure effQ)
+      (hkk : Upper A r kk k) (hnk : ∀ N : ℝ, 1 ≤ N → nk N = N ^ val A r kc)
+      (hnq : ∀ N : ℝ, 1 ≤ N → nq N = N ^ val A r qc)
+      (hmb : Upper A r qmb (y.add ((effK.neg).smul (1 / 2)))) (hy : Upper A r qy y)
+      (hma : Upper A r qma (x.add ((effQ.neg).smul (1 / 2)))) (hx : Upper A r qx x)
       (h0 : Nonneg qg ∧ Nonneg kk ∧ Nonneg qma ∧ Nonneg qmb ∧ Nonneg qx ∧ Nonneg qy) (K : ℝ)
-      (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * (kk N * n N ^ 2 * qg N * qmb N + kk N * n N * qg N * qy N))
-      (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * n N ^ 2 * qg N * qma N + kk N * n N * qg N * qx N)) :
+      (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * (kk N * nk N ^ 2 * qg N * qmb N + kk N * nk N * qg N * qy N))
+      (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * nq N ^ 2 * qg N * qma N + kk N * nq N * qg N * qx N)) :
       BwdHyp A r op (x :: y :: xr) p (some k) a qg [qga, qgb]
-  | attend {op : OpInfo} {a : Assumptions} {ps kx e1 e2 w v : Exp} {xr : List Exp} {p : Option ParamScales}
+  | attend {op : OpInfo} {a : Assumptions} {ps qc e1 e2 w v : Exp} {xr : List Exp} {p : Option ParamScales}
       {f : Option Exp} {qg qgp qgv qv qvm qw qgm D T : ℝ → ℝ} (hk : op.kind = "attend")
-      (hps : op.inputSizes[0]? = some ps) (hkeys : op.keys = some kx)
+      (hps : op.inputSizes[0]? = some ps) (hqueries : op.queries = some qc)
       -- the output has v's dims: out - p counts the value dims dp sums over
       (he1 : effectiveCount (op.outputSize.sub ps) (if a.gradientScale = "training" then "aligned" else "independent")
         = pure e1)
-      (he2 : effectiveCount kx (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure e2)
+      (he2 : effectiveCount qc (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure e2)
       (hv : Upper A r qv v) (hvm : Upper A r qvm (v.add ((e1.neg).smul (1 / 2)))) (hw : Upper A r qw w)
       (Kg : ℝ) (hgm : ∀ N : ℝ, 1 ≤ N → qgm N * N ^ val A r e2 ≤ Kg * qg N)
-      (hD : ∀ N : ℝ, 1 ≤ N → D N = N ^ val A r (op.outputSize.sub ps)) (hT : ∀ N : ℝ, 1 ≤ N → T N = N ^ val A r kx)
+      (hD : ∀ N : ℝ, 1 ≤ N → D N = N ^ val A r (op.outputSize.sub ps)) (hT : ∀ N : ℝ, 1 ≤ N → T N = N ^ val A r qc)
       (h0 : Nonneg qg ∧ Nonneg qv ∧ Nonneg qvm ∧ Nonneg qw ∧ Nonneg qgm) (K : ℝ)
       (hidp : ∀ N : ℝ, 1 ≤ N → qgp N ≤ K * (D N ^ 2 * qg N * qvm N + D N * qg N * qv N))
       (hidv : ∀ N : ℝ, 1 ≤ N → qgv N ≤ K * (T N ^ 2 * qw N * qgm N + T N * qw N * qg N)) :

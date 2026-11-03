@@ -47,12 +47,12 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
   | residualNormalized hk hn hkk hqa h0 K hids hidb =>
     exact slots2 (backward_residual_normalized_sound op hk hn _ g _ _ _ _ a {} out s' h _ _ qg _ _ hg hkk hqa h0 K
       hids hidb)
-  | contract hk heff hkk hn hmb hy hma hx h0 K hida hidb =>
-    exact slots2 (backward_contract_sound hr op hk a _ _ g _ _ heff _ _ {} out s' h _ _ qg _ _ _ _ _ _ hg hkk hn hmb
-      hy hma hx h0 K hida hidb)
-  | attend hk hps hkeys he1 he2 hv hvm hw Kg hgm hD hT h0 K hidp hidv =>
-    exact slots2 (backward_attend_sound hr op hk a _ _ _ _ g _ _ hps hkeys he1 he2 _ _ _ {} out s' h _ _ qg _ _ _ _ _ _
-      hg hv hvm hw (upper_common' hg Kg hgm h0.1) hD hT h0 K hidp hidv)
+  | contract hk hkeys hqueries heffK heffQ hkk hnk hnq hmb hy hma hx h0 K hida hidb =>
+    exact slots2 (backward_contract_sound hr op hk a _ _ _ _ _ g _ _ hkeys hqueries heffK heffQ _ _ {} out s' h _ _ qg
+      _ _ _ _ _ _ _ hg hkk hnk hnq hmb hy hma hx h0 K hida hidb)
+  | attend hk hps hqueries he1 he2 hv hvm hw Kg hgm hD hT h0 K hidp hidv =>
+    exact slots2 (backward_attend_sound hr op hk a _ _ _ _ g _ _ hps hqueries he1 he2 _ _ _ {} out s' h _ _ qg _ _ _ _
+      _ _ hg hv hvm hw (upper_common' hg Kg hgm h0.1) hD hT h0 K hidp hidv)
   | expand hk hin hn h0 K hid =>
     exact slots1 (backward_expand_sound op hk a one _ hin _ g _ _ {} out s' h _ qg _ hg hn h0 K hid)
   | gain hk hw h0 K hid =>
