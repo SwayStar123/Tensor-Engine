@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Tilt
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Mixture
 
 /-! The analytic replacement-error ledger of the two-step certificate (P5e (42)–(44)): from the uniform approximation
 (11), every true moment of `TwoStep` is within a stated allowance of the integral of its erf-mixture integrand at the
@@ -47,7 +48,8 @@ lemma integrable_mul_of_sq {α : Type*} [MeasurableSpace α] {μ : Measure α} {
     (hf : AEStronglyMeasurable f μ) (hf2 : Integrable (fun w => f w ^ 2) μ) (hg : AEStronglyMeasurable g μ)
     (hg2 : Integrable (fun w => g w ^ 2) μ) : Integrable (fun w => f w * g w) μ :=
   (hf2.add hg2).mono' (hf.mul hg) (ae_of_all _ fun w => by
-    rw [Real.norm_eq_abs, abs_mul]
+    change |f w * g w| ≤ f w ^ 2 + g w ^ 2
+    rw [abs_mul]
     nlinarith [sq_abs (f w), sq_abs (g w), sq_nonneg (|f w| - |g w|)])
 
 /-! ### Row-law moments -/
@@ -81,7 +83,8 @@ lemma integrable_VdH2 : Integrable (fun w : (ℝ × ℝ) × ℝ => (w.2 * d (H w
 lemma integrable_a1_sq (s : ℝ) : Integrable (fun w => a1 s w ^ 2) rowLaw :=
   ((integrable_V2.const_mul 2).add (integrable_const (2 * s ^ 2))).mono'
     (Continuous.aestronglyMeasurable (by unfold a1; fun_prop)) (ae_of_all _ fun w => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _), a1]
+      change |a1 s w ^ 2| ≤ 2 * w.2 ^ 2 + 2 * s ^ 2
+      rw [abs_of_nonneg (sq_nonneg _), a1]
       have h := abs_rowA_le s w.1.1
       rw [← sq_le_sq₀ (abs_nonneg _) (abs_nonneg _), sq_abs, sq_abs] at h
       nlinarith [sq_nonneg (w.2 - s * Real.tanh (H w.1.1))])
@@ -90,8 +93,7 @@ lemma integral_VdH2 : ∫ w, (w.2 * d (H w.1.1)) ^ 2 ∂rowLaw = beta := by
   have h := integral_prod_mul (μ := γ.prod γ) (ν := γ) (fun p => d (H p.1) ^ 2) fun v => v ^ 2
   rw [gaussian_sq, mul_one, integral_fun_fst (μ := γ) (ν := γ) (fun x => d (H x) ^ 2)] at h
   simp only [probReal_univ, one_smul] at h
-  rw [← h]
-  exact integral_congr_ae (ae_of_all _ fun w => by ring)
+  exact (integral_congr_ae (ae_of_all _ fun w => by ring)).trans h
 
 lemma integral_H2 : ∫ w, H w.1.1 ^ 2 ∂rowLaw = q := by
   rw [row_fst (fun x => H x ^ 2)]
@@ -116,7 +118,8 @@ lemma integral_a1_sq (s : ℝ) : ∫ w, a1 s w ^ 2 ∂rowLaw = 1 + s ^ 2 * chi :
       (by rw [integral_id_gaussianReal, mul_zero])
   rw [integral_congr_ae (ae_of_all _ fun w => show a1 s w ^ 2 =
       w.2 ^ 2 + 2 * s * Real.tanh (H w.1.1) * w.2 + s ^ 2 * Real.tanh (H w.1.1) ^ 2 by rw [a1]; ring),
-    integral_add (integrable_V2.add hm) ht, integral_add integrable_V2 hm, h0, integral_const_mul,
+    integral_add (f := fun w : (ℝ × ℝ) × ℝ => w.2 ^ 2 + 2 * s * Real.tanh (H w.1.1) * w.2) (integrable_V2.add hm) ht,
+    integral_add integrable_V2 hm, h0, integral_const_mul,
     row_snd (fun v => v ^ 2), gaussian_sq, row_fst (fun x => Real.tanh (H x) ^ 2)]
   simp only [chi, add_zero]
 
@@ -173,13 +176,15 @@ theorem row_ledger (hA : ApproxBound) {s : ℝ} (hs : s ≠ 0) :
     linarith
   · have h := row_gap (integrable_a1_sq s) (by unfold a1; fun_prop) (φ := fun y => d y ^ 2)
       (ψ := fun y => dT y ^ 2) (by fun_prop) (by fun_prop) (B := 1) (ε := tol * (2 + tol))
-      (fun y => by nlinarith [abs_d_le y, d_bounds y, abs_of_nonneg (sq_nonneg (d y))])
       (fun y => by
-        rw [sq_sub_sq', abs_mul, mul_comm]
-        exact mul_le_mul (hA y).2 ((abs_add_le _ _).trans (by linarith [abs_d_le y, abs_dT_le' hA y]))
-          (abs_nonneg _) ht) s
-    simp only [abs_of_nonneg (sq_nonneg _), integral_a1_sq] at h
-    rw [← s11_mix hs, S11]
+        rw [abs_of_nonneg (sq_nonneg _)]
+        nlinarith [d_bounds y])
+      (fun y => by
+        rw [sq_sub_sq, abs_mul, mul_comm tol]
+        exact mul_le_mul ((abs_add_le _ _).trans (by linarith [abs_d_le y, abs_dT_le' hA y])) (hA y).2
+          (abs_nonneg _) (by positivity)) s
+    simp only [abs_sq, integral_a1_sq] at h
+    rw [s11_mix hs, S11]
     simpa only [p1, mul_pow] using h
   · have h := gap (f := fun w => H w.1.1) (by fun_prop) integrable_H2
     rw [integral_H2, ← tau_mix hs] at h
