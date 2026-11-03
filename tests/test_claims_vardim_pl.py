@@ -7,13 +7,13 @@ degree 1):
   0: W 1                    Z_0, class true                  (Lean h0)
   1: V 1                    Z_1, class true                  (Lean h1)
   2: W^T G(Z_0, Z_1)        Z_2, class false; reverse history instruction 0 (Lean h3)
-  3: W G(Z_2)               Z_3, class true, G(Z_2) = SiLU(Z_2) Z_2; reverse history instruction 2 (Lean h4)
+  3: W G(Z_2)               Z_3, class true, G(Z_2) = act(Z_2) Z_2; reverse history instruction 2 (Lean h4)
 The Lean program's down-projection h2 = U G(h0, h1) is dropped: no later instruction reads it (the last gate reads
 h3 only), so the joint law of the others is unchanged, and the Gauss-Hermite grid of the claim's evaluator
 (`claims/vardim_recursion.py`) has one dimension per instruction. Four gates: `swiglu` (G = SiLU(a) b, the Lean one),
 `biased` (G = SiLU(a) (1 + b), a biased value branch), and `geglu` / `geglu_biased` (the same with the exact erf GELU,
-Lean `VardimPL.gegluSpec`). The Lean gates are odd in b, so Z_2 is symmetric and the Z-dot coefficients of the
-transposed reuse vanish; the biased gates break the symmetry and exercise them.
+Lean `VardimPL.gegluSpec`); the last gate act(Z_2) Z_2 uses the same activation (Lean `gluSpec act`).
+The Lean gates are odd in b, so Z_2 is symmetric and the Z-dot coefficients of the transposed reuse vanish; the biased gates break the symmetry and exercise them.
 
 `LimitModel` cannot express this program (see `test_claims_vardim_real.py`: a transposed forward reuse of a weight on
 its own output is not a graph), so the engine is `GaussianMatrix`, whose ratio convention is `rho = n_out / n_in`
@@ -69,36 +69,56 @@ def _gelu(xp, x):
     return torch.nn.functional.gelu(x, approximate="none")
 
 
-GATES = {"swiglu": lambda xp, a, b: _silu(xp, a) * b, "biased": lambda xp, a, b: _silu(xp, a) * (1 + b),
-         "geglu": lambda xp, a, b: _gelu(xp, a) * b, "geglu_biased": lambda xp, a, b: _gelu(xp, a) * (1 + b)}
+GATES = {"swiglu": (_silu, 0.0), "biased": (_silu, 1.0), "geglu": (_gelu, 0.0), "geglu_biased": (_gelu, 1.0)}
+
+
+def _gate(gate, xp, a, b):
+    """G(a, b) = act(a) (bias + b), the first gate."""
+    act, bias = GATES[gate]
+    return act(xp, a) * (bias + b)
+
+
+def _glu(gate, xp, z):
+    """act(z) z, the last gate: the activation of the gate, as `Spec` `gluSpec act` of the Lean witness."""
+    return GATES[gate][0](xp, z) * z
 
 
 def _program(gate):
     ones = lambda u: np.ones(len(u))
     return Program(source={0: False, 1: False}, target={0: True, 1: True},
                    instructions=(Instruction(0, False, 1.0, ones), Instruction(1, False, 1.0, ones),
-                                 Instruction(0, True, 1.0, lambda u: gate(np, u[:, 0], u[:, 1])),
-                                 Instruction(0, False, 1.0, lambda u: _silu(np, u[:, 2]) * u[:, 2])))
+                                 Instruction(0, True, 1.0, lambda u: _gate(gate, np, u[:, 0], u[:, 1])),
+                                 Instruction(0, False, 1.0, lambda u: _glu(gate, np, u[:, 2]))))
 
 
 def _zero(xp, z):
     return 0 * z
 
 
-STATISTICS = {
-    "gate": Statistic(lambda u: _silu(np, u[..., 2]) * u[..., 2], lambda xp, z2: _silu(xp, z2) * z2,
-                      lambda xp, z0, z3: 0 * z0, (0,)),
-    "energy_false": Statistic(lambda u: u[..., 2] ** 2, lambda xp, z2: z2 ** 2, lambda xp, z0, z3: 0 * z0, (0,)),
-    "energy_true": Statistic(lambda u: u[..., 3] ** 2, _zero, lambda xp, z0, z3: z3 ** 2, (1,)),
-    "cross": Statistic(lambda u: u[..., 0] * u[..., 3], _zero, lambda xp, z0, z3: z0 * z3, (1,)),
-}
-CELLS = [(g, s) for g in GATES for s in STATISTICS]
-COMPARISONS = sum(len(STATISTICS[s].classes) for _, s in CELLS)
+CLASSES = {"gate": (0,), "energy_false": (0,), "energy_true": (1,), "cross": (1,)}
+
+
+def _statistics(gate):
+    """The statistics of the gate's program (`gate` and the later rows depend on its activation)."""
+    return {
+        "gate": Statistic(lambda u: _glu(gate, np, u[..., 2]), lambda xp, z2: _glu(gate, xp, z2),
+                          lambda xp, z0, z3: 0 * z0, CLASSES["gate"]),
+        "energy_false": Statistic(lambda u: u[..., 2] ** 2, lambda xp, z2: z2 ** 2, lambda xp, z0, z3: 0 * z0,
+                                  CLASSES["energy_false"]),
+        "energy_true": Statistic(lambda u: u[..., 3] ** 2, _zero, lambda xp, z0, z3: z3 ** 2,
+                                 CLASSES["energy_true"]),
+        "cross": Statistic(lambda u: u[..., 0] * u[..., 3], _zero, lambda xp, z0, z3: z0 * z3, CLASSES["cross"]),
+    }
+
+
+STATISTICS = {gate: _statistics(gate) for gate in GATES}
+CELLS = [(g, s) for g in GATES for s in CLASSES]
+COMPARISONS = sum(len(CLASSES[s]) for _, s in CELLS)
 
 
 def _certified(gate, statistic, nodes=NODES, rho=RHO):
-    psi = STATISTICS[statistic].psi
-    program = _program(GATES[gate])
+    psi = STATISTICS[gate][statistic].psi
+    program = _program(gate)
     return np.array([NETSOR_MASTER_VARDIM_REAL_PL.evaluate(program=program, rho=rho, c=c, psi=psi, nodes=nodes)
                      for c in (False, True)])
 
@@ -126,10 +146,10 @@ def _engine_means():
         ones = torch.ones(PARTICLES, 1, dtype=D)
         z0, p0 = w.apply(ones, {})
         z1, p1 = v.apply(ones, {})
-        z2, p2 = w.apply_t(torch.cat([gate(torch, z0, z1) for gate in GATES.values()], 1), par_generic(p0, p1))
-        z3, _ = w.apply(_silu(torch, z2) * z2, par_generic(p2))
+        z2, p2 = w.apply_t(torch.cat([_gate(g, torch, z0, z1) for g in GATES], 1), par_generic(p0, p1))
+        z3, _ = w.apply(torch.cat([_glu(g, torch, z2[:, k:k + 1]) for k, g in enumerate(GATES)], 1), par_generic(p2))
         out.append([[(s.false(torch, z2[:, k:k + 1]).mean().item(), s.true(torch, z0, z3[:, k:k + 1]).mean().item())
-                     for s in STATISTICS.values()] for k in range(len(GATES))])
+                     for s in STATISTICS[g].values()] for k, g in enumerate(GATES)])
     return dict(zip(GATES, np.array(out).mean(0)))   # gate -> (statistic, class)
 
 
@@ -139,23 +159,23 @@ def _delta_variance(gate, statistic):
     Engine (`GaussianMatrix`) on this program: class true coordinates (u, v, xi) iid N(0, 1), Z_0 = u, Z_1 = v and
     g = G(u, v); class false Z_2 = h + kappa with h iid N(0, rho M2) (M2 = mean g^2) and
     kappa = rho mean(u g) / mean(u^2)
-    (Z-dot on the unit leaf u of the first use of W), X_2 = SiLU(Z_2) Z_2; Z_3 = u p + s xi + beta g with p = mean X_2,
+    (Z-dot on the unit leaf u of the first use of W), X_2 = act(Z_2) Z_2; Z_3 = u p + s xi + beta g with p = mean X_2,
     s^2 = mean X_2^2 - p^2 (Z-hat conditioned on the vector W applied before) and beta the slope of the regression of
     X_2 on h with an intercept (Z-dot). Each mean is perturbed by an offset; the gradient at 0 is the influence of that
     mean, its covariance (quadrature) the summands' covariance.
     """
-    stat, gate_fn = STATISTICS[statistic], GATES[gate]
+    stat = STATISTICS[gate][statistic]
     z, w = normal_nodes(DELTA_NODES)
     wt = torch.tensor(np.einsum("i,j,k->ijk", w, w, w).ravel(), dtype=D)
     u, v, xi2 = (torch.tensor(a.ravel(), dtype=D) for a in np.meshgrid(z, z, z, indexing="ij"))
     xi, wf = torch.tensor(z, dtype=D), torch.tensor(w, dtype=D)
-    g = gate_fn(torch, u, v)
+    g = _gate(gate, torch, u, v)
 
     def summands(lt, lf):
         m2, su, q = (wt @ g ** 2) + lt[0], (wt @ (u * g)) + lt[1], (wt @ u ** 2) + lt[2]
         h = torch.sqrt(RHO_W * m2) * xi
         z2 = h + RHO_W * su / q
-        x2 = _silu(torch, z2) * z2
+        x2 = _glu(gate, torch, z2)
         false = [stat.false(torch, z2), x2, x2 ** 2, x2 * h, h, h ** 2]   # statistic, then the means X_2 is built from
         mf = [wf @ a + lf[i] for i, a in enumerate(false)]
         out_false, p, q2, mxh, mh, mh2 = mf
@@ -176,19 +196,19 @@ def _delta_variance(gate, statistic):
 
 
 def _compared(statistic, values):
-    return np.asarray(values)[list(STATISTICS[statistic].classes)]
+    return np.asarray(values)[list(CLASSES[statistic])]
 
 
 def _tolerance(gate, statistic):
     tolerance = bonferroni_quantile(COMPARISONS) * np.sqrt(
-        _delta_variance(gate, statistic) / (PARTICLES * SEEDS))[list(STATISTICS[statistic].classes)]
+        _delta_variance(gate, statistic) / (PARTICLES * SEEDS))[list(CLASSES[statistic])]
     assert (tolerance >= 100 * QUADRATURE_ERROR).all(), tolerance
     return tolerance
 
 
 @pytest.mark.parametrize("gate,statistic", CELLS)
 def test_engine_gaussian_matrix_reproduces_the_certified_values(gate, statistic):
-    index = list(STATISTICS).index(statistic)
+    index = list(CLASSES).index(statistic)
     difference = np.abs(_compared(statistic, _engine_means()[gate][index] - _certified(gate, statistic)))
     tolerance = _tolerance(gate, statistic)
     assert (difference <= tolerance).all(), (difference, tolerance)
@@ -198,7 +218,7 @@ def test_engine_gaussian_matrix_reproduces_the_certified_values(gate, statistic)
 @pytest.mark.parametrize("wrong", [SQUARE, INVERTED], ids=["square", "inverted"])
 def test_the_wrong_ratio_is_discriminated(gate, wrong):
     """Every statistic of the gate, at the wrong ratio, leaves the engine's tolerance by DISCRIMINATION."""
-    for statistic in STATISTICS:
+    for statistic in CLASSES:
         gap = np.abs(_compared(statistic, _certified(gate, statistic, rho=wrong) - _certified(gate, statistic)))
         ratio = gap / _tolerance(gate, statistic)
         assert ratio.max() >= DISCRIMINATION, (statistic, ratio)
