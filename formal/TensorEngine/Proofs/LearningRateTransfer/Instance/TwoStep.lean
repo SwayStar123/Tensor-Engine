@@ -33,7 +33,7 @@ def rho (s : ℝ) : ℝ := ∫ w, w.2 * d (H w.1.1) * p1 s w ∂rowLaw
 /-- S₁₁ = E[p₁²]. -/
 def S11 (s : ℝ) : ℝ := ∫ w, p1 s w ^ 2 ∂rowLaw
 
-/-- ω = S₁₁ − ϱ²/β (19). -/
+/-- ω = S₁₁ − ϱ²/β (19); the law is the limit only where ω > 0 (the pivot of instruction 15). -/
 def omega (s : ℝ) : ℝ := S11 s - rho s ^ 2 / beta
 
 /-- τ = E[H p₁]. -/
