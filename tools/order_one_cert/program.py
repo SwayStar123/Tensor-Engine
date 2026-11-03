@@ -313,11 +313,47 @@ def _plane(f, n: int, jet_x: bool) -> Program:
     return b.prog, [b.mul(o, pdf) for o in outs]
 
 
-def swap_var(prog: Program, i: int) -> Program:
-    """The program with the variable and param i exchanged (`swapVar`): its jets in the variable are the original's
-    derivatives in param i."""
-    ins = [("param", i) if x == ("var",) else ("var",) if x == ("param", i) else x for x in prog[0]]
-    return ins, prog[1]
+def deriv_prog(prog: Program, wide: list[int]) -> Program:
+    """`derivProg`: the program followed by its forward-mode tangents in each param of `wide`; its outputs are
+    ∂_i out_k for i in wide (in order), k over the outputs (a zero tangent is the slot `rat 0`)."""
+    b = Builder()
+    val: list = []
+    for ins in prog[0]:
+        val.append(b.emit(ins[0], *(val[a] for a in ins[1:])) if ins[0] in UNARY + BINARY else b.emit(*ins))
+    zero = b.rat(0)
+    outs = []
+    for i in wide:
+        tan: list = []
+        for k, ins in enumerate(prog[0]):
+            args = ins[1:] if ins[0] in UNARY + BINARY else ()
+            tan.append(_tangent(b, ins, val[k], [val[j] for j in args], [tan[j] for j in args], i))
+        outs += [zero if tan[k] is None else tan[k] for k in prog[1]]
+    return b.prog, outs
+
+
+def _tangent(b: Builder, ins: tuple, v: int, a: list, ta: list, i: int) -> Optional[int]:
+    """The tangent in param i of one instruction (None for zero) from its value slot v and its arguments' slots."""
+    op = ins[0]
+    if op == "param":
+        return b.rat(1) if ins[1] == i else None
+    if op in ("rat", "pi", "var") or all(t is None for t in ta):
+        return None
+    if op in ("add", "sub"):
+        if ta[1] is None:
+            return ta[0]
+        if ta[0] is None:
+            return ta[1] if op == "add" else b.neg(ta[1])
+        return b.emit(op, ta[0], ta[1])
+    if op == "mul":
+        terms = [b.mul(ta[0], a[1]) if ta[0] is not None else None, b.mul(a[0], ta[1]) if ta[1] is not None else None]
+        terms = [x for x in terms if x is not None]
+        return terms[0] if len(terms) == 1 else b.add(*terms)
+    t = ta[0]
+    g1 = {"neg": lambda: None, "sq": lambda: b.mul(b.rat(2), a[0]), "inv": lambda: b.neg(b.sq(v)),
+          "sqrt": lambda: b.mul(b.rat(Fraction(1, 2)), b.inv(v)), "exp": lambda: v,
+          "tanh": lambda: b.sub(b.rat(1), b.sq(v)),
+          "erf": lambda: b.mul(b.mul(b.rat(2), b.inv(b.sqrt(b.pi()))), b.exp(b.neg(b.sq(a[0]))))}[op]()
+    return b.neg(t) if op == "neg" else b.mul(g1, t)
 
 
 TWO_STEP_DEFS = {
