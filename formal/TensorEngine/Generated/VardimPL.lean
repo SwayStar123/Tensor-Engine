@@ -8,7 +8,7 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- p7c Theorem 1 on the shipped evaluator, for vector-only, moment-free programs with no initial arrays (the first input is the constant f0 1); empirical class-averaged moments, natural q: if the nonlinearities satisfy p7c (1.1), |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such as SiLU(a) b allowed), with arbitrary matrix reuse and transposes and biases |f_k(0)| <= B, there are constants M k q such that at every width profile with class sizes in [nu, R nu] (nu >= 1, R >= 1) every instruction's empirical moment (1/n) sum_i |h_i^k|^q is integrable with mean <= M k q, for every order q. M does not depend on the widths. Proof: clip every argument at K, bound the clipped (Lipschitz, constant L(1+2K)^p) program by Gaussian Poincare on the operator-norm event plus the complement tail, bound the clipping defect by earlier instructions' moments only, take K = t^(1/2a) and integrate the tail (layer cake). NOT covered: initial arrays, scalar instructions or moment feedback into nonlinearities, per-coordinate bounds E|h_i^k|^q (p7c 1.5), real q, normalisation layers (RMSNorm / LayerNorm need moment feedback).
+/-- p7c Theorem 1 on the shipped evaluator, for vector-only, moment-free programs with no initial arrays (the first input is the constant f0 1); empirical class-averaged moments, natural q: if the nonlinearities satisfy p7c (1.1), |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such as SiLU(a) b allowed), with arbitrary matrix reuse and transposes and biases |f_k(0)| <= B, there are constants M k q such that at every width profile with class sizes in [nu, R nu] (nu >= 1, R >= 1) every instruction's empirical moment (1/n) sum_i |h_i^k|^q is integrable with mean <= M k q, for every order q. M does not depend on the widths. Proof: clip every argument at K, bound the clipped (l1-Lipschitz, constant L(1+2K)^p) program by Gaussian Poincare on the operator-norm event plus the complement tail, bound the clipping defect by earlier instructions' moments only, take K = t^(1/2a) and integrate the tail (layer cake). NOT covered: initial arrays, scalar instructions or moment feedback into nonlinearities, per-coordinate bounds E|h_i^k|^q (p7c 1.5), real q, normalisation layers (RMSNorm / LayerNorm need moment feedback).
     Used by: Research infrastructure for round D's real-ratio master theorem for pseudo-Lipschitz nonlinearities and tests (SwiGLU / GEGLU, GELU / tanh with W^T reuse); no engine rule consumes it yet.. -/
 def uniform_moments_pl_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L B R : ℝ} {p : ℕ},
@@ -17,15 +17,15 @@ def uniform_moments_pl_identity : Prop :=
       Integrable (fun W => VardimReal.empMoment S N W k q) (VardimReal.law S N) ∧
         ∫ W, VardimReal.empMoment S N W k q ∂VardimReal.law S N ≤ M k q
 
-/-- Two concrete programs meet every hypothesis of uniform_moments_pl, which is satisfiable (equal class sizes 1 are balanced at R = 1), and so have width-uniform moments at every ratio bound R. SwiGLU-type (model / hidden classes): h0 = W 1, h1 = V 1, h2 = U (SiLU(h0) h1), h3 = W^T (SiLU(h0) h1), h4 = W (SiLU(h3) h3), which reuses W forward, transposed and forward again on the transpose's output; it is pseudo-Lipschitz of degree 1 (L = 2) and Lipschitz for no L. Gram type: h0 = A 1, h1 = A^T ReLU(h0), a Lipschitz (p = 0) transpose-reusing instance.
+/-- Two concrete programs meet every hypothesis of uniform_moments_pl, which is satisfiable (equal class sizes 1 are balanced at R = 1), and so have width-uniform moments at every ratio bound R. SwiGLU-type (model / hidden classes): h0 = W 1, h1 = V 1, h2 = U (SiLU(h0) h1), h3 = W^T (SiLU(h0) h1), h4 = W (SiLU(h3) h3), which reuses W forward, transposed and forward again on the transpose's output; it is pseudo-Lipschitz of degree 1 (L = 2) and of degree 0 for no L. Gram type: h0 = A 1, h1 = A^T ReLU(h0), a Lipschitz (p = 0) transpose-reusing instance.
     Used by: Nondegenerate witnesses for uniform_moments_pl; no engine rule. -/
 def pl_witness_moments_identity : Prop :=
   ∀ R : ℝ,
     VardimReal.PLProgram VardimReal.swigluSpec 5 2 1 ∧
-    (∀ L, ¬ VardimReal.LipschitzProgram VardimReal.swigluSpec 5 L) ∧
+    (∀ L, ¬ VardimReal.PLProgram VardimReal.swigluSpec 5 L 0) ∧
     VardimReal.swigluSpec.mat 3 = VardimReal.swigluSpec.mat 0 ∧ VardimReal.swigluSpec.tr 3 = true ∧
     VardimReal.swigluSpec.mat 4 = VardimReal.swigluSpec.mat 0 ∧ VardimReal.swigluSpec.tr 4 = false ∧
-    VardimReal.LipschitzProgram VardimReal.reluGramSpec 2 1 ∧ VardimReal.Balanced (fun _ : Bool => (1 : ℕ)) 1 1 ∧
+    VardimReal.PLProgram VardimReal.reluGramSpec 2 1 0 ∧ VardimReal.Balanced (fun _ : Bool => (1 : ℕ)) 1 1 ∧
     (∃ M : ℕ → ℕ → ℝ, ∀ (N : Bool → ℕ) (ν : ℝ), VardimReal.Balanced N R ν → ∀ k < 5, ∀ q : ℕ,
       Integrable (fun W => VardimReal.empMoment VardimReal.swigluSpec N W k q)
         (VardimReal.law VardimReal.swigluSpec N) ∧

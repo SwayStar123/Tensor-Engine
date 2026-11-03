@@ -59,7 +59,7 @@ private theorem norm_le_sum_abs {k : ℕ} (u : Fin k → ℝ) : ‖u‖ ≤ ∑ 
 
 variable {C : Type} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
 
-/-- p7c (5.3): the clipped program is Lipschitz with constant `L (1 + 2K)^p`. -/
+/-- p7c (5.3): the clipped program is `ℓ¹`-Lipschitz with constant `L (1 + 2K)^p`. -/
 theorem PLProgram.clipped (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) :
     LipschitzProgram (S.clipped K) T (L * (1 + 2 * K) ^ p) where
   L_nonneg := mul_nonneg P.L_nonneg (by positivity)
@@ -91,6 +91,16 @@ theorem LipschitzProgram.toPL (P : LipschitzProgram S T L) : PLProgram S T (L * 
   calc _ ≤ L * ∑ j, |u j - v j| := P.lipschitz k hk u v
     _ ≤ L * (T * ‖u - v‖) := by gcongr
     _ = _ := by ring
+
+/-- Degree-zero PL (sup-norm gap) is `ℓ¹`-Lipschitz with the same constant. -/
+theorem PLProgram.toLipschitz (P : PLProgram S T L 0) : LipschitzProgram S T L :=
+  ⟨P.L_nonneg, P.momentFree, fun k hk u v => by
+    have := P.L_nonneg
+    calc _ ≤ L * (1 + ‖u‖ + ‖v‖) ^ 0 * ‖u - v‖ := P.pl k hk u v
+      _ ≤ L * ∑ j, |u j - v j| := by
+        rw [pow_zero, mul_one]
+        gcongr
+        exact norm_le_sum_abs (u - v)⟩
 
 /-- A PL program has continuous nonlinearities: near `u₀` it agrees with its Lipschitz clipping. -/
 theorem PLProgram.continuous (P : PLProgram S T L p) :
@@ -589,6 +599,7 @@ theorem prefix_clipping_error_from_predecessor_moments (P : PLProgram S T L p) {
 
 #print axioms clip_lipschitz
 #print axioms PLProgram.clipped
+#print axioms PLProgram.toLipschitz
 #print axioms clipped_bias
 #print axioms LipschitzProgram.toPL
 #print axioms PLProgram.continuous

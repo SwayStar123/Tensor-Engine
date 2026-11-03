@@ -9,8 +9,8 @@ theorem uniform_moments_pl_identity_holds : uniform_moments_pl_identity :=
 
 theorem pl_witness_moments_identity_holds : pl_witness_moments_identity := fun R => by
   obtain ⟨-, -, h3, t3, h4, t4⟩ := VardimReal.swigluSpec_classes
-  exact ⟨VardimReal.swigluSpec_pl, VardimReal.swigluSpec_not_lipschitz, h3, t3, h4, t4,
-    VardimReal.reluGramSpec_lipschitz, by simpa using VardimReal.Balanced.const (C := Bool) le_rfl,
+  exact ⟨VardimReal.swigluSpec_pl, fun L h => VardimReal.swigluSpec_not_lipschitz L h.toLipschitz, h3, t3, h4, t4,
+    VardimReal.reluGramSpec_pl, by simpa using VardimReal.Balanced.const (C := Bool) le_rfl,
     VardimReal.swiglu_uniform_moments R, VardimReal.reluGram_uniform_moments R⟩
 
 theorem lipschitz_program_moments_identity_holds : lipschitz_program_moments_identity :=
