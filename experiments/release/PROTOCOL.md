@@ -151,9 +151,8 @@ false-fail 1–4 %, Δ ≈ 0.65 octaves resolvable with 3 seeds.
 data, tokenizer and tokens per parameter.
 
 **Theory status.** The engine does not imply this. It fixes exponents only.
-- Per `docs/research/per_group_constants.md`, each group's O(1) constant is a task statistic of the model on the
-  data: its residual-weighted curvature spectrum.
-- Those statistics generally differ between architectures, and some DeepSeek groups have no Llama counterpart.
+- Each group's O(1) constant depends on the model and the data. These generally differ between architectures, and
+  some DeepSeek groups have no Llama counterpart.
 - Pre-registered expectation (H0): the transferred constants lose to DeepSeek's own by more than seed noise, and at
   least one role's optimum shifts by ≥ 1 octave.
 - Stated hypothesis (H1, the u-μP intuition): under the unit-scaling gauge (`UnitInit`), the per-role optima are

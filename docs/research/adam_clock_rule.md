@@ -55,7 +55,7 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
   run cannot consistently tell zero mean from an O(D^−½) mean (bounded KL). A history-window mean estimator has error
   (Lh(m + 1)/2) + σ̄√(2ℓ/(Bm)), optimum ~ (σ̄² L ℓ / D)^⅓ (minimax under Lipschitz paths); half-batch differences
   estimate σ² unbiasedly. Intervals crossing a regime boundary should be reported unresolved.
-- **Online scales:** with variable β, γj = 1 − Π βj,r; a stochastic scale observer adds Itô terms
+- **Variable β and observed scales:** with variable β, γj = 1 − Π βj,r; a stochastic scale observer adds Itô terms
   (½ M d[A] − Γ d[W, A], 2V d[C]) that change the limit (exact finite-support check: 0.48185 vs 0.76902 without them).
   κ1 ~ log D flushes inherited momentum over a fixed interval but changes the limit (κ → ∞ turns momentum into SGD
   diffusion) and is not a reset; a drifting mean G ∝ D^−γs leaves m/G → c/(c − γ). Switching an exponent at a
@@ -438,9 +438,8 @@ diffusion $(\eta^2/h)\Gamma$; with $\eta\sim B^{r_B}D^{r_D}$, $\mu\sim B^{p_B}D^
 necessary matching is, componentwise in (B, D), $r+p=(1,-1)$ and $2r+q=(1,-1)$, so $2p-q=(1,-1)$. Matching can fail, in
 which case no joint drift-diffusion scaling exists.
 
-**Not engine rules.** Trajectory transfer, terminal-optimal and anytime targets are distinct; 0.36 belongs in a
-terminal-optimality certificate until interventions identify the mechanism; horizon-free (anytime) schedules are not
-equal to horizon-aware trajectories.
+**Not engine rules.** Trajectory transfer and terminal-optimal targets are distinct; 0.36 belongs in a
+terminal-optimality certificate until interventions identify the mechanism.
 
 **Validation.** Replay the executed optimizer to estimate drift, response and HAC covariance, and emit
 `NO_JOINT_DRIFT_DIFFUSION_SCALING` when the matching equations fail.

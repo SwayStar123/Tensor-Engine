@@ -182,8 +182,7 @@ HEADS_LIMIT = Claim(
                "the moment averages have stable averages (`linprog_limit`) and `netsorGenM_master_frozen` applies. NOT "
                "covered: S → ∞ (the engine's −keys softmax reading assumes spread attention, round-3 engine finding 1; S "
                "fixed here); the number of heads H → ∞ (H fixed; head_dim = n is the width); test functions of degree > 1; "
-               "Adam; non-Gaussian weights; rates; the lr η is the SGD one on every parameter (no per-group constant is "
-               "estimated)."),
+               "Adam; non-Gaussian weights; rates; the lr η is the SGD one on every parameter."),
     terms=(),
     lean_identity=_lean("""
 (∀ y : ℝ, Programs.GenX.Lip (fun f : ℝ => f - y)) ∧

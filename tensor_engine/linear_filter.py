@@ -8,7 +8,7 @@ One tap and one tail is an EMA, heavy ball, Nesterov or Lion's sign argument; se
 finite prefilter adds taps (MARS's correction, `Filter.convolved`). The form is closed under sums, scaling and finite
 prefilters, and so are its second-order statistics under white input: the output's lag autocorrelation is again of
 this form (`Filter.autocorrelation`), and the truncated filter's (state starting at zero) cross-correlations are
-closed form (`Filter.truncated_cross`). `walk.py` consumes both.
+closed form (`Filter.truncated_cross`). `step_correlation` consumes both.
 """
 from __future__ import annotations
 
@@ -114,8 +114,9 @@ class Filter:
 
     def truncated_cross(self, i: np.ndarray, d: np.ndarray) -> np.ndarray:
         """P(i, d) = sum_{m <= i} h_m h_{m+d} (i, d >= 0 broadcast): the inner product of the filter's outputs at steps i
-        and i + d under unit white input, the state starting at zero before step 0 (`walk.filter_gram`). The tails'
-        products sum in closed form: sum_{1 <= m <= i} (r_p r_q)^m = r_p r_q (1 - (r_p r_q)^i) / (1 - r_p r_q)."""
+        and i + d under unit white input, the state starting at zero before step 0 (`step_correlation.filter_gram`).
+        The tails' products sum in closed form: sum_{1 <= m <= i} (r_p r_q)^m = r_p r_q (1 - (r_p r_q)^i) /
+        (1 - r_p r_q)."""
         i, d = np.broadcast_arrays(np.asarray(i, dtype=float), np.asarray(d))
         f = self.taps
         out = np.zeros(i.shape)

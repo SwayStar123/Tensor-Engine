@@ -4,7 +4,7 @@ The shipped `EngineOptimizer` (Adam, Muon; non-sphere group with weight_decay) o
 gradient of a scale-invariant loss (orthogonal to W). Reports mean |W|^2 after burn-in divided by the per-step
 reading eta^2 U_step^2 / (1 - a^2), a = 1 - eta wd, next to the theory's factor K_a = 1 + 2 sum_d a^d rho_d, with
 rho_d from the engine's own momentum filter and correlation map
-(`walk.decay_correlation_factor`). Null: beta = 0 (uncorrelated steps), where the ratio is 1. Three seeds.
+(`step_correlation.decay_correlation_factor`). Null: beta = 0 (uncorrelated steps), where the ratio is 1. Three seeds.
 
     python -m experiments.wd_momentum_equilibrium
 """
@@ -12,8 +12,8 @@ import statistics as st
 
 import torch
 
+from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.walk import decay_correlation_factor
 
 ROWS = COLS = 64
 ETA, ETA_WD = 0.01, 1e-3

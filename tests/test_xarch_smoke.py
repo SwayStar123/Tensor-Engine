@@ -1,6 +1,6 @@
 """CPU smoke tests of the cross-architecture validation suite (experiments/xarch_*.py): every model
 traces through the frontend, gets engine param groups for each preset, and trains a few steps under
-every optimizer arm (tuned and lr-free) with a finite loss."""
+every optimizer arm with a finite loss."""
 import math
 
 import numpy as np
@@ -10,7 +10,6 @@ import torch
 from experiments import xarch_common as X
 from experiments import xarch_transfer
 from experiments.models.lora import add_lora, load_base
-from experiments.xarch_adamg import AdamG
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.model_zoo.torch_models import GPT
 
@@ -41,21 +40,19 @@ def test_traces_and_groups_cover_trainable_parameters(task, preset):
         assert any(g["sphere"] for g in X.trainable(groups))
 
 
-@pytest.mark.parametrize("method", X.TUNED + X.LR_FREE)
+@pytest.mark.parametrize("method", X.TUNED)
 @pytest.mark.parametrize("task", sorted(SIZES))
 def test_every_arm_trains(task, method, data):
     width, depth = SIZES[task]
-    r = X.run(task, method, width, depth, seed=0, steps=3, lr=1e-3 if method in X.TUNED else None, batch_size=4,
-              data=data[task], allow_random_base=True)
+    r = X.run(task, method, width, depth, seed=0, steps=3, lr=1e-3, batch_size=4, data=data[task],
+              allow_random_base=True)
     assert r["diverged"] is None
     assert math.isfinite(r["val_loss"]) and math.isfinite(r["test_loss"])
-    if method == "anytime":
-        assert set(r["evals"]) == {"last"} | {f"r={p:g}" for p in X.POWERS}
 
 
 def test_lora_keeps_the_base_frozen_and_puts_only_adapters_in_the_groups(data):
     traced, rules, geometry = X.engine("lora", "hyperp")
-    arm = X.make_arm(X.TASKS["lora"], "anytime", 64, 2, seed=0, allow_random_base=True)
+    arm = X.make_arm(X.TASKS["lora"], "hyperp", 64, 2, seed=0, lr=1e-3, allow_random_base=True)
     names = {n for n, p in arm.model.named_parameters() if p.requires_grad}
     assert names and all(".A." in n or ".B." in n for n in names)
     grouped = {id(p) for g in arm.opt.param_groups for p in g["params"]}
@@ -87,26 +84,9 @@ def test_lora_base_loads_from_a_plain_gpt_state():
     assert torch.allclose(lora(idx), gpt(idx), atol=1e-5)    # B = 0: the adapted model is the base
 
 
-def test_adamg_first_steps_match_algorithm_2():
-    """Two steps on a scalar against the paper's Algorithm 2 written out by hand."""
-    x = torch.nn.Parameter(torch.tensor([1.0]))
-    opt = AdamG([x])
-    b1, b2, b3, p, q, eps = 0.95, 0.999, 0.95, 0.2, 0.24, 1e-8
-    v = m = r = 0.0
-    xv = 1.0
-    for k, g in ((1, 0.5), (2, -0.3)):
-        x.grad = torch.tensor([g])
-        opt.step()
-        v = b2 * v + (1 - b2) * g * g
-        r = b3 * r + (1 - b3) * p * v ** q
-        m = b1 * m + (1 - b1) * r * g
-        xv -= min(1.0, 1 / math.sqrt(k)) * (m / (1 - b1 ** k)) / (math.sqrt(v / (1 - b2 ** k)) + eps)
-        assert abs(x.item() - xv) < 1e-6
-
-
-def test_anytime_arm_is_the_shipped_optimizer():
-    arm = X.make_arm(X.TASKS["vit"], "anytime", 64, 1, seed=0)
-    assert isinstance(arm.opt, EngineOptimizer) and arm.opt.lr_free and arm.opt.anytime
+def test_hyperp_arm_is_the_shipped_optimizer():
+    arm = X.make_arm(X.TASKS["vit"], "hyperp", 64, 1, seed=0, lr=1e-3)
+    assert type(arm.opt) is EngineOptimizer
 
 
 def test_cosine_schedule_warms_up_and_reaches_zero():

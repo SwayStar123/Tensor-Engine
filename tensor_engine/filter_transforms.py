@@ -53,7 +53,6 @@ class AdEMAMix(Wrapper):
     memory: float = 1000.0
     warmup: int = 0
     own_assumptions = (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND)
-    null_from_start = False     # the slow EMA's first steps are not in Adam's early-step model
 
     def __post_init__(self):
         if not (isinstance(self.inner, Elementwise) and self.inner.damped):
@@ -98,9 +97,6 @@ class AdEMAMix(Wrapper):
             state["slow"] = torch.zeros_like(g)
         state["slow"].mul_(b3).add_(g, alpha=1 - b3)
         return (numerator + alpha * state["slow"]) / divisor
-
-    def early_steps(self, betas):
-        return None
 
     @property
     def centring_claims(self):
@@ -177,7 +173,6 @@ class Corrected(Wrapper):
     inner: Transform = Elementwise()
     gain: float = 0.475
     own_assumptions = (MARS_APPROXIMATE,)
-    null_from_start = False     # the uncorrected first step is not the stationary prefilter truncated at step 1
     scalar_multiple = True      # the inner's map on its own input, the corrected gradient c_t
 
     @property
@@ -191,9 +186,6 @@ class Corrected(Wrapper):
     @classmethod
     def variants(cls):
         return (cls(), cls(Elementwise(damped=False)), cls(Orthogonal(form=Momentum.EMA)))
-
-    def early_steps(self, betas):
-        return None
 
     def first_step(self, law, betas):
         return self.inner.first_step(law, betas)       # c_1 = g_1: the first step is uncorrected

@@ -30980,7 +30980,6 @@ sde soapL: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^(-1/2), we
 sde soapfull: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^(-1/2), weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
 sde soapspread: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^(-1/2), weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
 sde graft: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^(-1/2), weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
-anytime: {'lr': 0.5, 'eps': 1.0, 'weight_decay': 0.5, 'one_minus_beta1': 0.25, 'one_minus_beta2': 0.25}
 sum_gains aligned: [n]
 sum_gains independent: [n^(1/2)]
 sum_gains 1/2: [n^(3/4)]

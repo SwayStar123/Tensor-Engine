@@ -1,34 +1,22 @@
-"""Schedules and lr-free identities (`sde.py`, `torch_optim.py`): the iso-horizon exponent algebra of the
-batch / duration rules, the anytime rendering, the momentum random walk, the polynomial averaging weights and
-the confinement null spread.
+"""Schedules (`sde.py`, `calculus.py`): the iso-horizon exponent algebra of the batch / duration rules, the
+gradient noise scale and the weight-decay equilibrium.
 
-Two groups:
-
-* `sde.py` claims (the `sde_*` and `anytime_*` ones). Their ``terms`` are the linear forms `sde.schedule` and
-  `sde.anytime` evaluate (Monomial exponents over the axes batch B and tokens D). Where a rule is bilinear in
-  an optimizer parameter (the update's gradient degree e, the damping's degree p) the engine passes the
-  product as its own input (``update_gain`` = e * (gradient exponent), ``damped`` = p * (gradient exponent)),
-  so that the claim stays a linear form in exponents. The Lean ``scaling`` statements hold for ARBITRARY
-  exponent inputs, so any composition of the claims (as `schedule` does) is covered.
-* `torch_optim.py` claims (`momentum_walk_*`, `polynomial_average_*`, `confinement_null_spread`). They state the
-  closed forms of formulas torch_optim evaluates; they have no engine ``terms`` because torch_optim computes
-  scalar formulas. Executable claim readings are routed through ``Claim.evaluate``.
+The ``terms`` of the `sde_*` claims are the linear forms `sde.schedule` evaluates (Monomial exponents over the
+axes batch B and tokens D). Where a rule is bilinear in an optimizer parameter (the update's gradient degree e,
+the damping's degree p) the engine passes the product as its own input (``update_gain`` = e * (gradient
+exponent), ``damped`` = p * (gradient exponent)), so that the claim stays a linear form in exponents. The Lean
+``scaling`` statements hold for ARBITRARY exponent inputs, so any composition of the claims (as `schedule`
+does) is covered.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; proofs in
 `formal/TensorEngine/Proofs/Schedules.lean`."""
 from __future__ import annotations
 
-import numpy as np
-
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Schedules"
-LEAN_IMPORTS: tuple[str, ...] = (
-    "Mathlib.Probability.Distributions.Gaussian.Real",
-)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
-
-# ------------------------------------------------------------------------------------------------ sde.py
 
 SDE_STEPS = Claim(
     name="sde_steps",
@@ -163,46 +151,6 @@ SDE_HORIZON_RESPONSE = Claim(
 """,
 )
 
-ANYTIME_RULE = Claim(
-    name="anytime_rule",
-    used_by=("sde.anytime (factor = (t / t0)^p with p the rule's tokens exponent: a run stopped at t uses "
-             "the hyperparameters of a planned run of length t, anchored at the value h(t0))"),
-    statement=("Anchored rendering: h(t)=h(t0)(t/t0)^p, where p is the rule's tokens exponent; this assumes "
-               "adiabatic tracking and is not an optimal-prefix claim."),
-    terms=((("tokens", F(1)),),),
-    lean_identity="""
-∀ (h0 t0 t p : ℝ), 0 < t0 → 0 < t → h0 * (t / t0) ^ p = (h0 * t0 ^ (-p)) * t ^ p
-""",
-    lean_scaling="""
-∀ (ρ p : ℝ), 0 < ρ → ρ ^ p = ρ ^ ({c0_tokens} * p)
-""",
-)
-
-ANYTIME_INJECTED_NOISE = Claim(
-    name="anytime_injected_noise",
-    used_by=("the weak-force lr tokens exponent -1/2 case of sde.anytime only"),
-    statement=("In the weak-force case only, with anytime learning rate eta_s = eta0 (s / t0)^(-1/2), "
-               "the injected variance per step is eta_s^2 = eta0^2 t0 / s and, for "
-               "natural 1 <= t0 <= T: eta0^2 t0 log((T + 1) / t0) <= sum_{s = t0..T} eta_s^2 <= "
-               "eta0^2 (1 + t0 log(T / t0)) (exact inequalities from log(1 + 1/s) <= 1/s <= log(s / (s - 1))). "
-               "So the sum grows without bound like log(T / t0); at the planned-length iso-horizon rule it "
-               "would be fixed. Exponent reading: the summand eta_s^2 has tokens exponent 2 k (= -1, the "
-               "borderline between a power law and a logarithm). Units: steps and tokens differ by the "
-               "constant factor B, absorbed in t0, T (both measured in steps here)."),
-    terms=((("lr", F(2)),),),
-    constants=(("lr_tokens", F(-1, 2)),),
-    lean_identity="""
-∀ (η0 : ℝ) (t0 T : ℕ), 0 < η0 → 1 ≤ t0 → t0 ≤ T →
-  η0 ^ 2 * t0 * Real.log (((T : ℝ) + 1) / t0)
-      ≤ ∑ s ∈ Finset.Icc t0 T, (η0 * ((s : ℝ) / t0) ^ {k_lr_tokens}) ^ 2 ∧
-  ∑ s ∈ Finset.Icc t0 T, (η0 * ((s : ℝ) / t0) ^ {k_lr_tokens}) ^ 2
-      ≤ η0 ^ 2 * (1 + t0 * Real.log ((T : ℝ) / t0))
-""",
-    lean_scaling="""
-∀ (ρ α : ℝ), 0 < ρ → (ρ ^ α) ^ 2 = ρ ^ ({c0_lr} * α)
-""",
-)
-
 GRADIENT_NOISE_SCALE = Claim(
     name="gradient_noise_scale",
     used_by=("sde.regime (the noise / signal regime boundary from a measured batch B and gradient noise scale "
@@ -269,7 +217,7 @@ GRADIENT_NOISE_SCALE = Claim(
 
 WEIGHT_DECAY_EQUILIBRIUM = Claim(
     name="weight_decay_equilibrium",
-    used_by=("calculus.Optimizer.weight_decay and walk.decay_correlation_factor (coupled weight decay, "
+    used_by=("calculus.Optimizer.weight_decay and step_correlation.decay_correlation_factor (coupled weight decay, "
              "wd = 2 ratio - lr, ratio = step / radius: the decay whose "
              "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "
              "scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it)"),
@@ -354,243 +302,10 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
 """,
 )
 
-# ------------------------------------------------------------------------------------------------ torch_optim.py
-
-MOMENTUM_WALK_VARIANCE = Claim(
-    name="momentum_walk_variance",
-    used_by=("torch_optim.momentum_walk (not routed: torch_optim must not change; checked numerically in "
-             "tests/test_claims_schedules.py)"),
-    statement=("For beta in [0, 1) and t steps: S(t) = sum_{i,j<t} beta^|i-j| = t tau - 2 beta (1 - beta^t) / "
-               "(1 - beta)^2 with tau = (1 + beta) / (1 - beta) (exact; beta = 0 gives S = t). "
-               "`momentum_walk(t, beta)` is sqrt(S(t)). Meaning of S: it is the variance of the displacement "
-               "sum_{i<t} x_i of a STATIONARY unit-variance AR(1) / EMA-filtered noise x with autocovariance "
-               "beta^|i-j| (see `momentum_walk_ema_covariance`). The docstring's 'EMA momentum filter, in "
-               "units of the step size' holds only with that normalisation: the step size is the stationary "
-               "RMS of the filtered sequence (an EMA m = beta m + (1 - beta) xi of unit noise has stationary "
-               "variance (1 - beta) / (1 + beta) = 1 / tau, so the walk of the EMA itself is sqrt(S / tau)), "
-               "and the filter is already in its stationary state at step 0 (a zero-initialised EMA, or "
-               "Adam's bias-corrected m / sqrt(v), is not)."),
-    terms=(),
-    lean_identity="""
-∀ (β : ℝ) (t : ℕ), 0 ≤ β → β < 1 →
-  ∑ i ∈ Finset.range t, ∑ j ∈ Finset.range t, β ^ Int.natAbs ((i : ℤ) - j)
-    = t * ((1 + β) / (1 - β)) - 2 * β * (1 - β ^ t) / (1 - β) ^ 2
-""",
-)
-
-MOMENTUM_WALK_EMA_COVARIANCE = Claim(
-    name="momentum_walk_ema_covariance",
-    used_by=("torch_optim.momentum_walk (the stationary EMA of unit white noise has autocovariance "
-             "(1 - beta)/(1 + beta) beta^d: the model behind `momentum_walk_variance`)"),
-    statement=("The EMA filter m_k = sum_{l>=0} w_l xi_{k-l}, w_l = (1 - beta) beta^l, of unit white noise xi "
-               "(over the infinite past) has autocovariance Cov(m_k, m_{k+d}) = sum_l w_l w_{l+d} = "
-               "(1 - beta) / (1 + beta) beta^d = beta^d / tau (exact, beta in [0, 1)). Hence the filtered "
-               "sequence normalised to unit stationary variance (times sqrt(tau)) has autocovariance "
-               "beta^|d|, and the variance of its t-step displacement is S(t) of `momentum_walk_variance`."),
-    terms=(),
-    lean_identity="""
-∀ (β : ℝ) (d : ℕ), 0 ≤ β → β < 1 →
-  HasSum (fun l : ℕ => ((1 - β) * β ^ l) * ((1 - β) * β ^ (l + d))) ((1 - β) / (1 + β) * β ^ d)
-""",
-)
-
-POLYNOMIAL_AVERAGE_WEIGHTS = Claim(
-    name="polynomial_average_weights",
-    used_by=("torch_optim.EngineOptimizer._anytime_update (c = (r + 1) / (t + r), a <- (1 - c) a + c x; "
-             "not routed: torch_optim must not change; checked numerically in tests/test_claims_schedules.py)"),
-    statement=("The recursion a_t = (1 - c_t) a_{t-1} + c_t x_t with c_t = (r + 1) / (t + r), t = 1, 2, ... "
-               "(real r >= 0; c_1 = 1, so a_0 is irrelevant) gives exactly a_T = sum_{s=1..T} w_{s,T} x_s with "
-               "w_{s,T} = c_s prod_{u=s+1..T} (1 - c_u) >= 0, and sum_{s=1..T} w_{s,T} = 1 (a convex "
-               "combination). Statement about the scalar recursion (per coordinate); the extrinsic "
-               "renormalisation of sphere parameters after each update is not part of it."),
-    terms=(),
-    lean_identity="""
-∀ (r : ℝ) (x a : ℕ → ℝ), 0 ≤ r →
-  (∀ t : ℕ, a (t + 1) = (1 - (r + 1) / ((t : ℝ) + 1 + r)) * a t + (r + 1) / ((t : ℝ) + 1 + r) * x (t + 1)) →
-  ∀ T : ℕ, 1 ≤ T →
-    a T = ∑ s ∈ Finset.Icc 1 T, ((r + 1) / ((s : ℝ) + r) *
-            ∏ u ∈ Finset.Ioc s T, (1 - (r + 1) / ((u : ℝ) + r))) * x s ∧
-    ∑ s ∈ Finset.Icc 1 T, ((r + 1) / ((s : ℝ) + r) *
-            ∏ u ∈ Finset.Ioc s T, (1 - (r + 1) / ((u : ℝ) + r))) = 1 ∧
-    ∀ s ∈ Finset.Icc 1 T, 0 ≤ (r + 1) / ((s : ℝ) + r) * ∏ u ∈ Finset.Ioc s T, (1 - (r + 1) / ((u : ℝ) + r))
-""",
-)
-
-POLYNOMIAL_AVERAGE_POWER_LAW = Claim(
-    name="polynomial_average_power_law",
-    used_by=("torch_optim.EngineOptimizer._anytime_update (weights ~ s^r: window ~ t / (r + 1); not routed: "
-             "torch_optim must not change)"),
-    statement=("For natural r and 1 <= s <= T the weights of `polynomial_average_weights` are exactly "
-               "w_{s,T} = (r + 1) (s)_r / (T)_{r+1} with the rising factorial (a)_n = a (a + 1) ... "
-               "(a + n - 1), and s^r <= (s)_r <= r! s^r for s >= 1: the weight is proportional to s^r within "
-               "the constant factor r! (and to the exact (s)_r). Real (non-natural) r, which torch_optim "
-               "also accepts, has the Gamma-function form (r + 1) Gamma(T) Gamma(s + r) / (Gamma(s) "
-               "Gamma(T + r + 1)); that form is not stated here. Exponent reading: weights ~ s^(1 r)."),
-    terms=((("power", F(1)),),),
-    lean_identity="""
-∀ (r s T : ℕ), 1 ≤ s → s ≤ T →
-  ((r : ℝ) + 1) / ((s : ℝ) + r) * ∏ u ∈ Finset.Ioc s T, (1 - ((r : ℝ) + 1) / ((u : ℝ) + r))
-    = ((r : ℝ) + 1) * (∏ i ∈ Finset.range r, ((s : ℝ) + i)) / ∏ i ∈ Finset.range (r + 1), ((T : ℝ) + i)
-""",
-    lean_scaling="""
-∀ (r s : ℕ), 1 ≤ s →
-  (s : ℝ) ^ ({c0_power} * (r : ℝ)) ≤ ∏ i ∈ Finset.range r, ((s : ℝ) + i) ∧
-  ∏ i ∈ Finset.range r, ((s : ℝ) + i) ≤ (r.factorial : ℝ) * (s : ℝ) ^ ({c0_power} * (r : ℝ))
-""",
-)
-
-def _wishart_relative_variance(constants, *, a: np.ndarray, derivative: np.ndarray,
-                               numel: int, mean: float) -> float:
-    a = np.asarray(a, dtype=float)
-    derivative = np.asarray(derivative, dtype=float)
-    if a.ndim != 2 or a.shape[0] != a.shape[1]:
-        raise ValueError(f"confinement_null_spread population Gram matrix must be square, got {a.shape}")
-    if derivative.shape != a.shape:
-        raise ValueError(
-            f"confinement_null_spread derivative shape {derivative.shape} does not match Gram shape {a.shape}"
-        )
-    if not np.allclose(a, a.T):
-        raise ValueError("confinement_null_spread population Gram matrix must be symmetric")
-    if not np.allclose(derivative, derivative.T):
-        raise ValueError("confinement_null_spread derivative must be symmetric")
-    if not np.isfinite(a).all():
-        raise ValueError("confinement_null_spread population Gram matrix must be finite")
-    if not np.isfinite(derivative).all():
-        raise ValueError("confinement_null_spread derivative must be finite")
-    eigenvalues, eigenvectors = np.linalg.eigh(a)
-    scale = max(float(np.abs(eigenvalues).max()), np.finfo(float).tiny)
-    tolerance = 100 * np.finfo(float).eps * a.shape[0] * scale
-    if float(eigenvalues.min()) < -tolerance:
-        raise ValueError("confinement_null_spread population Gram matrix must be positive semidefinite")
-    sqrt_a = (eigenvectors * np.sqrt(np.maximum(eigenvalues, 0))) @ eigenvectors.T
-    if numel <= 0:
-        raise ValueError(f"confinement_null_spread needs positive matrix size, got {numel}")
-    if not np.isfinite(mean) or mean == 0:
-        raise ValueError(f"confinement_null_spread needs finite nonzero mean, got {mean}")
-    transformed = sqrt_a @ derivative @ sqrt_a
-    factor = float(constants["covariance_factor"])
-    relative_variance = factor * float(np.sum(transformed ** 2)) / (numel * mean ** 2)
-    if relative_variance < 0:
-        raise ValueError(f"confinement_null_spread produced negative relative variance {relative_variance}")
-    return relative_variance
-
-
-CONFINEMENT_NULL_SPREAD = Claim(
-    name="confinement_null_spread",
-    used_by=("walk.sphere_walk_null and torch_optim.EngineOptimizer.confinement_statistic: per-matrix first-order "
-             "relative variance under the normalised-Gaussian-step (Wishart) model"),
-    statement=("Under componentwise Wishart covariance, first-order propagation gives "
-               "Var(h)/h^2 = 2 tr(M A M A)/(n h^2). The evaluator applies this per matrix; sign and "
-               "orthogonalised directions are approximations. The Lean identity proves the diagonal independent-"
-               "Gaussian specialization; the matrix contraction remains open."),
-    terms=(),
-    constants=(("covariance_factor", F(2)),),
-    evaluator=_wishart_relative_variance,
-    lean_identity=PROBABILITY + """
-  (D : ℕ) (v : Fin D → NNReal) (X : Fin D → Ω → ℝ),
-  (∀ i, HasLaw (X i) (gaussianReal 0 (v i))) →
-  iIndepFun X →
-  (∫ ω, ∑ i, (X i ω) ^ 2 = ∑ i, (v i : ℝ)) ∧
-  (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2 = {k_covariance_factor} * ∑ i, (v i : ℝ) ^ 2) ∧
-  ((∑ i, (v i : ℝ)) ≠ 0 →
-    (D : ℝ) ≠ 0 →
-    {k_covariance_factor} / D ≤ (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) / (∑ i, (v i : ℝ)) ^ 2) ∧
-  (∀ w : NNReal, w ≠ 0 → (∀ i, v i = w) → D ≠ 0 →
-    (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) / (∑ i, (v i : ℝ)) ^ 2 = {k_covariance_factor} / D) ∧
-  (0 < ∑ i, (v i : ℝ) ^ 2 → ∀ t : ℝ, 0 ≤ t →
-    (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ ∑ i, (v i : ℝ) - t}
-      ≤ Real.exp (-(t ^ 2) / ({k_covariance_factor} ^ 2 * ∑ i, (v i : ℝ) ^ 2))) ∧
-  (0 < ∑ i, (v i : ℝ) ^ 2 → D ≠ 0 →
-    (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ({k_covariance_factor} / D))}
-      ≤ Real.exp (-(9 * (∑ i, (v i : ℝ)) ^ 2 / ({k_covariance_factor} * D * ∑ i, (v i : ℝ) ^ 2)))) ∧
-  (∀ w : NNReal, w ≠ 0 → (∀ i, v i = w) → D ≠ 0 →
-    (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ({k_covariance_factor} / D))}
-      ≤ Real.exp (-(9 / {k_covariance_factor}))) ∧
-  (∀ δ : ℝ, 0 < δ →
-    (volume : Measure Ω).real {ω | ∑ i, (v i : ℝ) + δ ≤ ∑ i, (X i ω) ^ 2}
-      ≤ {k_covariance_factor} * ∑ i, (v i : ℝ) ^ 2 / δ ^ 2)
-""",
-)
-
-SPHERE_WALK_COSINE = Claim(
-    name="sphere_walk_cosine",
-    used_by=("torch_optim.EngineOptimizer anytime confinement test: cos(theta) = exp(-Theta^2 / 2) for the "
-             "angle moved by a random walk on the sphere (not routed: torch_optim must not change; checked "
-             "against a simulation in tests/test_claims_schedules.py)"),
-    statement=("Random walk on the unit sphere of independent-direction steps: x_{k+1} = cos(e_k) x_k + "
-               "sin(e_k) n_k with unit tangent direction n_k (the retraction of a tangent step of angle e_k). "
-               "With c_k = <x_k, x_0> (c_0 = 1) and m_k = <n_k, x_0> integrable with mean zero (e.g. "
-               "symmetric tangent noise), exactly E[cos theta_T] = E[c_T] = prod_k cos(e_k) (no independence "
-               "or high-dimension needed: only the mean of m_k), and for |e_k| <= pi/2 this is at most "
-               "exp(-Theta^2 / 2) with Theta^2 = sum_k e_k^2 (log cos e <= -e^2/2). So torch_optim's "
-               "exp(-Theta^2 / 2) is the small-step form of the exact product and an UPPER bound on the mean "
-               "cosine (the null angle it implies is a lower bound on E[theta]). What is NOT covered: (i) the "
-               "typical angle equals the angle of the mean cosine only by concentration (high dimension); "
-               "(ii) torch_optim applies the formula with Theta = (step angle) x (measured window walk), "
-               "which for momentum-correlated steps is the RMS displacement, not sqrt(sum e_k^2); the "
-               "product form assumes independent increments. "
-               "Round 3, ANY (e.g. momentum-correlated) tangent directions: for the walk x_{k+1} = cos(e_k) x_k + "
-               "sin(e_k) n_k in R^D (unit x_0, unit n_k tangent at x_k, measurable; no assumption on how the n_k "
-               "depend on each other or on the past) with |e_k| <= 1, exactly cos theta_T = 1 - ||x_T - x_0||^2 / 2, "
-               "and with the flat displacement a = sum_k e_k n_k: |E cos theta_T - (1 - (1/2) sum_ij e_i e_j "
-               "E<n_i, n_j>)| <= E2 (2 sqrt(sum_ij e_i e_j E<n_i, n_j>) + E2) / 2, E2 = sum_k e_k^2 (from the "
-               "per-path bound |cos theta_T - (1 - ||a||^2/2)| <= E2 (2 ||a|| + E2) / 2). For constant angle e and "
-               "direction correlations E<n_i, n_j> = beta^|i-j| (beta >= 0; the normalised EMA-momentum model of "
-               "`momentum_walk_variance`, S = sum_ij beta^|i-j| its closed form): |E cos theta_T - exp(-e^2 S / 2)| "
-               "<= T e^2 (2 |e| sqrt(S) + T e^2) / 2 + (e^2 S)^2 / 8. So torch_optim's exp(-Theta^2 / 2) with "
-               "Theta = e x momentum_walk is right to second order; relative to 1 - cos ~ Theta^2 / 2 the error is "
-               "about 2 T e / sqrt(S) + (T e)^2 / S + Theta^2 / 4, i.e. ~ 2 Theta / tau + Theta^2 / 4 for T >> tau "
-               "= (1 + beta)/(1 - beta): the regime is Theta << 1 (and Theta << tau). At the executed operating point "
-               "(step angle e ~ 2^-8 under angle-DoG, Muon with Nesterov momentum 0.95 whose derived window walk is "
-               "43.8 at T = 100, so S = 43.8^2 ~ 1920 and Theta ~ 0.15-0.17) the proved relative error is ~2% "
-               "(2 T e / sqrt(S) ~ 1.8% plus Theta^2/4 ~ 0.7%), still above the confinement test's margin "
-               "3 sqrt(2/D) ~ 1.25% at D = 115200 (see `confinement_null_spread`): the bound justifies the form of "
-               "the reference, not its use at a 1% threshold (Muon's normalised directions are only approximately "
-               "beta^|i-j|-correlated; the walk 43.8 is torch_optim's derived value). The exp-map step is a model "
-               "of the executed normalising retraction (the step angle is arctan of the tangent step); the "
-               "correlation beta^|i-j| of the normalised directions is an assumption (it holds for the EMA of "
-               "white noise up to the normalisation)."),
-    terms=(),
-    lean_identity="(" + PROBABILITY + """
-  (T : ℕ) (ε : ℕ → ℝ) (c m : ℕ → Ω → ℝ),
-  (∀ k, Integrable (m k)) →
-  (∀ k, ∫ ω, m k ω = 0) →
-  (∀ ω, c 0 ω = 1) →
-  (∀ k ω, c (k + 1) ω = Real.cos (ε k) * c k ω + Real.sin (ε k) * m k ω) →
-  ∫ ω, c T ω = ∏ k ∈ Finset.range T, Real.cos (ε k) ∧
-  ((∀ k, k < T → |ε k| ≤ Real.pi / 2) →
-    ∫ ω, c T ω ≤ Real.exp (-(∑ k ∈ Finset.range T, ε k ^ 2) / 2))) ∧
-(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-  (D T : ℕ) (e : ℕ → ℝ) (x n : ℕ → Ω → EuclideanSpace ℝ (Fin D)),
-  (∀ k, Measurable (x k)) → (∀ k, Measurable (n k)) →
-  (∀ ω, ‖x 0 ω‖ = 1) → (∀ k ω, ‖n k ω‖ = 1) → (∀ k ω, inner ℝ (x k ω) (n k ω) = 0) →
-  (∀ k ω, x (k + 1) ω = Real.cos (e k) • x k ω + Real.sin (e k) • n k ω) → (∀ k, k < T → |e k| ≤ 1) →
-  (∀ ω, inner ℝ (x T ω) (x 0 ω) = 1 - ‖x T ω - x 0 ω‖ ^ 2 / 2) ∧
-  |(∫ ω, inner ℝ (x T ω) (x 0 ω))
-      - (1 - (∑ i ∈ Finset.range T, ∑ j ∈ Finset.range T, e i * e j * ∫ ω, inner ℝ (n i ω) (n j ω)) / 2)|
-    ≤ (∑ k ∈ Finset.range T, e k ^ 2)
-        * (2 * Real.sqrt (∑ i ∈ Finset.range T, ∑ j ∈ Finset.range T, e i * e j * ∫ ω, inner ℝ (n i ω) (n j ω))
-            + ∑ k ∈ Finset.range T, e k ^ 2) / 2) ∧
-∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-  (D T : ℕ) (e β : ℝ) (x n : ℕ → Ω → EuclideanSpace ℝ (Fin D)),
-  (∀ k, Measurable (x k)) → (∀ k, Measurable (n k)) →
-  (∀ ω, ‖x 0 ω‖ = 1) → (∀ k ω, ‖n k ω‖ = 1) → (∀ k ω, inner ℝ (x k ω) (n k ω) = 0) →
-  (∀ k ω, x (k + 1) ω = Real.cos e • x k ω + Real.sin e • n k ω) → |e| ≤ 1 → 0 ≤ β →
-  (∀ i j, i < T → j < T → ∫ ω, inner ℝ (n i ω) (n j ω) = β ^ Int.natAbs ((i : ℤ) - j)) →
-  |(∫ ω, inner ℝ (x T ω) (x 0 ω))
-      - Real.exp (-(e ^ 2 * ∑ i ∈ Finset.range T, ∑ j ∈ Finset.range T, β ^ Int.natAbs ((i : ℤ) - j)) / 2)|
-    ≤ T * e ^ 2 * (2 * |e| * Real.sqrt (∑ i ∈ Finset.range T, ∑ j ∈ Finset.range T, β ^ Int.natAbs ((i : ℤ) - j))
-          + T * e ^ 2) / 2
-      + (e ^ 2 * ∑ i ∈ Finset.range T, ∑ j ∈ Finset.range T, β ^ Int.natAbs ((i : ℤ) - j)) ^ 2 / 8
-""",
-)
-
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-    SDE_HORIZON_RESPONSE, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
-    GRADIENT_NOISE_SCALE, WEIGHT_DECAY_EQUILIBRIUM, MOMENTUM_WALK_VARIANCE, MOMENTUM_WALK_EMA_COVARIANCE, POLYNOMIAL_AVERAGE_WEIGHTS,
-    POLYNOMIAL_AVERAGE_POWER_LAW, CONFINEMENT_NULL_SPREAD, SPHERE_WALK_COSINE,
+    SDE_HORIZON_RESPONSE, GRADIENT_NOISE_SCALE, WEIGHT_DECAY_EQUILIBRIUM,
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check

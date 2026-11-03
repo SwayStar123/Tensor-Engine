@@ -139,7 +139,7 @@ ADAM_FIRST_STEP_PAIRING = Claim(
                "(`calculus.Elementwise.execute`, entrywise), 0 <= b1 < 1, 0 < b2 < 1, eps >= 0. Step 1: U_1 = G_0 / (|G_0| + "
                "eps) entrywise (exact), so <G_0, U_1>_F = sum G^2 / (|G| + eps) >= 0, > 0 whenever G_0 != 0, at least "
                "||G_0||_1^2 / (||G_0||_1 + nnz(G_0) eps) (Cauchy-Schwarz over the nonzero entries), and every nonzero "
-               "entry with eps <= |G_ij| has |U_ij| >= 1/2 and G_ij U_ij >= |G_ij| / 2. Without momentum (b1 = 0, as the schedule-free z step runs it) EVERY "
+               "entry with eps <= |G_ij| has |U_ij| >= 1/2 and G_ij U_ij >= |G_ij| / 2. Without momentum (b1 = 0) EVERY "
                "step pairs entrywise: G_t U_{t+1} >= 0, > 0 where G_t != 0 (the denominator sqrt(V) + eps >= 0 whatever "
                "the past gradients); no lower bound relative to |G_t| holds then (a large past V shrinks the step). "
                "With b1 > 0, steps t >= 2 need not pair (`momentum_late_step_no_pairing`). In Lean 0/0 = 0; the "
