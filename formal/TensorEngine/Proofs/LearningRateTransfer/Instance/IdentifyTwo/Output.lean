@@ -305,6 +305,36 @@ lemma preact_final (hF : F η ≠ 1) (hω : 0 < omega η) (ζ : Fin 19 → ℝ) 
   rw [← hb2, ← hq2]
   rcases sgnF_cases η with h | h <;> rw [h] <;> field_simp <;> ring
 
+/-! ### Instruction 19: the output -/
+
+attribute [local fun_prop] continuous_a1 continuous_p1
+
+lemma output_integrand (hF : F η ≠ 1) (hω : 0 < omega η) (ζ : Fin 19 → ℝ) :
+    ψ2 η 19 (fun c : Fin 19 => mom η c) (rowZ η ζ) =
+      (a1 η (rowPt4 ζ).1 + disp2 η * Real.tanh (Hplus η (rowPt4 ζ).1)) * Real.tanh (H2 η (rowPt4 ζ)) := by
+  rw [psi_nineteen _ _ rfl]
+  simp (disch := norm_num) only [eg_mom_fin]
+  rw [preact_final hF hω, preact_one, mom_twelve, mom_five, row_placeholder η (show 1 < 19 by norm_num) (by decide),
+    row_four]
+  unfold a1 disp2
+  ring
+
+lemma continuous_output :
+    Continuous fun w => (a1 η w.1 + disp2 η * Real.tanh (Hplus η w.1)) * Real.tanh (H2 η w) := by
+  unfold H2
+  fun_prop
+
 end IdentifyTwo
 
+/-- The repo's two-step limit output at target 1 is the closed law `f2` (P5e (29)). -/
+theorem limitingOutput_two_step {η : ℝ} (hF : F η ≠ 1) (hω : 0 < omega η) :
+    limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 2 2 η = f2 η := by
+  change ∫ ζ, IdentifyTwo.ψ2 η 19 (fun c : Fin 19 => IdentifyTwo.mom η c) (IdentifyTwo.rowZ η ζ) ∂stdPi 19 = f2 η
+  simp only [IdentifyTwo.output_integrand hF hω]
+  exact IdentifyTwo.integral_eg_four (k := 19) (i := 4) (j := 11) (l := 1) (r := 18)
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    (by norm_num) (by norm_num) IdentifyTwo.continuous_output.measurable
+
 end TensorEngine.LearningRateTransfer.Instance
+
+#print axioms TensorEngine.LearningRateTransfer.Instance.limitingOutput_two_step
