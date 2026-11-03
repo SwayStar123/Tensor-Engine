@@ -55,9 +55,6 @@
 - **SP tanh smallest-argmin rate (2026-11-02).** `sp_tanh_min_argmin_rate`, `sp_tanh_no_uniform_transfer` (area
   LrTransfer, `LearningRateTransfer/SPTanh/`): p6 §3/§11 at every fixed T by high-probability events;
   `test_learning_rate_transfer_sp_tanh.py` ties GenX's SP step to the engine's `mlp` graph and hidden init.
-- **Task 53 instance (2026-11-01).** `tanh_one_step_lr_transfer` (area LrTransfer): unconditional one-step lr
-  transfer for the executed Gaussian tanh MLP at y = 1/512, instantiating `tanh_argmin_transfer`;
-  `test_learning_rate_transfer_instance.py` checks the engine's μP SGD rules execute that network.
 - **TP limit at real base sizes (2026-11-02).** A growing dim's base size may be any positive real, so `LimitModel` runs
   irrational ratios; transposed-then-forward reuse (`shared=`) already worked (`tests/test_tp_transpose_reuse.py`).
 - **Task 56 real ratios, degree-1 tests and moment feedback (2026-11-02).** `netsor_master_vardim_real_deg1_test`:
@@ -80,6 +77,15 @@
   K_* and Gaussian tail moments for the shipped `operatorEvent`, the complement-of-event moment bound, energy
   polynomials, and the swap mean bound (equivariance + ξ-Lipschitz) with a hand-built AᵀAξ instance and the executed
   evaluator's ξ-free case. Research infrastructure; no rule consumes it.
+- **Task 55, history and singular kernels (2026-11-02).** `netsor_clt` (history statistics of used-once NETSOR
+  programs, via `conditional_lyapunov_clt`), singular Gram kernels for C² maps (heat equation along the PSD cone); the
+  single-input stack is now the k = 1 case. Checked against the executed residual stack.
+- **Task 55, Gram CLT (2026-11-02).** Multi-input Gram fluctuations of layered programs jointly with the next layer's
+  statistics (`layered_gram_statistic_joint_clt`; MLP instance `mlp_gram_statistic_joint_clt`), from the Gaussian density,
+  the covariance gradient of a Gaussian mean and a vector delta method. Checked against the executed two-input MLP.
+- **Task 53 instance (2026-11-01).** `tanh_one_step_lr_transfer` (area LrTransfer): unconditional one-step lr
+  transfer for the executed Gaussian tanh MLP at y = 1/512, instantiating `tanh_argmin_transfer`;
+  `test_learning_rate_transfer_instance.py` checks the engine's μP SGD rules execute that network.
 - **Task 56 real-ratio limit (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: for Lipschitz
   moment-free programs and Lipschitz tests the class average converges to E ψ(Z_ρ) under the real-ratio Z_VarDim
   recursion (`netsor_master_vardim_real_deg1_test`, claim `cdc_master_real_ratios`): the limit exists via the exact
@@ -90,12 +96,6 @@
 - **Task 54 round 4: symmetric block-depth-two separation (2026-11-01).** The α=½ true first-order
   term `|halfSecondLinear|` is ≥2⁻¹⁴c₀²η₀ with probability →1 on the matched n=L⁴ family, so the α=½ relative gap →0;
   `secondSGD_depth_scale_separation` now compares relative gaps on both sides.
-- **Task 55, history and singular kernels (2026-11-02).** `netsor_clt` (history statistics of used-once NETSOR
-  programs, via `conditional_lyapunov_clt`), singular Gram kernels for C² maps (heat equation along the PSD cone); the
-  single-input stack is now the k = 1 case. Checked against the executed residual stack.
-- **Task 55, Gram CLT (2026-11-02).** Multi-input Gram fluctuations of layered programs jointly with the next layer's
-  statistics (`layered_gram_statistic_joint_clt`; MLP instance `mlp_gram_statistic_joint_clt`), from the Gaussian density,
-  the covariance gradient of a Gaussian mean and a vector delta method. Checked against the executed two-input MLP.
 - **Task 55 round 4 (2026-11-01).** One depth-l joint energy/next-statistic CLT (`layered_joint_energy_statistic_clt`;
   the two-layer theorem is its l = 1 instance) replaces the TwoStage / TwoLayer* stacks. Claim evaluators for the
   layered recursions, checked against the executed `GraphModel`'s seed variances and cross covariance.
