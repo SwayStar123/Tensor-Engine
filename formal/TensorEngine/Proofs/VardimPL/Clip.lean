@@ -12,29 +12,9 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
+open TensorEngine.Limits (clip abs_clip_le abs_clip_le_abs clip_lipschitz clip_of_abs_le clip_zero abs_sub_clip_le)
+
 /-! ### Clipping -/
-
-/-- Clipping is 1-Lipschitz. -/
-theorem clip_lipschitz (K x y : ℝ) : |clip K x - clip K y| ≤ |x - y| := by
-  have h := abs_le.1 (le_refl |x - y|)
-  rw [abs_le]
-  simp only [clip, max_def, min_def]
-  split_ifs <;> constructor <;> linarith
-
-/-- Clipped values lie in `[-K, K]`. -/
-theorem abs_clip_le {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |clip K x| ≤ K := abs_clip_le_R K x hK
-
-/-- Clipping fixes `[-K, K]`. -/
-theorem clip_of_abs_le {K x : ℝ} (h : |x| ≤ K) : clip K x = x := by
-  rw [abs_le] at h
-  simp [clip, min_eq_right h.2, max_eq_right h.1]
-
-/-- Clipping fixes zero. -/
-theorem clip_zero {K : ℝ} (hK : 0 ≤ K) : clip K 0 = 0 :=
-  clip_of_abs_le (by simpa using hK)
-
-theorem abs_clip_le_abs {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |clip K x| ≤ |x| := by
-  simpa [clip_zero hK] using clip_lipschitz K x 0
 
 theorem norm_clip_le {k : ℕ} {K : ℝ} (hK : 0 ≤ K) (u : Fin k → ℝ) :
     ‖fun j => clip K (u j)‖ ≤ K :=

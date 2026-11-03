@@ -1,5 +1,6 @@
 /- p7c §§1, 5: pseudo-Lipschitz moment-free programs for the shipped evaluator (ℓ¹-Lipschitz ones included),
    coordinate clipping, and the clipped program, which is Lipschitz with a constant polynomial in the clipping level. -/
+import TensorEngine.Proofs.Limits.Clip
 import TensorEngine.Proofs.Limits.PseudoLipschitz
 import TensorEngine.Proofs.VardimReal.Propagate
 
@@ -8,6 +9,8 @@ open MeasureTheory Finset
 noncomputable section
 
 namespace TensorEngine.VardimReal
+
+open TensorEngine.Limits (clip)
 
 variable {C : Type} (S : Spec C)
 
@@ -33,9 +36,6 @@ theorem LipschitzProgram.toPL {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) :
   calc _ ≤ L * ∑ j, |u j - v j| := P.lipschitz k hk u v
     _ ≤ L * (T * ‖u - v‖) := by gcongr
     _ = _ := by ring
-
-/-- Clipping to `[-K, K]`. -/
-def clip (K x : ℝ) : ℝ := max (-K) (min K x)
 
 /-- The program with every nonlinearity argument clipped, `f^K = f ∘ clip_K` (p7c (5.2)). -/
 def Spec.clipped (K : ℝ) : Spec C := { S with φ := fun k μ u => S.φ k μ fun j => clip K (u j) }

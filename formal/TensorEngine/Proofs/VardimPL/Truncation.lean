@@ -1,5 +1,6 @@
 /- p7c §7 (7.3) / p7 `execution_clip_l1`: a pseudo-Lipschitz test on a pseudo-Lipschitz program differs from its
    `K`-clipped version by `O(1/K)` in `L¹`, uniformly in width (test tail against moments, program via `clipGap`). -/
+import TensorEngine.Proofs.Limits.Clip
 import TensorEngine.Proofs.VardimPL.Moments
 import TensorEngine.Proofs.VardimReal.Coupled
 
@@ -9,6 +10,8 @@ open scoped ENNReal
 noncomputable section
 
 namespace TensorEngine.VardimReal
+
+open TensorEngine.Limits (clip clip_of_abs_le abs_clip_le_abs abs_sub_clip_le)
 
 /-- The test with clipped arguments, ψ^K = ψ ∘ clip_K. -/
 def clipTest {T : ℕ} (K : ℝ) (ψ : (Fin T → ℝ) → ℝ) : (Fin T → ℝ) → ℝ :=

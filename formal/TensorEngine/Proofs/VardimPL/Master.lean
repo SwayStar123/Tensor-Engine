@@ -10,6 +10,7 @@ noncomputable section
 namespace TensorEngine.VardimReal
 
 open Programs
+open TensorEngine.Limits (clip clip_of_abs_le abs_clip_le_abs clip_lipschitz)
 
 /-! ### Limits in probability against L¹ bounds (p7 §5, p7c (9.5)) -/
 
@@ -296,7 +297,7 @@ theorem tendsto_comp_clip {k : ℕ} {β : Type*} [TopologicalSpace β] (g : (Fin
 
 /-! ### The master theorem (p7c (9.1)–(9.2)) -/
 
-/-- p7c Theorem `netsor_master_vardim_real_pseudoLipschitz` (9.1)–(9.2): in probability and in every `Lʳ`. -/
+/-- p7c Theorem `netsor_master_vardim_real_pseudoLipschitz` (9.1)–(9.2): in probability and in `Lʳ`, `r ∈ ℕ≥1`. -/
 theorem netsor_master_vardim_real_pl {C : Type} [DecidableEq C] [Fintype C] (S : Spec C) {T : ℕ} {L Lψ : ℝ}
     {p pψ : ℕ} (P : PLProgram S T L p) (c : C) (ψ : (Fin T → ℝ) → ℝ)
     (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ)

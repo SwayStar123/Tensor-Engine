@@ -25,56 +25,35 @@ open Limits (PseudoLipschitz)
 
 variable {k : ℕ}
 
-lemma abs_clip_sub_clip (R a b : ℝ) : |max (-R) (min R a) - max (-R) (min R b)| ≤ |a - b| := by
-  rw [max_comm (-R) (min R a), max_comm (-R) (min R b)]
-  refine (abs_max_sub_max_le_abs (min R a) (min R b) (-R)).trans ?_
-  have h := abs_min_sub_min_le_max R a R b
-  simpa using h
-
 lemma clip_sub_le (R : ℝ) (u u' : Fin k → ℝ) : ‖clip R u - clip R u'‖ ≤ ‖u - u'‖ := by
   refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun c => ?_
   rw [Real.norm_eq_abs, Pi.sub_apply]
-  refine (abs_clip_sub_clip R (u c) (u' c)).trans ?_
+  refine (Limits.clip_lipschitz R (u c) (u' c)).trans ?_
   have := norm_le_pi_norm (u - u') c
   rwa [Real.norm_eq_abs, Pi.sub_apply] at this
-
-lemma abs_clip_le (R a : ℝ) (hR : 0 ≤ R) : |max (-R) (min R a)| ≤ |a| := by
-  rw [abs_le]
-  rcases le_total a (-R) with h | h
-  · rw [min_eq_right (by linarith), max_eq_left h]
-    constructor <;> linarith [abs_nonneg a, neg_abs_le a, le_abs_self a]
-  · rcases le_total a R with h' | h'
-    · rw [min_eq_right h', max_eq_right h]
-      exact ⟨neg_abs_le a, le_abs_self a⟩
-    · rw [min_eq_left h', max_eq_right (by linarith)]
-      constructor <;> linarith [le_abs_self a]
-
-lemma clip_eq_of_abs_le (R a : ℝ) (h : |a| ≤ R) : max (-R) (min R a) = a := by
-  rw [abs_le] at h
-  rw [min_eq_right h.2, max_eq_right h.1]
 
 lemma norm_clip_le_self (R : ℝ) (hR : 0 ≤ R) (u : Fin k → ℝ) : ‖clip R u‖ ≤ ‖u‖ := by
   refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun c => ?_
   rw [Real.norm_eq_abs]
-  refine (abs_clip_le R (u c) hR).trans ?_
+  refine (Limits.abs_clip_le_abs hR (u c)).trans ?_
   have := norm_le_pi_norm u c
   rwa [Real.norm_eq_abs] at this
 
 lemma norm_clip_le_R (R : ℝ) (hR : 0 ≤ R) (u : Fin k → ℝ) : ‖clip R u‖ ≤ R := by
   refine (pi_norm_le_iff_of_nonneg hR).2 fun c => ?_
   rw [Real.norm_eq_abs]
-  exact abs_clip_le_R R (u c) hR
+  exact Limits.abs_clip_le hR (u c)
 
 lemma norm_sub_clip_le (R : ℝ) (hR : 0 ≤ R) (u : Fin k → ℝ) : ‖u - clip R u‖ ≤ ‖u‖ := by
   refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun c => ?_
   rw [Real.norm_eq_abs, Pi.sub_apply]
-  refine (abs_sub_clip_le R (u c) hR).trans ?_
+  refine (Limits.abs_sub_clip_le R (u c) hR).trans ?_
   have := norm_le_pi_norm u c
   rwa [Real.norm_eq_abs] at this
 
 lemma clip_eq_self (R : ℝ) {u : Fin k → ℝ} (h : ‖u‖ ≤ R) : clip R u = u := by
   funext c
-  refine clip_eq_of_abs_le R (u c) ?_
+  refine Limits.clip_of_abs_le ?_
   have := norm_le_pi_norm u c
   rw [Real.norm_eq_abs] at this
   linarith

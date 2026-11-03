@@ -59,7 +59,7 @@ lemma classLimit_factorization_bounded (hPL : BlockPL S.blocks) (K : ℕ)
 lemma pl_output_clip {K : ℕ} {f : (Fin K → ℝ) → ℝ} (hf : PLx f) (R : ℝ) :
     PLx (fun x => max (-R) (min R (f x))) := by
   obtain ⟨L, p, h⟩ := hf
-  exact ⟨L, p, fun x y => (abs_clip_sub_clip R (f x) (f y)).trans (h x y)⟩
+  exact ⟨L, p, fun x y => (Limits.clip_lipschitz R (f x) (f y)).trans (h x y)⟩
 
 lemma blockTest_pl_limit (hPL : BlockPL S.blocks) {K : ℕ}
     {F : (Fin K → Fin D → ℝ) → ℝ} (hF : PLx (blockFlat F)) :
@@ -84,7 +84,7 @@ lemma tendsto_output_clip (x : ℝ) :
     have hn' : (⌈|x|⌉₊ : ℝ) ≤ n := by exact_mod_cast hn
     linarith [Nat.le_ceil |x|]
   filter_upwards [h] with n hn
-  exact (clip_eq_of_abs_le (n + 1 : ℝ) x hn).symm
+  exact (Limits.clip_of_abs_le hn).symm
 
 /-- Dominated clipping removes a bound from factorization of product moments. -/
 lemma integral_factorization_of_clips {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
@@ -105,7 +105,7 @@ lemma integral_factorization_of_clips {Ω : Type*} [MeasurableSpace Ω] (μ : Me
     · intro n
       exact Eventually.of_forall fun x => by
         rw [Real.norm_eq_abs]
-        exact abs_clip_le _ _ (by positivity)
+        exact Limits.abs_clip_le_abs (by positivity) _
     · exact Eventually.of_forall fun x => tendsto_output_clip (F i x)
   have hprod : Tendsto
       (fun n : ℕ => ∫ x, ∏ i, max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (F i x)) ∂μ)
@@ -118,7 +118,7 @@ lemma integral_factorization_of_clips {Ω : Type*} [MeasurableSpace Ω] (μ : Me
       exact Eventually.of_forall fun x => by
         rw [Real.norm_eq_abs, Finset.abs_prod, Finset.abs_prod]
         exact Finset.prod_le_prod₀ (fun i _ => abs_nonneg _)
-          (fun i _ => abs_clip_le _ _ (by positivity))
+          (fun i _ => Limits.abs_clip_le_abs (by positivity) _)
     · exact Eventually.of_forall fun x => tendsto_finsetProd univ (fun i _ => tendsto_output_clip (F i x))
   have hright := tendsto_finsetProd univ (fun i _ => hsingle i)
   exact tendsto_nhds_unique (hprod.congr (fun n => hclip n)) hright
@@ -147,7 +147,7 @@ theorem classLimit_factorization_all_stable (hPL : BlockPL S.blocks) (K : ℕ)
     have h := classLimit_factorization_bounded hPL K hRS c
       (fun a x => max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (f a x)))
       (fun a => pl_output_clip (hf a) _) (B := n + 1) (by positivity)
-      (fun a x => abs_clip_le_R _ _ (by positivity))
+      (fun a x => Limits.abs_clip_le (by positivity) _)
     have hchan : ∀ a, classLimit S K c
         (fun x => max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (f a x))) =
           ∫ ξ, max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (F a ξ)) ∂(stdPi (K * (D * D))) := by
