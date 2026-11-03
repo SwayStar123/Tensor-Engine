@@ -95,6 +95,14 @@ def test_growing_heads_do_not_state_fixed_head_alignment():
     assert _collapses(d) == [] and not _states_alignment(d)
 
 
+def test_growing_heads_state_uniform_head_scores_and_growing_head_dimension_does_not():
+    def states(d):
+        return "uniform head scores" in {assumption.name for assumption in d.stated}
+    assert states(derive_for(attention_graph(scale_heads=True), ADAM))
+    assert not states(derive_for(attention_graph(scale_heads=False), ADAM))
+    assert not states(_attention((("heads", {"width": 1}),), {"width": 1}))
+
+
 def test_heads_and_head_dimension_growing_together_do_not_state_fixed_head_alignment():
     d = _attention((("heads", {"width": 1}),), {"width": 1})
     assert _collapses(d) == [] and not _states_alignment(d)

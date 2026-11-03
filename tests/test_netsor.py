@@ -71,12 +71,15 @@ def test_act_is_phi_with_the_claims_constant_or_outside():
     assert of(op).netsor(op, model.ctx) == Nonlin("silu", Fraction(3, 2), 0.0)
     sigmoid = mlp(depth=1, act="sigmoid")
     assert of(op_of(sigmoid, "h0")).netsor(op_of(sigmoid, "h0"), model.ctx).phi0 == 0.5
-    for fn in ("sin", "softplus"):
+    for fn, expected in (("sin", Nonlin("sin", Fraction(1), 0.0)), ("softplus", None)):
         g = Graph()
         d = g.dim("d", width=1)
         g.act(g.input("x", d, encoding="dense"), fn, name="a")
-        reason = of(op_of(g, "a")).netsor(op_of(g, "a"), model.ctx).reason
-        assert f"states no Lipschitz constant for '{fn}'" in reason
+        read = of(op_of(g, "a")).netsor(op_of(g, "a"), model.ctx)
+        if expected is None:
+            assert f"states no Lipschitz constant for '{fn}'" in read.reason
+        else:
+            assert read == expected
 
 
 def test_act_carries_its_homogeneity_claim():

@@ -20,7 +20,8 @@ from __future__ import annotations
 import math
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE, Coherence, Stated
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
+                           Coherence, Stated)
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -93,7 +94,7 @@ def mix(weights, values):
 class Mix(Primitive):
     kind = "mix"
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
-    assumes = (ORTHOGONAL_TERMS,)
+    assumes = (ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS)
     output_factor = True
 
     rule_set = rulelang.RuleSet(

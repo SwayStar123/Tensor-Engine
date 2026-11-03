@@ -27,7 +27,7 @@ theorem sde_steps_scaling_holds : sde_steps_scaling := by
   ring
 
 theorem sde_gradient_noise_identity_holds : sde_gradient_noise_identity := by
-  intro Ω _ _ n s ξ hL2 hind hmean hvar
+  intro Ω _ _ n s ξ hn hL2 hind hmean hvar
   have h := second_moment_weighted n s ξ (fun _ => ((n : ℝ))⁻¹) hL2 hind hmean hvar
   have hint : ∀ ω, (((n : ℝ))⁻¹ * ∑ j, ξ j ω) ^ 2 = (∑ j, ξ j ω * ((n : ℝ))⁻¹) ^ 2 := by
     intro ω
@@ -35,11 +35,8 @@ theorem sde_gradient_noise_identity_holds : sde_gradient_noise_identity := by
   simp_rw [hint]
   rw [h]
   simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-  rcases Nat.eq_zero_or_pos n with hn | hn
-  · subst hn
-    simp
-  · have : (n : ℝ) ≠ 0 := by positivity
-    field_simp
+  have : (n : ℝ) ≠ 0 := by positivity
+  field_simp
 
 theorem sde_gradient_noise_scaling_holds : sde_gradient_noise_scaling := by
   intro N s b hN

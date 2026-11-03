@@ -180,6 +180,13 @@ GRADIENT = Let("key", _gain(KEY_SIZE, Str("gradient_coherence")),
                                                channel_sum=If(SCALAR_DECAY, Ref("key"), ONE_))))))))
 
 
+WRITE_ERASURE_NONCANCELLATION = Stated(
+    "write/erasure path noncancellation",
+    "to leading order the write and erasure paths of an erasing delta rule's key, write-strength and decay gradients "
+    "do not cancel; the two paths tie in exponent for L2 keys and sigmoid beta, and the beta gradient is the "
+    "prediction error (G^T k) . (v - X^T k), which the rule's inner regression reduces")
+
+
 def _contraction_certificate(tensor: Tensor):
     """Follow value-preserving primitive rules to a rule that establishes a uniform executed gap."""
     from . import of
@@ -215,6 +222,9 @@ class DeltaRule(Primitive):
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
 
     builders = ("delta_rule",)
+
+    def stated(self, op, assumptions=None):
+        return self.assumes + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:

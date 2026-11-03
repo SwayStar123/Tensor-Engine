@@ -71,7 +71,7 @@ BLOCK_SOFTMAX_DERIVATIVE = Claim(
                "every weight is at most pmax, sum_k (p_k (v_k - sum_j p_j v_j))^2 <= pmax^2 sum_k v_k^2 (weighted "
                "variance <= weighted second moment). Exponent reading with n = N^size slots, v = N^v and spread "
                "weights (pmax = e^{2M}/n, `block_softmax_weights`): v - size (an upper bound; attained at constant "
-               "logits for v not concentrated on its mean)."),
+               "logits only under the stated premise that v is not concentrated on its mean)."),
     terms=((("v", F(1)), ("size", F(-1))),),
     lean_identity=f"""
 (∀ (n : ℕ) (z v : Fin n → ℝ) (k : Fin n),
@@ -227,7 +227,7 @@ CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOIS
 
 _TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs); attained generically"
 _SPREAD = ("read with spread weights (each ~ 1/size, the rules' assumption); attained at uniform weights for values not "
-           "concentrated on their mean, smaller for a sharp softmax")
+           "concentrated on their mean (stated in SPREAD_POOLING / SPREAD_ATTENTION), smaller for a sharp softmax")
 _ALIGNED = "assumed alignment (activation_alignment aligned): the weights' and values' changes act coherently"
 _POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOLING); exactly g / n at uniform "
                 "weights, larger for a sharp pooling")

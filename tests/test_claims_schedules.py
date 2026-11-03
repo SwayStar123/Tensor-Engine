@@ -8,7 +8,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, sde
-from tensor_engine.calculus import Elementwise, MemoryClass, TransformRuleData
+from tensor_engine.calculus import Elementwise, Identity, MemoryClass, TransformRuleData
 from tensor_engine.claims import (SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                                   SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                                   SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -129,3 +129,26 @@ def test_moment_candidates_come_from_the_claim(monkeypatch):
     patch_claim(monkeypatch, sde, "SDE_MOMENT_CANDIDATE",
                 _with_terms(SDE_MOMENT_CANDIDATE, ((('source', F(1)), ('axis', F(-1))),)))
     assert scale.moments()[:2] != before
+
+
+def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta1():
+    from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
+    from tensor_engine.calculus import MemoryClocks, transform_rule_data
+    scale = TrainingScale(Mono.of(tokens=-1))
+
+    def stated(transform, **kwargs):
+        return MOVING_BETA_STEP_BOUND in schedule(transform, scale, **kwargs).assumes
+
+    def clocked(first, second):
+        return transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(tokens=first),
+                                                                             Mono.of(tokens=second)))
+
+    assert stated(Elementwise())                                     # slow: both clocks scale, betas not declared equal
+    assert stated(Elementwise(), betas=(0.9, 0.95))
+    assert not stated(Elementwise(), betas=(0.9, 0.9))               # proved: adam_direction_bound (c)
+    assert stated(Elementwise(memory_class="hybrid"), betas=(0.9, 0.9))   # b1 fixed, b2 moving: a spike after zeros
+    assert not stated(Elementwise(memory_class="fixed"), betas=(0.9, 0.95))   # b2 fixed: no moving second moment
+    assert stated(clocked(-2, -1), betas=(0.9, 0.9))                 # equal base betas, different clocks
+    assert not stated(clocked(-2, -2), betas=(0.9, 0.9))             # equal clocks and base betas
+    assert not stated(Elementwise(damped=False))                     # no second moment
+    assert not stated(Identity())                                    # no normalising second moment

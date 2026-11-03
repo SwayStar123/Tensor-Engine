@@ -47,7 +47,7 @@ theorem positions_linear_step_identity_holds : positions_linear_step_identity :=
 
 theorem positions_effective_identity_holds : positions_effective_identity := by
   refine ⟨fun A g q => posGamma_sq_le A g q, fun K g q => ⟨posGamma_idMat K g q, posVar_idMat K g, ?_⟩,
-    fun K c q => idMat_equal_signals K c q, fun K ρ h0 h1 q => ⟨posGamma_equiMat K h0 h1 q, posVar_equiMat K h0 h1,
+    fun K c q hc => idMat_equal_signals_ratio K c q hc, fun K ρ h0 h1 q => ⟨posGamma_equiMat K h0 h1 q, posVar_equiMat K h0 h1,
       gram_equiMat_diag K h0 h1 q⟩, fun K ρ hK hρ hρ1 => equicorr_peff_bounds K ρ hK hρ hρ1, ?_⟩
   · simp [gram_idMat]
   · intro n hn S c hS hc

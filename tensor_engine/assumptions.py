@@ -300,7 +300,9 @@ PER_BLOCK_ACTION = Stated(
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
-    "Untied PROP is read independently over depth: assumes each block's init map is sign-flip symmetric given history.",
+    "Untied PROP is read independently over depth: assumes a depth-uniform init-map prefix bound (HDEPTH) and each "
+    "block's branch orthogonal to its incoming stream at init (HORTH); a sign-flip symmetric init map given history "
+    "gives both.",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
 
@@ -418,15 +420,40 @@ MOMENTUM_NONCANCELLATION = Stated(
     "coefficients of different steps do not cancel.",
 )
 
+PRODUCT_CHANGE_MOMENTS = Stated(
+    "product change moments",
+    "Each term of a product's change (da b, a db, da db) has mean square within constant factors of the product of its "
+    "factors' mean squares: no magnitude conspiracy between a change and what it multiplies (training correlates them; "
+    "this bounds the derived change) and no change concentrated where the other factor is small, as a gate can do (this "
+    "makes the largest term attained). In a summed bilinear op Cauchy-Schwarz bounds each kept index's sum, but the "
+    "operands typically share kept axes (batch), and the mean over them is this assumption.",
+)
+
+MOVING_BETA_STEP_BOUND = Stated(
+    "moving-beta step bound",
+    "Every transform with a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
+    "differs from it (as a clock or a base value). Proved for b1 = b2 only (`adam_direction_bound` (c)); otherwise "
+    "spiky gradient histories break it: with b1 faster, a spike after zeros gives a step ~ (1-b1) sqrt(t) for t up to "
+    "~1/(1-b2); with b1^2 > b2, a spike then zeros gives a step growing like (b1 / sqrt(b2))^k.",
+)
+
 ATTAINED_STEP_MAGNITUDE = Stated(
     "attained step magnitude",
-    "A damped update's derived change reads its step bound as attained: writing the update over its normalisation "
-    "basis (entries, a column's or row's norm, eigen- or singular-vector pairs q p^T), on elements carrying a fixed "
-    "share of the input energy they act on (x_j^2 for an entry or column j, (p.x)^2 for a pair; uniform where only the "
-    "update's norm is used, as in a graft), the damped quantity is not below its damping and the numerator keeps a "
-    "fixed share of it (a coefficient-level `momentum numerator noncancellation`). A normalised step (sphere, update "
-    "RMS) has an exact total size but needs the same share. Otherwise the derived change is an upper bound only "
-    "(`docs/research/gain_cotangent_nondegeneracy.md`).")
+    "A damped or gradient-free (sign, normalised) update's derived change reads its step bound as attained: writing "
+    "the update over its normalisation basis (entries, a column's or row's norm, eigen- or singular-vector pairs "
+    "q p^T), on elements carrying a fixed share of the input energy they act on (x_j^2 for an entry or column j, "
+    "(p.x)^2 for a pair; uniform where only the update's norm is used, as in a graft), the damped quantity is not "
+    "below its damping and the numerator keeps a fixed share of it (a coefficient-level `momentum numerator "
+    "noncancellation`); a sign or normalised argument is not below a fixed share of its scale (no cancellation to "
+    "zero). A normalised step (sphere, update RMS) has an exact total size but needs the same share. Otherwise the "
+    "derived change is an upper bound only (`docs/research/gain_cotangent_nondegeneracy.md`).")
+
+DECAY_EQUILIBRIUM = Stated(
+    "decay equilibrium",
+    "A derived decay coefficient holds the weight's norm at the equilibrium of updates orthogonal to the weight "
+    "(claim `weight_decay_equilibrium`): <W_t, u_t> = 0 (or <W_0, u_j> = 0 with a stationary update Gram) and a "
+    "stationary step size. Training gradients depend on W, so this is assumed, not derived.",
+)
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "conditionally Gaussian update coherence",
@@ -468,7 +495,8 @@ SPREAD_ATTENTION = Stated(
     "K_eff = 1 / sum_k p_k^2 is Theta(keys) (a score range bounded independently of the scaling axes suffices): "
     "weights ~1/keys, softmax derivative exponent v - keys. With K_eff = O(1) from a parameter-independent score "
     "offset (a sink) these per-entry readings under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0 (lazy); "
-    "sharpness learned through q.k is not covered",
+    "sharpness learned through q.k is not covered. The derivative readings also take the output gradient's per-key "
+    "scores not concentrated on their weighted mean (their centred part at their own scale)",
     special_cases=("softmax_uniform_init",))
 
 ALIGNED_HEAD_CHANGE = Stated(
@@ -476,6 +504,18 @@ ALIGNED_HEAD_CHANGE = Stated(
     "the leading trained attention-score change is shared across fixed heads, while their head-specific part remains "
     "at its initialization scale; this width-limit regime is stated, not inferred from the optimizer, and at finite "
     "horizon can depend on the O(1) step-size constant")
+
+UNIFORM_HEAD_SCORES = Stated(
+    "uniform head scores",
+    "with a growing retained score axis (heads, positions) at a fixed contracted size, every score and score change "
+    "is bounded uniformly along it and no head carries more than a fixed multiple of the average share; at Gaussian "
+    "init this holds only up to the log factor of a max over the axis, which exponents do not resolve")
+
+FIRST_STEP_COHERENCE_RATIOS = Stated(
+    "first-step coherence ratios",
+    "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) "
+    "as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; "
+    "not proved, not exact at a fixed number of uses.")
 
 
 # stated by the concat primitive (its training backward)

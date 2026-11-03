@@ -6,7 +6,7 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- The number of optimizer steps K for a budget of D training tokens at B tokens per step is K = D / B (definition of the batch axis). Exponent reading: K = D^1 B^-1.
+/-- The number of optimizer steps K for a budget of D training tokens at B tokens per step is K = D / B (definition of the batch axis; the real-valued relaxation of the executed ceil(D / B), which has the same exponent when D >= B). Exponent reading: K = D^1 B^-1.
     Used by: sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step).
     Read by (generated): sde.schedule. -/
 def sde_steps_identity : Prop :=
@@ -20,7 +20,7 @@ def sde_steps_scaling : Prop :=
     Used by: sde.schedule (sigma = -B/2: the per-step gradient noise is sigma ~ B^-1/2). -/
 def sde_gradient_noise_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (s : ℝ) (ξ : Fin n → Ω → ℝ),
+    (n : ℕ) (s : ℝ) (ξ : Fin n → Ω → ℝ), 0 < n →
     (∀ j, MemLp (ξ j) 2) →
     iIndepFun ξ →
     (∀ j, ∫ ω, ξ j ω = 0) →
@@ -130,7 +130,7 @@ def gradient_noise_scale_scaling : Prop :=
     1 + N ^ n / N ^ b ≤ 2 * max 1 (N ^ ((1 : ℝ) * n + (-1 : ℝ) * b))
 
 /-- Principle: weight decay holds a weight at its own scale (equilibrium radius = init radius), rather than imposing a fixed per-step decay lr * wd. ASSUMPTIONS: coupled decay gives W_{t+1} = (1 - eta lambda) W_t - eta u_t, with per-step norm |u_t| = U. (a) If <W_t,u_t> = 0 at every step and U is constant, then, exactly for 0 < eta lambda < 2, |W_t|^2 - r*^2 = (1 - eta lambda)^(2t) (|W_0|^2 - r*^2), where r*^2 = eta^2 U^2 / (1 - (1 - eta lambda)^2), and |W_t|^2 -> r*^2. Orthogonality is exact for a current gradient of a scale-invariant weight, but momentum generally correlates u_t with updates already in W_t. (b) For eta U < r0, lambda = (1 - sqrt(1 - x)) / eta, x = (eta U/r0)^2, gives radius r0 and x/2 <= eta lambda <= x: within a factor 2 of (step/radius)^2/eta. (c) On a fixed-radius sphere, coupled decay only rescales lr: retract(W - eta (u + lambda W)) = retract(W - eta/(1-eta lambda) u); the sphere's radius therefore replaces weight decay. (d) CORRELATED STEPS: let a = 1-eta lambda, |a| < 1, <W_0,u_j> = 0, and <u_i,u_j> = U^2 rho_|i-j|, with rho_0 = 1, |rho_d| <= 1, and a stationary Toeplitz Gram from step 0 (zero-initialised EMAs and bias-corrected Adam require burn-in). Then |W_t|^2 = a^(2t)|W_0|^2 + eta^2 U^2 sum_(p,q<t) a^(p+q) rho_|p-q|, tending to eta^2 U^2 K_a/(1-a^2), K_a = 1 + 2 sum_(d>=1) a^d rho_d. This is valid in any real inner-product space; E = L^2(Omega) gives expectations when E<W_0,u_j> = 0. It directly covers W-independent pure-noise gradients; its use in training, where gradients depend on W, is an assumption. For rho_d = kappa r^d (d >= 1), 0 <= r < 1, K_a = 1 + 2 kappa a r/(1-a r). Exponent reading: the radius is the weight's entry scale sigma and step = eta U sqrt(K), the long-run step; U sqrt(K) is the total update contribution (TUC; Kosson et al.) norm for linear filters. Fixed beta makes K = Theta(1), so the rule's terms are unchanged. On batch/duration axes, transforms linear in the momentum buffer given their normaliser (SGD and Adam, whose v uses raw gradients) have U sqrt(K) equal to injected-noise sqrt(tau), hence ratio = tau/2 and sde_weight_decay gives wd = tau-lr. Constant |u| is exact for Muon with an exact full-rank polar and approximate for Adam. Muon's normalisation instead fixes U, giving eta U sqrt(K) ~ eta/sqrt(1-beta); when 1-beta ~ tau this does not shrink with tau, so the SDE rules do not describe it (open). Reading (b) literally with per-step U would make wd off by K. For a zero-init weight the radius is its grown scale (one update's, mu), so ratio = 1 and wd = -lr, the lr * wd invariant behind calculus' radius="update" default. The ratio is unchanged between stored and effective weights, so wd is gauge-invariant given the stored lr. A hidden matrix's decay is weaker by N^(2(mu-sigma)) than lr*wd = const.
-    Used by: calculus.Optimizer.weight_decay and step_correlation.decay_correlation_factor (coupled weight decay, wd = 2 ratio - lr, ratio = step / radius: the decay whose equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it).
+    Used by: calculus.Optimizer.weight_decay and step_correlation.decay_correlation_factor (coupled weight decay, wd = 2 ratio - lr, ratio = step / radius: the decay whose equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it; parameterize states it as assumptions.DECAY_EQUILIBRIUM for every derived decay).
     Read by (generated): calculus.Optimizer.weight_decay. -/
 def weight_decay_equilibrium_identity : Prop :=
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (η wd U : ℝ) (W u : ℕ → E),

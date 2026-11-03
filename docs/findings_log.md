@@ -170,6 +170,14 @@ sign `Coherence k` needs), on the Lean model's step, n = 2048, seed 0, a 48-sett
 sigmoid; relu needs a kink / no-atom route, gelu / silu new integral sign proofs). Monotone non-odd sign-indefinite φ
 (1 + logsigmoid) makes it false at one constant (2026-10-31).
 
+## 2026-11-01 — Lean audit: unstated attainment premises, and HDEPTH assumed incoherent grown maps
+
+The statement audit (task 58) found no wrong exponent, but readings resting on unstated premises (attained undamped
+steps, delta-rule path ties, centred pool values, uniform head scores, orthogonal decay updates, product change
+moments, moving-beta steps); each is now a `Stated` emitted from structure. The α = ½ trained-stack theorems now
+assume HDEPTH on the init-map part only, as the engine reads it. Open: `_TIES` upper-only terms still count as
+attained (todo P0.2).
+
 ## 2026-11-01 — The width limit holds for all time on a basin, not at a duration-scaled lr
 
 For the executed μP two-hidden-layer tanh MLP (one input, squared loss, SGD at fixed lr), the width limit holds

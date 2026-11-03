@@ -7,7 +7,7 @@ import math
 import numpy as np
 
 from .. import provenance, rulelang
-from ..assumptions import Coherence, Stated
+from ..assumptions import PRODUCT_CHANGE_MOMENTS, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -39,6 +39,7 @@ def _score_gradient(name: str, other: Expr) -> Expr:
 
 class Contract(Primitive):
     kind = "contract"
+    assumes = (PRODUCT_CHANGE_MOMENTS,)
     output_factor = True
     bilinear_score = True
 

@@ -33,7 +33,8 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS,
+                           JointLaw, Stated)
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
@@ -102,7 +103,7 @@ class Route(Primitive):
         "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
-    assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, FIXED_SELECTION, BALANCED_EXPOSURE)
+    assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, FIXED_SELECTION, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
     rule_set = rulelang.RuleSet(
         "route",

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, Stated
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -86,7 +86,7 @@ class HyperResidual(Primitive):
         "mixing and write matrices are activations computed by sinkhorn blocks: the independence the "
         "first-step rules read does not hold across the stream axis")
     stream_role = "update"
-    assumes = (FIXED_MIXING,)
+    assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
 
     rule_set = rulelang.RuleSet(
         "hyper_residual",

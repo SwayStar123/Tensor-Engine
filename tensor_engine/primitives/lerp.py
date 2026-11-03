@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang
+from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
@@ -21,6 +22,7 @@ TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 
 class Lerp(Primitive):
     kind = "lerp"
+    assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change w (b - a): claims.LERP_DELTA
     elementwise = True
     layout_preserving = True
     affine = True

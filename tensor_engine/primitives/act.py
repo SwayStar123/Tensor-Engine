@@ -194,7 +194,7 @@ class Act(Primitive):
         """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""
         fn = op.attrs["fn"]
         claim = getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
-        lipschitz = dict(claim.constants).get(fn)
+        lipschitz = dict(claim.constants).get(f"lipschitz_{fn}")
         if lipschitz is None:
             return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")
         phi0 = abs(float(ACTIVATIONS[fn].numpy(0.0)))

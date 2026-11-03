@@ -376,6 +376,12 @@ def test_erasure_requires_beta_k_squared_bounded():
     assert parameterize(derive_for(_kda_graph(l2=False, erase=False), ADAM), ADAM)["W_k"].init_std == n("-1/2")
 
 
+def test_only_an_erasing_delta_rule_states_path_noncancellation():
+    name = "write/erasure path noncancellation"
+    assert name in {s.name for s in derive_for(_kda_graph(erase=True), ADAM).stated}
+    assert name not in {s.name for s in derive_for(_kda_graph(erase=False), ADAM).stated}
+
+
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
 def test_derivation_reports_the_stated_assumptions(gradient_scale):
     """The scan's gradient independence at both gradient scales: its backward sums are read as CLT sums at init and

@@ -1155,9 +1155,47 @@ lemma second_moment_scale (b2 c : ℝ) (g v v' : ℕ → ℝ) (hv0 : v 0 = 0) (h
     (hv' : ∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2) : ∀ t, v' t = c ^ 2 * v t :=
   ema_scale b2 (1 - b2) (c ^ 2) (fun t => g t ^ 2) v v' hv0 hv0' hv (fun t => by rw [hv' t, mul_pow])
 
+/-- Scaling a block's gradients by `c` and `e` by `c ^ 2` scales the block sum of `g ^ 2 + e` by `c ^ 2`. -/
+lemma sum_sq_add_scale {ι : Type*} (s : Finset ι) (f : ι → ℝ) (c e : ℝ) :
+    ∑ j ∈ s, ((c * f j) ^ 2 + c ^ 2 * e) = c ^ 2 * ∑ j ∈ s, (f j ^ 2 + e) := by
+  rw [Finset.mul_sum]
+  exact Finset.sum_congr rfl (fun _ _ => by ring)
+
+/-- The block EMAs of `g ^ 2 + e` scale by `c ^ 2` (`x` the block's input, scaled the same way). -/
+lemma block_ema_scale (b2 c2 : ℝ) (x x' : ℕ → ℝ) (v v' : ℕ → ℝ) (h0 : v 0 = 0) (h0' : v' 0 = 0)
+    (hx : ∀ t, x' t = c2 * x t)
+    (hv : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * x t)
+    (hv' : ∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * x' t) : ∀ t, v' t = c2 * v t :=
+  ema_scale b2 (1 - b2) c2 x v v' h0 h0' hv (fun t => by rw [hv', hx])
+
 theorem adam_damping_identity_holds : adam_damping_identity := by
-  intro b2 hb2 hb2' c hc g v v' hv0 hv0' hv hv' t
-  rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
+  refine ⟨?_, ?_, ?_⟩
+  · intro b2 hb2 hb2' c hc g v v' hv0 hv0' hv hv' t
+    rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
+  · intro b2 m n c e g R R' C C' hR0 hR0' hC0 hC0' hR hR' hC hC' t i j
+    have hr : ∀ i, R' t i = c ^ 2 * R t i := fun i =>
+      block_ema_scale b2 (c ^ 2) (fun t => ∑ j, (g t i j ^ 2 + e)) (fun t => ∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e))
+        (fun t => R t i) (fun t => R' t i) (hR0 i) (hR0' i)
+        (fun t => sum_sq_add_scale _ _ c e) (fun t => hR t i) (fun t => hR' t i) t
+    have hc' : ∀ j, C' t j = c ^ 2 * C t j := fun j =>
+      block_ema_scale b2 (c ^ 2) (fun t => ∑ i, (g t i j ^ 2 + e)) (fun t => ∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e))
+        (fun t => C t j) (fun t => C' t j) (hC0 j) (hC0' j)
+        (fun t => sum_sq_add_scale _ (fun i => g t i j) c e) (fun t => hC t j) (fun t => hC' t j) t
+    have hs : ∑ k, R' t k = c ^ 2 * ∑ k, R t k := by simp [hr, Finset.mul_sum]
+    rw [hr i, hc' j, hs]
+    by_cases h : c ^ 2 = 0
+    · simp [h]
+    · field_simp
+  · intro b2 m n c e g v v' w w' hv0 hv0' hw0 hw0' hv hv' hw hw' t
+    refine ⟨fun i => ?_, fun j => ?_⟩
+    · rw [block_ema_scale b2 (c ^ 2) (fun t => (∑ j, (g t i j ^ 2 + e)) / n)
+        (fun t => (∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e)) / n) (fun t => v t i) (fun t => v' t i)
+        (hv0 i) (hv0' i) (fun t => by rw [sum_sq_add_scale, mul_div_assoc]) (fun t => hv t i)
+        (fun t => hv' t i) t, mul_div_assoc]
+    · rw [block_ema_scale b2 (c ^ 2) (fun t => (∑ i, (g t i j ^ 2 + e)) / m)
+        (fun t => (∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) / m) (fun t => w t j) (fun t => w' t j)
+        (hw0 j) (hw0' j) (fun t => by rw [sum_sq_add_scale _ (fun i => g t i j), mul_div_assoc])
+        (fun t => hw t j) (fun t => hw' t j) t, mul_div_assoc]
 
 theorem adam_damping_scaling_holds : adam_damping_scaling := by
   intro b2 hb2 hb2' N γ hN g v v' hv0 hv0' hv hv' t

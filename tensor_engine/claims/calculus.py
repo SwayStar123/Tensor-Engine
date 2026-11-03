@@ -634,21 +634,36 @@ ADAM_DAMPING = Claim(
                "second-moment EMA v_t = b2 v + (1 - b2) g^2, is homogeneous of degree 1 in the gradient "
                "sequence: scaling every gradient by c = N^gamma scales it by c (scaling reading, exponent "
                "= the gradient's). The bias-corrected second moment under the root, v_t/(1 - b2^t), is "
-               "homogeneous of degree 2 (exact, the identity). Adafactor adds its eps1 to g^2 before its "
-               "statistics, so `Elementwise.eps` multiplies the exponent by `power` = 2 there; its factored "
-               "estimator R C^T / sum R (R, C the EMAs of the row and column sums of g^2 + eps1) is also "
-               "degree 2 when eps1 scales as g^2, but it is not v + eps1 and the identity is for the "
-               "unfactored EMA (Adam-mini's block EMA of mean(g^2) is this EMA for the block's root mean "
-               "square). So eps must be of the same order as the gradient for the damped "
-               "ratio to be scale-free (`adam_step_bound`'s scaling reading)."),
+               "homogeneous of degree 2 (exact, the identity), and so are the other executed estimators when "
+               "eps1 scales as g^2: Adafactor's V = R C^T / sum R (R, C the EMAs of the row and column sums "
+               "of g^2 + eps1; any c, V = 0 while R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1). "
+               "Adafactor adds eps1 to g^2, so `Elementwise.eps` multiplies the exponent by `power` = 2 there. "
+               "So eps must be of the same order as the gradient for the damped ratio to be scale-free "
+               "(`adam_step_bound`'s scaling reading)."),
     terms=((("grad", F(1)),),),
     lean_identity="""
-∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
+(∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
   ∀ (c : ℝ), 0 < c →
     ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
       (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
       (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2) →
-      ∀ t : ℕ, v' t / (1 - b2 ^ t) = c ^ 2 * (v t / (1 - b2 ^ t))
+      ∀ t : ℕ, v' t / (1 - b2 ^ t) = c ^ 2 * (v t / (1 - b2 ^ t))) ∧
+  (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (R R' : ℕ → Fin m → ℝ) (C C' : ℕ → Fin n → ℝ),
+    (∀ i, R 0 i = 0) → (∀ i, R' 0 i = 0) → (∀ j, C 0 j = 0) → (∀ j, C' 0 j = 0) →
+    (∀ t i, R (t + 1) i = b2 * R t i + (1 - b2) * ∑ j, (g t i j ^ 2 + e)) →
+    (∀ t i, R' (t + 1) i = b2 * R' t i + (1 - b2) * ∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e)) →
+    (∀ t j, C (t + 1) j = b2 * C t j + (1 - b2) * ∑ i, (g t i j ^ 2 + e)) →
+    (∀ t j, C' (t + 1) j = b2 * C' t j + (1 - b2) * ∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) →
+    ∀ (t : ℕ) (i : Fin m) (j : Fin n),
+      (R' t i / ∑ k, R' t k) * C' t j / (1 - b2 ^ t) = c ^ 2 * ((R t i / ∑ k, R t k) * C t j / (1 - b2 ^ t))) ∧
+  (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (v v' : ℕ → Fin m → ℝ) (w w' : ℕ → Fin n → ℝ),
+    (∀ i, v 0 i = 0) → (∀ i, v' 0 i = 0) → (∀ j, w 0 j = 0) → (∀ j, w' 0 j = 0) →
+    (∀ t i, v (t + 1) i = b2 * v t i + (1 - b2) * ((∑ j, (g t i j ^ 2 + e)) / n)) →
+    (∀ t i, v' (t + 1) i = b2 * v' t i + (1 - b2) * ((∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e)) / n)) →
+    (∀ t j, w (t + 1) j = b2 * w t j + (1 - b2) * ((∑ i, (g t i j ^ 2 + e)) / m)) →
+    (∀ t j, w' (t + 1) j = b2 * w' t j + (1 - b2) * ((∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) / m)) →
+    ∀ t : ℕ, (∀ i, v' t i / (1 - b2 ^ t) = c ^ 2 * (v t i / (1 - b2 ^ t))) ∧
+      (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t))))
 """,
     lean_scaling="""
 ∀ (b2 : ℝ), 0 < b2 → b2 < 1 →

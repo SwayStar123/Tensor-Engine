@@ -29,7 +29,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang, rules
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, JointLaw, Stated
 from ..capture import Law, averaged
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
@@ -42,7 +42,8 @@ SPREAD_POOLING = Stated(
     "a softmax pooling's weights are spread over its block (logits whose range is O(1), as at init: each weight "
     "~ 1/n, sum w^2 ~ 1/n); sharp pooling (weights on O(1) of the n entries) keeps the values' independent part (an "
     "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
-    "block size makes this an exponent; at a fixed r it is a constant",
+    "block size makes this an exponent; at a fixed r it is a constant. The derivative readings also take the values "
+    "not concentrated on their weighted mean (their centred part at their own scale)",
     consequence=("convex_mean_plus_noise",))
 
 
@@ -62,7 +63,7 @@ class Pool(Primitive):
         "and centered-value second moments depend on the logits and positional bias laws; "
         "overlap also gives the boundary block a different number of finite entries")
 
-    assumes = (SPREAD_POOLING,)
+    assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
 
     builders = ("pool",)
 

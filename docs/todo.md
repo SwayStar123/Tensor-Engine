@@ -54,7 +54,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      the unconditional form, so it cannot be instantiated for the self score;
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
    - the trained-stack leftovers (HDEPTH for gradient-based histories, attention with growing heads or at α = ½,
-     mixed optimizers; the finite-horizon Adam restriction is done) and the nonzero Muon-history witness: P0.7.4;
+     mixed optimizers; the finite-horizon Adam restriction is done): P0.7.4. HDEPTH's right side is not shown
+     nonzero on any witness (needs a positive-probability Gaussian argument);
+   - Lean audit leftovers (task 58):
+     - the desiderata read `Claim.unattained` only; ATTAINS `upper_only` rows whose reason names no emitted assumption
+       (the `_TIES` rows of add / bias / lerp / mul) still count as attained. General fix: `_attained_change` /
+       `_unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
+     - unproved, stated: Muon's matrix Daleckii–Krein step and `readout_coherence`'s concentration (`first-step
+       coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is proved); the O(1) step of a
+       running second moment with b2 moving and b1 != b2 (`moving-beta step bound`, false for a spike after zeros);
+       product change moments, both directions, for every product (`product change moments`);
+     - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves
+       finite constants ≥ them);
+     - `step_constants.group_constants(by="rms" | "greedy")` reads per-group constants from first-step statistics:
+       check it against the "no per-group constant estimation" rule;
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
    Coverage of new primitives: P0.8.

@@ -14,6 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, rules
+from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
@@ -314,6 +315,20 @@ def test_act_relu_forward_claim_drives_the_rule(monkeypatch):
 def test_act_bounded_forward_claim_drives_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "ACT_BOUNDED_FORWARD", _scaled(ACT_BOUNDED_FORWARD, 0, "x", 2))
     assert rules.forward(_act("tanh"), [Mono.of(width=F(-1, 3))], None, _Ctx()) == [Mono.of(width=F(-2, 3))]
+
+
+def test_act_lipschitz_covers_every_activation_the_delta_routes_to_it():
+    """Each registry activation whose delta reads ACT_LIPSCHITZ has a constant in the claim (so a Lean conjunct), at
+    least its declared sup |phi'|."""
+    constants = dict(ACT_LIPSCHITZ.constants)
+    routed = [name for name, act in ACTIVATIONS.items() if act.lipschitz_claim is None]
+    for name in routed:
+        assert f"lipschitz_{name}" in constants, name
+        assert f"{{k_lipschitz_{name}}}" in ACT_LIPSCHITZ.lean_identity, name
+        assert float(constants[f"lipschitz_{name}"]) >= ACTIVATIONS[name].lipschitz, name
+    assert set(constants) - {"decay_log_floor", "decay_float32_gap"} == {f"lipschitz_{name}" for name in routed}
+    assert constants["decay_log_floor"] == F(DECAY_LOG_FLOOR)
+    assert constants["decay_float32_gap"] == F(DECAY_FLOAT32_GAP)
 
 
 # needs rule integration
@@ -814,3 +829,24 @@ def test_gelu_claims_numerically():
     assert lip.max().item() <= 1.25
     for v in (0.01, 1.0, 9.0):
         assert constants.act_rms("gelu", math.sqrt(v)) ** 2 <= v
+
+
+def test_product_change_moments_is_stated_by_every_product():
+    from tensor_engine import derive
+    from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS
+
+    def stated(product):
+        g = Graph()
+        d = g.dim("d", width=1)
+        a, b = (g.linear(g.input(n, d, encoding="dense"), d, f"W_{n}") for n in "xy")
+        out = {"mul": lambda: g.mul(a, b, "prod"), "contract": lambda: g.contract(a, b, over=d, name="dot"),
+               "gain": lambda: g.gain(a, "scaled", (d,)), "lerp": lambda: g.lerp(a, b, "mixed", "w_mix", (d,)),
+               "add": lambda: g.add(a, b, "sum")}[product]()
+        g.loss(out if product == "contract" else g.linear(out, g.dim("out"), "head"))
+        return PRODUCT_CHANGE_MOMENTS in derive(g).stated
+
+    assert stated("mul")
+    assert stated("contract")       # summed: Cauchy-Schwarz per sample, but the operands share the batch axis
+    assert stated("gain")           # x dw (claims.GAIN_DELTA)
+    assert stated("lerp")           # w db, dw (b - a) (claims.LERP_DELTA)
+    assert not stated("add")        # no product

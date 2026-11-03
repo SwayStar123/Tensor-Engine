@@ -43,9 +43,11 @@ def test_claims_registered():
     from tensor_engine.claims import trained_stack
     claim = next(c for c in trained_stack.CLAIMS if c.name == "prenorm_muon_trained_nonvacuous")
     assert claim is trained_stack.PRENORM_MUON_TRAINED_NONVACUOUS
-    assert "with the ZERO history" in claim.statement
-    assert "Witness.net1.q" in claim.lean_identity
+    assert "NONZERO Muon history" in claim.statement
+    assert "Witness.muonNet ks ε t c).q" in claim.lean_identity
+    assert "Witness.Hist.muon ks ε t c a).stA N ≠ 0" in claim.lean_identity
     assert "Rules.TrainedDeep.Witness.witness_one_muon" in trained_stack.EXTRA_THEOREMS
+    assert "Rules.TrainedDeep.Witness.hist_muon_nonzero" in trained_stack.EXTRA_THEOREMS
 
     generated = claims.GENERATED_DIR / "TrainedStack.lean"
     axioms = claims.AXIOMS_DIR / "TrainedStack.lean"

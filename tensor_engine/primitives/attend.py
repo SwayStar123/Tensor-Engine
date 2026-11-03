@@ -7,8 +7,8 @@ from functools import lru_cache
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION,
-                           VALUES_GRADIENT_INDEPENDENCE)
+from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS,
+                           SPREAD_ATTENTION, UNIFORM_HEAD_SCORES, VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
@@ -29,27 +29,39 @@ SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the val
 
 class Attend(Primitive):
     kind = "attend"
-    assumes = (SPREAD_ATTENTION,)           # the average over keys at init
+    assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
     unit_constant = True
 
     builders = ("attend",)
 
     def stated(self, op, assumptions=None):
-        return self.assumes + (() if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions))
+        sizes = self._score_sizes(op)
+        # a retained (head) axis grows at a fixed contracted size
+        heads = sizes is not None and any(power > 0 and sizes[1].get(axis) == 0 for axis, power in sizes[2].powers)
+        values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
+        return self.assumes + ((UNIFORM_HEAD_SCORES,) if heads else ()) + values
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
 
-    def declared_regime_reads(self, op):
-        # covers only scores that are a contraction behind a softmax; other score producers are not read
+    @staticmethod
+    def _score_sizes(op):
+        """(scores, contracted size, retained size) when the scores are a contraction behind a softmax, else None."""
         softmax = softmax_of(op.inputs[0])
         if softmax is None:
-            return ()
+            return None
         scores = softmax.inputs[0]
         contract = scores.producer
         if contract is None or contract.kind != "contract":
+            return None
+        return scores, total_size(contract.attrs["over"]), total_size(scores.dims)
+
+    def declared_regime_reads(self, op):
+        # covers only scores that are a contraction behind a softmax; other score producers are not read
+        sizes = self._score_sizes(op)
+        if sizes is None:
             return ()
-        contracted, retained = total_size(contract.attrs["over"]), total_size(scores.dims)
+        scores, contracted, retained = sizes
         if not any(power > 0 and retained.get(axis) == 0 for axis, power in contracted.powers):
             return ()       # no ray grows the contracted size while the retained (head) axes stay fixed
         return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),

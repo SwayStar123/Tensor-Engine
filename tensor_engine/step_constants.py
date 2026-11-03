@@ -55,7 +55,7 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants
-from .assumptions import DataLaw, SpectralProbe, Stated
+from .assumptions import FIRST_STEP_COHERENCE_RATIOS, DataLaw, SpectralProbe, Stated
 from . import init_law
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
@@ -622,20 +622,10 @@ def ns_derivative(steps: int, t: float) -> float:
 
 
 def ns_divided_difference(steps: int, s: float, t: float) -> float:
-    """Compose the Newton--Schulz quintic's proved scalar divided difference ``steps`` times."""
+    """The claim's composed divided difference for Muon's executed quintic."""
     from .newton_schulz import NEWTON_SCHULZ
 
-    a, b, c = NEWTON_SCHULZ
-    fs, ft = s, t
-    divided, companion = 1.0, 0.0
-    for _ in range(steps):
-        local = a if fs == ft == 0 else QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, fs, ft)
-        local_companion = fs * ft * (b + c * (fs ** 2 + ft ** 2))
-        divided, companion = (local * divided + local_companion * companion,
-                              local * companion + local_companion * divided)
-        fs = a * fs + b * fs ** 3 + c * fs ** 5
-        ft = a * ft + b * ft ** 3 + c * ft ** 5
-    return divided
+    return QUINTIC_DIVIDED_DIFFERENCE.formula(*NEWTON_SCHULZ, steps, s, t)
 
 
 def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
@@ -920,6 +910,7 @@ class ParamStep:
     coherence: Coherence | None = None
     spectral: bool = False              # the transform is U f(S) V^T (`Transform.spectral`)
     logit_moment: float = 1.0           # V tr(H^2) / tr(H)^2 of the Gram matrix H of its Jacobian to the logits (`logit_moment`)
+    anisotropic: bool = False           # that Jacobian passed a random map (`Stat.inv_width` > 0): logit_moment reads a ratio
 
     @property
     def coupling(self) -> float:
@@ -931,6 +922,13 @@ class ParamStep:
         if not self.mixed or self.coherence is None:
             return 1.0
         return 1.0 + self.share * (self.coherence.mixed_uses - 1.0)
+
+    @property
+    def ratio_closure(self) -> bool:
+        """Whether its function-space factors read a ratio of random quantities as a ratio of expectations: gamma^2 / w
+        (`shared_factor`), the Wishart anisotropy (`logit_moment`), or a spectral step's divided-difference response."""
+        shared = self.share != 0.0 and (self.response.shared is not None or self.coherence is not None)
+        return (self.mixed and (shared or self.anisotropic)) or (self.spectral and self.response.shared is not None)
 
     @property
     def coherent_amplitude(self) -> float:
@@ -1041,7 +1039,8 @@ class StepConstants:
                           f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
-        return self.data.statements() + self.rules_stated + inputs + probes + self.init_stated
+        ratios = (FIRST_STEP_COHERENCE_RATIOS,) if any(p.ratio_closure for p in self.params.values()) else ()
+        return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated
 
     @property
     def uses(self) -> float:
@@ -1256,7 +1255,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             out[key] = ParamStep(op.param.name, layer, law, response, group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
                                  ratio, g.mixed, g.share, law.coherence, transform.spectral,
-                                 logit_moment(g, classes) if g.mixed else 1.0)
+                                 logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)
     reported_inputs = {t.name: stat for t, stat in inputs.items()
                        if not ENCODINGS[t.encoding].selects or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,

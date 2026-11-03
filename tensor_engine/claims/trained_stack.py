@@ -20,8 +20,10 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.gs_of_muon", "Rules.TrainedDeep.core_bounds_c", "Rules.TrainedDeep.stream_one_c",
     "Rules.TrainedDeep.prenorm_trained_one_muon",
     "Rules.TrainedDeep.prenorm_trained_half_muon_sym", "Rules.TrainedDeep.prenorm_trained_one_muon_natural",
-    "Rules.TrainedDeep.prenorm_trained_half_muon_sym_natural", "Rules.TrainedDeep.Witness.muon_zero",
-    "Rules.TrainedDeep.Witness.witness_one_muon", "Rules.TrainedDeep.Witness.witness_half_muon",
+    "Rules.TrainedDeep.prenorm_trained_half_muon_sym_natural", "Rules.TrainedDeep.Witness.wnet_core0",
+    "Rules.TrainedDeep.Witness.orth_ones", "Rules.TrainedDeep.Witness.hist_muon",
+    "Rules.TrainedDeep.Witness.hist_muon_nonzero", "Rules.TrainedDeep.Witness.witness_one_muon",
+    "Rules.TrainedDeep.Witness.witness_half_muon",
     "Rules.TrainedDeep.ms_dmul_le", "Rules.TrainedDeep.gains_absorb", "Rules.TrainedDeep.adamVec_entries",
     "Rules.TrainedDeep.gs_absorb", "Rules.TrainedDeep.PNNet.xs_absorb", "Rules.TrainedDeep.layFix_absorb",
     "Rules.TrainedDeep.layMeas_absorb", "Rules.TrainedDeep.prenorm_one_of_gs", "Rules.TrainedDeep.prenorm_half_of_gs",
@@ -71,6 +73,15 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.TfWitness.tf_half_conditional_bound",
     "Rules.TrainedDeep.stream_init_of_gs", "Rules.TrainedDeep.prenorm_stream_init_part_one_natural",
     "Rules.TrainedDeep.prenorm_stream_init_part_one_muon_natural", "Rules.TrainedDeep.Witness.witness_stream_init_hist",
+    "Rules.TrainedDeep.prenorm_half_of_ctrl", "Rules.TrainedDeep.prenorm_half_of_gs_hdepth",
+    "Rules.TrainedDeep.prenorm_trained_half_muon", "Rules.TrainedDeep.prenorm_trained_half_muon_natural",
+    "Rules.TrainedDeep.PNMeas.absorb", "Rules.TrainedDeep.PNNet.b_absorb", "Rules.TrainedDeep.PNHalfG0.toHalf",
+    "Rules.TrainedDeep.prenorm_trained_half_gain", "Rules.TrainedDeep.prenorm_trained_half_muon_gain",
+    "Rules.TrainedDeep.prenorm_trained_half_gain_natural", "Rules.TrainedDeep.prenorm_trained_half_muon_gain_natural",
+    "Rules.TrainedDeep.PNHalfSG.toG0", "Rules.TrainedDeep.Witness.muonNetH_half0",
+    "Rules.TrainedDeep.Witness.muonNetH_halfG0", "Rules.TrainedDeep.Witness.histNetH_halfG0",
+    "Rules.TrainedDeep.Witness.wnet_halfSG", "Rules.TrainedDeep.Witness.witness_half_muon_hdepth",
+    "Rules.TrainedDeep.Witness.witness_half_gain_hdepth", "Rules.TrainedDeep.Witness.witness_half_muon_gain_hdepth",
 )
 
 _MUON = (
@@ -103,6 +114,25 @@ _BINDERS = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) �
 _SYM_EXTRA = """ Rules.TrainedDeep.PNMeas M →
   (∀ N, ∀ l < Lb N, Rules.TrainedDeep.BSym M (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) N l) →""" + _MEAS_HYPS
 
+_HDEPTH_EXTRA = " Rules.TrainedDeep.PNHalf0 M Lb (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) →" + _MEAS_HYPS
+
+_HDEPTH_DEF = (
+    "HDEPTH (kappa >= 0 with E[1_E ms(sum_(l<j) dB_l,P)] <= kappa sum_(l<j) E[1_E ms dB_l,P], dB_l,P = k_B W0_B,l "
+    "(dh_l,P + dh_l,PG) block l's prop change, through its INIT maps: the depth-uniform init-map prefix bound "
+    "`assumptions.DEPTH_COHERENCE` states; the prop_grown changes, through the grown parts, are summed coherently, as "
+    "the engine reads PROP_GROWN)")
+
+_HDEPTH_TEXT = (
+    "`PNHalf0` on the event E, the hypotheses of `prenorm_adam_trained_alpha_half`: measurability of the matrices and "
+    "the input, HORTH (E[1_E <x_l, b_l>/n] = 0, an initialisation hypothesis) and " + _HDEPTH_DEF + ". ")
+
+_SYM_CAVEAT = (
+    "The symmetry holds for histories independent of the blocks' second init matrices (deterministic histories), NOT "
+    "for gradient-based training, whose directions depend on them through the backward pass: it gives HORTH and HDEPTH "
+    "(`pnHalf_of_sym`, `PNHalfSG.toG0`), a sufficient condition for them, not a theorem about real training. ")
+
+_HDEPTH_NOTCOV = "that HDEPTH holds for a given gradient-based run (a hypothesis, not derived)"
+
 MUON_STEP_OPBOUND = Claim(
     name="muon_step_opbound",
     used_by=("the update response of the Muon / orthogonalised transform on a layer whose step is a learning rate times "
@@ -126,8 +156,7 @@ MUON_STEP_OPBOUND = Claim(
 PRENORM_MUON_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_muon_trained_alpha_one",
     used_by=("solve.evaluate on the derived pre-norm residual stack with Muon (orthogonalised steps) at alpha = 1 "
-             "(`PreNorm.ops`): the engine's Muon exponents for the stack equal Adam's, now for the executed Muon "
-             "trajectory"),
+             "(`PreNorm.ops`): upper bounds of the Muon-trained stack's channel model (`PNNet`), which equal Adam's"),
     statement=("alpha = 1, TRAINED by Muon. " + _SEMANTICS + _GAUSS + _MUON +
                "Statement: as `prenorm_adam_trained_alpha_one` with Adam's bounded-entry history replaced by a Muon history "
                "(`PNMuon`, squared-gain exponent 0): every tensor's and channel change's truncated expected mean square is at "
@@ -148,21 +177,36 @@ PRENORM_MUON_TRAINED_ALPHA_ONE = Claim(
     lean_identity=_BINDERS.format(kexp="(Rules.PreNorm.depth (-1))", us="0", extra="") + _ONE_CONCL,
 )
 
+PRENORM_MUON_TRAINED_ALPHA_HALF = Claim(
+    name="prenorm_muon_trained_alpha_half",
+    used_by=("solve.evaluate on the pre-norm residual stack with Muon at alpha = 1/2 (`PreNorm.opsHalf`, imposed Depth-muP): "
+             "the incoherent propagated-change reading over depth on a Muon-trained stack, under "
+             "`assumptions.DEPTH_COHERENCE` (HDEPTH) and HORTH"),
+    statement=("alpha = 1/2, TRAINED by Muon, under the depth-sum hypothesis. " + _SEMANTICS + _GAUSS + _MUON +
+               "Statement: as `prenorm_adam_trained_alpha_half` with the history a Muon history (`PNMuon`, "
+               "squared-gain exponent 2 val depth^(-1/2), i.e. the blocks' flat gains depth^-1) and `PNCore0` at the "
+               "alpha = 1/2 scales: under " + _HDEPTH_TEXT +
+               "every tensor's and channel change's truncated expected mean square is at "
+               "most a constant times N^(2 e) for the exponent e of the evaluation of `PreNorm.opsHalf`, and E fails with probability "
+               "at most the union bound. Proof: `stream_half` reads the optimizer only through the layers' gains `Gs`, "
+               "here from `gs_of_muon`. " + _SCOPE + "Not covered: " + _HDEPTH_NOTCOV + ", the same exclusions as "
+               "`prenorm_muon_trained_alpha_one`."),
+    terms=(),
+    lean_identity=_BINDERS.format(kexp="(Rules.PreNorm.depth (-1/2))",
+                                  us="2 * Rules.Exp.val A r (Rules.PreNorm.depth (-1/2))", extra=_HDEPTH_EXTRA)
+    + _HALF_CONCL,
+)
+
 PRENORM_MUON_TRAINED_ALPHA_HALF_SYM = Claim(
     name="prenorm_muon_trained_alpha_half_sym",
-    used_by=("solve.evaluate on the pre-norm residual stack with Muon at alpha = 1/2 (`PreNorm.opsHalf`, imposed "
-             "Depth-muP): the incoherent propagated-change reading over depth on a Muon-trained stack, HDEPTH and "
-             "HORTH derived from the sign symmetry as for Adam"),
+    used_by=("a sufficient condition (deterministic histories) for the HDEPTH and HORTH premises of "
+             "`prenorm_muon_trained_alpha_half`: the sign symmetry gives them (`pnHalf_of_sym`)"),
     statement=("alpha = 1/2, TRAINED by Muon, sign-symmetric history. " + _SEMANTICS + _GAUSS + _MUON +
-               "Statement: as `prenorm_adam_trained_alpha_half_sym` with the history a Muon history (`PNMuon`, squared-gain "
-               "exponent 2 val depth^(-1/2), i.e. the blocks' flat gains depth^-1): measurability (`PNMeas`) and the sign "
-               "symmetry of each block's second init matrix (`BSym`) give HORTH and HDEPTH, and every tensor's and channel "
-               "change's truncated expected mean square is at most a constant times N^(2 e) for the exponent e of "
-               "the evaluation of `PreNorm.opsHalf` (Adam's, as at alpha = 1). The symmetry holds for histories "
-               "independent "
-               "of the blocks' init matrices, NOT for "
-               "gradient-based Muon histories, whose directions depend on the init matrices through the backward pass; as "
-               "for Adam this is a sufficient condition for HDEPTH, not a theorem about real training. " + _SCOPE +
+               "Statement: as `prenorm_adam_trained_alpha_half_sym` with the history a Muon history (`PNMuon`, "
+               "squared-gain exponent 2 val depth^(-1/2), i.e. the blocks' flat gains depth^-1): measurability "
+               "(`PNMeas`) and the sign symmetry of each block's second init matrix (`BSym`) give HORTH and HDEPTH, "
+               "and every tensor's and channel change's truncated expected mean square is at most a constant times "
+               "N^(2 e) for the exponent e of the evaluation of `PreNorm.opsHalf`. " + _SYM_CAVEAT + _SCOPE +
                "Not covered: the same exclusions as `prenorm_muon_trained_alpha_one`."),
     terms=(),
     lean_identity=_BINDERS.format(kexp="(Rules.PreNorm.depth (-1/2))",
@@ -174,20 +218,42 @@ PRENORM_MUON_TRAINED_NONVACUOUS = Claim(
     used_by=("the satisfiability of the hypotheses of `prenorm_muon_trained_alpha_one` and `prenorm_muon_trained_alpha_half_sym` "
              "on a growing width-and-depth ray"),
     statement=("The witness network of `prenorm_trained_nonvacuous` (widths and block count Theta(N), independent standard "
-               "Gaussian init at the engine's scales, input 1, norm eps 1) with the ZERO history, which is a Muon history "
-               "(learning rate 0): all hypotheses of the two Muon theorems hold, for alpha = 1 and alpha = 1/2 (the sign "
-               "symmetry included), and their conclusions follow. Honest limit: the history is zero, so this shows that "
-               "the hypotheses (Gaussian init, the base scales, the symmetry, `PNMuon` with its UB conditions) are "
-               "jointly satisfiable on a growing ray, not that a nonzero Muon trajectory satisfies them. A nonzero Muon "
-               "history was not constructed (it needs `Ops.orthogonalise` of a nonzero matrix at every width, only the "
-               "single-entry case is proved in `TrainedRules`)."),
+               "Gaussian init at the engine's scales, input 1, norm eps 1) with a NONZERO Muon history (`Hist.muon`): "
+               "every layer is stepped t >= 1 times by the executed Muon direction (any ks Newton-Schulz steps, any "
+               "eps >= 0) of the FROZEN all-ones gradient, which is rank one, so `orthogonalise_rank_one` gives its "
+               "entries nsPoly^[ks](sqrt(ab) / (sqrt(ab) + eps)) / sqrt(ab) for an a x b matrix (`orth_ones`), with "
+               "learning rates c N^a sqrt(fan_out / fan_in), which saturate `PNMuon`'s flat-gain scales (embedding and "
+               "readout a = 0; blocks a = 0 at alpha = 1, a = -1/2 = depth^-1/2 at alpha = 1/2). The history satisfies "
+               "`PNMuon` with the theorems' squared-gain exponents (`hist_muon`); for c != 0 every step is nonzero at "
+               "every width N > 0 and, for t >= 2, every grown part (`hist_muon_nonzero`); `PNCore0` holds at both "
+               "depth scales, the init is Gaussian (`PNIsGauss`), and at alpha = 1/2 the matrices are measurable and "
+               "every block's second matrix has the sign symmetry (`PNHalfS`: the history is deterministic); the "
+               "conclusions of both Muon theorems hold. Honest limit: the history is deterministic (frozen gradient, "
+               "independent of the init weights and of a loss); gradient-based Muon trajectories are not shown to "
+               "satisfy the alpha = 1/2 symmetry."),
     terms=(),
-    lean_identity=f"""(Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧
-    ∀ i (hi : i < Rules.PreNorm.vals.length),
-    Rules.ChangeR {_W}.A {_W}.r ({_W}.net1.q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
+    lean_identity=f"""∀ (ks : ℕ) (ε : ℝ), 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
+  Rules.TrainedDeep.PNCore0 ({_W}.muonNet ks ε t c) {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.depth (-1)) ∧
+  Rules.TrainedDeep.PNCore0 ({_W}.muonNetH ks ε t c) {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.depth (-1/2)) ∧
+  Rules.TrainedDeep.PNIsGauss ({_W}.muonNet ks ε t c) {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo ∧
+  Rules.TrainedDeep.PNIsGauss ({_W}.muonNetH ks ε t c) {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo ∧
+  Rules.TrainedDeep.PNHalfS ({_W}.muonNetH ks ε t c) {_W}.Lb
+    (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) ∧
+  Rules.TrainedDeep.PNMuon ({_W}.muonNet ks ε t c) {_W}.A {_W}.r 0 ∧
+  Rules.TrainedDeep.PNMuon ({_W}.muonNetH ks ε t c) {_W}.A {_W}.r
+    (2 * Rules.Exp.val {_W}.A {_W}.r (Rules.PreNorm.depth (-1/2))) ∧
+  (c ≠ 0 → ∀ a N : ℝ, 0 < N →
+    ({_W}.Hist.muon ks ε t c a).stE N ≠ 0 ∧ ({_W}.Hist.muon ks ε t c a).stA N ≠ 0 ∧
+    ({_W}.Hist.muon ks ε t c a).stB N ≠ 0 ∧ ({_W}.Hist.muon ks ε t c a).stO N ≠ 0 ∧
+    (2 ≤ t → ({_W}.Hist.muon ks ε t c a).grE N ≠ 0 ∧ ({_W}.Hist.muon ks ε t c a).grA N ≠ 0 ∧
+      ({_W}.Hist.muon ks ε t c a).grB N ≠ 0 ∧ ({_W}.Hist.muon ks ε t c a).grO N ≠ 0)) ∧
+  (Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hi : i < Rules.PreNorm.vals.length),
+    Rules.ChangeR {_W}.A {_W}.r
+      (({_W}.muonNet ks ε t c).q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
       Rules.PreNorm.vals[i]) ∧
   (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
-    Rules.ChangeR {_W}.A {_W}.r ({_W}.netH.q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
+    Rules.ChangeR {_W}.A {_W}.r
+      (({_W}.muonNetH ks ε t c).q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
       Rules.PreNorm.valsHalf[i])""",
 )
 
@@ -225,9 +291,17 @@ _GAIN_REL = (
     "learning rates are width^0 depth^0 (alpha = 1) / depth^-1/2 (alpha = 1/2), final gain 1: the hypotheses here. ")
 
 _GAIN_NOTCOV = (
-    "Not covered: the gain's second-order cross terms (the model drops them); gains trained by Muon or by SGD (vectors are "
-    "an Adam group here, as in the engine); gradient-based histories at alpha = 1/2 (symmetry is a sufficient condition, as "
-    "for the matrices); the final gain feeding the readout only through W_out's gains; norms of the attention sublayer. ")
+    "Not covered: the gain's second-order cross terms (the model drops them); gains trained by Muon or by SGD (vectors "
+    "are an Adam group here, as in the engine); at alpha = 1/2, " + _HDEPTH_NOTCOV +
+    "; the final gain feeding the readout "
+    "only through W_out's gains; norms of the attention sublayer. ")
+
+_GHDEPTH = " Rules.TrainedDeep.PNHalfG0 M Lb (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) gb gf →" + _MEAS_HYPS
+
+_GHDEPTH_TEXT = (
+    "`PNHalfG0` on the event E: measurability of the matrices, the input and the gain vectors (`PNMeas`, `GainMeas`), "
+    "HORTH of the base point (E[1_E <x_l, b_l>/n] = 0, unchanged by absorbing the gains: `PNNet.b_absorb`) and, for "
+    "the ABSORBED network, " + _HDEPTH_DEF + ". ")
 
 _GBIND = (" ∀ (gb : ℕ → Rules.TrainedDeep.GainVec Ω n) (gf : Rules.TrainedDeep.GainVec Ω n),\n"
           "  Rules.TrainedDeep.PNGainAdam gb gf {us} →")
@@ -243,8 +317,8 @@ _HALF_ABS = _HALF_CONCL.replace("(M.q", "(" + _ABS + ".q")
 PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_gain_adam_trained_alpha_one",
     used_by=("solve.evaluate on the derived pre-norm residual stack WITH learned RMS-norm gains (`prenorm_mlp_stack(gain=True, "
-             "final_gain=True)`) under Adam at alpha = 1: its evaluation dominates entrywise the gain-free one "
-             "(`PreNorm.ops`) that bounds the absorbed network"),
+             "final_gain=True)`) under Adam at alpha = 1: upper bounds of the absorbed-gain channel model (`PNNet.absorb`, second-order "
+             "gain terms dropped) equal those of the gain-free graph (`PreNorm.ops`)"),
     statement=("alpha = 1, TRAINED by Adam, learned norm gains trained by Adam. " + _SEMANTICS + _GAUSS + _GAIN +
                "Statement: for ANY network of the shape satisfying the base hypotheses `PNBase0` with the engine's alpha = 1 "
                "scales (as `prenorm_adam_trained_alpha_one`) and ANY gain histories in Adam's step form with the gains' "
@@ -258,22 +332,34 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE = Claim(
     lean_identity=_binders(_GBIND.format(us="0"), "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))") + _ONE_ABS,
 )
 
+PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF = Claim(
+    name="prenorm_gain_adam_trained_alpha_half",
+    used_by=("solve.evaluate on the pre-norm residual stack with learned RMS-norm gains under Adam at alpha = 1/2 "
+             "(`PreNorm.opsHalf`, imposed Depth-muP): the incoherent propagated-change reading over depth on a stack whose "
+             "norm gains are trained too, under `assumptions.DEPTH_COHERENCE` (HDEPTH) and HORTH"),
+    statement=("alpha = 1/2, TRAINED by Adam, learned norm gains trained by Adam, under the depth-sum hypothesis. " + _SEMANTICS +
+               _GAUSS + _GAIN + "Statement: as `prenorm_gain_adam_trained_alpha_one` with the engine's alpha = 1/2 scales "
+               "(blocks' lr depth^-1/2 width^-1 = `muHalf`, branch multiplier depth^-1/2, the blocks' gains' lr depth^-1/2) "
+               "and " + _GHDEPTH_TEXT + "Then every bound holds with the exponents of the evaluation of `PreNorm.opsHalf` "
+               "(`prenorm_half_of_gs_hdepth`: `stream_half` on the absorbed network's gains). " + _GAIN_REL + _SCOPE_GAIN +
+               _GAIN_NOTCOV),
+    terms=(),
+    lean_identity=_binders(_GBIND.format(us="(2 * Rules.Exp.val A r (Rules.PreNorm.depth (-1/2)))") + _GHDEPTH,
+                           "(Rules.PreNorm.depth (-1/2))", "Rules.TrainedDeep.muHalf") + _HALF_ABS,
+)
+
 PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
     name="prenorm_gain_adam_trained_alpha_half_sym",
-    used_by=("solve.evaluate on the pre-norm residual stack with learned RMS-norm gains under Adam at alpha = 1/2 "
-             "(`PreNorm.opsHalf`, imposed Depth-muP): the incoherent propagated-change reading over depth on a stack "
-             "whose "
-             "norm gains are trained too, HDEPTH and HORTH derived from the sign symmetry"),
+    used_by=("a sufficient condition (deterministic histories) for the HDEPTH and HORTH premises of "
+             "`prenorm_gain_adam_trained_alpha_half`: the sign symmetry, with every gain history invariant under it, "
+             "gives them (`PNHalfSG.toG0`)"),
     statement=("alpha = 1/2, TRAINED by Adam, learned norm gains trained by Adam, sign-symmetric history. " + _SEMANTICS + _GAUSS +
                _GAIN + "Statement: as `prenorm_gain_adam_trained_alpha_one` with the engine's alpha = 1/2 scales (blocks' lr "
-               "depth^-1/2 width^-1 = `muHalf`, branch multiplier depth^-1/2, the blocks' gains' lr depth^-1/2) and, for "
-               "every block, a measure-preserving sign flip of its second init matrix (`BSymAt`) under which the input, "
-               "every layer's step and grown part AND every gain vector's step and grown part are invariant "
-               "(`GainFix`; measurability `PNMeas`, `GainMeas`): HORTH and HDEPTH follow, and every bound holds with the "
-               "exponents of the evaluation of `PreNorm.opsHalf`. The symmetry holds for histories independent of the "
-               "blocks' second init "
-               "matrices (deterministic histories), NOT for gradient-based training whose gradients depend on them; as "
-               "for the matrices it is a sufficient condition for HDEPTH, not a theorem about real training. " + _GAIN_REL + _SCOPE_GAIN +
+               "depth^-1/2 width^-1 = `muHalf`, branch multiplier depth^-1/2, the blocks' gains' lr depth^-1/2) and, "
+               "for every block, a measure-preserving sign flip of its second init matrix (`BSymAt`) under which the "
+               "input, every layer's step and grown part AND every gain vector's step and grown part are invariant "
+               "(`GainFix`; measurability `PNMeas`, `GainMeas`): every bound holds with the exponents of "
+               "`PreNorm.opsHalf`. " + _SYM_CAVEAT + _GAIN_REL + _SCOPE_GAIN +
                _GAIN_NOTCOV),
     terms=(),
     lean_identity=_binders(_GBIND.format(us="(2 * Rules.Exp.val A r (Rules.PreNorm.depth (-1/2)))") + _MEAS_HYPS + _GSYM,
@@ -303,23 +389,28 @@ PRENORM_GAIN_MUON_TRAINED = Claim(
     name="prenorm_gain_muon_trained",
     used_by=("solve.evaluate on the pre-norm residual stack with learned RMS-norm gains when the matrices are trained by Muon "
              "and the gains by Adam (HyperP-style mixed optimizers: `Optimizer.structure_for`): alpha = 1 "
-             "(`PreNorm.ops`) and "
-             "alpha = 1/2 (`PreNorm.opsHalf`)"),
+             "(`PreNorm.ops`) and alpha = 1/2 (`PreNorm.opsHalf`) under `assumptions.DEPTH_COHERENCE` (HDEPTH) and "
+             "HORTH; the third statement takes the sign symmetry, which gives that premise for deterministic histories "
+             "(`PNHalfSG.toG0`)"),
     statement=("MIXED optimizers: every matrix trained by Muon (`PNMuon`, executed Newton-Schulz directions of ARBITRARY "
-               "matrices, flat operator-norm gains of the engine's scales, as `prenorm_muon_trained_alpha_one`), every norm "
-               "gain by Adam (`PNGainAdam`). " + _SEMANTICS + _GAUSS + _GAIN + "Two statements. (1) alpha = 1: with `PNCore0` at "
-               "the alpha = 1 scales and the squared-gain exponents 0, every tensor's and channel change's truncated "
-               "expected mean square of the absorbed network is at most a constant times N^(2 e) for the exponent e of "
-               "the evaluation of `PreNorm.ops` (Adam's), no further hypothesis. (2) alpha = 1/2: with `PNCore0` at "
-               "the alpha = 1/2 scales, the "
-               "squared-gain exponents 2 val depth^(-1/2), and the sign symmetry of every block's second init matrix "
-               "(invariance of every step, grown part and gain vector; `PNMeas`, `GainMeas`), the same for "
-               "`PreNorm.opsHalf`. "
-               "In both E fails with probability at most the union bound. " + _GAIN_REL + _SCOPE_GAIN + _GAIN_NOTCOV +
+               "matrices, flat operator-norm gains of the engine's scales, as `prenorm_muon_trained_alpha_one`), every "
+               "norm gain by Adam (`PNGainAdam`). " + _SEMANTICS + _GAUSS + _GAIN +
+               "Three statements. (1) alpha = 1: with "
+               "`PNCore0` at the alpha = 1 scales and the squared-gain exponents 0, every tensor's and channel "
+               "change's truncated expected mean square of the absorbed network is at most a constant times N^(2 e) "
+               "for the exponent e of the evaluation of `PreNorm.ops`, no further hypothesis. (2) alpha = 1/2: with `PNCore0` at the "
+               "alpha = 1/2 scales, the squared-gain exponents 2 val depth^(-1/2), and " + _GHDEPTH_TEXT +
+               "the same for `PreNorm.opsHalf`. "
+               "(3) The same as (2) with `PNHalfG0` replaced by the sign symmetry of every block's second init matrix "
+               "(invariance of every step, grown part and gain vector; `PNMeas`, `GainMeas`). " + _SYM_CAVEAT +
+               "In all three E fails with probability at most the union bound. " + _GAIN_REL + _SCOPE_GAIN + _GAIN_NOTCOV +
                "Muon on a vector parameter (a gain) is not defined; the gains are an Adam group, the engine's "
                "`Optimizer.structure_for` assignment."),
     terms=(),
     lean_identity=("(" + _BINDERS_MIX.format(kexp="(Rules.PreNorm.depth (-1))", us="0", extra="") + _ONE_ABS + ") ∧ ("
+                   + _BINDERS_MIX.format(kexp="(Rules.PreNorm.depth (-1/2))",
+                                         us="2 * Rules.Exp.val A r (Rules.PreNorm.depth (-1/2))",
+                                         extra=_GHDEPTH) + _HALF_ABS + ") ∧ ("
                    + _BINDERS_MIX.format(kexp="(Rules.PreNorm.depth (-1/2))",
                                          us="2 * Rules.Exp.val A r (Rules.PreNorm.depth (-1/2))",
                                          extra=_MEAS_HYPS + _GSYM) + _HALF_ABS + ")"),
@@ -343,9 +434,10 @@ PRENORM_GAIN_TRAINED_NONVACUOUS = Claim(
                "are deterministic, so the gains are invariant under the sign symmetry of every block's second matrix "
                "(`gainHist_fix`), and the conclusions of `prenorm_gain_adam_trained_alpha_one` and "
                "`prenorm_gain_adam_trained_alpha_half_sym` hold for the absorbed networks. The mixed statement "
-               "(`prenorm_gain_muon_trained`) is instantiated with the ZERO Muon history (learning rate 0) and the same nonzero "
-               "gains. Honest limit: the histories are deterministic and do not depend on the init weights; a gradient-based "
-               "history is not shown to satisfy the symmetry (it does not); the Muon history is zero."),
+               "(`prenorm_gain_muon_trained`) is instantiated with the nonzero frozen-gradient Muon history of "
+               "`prenorm_muon_trained_nonvacuous` (any ks, eps_m >= 0) and the same nonzero gains. Honest limit: the "
+               "histories are deterministic and do not depend on the init weights; a gradient-based history is not shown "
+               "to satisfy the symmetry (it does not)."),
     terms=(),
     lean_identity=f"""∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
   (c ≠ 0 → ∀ N : ℝ, 0 < N →
@@ -361,17 +453,73 @@ PRENORM_GAIN_TRAINED_NONVACUOUS = Claim(
       ((({_W}.histNetH b1 b2 ε t c).absorb (fun _ => {_W}.gainHist b1 b2 ε t c (-(1 / 2))) ({_W}.gainHist b1 b2 ε t c 0)).q
         (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) Rules.PreNorm.valsHalf[i]) ∧
     {_UNION_W}) ∧
+  ∀ (ks : ℕ) (εm : ℝ), 0 ≤ εm →
   ((Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hi : i < Rules.PreNorm.vals.length),
     Rules.ChangeR {_W}.A {_W}.r
-      (({_W}.net1.absorb (fun _ => {_W}.gainHist b1 b2 ε t c 0) ({_W}.gainHist b1 b2 ε t c 0)).q
+      ((({_W}.muonNet ks εm t c).absorb (fun _ => {_W}.gainHist b1 b2 ε t c 0) ({_W}.gainHist b1 b2 ε t c 0)).q
         (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) Rules.PreNorm.vals[i]) ∧
     {_UNION_W}) ∧
   ((Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r
-      (({_W}.netH.absorb (fun _ => {_W}.gainHist b1 b2 ε t c (-(1 / 2))) ({_W}.gainHist b1 b2 ε t c 0)).q
+      ((({_W}.muonNetH ks εm t c).absorb (fun _ => {_W}.gainHist b1 b2 ε t c (-(1 / 2)))
+        ({_W}.gainHist b1 b2 ε t c 0)).q
         (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) Rules.PreNorm.valsHalf[i]) ∧
     {_UNION_W})""",
 )
+
+_EV_W = f"(Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo)"
+_US_W = f"(2 * Rules.Exp.val {_W}.A {_W}.r (Rules.PreNorm.depth (-1/2)))"
+
+_MH = f"({_W}.muonNetH ks εm t c)"
+_AH = f"({_W}.histNetH b1 b2 ε t c)"
+_GB = f"(fun _ => {_W}.gainHist b1 b2 ε t c (-(1 / 2)))"
+_GF = f"({_W}.gainHist b1 b2 ε t c 0)"
+
+PRENORM_HDEPTH_TRAINED_NONVACUOUS = Claim(
+    name="prenorm_hdepth_trained_nonvacuous",
+    used_by=("the satisfiability of the hypotheses of `prenorm_muon_trained_alpha_half`, "
+             "`prenorm_gain_adam_trained_alpha_half` and the HDEPTH statement of `prenorm_gain_muon_trained` on a "
+             "growing width-and-depth ray, with NONZERO histories"),
+    statement=("The alpha = 1/2 witness network of `prenorm_trained_nonvacuous` (widths and block count Theta(N), "
+               "independent standard Gaussian init at the engine's scales, input 1, norm eps 1) with the NONZERO "
+               "frozen-gradient histories of `prenorm_muon_trained_nonvacuous` (Muon, `muonNetH`) and "
+               "`prenorm_trained_nonvacuous_history_half` (Adam, `histNetH`), and the nonzero Adam gain histories of "
+               "`prenorm_gain_trained_nonvacuous` (`gainHist`), any t >= 1 steps. Every history is deterministic, so "
+               "every block's second matrix has the sign symmetry and `pnHalf_of_sym` / `PNHalfSG.toG0` give "
+               "`PNHalf0` and `PNHalfG0`: HORTH, and HDEPTH with kappa = 1 (asserted as <=; the init-map parts are "
+               "in fact exactly orthogonal over depth, `E_ms_Sw`). For c ≠ 0 every step of both matrix histories and of the "
+               "blocks' gain history is nonzero at every width N > 0. The stated "
+               "hypotheses (base, Gaussian law, optimizer forms, HDEPTH, HORTH) hold and the conclusions follow; the "
+               "Gaussian inputs' measurability and independence hold only through the witness construction. Honest "
+               "limit: the histories are deterministic; this does not show that a gradient-based trajectory satisfies "
+               "HDEPTH, and it does not show that the init-map parts' mean squares (the right side of HDEPTH) are "
+               "nonzero."),
+    terms=(),
+    lean_identity=f"""∀ (ks : ℕ) (εm : ℝ), 0 ≤ εm → ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε →
+  ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
+  Rules.TrainedDeep.PNCore0 {_MH} {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.depth (-1/2)) ∧
+  Rules.TrainedDeep.PNMuon {_MH} {_W}.A {_W}.r {_US_W} ∧
+  Rules.TrainedDeep.PNIsGauss {_MH} {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo ∧
+  Rules.TrainedDeep.PNBase0 {_AH} {_W}.Lb {_W}.A {_W}.r Rules.TrainedDeep.muHalf (Rules.PreNorm.depth (-1/2)) ∧
+  Rules.TrainedDeep.PNIsGauss {_AH} {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo ∧
+  Rules.TrainedDeep.PNGainAdam {_GB} {_GF} {_US_W} ∧
+  Rules.TrainedDeep.PNHalf0 {_MH} {_W}.Lb {_EV_W} ∧
+  Rules.TrainedDeep.PNHalfG0 {_AH} {_W}.Lb {_EV_W} {_GB} {_GF} ∧
+  Rules.TrainedDeep.PNHalfG0 {_MH} {_W}.Lb {_EV_W} {_GB} {_GF} ∧
+  (c ≠ 0 → ∀ N : ℝ, 0 < N →
+    ({_W}.Hist.muon ks εm t c (-(1 / 2))).stE N ≠ 0 ∧ ({_W}.Hist.muon ks εm t c (-(1 / 2))).stA N ≠ 0 ∧
+    ({_W}.Hist.muon ks εm t c (-(1 / 2))).stB N ≠ 0 ∧ ({_W}.Hist.muon ks εm t c (-(1 / 2))).stO N ≠ 0 ∧
+    ({_W}.Hist.adamHalf b1 b2 ε t c).stE N ≠ 0 ∧ ({_W}.Hist.adamHalf b1 b2 ε t c).stA N ≠ 0 ∧
+    ({_W}.Hist.adamHalf b1 b2 ε t c).stB N ≠ 0 ∧ ({_W}.Hist.adamHalf b1 b2 ε t c).stO N ≠ 0 ∧
+    {_W}.gstep b1 b2 ε t c (-(1 / 2)) N ≠ 0) ∧
+  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+    Rules.ChangeR {_W}.A {_W}.r ({_MH}.q {_EV_W} {_W}.Lb i) Rules.PreNorm.valsHalf[i]) ∧
+  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+    Rules.ChangeR {_W}.A {_W}.r (({_AH}.absorb {_GB} {_GF}).q {_EV_W} {_W}.Lb i) Rules.PreNorm.valsHalf[i]) ∧
+  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+    Rules.ChangeR {_W}.A {_W}.r (({_MH}.absorb {_GB} {_GF}).q {_EV_W} {_W}.Lb i) Rules.PreNorm.valsHalf[i])""",
+)
+
 
 # ---------------------------------------------------------------------------------------------------------------------
 # the sublayer stack on a sequence stream and the attention sublayer's bounds
@@ -808,10 +956,12 @@ PRENORM_STREAM_INIT_PART_ONE = Claim(
         (fun N ω => ({_W}.histNet b1 b2 ε t c).nsP N ω j) N ≤ B N)"""),
 )
 
-CLAIMS: tuple[Claim, ...] = (MUON_STEP_OPBOUND, PRENORM_MUON_TRAINED_ALPHA_ONE, PRENORM_MUON_TRAINED_ALPHA_HALF_SYM,
-                             PRENORM_MUON_TRAINED_NONVACUOUS, PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE,
+CLAIMS: tuple[Claim, ...] = (MUON_STEP_OPBOUND, PRENORM_MUON_TRAINED_ALPHA_ONE, PRENORM_MUON_TRAINED_ALPHA_HALF,
+                             PRENORM_MUON_TRAINED_ALPHA_HALF_SYM, PRENORM_MUON_TRAINED_NONVACUOUS,
+                             PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE, PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF,
                              PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM, PRENORM_GAIN_MUON_TRAINED,
-                             PRENORM_GAIN_TRAINED_NONVACUOUS, PRENORM_STREAM_INIT_PART_ONE,
+                             PRENORM_GAIN_TRAINED_NONVACUOUS, PRENORM_HDEPTH_TRAINED_NONVACUOUS,
+                             PRENORM_STREAM_INIT_PART_ONE,
                              SUBSTACK_STREAM_BOUND, ATTENTION_OPS_GLOBAL, ATTENTION_SCORE_FEATURES,
                              ATTENTION_SUBLAYER_BOUNDS, MLP_SUBLAYER_BOUNDS, PRENORM_TRANSFORMER_TRAINED_ALPHA_ONE,
                              PRENORM_TRANSFORMER_HYPOTHESES_SATISFIABLE, SUBSTACK_NONVACUOUS,

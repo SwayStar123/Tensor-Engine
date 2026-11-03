@@ -427,7 +427,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
                                                    POST_FILTER_NORMALISATION_MEMORY, FLAT_SPECTRUM,
                                                    orthogonal[1], UNCERTIFIED_INPUT_CAPTURE)
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
-    assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY)
+    assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
+                                  POST_FILTER_NORMALISATION_MEMORY)
     assert transforms(Chain(Kronecker())) == (ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
     assert FACTORED_SECOND_MOMENT in transforms(ADAFACTOR)
 

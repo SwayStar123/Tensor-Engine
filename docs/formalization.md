@@ -600,13 +600,14 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     independent of the final norm's output at init); every other forward value is bounded on the event;
   - `prenorm_adam_trained_alpha_half`: the same at α = ½ plus `PNHalf0`: HORTH, an init-level forward orthogonality
     E[1_E ⟨x_l, b_l⟩] = 0, and HDEPTH, the one hypothesis on the trained network: E[1_E ms(Σ_(l<j) dB_(l,P))] ≤
-    κ Σ_(l<j) E[1_E ms dB_(l,P)] for the blocks' propagated changes (κ = 1 orthogonal; 1 + ρL equicorrelated with ρ = O(1/L));
-    not implied by the rest (without it the Gronwall factor is exp(O(L)));
+    κ Σ_(l<j) E[1_E ms dB_(l,P)] for the blocks' prop changes, through their init maps (what
+    `assumptions.DEPTH_COHERENCE` states; the prop_grown changes are summed coherently); not implied by the rest
+    (without it the Gronwall factor is exp(O(L)));
   - `prenorm_stream_uniform_alpha_one` / `_alpha_half`: `ChangeR` at the evaluation's `stream` / `res` entries of the
     max over blocks l ≤ L of E[1_E ms x_l] and E[1_E ms s_l] (`qStream`, dominating both tensors' quantities): O(1),
     an upper bound only;
   - witnesses on a ray where width AND depth grow (n = m = L = ⌈N⌉ + 1, ε = 1): both α (HORTH by a measure-preserving sign
-    flip of each block's second matrix; HDEPTH with κ = 1 for zero changes) with zero history, and α = 1 with a nonzero
+    flip of each block's second matrix; HDEPTH with both sides 0) with zero history, and α = 1 with a nonzero
     (frozen-gradient, init-independent) Adam history (`prenorm_trained_nonvacuous`, `_history`).
   - Numerics: propagated-change cross terms across blocks ≈ 0 for independent blocks, ≈ L − 1 for tied blocks. Scope: the
     model's channel decomposition at the base point (not the executed activations); constants carry 1/ε. Not covered:
@@ -1355,10 +1356,10 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
     theorems;
 - [x] New area `TrainedStack` (22 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack,HalfSym,HalfTf,HalfWitness}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
-    `prenorm_muon_trained_nonvacuous` (the witness is the ZERO history, `Witness.lean` `muon_zero`); `gs_of_muon` supplies `Gs` from a Muon history;
+    `prenorm_muon_trained_nonvacuous` (a nonzero frozen-gradient Muon history, `Witness.lean` `Hist.muon`); `gs_of_muon` supplies `Gs` from a Muon history;
   - learned norm gains, absorbed into the reading layer (`PNNet.absorb`): `prenorm_gain_adam_trained_alpha_one`,
     `prenorm_gain_adam_trained_alpha_half_sym`, `prenorm_gain_muon_trained` (a MIXED statement: Muon matrices + Adam
-    gains), `prenorm_gain_trained_nonvacuous` (the Muon matrices of the mixed statement have the zero history). The
+    gains), `prenorm_gain_trained_nonvacuous` (the Muon matrices of the mixed statement have the nonzero `Hist.muon` history). The
     statement bounds the ABSORBED model's own channels by the exponents of the gain-free table; the engine's gain
     graph's table dominates it entrywise (tested), strictly where the absorbed channel is 0 (ln / ln_f shared, W_a / act
     / W_out local), so it is an upper bound for the absorbed network, not for the gain network's own channels (todo

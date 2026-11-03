@@ -301,19 +301,19 @@ PRENORM_TRAINED_NONVACUOUS = Claim(
                "standard Gaussians, one per entry of the 2 L(N) + 2 init matrices (a product of Gaussian measures); "
                "init W_e = Z, the blocks' W_a, W_b = N^(-1/2) Z, W_out = N^(-1) Z (the engine's init scales, "
                "non-degenerate); input the all-ones vector; norm eps 1; the branch multiplier N^-1 (alpha = 1) or "
-               "N^(-1/2) (alpha = 1/2). The training history is TRIVIAL (every grown part and step is zero, which "
-               "is Adam's step form with learning rate 0): the hypotheses involve no other degeneracy. All "
-               "hypotheses hold: `PNBase0` for both alphas (sizes, scales, `PNAdam`, the readout's forward claim "
-               "with the moment fields from the Gaussian law and row independence from the independence of disjoint "
-               "coordinate sets, the stream depending on no readout coordinate), `PNIsGauss`, measurability, "
-               "independence and law of the Z's, and for alpha = 1/2 `PNHalf0`: HORTH by the measure-preserving sign "
-               "flip of block l's second matrix (fixes the event and the stream, negates the branch) and HDEPTH "
-               "(kappa = 1; with the zero history every propagated change is 0 by the pointwise Gronwall bound with "
-               "zero step gains). The conclusions (the engine's exponents bound every tensor and change; "
-               "probability of the event) therefore hold for it. This shows the hypotheses are jointly satisfiable "
-               "on a growing width-and-depth ray with Gaussian init; it does not show that nontrivial training "
-               "histories satisfy them (`PNAdam` is satisfiable by every Adam trajectory by the theorem's own form; "
-               "for alpha = 1/2 HDEPTH is what a nonzero history must supply)."),
+               "N^(-1/2) (alpha = 1/2). The training history is TRIVIAL (every grown part and step is zero, which is "
+               "Adam's step form with learning rate 0): the hypotheses involve no other degeneracy. All hypotheses "
+               "hold: `PNBase0` for both alphas (sizes, scales, `PNAdam`, the readout's forward claim with the moment "
+               "fields from the Gaussian law and row independence from the independence of disjoint coordinate sets, "
+               "the stream depending on no readout coordinate), `PNIsGauss`, measurability, independence and law of "
+               "the Z's, and for alpha = 1/2 `PNHalf0`: HORTH by the measure-preserving sign flip of block l's second "
+               "matrix (fixes the event and the stream, negates the branch) and HDEPTH (both sides 0: with the zero "
+               "history every init-map part is 0 by the pointwise Gronwall bound with zero step gains). The "
+               "conclusions (the engine's exponents bound every tensor and change; probability of the event) therefore "
+               "hold for it. This shows the hypotheses are jointly satisfiable on a growing width-and-depth ray with "
+               "Gaussian init; it does not show that nontrivial training histories satisfy them (`PNAdam` is "
+               "satisfiable by every Adam trajectory by the theorem's own form; for alpha = 1/2 with a nonzero history "
+               "see `prenorm_trained_nonvacuous_history_half`)."),
     terms=(),
     lean_identity=f"""Rules.TrainedDeep.PNBase0 {_W}.net1 {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.width (-1))
       (Rules.PreNorm.depth (-1)) ∧
@@ -355,8 +355,8 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY = Claim(
                "(it does not depend on the init weights or on a loss), which is all the alpha = 1 hypotheses need: "
                "they involve no integrability, and the readout's row stays independent of the stream. It does not "
                "show that trajectories whose gradients depend on the readout's init satisfy the readout's "
-               "independence hypothesis (it fails for them), nor alpha = 1/2 with a nonzero history (the "
-               "depth-sum hypothesis HDEPTH is then not verified)."),
+               "independence hypothesis (it fails for them); alpha = 1/2 with a nonzero history is "
+               "`prenorm_trained_nonvacuous_history_half`."),
     terms=(),
     lean_identity=f"""∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
   Rules.TrainedDeep.PNBase0 ({_W}.histNet b1 b2 ε t c) {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.width (-1))

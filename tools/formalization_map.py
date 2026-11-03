@@ -85,7 +85,8 @@ VALIDATION_MODULES = ("tp", "validate")
 DIFFERENTIAL_MODULES = {          # module roots -> bridge (what the differential tests execute)
     MODEL_ENTRY: MODEL_BRIDGE,
     "TensorEngine.Ops": "ops", "TensorEngine.Ops.Norm": "ops", "TensorEngine.Ops.Attention": "ops",
-    "TensorEngine.Ops.Elementwise": "ops", "TensorEngine.Ops.Gelu": "ops", "TensorEngine.Ops.Updates": "ops",
+    "TensorEngine.Ops.Elementwise": "ops", "TensorEngine.Ops.Gelu": "ops", "TensorEngine.Ops.GeluTanh": "ops",
+    "TensorEngine.Ops.Updates": "ops",
 }
 BRIDGE_TEXT = {
     "rule": "claims -> rule (single-source; the rule computes from the claim)",
@@ -130,6 +131,10 @@ ASSUMPTION_DISPOSITIONS = {
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
+    "moving-beta step bound": "conditional modelling assumption, not proved for b1 != b2: a second-moment-normalised "
+                              "step stays O(1) as b2 moves (false for a spike after zeros); proved for b1 = b2",
+    "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
+                              "within constant factors of the factors' (no magnitude conspiracy)",
     "post_moment_shared_damping": "conditional modelling assumption: one group eps serves the inner damping and the normaliser (min envelope); executed homogeneity checked",
     "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
@@ -157,6 +162,14 @@ ASSUMPTION_DISPOSITIONS = {
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
                             "as Theta(1) when its RMS drifts by at most the two builds' sampling noise (a slow drift of "
                             "a small table passes); two builds do not determine its entry law",
+    "uniform head scores": "conditional modelling assumption, not proved: head scores, score changes and shares are "
+    "uniform in a growing head count (a max over heads grows logarithmically at Gaussian init)",
+    "decay equilibrium": "conditional modelling assumption — `claims.WEIGHT_DECAY_EQUILIBRIUM` is proved for updates "
+    "orthogonal to the weight; training gradients depend on W",
+    "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
+    "the matrix Daleckii-Krein step of the first-step diagnostics",
+    "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
+    "separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived",
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": ("conditional transfer regime — the degree-q fixed-memory response and "
                                           "matching laws are stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, "
