@@ -68,7 +68,7 @@ the query side on correlated operands (realised position correlations; the value
 RMS is low and W_v's falls with T; at T = 16 W_v's and W_q's within-sequence kernels are 15% and 20% off (the 10% budget;
 hidden by the old three-SE term, [log](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds));
 W_q's and W_k's between-sequence parts at a skewed law and W_v's at i.i.d. targets (W_q's a 1/width term; the others,
-predicted zero, 0.3-1.5% of the kernel, pinned where not consistent with zero,
+predicted zero, 0.46-1.46% of the kernel where pinned as not consistent with zero,
 [log](findings_log.md#2026-11-03--attention-mask-zero-parts-not-consistent-with-zero-w_vs-between-sequence-part-at-iid-targets)); the key
 slot's gradient; plain forward `predict` reads zero positions as Gaussian keys. Every auxiliary first-step statistic inherits
 its tensor's position extent; the loss/query length is not a default for source-axis offset, interpolation,

@@ -9,12 +9,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 the independent test block. A part the engine predicts exactly zero is open where max |entry| / sd has a Bonferroni
 p-value under `_open_level` (1.0-1.6% for 3-136 entries: the level equalising the two misclassifications, an exact zero
 called open and a nonzero part passing calibration then failing the zero check). Open (p calibration / test block):
-- W_v's between-sequence part at i.i.d. targets: T = 16 (3.2e-3 / 4.7e-3; 1.5% of the within-sequence norm), a window
-  of 3 over 8 keys (1.9e-3 / 2.9e-2; 0.7%) and the 4 x 6 window (7.4e-3 / 0.68: not confirmed; may be an exact zero the
+- W_v's between-sequence part at i.i.d. targets: T = 16 (3.2e-3 / 4.7e-3; 1.46% of the within-sequence norm), a window
+  of 3 over 8 keys (1.9e-3 / 2.9e-2; 0.70%) and the 4 x 6 window (7.4e-3 / 0.68, 0.95%: not confirmed; may be an exact zero the
   rule pins). Its norm over the within part is 2.6-6.8 sd in most W_v cases on both blocks, against 2.5 at most for W_k's
   i.i.d. parts (the jackknifed norm is not a calibrated test at zero): a hint, not a claim, that W_v's part is
   generically nonzero, like W_k's at the skewed law.
-- W_k's at the skewed law for the window over 8 keys (7.7e-6 / 5.9e-6), as before; T = 16's stays checked (0.28 / 0.013).
+- W_k's at the skewed law for the window over 8 keys (7.7e-6 / 5.9e-6; 0.46%), as before; T = 16's stays checked (0.28 /
+  0.013).
+A zero part is pinned by its entries (each a linear statistic): the jackknifed norm near zero is not normal-tailed
+(review simulation: P(z > 5.2) = 2.8e-4 at m = 6, against 2e-7 normal), so a pin on it had no stated rate.
 A d or r is open where it is over its budget (`_over`: equal worst-case misclassification 2.2e-5); pinning only cells
 failing the budget check at z = 5.2 would leave cross 4 x 6's and its zero slot's W_q RMS checked, and the test block
 fails them (z 5.59, 5.20). Budget-checked on the calibration / test block: 91 d parts z <= -1.6 / -1.3, 23 RMS z <=

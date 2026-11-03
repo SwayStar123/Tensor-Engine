@@ -16,22 +16,26 @@ groups (`_jackknife`). A check is z = (statistic - its limit) / sd against `Z`:
   coherence the coherence formula on the executed covariances: |shared - c| - SIGNAL_MODEL_ERROR c <= Z sd.
   pins      open cells on the calibration block (`OPEN_KERNELS`, `OPEN_RMS`; todo P0.10.3): a d or r over its budget
             (`_over`), a zero part not consistent with zero (`_open_level`); each rule equalises its two misclassification
-            rates. Checked |stat - pin| <= Z sqrt(2) sd (the pin an independent estimate of the same mean); a pinned d or
-            r must also not be inside its budget by Z sd, so a fix fails. Every pin must key a check.
+            rates. The pin is an independent estimate of the same mean: a d or r is checked |stat - pin| <= Z sqrt(2) sd
+            and must not be inside its budget by Z sd, so a fix fails; a zero part is pinned by its entries (linear
+            statistics: its jackknifed norm is not normal-tailed near zero), max |t_i - c_i| / (sqrt(2) sd_i) <= the
+            Bonferroni limit of its m entries. Every pin must key a check.
   nulls     a wrong prediction must fail the check the shipped rule passes; tested where its calibration z - limit >=
             norm.ppf(POWER) sqrt(2) (predictive power POWER on an independent block), skipped as powerless otherwise.
-`python -m tests.test_attention_mask_signals` prints every pin and powerless null from `CALIBRATION_SEEDS` (~4 min); the
-dicts below are its output.
+`python -m tests.test_attention_mask_signals` prints every pin and powerless null from `CALIBRATION_SEEDS`; the dicts
+below are its output.
 
-False failures on a fresh block (normal tails; findings 2026-11-03) are not bounded below percent level: read as
-means, the 40 zero parts' calibration entries give up to 3.6e-2 file-wide (an upper estimate: an exact zero's noise is
-read as signal; their norms hint that W_v's are generically nonzero), and a nonzero part the calibration passed fails
-with probability up to `_open_level` (1.0-1.6%). If those parts are exact zeros and the calibration values are the
-means: at most 1.0e-7 per budget check, 2.0e-7 per pin (2.9e-7 at the RMS pin nearest its budget), 8.4e-6 file-wide; a
-cell at its budget's edge exceeds its figure (window3_6q_4k's W_q RMS: z -0.10 / 1.78). A pin tolerates Z sqrt(2) sd
-around its own noisy calibration value, so at the budget's edge it accepts up to 2.15 sd more degradation than the
-budget check would (`causal_4q_6k` W_q: r >= 0.717 against 0.743); the budget bound alone fails pinned edge cells on
-the test block (cross_4q_6k's W_q, z 5.59).
+False failures on a fresh block (normal tails; findings 2026-11-03), with the 40 zero parts kept checked exact zeros
+(1.0e-7 each, 4.0e-6 together). Per pin, unconditionally (any mean; pin and statistic two independent estimates): 2.0e-7
+per d or r, 1.0e-7 per zero part. With the calibration values as the means: 2 sf(Z sqrt 2) = 1.9e-13 per d or r band,
+< 1e-14 per zero part, plus Phi(-z_b - Z) for leaving the budget's outside (9.4e-8 at the RMS pin nearest it); at most
+1.0e-7 per budget check (a cell at its edge exceeds it: window3_6q_4k's W_q RMS, z -0.10 / 1.78). File-wide: 4.2e-6
+with the calibration values as means, 7.9e-6 with the pins' unconditional rates. Without the exact zeros it is not
+bounded below percent level: read as means, those parts' calibration entries give up to 3.6e-2 (an upper estimate: an
+exact zero's noise read as signal), and a nonzero part the calibration passed fails with probability up to
+`_open_level` (1.0-1.6%). A d or r pin tolerates Z sqrt(2) sd around its own noisy value, so at the budget's edge it
+accepts up to 2.15 sd more degradation than the budget check (`causal_4q_6k` W_q: r >= 0.717 against 0.743); the budget
+bound alone fails pinned edge cells on the test block (cross_4q_6k's W_q, z 5.59).
 """
 import functools
 from types import SimpleNamespace
@@ -101,21 +105,55 @@ OPEN_RMS = {("causal_4q_6k", "W_q"): 0.7973,
             ("zero_slot_cross_4q_6k", "W_q"): 0.7853,
             ("T16", "W_q"): 0.7593,
             ("T16", "W_v"): 0.7776}
-# (case, name, law, part, kind) -> `_statistic` of a kernel part: d ("d"), or for a part predicted exactly zero ("zero")
-# the measured part's norm over the within-sequence part's
-OPEN_KERNELS = {("causal_6q_4k", "W_v", "uses-skewed", "across", "d"): 0.1173,
-                ("causal_6q_4k", "W_v", "loss_kernel-skewed", "across", "d"): 0.1173,
-                ("window3_T8", "W_k", "uses-skewed", "across", "zero"): 0.004591,
-                ("window3_T8", "W_k", "loss_kernel-skewed", "across", "zero"): 0.004591,
-                ("window3_T8", "W_v", "uses-iid", "across", "zero"): 0.006981,
-                ("window3_4q_6k", "W_v", "uses-iid", "across", "zero"): 0.009516,
-                ("T16", "W_q", "uses-skewed", "within", "d"): 0.2001,
-                ("T16", "W_q", "loss_kernel-skewed", "within", "d"): 0.2001,
-                ("T16", "W_v", "uses-iid", "across", "zero"): 0.01456,
-                ("T16", "W_v", "uses-skewed", "within", "d"): 0.1509,
-                ("T16", "W_v", "uses-skewed", "across", "d"): 0.2189,
-                ("T16", "W_v", "loss_kernel-skewed", "within", "d"): 0.1509,
-                ("T16", "W_v", "loss_kernel-skewed", "across", "d"): 0.2189}
+# (case, name, law, part, kind) -> a kernel part's d ("d"), or for a part predicted exactly zero ("zero") its measured
+# entries (`_kernel_checks`)
+OPEN_KERNELS = {
+    ("causal_6q_4k", "W_v", "uses-skewed", "across", "d"): 0.1173,
+    ("causal_6q_4k", "W_v", "loss_kernel-skewed", "across", "d"): 0.1173,
+    ("window3_T8", "W_k", "uses-skewed", "across", "zero"): (
+        0.009584, -0.00162, 0.002037, -0.002009, 0.0007526, -0.002195, -0.003838, -0.002711, 0.003271, -0.002646,
+        0.004377, -0.001522, -0.001549, 0.002601, -0.002912, -0.002325, 0.0008534, -0.000701, 0.003906, -0.001017,
+        -0.0001073, -0.006441, 0.002916, 0.000235, 0.0003257, -0.0002579, 4.557e-05, -4.393e-05, -0.001918,
+        0.0004701, 0.001557, -0.0003217, -0.001588, 0.002011, 0.002157, 0.004949
+    ),
+    ("window3_T8", "W_k", "loss_kernel-skewed", "across", "zero"): (
+        0.009584, -0.00162, 0.002037, -0.002009, 0.0007526, -0.002195, -0.003838, -0.002711, 0.003271, -0.002646,
+        0.004377, -0.001522, -0.001549, 0.002601, -0.002912, -0.002325, 0.0008534, -0.000701, 0.003906, -0.001017,
+        -0.0001073, -0.006441, 0.002916, 0.000235, 0.0003257, -0.0002579, 4.557e-05, -4.393e-05, -0.001918,
+        0.0004701, 0.001557, -0.0003217, -0.001588, 0.002011, 0.002157, 0.004949
+    ),
+    ("window3_T8", "W_v", "uses-iid", "across", "zero"): (
+        0.00652, 0.003322, 0.007486, 0.001259, 0.007284, -0.0005672, 0.002467, 0.006887, 0.004794, 0.002482,
+        0.002351, 0.0005897, 0.001497, 0.0001732, 0.003047, 0.00203, 0.003152, 0.003132, 0.003866, 0.002145,
+        -0.0007706, 0.007562, 0.007283, 0.002999, 0.003977, 0.00139, 0.002472, 0.003806, 0.001963, 0.002637,
+        0.002548, 0.001664, 0.002166, -0.000784, 0.001203, 0.0007621
+    ),
+    ("window3_4q_6k", "W_v", "uses-iid", "across", "zero"): (
+        0.03416, 0.01003, 0.003679, 0.002299, 3.768e-05, 0.0009036, 0.001474, 0.001811, -0.0006932, -0.0009462
+    ),
+    ("T16", "W_q", "uses-skewed", "within", "d"): 0.2001,
+    ("T16", "W_q", "loss_kernel-skewed", "within", "d"): 0.2001,
+    ("T16", "W_v", "uses-iid", "across", "zero"): (
+        0.03701, 0.03275, 0.02834, 0.01184, 0.01713, 0.01402, 0.01334, 0.0106, -0.0009182, 0.001315, 0.001706,
+        0.004881, 0.005222, 0.0008892, -0.001445, -0.0001656, 0.02403, 0.01692, 0.007465, 0.009949, 0.01394,
+        0.006719, 0.006577, 0.00646, 0.005406, -0.002415, 0.002358, 0.001768, 0.00252, 0.0009266, 0.0004823,
+        0.01388, 0.003384, 0.002562, 0.007626, 0.005286, 0.002687, 0.002323, 0.004349, 0.001992, 0.004271, 0.003569,
+        -0.0004214, -0.0003853, -0.0002543, -0.0004557, 0.002245, 0.004904, 0.002223, -0.000435, 0.003748, 0.002525,
+        0.001565, 0.0005903, 0.0007328, -0.000981, 0.000896, 0.0001229, 0.00664, 0.005226, 0.008372, 0.005364,
+        0.0005045, 0.003785, 0.003735, 0.001593, 0.001216, 0.001043, 0.0009271, -5.737e-05, 0.00159, 0.001389,
+        0.003047, 0.0009802, 0.0007759, 0.003004, 0.001512, -7.221e-05, -0.0004342, 0.0003706, 0.0004616, 0.0007285,
+        0.0009051, 0.002589, 0.001707, 0.001613, 0.0004288, 0.000217, 0.001454, 0.00141, -7.242e-05, 0.003508,
+        0.0004711, 9.406e-05, 7.379e-05, 6.442e-05, 0.0003748, 0.0005316, 0.001084, -0.0001547, 0.0006063,
+        0.0001683, 0.001054, -0.0003149, 0.0008882, 0.0004387, 0.001014, -0.000141, 0.002331, 0.001211, 0.001175,
+        0.0009318, 0.000865, 0.0001655, 0.000124, 8.355e-05, 0.00111, 0.0005197, -4.156e-05, 7.654e-05, 0.0002829,
+        0.0002994, 0.0002206, 0.0003153, 0.000642, 0.0002949, -0.0003145, 0.0006461, -0.0002646, -1.024e-05,
+        0.0005414, -0.0001544, -0.000135, -0.0001961, 6.508e-05, 0.0002176
+    ),
+    ("T16", "W_v", "uses-skewed", "within", "d"): 0.1509,
+    ("T16", "W_v", "uses-skewed", "across", "d"): 0.2189,
+    ("T16", "W_v", "loss_kernel-skewed", "within", "d"): 0.1509,
+    ("T16", "W_v", "loss_kernel-skewed", "across", "d"): 0.2189,
+}
 
 
 @functools.lru_cache(maxsize=1)
@@ -190,11 +228,9 @@ def _parts(name, data):
     return _query_parts(data) if name == "W_q" else PARTS
 
 
-def _statistic(predicted, part):
-    """d of a part (index ``part``); for a predicted zero matrix the measured part's norm over the within-sequence part's."""
-    if predicted.any():
-        return lambda *kernels: np.linalg.norm(predicted - kernels[part]) / np.linalg.norm(kernels[part])
-    return lambda *kernels: np.linalg.norm(kernels[part]) / np.linalg.norm(kernels[0])
+def _bonferroni(m):
+    """The two-sided limit of the largest of ``m`` normal z's at the per-check rate."""
+    return norm.isf(FALSE_FAILURE / (2 * m))
 
 
 @functools.cache
@@ -202,7 +238,7 @@ def _open_level(m):
     """The p-value under which a predicted-zero part of ``m`` entries is open: where its two errors are equal, an exact zero
     called open and a nonzero part passing the calibration (max |entry| / sd < x) then failing the zero check (limit L);
     the latter, for one dominant entry of mean mu, Phi(x - mu) Phi(mu - L), is largest at mu = (x + L) / 2."""
-    limit = norm.isf(FALSE_FAILURE / (2 * m))
+    limit = _bonferroni(m)
 
     def gap(log_level):
         return log_level - 2 * norm.logcdf((norm.isf(np.exp(log_level) / (2 * m)) - limit) / 2)
@@ -212,16 +248,15 @@ def _open_level(m):
 def _kernel_checks(engine, case, name, field, data, seeds):
     """{part: (pin key, statistic, sd, the budget's z - limit, open)} of a predicted kernel (``engine``: within,
     across_matrix) against the executed one: d against `SIGNAL_MODEL_ERROR`, open over it (`_over`); a predicted zero
-    matrix, its largest measured entry over its sd against the Bonferroni limit of its distinct entries of nonzero sd
-    (those of zero sd, keys no query sees, must be exactly zero), open where that maximum's p-value is under
-    `_open_level`."""
+    matrix, its distinct entries of nonzero sd (upper triangle, row-major; those of zero sd, keys no query sees, must be
+    exactly zero), the largest over its sd against `_bonferroni`, open where its p-value is under `_open_level`."""
     jackknife = _kernels(name, (data,), case, seeds)
     out = {}
     for part in _parts(name, data):
         index = PARTS.index(part)
         predicted = (engine.within, engine.across_matrix)[index]
-        value, sd = jackknife(_statistic(predicted, index))
         if predicted.any():
+            value, sd = jackknife(lambda *k: np.linalg.norm(predicted - k[index]) / np.linalg.norm(k[index]))
             kind, budget = "d", (value - SIGNAL_MODEL_ERROR) / sd - Z
             is_open = _over(budget)
         else:
@@ -229,8 +264,9 @@ def _kernel_checks(engine, case, name, field, data, seeds):
             upper = np.triu(np.ones(measured.shape, dtype=bool))
             live = upper & (sds > 0)
             assert not measured[upper & ~live].any(), measured
-            m, largest = live.sum(), np.max(np.abs(measured[live]) / sds[live])
-            kind, budget = "zero", largest - norm.isf(FALSE_FAILURE / (2 * m))
+            value, sd = measured[live], sds[live]
+            m, largest = value.size, np.max(np.abs(value) / sd)
+            kind, budget = "zero", largest - _bonferroni(m)
             is_open = 2 * m * norm.sf(largest) < _open_level(m)
         out[part] = (case, name, _law_id(field, data), part, kind), value, sd, budget, is_open
     return out
@@ -244,18 +280,23 @@ def _over(budget):
     return budget + Z > 0
 
 
-def _excess(pin, value, sd, budget, over=True):
+def _excess(pin, value, sd, budget, kind="d"):
     """z - limit: unpinned, ``budget``; pinned, the pin's two-sided check (the pin an independent estimate of the same
-    mean) and, where ``over``, z_b >= -Z (`_over`)."""
+    mean): a d or r within Z sqrt(2) sd and z_b >= -Z (`_over`); a zero part's entries (``kind`` "zero") each within
+    sqrt(2) sd times their `_bonferroni` limit."""
     if pin is None:
         return budget
-    excess = abs(value - pin) / (np.sqrt(2) * sd) - Z
-    return max(excess, -(budget + 2 * Z)) if over else excess
+    pin = np.asarray(pin)
+    assert pin.shape == np.shape(value), (pin.shape, np.shape(value))
+    z = np.abs(value - pin) / (np.sqrt(2) * sd)
+    if kind == "zero":
+        return z.max() - _bonferroni(z.size)
+    return max(z - Z, -(budget + 2 * Z))
 
 
 def _kernel_excess(engine, case, name, field, data, seeds=TEST_SEEDS):
     """{part: z - limit} of `_kernel_checks`, a part pinned in `OPEN_KERNELS` checked against its pin."""
-    return {part: _excess(OPEN_KERNELS.get(key), value, sd, budget, key[-1] == "d")
+    return {part: _excess(OPEN_KERNELS.get(key), value, sd, budget, key[-1])
             for part, (key, value, sd, budget, _) in _kernel_checks(engine, case, name, field, data, seeds).items()}
 
 
@@ -402,6 +443,7 @@ def test_every_pin_keys_a_shipped_check():
                     predicted = (kernel.within, kernel.across_matrix)[PARTS.index(part)]
                     kernel_keys.add((case, name, _law_id(field, data), part, "d" if predicted.any() else "zero"))
     assert set(OPEN_KERNELS) <= kernel_keys and set(OPEN_RMS) <= set(RMS_TARGETS)
+    assert set(POWERLESS) == set(NULLS)
     assert all(set(POWERLESS[family]) <= set(candidates) for family, (_, candidates) in NULLS.items())
 
 
@@ -632,7 +674,8 @@ def _nulls(seeds):
 if __name__ == "__main__":      # python -m tests.test_attention_mask_signals: every pin and powerless null, to paste
     kernels, rms, coherence = _checks(CALIBRATION_SEEDS)
     assert max(coherence.values()) <= -Z, coherence                 # no coherence over its budget (`_over`): no pins
-    OPEN_KERNELS = {key: float(f"{value:.4g}") for key, value, _, _, is_open in kernels if is_open}
+    OPEN_KERNELS = {key: tuple(float(f"{v:.4g}") for v in value) if key[-1] == "zero" else float(f"{value:.4g}")
+                    for key, value, _, _, is_open in kernels if is_open}
     OPEN_RMS = {key: float(f"{r:.4g}") for key, r, _, _, is_open in rms if is_open}
     nulls = _nulls(CALIBRATION_SEEDS)
     POWERLESS = {family: {c: round(float(z + Z), 2) for c, z in zs.items() if _powerless(z)} for family, zs in nulls.items()}
