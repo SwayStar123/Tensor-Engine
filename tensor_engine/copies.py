@@ -129,14 +129,15 @@ def deviation_terms(op: Op, xs: list, devs: list, p: ParamScales | None, update,
     """Return primitive deviation terms for one copy flow."""
     per_copy = op.param is not None and op.param.name in flow.per_copy
     none = [None] * len(devs)
-    parts = [(ctx.assumptions, devs, update if per_copy else None),
-             (rules.noise_assumptions(ctx.assumptions, Channel.NOISE), none,
-              p.sigma if per_copy and flow.per_copy[op.param.name] else None)]
+    # (the noise channel whose assumptions the part reads, or None for the context's own)
+    parts = [(None, devs, update if per_copy else None),
+             (Channel.NOISE, none, p.sigma if per_copy and flow.per_copy[op.param.name] else None)]
     saved, terms = (ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted), []
     try:
-        for assumptions, ins, deviation in parts:
+        for noise, ins, deviation in parts:
             if deviation is None and all(d is None for d in ins):
                 continue
+            assumptions = saved[0] if noise is None else rules.noise_assumptions(saved[0], noise)
             ctx.assumptions, ctx.channel, ctx.deviation_axis = assumptions, Channel.DEVIATION, flow.axis
             ctx.emitted = {c: [] for c in Channel}
             q = None if p is None else ParamScales(p.sigma, deviation, p.grown)

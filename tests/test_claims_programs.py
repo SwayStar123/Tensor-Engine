@@ -55,6 +55,7 @@ from tensor_engine.claims import (NETSOR_FIRST_USE_PIVOT, NETSOR_GENERAL_MASTER_
                                   NETSOR_MLP_T_STEPS_EXECUTED_FREE,
                                   NETSOR_TRANSPOSE_RESAMPLE_LAW)
 
+from .cached import cache
 from .quadrature import normal_nodes
 from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _moment, _opp_g, _tsteps_layout
 
@@ -718,21 +719,30 @@ def _prog_w3():
     return mat, tr, sig, inputs, (lambda g, m, b, lib: None)
 
 
-def _run_m(prog, n, gen, keep=False):
-    """The executed NETSOR⊤+ program; returns (G-vars, moments m_0..m_K[, matrices])."""
+def _run_m(prog, n, gen, keep=False, w=None):
+    """The executed NETSOR⊤+ program; returns (G-vars, moments m_0..m_K[, matrices]). ``w``: matrices drawn so far,
+    shared with the other programs run on the same draws (`_deg_runs`) and so kept."""
     mat, tr, sig, inputs, _ = prog
     K = len(mat)
-    w, g, m = {}, [], []
+    shared = w is not None
+    w = {} if w is None else w
+    g, m = [], []
     for k in range(K):
         m.append(_moment(prog, g, m, k, torch))
         if mat[k] not in w:
             w[mat[k]] = torch.randn(n, n, generator=gen, dtype=D)
         x = sig[k] * inputs(g, m, k, n, torch)
         g.append(torch_ops.linear(x, w[mat[k]], 1, 1, factor=1 / math.sqrt(n), transpose=tr[k]))
-        if not keep and not any(mat[j] == mat[k] for j in range(k + 1, K)):
+        if not (keep or shared) and not any(mat[j] == mat[k] for j in range(k + 1, K)):
             del w[mat[k]]
     m.append(_moment(prog, g, m, K, torch))
     return (g, m, w) if keep else (g, m)
+
+
+@cache
+def _limit_of(builder, samples=1_000_000, seed=0):
+    """`_limit_m` of the program ``builder()``, once per equal arguments (the limit is a function of them alone)."""
+    return _limit_m(builder(), samples=samples, seed=seed)
 
 
 def _rowmap_m(prog, L, c, m, xi):
@@ -876,7 +886,7 @@ def test_mlp_sgd_step_limit_numeric():
     use of W) are positive; the Ż term of Wᵀ vanishes (v is independent of h2 with mean 0: GIA) while the second
     forward use of W has a nonzero Ż term (its input depends on Wᵀ's output)."""
     prog = _prog_mlp()
-    c, L, z, m = _limit_m(prog)
+    c, L, z, m = _limit_of(_prog_mlp)
     targets = np.array(_stats_mlp(z, m, np))
     assert L[3, 3] > 0.3 and L[5, 5] > 0.1                                # the needed (first-of-class) pivots
     assert abs(c[5, 3]) < 5e-3                                            # GIA at Wᵀ
@@ -900,7 +910,7 @@ def test_matrix_used_forward_twice_then_again_numeric():
     again: the pivots NonDegenerateG requires (uses 2, 3, 4 of W, incl. the second forward use, a residual pivot)
     are positive, and the averages approach the limit row map (errors shrinking like n^-1/2)."""
     prog = _prog_w3()
-    c, L, z, _ = _limit_m(prog)
+    c, L, z, _ = _limit_of(_prog_w3)
     assert L[2, 2] > 0.3 and L[3, 3] > 0.3 and L[4, 4] > 0.1              # needed pivots (3: a later-use pivot)
     assert abs(c[5, 4]) > 0.02                                            # Ż term of W's last forward use
     targets = np.array(_stats_w3(z, np))
@@ -922,8 +932,9 @@ def test_zdot_stein_numeric():
     (c*_54) and for the SGD-step program (c*_65). Yang's form (not formalized): Σ_t c*_4t dir_t = Σ_j x~^j
     E[∂x~^4/∂Ẑ_j], with x~^4 = 0.9 (tanh(g2) + g2 g3): c*_42 = 0.9 E[sech²(Z_2)] L*_22, c*_43 = 0."""
     h = 1e-4
-    for prog, pairs in ((_prog_w3(), ((4, 2), (4, 3), (5, 4))), (_prog_mlp(), ((6, 5),))):
-        c, L, z, m = _limit_m(prog)
+    for builder, pairs in ((_prog_w3, ((4, 2), (4, 3), (5, 4))), (_prog_mlp, ((6, 5),))):
+        prog = builder()
+        c, L, z, m = _limit_of(builder)
         xi = np.random.default_rng(1).standard_normal((len(prog[0]), 400_000))
         for k, t in pairs:
             xp, xm = xi.copy(), xi.copy()
@@ -931,7 +942,7 @@ def test_zdot_stein_numeric():
             xm[t] -= h
             deriv = float(np.mean((_rowmap_m(prog, L, c, m, xp)[1][k] - _rowmap_m(prog, L, c, m, xm)[1][k]) / (2 * h)))
             assert abs(deriv - c[k, t]) < 6e-3, (k, t, deriv, c[k, t])
-    c, L, z, m = _limit_m(_prog_w3())
+    c, L, z, m = _limit_of(_prog_w3)
     yang = 0.9 * float(np.mean(1 - np.tanh(z[2]) ** 2)) * L[2, 2]
     assert abs(c[4, 2] - yang) < 5e-3 and abs(c[4, 2]) > 0.2, (c[4, 2], yang)
     assert abs(c[4, 3]) < 5e-3
@@ -944,7 +955,7 @@ def test_yang_form_numeric():
     substitution), by central differences on fresh rows, and match Yang's E[∂x~^4/∂Ẑ_j]: 0.9 E[sech²(Z_2) + Z_3]
     for j = 2 and 0.9 E[Z_2] = 0 for j = 3."""
     prog = _prog_w3()
-    c, L, z, m = _limit_m(prog)
+    c, L, z, m = _limit_of(_prog_w3)
     S, k = (2, 3), 4
     a = {}
     for j in reversed(S):
@@ -1226,31 +1237,81 @@ def _stats_deg(g, lib):
     return out
 
 
-def _deg_errors(prog, exact_m=None, widths=(256, 1024, 4096), seeds=6, seed0=1300, moms=()):
-    _, z, mlim = _limit_deg(prog, exact_m, with_m=True)
-    targets = np.array(_stats_deg(z, np) + [mlim[b] for b in moms])
+def _draw_order(mat):
+    return tuple(dict.fromkeys(mat))
 
-    def stats(run):
-        g, m = run
-        return _stats_deg(g, torch) + [m[b] for b in moms]
+
+@cache
+def _deg_runs(group, width, seeds, seed0):
+    """Per program of ``group``, ``seeds`` executed runs at ``width``: the programs of a group draw the same matrices in
+    the same order, so one draw serves them all (each program's runs are those of its own generator seeded
+    ``seed0 + width``)."""
+    progs = {name: _DEG_PROGS[name]() for name in group}
+    assert len({_draw_order(prog[0]) for prog in progs.values()}) == 1
+    gen = torch.Generator().manual_seed(seed0 + width)
+    runs = {name: [] for name in group}
+    for _ in range(seeds):
+        w = {}
+        for name, prog in progs.items():
+            runs[name].append(_run_m(prog, width, gen, w=w))
+    return runs
+
+
+def _deg_errors(name, exact_m=None, widths=(256, 1024, 4096), seeds=6, seed0=1300, moms=()):
+    group = next(g for g in _DEG_GROUPS if name in g)
+    _, z, mlim = _limit_deg(_DEG_PROGS[name](), exact_m, with_m=True)
+    targets = np.array(_stats_deg(z, np) + [mlim[b] for b in moms])
     errors = []
     for width in widths:
-        gen = torch.Generator().manual_seed(seed0 + width)
-        sims = np.array([stats(_run_m(prog, width, gen)) for _ in range(seeds)])
+        sims = np.array([_stats_deg(g, torch) + [m[b] for b in moms]
+                         for g, m in _deg_runs(group, width, seeds, seed0)[name]])
         errors.append(np.sqrt(np.mean((sims - targets) ** 2, axis=0)) / np.maximum(np.abs(targets), 1.0))
     return np.array(errors)
+
+
+def _same(a, b):
+    return all(torch.equal(torch.as_tensor(x), torch.as_tensor(y)) for x, y in zip(a, b))
+
+
+def _same_runs(a, b):
+    return len(a) == len(b) and all(_same(ga + ma, gb + mb) for (ga, ma), (gb, mb) in zip(a, b))
+
+
+def test_shared_draws_are_each_programs_own_and_the_caches_are_keyed():
+    """The programs of a group on one draw equal each run alone on its own generator; a cached result equals a fresh one
+    and each keyed argument changes it."""
+    n, seeds, seed0 = 48, 2, 7
+    for group in _DEG_GROUPS:
+        runs = _deg_runs(group, n, seeds, seed0)
+        for name in group:
+            gen = torch.Generator().manual_seed(seed0 + n)
+            assert _same_runs(runs[name], [_run_m(_DEG_PROGS[name](), n, gen) for _ in range(seeds)]), name
+        assert _deg_runs(group, n, seeds, seed0) is runs
+        fresh = _deg_runs.__wrapped__(group, n, seeds, seed0)
+        assert all(_same_runs(runs[name], fresh[name]) for name in group)
+        assert not _same_runs(runs[group[0]], _deg_runs(group, n, seeds, seed0 + 1)[group[0]])
+        assert not _same_runs(runs[group[0]], _deg_runs(group, n + 16, seeds, seed0)[group[0]])
+        assert not _same_runs(runs[group[0]], _deg_runs(group, n, seeds + 1, seed0)[group[0]])
+    limit = _limit_of(_prog_w3, 4000, 1)
+    assert _limit_of(_prog_w3, 4000, 1) is limit
+    fresh = _limit_m(_prog_w3(), samples=4000, seed=1)
+    assert _same(limit[2] + limit[3], fresh[2] + fresh[3]) and limit[:2] == fresh[:2]
+    assert limit[1] != _limit_of(_prog_w3, 4000, 2)[1]
+    assert limit[1] != _limit_of(_prog_w3, 6000, 1)[1]
+    assert limit[1] != _limit_of(_prog_mlp, 4000, 1)[1]
 
 
 def test_degenerate_general_programs_numeric():
     """netsor_general_master_theorem without nondegeneracy: x then x, x then -x, and a zero input through a matrix
     used again forward and transposed. The limit pivot of the degenerate use is 0, later uses divide by it (read as
     0⁻¹ = 0), and averages still approach the limit row map (errors shrinking like n^-1/2)."""
-    for prog in (_prog_repeat(1.0), _prog_repeat(-1.0), _prog_zero_input()):
+    for name in _DEG_GROUPS[0]:
+        prog = _DEG_PROGS[name]()
         L, _ = _limit_deg(prog, samples=200_000)
         degenerate = 2 if len(prog[0]) == 6 else 1
         assert L[degenerate, degenerate] == 0.0                              # the zero limit pivot
         assert any(L[k, k] > 0.1 for k in range(degenerate + 1, len(prog[0])))
-        errors = _deg_errors(prog)
+        errors = _deg_errors(name)
         assert np.all(errors[-1] < 0.1), errors
         assert errors[-1].mean() < errors[0].mean() / 2, errors
 
@@ -1284,7 +1345,7 @@ def test_vanishing_moment_limit_numeric():
     prog = _prog_vanishing_moment()
     L, _ = _limit_deg(prog, exact_m={2: 0.0}, samples=200_000)
     assert L[3, 3] == 0.0 and L[5, 5] > 0.1
-    errors = _deg_errors(prog, exact_m={2: 0.0})
+    errors = _deg_errors("vanishing", exact_m={2: 0.0})
     assert np.all(errors[-1] < 0.1), errors
     assert errors[-1].mean() < errors[0].mean() / 2, errors
 
@@ -1305,6 +1366,11 @@ def _prog_vanishing_moment_stable():
     return mat, tr, sig, inputs, moments
 
 
+_DEG_PROGS = {"repeat+": lambda: _prog_repeat(1.0), "repeat-": lambda: _prog_repeat(-1.0), "zero": _prog_zero_input,
+              "vanishing": _prog_vanishing_moment, "stable": _prog_vanishing_moment_stable}
+_DEG_GROUPS = (("repeat+", "repeat-", "zero"), ("vanishing", "stable"))       # each group draws its matrices alike
+
+
 def test_vanishing_moment_stable_numeric():
     """netsor_moment_master_stable on a program outside RankStableG: the zero-pivot use reads a moment that vanishes in
     the limit (its empirical pivot is nonzero), every input is mean-square stable, and degree-1 averages approach the
@@ -1316,7 +1382,7 @@ def test_vanishing_moment_stable_numeric():
     g, m = _run_m(prog, 512, gen)
     x2, x3 = prog[3](g, m, 2, 512, torch), prog[3](g, m, 3, 512, torch)
     assert float((x3 - (x3 @ x2) / (x2 @ x2) * x2).norm()) / math.sqrt(512) > 1e-4   # not rank stable
-    errors = _deg_errors(prog, exact_m={2: 0.0}, moms=(2,))                      # the moment m2 is a statistic too
+    errors = _deg_errors("stable", exact_m={2: 0.0}, moms=(2,))                      # the moment m2 is a statistic too
     assert np.all(errors[-1] < 0.1), errors
     assert errors[-1].mean() < errors[0].mean() / 2, errors
 

@@ -154,15 +154,17 @@ def _kernel(sigma, act, q0, depth):
     return q
 
 
-def _simulate(sigma, act, x, depth, width, gen):
-    """Mean squares of the pre-activations of layers 1..depth of the MLP of Limits.pre (executed torch ops)."""
-    out, a = [], x
+def _simulate(cases, x, depth, width, gen):
+    """Mean squares of the pre-activations of layers 1..depth of the MLP of Limits.pre (executed torch ops), for each
+    act (with its sigma) on the same weight draws."""
+    out, a, fan_in = {act: [] for act in cases}, {act: x for act in cases}, x.shape[-1]
     for _ in range(depth):
-        fan_in = a.shape[-1]
         w = torch.randn(width, fan_in, generator=gen, dtype=torch.float64)
-        h = torch_ops.linear(a, w, 1, 1, factor=sigma / math.sqrt(fan_in))
-        out.append(h.pow(2).mean().item())
-        a = torch_ops.act(h, act)
+        fan_in = width
+        for act, sigma in cases.items():
+            h = torch_ops.linear(a[act], w, 1, 1, factor=sigma / math.sqrt(w.shape[1]))
+            out[act].append(h.pow(2).mean().item())
+            a[act] = torch_ops.act(h, act)
     return out
 
 
@@ -171,20 +173,24 @@ def test_gp_kernel_recursion_numeric():
     depth, seeds, widths = 3, 12, (256, 1024, 4096)
     x = torch.randn(10, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
     q0 = x.pow(2).mean().item()
-    for act, sigma in (("relu", math.sqrt(2.0)), ("tanh", 1.5)):
+    cases = {"relu": math.sqrt(2.0), "tanh": 1.5}
+    errors = {act: [] for act in cases}
+    for width in widths:
+        gen = torch.Generator().manual_seed(width)
+        runs = [_simulate(cases, x, depth, width, gen) for _ in range(seeds)]       # both acts on the same weights
+        for act, sigma in cases.items():
+            q = np.array(_kernel(sigma, act, q0, depth))
+            sims = np.array([run[act] for run in runs])
+            errors[act].append(np.sqrt(np.mean((sims - q) ** 2, axis=0)) / q)       # per layer
+    for act, sigma in cases.items():
         q = _kernel(sigma, act, q0, depth)
         if act == "relu":   # E relu(sqrt(q) Z)^2 = q/2 exactly: the kernel is constant at sigma = sqrt 2
             assert np.allclose(q, q[0], rtol=1e-12)
-        errors = []
-        for width in widths:
-            gen = torch.Generator().manual_seed(width)
-            sims = np.array([_simulate(sigma, act, x, depth, width, gen) for _ in range(seeds)])
-            errors.append(np.sqrt(np.mean((sims - np.array(q)) ** 2, axis=0)) / np.array(q))   # per layer
-        errors = np.array(errors)                     # (widths, layers), relative RMS error
-        assert np.all(errors[-1] < 0.06), (act, errors)
-        assert np.all(errors[-1] < errors[0] / 2), (act, errors)
-        slope = np.polyfit(np.log(widths), np.log(errors.mean(axis=1)), 1)[0]
-        assert -0.8 < slope < -0.3, (act, slope, errors)
+        errs = np.array(errors[act])                  # (widths, layers), relative RMS error
+        assert np.all(errs[-1] < 0.06), (act, errs)
+        assert np.all(errs[-1] < errs[0] / 2), (act, errs)
+        slope = np.polyfit(np.log(widths), np.log(errs.mean(axis=1)), 1)[0]
+        assert -0.8 < slope < -0.3, (act, slope, errs)
 
 
 def _program(width, gen):

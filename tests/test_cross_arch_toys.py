@@ -4,9 +4,9 @@ import pytest
 
 import numpy as np
 
-from experiments.cross_arch_toys import (adam_alpha, duration_alpha, exposure_adam, exposure_conversion, exposure_law,
-                                         exposure_ratio, gate_conversion, gate_toy, gated_optimum, lanczos_quadrature,
-                                         phi, regret_ratio, spectral_probe)
+from experiments.cross_arch_toys import (adam_alpha, best, duration_alpha, exposure_adam, exposure_conversion,
+                                         exposure_law, exposure_ratio, gate_conversion, gate_toy, gated_optimum,
+                                         lanczos_quadrature, phi, regret_ratio, spectral_probe)
 
 # Gate toy (section C2'): `test_gate_search_converges` checks that refining the search from 6 to 12 points per decade
 # moves every loss by < 3e-5 and every constant by < 6% (one refined step at 12 points per decade is 4.9%); the pins
@@ -14,6 +14,11 @@ from experiments.cross_arch_toys import (adam_alpha, duration_alpha, exposure_ad
 GATE = {0.1: dict(zero_shot=0.02086, scalar=0.876, scalar_loss=0.02038, c1=0.00205, pergroup_loss=0.00816),
         0.3: dict(zero_shot=0.02679, scalar=0.835, scalar_loss=0.02508, c1=0.00068, pergroup_loss=0.00813)}
 C_A, LOSS_A = 0.0707, 0.00918
+
+
+def test_the_cached_optimum_and_duration_estimate_equal_fresh_ones_and_miss_on_any_input():
+    assert best(0.5) == best.__wrapped__(0.5) and duration_alpha(0.5) == duration_alpha.__wrapped__(0.5)
+    assert len({best(0.5), best(2.0), best(0.5, B=0.25)}) == 3 and duration_alpha(0.5) != duration_alpha(2.0)
 
 
 @pytest.mark.parametrize("alpha", [0.5, 9 / 16, 1.0, 2.0])

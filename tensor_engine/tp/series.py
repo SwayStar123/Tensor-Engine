@@ -23,9 +23,11 @@ flip; absent means even. A moment E[a b] whose integrand is odd under some sourc
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import itertools
 import math
+import threading
 from collections.abc import Set
 from dataclasses import dataclass
 from enum import Enum
@@ -413,6 +415,67 @@ def _directional_coefficients(fn, arrays, corrections, powers, roles, max_degree
     return result
 
 
+def _broadcast_shape(a: torch.Tensor, b: torch.Tensor) -> tuple | None:
+    """The broadcast shape of ``a`` and ``b`` (None if they do not broadcast)."""
+    n = max(a.dim(), b.dim())
+    x, y = (1,) * (n - a.dim()) + tuple(a.shape), (1,) * (n - b.dim()) + tuple(b.shape)
+    if any(p != q and 1 not in (p, q) for p, q in zip(x, y)):
+        return None
+    return tuple(q if p == 1 else p for p, q in zip(x, y))
+
+
+def _shape_kernel(reference):
+    """A Meta kernel of a binary op: the broadcast shape for contiguous same-device, same-dtype tensors (and a unit or
+    absent integer ``alpha``), ``reference`` otherwise."""
+    def kernel(a, b, **kwargs):
+        alpha = kwargs.get("alpha", 1)
+        if (isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor) and a.device == b.device
+                and a.dtype == b.dtype and a.is_contiguous() and b.is_contiguous()
+                and type(alpha) is int and alpha == 1):
+            shape = a.shape if a.shape == b.shape else _broadcast_shape(a, b)
+            if shape is not None:
+                return torch.empty(shape, dtype=a.dtype, device=a.device)
+        return reference(a, b, **kwargs)
+    return kernel
+
+
+_FAST_ZERO = {"depth": 0, "library": None}
+_FAST_ZERO_LOCK = threading.Lock()
+
+
+def _register_shape_kernels() -> "torch.library.Library":
+    library = torch.library.Library("aten", "IMPL", "Meta")
+    try:
+        for op in (torch.ops.aten.add.Tensor, torch.ops.aten.mul.Tensor):
+            reference = op.py_kernels.get(torch._C.DispatchKey.Meta)
+            if reference is None:
+                raise RuntimeError(f"torch {torch.__version__} has no Python Meta kernel for {op}")
+            library.impl(op, _shape_kernel(reference))
+    except BaseException:
+        library._destroy()
+        raise
+    return library
+
+
+@contextlib.contextmanager
+def _fast_zero_tangents():
+    """Forward-mode AD pads a missing tangent with a zero tensor: a shape-only Meta add / mul kernel replaces torch's
+    slow Python one where it is equivalent. Process-global while active, so no other thread may run torch ops."""
+    with _FAST_ZERO_LOCK:
+        if _FAST_ZERO["depth"] == 0:
+            _FAST_ZERO["library"] = _register_shape_kernels()
+        _FAST_ZERO["depth"] += 1
+    try:
+        yield
+    finally:
+        with _FAST_ZERO_LOCK:
+            _FAST_ZERO["depth"] -= 1
+            if _FAST_ZERO["depth"] == 0:
+                _FAST_ZERO["library"]._destroy()
+                _FAST_ZERO["library"] = None
+
+
+@_fast_zero_tangents()
 def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = None,
            window: Fraction = WINDOW, roles: list[str | None] | None = None, all_orders: bool = False,
            name: str | None = None, active: list[bool] | None = None) -> Series:
@@ -475,11 +538,11 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         steps = [numerator * scale // denominator for numerator, denominator in zip(numerators, denominators)]
         divisor = math.gcd(*steps)
         gap = min_gap * Fraction(divisor, scale)
-        max_degree = int(window / gap)
+        powers = [int(-delta / gap) for delta, *_ in corrections]
+        budget = max_degree = int(window / gap)
         varying = {i for _, i, *_ in corrections}
         if all(degrees[i] is not None and degrees[i] > 0 for i in varying):
-            input_powers = {i: max(int(-delta / gap) for delta, j, *_ in corrections if j == i)
-                            for i in varying}
+            input_powers = {i: max(p for p, (_, j, *_) in zip(powers, corrections) if j == i) for i in varying}
             max_degree = min(max_degree, sum(max(0, int(degrees[i])) * input_powers[i] for i in varying))
 
     operation = name or getattr(fn, "__name__", "smooth map")
@@ -487,7 +550,6 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     base_origin = product_origin(*(t.origin for _, t in bases if t is not None))
     out.add_term(out_e, fn(*arrays), parity({}), base_origin, dependencies=base_dependencies)
     if all_orders and corrections and max_degree > ENUMERATED_DEGREE:
-        powers = [int(-delta / gap) for delta, *_ in corrections]
         if max_degree > DIRECTIONAL_JVP_DEGREE:
             raise NotImplementedError(
                 f"{operation}: exact Taylor degree {max_degree} for window {window} and gap {gap} exceeds "
@@ -536,10 +598,11 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
 
         for degree in range(3, max_degree + 1):
             for chosen in itertools.combinations_with_replacement(range(len(corrections)), degree):
-                selected = [corrections[k] for k in chosen]
-                delta = sum((d for d, *_ in selected), Fraction(0))
-                if delta < -window:
+                power = sum(powers[k] for k in chosen)
+                if power > budget:
                     continue
+                selected = [corrections[k] for k in chosen]
+                delta = -power * gap
                 inputs = [i for _, i, *_ in selected]
                 if any(role == "linear" and inputs.count(i) > 1 for i, role in enumerate(roles)):
                     continue

@@ -31,6 +31,101 @@ TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4
 TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
 
 
+def test_fast_zero_tangents_keeps_values_shapes_and_the_reference_kernel():
+    """`series._fast_zero_tangents`: nested JVPs (zero tangents of constants and scalars) are bit-identical with it, its
+    Meta add / mul give the reference kernel's shape and dtype, and leaving it restores torch's dispatch table."""
+    from tensor_engine.tp.series import _fast_zero_tangents
+
+    def nested(x, ts):
+        fn = lambda y: y * torch.rsqrt(y.pow(2).mean(-1, keepdim=True) + 1e-6) * 2.0       # noqa: E731
+        for t in ts:
+            fn = lambda *a, f=fn, t=t: torch.func.jvp(f, a, (t,))[1]                           # noqa: E731
+        return fn(x)
+    gen = torch.Generator().manual_seed(0)
+    x, *ts = (torch.randn(5, 7, dtype=torch.float64, generator=gen) for _ in range(5))
+    tables = [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")]
+    reference = nested(x, ts)
+    meta = [torch.empty(shape, dtype=dtype, device="meta") for shape, dtype in
+            [((5, 7), torch.float64), ((7,), torch.float64), ((5, 1), torch.float64), ((), torch.float32),
+             ((1, 7), torch.float32)]]
+    pairs = [(a, b) for a in meta for b in meta]
+    expected = [[(op(a, b).shape, op(a, b).dtype) for a, b in pairs] for op in (torch.add, torch.mul)]
+    with _fast_zero_tangents():
+        assert torch.equal(nested(x, ts), reference)
+        assert [[(op(a, b).shape, op(a, b).dtype) for a, b in pairs] for op in (torch.add, torch.mul)] == expected
+        with pytest.raises(RuntimeError):
+            torch.add(meta[0], torch.empty(3, dtype=torch.float64, device="meta"))
+    assert [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")] == tables
+
+
+def _meta_outcome(op, a, b, **kwargs):
+    try:
+        out = op(a, b, **kwargs)
+    except (RuntimeError, ValueError) as error:
+        return "error", type(error), str(error).splitlines()[0]
+    return out.device, tuple(out.shape), out.stride(), out.dtype
+
+
+def _meta_cases():
+    f32, i64 = torch.float32, torch.int64
+    meta = lambda *shape, dtype=f32: torch.empty(*shape, dtype=dtype, device="meta")     # noqa: E731
+    transposed = meta(4, 3).t()
+    cpu_scalar = torch.tensor(2.0)
+    return {
+        "cpu scalar + meta": (cpu_scalar, meta(3, 4), {}),
+        "meta + cpu scalar": (meta(3, 4), cpu_scalar, {}),
+        "transposed": (transposed, transposed, {}),
+        "transposed + contiguous": (transposed, meta(3, 4), {}),
+        "alpha 2": (meta(3), meta(3), {"alpha": 2}),
+        "alpha 2.5 on ints": (meta(3, dtype=i64), meta(3, dtype=i64), {"alpha": 2.5}),
+        "int alpha on ints": (meta(3, dtype=i64), meta(3, dtype=i64), {"alpha": 2}),
+        "int alpha on floats": (meta(3), meta(3), {"alpha": 2}),
+        "float alpha on floats": (meta(3), meta(3), {"alpha": 0.5}),
+        "float alpha 1.0 on ints": (meta(3, dtype=i64), meta(3, dtype=i64), {"alpha": 1.0}),
+        "broadcast": (meta(5, 1), meta(1, 7), {}),
+        "broadcast scalar": (meta(5, 7), meta(()), {}),
+    }
+
+
+@pytest.mark.parametrize("op, name", [(op, name) for op in (torch.add, torch.mul) for name, (*_, kwargs) in
+                                      _meta_cases().items() if op is torch.add or not kwargs])
+def test_fast_zero_tangents_meta_kernels_match_the_reference_in_device_stride_and_errors(op, name):
+    """`series._fast_zero_tangents`: the shape-only Meta kernel is taken only where it equals the reference kernel."""
+    from tensor_engine.tp.series import _fast_zero_tangents
+    a, b, kwargs = _meta_cases()[name]
+    expected = _meta_outcome(op, a, b, **kwargs)
+    with _fast_zero_tangents():
+        assert _meta_outcome(op, a, b, **kwargs) == expected
+
+
+def test_fast_zero_tangents_mul_by_a_python_scalar_matches_the_reference():
+    from tensor_engine.tp.series import _fast_zero_tangents
+    a = torch.empty(4, 3, device="meta").t()
+    ref = [(out.device, out.stride(), out.dtype) for out in (a * 2.0, 2.0 * a, a + 1.5)]
+    with _fast_zero_tangents():
+        assert [(out.device, out.stride(), out.dtype) for out in (a * 2.0, 2.0 * a, a + 1.5)] == ref
+
+
+def test_nested_fast_zero_tangents_keep_the_outer_registration_until_it_exits():
+    from tensor_engine.tp.series import _fast_zero_tangents
+
+    def dump():
+        return [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")]
+    plain = dump()
+    with _fast_zero_tangents():
+        active = dump()
+        assert active != plain
+        with _fast_zero_tangents():
+            assert dump() == active
+        assert dump() == active                 # the inner exit left the outer registration in place
+    assert dump() == plain
+    with pytest.raises(ZeroDivisionError), _fast_zero_tangents():
+        raise ZeroDivisionError
+    assert dump() == plain
+    with _fast_zero_tangents():
+        assert dump() == active                 # usable again after an exception
+
+
 def test_adam_direction_keeps_the_eps_dominated_limit_with_a_distant_crossover():
     """A coefficient changes where the asymptotic regime starts, not its width order."""
     g = torch.tensor([2.0, -1.0])

@@ -397,7 +397,7 @@ def _same(f, g) -> bool:
     return _violation(f, g) is None and _violation(g, f) is None
 
 
-@lru_cache(maxsize=1 << 16)       # results are shared: callers copy a ray before handing it out
+@lru_cache(maxsize=1 << 16)       # results are shared: callers must not mutate a ray
 def _violation(f, g) -> dict[str, Fraction] | None:
     """Return a nonnegative ray where f > g, or None."""
     for group in f:
@@ -423,23 +423,25 @@ def _search(options: list[tuple[tuple[Mono, ...], list[Mono]]]) -> dict[str, Fra
     """A ray where every (F, H) of ``options`` has a strict minimiser h of H with h < m (or h = m) for each m of F."""
     if not all(hs for _, hs in options):
         return None
-    return _choose(sorted(options, key=lambda o: len(o[1])), [], None) if options else {}
+    return _choose(sorted(options, key=lambda o: len(o[1])), (), None) if options else {}
 
 
-def _choose(options, rows: list[Mono], ray) -> dict[str, Fraction] | None:
+def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
     (group, first), rest = options[0], options[1:]
     for h in first:
         new = [m - h for m in group if m != h] + [o - h for o in first if o != h]
         # the parent's ray serves where it already lies in this cone
-        w = ray if ray is not None and all(r.at(ray) > 0 for r in new) else _positive_ray(rows + new)
+        w = ray if ray is not None and all(r.at(ray) > 0 for r in new) else _positive_ray(rows + tuple(new))
         if w is not None and rest:
-            w = _choose(rest, rows + new, w)
+            w = _choose(rest, rows + tuple(new), w)
         if w is not None:
             return w
     return None
 
 
-def _positive_ray(rows: list[Mono]) -> dict[str, Fraction] | None:
+# a DeepSeek derivation makes 16k distinct keys; results are shared: callers must not mutate a ray
+@lru_cache(maxsize=1 << 14)
+def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
     """Return a nonnegative ray positive on every row, or None."""
     if any(not r.powers for r in rows):
         return None
@@ -458,8 +460,12 @@ def _positive_ray(rows: list[Mono]) -> dict[str, Fraction] | None:
         enter = next((j for j in range(m + n) if table[n][j] < 0), None)      # Bland's rule: no cycling
         if enter is None:
             break
-        leave = min((i for i in range(n) if table[i][enter] > 0),
-                    key=lambda i: (Fraction(table[i][-1], table[i][enter]), basis[i]))
+        leave, num, den = None, 0, 1                                          # the least ratio, then the least basis
+        for i in range(n):
+            if table[i][enter] > 0:
+                gap = table[i][-1] * den - num * table[i][enter]
+                if leave is None or gap < 0 or (gap == 0 and basis[i] < basis[leave]):
+                    leave, num, den = i, table[i][-1], table[i][enter]
         pivot_row, pivot = table[leave], table[leave][enter]
         for i, row in enumerate(table):
             if i != leave:
@@ -477,6 +483,7 @@ def _positive_ray(rows: list[Mono]) -> dict[str, Fraction] | None:
     return None
 
 
+@_cached_hash
 @dataclass(frozen=True)
 class Var:
     """An unknown exponent, e.g. ``Var("sigma", "W_in")``."""

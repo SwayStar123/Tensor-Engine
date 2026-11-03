@@ -67,5 +67,11 @@ namespace TensorEngine
 #print axioms Solver.Controls.rejects_pruning_enlarged_base_prefix
 #print axioms Solver.Controls.rejects_pruning_wrong_dual
 #print axioms Solver.Controls.rejects_pruning_wrong_final_state
+#print axioms Solver.Controls.accepts_merged_split
+#print axioms Solver.Controls.accepts_form_shifted_split
+#print axioms Solver.Controls.unshifted_search_passes_all_but_shiftedOk
+#print axioms Solver.Controls.rejects_merged_split_of_unshifted_disjunctions
+#print axioms Solver.Controls.repeated_search_passes_all_but_shiftedOk
+#print axioms Solver.Controls.rejects_repeated_split_member
 
 end TensorEngine

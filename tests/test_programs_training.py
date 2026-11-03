@@ -35,6 +35,8 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.model_zoo.models import mlp
 from .quadrature import normal_grid
 
+pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
+
 D = torch.float64
 D_IN = 3
 XI = torch.tensor([1.0, -0.5, 0.8], dtype=D)

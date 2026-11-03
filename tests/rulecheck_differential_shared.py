@@ -40,11 +40,16 @@ wiring of claims to op inputs, branches, effects and helpers.
 # Imported by topic modules so xdist can distribute the suite by file.
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import copy
 import functools
 import gc
 import importlib
+import io
+import itertools
+import multiprocessing
+import os
 import pickle
 import re
 import random
@@ -60,10 +65,11 @@ from tensor_engine.exponents import Envelope, mono_max
 from tensor_engine.assumptions import USES_RANK, BroadcastMean
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
-from tensor_engine.graph import Reduction, along_scale, total_size
+from tensor_engine.graph import Reduction, _TensorSource, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
-from tests.cached import cache, copied
+from tests import disk_cache
+from tests.cached import cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
@@ -407,10 +413,15 @@ class _Piecewise(Exception):
     """A piecewise scale in a query: the call is compared along rays instead (module doc)."""
 
 
+@functools.cache
+def _powers(powers: tuple) -> str:
+    return "1" if not powers else ",".join(f"{a}:{p}" for a, p in powers)
+
+
 def _m(m: Mono) -> str:
     if isinstance(m, Envelope):
         raise _Piecewise(str(m))
-    return "1" if not m.powers else ",".join(f"{a}:{p}" for a, p in m.powers)
+    return _powers(m.powers)
 
 
 def _o(m) -> str:
@@ -436,6 +447,7 @@ def _parse_opt(s: str):
     return None if s == "_" else _parse_mono(s)
 
 
+@functools.cache
 def _name(name: str) -> str:
     """A tensor or parameter name as one protocol token (names are compared, never interpreted)."""
     return quote(name, safe="")
@@ -682,7 +694,7 @@ def _axes(op, *monos) -> list[str]:
     return sorted(found)
 
 
-_RULE_ARMS: list[set] = []      # sinks for the rule-set arms taken inside query calls (`_attribute_corpus`)
+_RULE_ARMS: list[set] = []      # sinks for the rule-set arms taken inside query calls (`_build_attribute_corpus`)
 
 
 @contextlib.contextmanager
@@ -696,12 +708,16 @@ def _rule_window():
                 sink |= taken
 
 
+def _factor_and_merge(op, fn: str, channel):
+    """Whether the op reads a `factor`, and whether the query is in Lean's one `prop` channel (`merged_prop`)."""
+    return "factor" in op.attrs, fn == "delta" and channel in PROPAGATED
+
+
 def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
           deviation_axis="", deviation=None):
     """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
-    has_factor = "factor" in op.attrs
+    has_factor, merged = _factor_and_merge(op, fn, channel)
     fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
-    merged = fn == "delta" and channel in PROPAGATED         # Lean's one `prop` channel (`merged_prop`)
     if fn in ("forward", "delta"):
         fields.update(_param_fields(p), channel="prop" if merged else channel,
                       factor=_o(factor if has_factor else None), exact=_o(exact),
@@ -712,6 +728,16 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
         fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
     else:
         fields.update(factor=_m(factor))
+    expected = _expected_answer(impl, fn, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis, deviation,
+                                has_factor=has_factor, merged=merged)
+    return _query(fn, fields), expected
+
+
+def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
+                     deviation_axis="", deviation=None, *, has_factor=None, merged=None):
+    """The answer of `_call`'s rule: ``ERROR`` where the rule raises, `_Piecewise` where a term is piecewise."""
+    if has_factor is None:
+        has_factor, merged = _factor_and_merge(op, fn, channel)
     lean = None
     try:
         # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
@@ -731,11 +757,9 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
                 else:
                     expected = run(channel)
         elif fn == "backward":
-            fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
             with _rule_window():
                 expected = _expected(impl["backward"](op, xs, g, p, factor, a))
         else:
-            fields.update(factor=_m(factor))
             with _rule_window():
                 expected = _expected([impl["param_activation"](op, xs, a, factor)])
     except Exception:            # noqa: BLE001  (the Lean model must fail too)
@@ -745,7 +769,7 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
         _l([*terms, *(m for pair in requires for m in pair), *(m for _, m in emits)])
         if merged:
             expected = _bounded(op, expected, lean)
-    return _query(fn, fields), expected
+    return expected
 
 
 def _rays(axes) -> list[dict[str, Fraction]]:
@@ -777,10 +801,11 @@ def _declares_own_parameter_regime_read(op) -> bool:
     return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
 
 
-def _record(args, queries: dict, variants: int = VARIANTS) -> list:
+def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True) -> list:
     """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
     scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
-    or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`)."""
+    or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise``
+    skips a call repeating one already added."""
     real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     owner = {id(op): args[0] for op in args[0].ops}      # the graph of each op (projected graphs included)
     grown: dict = {}
@@ -815,7 +840,13 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
                 queries.setdefault(q, expected)
         return calls
 
+    seen: set = set()       # the rules are deterministic: a call repeating one already added adds the same queries
+
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared"):
+        call = fn, id(op), tuple(xs), tuple(dxs), g, p, factor, exact, a, channel
+        if memoise and call in seen:
+            return
+        seen.add(call)
         (q, _), *_ = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked=True)
         rng = random.Random(q)
         axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
@@ -865,7 +896,14 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
         propagation_calls.append((scales, ctx, dict(streams), out))
         return out
 
+    replayed: set = set()
+
     def delta_terms_query(graph, op, xs, change, live, frozen, a, factors):
+        call = (id(op), tuple(xs), tuple(tuple(change[t].items()) for t in op.inputs), live, frozen, a,
+                tuple(factors.items()))
+        if call in replayed:
+            return
+        replayed.add(call)
         # replay on a fresh evaluation context (the same multipliers and assumptions)
         replay = solve._EvalContext(graph, a, factors)
         merged = {t: {**change[t], **dict.fromkeys(PROPAGATED, merged_change(change[t]))} for t in op.inputs}
@@ -1035,6 +1073,35 @@ def test_sweep_query_reuses_recorded_propagation(monkeypatch):
     assert _sweep_query(args, calls=calls) == expected
 
 
+def test_record_skips_only_repeated_calls_of_the_recording_rules(monkeypatch):
+    """Skipping a repeated call changes no query or answer, under the real rules and under a changed one."""
+    args = _final_evaluation(M.mlp(1, "relu"), ADAM, Assumptions())
+
+    def recorded(memoise):
+        queries: dict = {}
+        _record(args, queries, memoise=memoise)
+        return queries
+
+    def calls_made(memoise):
+        made = []
+        with monkeypatch.context() as patch:
+            for name in ("forward", "delta", "backward", "param_activation"):
+                patch.setattr(rules, name, lambda *a, real=getattr(rules, name): made.append(1) or real(*a))
+            recorded(memoise)
+        return len(made)
+
+    first = recorded(True)
+    assert first == recorded(False)
+    assert calls_made(True) < calls_made(False)
+    real = rules.delta
+    monkeypatch.setattr(rules, "delta", lambda op, *a: [t + Mono.of(width=1) for t in real(op, *a)]
+                        if op.kind == "linear" else real(op, *a))
+    changed = recorded(True)
+    assert changed == recorded(False)
+    assert {q: v for q, v in changed.items() if q.startswith("delta ")} != {
+        q: v for q, v in first.items() if q.startswith("delta ")}
+
+
 @requires_lean
 def test_sweep_carries_the_copy_deviations():
     """The stream's copy deviation (a value here) reaches Lean's sweep: the mixing change acts on it, not on the whole
@@ -1148,123 +1215,169 @@ def _parse_answer(line: str):
     return terms, requires, emits
 
 
+def _grid_unit(unit: tuple, queries: dict, failed: list) -> None:
+    gname, aname, oname = unit
+    try:
+        args = _final_evaluation(GRAPHS[gname](), OPTS[oname], ASSUME[aname])
+    except solve.DerivationError as e:
+        failed.append(f"{gname}/{oname}/{aname}: {type(e).__name__}")
+        return
+    propagation_calls = _record(args, queries)
+    for q, expected in _sweep_queries(args, propagation_calls):
+        assert queries.setdefault(q, expected) == expected, q
+
+
+def _frontier_mix_unit(queries: dict) -> None:
+    graph = mix_graph()
+    mixed = next(op.output for op in graph.ops if op.kind == "mix")
+    args = _final_evaluation(graph, ADAM, Assumptions(init_coherent=(mixed,)))
+    _record(args, queries)
+
+
+def _frontier_depth_read_unit(queries: dict) -> None:
+    graph = partial_depth_read_graph()
+    assumptions = Assumptions(activation_alignment="independent", update_alignment="flat",
+                              update_ranks=(("read", USES_RANK),))
+    xs = [Mono.of(width=Fraction(-2, 7)), Mono.of(depth=Fraction(3, 8))]
+    for dxs, p in (([None, None], rules.ParamScales(None, Mono.of(batch=Fraction(-3, 10)), None)),
+                   ([Mono.of(width=Fraction(2, 9)), None],
+                    rules.ParamScales(None, None, Mono.of(positions=Fraction(-4, 9))))):
+        queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=p, assumptions=assumptions))
+    # a random query on a changed key, in the propagated channels (the init map's logit change)
+    queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=[None, Mono.of(width=Fraction(-1, 5))],
+                                 p=rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None, None),
+                                 assumptions=assumptions, channel="prop"))
+
+
+def _frontier_grouped_routed_unit(queries: dict) -> None:
+    graph = grouped_routed_graph()
+    op = next(op for op in graph.ops if op.kind == "grouped")
+    op.attrs["support_over"] = graph.dim("wrong", experts=1)
+    q, expected = _call({"backward": rules.backward}, "backward", op,
+                        [Mono.of(width=Fraction(-2, 7))], (), Mono.of(batch=Fraction(-1, 7)),
+                        rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, Mono.of(batch=Fraction(-1, 5))),
+                        Mono.of(depth=Fraction(-1, 11)), None, Assumptions(), "shared")
+    assert expected == ERROR
+    queries[q] = expected
+
+
+def _routed_linear_unit(queries: dict) -> None:
+    graph = routed_linear_graph()
+    op = next(op for op in graph.ops if op.kind == "linear")
+    scales = rules.ParamScales(Mono.of(width=-2), None, Mono())
+    for routed in (True, False):
+        if not routed:
+            del op.attrs["support_over"]
+            del op.attrs["support"]
+        q, expected = _call({"backward": rules.backward}, "backward", op, [Mono()], (), Mono(), scales,
+                            Mono(), None, Assumptions(), "shared")
+        queries[q] = expected
+
+
+def _frontier_shortconv_growing_unit(queries: dict) -> None:
+    graph = growing_shortconv_graph()
+    queries.update(_direct_query(
+        graph, "shortconv", "delta", [Mono.of(width=Fraction(-1, 5))],
+        dxs=[Mono.of(batch=Fraction(2, 9))],
+        p=rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None),
+        assumptions=Assumptions(propagation=Propagation(default=None))))
+
+
+def _builtin(queries: dict, name: str, args) -> None:
+    """A sweep the Lean model also defines. Where solve's scales are piecewise, the Lean model's componentwise ones
+    (on its own multi-axis graph) bound them globally; the separate `sweep` comparisons cover only `_rays`."""
+    try:
+        _, expected = _sweep_query(args)
+        if any(op.kind in LEAN_BELOW_MERGED for op in args[0].ops):
+            # the Lean model's reading is what solve's own sweep gives here, not only below it
+            assert _sweep_answer(args)[1] == expected, ("solve's sweep differs from the Lean reading", name)
+    except _Piecewise:
+        expected = ("sweep_bound", _sweep_query(args, values_only=True))
+    queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS)})] = expected
+
+
+def _slow_stream_args():
+    """40 sweeps to converge along width (unconverged at a cap below 40); where depth grows too, the fixed point jumps
+    at width = 4 depth (below it the stream never moves, above it the norm caps it): not one piecewise power law, so
+    solve stops at its cap there and the Lean model's componentwise values are checked as a bound."""
+    slow = (*M.slow_stream(-5), Assumptions(), None)
+    _, expected = _sweep_query(_along_args(slow, {"width": Fraction(1)}))
+    cap = solve.MAX_STREAM_ITERATIONS
+    assert (f" iters={cap} conv=0 " if cap < 40 else " iters=40 conv=1 ") in expected[1]
+    return slow
+
+
+# the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in Lean
+# must be solve's on the derived mlp2_relu, attn_plain and deep / Adam networks; each is one unit
+_BUILTIN_SWEEPS = {
+    "mlp2_relu_adam": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), ADAM, Assumptions()),
+    "attn_plain_adam": lambda: _final_evaluation(GRAPHS["attn_plain"](), ADAM, Assumptions()),
+    "deep_adam": lambda: _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()),
+    # (Rules/AttnHeadDim.lean) the attention block with a fixed number of heads, head_dim growing
+    "attn_head_dim_adam": lambda: _final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()),
+    # (Rules/ExamplesMore.lean) mlp2_relu with Muon, plain and rank-capped, nGPT's normalized stream, a normalised
+    # concatenation, and a hand-written stream needing 40 sweeps (solve stops at 20, not converged)
+    "mlp2_relu_muon": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), MUON, Assumptions()),
+    "mlp2_relu_muon_rank": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), OPTS["muon_rank"], Assumptions()),
+    "ngpt_sphere": lambda: _final_evaluation(GRAPHS["deep_normalized_logit"](), OPTS["ngpt"], Assumptions()),
+    "cat_norm_adam": lambda: _final_evaluation(M.cat_norm(), ADAM, Assumptions()),
+    "slow_stream": _slow_stream_args,
+    # (Rules/PreNormStack.lean, the TrainedDeep theorems) the pre-norm relu-MLP stack with Adam: alpha = 1 derived,
+    # alpha = 1/2 imposed with init independent of depth (Depth-muP)
+    "prenorm_stack_adam": lambda: _final_evaluation(M.prenorm_mlp_stack(None), ADAM, Assumptions(), ()),
+    "prenorm_stack_half_adam": lambda: _final_evaluation(M.prenorm_mlp_stack(Mono.of(depth="-1/2")), ADAM,
+                                                         Assumptions(), ("depth",)),
+}
+_FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the unfiltered build only; the unit)
+    "frontier_mix": (("frontier_mix",), _frontier_mix_unit),
+    "frontier_depth_read": (("frontier_depth_read",), _frontier_depth_read_unit),
+    "frontier_grouped_routed": (("frontier_grouped_routed",), _frontier_grouped_routed_unit),
+    "routed_linear": ((), _routed_linear_unit),
+    "frontier_shortconv_growing": (("frontier_shortconv_growing",), _frontier_shortconv_growing_unit),
+    "frontier_variants": (("frontier_delta_rule", "frontier_hyper_residual"),
+                          lambda queries: queries.update(_frontier_variant_queries())),
+    "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+}
+
+
+def _units(graphs=None, builtin: bool = True) -> list:
+    """The independent pieces of `collect`, in its order: a (graph, assumptions, optimizer) cell of the grid, then
+    the named extras."""
+    units: list = [(gname, aname, oname)
+                   for gname in GRAPHS if graphs is None or gname in graphs
+                   for aname in ASSUME if aname == "default" or gname in FULL
+                   for oname in OPTS if oname in SLOW.get(gname, OPTS) and not (oname in RANK_OPTS and gname not in RANKED)]
+    units += [name for name, (selected, _) in _FRONTIER_UNITS.items()
+              if graphs is None or set(selected) & set(graphs)]
+    if builtin:
+        units += [*_BUILTIN_SWEEPS, "helper_queries"]
+    return units
+
+
+def _collect_unit(unit, queries: dict, failed: list) -> None:
+    """Add one unit's queries to ``queries`` (a unit reads none of them: units are independent)."""
+    if isinstance(unit, tuple):
+        _grid_unit(unit, queries, failed)
+    elif unit in _FRONTIER_UNITS:
+        _FRONTIER_UNITS[unit][1](queries)
+    elif unit == "helper_queries":
+        _helper_queries(queries)
+    else:
+        _builtin(queries, unit, _BUILTIN_SWEEPS[unit]())
+
+
+def _collect_units(units) -> tuple[dict, list[str]]:
+    queries: dict = {}
+    failed: list = []
+    for unit in units:
+        _collect_unit(unit, queries, failed)
+    return queries, failed
+
+
 def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
     """All queries (query line -> expected answer) and the derivations that failed (skipped). ``graphs``: only these
     names of `GRAPHS` (default all); ``builtin`` False: leave out the graphs defined in Lean and the helper grid."""
-    queries: dict = {}
-    failed = []
-    for gname, make in GRAPHS.items():
-        if graphs is not None and gname not in graphs:
-            continue
-        for aname, a in ASSUME.items():
-            if aname != "default" and gname not in FULL:
-                continue
-            for oname, opt in OPTS.items():
-                if oname not in SLOW.get(gname, OPTS) or (oname in RANK_OPTS and gname not in RANKED):
-                    continue
-                try:
-                    args = _final_evaluation(make(), opt, a)
-                except solve.DerivationError as e:
-                    failed.append(f"{gname}/{oname}/{aname}: {type(e).__name__}")
-                    continue
-                propagation_calls = _record(args, queries)
-                for q, expected in _sweep_queries(args, propagation_calls):
-                    assert queries.setdefault(q, expected) == expected, q
-    if graphs is None or "frontier_mix" in graphs:
-        graph = mix_graph()
-        mixed = next(op.output for op in graph.ops if op.kind == "mix")
-        args = _final_evaluation(graph, ADAM, Assumptions(init_coherent=(mixed,)))
-        _record(args, queries)
-    if graphs is None or "frontier_depth_read" in graphs:
-        graph = partial_depth_read_graph()
-        assumptions = Assumptions(activation_alignment="independent", update_alignment="flat",
-                                  update_ranks=(("read", USES_RANK),))
-        xs = [Mono.of(width=Fraction(-2, 7)), Mono.of(depth=Fraction(3, 8))]
-        for dxs, p in (([None, None], rules.ParamScales(None, Mono.of(batch=Fraction(-3, 10)), None)),
-                       ([Mono.of(width=Fraction(2, 9)), None],
-                        rules.ParamScales(None, None, Mono.of(positions=Fraction(-4, 9))))):
-            queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=p,
-                                         assumptions=assumptions))
-        # a random query on a changed key, in the propagated channels (the init map's logit change)
-        queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=[None, Mono.of(width=Fraction(-1, 5))],
-                                     p=rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None, None),
-                                     assumptions=assumptions, channel="prop"))
-    if graphs is None or "frontier_grouped_routed" in graphs:
-        graph = grouped_routed_graph()
-        op = next(op for op in graph.ops if op.kind == "grouped")
-        op.attrs["support_over"] = graph.dim("wrong", experts=1)
-        q, expected = _call({"backward": rules.backward}, "backward", op,
-                            [Mono.of(width=Fraction(-2, 7))], (), Mono.of(batch=Fraction(-1, 7)),
-                            rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None,
-                                              Mono.of(batch=Fraction(-1, 5))),
-                            Mono.of(depth=Fraction(-1, 11)), None, Assumptions(), "shared")
-        assert expected == ERROR
-        queries[q] = expected
-    if graphs is None:
-        graph = routed_linear_graph()
-        op = next(op for op in graph.ops if op.kind == "linear")
-        scales = rules.ParamScales(Mono.of(width=-2), None, Mono())
-        for routed in (True, False):
-            if not routed:
-                del op.attrs["support_over"]
-                del op.attrs["support"]
-            q, expected = _call({"backward": rules.backward}, "backward", op, [Mono()], (), Mono(), scales,
-                                Mono(), None, Assumptions(), "shared")
-            queries[q] = expected
-    if graphs is None or "frontier_shortconv_growing" in graphs:
-        graph = growing_shortconv_graph()
-        queries.update(_direct_query(
-            graph, "shortconv", "delta", [Mono.of(width=Fraction(-1, 5))],
-            dxs=[Mono.of(batch=Fraction(2, 9))],
-            p=rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None),
-            assumptions=Assumptions(propagation=Propagation(default=None))))
-    if graphs is None or {"frontier_delta_rule", "frontier_hyper_residual"} & set(graphs):
-        queries.update(_frontier_variant_queries())
-    if graphs is None:
-        queries.update(_coherent_average_queries())
-    if not builtin:
-        return queries, failed
-    # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
-    # Lean must be solve's on the derived mlp2_relu, attn_plain and deep / Adam networks
-    def builtin(name: str, args) -> None:
-        """A sweep the Lean model also defines. Where solve's scales are piecewise, the Lean model's componentwise ones
-        (on its own multi-axis graph) bound them globally; the separate `sweep` comparisons cover only `_rays`."""
-        try:
-            _, expected = _sweep_query(args)
-            if any(op.kind in LEAN_BELOW_MERGED for op in args[0].ops):
-                # the Lean model's reading is what solve's own sweep gives here, not only below it
-                assert _sweep_answer(args)[1] == expected, ("solve's sweep differs from the Lean reading", name)
-        except _Piecewise:
-            expected = ("sweep_bound", _sweep_query(args, values_only=True))
-        queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
-
-    cap = str(solve.MAX_STREAM_ITERATIONS)    # the loop's cap, passed to the Lean model
-    builtin("mlp2_relu_adam", _final_evaluation(GRAPHS["mlp2_relu"](), ADAM, Assumptions()))
-    builtin("attn_plain_adam", _final_evaluation(GRAPHS["attn_plain"](), ADAM, Assumptions()))
-    builtin("deep_adam", _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()))
-    # (Rules/AttnHeadDim.lean) the attention block with a fixed number of heads, head_dim growing
-    builtin("attn_head_dim_adam", _final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()))
-    # (Rules/ExamplesMore.lean) mlp2_relu with Muon, plain and rank-capped, nGPT's normalized stream, a normalised
-    # concatenation, and a hand-written stream needing 40 sweeps (solve stops at 20, not converged)
-    for name, gname, opt in (("mlp2_relu_muon", "mlp2_relu", MUON), ("mlp2_relu_muon_rank", "mlp2_relu",
-                                                                      OPTS["muon_rank"]),
-                             ("ngpt_sphere", "deep_normalized_logit", OPTS["ngpt"])):
-        builtin(name, _final_evaluation(GRAPHS[gname](), opt, Assumptions()))
-    builtin("cat_norm_adam", _final_evaluation(M.cat_norm(), ADAM, Assumptions()))
-    # 40 sweeps to converge along width (unconverged at a cap below 40); where depth grows too, the fixed point jumps
-    # at width = 4 depth (below it the stream never moves, above it the norm caps it): not one piecewise power law, so
-    # solve stops at its cap there and the Lean model's componentwise values are checked as a bound
-    slow = (*M.slow_stream(-5), Assumptions(), None)
-    _, expected = _sweep_query(_along_args(slow, {"width": Fraction(1)}))
-    assert (f" iters={cap} conv=0 " if solve.MAX_STREAM_ITERATIONS < 40 else " iters=40 conv=1 ") in expected[1]
-    builtin("slow_stream", slow)
-    # (Rules/PreNormStack.lean, the TrainedDeep theorems) the pre-norm relu-MLP stack with Adam: alpha = 1 derived,
-    # alpha = 1/2 imposed with init independent of depth (Depth-muP)
-    for name, scale, iio in (("prenorm_stack_adam", None, ()),
-                             ("prenorm_stack_half_adam", Mono.of(depth="-1/2"), ("depth",))):
-        builtin(name, _final_evaluation(M.prenorm_mlp_stack(scale), ADAM, Assumptions(), iio))
-    _helper_queries(queries)
-    return queries, failed
+    return _collect_units(_units(graphs, builtin))
 
 
 def recorder_scope() -> tuple[list, set]:
@@ -1291,7 +1404,7 @@ def collected():
     """The collected queries, failures and branches (None without `sys.monitoring`): the queries,
     the derivations skipped and the branches (`tests.branch_coverage.Arm`, taken or not) of the rules while the
     queries' expected answers were computed."""
-    queries, failed, arms, *_ = _attribute_corpus()
+    queries, failed, arms, _ = _attribute_summary()
     return queries, failed, arms
 
 
@@ -1324,14 +1437,16 @@ def test_every_rule_set_branch_is_exercised():
     from tensor_engine.rulelang.lean import arms, rule_sets
     from tests.test_rulecheck import UNEXERCISED_RULE_ARMS
     owners: dict = {}
+    numbers = _node_numbers()
     for rs in rule_sets():
-        for (_, direction, node, arm), (name, _, text, _) in arms(rs).items():
-            names, _ = owners.get((direction, node, arm), ((), text))
-            owners[direction, node, arm] = (names + (name,), text)
+        for (_, direction, node_id, arm), (name, _, text, _) in arms(rs).items():
+            names, _ = owners.get((direction, numbers[node_id], arm), ((), text))
+            owners[direction, numbers[node_id], arm] = (names + (name,), text)
     labels = {key: ("/".join(names), key[0], text, key[2]) for key, (names, text) in owners.items()}
     # Python also runs the branches on a channel the model does not have (`lean_view`), which Lean does not read
-    python_only = {key[1:] for rs in rule_sets() for key in set(arms(rs, view=lambda n: n)) - set(arms(rs))}
-    taken = {key[1:] for key in _attribute_corpus()[4]} - python_only
+    python_only = {(key[1], numbers[key[2]], key[3]) for rs in rule_sets()
+                   for key in set(arms(rs, view=lambda n: n)) - set(arms(rs))}
+    taken = {key[1:] for key in _attribute_summary()[3]} - python_only
     assert taken <= set(labels)
     missing = {labels[key] for key in set(labels) - taken}
     unlisted = sorted(missing - set(UNEXERCISED_RULE_ARMS))
@@ -2219,38 +2334,56 @@ class _AttributeReads(dict):
 
 def _attribute_rule_args(impl, op):
     assumptions = (*ASSUME.values(), Assumptions(propagation=Propagation(default=None)))
+    ranks = ((op.param.name, USES_RANK),) if op.param else ()
+    variants = [replace(a, update_alignment=alignment, update_ranks=ranks)         # `replace` is the generator's cost
+                for a in assumptions for alignment in ("aligned", "sign", "flat")]
+    xs = [Mono.of(depth=Fraction(i + 1, 7)) for i in range(len(op.inputs))]
+    dxs = [Mono.of(batch=Fraction(i + 1, 5)) for i in range(len(op.inputs))]
     for fn in impl:
-        for a in assumptions:
-            for alignment in ("aligned", "sign", "flat"):
-                for scales in (rules.ParamScales(Mono.of(width=-5), Mono(), None),
-                               rules.ParamScales(None, None, Mono()), None):
-                    for channel in solve.CHANNELS if fn == "delta" else ("shared",):
-                        yield (impl, fn, op,
-                               [Mono.of(depth=Fraction(i + 1, 7)) for i in range(len(op.inputs))],
-                               [Mono.of(batch=Fraction(i + 1, 5)) for i in range(len(op.inputs))],
-                               Mono(), scales, Mono(), Mono(),
-                               replace(a, update_alignment=alignment,
-                                       update_ranks=((op.param.name, USES_RANK),) if op.param else ()),
-                               channel)
+        for variant in variants:
+            for scales in (rules.ParamScales(Mono.of(width=-5), Mono(), None),
+                           rules.ParamScales(None, None, Mono()), None):
+                for channel in solve.CHANNELS if fn == "delta" else ("shared",):
+                    yield impl, fn, op, list(xs), list(dxs), Mono(), scales, Mono(), Mono(), variant, channel
+
+
+class _RecordedAttrs:
+    """Data descriptor standing in for an owner's ``attrs`` instance attribute: wraps it while a rule executes."""
+
+    def __init__(self, active_reads):
+        self.active_reads = active_reads
+
+    def __get__(self, owner, cls=None):
+        if owner is None:
+            return self
+        try:
+            value = vars(owner)["attrs"]
+        except KeyError:
+            raise AttributeError("attrs") from None
+        reads = self.active_reads[0]
+        return value if reads is None else _AttributeReads(value, reads.setdefault(owner, set()))
+
+    def __set__(self, owner, value):
+        vars(owner)["attrs"] = value
+
+    def __delete__(self, owner):
+        try:
+            del vars(owner)["attrs"]
+        except KeyError:
+            raise AttributeError("attrs") from None
 
 
 @contextlib.contextmanager
 def _attribute_accesses(active_reads):
+    """Record every ``attrs`` read of a graph object (`Op` declares ``attrs``, and `Tensor` reads its producer's; the
+    descriptor is installed on every graph class so a test's own ``attrs`` owner is tracked too) while
+    ``active_reads`` is set, through a descriptor only on that name: every other attribute access keeps the
+    interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
-            if not isinstance(cls, type) or cls.__module__ != graph_module.__name__:
-                continue
-            original = cls.__getattribute__
-
-            def access(owner, name, original=original):
-                value = original(owner, name)
-                reads = active_reads[0]
-                if name == "attrs" and reads is not None:
-                    return _AttributeReads(value, reads.setdefault(owner, set()))
-                return value
-
-            patch.setattr(cls, "__getattribute__", access)
+            if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
+                patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
         yield
 
 
@@ -2260,9 +2393,8 @@ def _instrument_attribute_call(args, reads):
         return _call_with_attribute_reads(args, reads, active_reads)
 
 
-def _call_with_attribute_reads(args, reads, active_reads):
-    impl, fn, *_ = args
-
+def _instrumented(impl, fn, reads, active_reads):
+    """``impl`` with its rule ``fn`` recording the attribute reads it makes into ``reads``."""
     def instrument(*rule_args):
         active_reads[0] = reads
         try:
@@ -2270,10 +2402,22 @@ def _call_with_attribute_reads(args, reads, active_reads):
         finally:
             active_reads[0] = None
 
-    return _call({**impl, fn: instrument}, *args[1:])
+    return {**impl, fn: instrument}
 
 
-def _build_attribute_corpus():
+def _call_with_attribute_reads(args, reads, active_reads):
+    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+
+
+def _replay_attribute_reads(args, reads, active_reads):
+    """Add the reads of ``args``' rule to ``reads``; its query is not serialized (the replay compares no answer)."""
+    return _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+
+
+def _build_attribute_corpus(units=None):
+    """The corpus of these ``units`` of `collect` (default all): its queries, failures, branch arms, the rule calls
+    with the attributes each read, and the rule-set arms."""
+    gather = collect if units is None else (lambda: _collect_units(units))
     calls = {}
     snapshots = {}
     real = _call
@@ -2313,10 +2457,10 @@ def _build_attribute_corpus():
             if HAVE_MONITORING:
                 modules, functions = recorder_scope()
                 with BranchRecorder(modules, functions) as recorder:
-                    queries, failed = collect()
+                    queries, failed = gather()
                 arms = recorder.arms()
             else:
-                queries, failed = collect()
+                queries, failed = gather()
                 arms = None
     finally:
         module._call = real
@@ -2338,44 +2482,203 @@ def _gc_paused():
             gc.enable()
 
 
+def _node_numbers() -> dict:
+    """The number of each rule-set node in a fixed walk order: its id differs between processes, its number not."""
+    from tensor_engine.rulelang import walk
+    from tensor_engine.rulelang.lean import rule_sets
+    numbers: dict = {}
+    for rs in rule_sets():
+        for _, roots in rs.roots():
+            for root in roots:
+                for node in walk(root):
+                    numbers.setdefault(id(node), len(numbers))
+    return numbers
+
+
+class _SourcePickler(pickle.Pickler):
+    """Pickles a `_TensorSource` by number: the chunks of one stream then share one object per source. The numbers
+    count from ``first``, so streams of different builds do not meet."""
+
+    def __init__(self, file, numbers, first=0):
+        super().__init__(file)
+        self.numbers = numbers
+        self.first = first
+
+    def persistent_id(self, obj):
+        return self.first + self.numbers.setdefault(id(obj), len(self.numbers)) if type(obj) is _TensorSource else None
+
+
+class _SourceUnpickler(pickle.Unpickler):
+    def __init__(self, file, sources):
+        super().__init__(file)
+        self.sources = sources
+
+    def persistent_load(self, number):
+        return self.sources.setdefault(number, _TensorSource())
+
+
+CALLS_PER_CHUNK = 5000
+UNITS_PER_TASK = 12             # units of `collect` built in one process (the recorder's setup is paid once)
+TASK_NUMBERS = 1 << 32          # `_TensorSource` numbers of one task
+
+
+def _corpus_task(graphs, builtin: bool, lo: int, hi: int):
+    """The corpus of ``_units(graphs, builtin)[lo:hi]``: (queries, failures, arms, rule arms by node number, its calls
+    in chunks), each chunk pickled on its own with its sources numbered from ``lo * TASK_NUMBERS``."""
+    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+    numbers = _node_numbers()
+    rule_arms = frozenset((name, direction, numbers[node_id], arm) for name, direction, node_id, arm in rule_arms)
+    chunks, sources = [], {}
+    for start in range(0, len(calls), CALLS_PER_CHUNK):
+        out = io.BytesIO()
+        _SourcePickler(out, sources, lo * TASK_NUMBERS).dump(calls[start:start + CALLS_PER_CHUNK])
+        chunks.append(out.getvalue())
+    disk_cache.check_keyed()
+    return queries, failed, arms, rule_arms, chunks
+
+
+def _merged_arms(arms_lists) -> list | None:
+    """The arms of one recorder over all the units: each arm taken in any list, in the one recorder's order, which
+    counts the functions any list has an arm of."""
+    if arms_lists[0] is None:
+        return None
+    modules, functions = recorder_scope()
+    taken = {arm for arms in arms_lists for arm, was_taken in arms if was_taken}
+    counted = {(arm.file, arm.function) for arms in arms_lists for arm, _ in arms}
+    merged = [(arm, arm in taken) for arm, _ in BranchRecorder(modules, functions | counted).arms()]
+    assert {arm for arms in arms_lists for arm, _ in arms} <= {arm for arm, _ in merged}
+    return merged
+
+
+def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | None = None,
+                           per_task: int = UNITS_PER_TASK) -> bytes:
+    """The corpus of the units of `collect` (``graphs``, ``builtin``): its summary and its calls in chunks, each pickled
+    on its own, after a header of the part count and the parts' lengths. The units are independent: up to ``workers``
+    processes (default: every core available; the xdist workers that need the corpus wait on its lock meanwhile) build
+    runs of ``per_task`` and the results merge in order."""
+    count = len(_units(graphs, builtin))
+    runs = [(lo, min(lo + per_task, count)) for lo in range(0, count, per_task)]
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    workers = min(workers or cores, len(runs))
+    if workers <= 1:
+        results = [_corpus_task(graphs, builtin, lo, hi) for lo, hi in runs]
+    else:
+        with concurrent.futures.ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            futures = [pool.submit(_corpus_task, graphs, builtin, lo, hi) for lo, hi in runs]
+            done, pending = concurrent.futures.wait(futures, return_when=concurrent.futures.FIRST_EXCEPTION)
+            if pending:             # a run failed: drop the runs not started and raise its error
+                pool.shutdown(cancel_futures=True)
+                for future in done:
+                    future.result()
+            results = [future.result() for future in futures]
+    queries: dict = {}
+    for part, *_ in results:
+        for query, expected in part.items():
+            assert queries.setdefault(query, expected) == expected, query
+    failed = [line for _, part, *_ in results for line in part]
+    arms = _merged_arms([arms for _, _, arms, *_ in results])
+    rule_arms = frozenset().union(*(rule_arms for *_, rule_arms, _ in results))
+    parts = [pickle.dumps((queries, failed, arms, rule_arms)), *(chunk for *_, chunks in results for chunk in chunks)]
+    del queries, failed, arms, rule_arms
+    header = b"".join(n.to_bytes(8, "big") for n in (len(parts), *map(len, parts)))
+    return b"".join([header, *parts])
+
+
+def _split_corpus_payloads(body):
+    """The summary and the chunks of calls of a corpus entry (views, no copies)."""
+    count = int.from_bytes(body[:8], "big")
+    sizes = [int.from_bytes(body[8 + 8 * i:16 + 8 * i], "big") for i in range(count)]
+    offset = 8 + 8 * count
+    parts = []
+    for size in sizes:
+        parts.append(body[offset:offset + size])
+        offset += size
+    return parts[0], parts[1:]
+
+
 @cache
-def _attribute_corpus_payload():
-    return pickle.dumps(_build_attribute_corpus())
+def _attribute_corpus_payloads():
+    """The corpus' summary pickle and call chunks, built once per run (`tests.disk_cache`)."""
+    return _split_corpus_payloads(disk_cache.payload("corpus", f"{__name__}:_build_corpus_payloads"))
 
 
-def _attribute_corpus():
-    payload = _attribute_corpus_payload()                   # a first build's garbage is collected before the load
+def _loaded(payload):
     with _gc_paused():
         return pickle.loads(payload)
 
 
+def _attribute_summary():
+    """A fresh copy of the corpus' queries, failures, branches and rule-set arms, without its calls."""
+    return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
+
+
+def _calls_of(chunks):
+    # a chunk's graphs are its own: only the `_TensorSource`s are shared across chunks
+    sources: dict = {}
+    for chunk in chunks:
+        collecting = gc.isenabled()
+        gc.disable()                # a chunk's objects are long-lived: a full pass over the rest of the heap per chunk
+        try:                        # costs more than the load
+            calls = _SourceUnpickler(io.BytesIO(chunk), sources).load()
+        finally:
+            if collecting:
+                gc.enable()
+        yield from calls
+
+
+def _attribute_calls():
+    """The corpus' calls ``(args, recorded reads)``, one chunk in memory at a time; every stream is a fresh copy."""
+    return _calls_of(_attribute_corpus_payloads()[1])
+
+
 @pytest.mark.slow
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
-    queries, _, _, calls, _ = _attribute_corpus()
-    assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
-    channels = {args[10] for args, _ in calls if args[1] == "delta"}
-    del calls                                               # one corpus copy alive at a time
-    assert _attribute_corpus_payload() is _attribute_corpus_payload()
-    again = _attribute_corpus()[0]
+    queries = _attribute_summary()[0]
+    scales, capped, uses_rank, channels = set(), False, False, set()
+    for args, _ in _attribute_calls():                      # `_call`'s positional assumptions and channel
+        assumptions = args[9]
+        scales.add(assumptions.gradient_scale)
+        capped |= any(rank != USES_RANK for _, rank in assumptions.update_ranks)
+        uses_rank |= any(rank == USES_RANK for _, rank in assumptions.update_ranks)
+        if args[1] == "delta":
+            channels.add(args[10])
+    assert _attribute_corpus_payloads() is _attribute_corpus_payloads()
+    again = _attribute_summary()[0]
     assert again == queries and again is not queries
-    assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
-    assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
-    assert any(rank == USES_RANK for a in assumptions for _, rank in a.update_ranks)
+    assert scales >= {"init", "training"}
+    assert capped
+    assert uses_rank
     assert channels == set(rules.Channel)
 
 
 @pytest.mark.slow
 def test_attribute_corpus_preserves_mutated_query_owners():
-    calls = _attribute_corpus()[3]
     states = {}
-    for args, _ in calls:
+    for args, _ in _attribute_calls():
         op = args[2]
         if op.kind == "linear":
             states.setdefault(id(op.output.source), set()).add("support_over" in op.attrs)
     assert {False, True} in states.values()
 
 
-@copied
+def test_a_call_answers_what_expected_answer_does():
+    """The witness search compares `_expected_answer`s, not `_call`s (`_encoding_witness`)."""
+    impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+    compared = errors = 0
+    for factory in (GRAPHS["frontier_mix"], GRAPHS["frontier_grouped"], GRAPHS["frontier_shortconv"],
+                    GRAPHS["frontier_depth_stack"], GRAPHS["mlp2_relu"], GRAPHS["structural"]):
+        for op in factory().ops:
+            for args in itertools.islice(_attribute_rule_args(impl, op), 0, None, 11):
+                try:
+                    _, answer = _call(*args)
+                except _Piecewise:
+                    continue
+                assert answer == _expected_answer(*args)
+                compared += 1
+                errors += answer == ERROR
+    assert compared > 500 and 0 < errors < compared
+
+
 def _attribute_supplemental_calls():
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
@@ -2385,7 +2688,74 @@ def _attribute_supplemental_calls():
     return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
 
 
+def _encoding_witness(key, args, owner, values, fields):
+    """A witness that ``key``'s attribute changes the answer of the call ``args`` (``owner``'s attribute set to each of
+    a pair of values), or None where this context has none."""
+    _, attr = key
+    op = args[2]
+    graph = Graph()
+    saved = owner.attrs.copy()
+    try:
+        if attr == "support_over":
+            if not op.param.out_dims:
+                return None
+            pair = (None, op.param.out_dims[0])
+            owner.attrs["support"] = Mono()
+        elif attr in {"over", "kernel", "block", "rows", "targets"}:
+            pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
+                    graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
+        else:
+            pair = values.get(attr, (Mono(), Mono.of(width=1)))
+        if attr in {"over", "targets"}:          # mutated in the representation the op stores (a dim, or dims)
+            pair = tuple(Reduction((value,)) if owner.kind == "norm" else
+                         (value,) if isinstance(saved.get(attr), tuple) else value for value in pair)
+        calls = []
+        try:
+            # queries are serialized only where the answers differ: a pair rejected on its answers is rejected by
+            # `_call` too (`_call` answers what `_expected_answer` does, and raises `_Piecewise` only into None)
+            answers = []
+            for value in pair:
+                owner.attrs[attr] = value
+                answers.append(_expected_answer(*args))
+            if answers[0] == answers[1] or ERROR in answers:
+                return None
+            for value in pair:
+                owner.attrs[attr] = value
+                calls.append(_call(*args))
+        except _Piecewise:
+            return None                       # no witness here: this context's mutated answer is piecewise
+        field = fields.get(attr, attr)
+        if attr == "over" and op.kind == "mix":
+            field = "summed"
+        encoded = []
+        for value in pair:
+            if attr in {"over", "kernel", "block", "rows", "support_over", "targets"}:
+                if isinstance(value, tuple):
+                    size = total_size(value)
+                else:
+                    size = value.size if value is not None else None
+                if attr == "over" and op.kind == "mix":
+                    size = op.inputs[1].size - size
+                encoded.append(_o(size))
+            elif attr == "transform":
+                encoded.append(str(int(inserts_constant(value))))
+            elif isinstance(value, bool):
+                encoded.append(str(int(value)))
+            elif isinstance(value, Mono):
+                encoded.append(_m(value))
+            elif isinstance(value, tuple):
+                encoded.append("|".join(value))
+            else:
+                encoded.append(value)
+        return args, owner, owner.attrs.copy(), attr, pair, field, encoded
+    finally:
+        owner.attrs.clear()
+        owner.attrs.update(saved)
+
+
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
+    """A witness per (kind, attribute) the rules read. The calls stream through once: the first context of a key with
+    a witness is kept, the others are dropped, so no more than a chunk of calls is in memory."""
     from tests.test_rulecheck import MODELLED_KINDS, NOT_MODELLED_UPSTREAM_ATTRIBUTES
 
     reads = {kind: set() for kind in MODELLED_KINDS}
@@ -2399,12 +2769,11 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant"}
     witnesses = {}
     _, supplemental = _attribute_supplemental_calls()
-    contexts = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):
-        corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_corpus()[3])
+        corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())
         extra = ((args, {}, True) for args in supplemental)
-        for args, recorded_reads, replay in (*corpus, *extra):
+        for args, recorded_reads, replay in itertools.chain(corpus, extra):
             op = args[2]
             if op.kind not in reads:
                 continue
@@ -2413,7 +2782,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
             # contexts are not mutated after recording; a piecewise answer raises only when encoded, after the reads.
             if replay:
                 try:
-                    _call_with_attribute_reads(args, actual_reads, active_reads)
+                    _replay_attribute_reads(args, actual_reads, active_reads)
                 except _Piecewise:
                     pass
             for owner, attrs in actual_reads.items():
@@ -2422,79 +2791,25 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                     if owner is not op and upstream in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
                         continue
                     reads[op.kind].add(attr)
-                    contexts.setdefault((op.kind, attr), []).append((args, owner))
-    for key, owner_contexts in contexts.items():
-        _, attr = key
-        for args, owner in owner_contexts:
-            if key in witnesses:
-                break
-            op = args[2]
-            graph = Graph()
-            saved = owner.attrs.copy()
-            try:
-                if attr == "support_over":
-                    if not op.param.out_dims:
-                        continue
-                    pair = (None, op.param.out_dims[0])
-                    owner.attrs["support"] = Mono()
-                elif attr in {"over", "kernel", "block", "rows", "targets"}:
-                    pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
-                            graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
-                else:
-                    pair = values.get(attr, (Mono(), Mono.of(width=1)))
-                if attr in {"over", "targets"}:          # mutated in the representation the op stores (a dim, or dims)
-                    pair = tuple(Reduction((value,)) if owner.kind == "norm" else
-                                 (value,) if isinstance(saved.get(attr), tuple) else value for value in pair)
-                calls = []
-                try:
-                    for value in pair:
-                        owner.attrs[attr] = value
-                        calls.append(_call(*args))
-                except _Piecewise:
-                    continue                  # no witness here: this context's mutated answer is piecewise
-                if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
-                    continue
-                field = fields.get(attr, attr)
-                if attr == "over" and op.kind == "mix":
-                    field = "summed"
-                encoded = []
-                for value in pair:
-                    if attr in {"over", "kernel", "block", "rows", "support_over", "targets"}:
-                        if isinstance(value, tuple):
-                            size = total_size(value)
-                        else:
-                            size = value.size if value is not None else None
-                        if attr == "over" and op.kind == "mix":
-                            size = op.inputs[1].size - size
-                        encoded.append(_o(size))
-                    elif attr == "transform":
-                        encoded.append(str(int(inserts_constant(value))))
-                    elif isinstance(value, bool):
-                        encoded.append(str(int(value)))
-                    elif isinstance(value, Mono):
-                        encoded.append(_m(value))
-                    elif isinstance(value, tuple):
-                        encoded.append("|".join(value))
-                    else:
-                        encoded.append(value)
-                witnesses[key] = (args, owner, owner.attrs.copy(), attr, pair, field, encoded)
-            finally:
-                owner.attrs.clear()
-                owner.attrs.update(saved)
+                    key = (op.kind, attr)
+                    if key not in witnesses and (witness := _encoding_witness(key, args, owner, values, fields)):
+                        witnesses[key] = witness
     missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys()
     assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
     return witnesses
 
 
-@cache
-def _attribute_witness_payload():
+def _build_witness_payload() -> bytes:
     return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
 
 
+@cache
+def _attribute_witness_payload():
+    return disk_cache.payload("witnesses", f"{__name__}:_build_witness_payload")
+
+
 def _attribute_encoding_witnesses():
-    payload = _attribute_witness_payload()
-    with _gc_paused():
-        return pickle.loads(payload)
+    return _loaded(_attribute_witness_payload())
 
 
 def _attribute_witness_calls(witnesses):
@@ -2521,20 +2836,13 @@ def _assert_attribute_encoding(witnesses):
     list(_attribute_witness_calls(witnesses))
 
 
-def _isolated_attribute_corpus():
-    queries, failed, arms, calls, rule_arms = _attribute_corpus()
-    isolated_calls = tuple((args, {owner: set(attrs) for owner, attrs in reads.items()})
-                           for args, reads in calls)
-    return queries, list(failed), arms, isolated_calls, rule_arms
-
-
 def test_slots_attribute_witness_encoding(monkeypatch):
     module = importlib.import_module(__name__)
     graph = delta_rule_variant()
     op = next(op for op in graph.ops if op.kind == "delta_rule")
     impl = {"backward": rules.backward}
     args = next(_attribute_rule_args(impl, op))
-    monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, {}),)))
+    monkeypatch.setattr(module, "_attribute_calls", lambda: iter(((args, {}),)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     witnesses = _build_attribute_encoding_witnesses()
     key = ("delta_rule", "slots")
@@ -2582,7 +2890,7 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
     reads = {}
     _instrument_attribute_call(args, reads)
     assert "fn" in reads[gate]
-    monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, reads),)))
+    monkeypatch.setattr(module, "_attribute_calls", lambda: iter(((args, reads),)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     if dependency == "upstream":
         with pytest.raises(AssertionError, match="unencoded_diagnostic"):
@@ -2598,33 +2906,20 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
 
 @pytest.fixture
 def isolated_attribute_corpora(monkeypatch):
+    """The supplemental calls of the test, pinned: a private build that its patched rules cannot reach through the
+    cache. The corpus' calls stream from their payload, a fresh copy to every reader."""
     module = importlib.import_module(__name__)
-    for name, corpus in (("_attribute_corpus", _isolated_attribute_corpus()),
-                         ("_attribute_supplemental_calls", _attribute_supplemental_calls())):
-        monkeypatch.setattr(module, name, functools.cache(lambda corpus=corpus: corpus))
+    supplemental = _attribute_supplemental_calls()
+    monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: supplemental)
 
 
 @pytest.mark.slow
-def test_attribute_mutation_corpora_leave_shared_cache_untouched():
-    first = _attribute_corpus()
-    args, reads = first[3][0]
+def test_a_mutated_corpus_stream_leaves_later_streams_untouched():
+    stream = _attribute_calls()
+    args, reads = next(stream)
     reads.setdefault(args[2], set()).add("cache_probe")
-    del first, args, reads                                  # one corpus copy alive at a time
-    second = _attribute_corpus()
-    assert all("cache_probe" not in attrs for _, owner_reads in second[3]
-               for attrs in owner_reads.values())
-    del second
-    with pytest.MonkeyPatch.context() as patch:
-        isolated_attribute_corpora.__wrapped__(patch)
-        isolated = _attribute_corpus()
-        args, reads = isolated[3][0]
-        reads.setdefault(args[2], set()).add("cache_probe")
-    del isolated, args, reads
-    with pytest.MonkeyPatch.context() as patch:
-        isolated_attribute_corpora.__wrapped__(patch)
-        fresh = _attribute_corpus()
-        assert all("cache_probe" not in attrs for _, owner_reads in fresh[3]
-                   for attrs in owner_reads.values())
+    del stream, args, reads                                 # one chunk alive at a time
+    assert all("cache_probe" not in attrs for _, owner_reads in _attribute_calls() for attrs in owner_reads.values())
 
 
 @pytest.mark.slow
@@ -2676,8 +2971,7 @@ def test_attribute_discovery_tracks_graph_and_other_owner_snapshots(monkeypatch)
         return queries, []
 
     monkeypatch.setattr(module, "collect", collect_probe)
-    monkeypatch.setattr(module, "_attribute_corpus", _build_attribute_corpus)
-    calls = _attribute_corpus()[3]
+    calls = _build_attribute_corpus()[3]
     assert len(calls) == 2
     states = []
     for recorded_args, recorded_reads in calls:
@@ -2713,16 +3007,62 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
         return {}, []
 
     monkeypatch.setattr(module, "collect", collect_probe)
-    monkeypatch.setattr(module, "_attribute_corpus", _build_attribute_corpus)
-    calls = _attribute_corpus()[3]
+    calls = _build_attribute_corpus()[3]
     assert len(calls) == 1
     recorded_args, reads = calls[0]
     assert reads[recorded_args[2]] == {"probe"}
 
 
+def test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_attrs():
+    graph = attnres_graph()
+    op = next(op for op in graph.ops if op.kind == "depth_read")
+    attrs = vars(op)["attrs"]
+    reads = {}
+    active_reads = [None]
+    with _attribute_accesses(active_reads):
+        assert op.attrs is attrs
+        active_reads[0] = reads
+        assert op.attrs.get("absent") is None and "other" not in op.attrs
+        assert op.kind == "depth_read" and op.inputs and reads == {op: {"absent", "other"}}
+        assert getattr(op, "attrs").get("third") is None and reads == {op: {"absent", "other", "third"}}
+        copy = replace(op)
+        assert copy.kind == op.kind and copy.attrs.get("fourth") is None and reads[copy] == {"fourth"}
+        assert reads[op] == {"absent", "other", "third"}
+        op.attrs = {"replaced": 1}
+        active_reads[0] = None
+        assert op.attrs == {"replaced": 1}
+    assert "attrs" not in vars(type(op)) and op.attrs == {"replaced": 1}
+
+
+@pytest.mark.slow
+def test_supplemental_calls_are_built_independently():
+    first_candidates, first = _attribute_supplemental_calls()
+    second_candidates, second = _attribute_supplemental_calls()
+    assert len(first) == len(second) > 0 and len(first_candidates) == len(second_candidates)
+    first_ops = {id(op) for _, op in first_candidates}
+    second_ops = {id(op) for _, op in second_candidates}
+    assert not first_ops & second_ops
+    assert {id(args[2]) for args in first} <= first_ops and {id(args[2]) for args in second} <= second_ops
+    for _, op in first_candidates:
+        op.attrs["probe"] = Mono()
+    assert not any("probe" in op.attrs for _, op in second_candidates)
+
+
+def test_serialization_caches_equal_fresh_formatting():
+    names = ["W", "h.0.attn q", "a/b", "w%1", "é"]
+    assert [_name(n) for n in names] == [_name(n) for n in names] == [quote(n, safe="") for n in names]
+    assert len({_name(n) for n in names}) == len(names)
+    monos = [Mono(), Mono.of(width=1), Mono.of(width=Fraction(1, 2), depth=-3), Mono.of(width=Fraction(1, 3))]
+    fresh = [("1" if not m.powers else ",".join(f"{a}:{p}" for a, p in m.powers)) for m in monos]
+    assert [_m(m) for m in monos] == [_m(m) for m in monos] == fresh
+    assert len(set(fresh)) == len(monos)
+    with pytest.raises(_Piecewise):
+        _m(Envelope(((Mono(), Mono.of(width=1)),)))
+
+
 @pytest.mark.slow
 def test_attribute_witness_search_restores_owner_attributes(monkeypatch):
-    supplemental = _attribute_supplemental_calls()                  # a copy per call: pin the one the search uses
+    supplemental = _attribute_supplemental_calls()      # a fresh build per call: pin the one the search uses
     monkeypatch.setattr(importlib.import_module(__name__), "_attribute_supplemental_calls", lambda: supplemental)
     candidates, _ = supplemental
     owners = {op: op.attrs.copy() for _, op in candidates}
@@ -2770,33 +3110,38 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
         _assert_attribute_encoding({key: witnesses[key]})
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("access", ("get", "subscript", "contains"))
-def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access, isolated_attribute_corpora):
-    real = vocabulary.VARS["param_fan_in"]
+def helper_only_attribute_read_test(*accesses):
+    """`test_helper_only_attribute_read_fails_encoding_coverage` for these ``accesses``: one topic file each, so
+    `--dist loadfile` runs them apart."""
+    @pytest.mark.slow
+    @pytest.mark.parametrize("access", accesses)
+    def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access, isolated_attribute_corpora):
+        real = vocabulary.VARS["param_fan_in"]
 
-    def fan_in(env):
-        op = env.op
-        if access == "get":
-            extra = op.attrs.get("helper_only", Mono())
-        elif access == "subscript":
-            try:
-                extra = op.attrs["helper_only"]
-            except KeyError:
-                extra = Mono()
+        def fan_in(env):
+            op = env.op
+            if access == "get":
+                extra = op.attrs.get("helper_only", Mono())
+            elif access == "subscript":
+                try:
+                    extra = op.attrs["helper_only"]
+                except KeyError:
+                    extra = Mono()
+            else:
+                extra = Mono.of(width=1) if "helper_only" in op.attrs else Mono()
+            return real(env) + extra
+
+        monkeypatch.setitem(vocabulary.VARS, "param_fan_in", fan_in)
+        if access == "contains":
+            with pytest.raises(AssertionError, match="helper_only"):
+                _build_attribute_encoding_witnesses()
         else:
-            extra = Mono.of(width=1) if "helper_only" in op.attrs else Mono()
-        return real(env) + extra
+            witnesses = _build_attribute_encoding_witnesses()
+            assert ("linear", "helper_only") in witnesses
+            with pytest.raises(AssertionError, match="helper_only"):
+                _assert_attribute_encoding(witnesses)
 
-    monkeypatch.setitem(vocabulary.VARS, "param_fan_in", fan_in)
-    if access == "contains":
-        with pytest.raises(AssertionError, match="helper_only"):
-            _build_attribute_encoding_witnesses()
-    else:
-        witnesses = _build_attribute_encoding_witnesses()
-        assert ("linear", "helper_only") in witnesses
-        with pytest.raises(AssertionError, match="helper_only"):
-            _assert_attribute_encoding(witnesses)
+    return test_helper_only_attribute_read_fails_encoding_coverage
 
 
 @pytest.mark.slow

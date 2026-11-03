@@ -648,7 +648,7 @@ def _lean_search_node(node: SearchNode, prefix: str, base_row_count: int, leaves
         leaves.append(label)
         definitions.append(_lean_cert(leaf))
         return f"SearchTree.leaf {label}"
-    return f"SearchTree.split {node.split} [" + ", ".join(
+    return f"SearchTree.split {list(node.split)} [" + ", ".join(
         _lean_search_node(child, prefix, base_row_count, leaves, definitions) for child in node.children) + "]"
 
 
