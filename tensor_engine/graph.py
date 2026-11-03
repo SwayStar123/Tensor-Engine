@@ -331,6 +331,8 @@ class Graph:
         self.stated: list[Stated] = []
         # (graph input, axis) -> its traced base extent and how that extent scales (`torch_ops.Context.position_count`)
         self.position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = {}
+        # parameter use (its output's name) -> its hard use count (`_parameter_uses`) at the traced base build
+        self.base_uses: dict[str, int] = {}
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, **axes: Number) -> Dim:
@@ -512,6 +514,13 @@ class Graph:
             if axis not in indexed:
                 count += dim.size
         return count
+
+    def _record_base_uses(self, use: str, x: Tensor, dims: tuple[Dim, ...], base: int | None, name: str) -> None:
+        """Record `_parameter_uses`' count at the base build from the traced ``base`` (None: not traced)."""
+        indexed = set(parameter_axes(x.dims, dims, name))
+        sizes = [dim.base_size for axis, dim in enumerate(x.dims) if axis not in indexed]
+        if base is not None and None not in sizes:
+            self.base_uses[use] = base * math.prod(sizes)
 
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to

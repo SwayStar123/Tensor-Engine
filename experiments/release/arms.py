@@ -243,11 +243,14 @@ def _engine(cfg):
     return _cached_engine(_engine_key(cfg), cfg.gauge)
 
 
+TRACE_BATCH = 2    # sequences in the example the engine traces: the base build's batch (`Graph.base_uses`)
+
+
 def _builders(key):
     """The model builder and example input the engine traces; module conformance rebuilds the model with them."""
     arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, _ = key
     axes = dict(axes_items)
-    example = lambda model: (torch.randint(0, vocab, (2, seq)),)
+    example = lambda model: (torch.randint(0, vocab, (TRACE_BATCH, seq)),)
     if arch == "llama":
         builder = lambda width, depth: Llama(
             width, depth, vocab, seq, head_dim, qk_norm

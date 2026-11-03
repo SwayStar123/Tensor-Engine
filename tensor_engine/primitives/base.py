@@ -329,6 +329,11 @@ class Primitive:
         they depend on the op's attributes (a variant of the kind)."""
         return self.assumes
 
+    def base_counts(self, op: Op, graph) -> dict:
+        """The counts its rules pass to claims, by claim input (`crossover.BaseCount`): what locates a crossover the
+        derivation's exponents drop (`crossover.crossovers`). None known: a claim count it reads has no base value."""
+        return {}
+
     def eps_moment(self, op: Op, ins: list[Mono]) -> Mono | None:
         """The scale of the quantity this op adds a fixed epsilon to, from its inputs' scales (None: no epsilon)."""
         return None

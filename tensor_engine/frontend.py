@@ -3626,7 +3626,8 @@ class _Builder:
             if mod.groups == 1:
                 self.traced.parameter_layouts[name] = "conv"
                 y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name),
-                                uses=self.parameter_uses(n.name, feature_axis=1))
+                                uses=self.parameter_uses(n.name, feature_axis=1),
+                                base_uses=self.use_counts(n.name, feature_axis=1)[0])
             else:
                 self.traced.parameter_layouts[name] = "broadcast"
                 groups = self.dim(*(m[n.target].groups for m in self.modules))
@@ -4066,6 +4067,7 @@ class _Builder:
         if feature_axes is None:
             feature_axes = tuple(range(-len(out_dims), 0))
         uses = self.parameter_uses(trace_node or node, feature_axis=feature_axes)
+        base_uses = self.use_counts(trace_node or node, feature_axis=feature_axes)[0]
         owner = self.param_owner.get(weight.data_ptr())
         orientation = self.parameter_orientation(name, parameter_map)
         module = use_module or name.rsplit(".", 1)[0]
@@ -4080,7 +4082,7 @@ class _Builder:
             if orientation == (1, 0):
                 self.traced.transposed.add(name)
             self.record_param(name, weight)
-            y = self.g.linear(x, out, name, zero_init=self.is_zero(name), uses=uses, over=over)
+            y = self.g.linear(x, out, name, zero_init=self.is_zero(name), uses=uses, base_uses=base_uses, over=over)
             input_node = self.traced.tensor_nodes.get(x.name) or self.traced.integer_inputs.get(x.name)
             if input_node is not None:
                 self.traced.linear_nodes[y.name] = (input_node, node, orientation == (1, 0))
@@ -4100,7 +4102,8 @@ class _Builder:
         else:
             raise FrontendError(f"{node}: parameter view of {owner!r} does not preserve its matrix axes")
         y = self.g.linear(x, out, node, shared=owner, scale=None if free is not None else ONE,
-                          free_axes=free, uses=uses, over=over, parameter_transpose=parameter_transpose)
+                          free_axes=free, uses=uses, base_uses=base_uses, over=over,
+                          parameter_transpose=parameter_transpose)
         input_node = self.traced.tensor_nodes.get(x.name) or self.traced.integer_inputs.get(x.name)
         if input_node is not None:
             self.traced.linear_nodes[y.name] = (input_node, node, orientation == (1, 0))
@@ -4145,11 +4148,13 @@ class _Builder:
 
     def parameter_uses(self, node: str, feature_axis: int | tuple[int, ...] = -1) -> Mono:
         """Hard batch-times-position count for a traced parameter use."""
-        fx_node = self.groups[node][0]
+        return self.factor(*self.use_counts(node, feature_axis))
+
+    def use_counts(self, node: str, feature_axis: int | tuple[int, ...] = -1) -> list[int]:
+        """`parameter_uses`' count in each build (the first is the base build's)."""
         feature_axes = (feature_axis,) if isinstance(feature_axis, int) else feature_axis
-        counts = [math.prod(shape) // math.prod(shape[axis] for axis in feature_axes)
-                  for shape in self.shapes(fx_node)]
-        return self.factor(*counts)
+        return [math.prod(shape) // math.prod(shape[axis] for axis in feature_axes)
+                for shape in self.shapes(self.groups[node][0])]
 
     def parameter_embedding(self, n, ids: Value, ids_node, weight: Value) -> Value:
         tables = [parameters[weight.param] if weight.parameter_map is None
@@ -4682,6 +4687,7 @@ class _Builder:
         feats = self.feat_dims(like.axes)
         feature_axes = tuple(i for i, axis in enumerate(like.axes) if axis.role == "feat")
         uses = self.parameter_uses(n.name, feature_axis=feature_axes)
+        base_uses = self.use_counts(n.name, feature_axis=feature_axes)[0]
         raw_feature_axes = [k for k, (axis, varies) in enumerate(variation)
                             if axis.role == "feat" and varies]
         raw_position_axes = [k for k, (axis, varies) in enumerate(variation)
@@ -4701,11 +4707,11 @@ class _Builder:
             ((raw_position_axes[0],) if len(raw_position_axes) == 1 else (None,)))
         p = replace(p, parameter_map=parameter_map)
         if p.param in self.g.params:
-            output = self.g.linear(ids, feats, f"{n.name}_{p.param}", shared=p.param, uses=uses)
+            output = self.g.linear(ids, feats, f"{n.name}_{p.param}", shared=p.param, uses=uses, base_uses=base_uses)
             return Value(self.parameter_use(output, p), list(like.axes))
         self.record_param(p.param, self.params[0][p.param])
         self.traced.transposed.add(p.param)
-        output = self.g.linear(ids, feats, p.param, zero_init=self.is_zero(p.param), uses=uses)
+        output = self.g.linear(ids, feats, p.param, zero_init=self.is_zero(p.param), uses=uses, base_uses=base_uses)
         return Value(self.parameter_use(output, p), list(like.axes))
 
     def add_param(self, n, x: Value, p: Value, p_node) -> Value:

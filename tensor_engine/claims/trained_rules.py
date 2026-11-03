@@ -164,6 +164,7 @@ PROPAGATION_SPLIT = Claim(
     terms=((("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 2)), ("dx", F(1)), ("factor", F(1)),
             ("share", F(1))),                       # term 1: linear_init_forward's CLT term, x renamed dx
            tuple(("dx" if n == "x" else n, c) for n, c in _linear.LINEAR_INIT_FORWARD.terms[0])),
+    counts=("fan_in", "fan_out"),
     lean_identity=PROBABILITY.replace("Type*", "Type") + """
   (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
   (∀ i j, Measurable (Z i j)) →

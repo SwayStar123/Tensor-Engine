@@ -15,15 +15,22 @@ from tensor_engine.validate import (HeldSelection, UnsupportedMeasurementError, 
                                     _node_positions, _ratios, _recorded_values, _rms, _structural_position,
                                     compare)
 
-from .arms import _builders, _engine_key, build, engine_conformance, predicted
+from .arms import TRACE_BATCH, _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
 from .train import training_loss
 
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
 SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
+# a slope needs two widths, and between two widths above the minimum width the secant slope averages local slopes each
+# within SLOPE_TOLERANCE of the leading exponent (`crossover.Crossover.min_ratio`), so two suffice
+MIN_WIDTHS = 2
 ARMS = ("sp", "mup", "engine")
 QUANTITIES = ("forward", "delta")
+# PROTOCOL 1a.1 (change log 2026-11-03): one step's tokens (TRACE_BATCH x SEQ, the sign law's use count) and the
+# vocabulary (the head's fixed fan-out) set the logits' and streams' crossovers; these put every gated width above them
+VOCAB = 320
+SEQ = 128
 
 
 def _config(args, arch, arm, width, seed, widths):
@@ -50,15 +57,15 @@ def _config(args, arch, arm, width, seed, widths):
         1,
         4 if arch == "deepseek" else 0,
         dims,
-        320,
-        128,
+        VOCAB,
+        SEQ,
         32,
         True,
         args.log2_lr,
         seed,
-        8,
-        8 * 128 * args.steps,
-        8,
+        TRACE_BATCH,
+        TRACE_BATCH * SEQ * args.steps,
+        TRACE_BATCH,
         0.02,
         0.1,
         [0.9, 0.95],
@@ -72,7 +79,7 @@ def _config(args, arch, arm, width, seed, widths):
             "depth": [1, 2],
             **({"experts": [4, 8]} if arch == "deepseek" else {}),
         },
-        {"batch_seqs": 8, "tokens": 8 * 128 * args.steps},
+        {"batch_seqs": TRACE_BATCH, "tokens": TRACE_BATCH * SEQ * args.steps},
         0,
         128,
         128,
@@ -189,28 +196,47 @@ def criteria(arm, derivation, widths, rms):
     delta measured is the cumulative change after ``--steps`` steps, compared with the one-step prediction. A quantity
     without a single derived exponent (missing, an Envelope, Undetermined, not finitely evaluable, or resting on a rule
     requirement violated along width, `Derivation.unsound_along`) is undetermined: it does not pass, and its measured
-    slope is still reported (None only where the RMS is zero)."""
+    slope is still reported (None only where the RMS is zero). A quantity resting on crossovers along width
+    (`Derivation.crossovers_along`) is compared over the widths at or above its minimum width (the largest
+    `Crossover.min_ratio` at SLOPE_TOLERANCE, times ``widths[0]``, the traced base width); fewer than MIN_WIDTHS there,
+    or a crossover of unknown base, is undetermined."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
-    data = {ratio: {} for ratio in ratios}
-    reasons = {}
+    reasons, compared, lowest = {}, {}, {}
     unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
+    crossing = derivation.crossovers_along("width")
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
+        crossovers = crossing.get((quantity, name), ())
+        lows = [c.min_ratio(SLOPE_TOLERANCE) for c in crossovers]
         if unsound:
             reasons[quantity, name] = (f"the derivation's {quantity} exponent rests on violated rule requirements: "
                                        + "; ".join(f"{v.tensor} {v.quantity}: {v.issue}" for v in unsound))
         elif isinstance(exponent, Mono) and not _evaluable(exponent, ratios):
             reasons[quantity, name] = (f"the derivation's {quantity} exponent {exponent} has no finite value at the "
                                        "measured widths (an unconverged evaluation; see the arm's issues)")
-        elif isinstance(exponent, Mono):
-            for ratio, width in zip(ratios, widths):
-                data[ratio][quantity, name] = rms[width][quantity, name]
-        else:
+        elif not isinstance(exponent, Mono):
             reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
-    checks = {(check.quantity, check.name): check
-              for check in compare(derivation.graph, derivation, "width", ratios, data)}
+        elif None in lows:
+            reasons[quantity, name] = ("it rests on a crossover of unknown base: "
+                                       + "; ".join(str(c) for c, low in zip(crossovers, lows) if low is None))
+        else:
+            low = max(lows, default=0.0)
+            lowest[quantity, name] = low * widths[0] if crossovers else None
+            kept = tuple(ratio for ratio in ratios if ratio >= low)
+            if len(kept) < MIN_WIDTHS:
+                binding = max(zip(lows, crossovers), key=lambda pair: pair[0])[1]
+                reasons[quantity, name] = (f"{len(kept)} measured widths reach its minimum width "
+                                           f"{low * widths[0]:.0f} (fewer than {MIN_WIDTHS}): {binding}")
+            else:
+                compared[quantity, name] = kept
+    checks = {}
+    for kept in set(compared.values()):
+        data = {ratio: {key: rms[widths[ratios.index(ratio)]][key] for key, at in compared.items() if at == kept}
+                for ratio in kept}
+        checks.update({(check.quantity, check.name): check
+                       for check in compare(derivation.graph, derivation, "width", kept, data)})
     rows = []
     for key in keys:
         check = checks.get(key)
@@ -219,9 +245,10 @@ def criteria(arm, derivation, widths, rms):
             reason = "validate.compare left it out (a structural zero)"
         elif reason is None and not math.isfinite(check.engine):
             reason = f"non-finite derived slope {check.engine}"
-        ys = [rms[width][key] for width in widths]
+        kept = compared.get(key, ratios)
+        ys = [rms[widths[ratios.index(ratio)]][key] for ratio in kept]
         measured = (check.measured if check is not None
-                    else float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None)
+                    else float(np.polyfit(np.log(kept), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None)
         rows.append({
             "arm": arm,
             "quantity": key[0],
@@ -229,6 +256,8 @@ def criteria(arm, derivation, widths, rms):
             "predicted": None if reason else check.engine,
             "measured": measured,
             "rms": {str(width): rms[width][key] for width in widths},
+            "min_width": lowest.get(key),
+            "compared_widths": [widths[ratios.index(ratio)] for ratio in kept],
             "undetermined": reason,
             "passed": reason is None and not check.exceeds(SLOPE_TOLERANCE),
         })
@@ -267,7 +296,7 @@ def main():
                 model.to(args.device)
                 generator = torch.Generator(device=args.device).manual_seed(seed)
                 tokens = torch.randint(
-                    0, cfg.vocab, (8, cfg.seq + 1), generator=generator, device=args.device
+                    0, cfg.vocab, (cfg.batch_seqs, cfg.seq + 1), generator=generator, device=args.device
                 )
                 samples.append(measure(model, groups, tokens, args.steps, traced.stacks, positions))
             rms[width] = {key: float(np.mean([sample[key] for sample in samples])) for key in samples[0]}

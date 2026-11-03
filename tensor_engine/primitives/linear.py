@@ -7,6 +7,7 @@ from functools import reduce
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, VANISHING_Z_DOT
+from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
@@ -93,6 +94,15 @@ def read_fans(op) -> tuple:
     return semantics.quantity(FAN_IN, op), semantics.quantity(FAN_OUT, op)
 
 
+def _names(dims) -> str:
+    return " x ".join(d.name for d in dims)
+
+
+def _base_size(dims) -> int | None:
+    sizes = [d.base_size for d in dims]
+    return None if None in sizes else math.prod(sizes)
+
+
 def summed_side(op) -> tuple:
     """The dims a linear use sums over (its input side as used: a transposed shared weight sums its out dims)."""
     p = op.param
@@ -149,7 +159,7 @@ class Linear(Primitive):
     @staticmethod
     def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
                scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
-               positions: Mono | None = None, uses: Mono | None = None,
+               positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None,
                over: tuple[Dim, ...] | None = None, parameter_transpose: bool | None = None) -> Tensor:
         """Contract trailing feature dims with a weight matrix of shape ``out + over`` (default: all feature dims).
 
@@ -159,7 +169,8 @@ class Linear(Primitive):
         meaningful for a shared parameter: otherwise it duplicates the weight's own scale).
         ``positions``: P_eff, the independent positions this use's weight gradient sums over per step (default:
         the graph's ``positions``).
-        ``uses``: the hard count of this parameter use (default: the graph's ``uses``).
+        ``uses``: the hard count of this parameter use (default: the graph's ``uses``); ``base_uses``: its value at
+        the traced base build, before the broadcast feature dims (`Graph.base_uses`).
         """
         out = as_dims(out)
         positions = graph.positions if positions is None else positions
@@ -170,6 +181,7 @@ class Linear(Primitive):
         for dim in prefix:
             positions += dim.size
         uses = graph._parameter_uses(x, over, uses, name)
+        graph._record_base_uses(name, x, over, base_uses, name)
         if shared is None:
             p = graph._param(name, out, over, zero_init=zero_init)
             return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
@@ -188,10 +200,12 @@ class Linear(Primitive):
 
     @staticmethod
     def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
-             positions: Mono | None = None, uses: Mono | None = None) -> Tensor:
+             positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None) -> Tensor:
         """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
-        applied at every spatial position (positions are implicit, like token positions)."""
+        applied at every spatial position (positions are implicit, like token positions); ``uses`` and ``base_uses``
+        as `linear`'s."""
         p = graph._param(name, as_dims(out), x.dims + (kernel,), zero_init=zero_init)
+        graph._record_base_uses(name, x, x.dims, base_uses, name)
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
                          positions=graph.positions if positions is None else positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name))
@@ -318,6 +332,17 @@ class Linear(Primitive):
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
+    def base_counts(self, op, graph):
+        fan_in, fan_out = read_fans(op)
+        summed = summed_side(op)
+        other = op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
+        selects = semantics.condition(Flag("selects"), op)
+        return {"fan_in": BaseCount("a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
+                                    1 if selects else _base_size(summed)),
+                "fan_out": BaseCount(f"fan-out {_names(other)}", fan_out, _base_size(other)),
+                "positions": BaseCount(f"{op.output.name}'s uses per step (batch x positions)",
+                                       op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name), bound=True)}
+
     def lipschitz_layouts(self, op):
         return True                    # checks a convolution's channel axis
 

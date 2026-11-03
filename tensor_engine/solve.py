@@ -62,11 +62,12 @@ from math import gcd
 import highspy
 import numpy as np
 
-from . import copies, primitives, rule_memo, rules
+from . import copies, crossover, primitives, rule_memo, rules
+from .crossover import Crossover
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          violates as _violates)
-from .claims.core import claim_terms_used, claims_used
+from .claims.core import claim_reads, claim_terms_used, claims_used
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, GradientScale, Propagation, Stated,
@@ -290,6 +291,8 @@ class Derivation(DesiderataReport):
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # (quantity, tensor) -> the violated rule requirements its evaluated exponent rests on, so is no bound (`_unsound`)
     unsound: dict[tuple[str, str], tuple[Violation, ...]] = field(default_factory=dict)
+    # (quantity, tensor) -> the crossovers its evaluated exponent rests on (`_crossovers`)
+    crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
     # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
     assumed: list[str] = field(default_factory=list)
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
@@ -339,6 +342,11 @@ class Derivation(DesiderataReport):
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
         along = {key: tuple(v for v in rests if v.excess.at(rates) > 0) for key, rests in self.unsound.items()}
+        return {key: rests for key, rests in along.items() if rests}
+
+    def crossovers_along(self, axis: str) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+        """`crossovers` along ``axis`` only."""
+        along = {key: tuple(c for c in rests if c.axis == axis) for key, rests in self.crossovers.items()}
         return {key: rests for key, rests in along.items() if rests}
 
     def trained(self, name: str) -> Mono:
@@ -2031,7 +2039,7 @@ def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
             f"than the returned rule on the whole cone; {PRODUCT_KEPT}" for label in d.coupled]
         d.coupled = {}
         return d
-    for name in ("params", "forward", "delta", "own", "grad", "noise", "issues", "unsound", "scales",
+    for name in ("params", "forward", "delta", "own", "grad", "noise", "issues", "unsound", "crossovers", "scales",
                  "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
     return d
@@ -2722,6 +2730,7 @@ class _EvalContext(_Channels):
         self.issues: list[str] = []
         self.violations: list[Violation] = []      # failed requirements of the rules `_propagate` runs (`rule`)
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
+        self.claim_reads: dict[tuple[str, str], list] = {}   # (quantity, output) -> its rule's last claim readings
         self.settled = True     # every residual stream's fixed point (changes, noise, gradients) was reached
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
@@ -2734,11 +2743,15 @@ class _EvalContext(_Channels):
                 self.violations.append(Violation(*self.reading, issue, expr - bound))
 
     @contextmanager
-    def rule(self, op: Op, quantity: str):
-        """Attribute the requirements failing meanwhile to op's ``quantity`` rule."""
+    def rule(self, op: Op, quantity: str, runs: bool = True):
+        """Attribute the requirements failing meanwhile to op's ``quantity`` rule and, where it ``runs``, keep its claim
+        readings (`claim_reads`)."""
         self.reading = (op.output.name, quantity)
         try:
-            yield
+            with claim_reads() as reads:
+                yield
+            if runs:
+                self.claim_reads[quantity, op.output.name] = reads
         finally:
             self.reading = None
 
@@ -3022,6 +3035,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, unsound=_unsound(graph, ctx.violations),
+                      crossovers=_crossovers(graph, ctx.claim_reads),
                       assumed=_eps_notes(graph, fwd) + _own_row_notes(graph, fwd, assumptions, overestimated.keys()),
                       factors=factors,
                       numeric_scales=ctx.numeric_records,
@@ -3275,17 +3289,32 @@ class OwnExponents:
 
 
 def _unsound(graph: Graph, violations: list[Violation]) -> dict[tuple[str, str], tuple[Violation, ...]]:
-    """By (quantity, tensor) the violations its evaluated exponent rests on. Evaluation is sound on a set of tensors
-    closed under inputs and stream membership whose rules' requirements hold (Violated.lean, `evaluate_lax_sound_upto`;
-    a stream op's scales are its stream's at a typical layer). Two refinements: a forward scale rests on no change, so
-    not on a change rule's violation, nor on an input it is invariant to (`_scale_free`); a change reads every input's
-    forward scale."""
-    own: dict[tuple[str, str], dict[Violation, None]] = {}
+    """By (quantity, tensor) the violations its evaluated exponent rests on (`_rests_on`)."""
+    own: dict[tuple[str, str], list[Violation]] = {}
     for v in violations:
-        own.setdefault((v.quantity, v.tensor), {})[v] = None
+        own.setdefault((v.quantity, v.tensor), []).append(v)
+    return _rests_on(graph, own)
+
+
+def _crossovers(graph: Graph, reads: dict[tuple[str, str], list]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+    """By (quantity, tensor) the crossovers its evaluated exponent rests on (`_rests_on`): those of the claim readings
+    of every rule it rests on (`crossover.crossovers`, with the rule's primitive's `base_counts`)."""
+    ops = {op.output.name: op for op in graph.ops}
+    own = {(quantity, name): crossover.crossovers(name, quantity, rule_reads,
+                                                  primitives.of(ops[name]).base_counts(ops[name], graph))
+           for (quantity, name), rule_reads in reads.items()}
+    return _rests_on(graph, own)
+
+
+def _rests_on(graph: Graph, own: dict[tuple[str, str], Iterable]) -> dict[tuple[str, str], tuple]:
+    """By (quantity, tensor) the items ``own`` gives the rules its evaluated exponent rests on. Evaluation rests on a
+    set of tensors closed under inputs and stream membership (Violated.lean, `evaluate_lax_sound_upto`; a stream op's
+    scales are its stream's at a typical layer). Two refinements: a forward scale rests on no change, so not on a change
+    rule, nor on an input it is invariant to (`_scale_free`); a change reads every input's forward scale."""
+    own = {key: dict.fromkeys(items) for key, items in own.items()}
     members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if _in_stream(op)]
-    fwd: dict[str, dict[Violation, None]] = {}
-    change: dict[str, dict[Violation, None]] = {}
+    fwd: dict[str, dict] = {}
+    change: dict[str, dict] = {}
     while True:
         before = (dict(fwd), dict(change))
         for op in graph.ops:
@@ -3295,7 +3324,7 @@ def _unsound(graph: Graph, violations: list[Violation]) -> dict[tuple[str, str],
             change[out] = _joined([change.get(out, {}), fwd[out], own.get(("delta", out), {})]
                                   + [by.get(t.name, {}) for t in op.inputs for by in (fwd, change)])
         for rests in (fwd, change):
-            streams: dict[str, dict[Violation, None]] = {}
+            streams: dict[str, dict] = {}
             for out, stream in members:
                 streams[stream] = _joined([streams.get(stream, {}), rests[out]])
             rests.update({out: streams[stream] for out, stream in members})
@@ -3378,7 +3407,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
-        with ctx.rule(op, "forward"):
+        with ctx.rule(op, "forward", runs=forward is None):
             fwd[out] = mono_max(rules.forward(op, xs, scales.get(name), ctx)) if forward is None else forward[out.name]
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:

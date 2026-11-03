@@ -5,6 +5,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Updates.lean`; pr
 `formal/TensorEngine/Proofs/Updates.lean`."""
 from __future__ import annotations
 
+import math
+
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Updates"
@@ -91,6 +93,9 @@ SIGN_UPDATE_COHERENCE = Claim(
                "between steps (different examples), where the EMAs mix directions; that this acts like a larger "
                "P_eff (positions over time) is a hypothesis, not proved."),
     terms=((("fan_in", F(1)), ("positions", F(-1, 2))), (("fan_in", F(1, 2)),)),
+    counts=("fan_in", "positions"),
+    # n^2 mu^2 = (2/pi) n^2 / P_eff exactly; n (1 - mu^2) read as n, an over- not an under-estimate of that term
+    squared_constants=(2 / math.pi, 1.0),
     lean_identity="(" + PROBABILITY + """
   (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
   (i : Fin m),

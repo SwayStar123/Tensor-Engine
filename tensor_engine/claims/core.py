@@ -23,6 +23,7 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+)\}")
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
 _TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
+_READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
 _REGIMES: ContextVar[tuple[list, int] | None] = ContextVar("regimes_read", default=None)
 
 
@@ -58,10 +59,21 @@ def claim_terms_used():
         _TERMS_USED.reset(token)
 
 
-def log_claim_reads(used, terms) -> None:
-    """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used` and
-    `claim_terms_used` blocks."""
-    for log, reads in ((_USED.get(), used), (_TERMS_USED.get(), terms)):
+@contextmanager
+def claim_reads():
+    """Record the exponent readings evaluated inside the block with their inputs: (claim, ((input, exponent), ...))."""
+    log: list = []
+    token = _READS.set(log)
+    try:
+        yield log
+    finally:
+        _READS.reset(token)
+
+
+def log_claim_reads(used, terms, inputs) -> None:
+    """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used`,
+    `claim_terms_used` and `claim_reads` blocks."""
+    for log, reads in ((_USED.get(), used), (_TERMS_USED.get(), terms), (_READS.get(), inputs)):
         if log is not None:
             log.extend(reads)
 
@@ -143,6 +155,10 @@ class Claim:
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
     Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.
+    ``counts``: the exponent arguments that are counts (sizes, numbers of terms), not scales: a count fixed along an
+    axis with a base value other than 1 sets where a dropped term crosses the leading one (`crossover`).
+    ``squared_constants``: each term's exact constant in the identity's squared RMS (None: fixed only within its
+    bounds, so the crossover's constant is not derived).
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -158,10 +174,17 @@ class Claim:
     facts: Mapping[str, str] = field(default_factory=dict, hash=False)
     evaluator: Callable[..., Any] | None = None
     term_indices: tuple[int, ...] = ()
+    counts: tuple[str, ...] = ()
+    squared_constants: tuple[float, ...] | None = None
 
     def __post_init__(self):
-        if self.over is not None and self.over not in {name for term in self.terms for name, _ in term}:
+        arguments = {name for term in self.terms for name, _ in term}
+        if self.over is not None and self.over not in arguments:
             raise ValueError(f"claim {self.name}: over={self.over!r} is not one of its exponent arguments")
+        if set(self.counts) - arguments:
+            raise ValueError(f"claim {self.name}: counts {sorted(set(self.counts) - arguments)} are not exponent arguments")
+        if self.squared_constants is not None and len(self.squared_constants) != len(self.terms):
+            raise ValueError(f"claim {self.name}: one squared constant per term")
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
@@ -169,6 +192,9 @@ class Claim:
         if log is not None:
             log.append(self)
         self._read_regime(inputs)
+        read_log = _READS.get()
+        if read_log is not None:
+            read_log.append((self, tuple(inputs.items())))
         if all(type(m) is Mono for m in inputs.values()):        # an `Envelope` compares by value, not by form
             out = list(_reading(self, tuple(inputs.items())))
         else:
@@ -272,7 +298,9 @@ class _ById:
 @lru_cache(maxsize=1 << 12)
 def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
     claim = by_id.claim
-    return replace(claim, terms=tuple(claim.terms[i] for i in indices), term_indices=indices)
+    constants = None if claim.squared_constants is None else tuple(claim.squared_constants[i] for i in indices)
+    return replace(claim, terms=tuple(claim.terms[i] for i in indices), term_indices=indices,
+                   squared_constants=constants)
 
 
 # A frozen claim and equal input monomials (compared structurally) determine the terms, so they are shared.

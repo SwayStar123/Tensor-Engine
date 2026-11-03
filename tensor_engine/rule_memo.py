@@ -7,7 +7,7 @@ import contextlib
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from .claims.core import claim_terms_used, claims_used, log_claim_reads, regimes_active
+from .claims.core import claim_reads, claim_terms_used, claims_used, log_claim_reads, regimes_active
 from .exponents import exact_key
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS
@@ -45,6 +45,7 @@ def _pooled_logs(logs: "Logs") -> "Logs":
     """``logs``, shared between equal ones (claims by identity, the terms read by exact value)."""
     key = (tuple(map(id, logs.claims)),
            tuple((name, tuple((index, exact_key(out)) for index, out in read)) for name, read in logs.claim_terms),
+           tuple((id(claim), tuple((name, exact_key(v)) for name, v in inputs)) for claim, inputs in logs.reads),
            logs.branches)
     return _pooled(key, logs)
 
@@ -112,23 +113,25 @@ class Logs:
     """The claim reads and rule branches a computation logged (`recorded`), replayed where it is skipped."""
     claims: tuple
     claim_terms: tuple
+    reads: tuple
     branches: frozenset
 
     def replay(self) -> None:
-        log_claim_reads(self.claims, self.claim_terms)
+        log_claim_reads(self.claims, self.claim_terms, self.reads)
         semantics.record_taken(self.branches)
 
 
 def recorded(compute):
     """``compute()`` and its `Logs`; its claim reads also reach the enclosing logs (its branches reach every
     recording)."""
-    claims, claim_terms = [], []
+    claims, claim_terms, reads = [], [], []
     try:
-        with claims_used() as claims, claim_terms_used() as claim_terms, semantics.record_branches() as branches:
+        with (claims_used() as claims, claim_terms_used() as claim_terms, claim_reads() as reads,
+              semantics.record_branches() as branches):
             result = compute()
     finally:
-        log_claim_reads(claims, claim_terms)
-    return result, Logs(tuple(claims), tuple(claim_terms), frozenset(branches))
+        log_claim_reads(claims, claim_terms, reads)
+    return result, Logs(tuple(claims), tuple(claim_terms), tuple(reads), frozenset(branches))
 
 
 @dataclass(frozen=True)
