@@ -37,16 +37,16 @@ theorem clip_zero {K : ℝ} (hK : 0 ≤ K) : clip K 0 = 0 :=
   clip_of_abs_le (by simpa using hK)
 
 /-- Clipping moves a point by at most its own size. -/
-private theorem abs_sub_clip_le {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |x - clip K x| ≤ |x| := by
+theorem abs_sub_clip_le {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |x - clip K x| ≤ |x| := by
   have h := abs_le.1 (le_refl |x|)
   rw [abs_le]
   simp only [clip, max_def, min_def]
   split_ifs <;> constructor <;> linarith
 
-private theorem abs_clip_le_abs {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |clip K x| ≤ |x| := by
+theorem abs_clip_le_abs {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |clip K x| ≤ |x| := by
   simpa [clip_zero hK] using clip_lipschitz K x 0
 
-private theorem norm_clip_le {k : ℕ} {K : ℝ} (hK : 0 ≤ K) (u : Fin k → ℝ) :
+theorem norm_clip_le {k : ℕ} {K : ℝ} (hK : 0 ≤ K) (u : Fin k → ℝ) :
     ‖fun j => clip K (u j)‖ ≤ K :=
   (pi_norm_le_iff_of_nonneg hK).2 fun j => by simpa [Real.norm_eq_abs] using abs_clip_le hK (u j)
 
@@ -305,7 +305,7 @@ private theorem sum_pow_le {ι : Type*} (s : Finset ι) {f : ι → ℝ} (hf : �
   · have h := pow_sum_div_card_le_sum_pow hf q
     rwa [div_le_iff₀' (pow_pos (Nat.cast_pos.2 hs.card_pos) q)] at h
 
-private theorem one_add_sum_pow_le {j : ℕ} {x : Fin j → ℝ} (hx : ∀ l, 0 ≤ x l) (q : ℕ) :
+theorem one_add_sum_pow_le {j : ℕ} {x : Fin j → ℝ} (hx : ∀ l, 0 ≤ x l) (q : ℕ) :
     (1 + ∑ l, x l) ^ (q + 1) ≤ ((j : ℝ) + 1) ^ q * (1 + ∑ l, x l ^ (q + 1)) := by
   have h := sum_pow_le univ (f := (Fin.cons 1 x : Fin (j + 1) → ℝ))
     (fun i _ => Fin.cases zero_le_one (fun l => hx l) i) q
