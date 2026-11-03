@@ -113,7 +113,8 @@ theorem tendsto_integral_pow_of_cvp {A : ∀ m, Ω m → ℝ} {ℓ Mb : ℝ} (hA
   have hY (m : ℕ) : Measurable fun ω => |A m ω - ℓ| :=
     continuous_abs.measurable.comp ((hm m).sub measurable_const)
   have hint : ∀ᶠ m in atTop, Integrable (fun ω => |A m ω - ℓ| ^ r) (μ m) := hb.mono fun m ⟨hi, _⟩ =>
-    (show Integrable (fun ω => 1 + |A m ω - ℓ| ^ (2 * r)) (μ m) from (integrable_const 1).add hi).mono' ((hY m).pow_const r).aestronglyMeasurable (ae_of_all _ fun ω => by
+    (show Integrable (fun ω => 1 + |A m ω - ℓ| ^ (2 * r)) (μ m) from (integrable_const 1).add hi).mono'
+      ((hY m).pow_const r).aestronglyMeasurable (ae_of_all _ fun ω => by
       have hy := abs_nonneg (A m ω - ℓ)
       rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
       rcases le_total |A m ω - ℓ| 1 with h | h
@@ -336,7 +337,7 @@ theorem netsor_master_vardim_real_pl {C : Type} [DecidableEq C] [Fintype C] (S :
   have hle (W : WIdx S (n m) → ℝ) := pow_abs_empiricalAverage_sub_le S hψ ℓ (hBm.pos c) q W
   have hi : Integrable (fun W => |empiricalAverage S (n m) (execute S (n m) W T) c ψ - ℓ| ^ (q + 1))
       (law S (n m)) :=
-    hI.mono' ((((continuous_empiricalAverage S P hψ.continuous c).sub continuous_const).abs.pow _).aestronglyMeasurable)
+    hI.mono' (((continuous_empiricalAverage S P hψ.continuous c).sub continuous_const).abs.pow _).aestronglyMeasurable
       (ae_of_all _ fun W => by
         rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
         exact hle W)
