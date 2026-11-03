@@ -198,7 +198,7 @@ class Dual(Transform):
         if self.uses:          # the governing use's map, approximate: the rescale s depends on the gradient
             if self.solve and max_norm.solves(self.uses, rows, cols):
                 raise NotImplementedError(f"dual solve: at {rows} x {cols} the step is a convex solve, whose "
-                                          "pure-noise correlation map is neither stated nor measured")
+                                          "correlation map is neither stated nor measured")
             leads = [lead for _, _, lead, _ in max_norm.plan(self.uses, rows, cols)]
             if len({lead.kind for lead in leads}) > 1:
                 raise NotImplementedError(f"dual: at {rows} x {cols} its parts are governed by norms of different "
