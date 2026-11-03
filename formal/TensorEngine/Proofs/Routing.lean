@@ -20,10 +20,6 @@ namespace TensorEngine
 
 namespace RoutingProofs
 
-lemma abs_sub_sq_le {a b c : ℝ} (h : |a| ≤ c * |b|) : a ^ 2 ≤ c ^ 2 * b ^ 2 := by
-  have := pow_le_pow_left₀ (abs_nonneg a) h 2
-  rwa [mul_pow, sq_abs, sq_abs] at this
-
 /-- Entrywise bounds give bounds on the average. -/
 lemma avg_bounds {n : ℕ} (hn : 0 < n) (f : Fin n → ℝ) {L U : ℝ} (h : ∀ i, L ≤ f i ∧ f i ≤ U) :
     L ≤ (∑ i, f i) / n ∧ (∑ i, f i) / n ≤ U := by

@@ -250,6 +250,7 @@ lemma hasDerivAt_relu_term (dy x v : ℝ) (hx : x ≠ 0) :
 
 /-! ### Lipschitz bounds of the activations (the forward change) -/
 
+/-- Mean value theorem bound for a function with bounded derivative. -/
 lemma abs_sub_le_of_deriv {f f' : ℝ → ℝ} {C : ℝ} (hf : ∀ y, HasDerivAt f (f' y) y) (hb : ∀ y, |f' y| ≤ C)
     (a b : ℝ) : |f a - f b| ≤ C * |a - b| := by
   have := Convex.norm_image_sub_le_of_norm_deriv_le (f := f) (C := C) (s := Set.univ) (x := b) (y := a)
@@ -257,6 +258,7 @@ lemma abs_sub_le_of_deriv {f f' : ℝ → ℝ} {C : ℝ} (hf : ∀ y, HasDerivAt
     (Set.mem_univ _) (Set.mem_univ _)
   simpa [Real.norm_eq_abs] using this
 
+/-- `Ops.silu` is 3/2-Lipschitz. -/
 lemma silu_lipschitz (x y : ℝ) : |Ops.silu x - Ops.silu y| ≤ 3 / 2 * |x - y| := by
   simp only [Ops.silu_real]
   exact abs_sub_le_of_deriv (f := fun z => z * Real.sigmoid z)

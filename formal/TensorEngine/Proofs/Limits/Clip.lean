@@ -1,5 +1,4 @@
-/- The scalar clip `max (-K) (min K x)`: it stays within `K`, fixes `[-K, K]`, is 1-Lipschitz and moves a point by at
-   most its size. -/
+/- The scalar clip `max (-K) (min K x)` and its elementary bounds. -/
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Linarith
 
@@ -28,9 +27,11 @@ theorem abs_clip_le {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |clip K x| ≤ K := by
   rw [abs_le]
   exact ⟨le_max_left _ _, max_le (by linarith) (min_le_left _ _)⟩
 
+/-- Clipping does not increase the magnitude. -/
 theorem abs_clip_le_abs {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |clip K x| ≤ |x| := by
   simpa [clip_zero hK] using clip_lipschitz K x 0
 
+/-- The clipping error is at most the magnitude. -/
 theorem abs_sub_clip_le (K a : ℝ) (hK : 0 ≤ K) : |a - clip K a| ≤ |a| := by
   rw [abs_le]
   rcases le_total a (-K) with h | h

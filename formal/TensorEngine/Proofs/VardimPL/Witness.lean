@@ -9,7 +9,7 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
-/-- `Ops.silu` is 2-Lipschitz. -/
+/-- Weakening of `silu_lipschitz` to the constant 2 that `gluSpec_pl` shares with GELU. -/
 theorem silu_lipschitz_two (x y : ℝ) : |Ops.silu x - Ops.silu y| ≤ 2 * |x - y| :=
   (silu_lipschitz x y).trans (mul_le_mul_of_nonneg_right (by norm_num) (abs_nonneg _))
 

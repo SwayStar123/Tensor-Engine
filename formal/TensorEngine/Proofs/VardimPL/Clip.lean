@@ -93,7 +93,7 @@ theorem PLProgram.clip_defect_le (P : PLProgram S T L p) {k : ℕ} (hk : k < T) 
       exact (abs_clip_le_abs (by linarith) (u j)).trans (by simpa using norm_le_pi_norm u j)
     have hd : ‖u - fun j => clip K (u j)‖ ≤ s :=
       (Limits.pi_norm_le_sum_abs _).trans (sum_le_sum fun j _ =>
-        (abs_sub_clip_le K (u j) (by linarith) : |u j - clip K (u j)| ≤ |u j|))
+        abs_sub_clip_le K (u j) (by linarith))
     have hn : (1 + ‖u‖ + ‖fun j => clip K (u j)‖) ^ p ≤ (3 * (1 + s)) ^ p :=
       pow_le_pow_left₀ (by positivity) (by linarith) p
     have hKs : K ^ β ≤ (1 + s) ^ β := pow_le_pow_left₀ (by linarith) (by linarith) β
