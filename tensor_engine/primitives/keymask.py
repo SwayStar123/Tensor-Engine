@@ -49,6 +49,7 @@ SELECTION_FIXED = Stated(
     "output by the weights of the swapped keys, ~ 1/keys each) are not modelled. The selector itself receives no "
     "gradient through the selection (exact: the selection is piecewise constant in it)")
 
+
 def _within(count: Mono, bound: Mono, name: str) -> Mono:
     """A derived ``count`` capped by the ``bound`` it restricts; fails closed where they grow along different axes
     (give the count explicitly, ``keys`` / ``queries``)."""

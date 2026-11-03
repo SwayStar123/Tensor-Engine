@@ -521,7 +521,7 @@ def test_a_given_count_is_trusted_only_where_it_was_given():
     one_key = g.contract(q, g.linear(h, hd, "W_k"), over=hd, name="one_key", keys=Mono())
     g.softmax(g.keymask(one_key, "m", "window", count=g.dim("w", seq=F(1, 2)), keys=Mono.of(seq=F(1, 2)),
                         queries=Mono.of(width=1)), "probs", mask="none")
-    assert one_key.producer.attrs["keys"] == Mono()
+    assert (one_key.producer.attrs["keys"], one_key.producer.attrs["queries"]) == (Mono(), Mono.of(width=1))
     narrow = g.contract(q, g.linear(h, hd, "W_a"), over=hd, name="narrow", queries=Mono.of(width=1))
     joined = g.concat([narrow, g.contract(q, g.linear(h, hd, "W_b"), over=hd, name="wide")], (), "joined",
                       along="positions")
