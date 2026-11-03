@@ -78,8 +78,7 @@ def _reference_kappas():
     """Direct definition of the two coherence channels for a tiny fixed case."""
     model, x = build_case(0.5, 3, 3, 19)
     optimizer = EngineOptimizer(
-        param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM),
-        betas=(0.9, 0.99),
+        param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99)),
     )
 
     def block_output(selected_model, layer, value):
@@ -181,7 +180,8 @@ def test_imposed_alpha_reaches_derived_and_executed_rules(alpha, lr_depth, eps_d
 
 def test_gained_experiment_uses_engine_groups_and_exact_split():
     model, _ = build_case(0.5, 64, 16, 0)
-    expected = {group["name"]: group for group in param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM)}
+    expected = {group["name"]: group for group in param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM,
+                                                               base_betas=(0.9, 0.99))}
     executed = {group["name"]: group for group in _groups(model, 16, 0.5, "engine")}
     assert executed.keys() == expected.keys()
     for name in expected:
@@ -334,7 +334,7 @@ def _snapshot_changes(baseline, changed):
             "parameters.ln_f__0", "rules.ln_f",
             # The added slow-memory Adam group carries its derived pair of beta clocks.
             *(f"groups.ln_f__0.{field}" for field in (
-                "params", "name", "lr", "eps", "betas", "transform", "direction", "side",
+                "params", "name", "lr", "eps", "betas", "weight_decay", "transform", "direction", "side",
                 "sphere", "per", "step", "group_ndim", "out_ndim",
             )),
         }),

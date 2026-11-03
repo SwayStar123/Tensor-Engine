@@ -12,11 +12,11 @@ from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, State
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
-from ..lipschitz import OpBound, const, normaliser
+from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, NOTHING, ONE_, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import POSITION, Primitive, mix, passes
+from .base import POSITION, Dependence, DepthShare, OwnGains, Primitive, equal, mix, passes, rescaled
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
 # the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
@@ -40,6 +40,10 @@ def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
 
 
+class _DerivedScales(dict):
+    """A derivation's scales as `capture_write_scale` reads them: tensor scales, with ``factors`` and ``params``."""
+
+
 class Residual(Primitive):
     kind = "residual"
     layout_preserving = True
@@ -51,8 +55,9 @@ class Residual(Primitive):
         "residual",
         # At init the L branches are independent, so they add like a random sum (CLT: claims.RESIDUAL_FORWARD); the
         # stream at a typical layer must not be dominated by them (claims.RESIDUAL_DEPTH_BOUND: factor + depth/2 +
-        # branch - stream <= 0). Blocks sharing their weights read near-identical inputs: their branch outputs are the
-        # same vector, a coherent sum (L), not the random one. A normalised residual is renormalised to unit RMS.
+        # branch - stream <= 0). The branch outputs of blocks sharing their weights (near-identical inputs), or built
+        # from nothing that differs across blocks, are the same vector (`roles.depth_tied_residuals`): a coherent sum
+        # (L), not the random one. A normalised residual is renormalised to unit RMS.
         forward=If(NORMALIZED, claim("NORMALIZED_RESIDUAL_FORWARD"),
                    Let("kept", Term(claim("RESIDUAL_FORWARD", **SUMMED), 0, 2),
                        Do(Require(If(Flag("depth_tied"), Sub(Sum(K, SumGains(DEPTH, "aligned"), BRANCH), STREAM),
@@ -129,6 +134,31 @@ class Residual(Primitive):
                          **imposed, free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
                          normalized=normalized is not None)
 
+    def depth_share(self, op, derivation):
+        """The L branches summed as the rules sum them (`Primitive.depth_rules`): per step coherently (claims.RESIDUAL_DEPTH_SUMS
+        (2)), at init the forward rule's requirement (CLT, or coherent if depth-tied); none for a normalised one."""
+        stream, branch = op.inputs
+        forward = derivation.forward
+        dxs = [None, derivation.delta[branch.name]]
+        required, changes = self.depth_rules(op, derivation, dxs)
+        one_required, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
+        change = mono_max(changes) if changes else None
+        each_change = mono_max(one_changes) if one_changes else None
+        bound = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
+        if _normalized(op):       # its forward rule gives no sum to read; one block's write is the capture law's
+            scales = _DerivedScales(forward)
+            scales.factors = derivation.factors
+            scales.params = {name: result.sigma for name, result in derivation.params.items()}
+            return DepthShare(stream, (branch,), self.capture_write_scale(op, scales), each_change, None, change,
+                              "not derived: claims.NORMALIZED_RESIDUAL_FORWARD gives the renormalised stream's unit RMS, "
+                              "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
+                              "earlier writes by a factor no rule bounds)", bound)
+        (init,), (each,) = ([t + forward[stream.name] for t in terms] for terms in (required, one_required))
+        reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, "
+                   "or depth-tied blocks' near-identical ones, stated)" if rules.stream_depth_tied(op, derivation.assumptions)
+                   else "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+        return DepthShare(stream, (branch,), each, each_change, init, change, reading, bound)
+
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         return (NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ()
 
@@ -174,8 +204,16 @@ class Residual(Primitive):
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
 
+    def rescaling(self, op):
+        # stream + factor * branch; a normalised one (nGPT) pinned
+        return rescaled(op, {} if _normalized(op) else {0: 1, 1: 0}, () if _normalized(op) else equal(0, 1))
+
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
+        return Dependence(((0, 1),), sum=True)
 
     def param_is_multiplier(self, op):
         return op.param is not None         # a normalised residual's step is the branch multiplier
@@ -186,9 +224,9 @@ class Residual(Primitive):
     def parameter_multiplied_inputs(self, op):
         return (1,) if _normalized(op) else ()
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        stream, branch = ins
-        return mono_max([v for v in (stream, None if branch is None else branch + ctx.factor(op)) if v is not None])
+    def own_gains(self, op):
+        return OwnGains(lambda xs, y, a: (a.one, a.factor(op)),
+                        "a normalised residual renormalises its sum" if _normalized(op) else None)
 
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
     def invariance(self, op, out, copies):
@@ -234,9 +272,9 @@ class Residual(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         x, b = (t.size_in("rms") for t in xs)
-        k = abs(ctx.factor(op))
+        k = factor(ctx, op)
         if not _normalized(op):
-            return OpBound(("rms", "rms"), (const(1.0), const(k)), x + k * b)
+            return OpBound(("rms", "rms"), (const(1.0), k), x + k * b)
         # h = x + k a (b - x), then h / sqrt(ms(h) + eps) (`torch_ops.normalized_residual`, `lipschitz.normaliser`),
         # whose output has RMS at most 1
         from ..torch_ops import NORMALIZED_EPS

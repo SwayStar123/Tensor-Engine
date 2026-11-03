@@ -3,19 +3,20 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from functools import reduce
 
-from .. import provenance, rulelang, rules
+from .. import lineage, provenance, rulelang, rules
 from ..assumptions import BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, VANISHING_Z_DOT
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
-from ..lipschitz import OpBound, feature_axes, no_rule, trailing
+from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
                         MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, Under, UpdateGains, Var,
                         claim, present_, str_eq)
-from .base import POSITION, Primitive, passes, stored_std, weight_std
+from .base import PARAM, POSITION, Dependence, Primitive, passes, rescaled, stored_std, weight_std
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -138,7 +139,7 @@ class Linear(Primitive):
         if assumptions is not None:
             update = rules.tested_use_stated(rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op),
                                              read_fans(op)[0], semantics.condition(READS_M, op))
-        if op.param.zero_init:
+        if provenance.zero_at_init(op.param):
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
@@ -211,14 +212,48 @@ class Linear(Primitive):
     def param_transposed(self, op):
         return bool(op.attrs.get("transpose"))
 
-    def homogeneous(self, op):
-        return (0, "param")  # W x: degree one in x and in W
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
 
     def linear_inputs(self, op):
         return ("param",) if "embedding" in op.attrs else (0, "param")    # a lookup is linear in the table only
 
     def carried(self, op):
         return ()                           # a new coordinate space
+
+    def dependence(self, op):
+        # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
+        return Dependence()
+
+    def lineage(self, op, ins, sweep):
+        # a use's output is a source named by its parameter (tied uses share it; a zero-init one is the source its
+        # updates build), two uses of a random one one unless `provenance.distinct_uses`. Each entry also reads its
+        # input's norm (E[(w.x)^2 (w'.x)^2] carries E|x|^4): over a fixed summed side all of it, unless one-hot; over a
+        # growing one (a law-of-large-numbers mean square) only the norms the input reads (`lineage.normed`). After the
+        # other orientation it also reads, coordinate by coordinate, the vectors fed to that (W W^T y carries y: the
+        # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side)
+        p, other = op.param, (op.param.name, not op.attrs.get("transpose"))
+        x = provenance.without_sources(sweep.out.parity[op.inputs[0].name], sweep.out.pretrained)
+        grows = provenance.grows(summed_side(op))
+        via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
+        read = [lineage.source(p.name, op.output.dims, via)]
+        if not _selects(op):                # its input's norm (over a growing side, only what that already reads)
+            read.append(lineage.normed(lineage.norms(ins[0]) if grows else ins[0], op.output.dims))
+        if other in sweep.out.transposes[op.inputs[0].name]:
+            read += [lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in sweep.fed[other]]
+        return lineage.merged(read)
+
+    def law(self, op, ins, sweep):
+        # Gaussian: a random matrix's product over a growing side of a steady input (one variance at every position: no
+        # position mixture, no fixed-size input's norm), not through its own transpose (the Z-dot term), and not a
+        # moment of its input; or a one-hot lookup of its Gaussian entries (per entry: two positions holding one token
+        # read one row)
+        p, out = op.param, sweep.out
+        if p.name in out.zero | out.pretrained or op.output.name in out.zdot:
+            return None
+        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)
+        steady = ins[0] is not None and provenance.grows(summed_side(op)) and not moment
+        return "gaussian" if _selects(op) or steady else None
 
     def coherence_sign(self, op, own):
         # W0 W0^T is PSD; the own update dW (`Transform.keeps_sign`) reads x . x', its input's producer's rule
@@ -242,32 +277,39 @@ class Linear(Primitive):
     def init_parity(self, op, xs, sweep):
         p, x = op.param, xs[0]
         src = provenance.source(p.name)
-        if p.zero_init:
+        if p.name in sweep.out.zero:
             return {}
+        transpose = bool(op.attrs.get("transpose"))
+        after = (p.name, not transpose) in sweep.hist          # x passed through the other side
+        key = (p.name, transpose)
+        sweep.fed.setdefault(key, []).append(op.inputs[0])     # every use: `lineage` reads what fed the other side
+        sweep.hist = sweep.hist | {key}
         if provenance.kind_of(p) == "nn":
-            transpose = bool(op.attrs.get("transpose"))
             # Flipping a source flips W x with x (exact). In the limit Z-hat^{Wx} is a leaf of W's Gaussian family,
             # whose law depends on its inputs only through deterministic Gram entries: the own-values flip (key~)
             # of another source fixes every W-leaf and W's own negates them all, so x's ~ keys are reset (`source`)
             y = provenance.par_mul(provenance.without_own(x), src)
-            if (p.name, not transpose) in sweep.hist:          # x passed through the other side: Z-dot term,
-                sweep.out.zdot.append(op.output.name)          # a combination of the vectors fed to it
-                fed = sweep.fed[(p.name, not transpose)]
+            if after:                                          # the Z-dot term, a combination of the vectors fed
+                sweep.out.zdot.append(op.output.name)          # to the other side
+                fed = reduce(provenance.par_merge,
+                             (sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
                 leaf = provenance.par_mul(provenance.without_own(fed), src)
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
-            key = (p.name, transpose)
-            sweep.fed[key] = provenance.par_merge(sweep.fed[key], x) if key in sweep.fed else x
-            sweep.hist = sweep.hist | {key}
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
             coherent = not provenance.odd_product(src, x)
             reason = f"input shares source {p.name}" if coherent else f"input independent of {p.name}"
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason))
             return {}                                          # an LLN limit is deterministic
-        return provenance.par_mul(x, src)                      # columns times fixed-size inputs
+        y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
+        if not after:
+            return y
+        # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),
+        # through a fixed-size sum whose sign the parities do not follow: mixed
+        return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
 
-    def change_coherence(self, op, trained, assumptions):
-        if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.zero_init:
+    def change_coherence(self, op, trained, assumptions, zero):
+        if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.name in zero:
             return None
         x = op.inputs[0].name
         derived = "built" if trained[x] else "independent"
@@ -285,11 +327,12 @@ class Linear(Primitive):
             if op.param.group_dims:
                 return no_rule(op, "no bound derived: a grouped convolution's output holds its (group, out) dims in "
                                    "one channel axis, which no layout places")
-            if feature_axes(op.inputs[0]) != (-3,) or feature_axes(op.output) != (-3,):
-                return no_rule(op, "no bound derived: no layout places its channels on the axis conv2d reads")
+            channels = (-1 - len(op.attrs["spatial"]["kernel_size"]),)
+            if feature_axes(op.inputs[0]) != channels or feature_axes(op.output) != channels:
+                return no_rule(op, "no bound derived: no layout places its channels on the axis the convolution reads")
         elif any(feature_axes(t) != trailing(t) for t in (op.inputs[0], op.output)):
             return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
-        k, read = abs(ctx.factor(op)), "l1" if _selects(op) else "rms"
+        k, read = factor(ctx, op), "l1" if _selects(op) else "rms"
         x = xs[0].size_in(read)
         return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
 

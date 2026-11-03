@@ -29,7 +29,8 @@ class Transformer:
         base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
         self.model = GraphModel(graph, d, parameterize(d, HYPERP), Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
         lr = 1.0 if kwargs.get("lr_free") else 1e-2                  # lr_free: the groups' lrs are engine ratios
-        self.optimizer = EngineOptimizer(param_groups(self.model, lr, 1e-8, optimizer=HYPERP), **kwargs)
+        self.optimizer = EngineOptimizer(param_groups(self.model, lr, 1e-8, optimizer=HYPERP,
+                                                      base_betas=(0.9, 0.99)), **kwargs)
         self.params = self.model.params
         generator = torch.Generator().manual_seed(1)
         self.data = [torch.randint(0, 32, (4, 16), generator=generator) for _ in range(self.steps)]
@@ -52,10 +53,11 @@ class Restoring:
                        "V": torch.nn.Parameter(torch.randn(6, 4, generator=generator)),
                        "b": torch.nn.Parameter(torch.randn(4, generator=generator))}
         self.init = {k: p.detach().clone() for k, p in self.params.items()}
-        groups = [{"params": [self.params["W"]], "lr": 1.0, "direction": "adam", "sphere": True},
-                  {"params": [self.params["V"]], "lr": 1.0, "direction": "adam", "sphere": True, "per": "row",
+        groups = [{"betas": (0.9, 0.99), "params": [self.params["W"]], "lr": 1.0, "direction": "adam", "sphere": True},
+                  {"betas": (0.9, 0.99), "params": [self.params["V"]], "lr": 1.0, "direction": "adam",
+                   "sphere": True, "per": "row",
                    "side": "out"},
-                  {"params": [self.params["b"]], "lr": 0.5, "direction": "adam"}]
+                  {"betas": (0.9, 0.99), "params": [self.params["b"]], "lr": 0.5, "direction": "adam"}]
         self.optimizer = EngineOptimizer(groups, **kwargs)
         self.noise = [{k: torch.randn(p.shape, generator=generator) for k, p in self.params.items()}
                       for _ in range(self.steps)]
@@ -75,7 +77,7 @@ class MuonNoise(Restoring):
         generator = torch.Generator().manual_seed(0)
         shapes = {"W": (32, 32), "V": (32, 24), "b": (4,)}
         self.params = {k: torch.nn.Parameter(torch.randn(shape, generator=generator)) for k, shape in shapes.items()}
-        groups = [{"params": [p], "lr": 0.5 if k == "b" else 1.0,
+        groups = [{"betas": (0.9, 0.99), "params": [p], "lr": 0.5 if k == "b" else 1.0,
                    "direction": "adam" if k == "b" else "muon", "sphere": k != "b"}
                   for k, p in self.params.items()]
         self.optimizer = EngineOptimizer(groups, **kwargs)
@@ -233,7 +235,8 @@ def test_anytime_average_is_retracted_like_the_step(side):
     w = torch.nn.Parameter(torch.randn(6, 6, generator=generator) * (scale[:, None] if side == "in" else scale[None, :]))
     dim = 1 if side == "in" else 0
     radii = w.detach().norm(dim=dim, keepdim=True)
-    opt = EngineOptimizer([{"params": [w], "lr": 1.0, "direction": "adam", "sphere": True, "per": "row", "side": side}],
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 1.0, "direction": "adam", "sphere": True,
+                            "per": "row", "side": side}],
                           lr_free=True, anytime=True, average_power=2.0, window=10, check_every=5)
     steady = torch.randn(6, 6, generator=generator)
     turning = (0,) if side == "in" else (slice(None), 0)
@@ -259,8 +262,8 @@ def test_weight_decay_shrinks_a_free_parameter_by_one_minus_lr_wd():
     a zero gradient leaves only the decay. lr_free uses its current lr (ratio x angle)."""
     w = torch.nn.Parameter(torch.ones(4, 3))
     plain = torch.nn.Parameter(torch.ones(4, 3))
-    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "weight_decay": 1.0, "direction": "sgd"},
-                           {"params": [plain], "lr": 0.1, "direction": "sgd"}])
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "weight_decay": 1.0, "direction": "sgd"},
+                           {"betas": (0.9, 0.99), "params": [plain], "lr": 0.1, "direction": "sgd"}])
     for p in (w, plain):
         p.grad = torch.zeros_like(p)
     opt.step()
@@ -279,14 +282,16 @@ def test_weight_decay_on_a_sphere_is_refused():
     """The radius replaces decay on a sphere: a nonzero weight_decay there is an error, not silently ignored."""
     w = torch.nn.Parameter(torch.randn(4, 3))
     with pytest.raises(ValueError, match="radius replaces decay"):
-        EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "adam", "sphere": True, "weight_decay": 0.1}])
-    EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "adam", "sphere": True, "weight_decay": 0.0}])
+        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam", "sphere": True,
+                          "weight_decay": 0.1}])
+    EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam", "sphere": True,
+                      "weight_decay": 0.0}])
 
 
 @pytest.mark.parametrize("settings", [{"betas": (0.5, 0.9)}, {"direction": "muon"}])
 def test_lr_free_load_rejects_different_group_filters(settings):
     def optimizer(settings):
-        return EngineOptimizer([{"params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
+        return EngineOptimizer([{"betas": (0.9, 0.99), "params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
                                  "sphere": True, "direction": "adam", **settings}], lr_free=True)
     saved = optimizer({}).state_dict()
     target = optimizer(settings)
@@ -298,7 +303,7 @@ def test_adam_ignores_the_muon_momentum_setting_when_loading():
     """The generic ``momentum`` group option configures transforms that expose momentum (not Adam, whose filters
     are its betas), so changing it leaves both the executed transform and checkpoint-compatible state unchanged."""
     def optimizer(momentum):
-        return EngineOptimizer([{"params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
+        return EngineOptimizer([{"betas": (0.9, 0.99), "params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
                                  "sphere": True, "direction": "adam", "momentum": momentum}], lr_free=True)
 
     source, target = optimizer(0.95), optimizer(0.8)
@@ -310,11 +315,12 @@ def test_adam_ignores_the_muon_momentum_setting_when_loading():
                                              ("eps", 1e-6), ("sphere", False), ("step", "raw")])
 def test_lr_free_load_validates_geometry_and_numerics_before_mutation(setting, value):
     parameter = torch.nn.Parameter(torch.ones(4, 4))
-    source = EngineOptimizer([{"params": [parameter], "lr": 1.0, "sphere": True,
+    source = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": 1.0, "sphere": True,
                                "direction": "adam"}], lr_free=True)
     saved = source.state_dict()
     target_parameter = torch.nn.Parameter(torch.ones(4, 4))
-    group = {"params": [target_parameter], "lr": 1.0, "sphere": True, "direction": "adam", setting: value}
+    group = {"betas": (0.9, 0.99), "params": [target_parameter], "lr": 1.0, "sphere": True, "direction": "adam",
+             setting: value}
     if setting == "sphere":
         group["sphere"] = True
         saved["lr_free"]["config"]["groups"][0]["sphere"] = False
@@ -329,9 +335,9 @@ def test_lr_free_load_validates_geometry_and_numerics_before_mutation(setting, v
 
 
 def test_lr_free_load_rejects_parameter_shape_before_mutation():
-    source = EngineOptimizer([{"params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
+    source = EngineOptimizer([{"betas": (0.9, 0.99), "params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
                                "sphere": True, "direction": "adam"}], lr_free=True)
-    target = EngineOptimizer([{"params": [torch.nn.Parameter(torch.ones(4, 5))], "lr": 1.0,
+    target = EngineOptimizer([{"betas": (0.9, 0.99), "params": [torch.nn.Parameter(torch.ones(4, 5))], "lr": 1.0,
                                "sphere": True, "direction": "adam"}], lr_free=True)
     with pytest.raises(ValueError, match="built with"):
         target.load_state_dict(source.state_dict())
@@ -366,7 +372,7 @@ def test_lr_free_decay_before_direction_and_anytime_rule(anytime_mode, gradient)
 
     sphere = torch.nn.Parameter(torch.ones(4, 4))
     free = torch.nn.Parameter(torch.ones(4))
-    opt = EngineOptimizer([{"params": [sphere], "lr": 1.0, "sphere": True, "direction": "adam"},
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [sphere], "lr": 1.0, "sphere": True, "direction": "adam"},
                            {"params": [free], "lr": 0.5, "direction": "sgd", "betas": (0.0, 0.0), "weight_decay": 0.3}],
                           lr_free=True, anytime=anytime_mode, window=10, check_every=5)
     for _ in range(3):
@@ -400,8 +406,9 @@ def test_lr_free_decay_before_direction_and_anytime_rule(anytime_mode, gradient)
 def test_anytime_refuses_gradient_coupled_l2():
     sphere = torch.nn.Parameter(torch.ones(4, 4))
     free = torch.nn.Parameter(torch.ones(4))
-    groups = [{"params": [sphere], "lr": 1.0, "sphere": True, "direction": "adam"},
-              {"params": [free], "lr": 0.5, "direction": "sgd", "weight_decay": 0.3, "gradient_coupled_l2": True}]
+    groups = [{"betas": (0.9, 0.99), "params": [sphere], "lr": 1.0, "sphere": True, "direction": "adam"},
+              {"betas": (0.9, 0.99), "params": [free], "lr": 0.5, "direction": "sgd", "weight_decay": 0.3,
+               "gradient_coupled_l2": True}]
     with pytest.raises(ValueError, match="gradient-coupled L2"):
         EngineOptimizer(groups, lr_free=True, anytime=True, window=10, check_every=5)
     EngineOptimizer(groups, lr_free=True, window=10, check_every=5)
@@ -411,7 +418,8 @@ def test_manifold_enums_are_serialized_as_plain_strings_for_weights_only_load():
     from tensor_engine import ManifoldPer, ManifoldStep
 
     parameter = torch.nn.Parameter(torch.ones(3, 4))
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.1, "direction": "adam", "sphere": True,
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": 0.1, "direction": "adam",
+                                  "sphere": True,
                                   "per": ManifoldPer.ROW, "step": ManifoldStep.NORMALIZED}])
     group = optimizer.param_groups[0]
     assert type(group["per"]) is str and type(group["step"]) is str

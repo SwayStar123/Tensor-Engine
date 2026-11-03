@@ -19,9 +19,9 @@ import torch.nn.functional as F
 from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.codegen import generate
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE
-from tensor_engine.frontend import FrontendError, _build_check_graph, trace
+from tensor_engine.frontend import _build_check_graph, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -157,6 +157,18 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
     d = conformance_derivation(ADAM, init_independent_of=("depth",))
     _assert_sinkhorn_reads_unknown(d)
     assert d.params["W_res"].sigma == Mono.of(width=-1)
+
+
+def test_tied_hyper_residual_states_its_underived_depth_bound():
+    """Tied blocks write one vector, which the depth bound (claims.HYPER_DEPTH_BOUND) reads as orthogonal across blocks:
+    the derivation states that the stream's stability over depth is not derived, and only for the tied graph."""
+    graphs = [conformance_graph(), conformance_graph()]
+    graphs[1].tie_depth(*{op.param.name for op in roles.blocks(graphs[1])["stream"].ops if op.param is not None})
+    untied, tied = (derive_for(g, ADAM) for g in graphs)
+    (stated,) = [s for s in tied.stated if s.name == "depth bound of one-vector writes"]
+    assert stated.statement.startswith("res: the writes' depth bound (claims.HYPER_DEPTH_BOUND) reads them orthogonal")
+    assert "stability over depth is not derived" in stated.statement
+    assert not any(s.name == "depth bound of one-vector writes" for s in untied.stated)
 
 
 def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
@@ -749,7 +761,7 @@ def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
     derivation = mhc_derivation(ADAM)
     model = MHC(64, depth=4)
     generated = generate(traced, model, parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
-                         numeric_scales=derivation.numeric_scales).load()
+                         numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99)).load()
     constants = generated["NUMERIC_CONSTANTS"]
     assert constants
     for key, value in constants.items():
@@ -763,7 +775,7 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
     derivation = mhc_derivation(ADAM)
     with pytest.raises(ValueError, match="complete derived numeric constants"):
         generate(traced, MHC(64, depth=4), parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
-                 numeric_scales={})
+                 numeric_scales={}, base_betas=(0.9, 0.99))
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)

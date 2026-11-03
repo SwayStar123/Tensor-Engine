@@ -50,7 +50,7 @@ constraints and assumptions and computes backward (gradient) scales.
 from __future__ import annotations
 
 from contextvars import ContextVar
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
@@ -72,19 +72,21 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINM
                           Structure, attained_divisors, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
-from .graph import Graph, Op, Param, Tensor, along_scale
+from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
+from .overdrive import overdrive_issues
 from .param_geometry import ParamGeometry, param_geometry
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import explore
 from .parametric_verify import atlas_envelope, verify_atlas
-from .provenance import (backward_regimes, broadcast_parameter_means, copy_common, damp_propagation, derive_propagation,
-                         extrapolate_propagation, init_coherence)
+from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
+                         copy_common, damp_propagation, derive_propagation, extrapolate_propagation, init_coherence,
+                         stated_for)
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
@@ -1167,8 +1169,8 @@ def _deferred_params(graph: Graph) -> dict[int, list[str]]:
             continue
         from .roles import blocks                       # (roles imports the primitives, as this module does)
         block = {id(o) for b in blocks(graph).values() for o in b.ops}
-        keep = _upstream_params([t for i, t in enumerate(op.inputs) if i not in inputs])
-        late = _upstream_params([op.inputs[i] for i in inputs], within=block) - keep
+        keep = upstream_params([t for i, t in enumerate(op.inputs) if i not in inputs])
+        late = upstream_params([op.inputs[i] for i in inputs], within=block) - keep
         names: list[str] = []
         for o in graph.ops:
             if o.param is not None and o.param.name in late and o.param.name not in names:
@@ -1177,7 +1179,7 @@ def _deferred_params(graph: Graph) -> dict[int, list[str]]:
     return out
 
 
-def _upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> set[str]:
+def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> set[str]:
     """The parameters of the ops the tensors are computed from (only ops in ``within``, by id, if given)."""
     names, seen, todo = set(), set(), list(tensors)
     while todo:
@@ -1739,9 +1741,17 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         Besides ``assumptions``, the result records assumptions declared by each
         transform selected from parameter geometry; no role or name selects a rule.
     """
+    from .provenance import memoized     # cycle: provenance imports solve
+    with memoized(dict(init or {})):     # the parameters' stated conditions read the derivation's zero set
+        return _derive_for(graph, optimizer, assumptions, init_independent_of, init)
+
+
+def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+                init: dict[str, Mono | str] | None) -> Derivation:
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
+    d.issues.extend(overdrive_issues(d, optimizer))
     if d.assumptions.gradient_scale == GradientScale.TRAINING and any(
             optimizer.sized_by_peak(p, geometry[name]) for name, p in graph.params.items() if p.trainable):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
@@ -1837,12 +1847,14 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None) -> Derivation:
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them."""
+    from .provenance import memoized     # cycle: provenance imports solve
     token = _solve_memo.set({})
     certificate_token = _solve_certificates.set([])
     branch_token = _branch_requests.set([])
     evaluator_token = _gradient_evaluators.set({})
     try:
-        derivation = _derive(graph, assumptions, init_independent_of, init)
+        with memoized(dict(init or {})):
+            derivation = _derive(graph, assumptions, init_independent_of, init)
         _report_balls(graph, derivation)
         derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
         derivation.stated = tuple(dict.fromkeys(
@@ -1974,8 +1986,10 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     unknown = set(init) - set(graph.params)
     if unknown:
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
+    # the solver's zero init scales (a pretrained one's grown part is its init: `_build`)
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     _check_frozen(graph, zero)
+    _check_averages(graph, assumptions)
     from .copies import exact_copies
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
     onset(graph, zero)                        # raises DegenerateInit, a DerivationError
@@ -2155,8 +2169,10 @@ def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
     ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`);
-    ``depth_tied`` None -> the residuals of the streams whose block shares every weight across depth
-    (`roles.depth_tied_residuals`); ``copy_common`` None -> the sums over copies whose gradients have a common part
+    ``coherent_averages`` None -> the averages over a growing count whose operands meet
+    (`provenance.coherent_averages`; `_check_averages` refuses a given tuple leaving one out);
+    ``depth_tied`` None -> the stream updates whose L writes are the same vector (`roles.depth_tied_residuals`);
+    ``copy_common`` None -> the sums over copies whose gradients have a common part
     (`provenance.copy_common`)."""
 
     from . import roles
@@ -2171,6 +2187,11 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
+    if assumptions.coherent_averages is None:
+        assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
+    unknown = sorted(set(assumptions.coherent_averages) - set(averages(graph)))
+    if unknown:
+        raise DerivationError(f"coherent_averages names no average of this graph (`Dependence.averaged`): {unknown}")
     inferred_means = dict(broadcast_parameter_means(graph))
     supplied_means = dict(assumptions.broadcast_means or ())
     unknown_means = sorted(supplied_means.keys() - inferred_means.keys())
@@ -2225,6 +2246,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
+    certificates_before, requests_before = len(_solve_certificates.get() or ()), len(_branch_requests.get() or ())
     structure = _init_structure(graph, zero)
     built = _built(graph, assumptions, known, zero, grown, structure=structure)
     rows, stability = built.rows, built.stability
@@ -2379,7 +2401,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     if not couplings:
         return derivation
     evaluators = _gradient_evaluators.get()
-    for certificate in _solve_certificates.get() or ():
+    # this solve's own certificates: earlier solves' had other variables
+    for certificate in (_solve_certificates.get() or ())[certificates_before:]:
         if id(certificate) in evaluators or not certificate.point:
             continue
         solution = {variable: certificate.point[i] for i, variable in enumerate(variables)}
@@ -2387,7 +2410,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
                                 certificate.weights)
         _record_gradient_samples(certificate, *_gradient_sampler(
             graph, variables, evaluate_at, certificate.weights, solution, evaluated))
-    for request in _branch_requests.get() or ():
+    for request in (_branch_requests.get() or ())[requests_before:]:
         if len(request) != 7 or request[6] is None:
             continue
         weights = ({request[3]: Fraction(1)} if isinstance(request[3], str) else request[3])
@@ -2788,6 +2811,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     reads (`Derivation.degenerate`) are reported among its issues.
     """
     _check_broadcast_means(graph, assumptions)
+    assumptions = resolve_assumptions(graph, assumptions)
+    _check_averages(graph, assumptions)
     derivation = _evaluated(graph, scales, assumptions, factors)
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
@@ -2999,7 +3024,8 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         for value in by_channel.values():
             if value is not None:                # None: nothing changes the stream (e.g. all of it frozen)
                 ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
-    ctx.issues.extend(_own_component_issues(graph, fwd, scales, ctx))
+    overestimated = _own_component_issues(graph, fwd, scales, ctx)
+    ctx.issues.extend(overestimated.values())
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
@@ -3031,7 +3057,9 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       attained_delta=ctx.attained_change,
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
+                      issues=ctx.issues,
+                      assumed=_eps_notes(graph, fwd) + _own_row_notes(graph, fwd, assumptions, overestimated.keys()),
+                      factors=factors,
                       numeric_scales=ctx.numeric_records,
                       stated=_stated(graph, assumptions, change) + _tied_stated(graph, assumptions)
                       + _copy_stated(assumptions),
@@ -3142,7 +3170,7 @@ def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
     tied = set(a.depth_tied or ())
     gains = {}
     for name, block in roles.blocks(graph).items():
-        residuals = {op.output.name for op in block.ops if primitives.of(op).stream_role == "update"}
+        residuals = {op.output.name for op in block.updates}
         start = block.stream.producer
         depth = primitives.of(start).stream_depth(start)
         how = Coherence.ALIGNED if residuals and residuals <= tied else Coherence.INDEPENDENT
@@ -3153,16 +3181,24 @@ def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
 
 
 def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
-    """What the derivation reads for a depth-tied stream without deriving it, stated (never silently)."""
+    """What the derivation reads for depth-tied streams and per-layer buffers without deriving it, stated (never
+    silently)."""
     from . import roles
+    stated = []
+    buffered = [n for n in roles.buffered_writes(graph) if n not in (a.depth_tied or ())]
+    if buffered:
+        stated.append(Stated("per-layer buffers differ", f"{', '.join(buffered)}: a per-layer fixed buffer "
+                             "(`GraphModel.fixed_buffer`) is taken to differ across blocks, as the graph does not hold its "
+                             "values, so the writes it feeds are read as a CLT sum (sqrt L); if its values coincide they add "
+                             "coherently (L) and this reading under-estimates them"))
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
-    if not names:
-        return ()
-    return (Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their inputs are taken "
-                   "as near-identical (the stream is dominated by what precedes the blocks' writes), so the branch outputs at "
-                   "init, the propagated and rotated changes and the tied weights' gradient contributions are read as "
-                   "coherent sums over depth (L, not sqrt L: claims.RESIDUAL_DEPTH_SUMS' worst case); how near-identical "
-                   "the inputs are is not derived"),)
+    if names:
+        stated.append(Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their "
+                             "inputs are taken as near-identical (the stream is dominated by what precedes the blocks' "
+                             "writes), so the branch outputs at init, the propagated and rotated changes and the tied "
+                             "weights' gradient contributions are read as coherent sums over depth (L, not sqrt L: "
+                             "claims.RESIDUAL_DEPTH_SUMS' worst case); how near-identical the inputs are is not derived"))
+    return tuple(stated)
 
 
 def _copy_stated(a: Assumptions) -> tuple:
@@ -3177,11 +3213,25 @@ def _copy_stated(a: Assumptions) -> tuple:
                    "gradients and updates smaller than this reading; the part's size is not derived"),)
 
 
+def _check_averages(graph: Graph, assumptions: Assumptions) -> None:
+    """Refuses resolved ``assumptions`` whose `coherent_averages` leave out an average over a growing count whose
+    operands meet at init: the rules would read independent terms, which have no exponent rule there. Derivations and
+    `evaluate` check it on their own graph (not on the solver's projections along a ray, `Graph.along`)."""
+    left_out = sorted(set(coherent_averages(graph)) - set(assumptions.coherent_averages))
+    if left_out:
+        raise DerivationError(f"coherent_averages leaves out {left_out}, averages over a growing count whose operands "
+                              "meet at init: their independent reading has no exponent rule (leave coherent_averages "
+                              "None to derive the coherent one)")
+
+
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
-    order."""
+    order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`)."""
+    from .provenance import correlated_operands     # cycle: provenance imports solve
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
+              *correlated_operands(graph)[1],
+              *((stated_for(COHERENT_AVERAGE, assumptions.coherent_averages),) if assumptions.coherent_averages else ()),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
     growing = [change[op.output] for op in graph.ops if primitives.of(op).stream_role == "update"
                and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]
@@ -3209,15 +3259,67 @@ def _eps_notes(graph: Graph, fwd: dict[Tensor, Mono]) -> list[str]:
     return notes
 
 
+def _own_row_notes(graph: Graph, fwd: dict[Tensor, Mono], assumptions: Assumptions,
+                   overestimated: Iterable[str]) -> list[str]:
+    """Where a linear use reads the own rows its structure derives (`own_rows`; not one a user forced coherent, nor one
+    `_own_component_issues` finds overestimated) over a fixed count V of outputs (a tied head on V tokens): its coherent
+    reading is one output's, so its RMS over all of them exceeds the CLT sum only past a crossover in the fan-in
+    (~ V, a base size), below which the CLT exponent holds."""
+    from .own_rows import own_rows
+    from .primitives.linear import summed_side
+    from .provenance import init_provenance     # cycle: provenance imports solve
+    rows = own_rows(graph, init_provenance(graph))
+    notes = []
+    for op in graph.ops:
+        if (op.output.name not in rows or rows[op.output.name].missing is not None or op.output.name in overestimated
+                or not rules.init_coherent(op, assumptions)):
+            continue
+        if any(d.size.axes for d in op.output.dims):
+            continue
+        fan = sum((d.size for d in summed_side(op)), ONE)
+        notes.append(f"{op.output.name} reads its own rows over a fixed count V of outputs: its coherent init scale "
+                     f"{fwd[op.output]} is the own row's output's, so over all outputs it exceeds the CLT sum "
+                     f"({fwd[op.output] - fan * Fraction(1, 2)}) only once the fan-in outgrows V (a crossover set by "
+                     "V, a base size), below which the CLT exponent holds")
+    return notes
+
+
+@dataclass(frozen=True)
+class OwnExponents:
+    """`primitives.base.OwnGains`'s algebra on scale exponents: gains multiply by adding."""
+    scales: dict[str, ParamScales]
+    ctx: _EvalContext
+    one = ONE
+
+    def factor(self, op: Op) -> Mono:
+        return self.ctx.factor(op)
+
+    def param(self, op: Op) -> Mono | None:
+        return self.scales[op.param.name].sigma
+
+    def size(self, dims) -> Mono:
+        return total_size(dims)
+
+    def sign(self, gain: Mono | None) -> Mono:
+        return ONE
+
+    def mul(self, *gains: Mono | None) -> Mono | None:
+        return None if None in gains else sum(gains, ONE)
+
+    def div(self, gain: Mono | None, by: Mono | None) -> Mono | None:
+        return None if gain is None or by is None else gain - by
+
+
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
-                          ctx: _EvalContext) -> list[str]:
+                          ctx: _EvalContext) -> dict[str, str]:
     """Check the reading of `claims.LINEAR_INIT_COHERENT` for every init-coherent linear use: it takes the weights' own
     row (from an earlier use of the same parameter, e.g. the embedding a tied head reads) at the input's full scale.
-    Propagate that own component's scale from the earlier use's output to the input (`Primitive.own_through`:
-    linear passes, norms dividing by their input's scale, multipliers and gains; activations taken at their slope at
-    0, an approximation; other random matrices, contractions and attention drop it) and report when it is smaller
-    than the input's scale (the coherent reading then overestimates the output)."""
-    issues = []
+    Propagate that own component's scale from the earlier use's output to the input (`Primitive.own_gains`, read on
+    exponents, exact or not: an activation's slope at 0 is an approximation; ops with no rule, random matrices,
+    contractions and attention, drop it) and report when it is smaller than the input's scale (the coherent reading
+    then overestimates the output), by the use's output name."""
+    issues = {}
+    algebra = OwnExponents(scales, ctx)
     for target in graph.ops:
         # a use of a weight matrix (a contraction coherent at init has no own row to propagate)
         if not primitives.of(target).applies_matrix or not rules.init_coherent(target, ctx.assumptions):
@@ -3230,16 +3332,19 @@ def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[st
                 own[op.output] = fwd[op.output]
                 continue
             ins = [own.get(t) for t in op.inputs]
-            if any(v is not None for v in ins):
-                y = primitives.of(op).own_through(op, ins, fwd, scales, ctx)
-                if y is not None:
-                    own[op.output] = y
+            rule = primitives.of(op).own_gains(op) if any(v is not None for v in ins) else None
+            if rule is not None:
+                gains = rule.gains([fwd[t] for t in op.inputs], fwd[op.output], algebra)
+                terms = [c + g for c, g in zip(ins, gains) if c is not None and g is not None]
+                if terms:
+                    own[op.output] = mono_max(terms)
         x = target.inputs[0]
         got = own.get(x)
         if got is None or not fwd[x].le(got):
-            issues.append(f"assumed: {target.output.name}'s input carries {target.param.name}'s own row at the input's "
-                          f"scale {fwd[x]} (claims.LINEAR_INIT_COHERENT), but its propagated own component is "
-                          f"{'absent' if got is None else got}: the coherent init reading overestimates")
+            issues[target.output.name] = (
+                f"assumed: {target.output.name}'s input carries {target.param.name}'s own row at the input's "
+                f"scale {fwd[x]} (claims.LINEAR_INIT_COHERENT), but its propagated own component is "
+                f"{'absent' if got is None else got}: the coherent init reading overestimates")
     return issues
 
 

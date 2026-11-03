@@ -404,8 +404,8 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
     from tensor_engine.activations import ACTIVATIONS as REGISTRY
     monkeypatch.setattr(constants, "_CORRELATIONS", {})
     computed = []
-    correlation = constants._correlation
-    monkeypatch.setattr(constants, "_correlation", lambda *a: computed.append(a) or correlation(*a))
+    correlation = constants._act_corr_value
+    monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
 
     def reading(fn="gelu", r=1.3, rho=0.4, derivative=False):
         return constants.act_corr_map(fn, r, derivative)(rho)

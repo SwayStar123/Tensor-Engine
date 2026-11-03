@@ -757,9 +757,9 @@
   op offset (getitem_10) -> add_1[n32] param=None value=1.0
   op mul (rms_norm, add_1) -> mul_3[n32] param=None 
   op linear (mul_3) -> down.0.attn.qkv_proj.weight[n96] param=down.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (down.0.attn.qkv_proj.weight) -> getitem_11[n32] param=None slice=True
-  op reshape (down.0.attn.qkv_proj.weight) -> getitem_12[n32] param=None slice=True
-  op reshape (down.0.attn.qkv_proj.weight) -> getitem_13[n32] param=None slice=True
+  op reshape (down.0.attn.qkv_proj.weight) -> getitem_11[n32] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
+  op reshape (down.0.attn.qkv_proj.weight) -> getitem_12[n32] param=None feature_select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
+  op reshape (down.0.attn.qkv_proj.weight) -> getitem_13[n32] param=None feature_select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
   op reshape (getitem_11) -> reshape_2[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_12) -> reshape_3[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_13) -> reshape_4[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
@@ -799,8 +799,8 @@
   op offset (getitem_27) -> add_5[n32] param=None value=1.0
   op mul (rms_norm_1, add_5) -> mul_13[n32] param=None 
   op linear (mul_13) -> down.0.ff.up_proj.weight[n192] param=down.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (down.0.ff.up_proj.weight) -> getitem_28[n96] param=None slice=True
-  op reshape (down.0.ff.up_proj.weight) -> getitem_29[n96] param=None slice=True
+  op reshape (down.0.ff.up_proj.weight) -> getitem_28[n96] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
+  op reshape (down.0.ff.up_proj.weight) -> getitem_29[n96] param=None feature_select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_29) -> gelu_1[n96] param=None fn=gelu
   op mul (getitem_28, gelu_1) -> mul_14[n96] param=None 
   op linear (mul_14) -> down.0.ff.down_proj.weight[n32] param=down.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
@@ -815,9 +815,9 @@
   op offset (getitem_38) -> add_7[n64] param=None value=1.0
   op mul (rms_norm_2, add_7) -> mul_16[n64] param=None 
   op linear (mul_16) -> mid.0.attn.qkv_proj.weight[n192] param=mid.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_39[n64] param=None slice=True
-  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_40[n64] param=None slice=True
-  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_41[n64] param=None slice=True
+  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_39[n64] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
+  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_40[n64] param=None feature_select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
+  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_41[n64] param=None feature_select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
   op reshape (getitem_39) -> reshape_8[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_40) -> reshape_9[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_41) -> reshape_10[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
@@ -857,8 +857,8 @@
   op offset (getitem_55) -> add_11[n64] param=None value=1.0
   op mul (rms_norm_3, add_11) -> mul_26[n64] param=None 
   op linear (mul_26) -> mid.0.ff.up_proj.weight[n384] param=mid.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (mid.0.ff.up_proj.weight) -> getitem_56[n192] param=None slice=True
-  op reshape (mid.0.ff.up_proj.weight) -> getitem_57[n192] param=None slice=True
+  op reshape (mid.0.ff.up_proj.weight) -> getitem_56[n192] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
+  op reshape (mid.0.ff.up_proj.weight) -> getitem_57[n192] param=None feature_select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_57) -> gelu_2[n192] param=None fn=gelu
   op mul (getitem_56, gelu_2) -> mul_27[n192] param=None 
   op linear (mul_27) -> mid.0.ff.down_proj.weight[n64] param=mid.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
@@ -874,9 +874,9 @@
   op offset (getitem_66) -> add_13[n32] param=None value=1.0
   op mul (rms_norm_4, add_13) -> mul_30[n32] param=None 
   op linear (mul_30) -> up.0.attn.qkv_proj.weight[n96] param=up.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (up.0.attn.qkv_proj.weight) -> getitem_67[n32] param=None slice=True
-  op reshape (up.0.attn.qkv_proj.weight) -> getitem_68[n32] param=None slice=True
-  op reshape (up.0.attn.qkv_proj.weight) -> getitem_69[n32] param=None slice=True
+  op reshape (up.0.attn.qkv_proj.weight) -> getitem_67[n32] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
+  op reshape (up.0.attn.qkv_proj.weight) -> getitem_68[n32] param=None feature_select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
+  op reshape (up.0.attn.qkv_proj.weight) -> getitem_69[n32] param=None feature_select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
   op reshape (getitem_67) -> reshape_14[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_68) -> reshape_15[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_69) -> reshape_16[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
@@ -916,8 +916,8 @@
   op offset (getitem_83) -> add_17[n32] param=None value=1.0
   op mul (rms_norm_5, add_17) -> mul_40[n32] param=None 
   op linear (mul_40) -> up.0.ff.up_proj.weight[n192] param=up.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (up.0.ff.up_proj.weight) -> getitem_84[n96] param=None slice=True
-  op reshape (up.0.ff.up_proj.weight) -> getitem_85[n96] param=None slice=True
+  op reshape (up.0.ff.up_proj.weight) -> getitem_84[n96] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
+  op reshape (up.0.ff.up_proj.weight) -> getitem_85[n96] param=None feature_select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_85) -> gelu_3[n96] param=None fn=gelu
   op mul (getitem_84, gelu_3) -> mul_41[n96] param=None 
   op linear (mul_41) -> up.0.ff.down_proj.weight[n32] param=up.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
@@ -1047,9 +1047,9 @@
   op offset (getitem_10) -> add_1[n32] param=None value=1.0
   op mul (rms_norm, add_1) -> mul_3[n32] param=None 
   op linear (mul_3) -> down.0.attn.qkv_proj.weight[n96] param=down.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (down.0.attn.qkv_proj.weight) -> getitem_11[n32] param=None slice=True
-  op reshape (down.0.attn.qkv_proj.weight) -> getitem_12[n32] param=None slice=True
-  op reshape (down.0.attn.qkv_proj.weight) -> getitem_13[n32] param=None slice=True
+  op reshape (down.0.attn.qkv_proj.weight) -> getitem_11[n32] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
+  op reshape (down.0.attn.qkv_proj.weight) -> getitem_12[n32] param=None feature_select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
+  op reshape (down.0.attn.qkv_proj.weight) -> getitem_13[n32] param=None feature_select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
   op reshape (getitem_11) -> reshape_2[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_12) -> reshape_3[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_13) -> reshape_4[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
@@ -1089,8 +1089,8 @@
   op offset (getitem_27) -> add_5[n32] param=None value=1.0
   op mul (rms_norm_1, add_5) -> mul_13[n32] param=None 
   op linear (mul_13) -> down.0.ff.up_proj.weight[n192] param=down.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (down.0.ff.up_proj.weight) -> getitem_28[n96] param=None slice=True
-  op reshape (down.0.ff.up_proj.weight) -> getitem_29[n96] param=None slice=True
+  op reshape (down.0.ff.up_proj.weight) -> getitem_28[n96] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
+  op reshape (down.0.ff.up_proj.weight) -> getitem_29[n96] param=None feature_select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_29) -> gelu_1[n96] param=None fn=gelu
   op mul (getitem_28, gelu_1) -> mul_14[n96] param=None 
   op linear (mul_14) -> down.0.ff.down_proj.weight[n32] param=down.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
@@ -1106,9 +1106,9 @@
   op offset (getitem_38) -> add_7[n64] param=None value=1.0
   op mul (rms_norm_2, add_7) -> mul_16[n64] param=None 
   op linear (mul_16) -> mid.0.attn.qkv_proj.weight[n192] param=mid.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_39[n64] param=None slice=True
-  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_40[n64] param=None slice=True
-  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_41[n64] param=None slice=True
+  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_39[n64] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
+  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_40[n64] param=None feature_select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
+  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_41[n64] param=None feature_select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
   op reshape (getitem_39) -> reshape_8[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_40) -> reshape_9[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_41) -> reshape_10[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
@@ -1148,8 +1148,8 @@
   op offset (getitem_55) -> add_11[n64] param=None value=1.0
   op mul (rms_norm_3, add_11) -> mul_26[n64] param=None 
   op linear (mul_26) -> mid.0.ff.up_proj.weight[n384] param=mid.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (mid.0.ff.up_proj.weight) -> getitem_56[n192] param=None slice=True
-  op reshape (mid.0.ff.up_proj.weight) -> getitem_57[n192] param=None slice=True
+  op reshape (mid.0.ff.up_proj.weight) -> getitem_56[n192] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
+  op reshape (mid.0.ff.up_proj.weight) -> getitem_57[n192] param=None feature_select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_57) -> gelu_2[n192] param=None fn=gelu
   op mul (getitem_56, gelu_2) -> mul_27[n192] param=None 
   op linear (mul_27) -> mid.0.ff.down_proj.weight[n64] param=mid.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
@@ -1166,9 +1166,9 @@
   op offset (getitem_66) -> add_13[n32] param=None value=1.0
   op mul (rms_norm_4, add_13) -> mul_30[n32] param=None 
   op linear (mul_30) -> up.0.attn.qkv_proj.weight[n96] param=up.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (up.0.attn.qkv_proj.weight) -> getitem_67[n32] param=None slice=True
-  op reshape (up.0.attn.qkv_proj.weight) -> getitem_68[n32] param=None slice=True
-  op reshape (up.0.attn.qkv_proj.weight) -> getitem_69[n32] param=None slice=True
+  op reshape (up.0.attn.qkv_proj.weight) -> getitem_67[n32] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
+  op reshape (up.0.attn.qkv_proj.weight) -> getitem_68[n32] param=None feature_select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
+  op reshape (up.0.attn.qkv_proj.weight) -> getitem_69[n32] param=None feature_select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
   op reshape (getitem_67) -> reshape_14[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_68) -> reshape_15[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_69) -> reshape_16[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
@@ -1208,8 +1208,8 @@
   op offset (getitem_83) -> add_17[n32] param=None value=1.0
   op mul (rms_norm_5, add_17) -> mul_40[n32] param=None 
   op linear (mul_40) -> up.0.ff.up_proj.weight[n192] param=up.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (up.0.ff.up_proj.weight) -> getitem_84[n96] param=None slice=True
-  op reshape (up.0.ff.up_proj.weight) -> getitem_85[n96] param=None slice=True
+  op reshape (up.0.ff.up_proj.weight) -> getitem_84[n96] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
+  op reshape (up.0.ff.up_proj.weight) -> getitem_85[n96] param=None feature_select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_85) -> gelu_3[n96] param=None fn=gelu
   op mul (getitem_84, gelu_3) -> mul_41[n96] param=None 
   op linear (mul_41) -> up.0.ff.down_proj.weight[n32] param=up.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
@@ -1340,9 +1340,9 @@
   op offset (getitem_10) -> add_1[n32] param=None value=1.0
   op mul (rms_norm, add_1) -> mul_3[n32] param=None 
   op linear (mul_3) -> down.0.attn.qkv_proj.weight[n96] param=down.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (down.0.attn.qkv_proj.weight) -> getitem_11[n32] param=None slice=True
-  op reshape (down.0.attn.qkv_proj.weight) -> getitem_12[n32] param=None slice=True
-  op reshape (down.0.attn.qkv_proj.weight) -> getitem_13[n32] param=None slice=True
+  op reshape (down.0.attn.qkv_proj.weight) -> getitem_11[n32] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
+  op reshape (down.0.attn.qkv_proj.weight) -> getitem_12[n32] param=None feature_select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
+  op reshape (down.0.attn.qkv_proj.weight) -> getitem_13[n32] param=None feature_select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
   op reshape (getitem_11) -> reshape_2[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_12) -> reshape_3[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_13) -> reshape_4[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
@@ -1382,8 +1382,8 @@
   op offset (getitem_27) -> add_5[n32] param=None value=1.0
   op mul (rms_norm_1, add_5) -> mul_13[n32] param=None 
   op linear (mul_13) -> down.0.ff.up_proj.weight[n192] param=down.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (down.0.ff.up_proj.weight) -> getitem_28[n96] param=None slice=True
-  op reshape (down.0.ff.up_proj.weight) -> getitem_29[n96] param=None slice=True
+  op reshape (down.0.ff.up_proj.weight) -> getitem_28[n96] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
+  op reshape (down.0.ff.up_proj.weight) -> getitem_29[n96] param=None feature_select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_29) -> gelu_1[n96] param=None fn=gelu
   op mul (getitem_28, gelu_1) -> mul_14[n96] param=None 
   op linear (mul_14) -> down.0.ff.down_proj.weight[n32] param=down.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
@@ -1398,9 +1398,9 @@
   op offset (getitem_38) -> add_7[n64_2] param=None value=1.0
   op mul (rms_norm_2, add_7) -> mul_16[n64_2] param=None 
   op linear (mul_16) -> mid.0.attn.qkv_proj.weight[n192_2] param=mid.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_39[n64_2] param=None slice=True
-  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_40[n64_2] param=None slice=True
-  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_41[n64_2] param=None slice=True
+  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_39[n64_2] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
+  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_40[n64_2] param=None feature_select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
+  op reshape (mid.0.attn.qkv_proj.weight) -> getitem_41[n64_2] param=None feature_select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
   op reshape (getitem_39) -> reshape_8[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=width_mid, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_40) -> reshape_9[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=width_mid, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_41) -> reshape_10[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=width_mid, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
@@ -1440,8 +1440,8 @@
   op offset (getitem_55) -> add_11[n64_2] param=None value=1.0
   op mul (rms_norm_3, add_11) -> mul_26[n64_2] param=None 
   op linear (mul_26) -> mid.0.ff.up_proj.weight[n384] param=mid.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (mid.0.ff.up_proj.weight) -> getitem_56[n192_2] param=None slice=True
-  op reshape (mid.0.ff.up_proj.weight) -> getitem_57[n192_2] param=None slice=True
+  op reshape (mid.0.ff.up_proj.weight) -> getitem_56[n192_2] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
+  op reshape (mid.0.ff.up_proj.weight) -> getitem_57[n192_2] param=None feature_select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_57) -> gelu_2[n192_2] param=None fn=gelu
   op mul (getitem_56, gelu_2) -> mul_27[n192_2] param=None 
   op linear (mul_27) -> mid.0.ff.down_proj.weight[n64_2] param=mid.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
@@ -1457,9 +1457,9 @@
   op offset (getitem_66) -> add_13[n32] param=None value=1.0
   op mul (rms_norm_4, add_13) -> mul_30[n32] param=None 
   op linear (mul_30) -> up.0.attn.qkv_proj.weight[n96] param=up.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (up.0.attn.qkv_proj.weight) -> getitem_67[n32] param=None slice=True
-  op reshape (up.0.attn.qkv_proj.weight) -> getitem_68[n32] param=None slice=True
-  op reshape (up.0.attn.qkv_proj.weight) -> getitem_69[n32] param=None slice=True
+  op reshape (up.0.attn.qkv_proj.weight) -> getitem_67[n32] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
+  op reshape (up.0.attn.qkv_proj.weight) -> getitem_68[n32] param=None feature_select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
+  op reshape (up.0.attn.qkv_proj.weight) -> getitem_69[n32] param=None feature_select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
   op reshape (getitem_67) -> reshape_14[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_68) -> reshape_15[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_69) -> reshape_16[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
@@ -1499,8 +1499,8 @@
   op offset (getitem_83) -> add_17[n32] param=None value=1.0
   op mul (rms_norm_5, add_17) -> mul_40[n32] param=None 
   op linear (mul_40) -> up.0.ff.up_proj.weight[n192] param=up.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
-  op reshape (up.0.ff.up_proj.weight) -> getitem_84[n96] param=None slice=True
-  op reshape (up.0.ff.up_proj.weight) -> getitem_85[n96] param=None slice=True
+  op reshape (up.0.ff.up_proj.weight) -> getitem_84[n96] param=None feature_select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
+  op reshape (up.0.ff.up_proj.weight) -> getitem_85[n96] param=None feature_select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_85) -> gelu_3[n96] param=None fn=gelu
   op mul (getitem_84, gelu_3) -> mul_41[n96] param=None 
   op linear (mul_41) -> up.0.ff.down_proj.weight[n32] param=up.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
@@ -6711,7 +6711,7 @@
   rms W_down (0.6520900877715412,0.2543985726803533) (0.652090087771621,0.31019167036628487) (0.6520900877716698,0.35577486148594867)
   rms res_mlp (1.182357474678004,0.12956653258281142) (1.3490126127250186,0.20746847072428481) (1.5035410073424742,0.26994939289471537)
   rms ln_f (0.9999999999997787,0.26994939289471537)
-  rms unembed (2.8284271247455646,0.26994939289471537)
+  rms unembed (3.4131241089802993,0.19517196081842753)
   train losses 0.1078285351395607 0.008117430843412876 0.008058995008468628
   param embed__0 sum=33.89794936706312 abs=828.6724360666703
   param ln_attn__0 sum=31.677695751190186 abs=31.677695751190186
@@ -6778,13 +6778,14 @@
   group name='W_down__1' lr='0.007071067811865476' eps='2.3570226039551585e-09' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='W_down__2' lr='0.007071067811865476' eps='2.3570226039551585e-09' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  op_scale unembed@0 0.9345850049695243
   op_scale attn@0 1.4583253763190729
   op_scale act@0 1.5335304411961426
   op_scale attn@1 1.3330894309984662
   op_scale act@1 1.533530441195911
   op_scale attn@2 1.2727970943633489
   op_scale act@2 1.5335304411958073
-  logits sum=-12.719958575500641 abs=336.5938944127993 head=[-1.0358134508132935 -0.9140025973320007 -1.2224684953689575 -0.4165816009044647 0.3674376904964447 2.563791513442993]
+  logits sum=-11.887881940579973 abs=314.57559621369 head=[-0.9680556654930115 -0.8542131185531616 -1.142500638961792 -0.3893308937549591 0.3434017300605774 2.39608097076416]
   rec embed sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
   rec stream sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
   rec ln_attn sum=15.026798519073054 abs=413.72173070465215 head=[0.6299528479576111 0.10233065485954285 2.33701491355896 -1.5443421602249146 0.42501550912857056 -0.45399224758148193] | sum=-3.9666354820947163 abs=408.6570495204651 head=[0.7569481730461121 0.98834228515625 0.2422618269920349 -2.2758002281188965 0.5590245723724365 0.06760306656360626] | sum=7.916327889659442 abs=418.23999645898584 head=[0.6519657969474792 -0.454496294260025 0.0010017898166552186 -1.2439243793487549 1.299703598022461 0.5275411605834961]
@@ -6805,7 +6806,7 @@
   rec W_down sum=-31.83557387581095 abs=370.7088116160594 head=[-0.12395121157169342 -0.8035491704940796 -2.0584657192230225 -0.9706370234489441 0.5932025909423828 -0.9846671223640442] | sum=25.829133963678032 abs=401.68361874716356 head=[0.557432234287262 -0.6341611742973328 -0.22139939665794373 0.26134365797042847 0.9340885877609253 1.6729341745376587] | sum=-12.540882809611503 abs=398.9349517371156 head=[-0.33459922671318054 -1.027750849723816 -1.1757179498672485 -1.2789106369018555 -0.4093286693096161 0.8316365480422974]
   rec res_mlp sum=-12.097334861755371 abs=557.5466045290232 head=[1.163783073425293 1.519544005393982 0.3724696636199951 -3.4989686012268066 0.8594820499420166 0.10393750667572021] | sum=6.317550145089626 abs=735.1236009374261 head=[1.26569402217865 -0.8823365569114685 0.0019448250532150269 -2.41489315032959 2.5231800079345703 1.0241422653198242] | sum=-54.50579024851322 abs=747.9012150391936 head=[1.6869518756866455 -0.9155962467193604 -1.758329153060913 -3.295459270477295 2.3494949340820312 -0.07182681560516357]
   rec ln_f sum=-23.81384032126516 abs=412.1201631776057 head=[0.8193584680557251 -0.44470831751823425 -0.8540266752243042 -1.600616216659546 1.1411579847335815 -0.03488653898239136]
-  rec unembed sum=-12.719958575500641 abs=336.5938944127993 head=[-1.0358134508132935 -0.9140025973320007 -1.2224684953689575 -0.4165816009044647 0.3674376904964447 2.563791513442993]
+  rec unembed sum=-11.887881940579973 abs=314.57559621369 head=[-0.9680556654930115 -0.8542131185531616 -1.142500638961792 -0.3893308937549591 0.3434017300605774 2.39608097076416]
   rms embed (1.0,0.03125)
   rms stream (1.0,0.03125)
   rms ln_attn (0.9999999999995,0.03125) (0.9999999999997352,0.2003849086939266) (0.9999999999998199,0.30017513516193767)
@@ -6826,40 +6827,40 @@
   rms W_down (1.0,0.29419060440899764) (1.0,0.37283291538062774) (1.0,0.4250154816527276)
   rms res_mlp (1.3743685418725535,0.2003849086939266) (1.6666666666666667,0.30017513516193767) (1.9148542155126762,0.3663675652419618)
   rms ln_f (0.9999999999998636,0.3663675652419618)
-  rms unembed (0.7071067811864511,0.3663675652419618)
-  train losses 1.8151509761810303 1.5291205644607544 1.2907966375350952
-  param embed__0 sum=32.610323034459725 abs=832.7411997208837
-  param ln_attn__0 sum=31.578910648822784 abs=31.578910648822784
-  param ln_attn__1 sum=31.480385839939117 abs=31.480385839939117
-  param ln_attn__2 sum=31.651655316352844 abs=31.651655316352844
-  param W_q__0 sum=-5.501646598102525 abs=819.9050191126298
-  param W_q__1 sum=-32.46083120093681 abs=796.5111603268888
-  param W_q__2 sum=-33.429477434721775 abs=778.6110694991658
-  param W_k__0 sum=0.5648375113378279 abs=810.1563025990617
-  param W_k__1 sum=-57.57016086264048 abs=857.0728803287493
-  param W_k__2 sum=30.652807987919005 abs=821.8435762824793
-  param W_v__0 sum=-1.81083154323278 abs=814.9711727768299
-  param W_v__1 sum=-20.588169211056083 abs=830.8084644642659
-  param W_v__2 sum=-12.659601436695084 abs=780.0027492514346
-  param q_norm__0 sum=7.891958475112915 abs=7.891958475112915
-  param q_norm__1 sum=7.872496068477631 abs=7.872496068477631
-  param q_norm__2 sum=7.919257760047913 abs=7.919257760047913
-  param k_norm__0 sum=7.891958475112915 abs=7.891958475112915
-  param k_norm__1 sum=7.872496068477631 abs=7.872496068477631
-  param k_norm__2 sum=7.919257760047913 abs=7.919257760047913
-  param W_o__0 sum=-77.80585456383415 abs=826.7295390663203
-  param W_o__1 sum=22.65415665981709 abs=845.7788082470943
-  param W_o__2 sum=-13.651583955914248 abs=837.6827043934609
-  param ln_mlp__0 sum=31.71347963809967 abs=31.71347963809967
-  param ln_mlp__1 sum=31.353499054908752 abs=31.353499054908752
-  param ln_mlp__2 sum=31.55737268924713 abs=31.55737268924713
-  param W_up__0 sum=13.90335277574195 abs=1635.5709814447182
-  param W_up__1 sum=7.4290775395638775 abs=1638.6824608298193
-  param W_up__2 sum=-59.59685914154397 abs=1648.3888124932419
-  param W_down__0 sum=-64.97027054075443 abs=1587.537154290083
-  param W_down__1 sum=29.629740733769722 abs=1628.9757147218334
-  param W_down__2 sum=-7.99345254333457 abs=1651.5607847241336
-  param ln_f__0 sum=32.897456645965576 abs=32.897456645965576
+  rms unembed (0.7480329871576055,0.29280517287177515)
+  train losses 1.8942488431930542 1.6204935312271118 1.3893933296203613
+  param embed__0 sum=32.76118509704247 abs=833.0093519403599
+  param ln_attn__0 sum=31.577717185020447 abs=31.577717185020447
+  param ln_attn__1 sum=31.477207481861115 abs=31.477207481861115
+  param ln_attn__2 sum=31.64691925048828 abs=31.64691925048828
+  param W_q__0 sum=-5.5236482960172 abs=819.9289053087123
+  param W_q__1 sum=-32.46608760903473 abs=796.3373620766506
+  param W_q__2 sum=-33.463733114884235 abs=778.4823371459497
+  param W_k__0 sum=0.4946216327371076 abs=810.1761621580226
+  param W_k__1 sum=-57.69076081097592 abs=857.0999092968414
+  param W_k__2 sum=30.632396503416885 abs=821.9238189313403
+  param W_v__0 sum=-1.7577691514161415 abs=814.9181482358254
+  param W_v__1 sum=-20.608856645878404 abs=830.7585544059984
+  param W_v__2 sum=-12.675278948052437 abs=779.9693774256011
+  param q_norm__0 sum=7.891869604587555 abs=7.891869604587555
+  param q_norm__1 sum=7.87228924036026 abs=7.87228924036026
+  param q_norm__2 sum=7.91773134469986 abs=7.91773134469986
+  param k_norm__0 sum=7.891869604587555 abs=7.891869604587555
+  param k_norm__1 sum=7.87228924036026 abs=7.87228924036026
+  param k_norm__2 sum=7.91773134469986 abs=7.91773134469986
+  param W_o__0 sum=-77.8091934826225 abs=826.7357192370109
+  param W_o__1 sum=22.677528511470882 abs=845.851146480738
+  param W_o__2 sum=-13.572077037359122 abs=837.6273960684775
+  param ln_mlp__0 sum=31.712825119495392 abs=31.712825119495392
+  param ln_mlp__1 sum=31.348729491233826 abs=31.348729491233826
+  param ln_mlp__2 sum=31.53115278482437 abs=31.53115278482437
+  param W_up__0 sum=13.974845586941228 abs=1635.42063403035
+  param W_up__1 sum=7.4587346163752954 abs=1638.6397549914836
+  param W_up__2 sum=-59.494420810369775 abs=1648.4262210840825
+  param W_down__0 sum=-64.9296848216909 abs=1587.4740621831152
+  param W_down__1 sum=29.719751678203465 abs=1629.0064435796521
+  param W_down__2 sum=-7.956138128880411 abs=1651.5489878333174
+  param ln_f__0 sum=32.89872270822525 abs=32.89872270822525
 --- deep_tied/lion/mup
   group name='embed__0' lr='0.01' transform=Elementwise(power=1, damped=False, memory_class='fixed', moment='entry') sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='ln_attn__0' lr='0.01' transform=Elementwise(power=1, damped=False, memory_class='fixed', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
@@ -7429,46 +7430,47 @@
   group name='W_down__1' lr='0.01' eps='4.714045207910317e-09' transform=Orthogonal(rank='full', momentum=0.95, memory_class='fixed', form='nesterov') sphere=True per='matrix' step='normalized' side='out' out_ndim=1
   group name='W_down__2' lr='0.01' eps='4.714045207910317e-09' transform=Orthogonal(rank='full', momentum=0.95, memory_class='fixed', form='nesterov') sphere=True per='matrix' step='normalized' side='out' out_ndim=1
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='fixed', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  op_scale unembed@0 0.9345850049695243
   op_scale attn@0 1.4583253763190729
   op_scale act@0 1.5335304411961426
   op_scale attn@1 1.3330894309984662
   op_scale act@1 1.533530441195911
   op_scale attn@2 1.2727970943633489
   op_scale act@2 1.5335304411958073
-  logits sum=-12.719958575500641 abs=336.5938944127993 head=[-1.0358134508132935 -0.9140025973320007 -1.2224684953689575 -0.4165816009044647 0.3674376904964447 2.563791513442993]
-  train losses 1.8151509761810303 1.4800786972045898 1.2103227376937866
-  param embed__0 sum=32.62164579262026 abs=832.8238568457309
-  param ln_attn__0 sum=31.57915198802948 abs=31.57915198802948
-  param ln_attn__1 sum=31.48143231868744 abs=31.48143231868744
-  param ln_attn__2 sum=31.651793718338013 abs=31.651793718338013
-  param W_q__0 sum=-6.65521560201887 abs=819.6075747526484
-  param W_q__1 sum=-33.35910038789734 abs=796.7889851760119
-  param W_q__2 sum=-33.72030808017007 abs=778.5901617652562
-  param W_k__0 sum=0.4671418371144682 abs=810.6065944693983
-  param W_k__1 sum=-56.59454789137817 abs=857.1868909249606
-  param W_k__2 sum=30.733615016855765 abs=820.8133935066289
-  param W_v__0 sum=-3.0131427940214053 abs=816.2677499329438
-  param W_v__1 sum=-19.426087046173052 abs=832.4622671896504
-  param W_v__2 sum=-13.499329755664803 abs=779.4547873091651
-  param q_norm__0 sum=7.900663912296295 abs=7.900663912296295
-  param q_norm__1 sum=7.877963125705719 abs=7.877963125705719
-  param q_norm__2 sum=7.935403347015381 abs=7.935403347015381
-  param k_norm__0 sum=7.90066385269165 abs=7.90066385269165
-  param k_norm__1 sum=7.877963006496429 abs=7.877963006496429
-  param k_norm__2 sum=7.935403287410736 abs=7.935403287410736
-  param W_o__0 sum=-78.16968470906431 abs=827.2483004783426
-  param W_o__1 sum=24.44620411286087 abs=847.8606211068291
-  param W_o__2 sum=-13.854498055781733 abs=837.866555584962
-  param ln_mlp__0 sum=31.708010971546173 abs=31.708010971546173
-  param ln_mlp__1 sum=31.362025380134583 abs=31.362025380134583
-  param ln_mlp__2 sum=31.57073587179184 abs=31.57073587179184
-  param W_up__0 sum=14.119775504063 abs=1636.084801773235
-  param W_up__1 sum=9.93426829460077 abs=1641.4831694422755
-  param W_up__2 sum=-60.313263735682995 abs=1650.7331098926297
-  param W_down__0 sum=-63.04662111727521 abs=1588.9093266325071
-  param W_down__1 sum=32.566423150128685 abs=1630.005702164839
-  param W_down__2 sum=-6.4191823739383835 abs=1650.938575663109
-  param ln_f__0 sum=32.89727157354355 abs=32.89727157354355
+  logits sum=-11.887881940579973 abs=314.57559621369 head=[-0.9680556654930115 -0.8542131185531616 -1.142500638961792 -0.3893308937549591 0.3434017300605774 2.39608097076416]
+  train losses 1.8942488431930542 1.5730177164077759 1.310437798500061
+  param embed__0 sum=32.76888825232163 abs=833.10107188439
+  param ln_attn__0 sum=31.579665780067444 abs=31.579665780067444
+  param ln_attn__1 sum=31.479153513908386 abs=31.479153513908386
+  param ln_attn__2 sum=31.64713078737259 abs=31.64713078737259
+  param W_q__0 sum=-6.682555855077226 abs=819.6012351048994
+  param W_q__1 sum=-33.38302660919726 abs=796.7986457915977
+  param W_q__2 sum=-33.7319287477294 abs=778.5792958295206
+  param W_k__0 sum=0.5105863132048398 abs=810.5989376555663
+  param W_k__1 sum=-56.62923670148666 abs=857.1044775325972
+  param W_k__2 sum=30.723830774484668 abs=820.8882949269027
+  param W_v__0 sum=-3.018089014236466 abs=816.2919806418795
+  param W_v__1 sum=-19.438849147365545 abs=832.4440972999
+  param W_v__2 sum=-13.446491719631013 abs=779.4711145385518
+  param q_norm__0 sum=7.90134471654892 abs=7.90134471654892
+  param q_norm__1 sum=7.877785563468933 abs=7.877785563468933
+  param q_norm__2 sum=7.934264123439789 abs=7.934264123439789
+  param k_norm__0 sum=7.9013447761535645 abs=7.9013447761535645
+  param k_norm__1 sum=7.877785563468933 abs=7.877785563468933
+  param k_norm__2 sum=7.934264242649078 abs=7.934264242649078
+  param W_o__0 sum=-78.18670454560197 abs=827.2531050177931
+  param W_o__1 sum=24.477983756136382 abs=847.8504964277672
+  param W_o__2 sum=-13.89725406296202 abs=837.8475045585365
+  param ln_mlp__0 sum=31.70686972141266 abs=31.70686972141266
+  param ln_mlp__1 sum=31.356208622455597 abs=31.356208622455597
+  param ln_mlp__2 sum=31.544410586357117 abs=31.544410586357117
+  param W_up__0 sum=14.110143573547248 abs=1636.1159630492912
+  param W_up__1 sum=10.000557999475859 abs=1641.4893700665561
+  param W_up__2 sum=-60.309677053650375 abs=1650.7531536612078
+  param W_down__0 sum=-62.94161360862199 abs=1588.8970985476626
+  param W_down__1 sum=32.57903520428226 abs=1630.0344899771444
+  param W_down__2 sum=-6.373351293066662 abs=1650.9701254354695
+  param ln_f__0 sum=32.89850389957428 abs=32.89850389957428
 --- deep_tied/ngpt/mup
   group name='embed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=True per='row' step='raw' side='out' out_ndim=1
   group name='ln_attn__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
@@ -7636,46 +7638,47 @@
   group name='W_down__1' lr='0.01' eps='4.714045207910317e-09' transform=Orthogonal(rank='full', momentum=0.95, memory_class='fixed', form='nesterov') sphere=True per='matrix' step='normalized' side='out' out_ndim=1
   group name='W_down__2' lr='0.01' eps='4.714045207910317e-09' transform=Orthogonal(rank='full', momentum=0.95, memory_class='fixed', form='nesterov') sphere=True per='matrix' step='normalized' side='out' out_ndim=1
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='fixed', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  op_scale unembed@0 0.9345850049695243
   op_scale attn@0 1.4583253763190729
   op_scale act@0 1.5335304411961426
   op_scale attn@1 1.3330894309984662
   op_scale act@1 1.533530441195911
   op_scale attn@2 1.2727970943633489
   op_scale act@2 1.5335304411958073
-  logits sum=-12.719958575500641 abs=336.5938944127993 head=[-1.0358134508132935 -0.9140025973320007 -1.2224684953689575 -0.4165816009044647 0.3674376904964447 2.563791513442993]
-  train losses 1.8151509761810303 1.4825000762939453 1.213761329650879
-  param embed__0 sum=32.45820032217307 abs=829.0968876489787
-  param ln_attn__0 sum=31.57937330007553 abs=31.57937330007553
-  param ln_attn__1 sum=31.48105788230896 abs=31.48105788230896
-  param ln_attn__2 sum=31.65128529071808 abs=31.65128529071808
-  param W_q__0 sum=-6.660870907246135 abs=819.6068428418366
-  param W_q__1 sum=-33.35607197298668 abs=796.7927923824172
-  param W_q__2 sum=-33.717260491190245 abs=778.5919460521836
-  param W_k__0 sum=0.4720461129909381 abs=810.6057259981753
-  param W_k__1 sum=-56.60142744379118 abs=857.1864400762133
-  param W_k__2 sum=30.73012506176019 abs=820.8160897597554
-  param W_v__0 sum=-3.0121763726929203 abs=816.2693587344838
-  param W_v__1 sum=-19.425651014928007 abs=832.4616486764571
-  param W_v__2 sum=-13.499731092015281 abs=779.4526729329955
-  param q_norm__0 sum=7.900779187679291 abs=7.900779187679291
-  param q_norm__1 sum=7.878053843975067 abs=7.878053843975067
-  param q_norm__2 sum=7.935354232788086 abs=7.935354232788086
-  param k_norm__0 sum=7.900779187679291 abs=7.900779187679291
-  param k_norm__1 sum=7.878053843975067 abs=7.878053843975067
-  param k_norm__2 sum=7.935354232788086 abs=7.935354232788086
-  param W_o__0 sum=-78.17247467900597 abs=827.2477233751488
-  param W_o__1 sum=24.44527406337147 abs=847.8619091110158
-  param W_o__2 sum=-13.857719072904729 abs=837.8656634289
-  param ln_mlp__0 sum=31.707949101924896 abs=31.707949101924896
-  param ln_mlp__1 sum=31.361867368221283 abs=31.361867368221283
-  param ln_mlp__2 sum=31.570775091648102 abs=31.570775091648102
-  param W_up__0 sum=14.12344782348373 abs=1636.0910813770897
-  param W_up__1 sum=9.936104152002372 abs=1641.4827437546337
-  param W_up__2 sum=-60.31466184489727 abs=1650.7393013581477
-  param W_down__0 sum=-63.04499038911308 abs=1588.9083770173893
-  param W_down__1 sum=32.56791707361117 abs=1630.0108408271335
-  param W_down__2 sum=-6.416653193999082 abs=1650.93952682917
-  param ln_f__0 sum=32.89728993177414 abs=32.89728993177414
+  logits sum=-11.887881940579973 abs=314.57559621369 head=[-0.9680556654930115 -0.8542131185531616 -1.142500638961792 -0.3893308937549591 0.3434017300605774 2.39608097076416]
+  train losses 1.8942488431930542 1.5756174325942993 1.3143466711044312
+  param embed__0 sum=32.6059873814811 abs=829.1897397933644
+  param ln_attn__0 sum=31.579857349395752 abs=31.579857349395752
+  param ln_attn__1 sum=31.47891080379486 abs=31.47891080379486
+  param ln_attn__2 sum=31.646779119968414 abs=31.646779119968414
+  param W_q__0 sum=-6.687159307533875 abs=819.6007315630559
+  param W_q__1 sum=-33.37999789882451 abs=796.8019708839711
+  param W_q__2 sum=-33.72946993401274 abs=778.5819382634945
+  param W_k__0 sum=0.5143076804233715 abs=810.5984119503992
+  param W_k__1 sum=-56.63679378989764 abs=857.1037769657778
+  param W_k__2 sum=30.720164292724803 abs=820.8910755955148
+  param W_v__0 sum=-3.015988223385648 abs=816.2935961045878
+  param W_v__1 sum=-19.438462702426477 abs=832.4436175053561
+  param W_v__2 sum=-13.44717892378685 abs=779.4693137842987
+  param q_norm__0 sum=7.901456296443939 abs=7.901456296443939
+  param q_norm__1 sum=7.87791645526886 abs=7.87791645526886
+  param q_norm__2 sum=7.934187471866608 abs=7.934187471866608
+  param k_norm__0 sum=7.901456296443939 abs=7.901456296443939
+  param k_norm__1 sum=7.87791645526886 abs=7.87791645526886
+  param k_norm__2 sum=7.934187471866608 abs=7.934187471866608
+  param W_o__0 sum=-78.18940886768905 abs=827.2519616737954
+  param W_o__1 sum=24.477880425314652 abs=847.8516257643059
+  param W_o__2 sum=-13.900411736016395 abs=837.8467567873013
+  param ln_mlp__0 sum=31.70683979988098 abs=31.70683979988098
+  param ln_mlp__1 sum=31.356040477752686 abs=31.356040477752686
+  param ln_mlp__2 sum=31.54433971643448 abs=31.54433971643448
+  param W_up__0 sum=14.114313604251947 abs=1636.1223129154532
+  param W_up__1 sum=10.00189497624524 abs=1641.4883484311868
+  param W_up__2 sum=-60.311459769669455 abs=1650.759648647334
+  param W_down__0 sum=-62.94014402059838 abs=1588.8959053424187
+  param W_down__1 sum=32.58081381354714 abs=1630.0388370866422
+  param W_down__2 sum=-6.369528781113331 abs=1650.9715587974497
+  param ln_f__0 sum=32.89852994680405 abs=32.89852994680405
 --- deep_tied/sphere_lion_rows/mup
   group name='embed__0' lr='0.01' transform=Elementwise(power=1, damped=False, memory_class='fixed', moment='entry') sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='ln_attn__0' lr='0.01' transform=Elementwise(power=1, damped=False, memory_class='fixed', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1

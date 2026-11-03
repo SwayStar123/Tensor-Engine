@@ -249,7 +249,7 @@ def _trained_point(width, depth, seed, base_lr):
     initial_model = copy.deepcopy(model)
     _, recorded = forward(model, x, record=True)
     initial_states = [state.detach() for state in stream_states(recorded)]
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    optimizer = EngineOptimizer(groups)
     objective, _ = forward(model, x)
     objective.backward()
     optimizer.step()

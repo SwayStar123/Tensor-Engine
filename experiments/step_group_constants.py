@@ -46,7 +46,7 @@ from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import ENCODINGS
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import DEFAULT_EPS, EngineOptimizer
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import _mean_loss, _ratios_of, measure_first_step
 from tensor_engine.model_zoo.models import gpt, mlp
@@ -133,7 +133,7 @@ class Gpt:
         keys = {k: p for k, p in model.params.items() if p.grad is not None}
         saved = {k: p.detach().clone() for k, p in keys.items()}
         grads = {k: p.grad.clone() for k, p in keys.items()}
-        pgroups = param_groups(model, lr, None, optimizer=self.optimizer)
+        pgroups = param_groups(model, lr, DEFAULT_EPS, optimizer=self.optimizer, base_betas=(0.9, 0.99))
         for g in pgroups:
             if g["name"].rsplit("__", 1)[0] not in set(names):
                 g["lr"] = 0.0
@@ -510,10 +510,10 @@ class Horizon:
         torch.manual_seed(seed)
         shape = Shape(self.base, _ratios_of({"width": ratio}), {})
         model = GraphModel(self.graph, self.derivation, self.rules, shape).double()
-        groups = param_groups(model, 1.0, 1e-12, optimizer=self.optimizer)
+        groups = param_groups(model, 1.0, 1e-12, optimizer=self.optimizer, base_betas=(0.9, 0.99))
         cls_of = {n: c for c, names in self.groups.items() for n in names}
         peak = [g["lr"] * lr * multipliers.get(cls_of.get(g["name"].rsplit("__", 1)[0]), 1.0) for g in groups]
-        opt = EngineOptimizer(groups, betas=(0.9, 0.99))
+        opt = EngineOptimizer(groups)
         rng = torch.Generator().manual_seed(seed)
         warmup = max(1, steps // 20)
 

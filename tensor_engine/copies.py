@@ -8,7 +8,7 @@ from .assumptions import EXACT_COPIES, Stated
 from .exponents import Mono, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
-from .primitives import of
+from .primitives import differs_at_init, of
 from .rules import Channel, ParamScales
 
 COPY_DEVIATION = Stated(
@@ -70,8 +70,7 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
         for op in graph.ops:
             near = op.output.name in tensors or any(t.name in tensors for t in op.inputs)
             if op.param is not None and near and any(d.name == axis for d in op.param.shape):
-                random = not op.param.zero_init and not of(op).constant_param
-                per_copy[op.param.name] = per_copy.get(op.param.name, False) or random
+                per_copy[op.param.name] = per_copy.get(op.param.name, False) or differs_at_init(op)
         for op in graph.ops:
             name = op.output.name
             carried = any(t.name in tensors for t in op.inputs) or axis in {op.output.dims[j].name

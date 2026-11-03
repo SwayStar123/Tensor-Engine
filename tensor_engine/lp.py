@@ -93,6 +93,26 @@ def rational(value: float) -> Fraction:
     return _rationalised(float(value), DENOMINATOR)
 
 
+def rref(rows: Sequence[Sequence[Fraction]], n: int) -> tuple[list[list[Fraction]], list[int]]:
+    """The reduced row echelon form of ``rows`` (pivots in the first n columns; any further columns, e.g. right-hand
+    sides, are carried along) and its pivot columns: row i has its pivot at column pivots[i], zeros elsewhere there."""
+    m = [[Fraction(x) for x in row] for row in rows]
+    pivots: list[int] = []
+    for col in range(n):
+        r = next((i for i in range(len(pivots), len(m)) if m[i][col]), None)
+        if r is None:
+            continue
+        k = len(pivots)
+        m[k], m[r] = m[r], m[k]
+        m[k] = [x / m[k][col] for x in m[k]]
+        for i in range(len(m)):
+            factor = m[i][col]
+            if i != k and factor:
+                m[i] = [a - factor * b for a, b in zip(m[i], m[k])]
+        pivots.append(col)
+    return m, pivots
+
+
 def solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]],
                 unknowns: list[int]) -> dict[int, Fraction] | None:
     """Solve sparse rational equations, setting free unknowns to zero."""
@@ -102,21 +122,7 @@ def solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]],
         for unknown, coefficient in form.items():
             matrix[r][column[unknown]] += coefficient
         matrix[r][-1] = rhs
-    pivots = []
-    row = 0
-    for col in range(len(unknowns)):
-        pivot = next((r for r in range(row, len(matrix)) if matrix[r][col]), None)
-        if pivot is None:
-            continue
-        matrix[row], matrix[pivot] = matrix[pivot], matrix[row]
-        scale = matrix[row][col]
-        matrix[row] = [value / scale for value in matrix[row]]
-        for r in range(len(matrix)):
-            if r != row and matrix[r][col]:
-                scale = matrix[r][col]
-                matrix[r] = [a - scale * b for a, b in zip(matrix[r], matrix[row])]
-        pivots.append(col)
-        row += 1
+    matrix, pivots = rref(matrix, len(unknowns))
     if any(values[-1] and not any(values[:-1]) for values in matrix):
         return None
     solution = {unknown: Fraction(0) for unknown in unknowns}

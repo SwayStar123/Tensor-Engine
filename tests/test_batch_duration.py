@@ -17,6 +17,7 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FORGETTING_CONDITION,
                                HYBRID_LIMIT, ISO_HORIZON, Innovations, Undetermined, momentum_filter_tau, schedule)
 from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import references as ref
 
 
@@ -332,7 +333,8 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
     assert unit.weight_decay == Mono.of(tokens="-1/2", width="-3/2")
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mup},
                           {"width": 2, "batch": 16, "tokens": 4096}, 0.1,
-                          optimizer=optimizer, graph=graph, base_weight_decay=0.01)
+                          optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_weight_decay=0.01,
+                              base_betas=(0.9, 0.99))
     assert groups[0]["gradient_coupled_l2"] is True
 
 
@@ -346,7 +348,8 @@ def test_declared_clocks_reach_anytime_beta_updates():
     parameter = torch.nn.Parameter(torch.ones(2, 2))
     groups = param_groups({"W_h1": parameter}, {"W_h1": rules["W_h1"]},
                           {"width": 1, "batch": 1, "tokens": 1}, 1.0,
-                          optimizer=optimizer, graph=graph, base_betas=(0.8, 0.6), base_weight_decay=0.0)
+                          optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_betas=(0.8, 0.6),
+                          base_weight_decay=0.0)
     anchor = torch.nn.Parameter(torch.eye(2))
     groups.append({"params": [anchor], "lr": 1.0, "transform": Elementwise(),
                    "sphere": True, "step": "normalized", "betas": (0.8, 0.6)})
@@ -381,7 +384,7 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
         parameter = torch.nn.Parameter(effective.clone() / multiplier)
         parameter.grad = effective_grad.clone() * multiplier
         groups = param_groups({"W_h1": parameter}, {"W_h1": rule}, ratios, 0.01,
-                              optimizer=optimizer, graph=graph, base_weight_decay=0.1)
+                              optimizer=optimizer, graph=graph, base_weight_decay=0.1, base_betas=(0.9, 0.99))
         EngineOptimizer(groups, momentum=None).step()
         results.append(parameter.detach() * multiplier)
 
@@ -839,7 +842,7 @@ def test_innovations_do_not_reach_a_sphere_normalised_step():
                                         Elementwise(damped=False), MUON.transform])
 def test_engine_optimizer_schedules_normalised_sphere_rule_data(transform):
     parameter = torch.nn.Parameter(torch.ones(4, 4))
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.1, "transform": transform,
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": 0.1, "transform": transform,
                                   "sphere": True, "step": "normalized"}])
     rule = optimizer.beta_duration_rules[0]
     assert optimizer.param_groups[0]["memory_class"] == "fixed"
@@ -850,7 +853,7 @@ def test_engine_optimizer_schedules_normalised_sphere_rule_data(transform):
 
 def test_engine_optimizer_anytime_uses_explicit_weak_force_scale():
     parameter = torch.nn.Parameter(torch.ones(4, 4))
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.1, "transform": Elementwise(),
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": 0.1, "transform": Elementwise(),
                                   "sphere": True, "step": "normalized"}],
                                 lr_free=True, anytime=True, window=10, check_every=5)
     assert optimizer.duration_rules.lr == Mono.of(batch="1/2", tokens="-1/2")
@@ -863,9 +866,9 @@ def test_engine_optimizer_anytime_uses_explicit_weak_force_scale():
 def test_engine_optimizer_beta_duration_rules_cover_memory_classes():
     parameters = [torch.nn.Parameter(torch.ones(2, 2)) for _ in range(3)]
     optimizer = EngineOptimizer([
-        {"params": [parameters[0]], "lr": 0.1, "transform": Elementwise()},
-        {"params": [parameters[1]], "lr": 0.1, "transform": Elementwise(memory_class="hybrid")},
-        {"params": [parameters[2]], "lr": 0.1, "transform": Elementwise(memory_class="fixed")},
+        {"betas": (0.9, 0.99), "params": [parameters[0]], "lr": 0.1, "transform": Elementwise()},
+        {"betas": (0.9, 0.99), "params": [parameters[1]], "lr": 0.1, "transform": Elementwise(memory_class="hybrid")},
+        {"betas": (0.9, 0.99), "params": [parameters[2]], "lr": 0.1, "transform": Elementwise(memory_class="fixed")},
     ])
     h = Mono.of(batch=1, tokens=-1)
     clocks = [(rule.one_minus_beta1, rule.one_minus_beta2) for rule in optimizer.beta_duration_rules]

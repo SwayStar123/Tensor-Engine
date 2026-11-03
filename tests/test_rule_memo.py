@@ -1,5 +1,6 @@
 """`rule_memo`: the memo of change-rule calls inside a derivation or evaluation changes no observable result, and an
 entry is replayed only where everything it read of the context is the same."""
+import functools
 from dataclasses import replace
 from fractions import Fraction as F
 from types import SimpleNamespace
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 import tensor_engine
-from tensor_engine import ADAM, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
+from tensor_engine import ADAM, DUAL, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Stated
 from tensor_engine.claims.core import (_TERMS_USED, _USED, claim_terms_used, claims_used, log_claim_reads, read_under,
@@ -16,13 +17,14 @@ from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Envelope, Mono, ONE
 from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.rulelang import semantics
 from tensor_engine.rules import CHANGE_CHANNELS, Assumptions
 
 L = Mono.of(depth=1)
 # One optimizer per distinct set of rule branches on the two graphs below (measured over every exported optimizer: the
 # others repeat one of these; `test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches`)
-OPTIMIZERS = (SGD, ADAM, LARS)
+OPTIMIZERS = (SGD, ADAM, LARS, DUAL)
 
 
 def observed(run):
@@ -32,6 +34,14 @@ def observed(run):
         d = run()
     return d, repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.evaluated_factors,
                     d.assumptions.propagation, claims, terms, sorted(map(repr, branches))))
+
+
+def counted_replays(monkeypatch) -> list:
+    """The entries the memo replays, in order."""
+    replays = []
+    replay = rule_memo._Entry.replay
+    monkeypatch.setattr(rule_memo._Entry, "replay", lambda entry, ctx: replays.append(entry) or replay(entry, ctx))
+    return replays
 
 
 def memo_off(monkeypatch):
@@ -85,13 +95,7 @@ def branch_sets(optimizer):
 def test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches():
     exported = {name: getattr(tensor_engine, name) for name in tensor_engine.__all__
                 if isinstance(getattr(tensor_engine, name), Optimizer)}
-    reached, raised = {}, []
-    for name, optimizer in exported.items():
-        try:
-            reached[name] = branch_sets(optimizer)
-        except DerivationError:
-            raised.append(name)
-    assert raised == ["DUAL"]                  # `DerivationError` on these graphs: no rule branches to represent
+    reached = {name: branch_sets(optimizer) for name, optimizer in exported.items()}
     by_optimizer = {id(exported[name]): branches for name, branches in reached.items()}
     representatives = [by_optimizer[id(optimizer)] for optimizer in OPTIMIZERS]
     assert len(set(representatives)) == len(OPTIMIZERS)
@@ -116,9 +120,7 @@ def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeyp
     graph, evaluations_of = case()
     derived, derivation = observed(lambda: derive_for(graph, optimizer))
     evaluations = evaluations_of(derived)
-    replays = []
-    replay = rule_memo._Entry.replay
-    monkeypatch.setattr(rule_memo._Entry, "replay", lambda entry, ctx: replays.append(1) or replay(entry, ctx))
+    replays = counted_replays(monkeypatch)
     with_memo = [derivation] + [observed(run)[1] for run in evaluations]
     assert "violated" in with_memo[1] and replays      # the memo replayed calls in the evaluations compared
     monkeypatch.undo()
@@ -436,3 +438,66 @@ def test_the_unattained_gradients_memo_hits_equal_fresh_and_a_changed_key_misses
         unattained(graph=other_graph)
         assert len(computed) == 5                                      # each changed key component missed
         assert unattained(zero={"W_up"}) == real(graph, assumptions, {"W_up"}) and len(computed) == 5
+
+
+def _product(other_input: bool) -> Graph:
+    """W_a x * W_b (x or y): the factors read one input's entries (correlated operands, `provenance.correlated_operands`)
+    or two inputs' (independent data)."""
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    features = graph.dim("in")
+    x, y = (graph.input(name, features, encoding="dense") for name in "xy")
+    b = graph.linear(y if other_input else x, d, "W_b")
+    graph.loss(graph.linear(graph.mul(graph.linear(x, d, "W_a"), b, "ab"), graph.dim("out"), "W_out"))
+    return graph
+
+
+@functools.cache
+def _one_graph() -> Graph:
+    return _product(False)
+
+
+def _depth_writes(tied: bool):
+    from tests.test_depth_tied import _added_every_block
+    return _added_every_block("tied" if tied else "per block", L * -1)
+
+
+# derivations whose rules read structural facts this train added: writes identical in every block or not
+# (`roles.identical_writes` -> `Assumptions.depth_tied`), a selection a softmax router's gradient keeps or not
+# (`route.carried_selections`), operands sharing a lineage or not, and a zero set (`provenance.memoized`)
+DERIVATIONS = {
+    **{f"writes tied={tied}": lambda tied=tied: derive_for(_depth_writes(tied), ADAM) for tied in (True, False)},
+    **{f"softmax router normalize={normalize}":
+       lambda normalize=normalize: derive_for(moe_block(router="softmax", normalize=normalize), ADAM)
+       for normalize in (False, True)},
+    **{f"product other_input={other}": lambda other=other: derive_for(_product(other), ADAM)
+       for other in (False, True)},
+    "zero W_b": lambda: derive_for(_one_graph(), ADAM, init={"W_b": "zero"}),
+}
+
+
+@pytest.mark.parametrize("derivation", DERIVATIONS)
+def test_replays_inside_a_derivation_reading_a_structural_fact_change_nothing(monkeypatch, derivation):
+    replays = counted_replays(monkeypatch)
+    memoised = observed(DERIVATIONS[derivation])[1]
+    assert replays
+    monkeypatch.undo()
+    memo_off(monkeypatch)
+    assert memoised == observed(DERIVATIONS[derivation])[1]
+
+
+def test_a_shared_memo_replays_no_entry_of_another_derivation_of_the_same_graph(monkeypatch):
+    """Two derivations of one graph (its ops the same objects) under one enclosing memo, differing in a zero set: the
+    second replays only its own entries (the key's `Assumptions` identity), and each equals its unmemoised result."""
+    runs = [lambda: derive_for(_one_graph(), ADAM), DERIVATIONS["zero W_b"]]
+    replays = counted_replays(monkeypatch)
+    with rule_memo.scope():
+        first = observed(runs[0])[1]
+        recorded_first = {id(entry) for entries in rule_memo._MEMO.get().values() for entry in entries}
+        replayed_first = len(replays)
+        second = observed(runs[1])[1]
+    assert replayed_first and len(replays) > replayed_first
+    assert sum(id(entry) in recorded_first for entry in replays[replayed_first:]) == 0
+    monkeypatch.undo()
+    memo_off(monkeypatch)
+    assert [first, second] == [observed(run)[1] for run in runs]

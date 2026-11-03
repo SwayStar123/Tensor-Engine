@@ -245,8 +245,8 @@ def test_engine_optimizer_runs_every_chain_as_its_transform_on_free_groups(chain
 
     graph, a = _tiny_model(chain)
     _, b = _tiny_model(chain)
-    ga = param_groups(a, 1e-3, 1e-8, optimizer=chain)
-    gb = param_groups(b, 1e-3, 1e-8)
+    ga = param_groups(a, 1e-3, 1e-8, optimizer=chain, base_betas=(0.9, 0.99))
+    gb = param_groups(b, 1e-3, 1e-8, base_betas=(0.9, 0.99))
     transform = transform_named(chain.transform.name)
     for g in gb:
         name = g["name"].rsplit("__", 1)[0]
@@ -323,7 +323,7 @@ def test_soap_on_the_sphere_keeps_the_radius():
 
     opt = Sphere(SOAP, edge=ADAM)
     _, model = _tiny_model(opt)
-    groups = param_groups(model, 1e-2, 1e-8, optimizer=opt)
+    groups = param_groups(model, 1e-2, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
     radius = {g["name"]: g["params"][0].norm().item() for g in groups if g["sphere"]}
     _train(model, EngineOptimizer(groups))
     assert {g["transform"] for g in groups if g["sphere"]} >= {SOAP.transform}
@@ -479,7 +479,7 @@ def test_optimizer_state_dicts_load_with_weights_only():
     from tensor_engine.torch_optim import EngineOptimizer
 
     _, a = _tiny_model(HYPERP)
-    opt_a = EngineOptimizer(param_groups(a, 1e-2, 1e-8, optimizer=HYPERP))
+    opt_a = EngineOptimizer(param_groups(a, 1e-2, 1e-8, optimizer=HYPERP, base_betas=(0.9, 0.99)))
     _train(a, opt_a, 2)
     saved = torch.load(io.BytesIO(_saved({"model": {k: p.detach().clone() for k, p in a.params.items()},
                                           "opt": opt_a.state_dict()})), weights_only=True)
@@ -487,7 +487,7 @@ def test_optimizer_state_dicts_load_with_weights_only():
     with torch.no_grad():
         for k, p in b.params.items():
             p.copy_(saved["model"][k])
-    opt_b = EngineOptimizer(param_groups(b, 1e-2, 1e-8, optimizer=HYPERP))
+    opt_b = EngineOptimizer(param_groups(b, 1e-2, 1e-8, optimizer=HYPERP, base_betas=(0.9, 0.99)))
     opt_b.load_state_dict(saved["opt"])
     assert all("transform" in g for g in opt_b.param_groups)
     _train(a, opt_a, 2)
@@ -495,8 +495,9 @@ def test_optimizer_state_dicts_load_with_weights_only():
     for (name, p), q in zip(a.params.items(), b.params.values()):
         assert torch.equal(p, q), name
     w = torch.nn.Parameter(torch.randn(4, 3))
-    by_transform = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": transform_named("muon")}])
-    legacy = EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "muon"}])
+    by_transform = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1,
+                                     "transform": transform_named("muon")}])
+    legacy = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "muon"}])
     for opt in (by_transform, legacy):
         torch.load(io.BytesIO(_saved(opt.state_dict())), weights_only=True)
 
@@ -510,16 +511,18 @@ def test_engine_optimizer_group_checks():
     from tensor_engine.torch_optim import EngineOptimizer
     w = torch.nn.Parameter(torch.randn(4, 3))
     with pytest.raises(ValueError, match="contradicts"):
-        EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal(), "direction": "adam"}])
+        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": Orthogonal(),
+                          "direction": "adam"}])
     with pytest.raises(ValueError, match="kind"):
-        EngineOptimizer([{"params": [w], "lr": 0.1, "kind": "muon"}])
+        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "kind": "muon"}])
     with pytest.raises(ValueError, match="names no transform.*transform=.*direction="):
-        EngineOptimizer([{"params": [w], "lr": 0.1, "name": "layer1"}])
-    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "adam"}])
+        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "name": "layer1"}])
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam"}])
     assert opt.param_groups[0]["transform"] == Elementwise()
-    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal()}], momentum=0.5)
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": Orthogonal()}], momentum=0.5)
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.5)
-    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.8)}], momentum=None)
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.8)}],
+                          momentum=None)
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.8)
 
 
@@ -532,8 +535,9 @@ def test_engine_optimizer_rejects_sparse_gradient_atomically_with_parameter_name
     parameter = torch.nn.Parameter(torch.randn(7, 4))
     output = dense.sum() + torch.nn.functional.embedding(torch.tensor([1, 2, 1]), parameter, sparse=True).sum()
     output.backward()
-    optimizer = EngineOptimizer([{"params": [dense], "name": "dense", "lr": 0.1, "direction": "adam"},
-                                 {"params": [parameter], "name": "embedding.weight", "lr": 0.1,
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [dense], "name": "dense", "lr": 0.1,
+                                  "direction": "adam"},
+                                 {"betas": (0.9, 0.99), "params": [parameter], "name": "embedding.weight", "lr": 0.1,
                                   "direction": "adam"}])
     dense_before = dense.detach().clone()
     sparse_before = parameter.detach().clone()

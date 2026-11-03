@@ -164,7 +164,7 @@ def test_rms_matching_uses_each_stacked_members_shape():
     gradient = torch.randn(members, rows, cols, generator=gen)
     weight = torch.nn.Parameter(torch.zeros_like(gradient))
     weight.grad = gradient.clone()
-    optimizer = EngineOptimizer([{
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99),
         "params": [weight], "lr": 1.0, "transform": UnitRMS(gamma=gamma),
         "group_ndim": 1, "out_ndim": 1,
     }])
@@ -197,7 +197,7 @@ def test_block_unit_rms_graph_groups_execute_each_member_separately():
     weight = model.params["W__0"]
     gradient = torch.randn(weight.shape, generator=torch.Generator().manual_seed(23))
     weight.grad = gradient.clone()
-    groups = param_groups(model, 1.0, 1e-7, optimizer=optimizer)
+    groups = param_groups(model, 1.0, 1e-7, optimizer=optimizer, base_betas=(0.9, 0.99))
     group = next(group for group in groups if group["name"] == "W__0")
     before = weight.detach().clone()
     EngineOptimizer(groups).step()
@@ -231,7 +231,7 @@ def test_rank_one_gradient_rms_by_shape_and_by_actual():
 def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
     from tensor_engine.torch_optim import EngineOptimizer
     w = torch.nn.Parameter(torch.randn(4, 3))
-    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": UnitRMS()}], momentum=0.5)
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": UnitRMS()}], momentum=0.5)
     assert opt.param_groups[0]["transform"] == UnitRMS(Orthogonal(momentum=0.5))
 
 
@@ -391,7 +391,7 @@ def test_frontier_assignments_derive_and_run():
     from tensor_engine.torch_optim import EngineOptimizer
     for assignment in (MOONLIGHT, DEEPSEEK_V41):
         graph, model = _tiny_model(assignment)
-        groups = param_groups(model, 1e-2, 1e-8, optimizer=assignment)
+        groups = param_groups(model, 1e-2, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
         names = {g["name"].rsplit("__", 1)[0]: g["transform"] for g in groups}
         assert names["W_q__0".rsplit("__", 1)[0]].name == "muon_rms"
         if assignment is DEEPSEEK_V41:
@@ -654,7 +654,8 @@ def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
         torch.manual_seed(0)
         shape = Shape(base, {"width": 2.0, "depth": 1.0}, depth)
         model = GraphModel(graph, d, parameterize(d, chain), shape)
-        groups = param_groups(model, 1e-2, 1e-8 / seq, optimizer=chain)       # eps per position, as `validate.measure`
+        groups = param_groups(model, 1e-2, 1e-8 / seq, optimizer=chain,     # eps per position, as `validate.measure`
+                              base_betas=(0.9, 0.99))
         for group in groups:
             (p,) = group["params"]
             if p.dim() >= 2:
@@ -904,6 +905,53 @@ def _scores(model, tokens):
     return torch.stack([x.abs().amax(dim=(0, 1, 2)) for x in rec["scores"]])       # (layers, heads)
 
 
+@pytest.mark.parametrize("feeder, expected", [
+    ("relu", [("W_k", 1.0, True)]),
+    ("shortconv", [("q_conv", 0.5, True), ("W_k", 0.5, True)]),
+    ("relu both", [("W_q", 0.5, False), ("W_k", 0.5, False)]),
+])
+def test_score_clip_walks_through_a_positively_homogeneous_activation_and_a_short_convolution(feeder, expected):
+    """relu(c x) = c relu(x) and a depthwise convolution is linear in its taps: the walk passes the activation to the
+    projection (which cannot be scaled per head: an activation does not retain row scales, so the key takes all of eta, or
+    both sqrt of the smallest eta) and stops at the taps (per head: they carry the heads), and the clipped scores
+    are exact (the larger head at tau, the other unchanged) or at most tau."""
+    from tensor_engine.score_clip import ScoreClip, clip_plan
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    source, heads, feature, kernel = g.dim("source"), g.dim("heads"), g.dim("feature"), g.dim("kernel")
+    x = g.input("x", source, encoding="dense")
+    q, k = (g.linear(x, (heads, feature), f"W_{side}") for side in "qk")
+    q = g.shortconv(q, kernel, "q_conv") if feeder == "shortconv" else g.act(q, "relu", name="q_act")
+    k = g.act(k, "relu", name="k_act") if feeder == "relu both" else k
+    score = g.contract(q, k, over=feature, name="score", scale=ONE)
+    g.loss(score)
+    derivation = derive_for(g, ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"source": 3, "heads": 2, "feature": 4, "kernel": 3}, {}, {}))
+    assert [(name, share, per) for name, _, share, per in clip_plan(g, score.producer).entries] == expected
+
+    inputs = torch.randn(3, 5, 3, generator=torch.Generator().manual_seed(14))
+
+    def largest():
+        return model(None, inputs={"x": inputs}, record=True)[1]["score"][0].abs().amax(dim=(0, 1, 2))
+
+    with torch.no_grad():
+        model.params["W_q__0"][1].mul_(10.0)          # the second head's scores grow
+    before = largest()
+    assert before[1] > before[0]
+    tau = float((before[0] * before[1]).sqrt())
+    clip = ScoreClip(model, tau=tau)
+    model(None, inputs={"x": inputs})
+    assert clip.apply() == {"score": 1}
+    after = largest()
+    assert (after <= tau * (1 + 1e-5)).all()
+    if feeder != "relu both":                           # per head: exact, and the other head is untouched
+        assert torch.allclose(after, torch.stack([before[0], before[0].new_tensor(tau)]), rtol=1e-5)
+    else:                                               # shared by the heads: the larger one at tau, the other shrinks too
+        assert torch.allclose(after[1], before[1].new_tensor(tau), rtol=1e-5) and after[0] < before[0]
+
+
 def test_clip_bounds_every_head_exactly_and_leaves_the_others():
     """After a training forward, the clip makes each head's largest score exactly tau where it exceeded tau
     (claims.QK_CLIP) and leaves the other heads' scores unchanged: it fires per head, not all at once. One block: a
@@ -935,7 +983,7 @@ def test_engine_optimizer_applies_the_clip_after_each_step():
     tokens = torch.randint(0, 32, (4, 16), generator=torch.Generator().manual_seed(5))
     tau = 0.8 * _scores(model, tokens).max().item()
     clip = ScoreClip(model, tau=tau)
-    opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=MUON), score_clip=clip)
+    opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=MUON, base_betas=(0.9, 0.99)), score_clip=clip)
     for _ in range(3):
         opt.zero_grad()
         loss_fn(model(tokens)[0], tokens).backward()
@@ -985,33 +1033,6 @@ def test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier
 
 def test_clip_factors_are_empty_without_a_score():
     assert score_clip_factors(derive_for(mlp(), MUON)) == {}
-
-
-def test_homogeneous_declarations_hold_on_the_executed_ops():
-    """`Primitive.homogeneous` (what the clip walks): scaling a declared input or the parameter by c scales the executed
-    op's output by c, on every op of the test transformer (with and without QK-norm)."""
-    from tensor_engine.primitives import of
-    for qk_norm in (False, True):
-        graph, model = _clip_model(qk_norm, blocks=1)
-        with torch.no_grad():
-            _, rec = model(torch.randint(0, 32, (2, 8), generator=torch.Generator().manual_seed(0)), record=True)
-            checked = set()
-            for op in graph.ops:
-                declared = of(op).homogeneous(op)
-                if not declared or any(t.name not in rec for t in op.inputs):
-                    continue
-                xs = [rec[t.name][0] for t in op.inputs]
-                w = None if op.param is None else model.params[model.key(op.param.name, 0)] * model.use_multiplier(op)
-                out = of(op).run(op, xs, w, model.ctx)
-                for where in declared:
-                    c = 1.7
-                    if where == "param":
-                        scaled = of(op).run(op, xs, w * c, model.ctx)
-                    else:
-                        scaled = of(op).run(op, [x * c if i == where else x for i, x in enumerate(xs)], w, model.ctx)
-                    assert torch.allclose(scaled, c * out, rtol=1e-4, atol=1e-6), (op.kind, where)
-                    checked.add(op.kind)
-        assert {"linear", "contract", "attend", "reshape", "mul", "norm", "rope"} <= checked
 
 
 def test_deepseek_v41_assignment_conforms_on_the_transformer():

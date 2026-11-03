@@ -225,8 +225,9 @@ def _rising(a, n):
 def _average_optimizer(powers):
     sphere = torch.nn.Parameter(torch.randn(4, 6))
     plain = torch.nn.Parameter(torch.zeros(3))
-    opt = EngineOptimizer([{"params": [sphere], "lr": 1.0, "sphere": True, "out_ndim": 1, "direction": "adam"},
-                           {"params": [plain], "lr": 1.0, "direction": "adam"}],
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [sphere], "lr": 1.0, "sphere": True, "out_ndim": 1,
+                            "direction": "adam"},
+                           {"betas": (0.9, 0.99), "params": [plain], "lr": 1.0, "direction": "adam"}],
                           lr_free=True, anytime=True, average_power=tuple(powers), window=10, check_every=5)
     opt.t0 = 1                      # the average update returns before the confinement detector
     return opt, plain
@@ -320,7 +321,7 @@ def test_confinement_aggregation_reports_independence_for_correlated_matrices():
     initial = torch.randn(8, 8, generator=generator)
     parameters = [torch.nn.Parameter(initial.clone()) for _ in range(2)]
     optimizer = EngineOptimizer(
-        [{"params": [parameter], "lr": 1.0, "sphere": True, "direction": "lion"}
+        [{"betas": (0.9, 0.99), "params": [parameter], "lr": 1.0, "sphere": True, "direction": "lion"}
          for parameter in parameters],
         lr_free=True, anytime=True, window=10, check_every=5,
     )
@@ -479,7 +480,7 @@ def test_shipped_detector_decisions_for_sign_and_orthogonal_steps(direction):
         parameters = [torch.nn.Parameter(torch.randn(32, 32, generator=generator)),
                       torch.nn.Parameter(torch.randn(32, 24, generator=generator))]
         initial = [parameter.detach().clone() for parameter in parameters]
-        groups = [{"params": [parameter], "lr": 1.0, "direction": direction, "sphere": True}
+        groups = [{"betas": (0.9, 0.99), "params": [parameter], "lr": 1.0, "direction": direction, "sphere": True}
                   for parameter in parameters]
         optimizer = EngineOptimizer(groups, lr_free=True, anytime=True, window=10, check_every=5)
         for _ in range(50):
