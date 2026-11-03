@@ -2,7 +2,7 @@
    program is Lipschitz and its clipped test degree-1 pseudo-Lipschitz, so the Lipschitz master theorem applies to
    it; the clipping error is O(1/K) in L¹ and the clipped limits converge, which closes an ε/3 split. -/
 import TensorEngine.Proofs.Programs.Univ.Markov
-import TensorEngine.Proofs.VardimPL.Clip
+import TensorEngine.Proofs.VardimPL.Truncation
 import TensorEngine.Proofs.VardimReal.Identified
 
 open MeasureTheory Filter Topology Finset
@@ -154,32 +154,33 @@ theorem PLProgram.clip_pl {C : Type} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ} 
   momentFree k hk μ μ' _ := P.momentFree k hk μ μ' _
   pl k hk := pseudoLipschitz_comp_clip (P.pl k hk) P.L_nonneg hK
 
-/-- A pseudo-Lipschitz test with clipped arguments is ℓ¹-Lipschitz, hence pseudo-Lipschitz of degree 1. -/
-theorem pseudoLipschitz_clip_deg1 {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
-    (hf : Limits.PseudoLipschitz f L p) {K : ℝ} (hK : 0 ≤ K) :
-    Limits.PseudoLipschitz (fun u => f fun j => clip K (u j)) (|L| * (1 + 2 * K) ^ p * k) 1 := by
-  refine pl1_of_lipschitz (by positivity) fun u v => (hf.abs_const _ _).trans ?_
-  have hc : ∀ w : Fin k → ℝ, ‖fun j => clip K (w j)‖ ≤ K := fun w =>
-    (pi_norm_le_iff_of_nonneg hK).2 fun j => by simpa [Real.norm_eq_abs] using abs_clip_le hK (w j)
-  have hd : ‖(fun j => clip K (u j)) - fun j => clip K (v j)‖ ≤ ∑ j, |u j - v j| :=
-    (Limits.pi_norm_le_sum_abs _).trans (sum_le_sum fun j _ => clip_lipschitz K _ _)
-  have hn : (1 + ‖fun j => clip K (u j)‖ + ‖fun j => clip K (v j)‖) ^ p ≤ (1 + 2 * K) ^ p :=
-    pow_le_pow_left₀ (by positivity) (by linarith [hc u, hc v]) p
-  gcongr
+/-- Clipping at level `K → ∞` converges to the identity pointwise, after any map. -/
+theorem tendsto_comp_clip {k : ℕ} {β : Type*} [TopologicalSpace β] (g : (Fin k → ℝ) → β) (u : Fin k → ℝ) :
+    Tendsto (fun K : ℕ => g fun j => clip K (u j)) atTop (𝓝 (g u)) :=
+  tendsto_const_nhds.congr' ((tendsto_natCast_atTop_atTop.eventually_ge_atTop ‖u‖).mono fun K hK => by
+    dsimp only
+    rw [show (fun j => clip K (u j)) = u from funext fun j => clip_of_abs_le ((norm_le_pi_norm u j).trans hK)])
 
-/-- Clipping at level `K → ∞` converges to the identity locally uniformly, after any map. -/
-theorem tendstoLocallyUniformly_comp_clip {k : ℕ} {β : Type*} [UniformSpace β] (g : (Fin k → ℝ) → β) :
-    TendstoLocallyUniformly (fun (K : ℕ) u => g fun j => clip K (u j)) g atTop := by
-  intro s hs x
-  refine ⟨Metric.ball x 1, Metric.ball_mem_nhds x one_pos, ?_⟩
-  filter_upwards [tendsto_natCast_atTop_atTop.eventually_ge_atTop (‖x‖ + 1)] with K hK y hy
-  have hy' : ‖y‖ < ‖x‖ + 1 := by
-    have := norm_le_norm_add_norm_sub' y x
-    rw [← dist_eq_norm] at this
-    linarith [Metric.mem_ball.1 hy]
-  have : (fun j => clip K (y j)) = y := funext fun j =>
-    clip_of_abs_le ((norm_le_pi_norm y j).trans (hy'.le.trans hK))
-  simpa [this] using refl_mem_uniformity hs
+/-! ### The master theorem (p7c (9.1)–(9.2)) -/
+
+/-- p7c Theorem `netsor_master_vardim_real_pseudoLipschitz` (9.1)–(9.2). -/
+theorem netsor_master_vardim_real_pl {C : Type} [DecidableEq C] [Fintype C] (S : Spec C) {T : ℕ} {L Lψ : ℝ}
+    {p pψ : ℕ} (P : PLProgram S T L p) (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+    (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :
+    CvP (fun m => law S (n m)) (fun m W => empiricalAverage S (n m) (execute S (n m) W T) c ψ) (S.realLimit ρ c ψ) ∧
+      ContinuousAt (fun ρ' => S.realLimit ρ' c ψ) ρ := by
+  refine ⟨?_, S.realLimit_pl_continuousAt P c ψ hψ ρ hρ⟩
+  obtain ⟨R, hR⟩ := eventually_balanced hρ hn
+  obtain ⟨Ctr, hCtr⟩ := truncation_l1 S (R := R) P (fun k hk => single_le_sum
+    (f := fun k => |S.σ k * S.φ k 0 0|) (fun _ _ => abs_nonneg _) (mem_range.2 hk)) hψ
+  have hℓ := S.realLimit_pl_stability (fun K => (S.clipped K).φ) P (fun K => P.clip_pl K.cast_nonneg)
+    (fun k _ => tendsto_comp_clip _) (fun K => clipTest K ψ) ψ
+    (fun K => pseudoLipschitz_comp_clip hψ.abs_const (abs_nonneg _) K.cast_nonneg) (tendsto_comp_clip ψ)
+    (fun _ => hρ) hρ tendsto_const_nhds c
+  have htr (K : ℕ) (hK : 1 ≤ K) := hR.mono fun m ⟨ν, hB⟩ => hCtr (n m) ν hB c (K := K) (by exact_mod_cast hK)
+  have hK (K : ℕ) (_ : 1 ≤ K) := netsor_master_vardim_real_deg1_test (S.clipped K) ρ hρ
+    (P.clipped K.cast_nonneg) c _ (pl1_of_lipschitz (by positivity) (clipTest_sub_le hψ K.cast_nonneg)) n hn
+  exact cvp_of_l1_truncation htr hK fun K hK1 => limit_clip_bias htr hK hℓ hK1
 
 #print axioms deterministic_limits_l1_comparison
 #print axioms cvp_of_l1_truncation
@@ -187,7 +188,7 @@ theorem tendstoLocallyUniformly_comp_clip {k : ℕ} {β : Type*} [UniformSpace �
 #print axioms eventually_balanced
 #print axioms pseudoLipschitz_comp_clip
 #print axioms PLProgram.clip_pl
-#print axioms pseudoLipschitz_clip_deg1
-#print axioms tendstoLocallyUniformly_comp_clip
+#print axioms tendsto_comp_clip
+#print axioms netsor_master_vardim_real_pl
 
 end TensorEngine.VardimReal

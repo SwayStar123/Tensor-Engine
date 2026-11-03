@@ -66,7 +66,30 @@ theorem gegluSpec_not_lipschitz (L : ℝ) : ¬ LipschitzProgram gegluSpec 5 L :=
   have := Gelu.gelu_eq (2 * L + 2)
   nlinarith [le_abs_self (gelu (2 * L + 2)), P.L_nonneg]
 
+/-- At the ratios (√2, 1) the SwiGLU-type program's class average of `u_j u_l` (the energy for `j = l`) converges
+    in probability to its real-ratio limit, continuous in the ratios. -/
+theorem swiglu_real_pl_instance (c : Bool) (j l : Fin 5) (n : ℕ → Bool → ℕ)
+    (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (tanhRatio c))) :
+    CvP (fun m => law swigluSpec (n m))
+        (fun m W => empiricalAverage swigluSpec (n m) (execute swigluSpec (n m) W 5) c fun u => u j * u l)
+        (swigluSpec.realLimit tanhRatio c fun u => u j * u l) ∧
+      ContinuousAt (fun ρ => swigluSpec.realLimit ρ c fun u => u j * u l) tanhRatio :=
+  netsor_master_vardim_real_pl swigluSpec swigluSpec_pl c _ (pseudoLipschitz_mul_coord j l) tanhRatio tanhRatio_pos
+    n hn
+
+/-- The same for the GEGLU-type program. -/
+theorem geglu_real_pl_instance (c : Bool) (j l : Fin 5) (n : ℕ → Bool → ℕ)
+    (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (tanhRatio c))) :
+    CvP (fun m => law gegluSpec (n m))
+        (fun m W => empiricalAverage gegluSpec (n m) (execute gegluSpec (n m) W 5) c fun u => u j * u l)
+        (gegluSpec.realLimit tanhRatio c fun u => u j * u l) ∧
+      ContinuousAt (fun ρ => gegluSpec.realLimit ρ c fun u => u j * u l) tanhRatio :=
+  netsor_master_vardim_real_pl gegluSpec gegluSpec_pl c _ (pseudoLipschitz_mul_coord j l) tanhRatio tanhRatio_pos
+    n hn
+
 #print axioms gegluSpec_pl
 #print axioms gegluSpec_not_lipschitz
+#print axioms swiglu_real_pl_instance
+#print axioms geglu_real_pl_instance
 
 end TensorEngine.VardimReal
