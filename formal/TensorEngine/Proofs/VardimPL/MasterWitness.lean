@@ -127,7 +127,7 @@ theorem gluSpec_real_ratio_limit {f : ℝ → ℝ} (hb : ∀ x, |f x| ≤ |x|) (
   have hint : Integrable (fun x => f x ^ 2) (gaussianReal 0 1) := by
     refine ((memLp_id_gaussianReal 2).integrable_sq).mono ?_ (.of_forall fun x => ?_)
     · exact ((continuous_of_lip hl).pow 2).aestronglyMeasurable
-    · simp only [Real.norm_eq_abs, id, abs_of_nonneg (sq_nonneg _)]
+    · simp only [Real.norm_eq_abs, id, abs_pow, sq_abs]
       exact sq_le_sq.2 (hb x)
   have hpos : 0 < ∫ x, f x ^ 2 ∂gaussianReal 0 1 := by
     rw [integral_pos_iff_support_of_nonneg (fun x => sq_nonneg _) hint]
