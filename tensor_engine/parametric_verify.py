@@ -13,7 +13,7 @@ from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          ParameterRegion, ParametricAtlas, ParametricFamily,
                          RegionalCertificate, UnboundedCertificate)
 from ._parametric_affine import (_affine_add, _affine_scale, _affine_zero, _has_symbolic_bounds,
-                                _linear_cell, _parameter_point, _region_failures,
+                                _linear_cell, _memoised_feasibility, _parameter_point, _region_failures,
                                 _region_inequalities, _strict_feasible)
 
 def region_implies_nonnegative(region: ParameterRegion, form: Affine) -> bool:
@@ -372,6 +372,7 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
         if _strict_feasible(assumptions + [(slack[1], -slack[0], True)]):
             problems.append(f"row {row} feasibility is not a region guard")
     fixed = {pin.variable for pin in family.pins}
+    row_forms = [(row.form, Fraction(0)) for row in family.rows]
     for stage, (target, dual) in enumerate(zip(family.order, certificate.duals)):
         name = family.names[target]
         if any(row < 0 or row >= len(family.rows) for row in dual):
@@ -379,7 +380,7 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
             continue
         if any(value < 0 for value in dual.values()):
             problems.append(f"stage {name}: negative dual multiplier")
-        combined = combination([(row.form, Fraction(0)) for row in family.rows], dual)
+        combined = combination(row_forms, dual)
         combined[target] = combined.get(target, Fraction(0)) - 1
         residual = {i: value for i, value in combined.items() if i not in fixed and value}
         if residual:
@@ -397,6 +398,7 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
     return problems
 
 
+@_memoised_feasibility()
 def verify_atlas(family: ParametricFamily,
                  atlas: ParametricAtlas | Sequence[RegionalCertificate]) -> list[str]:
     """Verify regional identities and exact coverage of the nonnegative orthant."""

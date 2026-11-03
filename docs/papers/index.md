@@ -1,9 +1,9 @@
 # Paper references — source-anchored
 
-One file per paper: every formula, parameterization table, assumption, definition and theorem as the paper
-states it, transcribed from the arXiv TeX source, each item anchored to `file:line` in that source. The paper's
-own content (sections 1–8) and our notes on it (section 9) are kept separate, so the original stays intact even
-where it is wrong:
+One file per paper (exception: the universality papers share `nongaussian_tp.md`): every formula, parameterization
+table, assumption, definition and theorem as the paper states it, transcribed from the arXiv TeX source, each item
+anchored to `file:line` in that source. The paper's own content (sections 1–8) and our notes on it (section 9) are
+kept separate, so the original stays intact even where it is wrong:
 
 - **9a**: errors and inconsistencies in the paper, each tagged VERIFIED (counterexample or a line-cited
   contradiction inside the paper) or SUSPECTED (with reasoning).
@@ -56,6 +56,29 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | mup_lr_proof | 2511.01734v3 | A Proof of Learning Rate Transfer under μP |
 | hybrid_ssm_transfer | 2610.01172v1 | Learning Rate Transfer for Hybrid Transformer-SSM Architectures |
 
+## Universality: non-Gaussian and Haar-orthogonal initialization
+
+All in one note, `nongaussian_tp.md`. `nongauss_tp` and `chatterjee_lindeberg` have no arXiv TeX, so they are not
+in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-Conference.pdf`,
+`nongauss_tp/Supplemental-Conference.zip`, `chatterjee_lindeberg/paper.pdf`).
+
+| slug | arXiv | paper |
+|---|---|---|
+| nongauss_tp | NeurIPS 2022 (PDF) | Non-Gaussian Tensor Programs (Golikov, Yang) |
+| chen_lam_amp | 2003.10431v2 | Universality of Approximate Message Passing Algorithms |
+| han_entrywise | 2406.19061v2 | Entrywise dynamics and universality of general first order methods |
+| wzf_amp | 2206.13037v5 | Universality of Approximate Message Passing algorithms and tensor networks |
+| blm_amp | 1207.7321v2 | Universality in polytope phase transitions and message passing algorithms |
+| hanin_gp | 2107.01562v1 | Random Neural Networks in the Infinite Width Limit as Gaussian Processes |
+| giovagnini_universality | 2605.02771v1 | Universality in Deep Neural Networks: An approach via the Lindeberg exchange principle |
+| celli_wide | 2601.21539v1 | Wide neural networks with general weights: convergence rate and explicit dependence on the hyper-parameters |
+| agazzi_quant_tp | 2607.06290v1 | Quantitative Gaussian-Process limits of Tensor Programs |
+| chatterjee_lindeberg | math/0508519v3 (PDF) | A generalization of the Lindeberg principle |
+| fan_rotinv_amp | 2008.11892v5 | Approximate Message Passing algorithms for rotationally invariant matrices |
+| orth_ntk | 2004.05867v4 | On the Neural Tangent Kernel of Deep Networks with Orthogonal Initialization |
+| dls_semirandom | 2204.04281v2 | Universality of Approximate Message Passing with Semi-Random Matrices |
+| gjkp_universality | 2604.11729v1 | Universality of first-order methods on random and deterministic matrices |
+
 ## Depth and infinite-limit theory
 
 | slug | arXiv | paper |
@@ -67,12 +90,20 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | width_depth_commute | 2302.00453v2 | Width and Depth Limits Commute in Residual Networks |
 | commutative_width_depth | 2310.01683v1 | Commutative Width and Depth Scaling in Deep Neural Networks |
 | infinite_depth_dynamics | 2512.21075v3 | Feature Learning Dynamics in Infinite-Depth Neural Networks |
+| products_random_matrices | 2003.05437v1 | Matrix Concentration for Products (product bound used by the normalised-stream init transport) |
 
 ## Optimizer geometry and hypersphere training
 
 | slug | arXiv | paper |
 |---|---|---|
 | anthology | 2409.20325v2 | Old Optimizer, New Norm: An Anthology |
+| normuon | 2510.05491v1 | NorMuon: Making Muon more efficient and scalable |
+| adamuon | 2507.11005v3 | AdaMuon: Adaptive Muon Optimizer |
+| lamb | 1904.00962v5 | Large Batch Optimization for Deep Learning: Training BERT in 76 minutes (LAMB) |
+| lars | 1708.03888v3 | Large Batch Training of Convolutional Networks (LARS) |
+| ademamix | 2409.03137v2 | The AdEMAMix Optimizer: Better, Faster, Older |
+| mars | 2411.10438v4 | MARS: Unleashing the Power of Variance Reduction for Training Large Models |
+| adam_mini | 2406.16793v7 | Adam-mini: Use Fewer Learning Rates To Gain More |
 | modular_norm | 2405.14813v1 | Scalable Optimization in the Modular Norm |
 | scion | 2502.07529v2 | Training Deep Learning Models with Norm-Constrained LMOs |
 | muon_scalable | 2502.16982v1 | Muon is Scalable for LLM Training |
@@ -127,14 +158,3 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | kimi_k2 | 2507.20534v1 | Kimi K2: Open Agentic Intelligence |
 | kimi_k3 | 2607.24653v1 (note from the official PDF) | Kimi K3: Open Frontier Intelligence |
 | attnres | 2603.15031v1 | Attention Residuals |
-
-## Parameter-free optimization and schedules
-
-| slug | arXiv | paper |
-|---|---|---|
-| d_adaptation | 2301.07733v5 | Learning-Rate-Free Learning by D-Adaptation |
-| dog | 2302.12022v3 | DoG is SGD's Best Friend: A Parameter-Free Dynamic Step Size Schedule |
-| prodigy | 2306.06101v4 | Prodigy: An Expeditiously Adaptive Parameter-Free Learner |
-| adamg | 2405.04376v3 | Towards Reliability of Parameter-free Optimization (AdamG) |
-| schedule_free | 2405.15682v4 | The Road Less Scheduled |
-| convex_schedules | 2501.18965v2 | The Surprising Agreement Between Convex Optimization Theory and Learning-Rate Scheduling |

@@ -41,7 +41,7 @@ def measure(graph, derivation, rules, ratios, steps, seed, base_lr, base_eps):
     gen = torch.Generator(device="cuda").manual_seed(1234)
     tokens = torch.randint(0, BASE["vocab"], (BATCH, SEQ), device="cuda", generator=gen)
     targets = torch.randint(0, BASE["vocab"], (BATCH, SEQ), device="cuda", generator=gen)
-    opt = torch.optim.Adam(param_groups(model, base_lr, base_eps))
+    opt = torch.optim.Adam(param_groups(model, base_lr, base_eps, base_betas=(0.9, 0.99)))
     with torch.no_grad():
         _, before = model(tokens, record=True)
     for _ in range(steps):

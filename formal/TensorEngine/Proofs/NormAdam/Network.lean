@@ -3,7 +3,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormAdam.IdealPL
 import TensorEngine.Proofs.NormAdam.Run
-import TensorEngine.Proofs.NormLimit.Scale
+import TensorEngine.Proofs.NormLimit.ScaleFn
 
 open MeasureTheory ProbabilityTheory Finset
 

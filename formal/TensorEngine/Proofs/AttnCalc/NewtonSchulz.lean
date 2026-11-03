@@ -1,10 +1,10 @@
 /- Muon's executed Newton–Schulz (`Ops.orthogonalise`, the quintic p(t) = 3.4445 t − 4.7750 t³ + 2.0315 t⁵ applied
    `steps` times to the normalised singular values t = s / (‖s‖₂ + eps)):
 
-   * below the band the orbit is squeezed between two geometric growths:
-       min(3^k t, 17/25) ≤ p^k(t) ≤ min(3.4445^k t, 121/100)   for t ∈ [0, 1]
-     (so a small singular value is multiplied by between 3^k and 3.4445^k, not sent to 1);
-   * explicit step count: k steps with 3^k t_min ≥ 17/25 put every t ∈ [t_min, 1] in the band [17/25, 121/100];
+   * below the band the orbit is squeezed between two geometric growths (g = 321/100, `Updates.nsPoly_iterate_growth`):
+       min(g^k t, 17/25) ≤ p^k(t) ≤ min(3.4445^k t, 121/100)   for t ∈ [0, 1]
+     (so a small singular value is multiplied by between g^k and 3.4445^k, not sent to 1);
+   * explicit step count: k steps with g^k t_min ≥ 17/25 put every t ∈ [t_min, 1] in the band [17/25, 121/100];
    * executed output: ‖orthogonalise(g)‖_F² lies between (17/25)² · #{i : s_i > 0, s_i ≥ t_min (‖s‖₂ + eps)} and
      (121/100)² · #{i : s_i ≠ 0};
    * the normalisation: s_i ≥ t_min (√r s_max + eps) implies s_i ≥ t_min (‖s‖₂ + eps) (the honest condition: it
@@ -43,18 +43,18 @@ lemma nsPoly_iterate_le_lin (k : ℕ) {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 /
 
 /-- Two-sided orbit bound below and in the band, t ∈ [0, 1]. -/
 theorem ns_orbit (k : ℕ) (t : ℝ) (h0 : 0 ≤ t) (h1 : t ≤ 1) :
-    min (3 ^ k * t) (17 / 25) ≤ nsPoly^[k] t ∧
+    min ((321 / 100) ^ k * t) (17 / 25) ≤ nsPoly^[k] t ∧
       nsPoly^[k] t ≤ min ((34445 / 10000) ^ k * t) (121 / 100) := by
-  obtain ⟨hlo, hhi⟩ := nsPoly_iterate h0 (by linarith) k
+  obtain ⟨hlo, hhi⟩ := nsPoly_iterate_growth h0 (by linarith) k
   exact ⟨hlo, le_min (nsPoly_iterate_le_lin k h0 (by linarith)) hhi⟩
 
-/-- Explicit step count: if 3^k t_min ≥ 17/25, every t ∈ [t_min, 1] ends in the band after k steps. -/
-theorem ns_band_steps (k : ℕ) (tmin t : ℝ) (hmin : 0 < tmin) (hk : 17 / 25 ≤ 3 ^ k * tmin)
+/-- Explicit step count: if (321/100)^k t_min ≥ 17/25, every t ∈ [t_min, 1] ends in the band after k steps. -/
+theorem ns_band_steps (k : ℕ) (tmin t : ℝ) (hmin : 0 < tmin) (hk : 17 / 25 ≤ (321 / 100) ^ k * tmin)
     (ht : tmin ≤ t) (h1 : t ≤ 1) :
     17 / 25 ≤ nsPoly^[k] t ∧ nsPoly^[k] t ≤ 121 / 100 := by
-  obtain ⟨hlo, hhi⟩ := nsPoly_iterate (t := t) (by linarith) (by linarith) k
+  obtain ⟨hlo, hhi⟩ := nsPoly_iterate_growth (t := t) (by linarith) (by linarith) k
   refine ⟨le_trans (le_min ?_ le_rfl) hlo, hhi⟩
-  have : (3 : ℝ) ^ k * tmin ≤ 3 ^ k * t := mul_le_mul_of_nonneg_left ht (by positivity)
+  have : ((321 : ℝ) / 100) ^ k * tmin ≤ (321 / 100) ^ k * t := mul_le_mul_of_nonneg_left ht (by positivity)
   linarith
 
 lemma nsPoly_iterate_zero (k : ℕ) : nsPoly^[k] 0 = 0 := Function.iterate_fixed nsPoly_zero k
@@ -92,10 +92,11 @@ theorem ns_normalisation {r : ℕ} (s : Fin r → ℝ) (hs : ∀ i, 0 ≤ s i) (
   linarith
 
 /-- The executed `orthogonalise` with k steps: its squared Frobenius norm Σ_i p^k(t_i)² lies between
-    (17/25)² · #{i : s_i > 0, s_i ≥ t_min (‖s‖₂ + eps)} and (121/100)² · #{i : s_i ≠ 0}, when 3^k t_min ≥ 17/25. -/
+    (17/25)² · #{i : s_i > 0, s_i ≥ t_min (‖s‖₂ + eps)} and (121/100)² · #{i : s_i ≠ 0}, when
+    (321/100)^k t_min ≥ 17/25. -/
 theorem ns_executed_frobenius (m n r k : ℕ) (eps tmin : ℝ) (U : Matrix (Fin m) (Fin r) ℝ) (s : Fin r → ℝ)
     (V : Matrix (Fin n) (Fin r) ℝ) (hU : Uᵀ * U = 1) (hV : Vᵀ * V = 1) (hs : ∀ i, 0 ≤ s i)
-    (heps : 0 ≤ eps) (hmin : 0 < tmin) (hk : 17 / 25 ≤ 3 ^ k * tmin) :
+    (heps : 0 ≤ eps) (hmin : 0 < tmin) (hk : 17 / 25 ≤ (321 / 100) ^ k * tmin) :
     (17 / 25) ^ 2 * (∑ i, if 0 < s i ∧ tmin * (Real.sqrt (∑ i', s i' ^ 2) + eps) ≤ s i then (1 : ℝ) else 0)
         ≤ ∑ a, ∑ b, (Matrix.of (Ops.orthogonalise k eps (Matrix.of.symm (U * Matrix.diagonal s * Vᵀ)))) a b ^ 2 ∧
       ∑ a, ∑ b, (Matrix.of (Ops.orthogonalise k eps (Matrix.of.symm (U * Matrix.diagonal s * Vᵀ)))) a b ^ 2

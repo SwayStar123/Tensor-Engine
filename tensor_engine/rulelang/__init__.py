@@ -154,8 +154,7 @@ class Fail(Expr):
 @dataclass(frozen=True, eq=False)
 class Require(Expr):
     """``ctx.require_le(term, bound, why)`` for every term of e (no terms of its own); ``why`` may name {kind}, {name}.
-    Lean, which reads exact exponents, requires each term of e - bound to be O(1) (no rule it reads has a bound yet:
-    residual's grown-map row is on a channel it does not have)."""
+    Lean reads no bound (residual's bounded grown-map row is on a channel Lean does not have): its generator raises."""
     e: Expr
     why: str
     bound: Expr = Unit()        # one term
@@ -211,6 +210,27 @@ class Acting(Expr):
 class Do(Expr):
     effect: Expr                # evaluated for its effects, then the value of `then`
     then: Expr
+
+
+@dataclass(frozen=True, eq=False)
+class Under(Expr):
+    """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
+    count of the sum they are statements about, if they are. Lean reads ``e``: its model states no assumptions."""
+    stated: tuple
+    e: Expr
+    over: Expr | None = None
+
+
+@dataclass(frozen=True, eq=False)
+class OnTestedInput(Expr):
+    """The `UpdateGains` ``e`` acting on its tested input: it reads the tested-use conditions of its structure
+    (`rules.tested_use_stated`), ``routed`` where its positions are a routed member's M. Lean reads ``e``."""
+    e: Expr
+    routed: Cond | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.e, UpdateGains):
+            raise TypeError(f"OnTestedInput over {type(self.e).__name__}: not an UpdateGains")
 
 
 @dataclass(frozen=True, eq=False)

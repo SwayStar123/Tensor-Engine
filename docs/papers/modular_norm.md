@@ -147,7 +147,6 @@ SGD momentum $\beta=0.9$; Adam $\beta_1=0.9$, $\beta_2=0.99$; no weight decay; l
 - **Comparison with nanoGPT** [appD:39-79, `fig:nanogpt-vs-modular`]: Adam on nanoGPT (Gaussian init) vs Adam and normed Adam on the paper's GPT (modulaGPT); even without normed updates, the paper's architecture with orthogonal init "transferred learning rate better" than nanoGPT.
 - **Context length** [appD:121-130, `fig:gpt-owt-context`]: GPTs of various context lengths with normed Adam on OpenWebText: learning rate "transferred quite well across context length".
 - **Overhead** [appA:59-62]: width-64 ResMLP, 8 blocks, block depth 2, 10k steps, CIFAR-10, 3 seeds: $101\pm1$ s without normalization, $124\pm1$ s with; about 23% overhead.
-- **Prodigy remark** [05-discussion:17]: they tested the Adam version of Prodigy: "performs well at small scales"; "Prodigy will always break at large enough widths, since it requires a lower bound ($d_0$) on Adam's initial learning rate; Yang et al. 2021 showed that no such lower bound exists"; suggested fix: rebuild Prodigy on top of Modula.
 - Tuned/base hyperparameters recorded: masses above; ResMLP $m\sim1$ (best 0.5 in `fig:mass`), ResNet $m\sim20$, GPT $m\sim5$; learning rates are read from the sweep figures (PDFs; values not in the TeX).
 
 ## 8. Reference code pointers

@@ -9,9 +9,9 @@ import pytest
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
-                                  LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE)
+                                  LINEAR_INIT_FORWARD, NEWTON_SCHULZ_BAND, SIGN_UPDATE_COHERENCE)
 from tensor_engine.exponents import ONE
-from tests.patching import patch_claim
+from tests.patching import patch_claim, with_constants
 
 # fans and position counts over one or several axes (incl. crossovers where neither term dominates)
 FANS = [Mono.of(width=1), Mono.of(width=2), Mono.of(width=1, heads=1), Mono.of(width="1/2", depth=1), ONE]
@@ -152,3 +152,37 @@ def test_executed_adam_fixed_direction_is_a_scaled_sign_update():
         u = torch.nan_to_num(u, nan=0.0)
         assert torch.allclose(u, expected, rtol=1e-9, atol=1e-12)
         assert torch.allclose(linear(x, u, 1, 1, 0.3), rho * linear(x, torch.sign(G), 1, 1, 0.3), rtol=1e-9, atol=1e-12)
+
+
+def test_newton_schulz_band_holds_for_the_scalar_quintic():
+    """Both halves of `newton_schulz_band` on a grid of the scalar 5-step polynomial (the executed coefficients, not the
+    matrix op): [delta, 1] lands in [lo, hi],
+    and p^5(t) >= min(g^5 t, lo) on [0, hi]; delta sits below the linear crossover a^-5."""
+    import numpy as np
+    from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial
+    delta, lo, hi, g = (float(NEWTON_SCHULZ_BAND.value(k)) for k in ("delta", "lo", "hi", "growth"))
+    k = NEWTON_SCHULZ_STEPS
+    assert k >= 5 and delta <= NEWTON_SCHULZ[0] ** -k
+    band = newton_schulz_polynomial(np.linspace(delta, 1, 200001))
+    assert band.min() >= lo and band.max() <= hi
+    t = np.linspace(0, hi, 200001)
+    assert (newton_schulz_polynomial(t) >= np.minimum(g ** k * t, lo)).all()
+
+
+def test_newton_schulz_band_drives_spectrum_status_and_the_stated(monkeypatch):
+    """`spectrum_status`'s band and the saturated-branch assumption Muon reports read `newton_schulz_band`."""
+    import numpy as np
+    from tensor_engine import newton_schulz
+    from tensor_engine.calculus import Orthogonal, orthogonal_saturated_branch
+    flat = np.full(4, 0.5)                                   # rank 4: p^5(1/2) = 0.765, inside [17/25, 121/100]
+    assert newton_schulz.spectrum_status(flat).polar_like
+    shipped = orthogonal_saturated_branch()
+    assert "delta = 1/500" in shipped.statement and "r <= delta^-2 = 250000" in shipped.statement
+    assert shipped.consequence == ("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap")
+    changed = with_constants(NEWTON_SCHULZ_BAND, delta=F(1, 100), lo=F(4, 5))
+    patch_claim(monkeypatch, newton_schulz, "NEWTON_SCHULZ_BAND", changed)
+    assert not newton_schulz.spectrum_status(flat).polar_like
+    patched = orthogonal_saturated_branch()
+    assert "delta = 1/100" in patched.statement and "[4/5, 121/100]" in patched.statement
+    assert "r <= delta^-2 = 10000" in patched.statement
+    assert patched in Orthogonal().assumes and shipped not in Orthogonal().assumes

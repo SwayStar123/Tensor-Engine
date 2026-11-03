@@ -1,4 +1,5 @@
 import copy
+import functools
 from dataclasses import fields, is_dataclass
 from fractions import Fraction
 import math
@@ -26,14 +27,58 @@ from experiments.prenorm_depth_alpha import (
 )
 from tensor_engine.torch_model import param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tests.cached import copied
+
+
+_derive_gained = experiment._gained_derivation
+_derive_external = experiment._external_derivation
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _share_derivations():
+    """The cases rebuild a few identical derivations; share them as copies (no test here patches a derivation)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(experiment, "_gained_derivation", copied(_derive_gained))
+        patch.setattr(experiment, "_external_derivation", copied(_derive_external))
+        yield
+
+
+def _observed(graph, derivation):
+    return repr((derivation.issues, derivation.forward, derivation.delta, derivation.grad, derivation.stated,
+                 derivation.params, derivation.scales, derivation.factors, derivation.assumptions,
+                 [op.output.name for op in graph.ops]))
+
+
+@pytest.mark.parametrize("fresh, args, others", [
+    (_derive_gained, {"alpha": 0.5}, [{"alpha": 0.75}]),
+    (_derive_external, {"final_norm": False, "rms_eps": 0.1, "init_independent_of_depth": True},
+     [{"final_norm": True, "rms_eps": 0.1, "init_independent_of_depth": True},
+      {"final_norm": False, "rms_eps": 0.2, "init_independent_of_depth": True},
+      {"final_norm": False, "rms_eps": 0.1, "init_independent_of_depth": False}]),
+])
+def test_shared_derivations_equal_fresh_ones_and_follow_every_argument(fresh, args, others):
+    calls = []
+
+    @copied
+    @functools.wraps(fresh)
+    def shared(**bound):
+        calls.append(bound)
+        return fresh(**bound)
+
+    first, second = shared(**args), shared(**args)
+    assert calls == [args]
+    assert first[0] is not second[0] and first[1] is not second[1]
+    assert _observed(*first) == _observed(*second) == _observed(*fresh(**args))
+    for other in others:
+        shared(**other)
+    assert calls == [args, *others]
 
 
 def _reference_kappas():
     """Direct definition of the two coherence channels for a tiny fixed case."""
     model, x = build_case(0.5, 3, 3, 19)
     optimizer = EngineOptimizer(
-        param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM),
-        betas=(0.9, 0.99),
+        param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99)),
     )
 
     def block_output(selected_model, layer, value):
@@ -135,7 +180,8 @@ def test_imposed_alpha_reaches_derived_and_executed_rules(alpha, lr_depth, eps_d
 
 def test_gained_experiment_uses_engine_groups_and_exact_split():
     model, _ = build_case(0.5, 64, 16, 0)
-    expected = {group["name"]: group for group in param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM)}
+    expected = {group["name"]: group for group in param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM,
+                                                               base_betas=(0.9, 0.99))}
     executed = {group["name"]: group for group in _groups(model, 16, 0.5, "engine")}
     assert executed.keys() == expected.keys()
     for name in expected:
@@ -288,7 +334,7 @@ def _snapshot_changes(baseline, changed):
             "parameters.ln_f__0", "rules.ln_f",
             # The added slow-memory Adam group carries its derived pair of beta clocks.
             *(f"groups.ln_f__0.{field}" for field in (
-                "params", "name", "lr", "eps", "betas", "transform", "direction", "side",
+                "params", "name", "lr", "eps", "betas", "weight_decay", "transform", "direction", "side",
                 "sphere", "per", "step", "group_ndim", "out_ndim",
             )),
         }),

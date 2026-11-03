@@ -186,7 +186,7 @@ ATTENTION_T_STEPS_LIMIT = Claim(
                "independent Gaussians (limit 0). So the engine's maximal-update envelope for W_Q / W_K is not attained "
                "at step 1, because this alignment coefficient dP_0 vanishes (feature learning in attention is delayed "
                "by one step); W_V / W_O attain theirs at step 0. Not covered: S → ∞, trained embeddings (frozen here), several heads; Adam: "
-               "`attention_adam_limit` (every S, T and Lipschitz loss, under `Prog.Reg` only)."),
+               "`attention_adam_limit` (every S, T and loss with Lipschitz ℓ', under `Prog.Reg` only)."),
     terms=(),
     lean_identity="""
 ∀ {S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ), (∀ p, Programs.GenX.Lip (dl p)) →

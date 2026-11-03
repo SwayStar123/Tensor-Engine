@@ -88,7 +88,7 @@ theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => 
       (run c (init c T Ws) t).U (run c (init c T Ws) t).v x0) L) : ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n => netLawD 2 n {θ | ε ≤ |netOut c.act (run c (networkState θ) t).W (run c (networkState θ) t).U
         (run c (networkState θ) t).v x0 - L|}) atTop (𝓝 0) := by
-  refine netLaw_tendsto_cols (by unfold K; omega)
+  refine netLaw_tendsto_cols (by unfold K; omega) (matsLaw_readsNet _)
     (fun n θ => netOut c.act (run c (networkState θ) t).W (run c (networkState θ) t).U (run c (networkState θ) t).v x0)
     (fun n => ?_) (fun n θ z => run_out_replace_second c θ z t)
     (fun n Ws i k => aA c T Ws i k)
@@ -103,7 +103,7 @@ theorem avg_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ) {f : (Fin D → ℝ)
     (h : ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n) L) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n
       {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n - L|}) atTop (𝓝 0) :=
-  netLaw_tendsto_avg_cols (by unfold K; omega)
+  netLaw_tendsto_avg_cols (by unfold K; omega) (matsLaw_readsNet _)
     (fun n θ d i => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i)
     (fun n d i => measurable_stateQ c ha hd hl (sel d).2 (sel d).1 i)
     (fun n θ z => funext fun d => funext fun i => stateQ_replace_second c θ z (sel d).2 (sel d).1 i) hf

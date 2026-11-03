@@ -21,20 +21,26 @@ execution half of its primitive (`tensor_engine.primitives`); the repeated block
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Mapping
 
 import torch
 import torch.nn.functional as F
 
+from .exponents import Mono
 from .graph import Graph, Op, Tensor
-from .init_law import InitLaw
-from .norm_ball import is_column_lookup, renorm
+from .init_law import ENTRY_KURTOSIS, InitLaw
+from .norm_ball import applies_ball, renorm
 from .parameterize import Rule
 from . import roles
 from . import torch_ops as ops
+from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
+from .provenance import correlated_operands, init_provenance
+from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
 
@@ -94,8 +100,8 @@ class GraphModel(torch.nn.Module):
         ``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
         carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
         width dependence into the multiplier too); with ``seq_len``, the ops with a unit-scaling constant
-        (activations, attention's average) are also divided by their theoretical init RMS for unit inputs
-        (`constants.py`), so every tensor starts at unit scale."""
+        (activations, attention's average) and the own-row uses (`own_rows`) are also divided by their theoretical
+        init RMS (`unit_op_scales`), so every tensor starts at unit scale."""
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
@@ -136,7 +142,9 @@ class GraphModel(torch.nn.Module):
         self.factors = {} if derivation is None else {
             name: m.value(shape.ratios) for name, m in derivation.factors.items()
         }
+        self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
+        self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
@@ -147,20 +155,17 @@ class GraphModel(torch.nn.Module):
             if op.param is not None:
                 self.first_use.setdefault(op.param.name, op)
         self.params = _Params()
-        for op in graph.ops:
-            if op.param is None:
-                continue
-            copies = shape.blocks(graph, self.in_block[op]) if op in self.in_block else 1
-            for layer in range(copies):
-                key = self._key(op, layer)
-                if key not in self.params:   # shared parameters are created at their first use
-                    self.params[key] = self._init(op)
+        for key, value in self.initial_params().items():
+            self.params[key] = value
         if unit and seq_len is not None:
             self.op_scale = self.unit_op_scales(seq_len)
         # ops whose largest |output| per feature coordinate (e.g. per head) training forwards record, (op, layer) ->
         # tensor over the output's feature dims (`score_clip.ScoreClip` adds its scores and reads them after a step)
         self.track: set[Op] = set()
         self.tape: list | None = None       # a list: each executed (op, layer, inputs, output) is appended (`liveness`)
+        # (tensor name, layer) -> a zero tensor added to that output: the loss's gradient with respect to it is the
+        # output's, where retain_grad is unavailable (under torch.func transforms: `validate.measure_signals_batched`)
+        self.probes: dict[tuple[str, int], torch.Tensor] = {}
         self.output_max: dict[tuple[Op, int], torch.Tensor] = {}
 
     @property
@@ -174,7 +179,8 @@ class GraphModel(torch.nn.Module):
                            dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
                            ratios=self.shape.ratios, position_extents=self.graph.position_extents,
                            constant=self.numeric_constant,
-                           buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law)
+                           buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
+                           factor_scale=self.factor_scale)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -211,6 +217,48 @@ class GraphModel(torch.nn.Module):
         return self.blocks[stream].residuals * self.shape.base_depth[stream]
 
     # ----- init-time scale theory ---------------------------------------------------------------
+    @cached_property
+    def correlated(self) -> dict:
+        """The ops reading correlated operands as independent (`provenance.correlated_operands`) by output name, with
+        their records: every constant read from their independence rejects."""
+        out = {}
+        for c in correlated_operands(self.graph, self.derivation_init)[0]:
+            out.setdefault(c.op, []).append(c)
+        return out
+
+    @cached_property
+    def scalar_maps(self) -> dict[str, ScalarMap]:
+        """The ops of `correlated` whose output is a scalar function of one zero-mean Gaussian tensor in their own block
+        (`scalar_maps.scalar_maps`), by output name: their init moments are computed under its Gaussian law."""
+        return scalar_maps(self.graph, init_provenance(self.graph, self.derivation_init), self.correlated)
+
+    def _dependent(self, op: Op) -> list:
+        """The records of `correlated` that ``op``'s init moment reads (a sum needs only E[a b] = 0)."""
+        found = self.correlated.get(op.output.name, ())
+        return [c for c in found if not (c.uncorrelated and of(op).dependence(op).sum)]
+
+    @cached_property
+    def own_rows(self) -> dict[str, OwnRow]:
+        """The linear uses reading their weight's own rows (`own_rows.own_rows`), by output name; their moment reads the
+        init law's fourth moment, of independent entries only."""
+        rows = own_rows(self.graph, init_provenance(self.graph, self.derivation_init))
+        law = f"its rows are drawn by the {self.init_law.value} law, whose entries are not independent"
+        return {name: row if row.missing or self.init_law in ENTRY_KURTOSIS else replace(row, missing=law)
+                for name, row in rows.items()}
+
+    @cached_property
+    def unpredicted(self) -> dict[str, str]:
+        """Why each op whose init moment has no rule has none, by output name: dependent operands (not a `scalar_maps`
+        op) through its first dependent record, or an own-row use whose coefficient `own_rows` does not derive.
+        `predicted_rms` rejects them."""
+        ops = (self.graph.tensors[name].producer for name in self.correlated if name not in self.scalar_maps)
+        out = {op.output.name: found[0].refusal("init moment") for op in ops if (found := self._dependent(op))}
+        for name, row in self.own_rows.items():
+            out.pop(name, None)
+            if row.missing:
+                out[name] = row.refusal()
+        return out
+
     def weight_std(self, op: Op) -> float:
         """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
         return weight_std(op, self.ctx)
@@ -220,26 +268,47 @@ class GraphModel(torch.nn.Module):
                       inputs: Mapping[str, float] | None = None):
         """RMS of every tensor at init (block tensors per layer), from the rules and the constants of
         `constants.py`, under their stated assumptions (Gaussian pre-activations, independent product
-        inputs, i.i.d. scores). Each tensor also carries its cross-position correlation rho, which
-        attention and non-zero-mean nonlinearities create and later layers inherit. One-hot token
-        inputs select one embedding row, so an embedding's output RMS is its weight std;
-        ``input_rho``: the chance two positions hold the same token (default 1/vocab, random tokens).
-        ``unit_inputs``: every op sees unit-RMS, uncorrelated inputs (unit scaling's op constants).
-        ``make_unit``: set the output scale (per layer) of each op with a unit-scaling constant so its
-        predicted output is exactly unit (unit scaling's op constants). ``batch``: the sequences (needed by a
-        reduction over the batch axis). ``inputs``: the stated mean square of dense graph inputs, by name (default
-        1, `torch_ops.ENCODINGS`), the same at every position.
+        inputs or a scalar function of one tensor (`scalar_maps`), a use reading its weight's own rows (`own_rows`),
+        i.i.d. scores). Each tensor also carries its cross-position correlation rho, which attention and non-zero-mean
+        nonlinearities create and later layers inherit. One-hot token inputs select one embedding row, so an
+        embedding's output RMS is its weight std; ``input_rho``: the chance two positions hold the same token (default
+        1/vocab, random tokens).
+        ``unit_inputs``: every op sees unit-RMS, uncorrelated inputs (unit scaling's op constants); an op that is a
+        scalar function of one tensor (`scalar_maps`) sees that tensor so.
+        ``make_unit``: set the output scale (per layer) of each op with a unit-scaling constant, and of each own-row
+        use not already set (`unit_op_scales`), so its predicted output is exactly unit (unit scaling's op constants).
+        ``batch``: the sequences (needed by a reduction over the batch axis). ``inputs``: the stated mean square of
+        dense graph inputs, by name (default 1, `torch_ops.ENCODINGS`), the same at every position.
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
         ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={})
         state: dict[Tensor, Moments] = {}
+        own: dict[Tensor, dict[Op, float]] = {}        # each tensor's coefficient on an own-row source's output
         out: dict[str, list] = {}
 
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
-            y = of(op).predict(op, xs, ctx)
-            if make_unit and of(op).unit_constant and y[0] > 0:
+            if op.output.name in self.unpredicted:
+                raise NotImplementedError(self.unpredicted[op.output.name])
+            row = self.own_rows.get(op.output.name)
+            scalar = self.scalar_maps.get(op.output.name)
+            if row is not None:
+                if unit_inputs:
+                    raise NotImplementedError(f"{op.output.name}: its init moment reads its input's own component "
+                                              "(`own_rows`), which unit inputs do not carry")
+                c = own.get(op.inputs[0], {}).get(row.source, 0.0)
+                y = row.moments(xs[0], c, state[row.source.inputs[0]], self.init_law, ctx)
+            elif scalar is None or not self._dependent(op):
+                y = of(op).predict(op, xs, ctx)
+            else:
+                z = (1.0, 0.0) if unit_inputs else state[scalar.source]
+                y = scalar.moments(z, ctx, lambda o: 1.0 if o is op else
+                                   self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
+            fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
+            if make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed:
                 self.op_scale[(op, layer)] = 1.0 / y[0]
-            y = (y[0] * self.op_scale.get((op, layer), 1.0), y[1])
+            factor = self.op_scale.get((op, layer), 1.0)
+            own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
+            y = (y[0] * factor, y[1])
             state[op.output] = y
             out.setdefault(op.output.name, []).append(y if with_rho else y[0])
 
@@ -253,15 +322,55 @@ class GraphModel(torch.nn.Module):
                         else ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho))
         if stated:
             raise ValueError(f"no graph input named {sorted(stated)}")
-        self._walk(run, state)
+        self._walk(run, state, own)
         return out
 
+    def _own(self, op: Op, xs: list, y: Moments, own: dict, ctx) -> dict[Op, float]:
+        """``op``'s output's coefficients on the own-row sources' outputs (`own_rows`) from its inputs' (``own``). An op
+        with no own rule drops them: its output is even in the own key (c = 0), or reaches no own-row use (whose paths
+        `own_rows` checks)."""
+        if any(row.source is op for row in self.own_rows.values()):
+            return {op: 1.0}
+        ins = [own.get(t, {}) for t in op.inputs]
+        sources = set().union(*ins)
+        rule = of(op).own_gains(op) if sources else None
+        if rule is None or rule.inexact:
+            return {}
+        gains = rule.gains([x[0] for x in xs], y[0], OwnNumbers(ctx))
+        return {s: sum(g * c.get(s, 0.0) for g, c in zip(gains, ins) if g is not None) for s in sources}
+
     def unit_op_scales(self, seq_len: int) -> dict[tuple[Op, int], float]:
-        """Unit scaling's op constants: divide the output of each op with a unit-scaling constant (per layer)
-        by its predicted init RMS, correlations across positions included, so it starts at unit scale."""
+        """Unit scaling's op constants: divide the output of each op with a unit-scaling constant (per layer) by its
+        predicted init RMS, correlations across positions included, so it starts at unit scale. A derived own-row use
+        (`own_rows`), whose base gain reads a CLT sum, is divided by its predicted RMS with the axes its derived
+        multiplier carries held at the base: its constant does not repeat what that multiplier already scales (the
+        width; not a depth the multiplier does not carry, which the constant then absorbs)."""
         self.op_scale = {}
+        derived = [row.target for row in self.own_rows.values() if row.missing is None]
+        if derived:
+            carried = set().union(*(self._multiplier_scale(op).axes for op in derived))
+            with self._base_shape(carried):
+                self.predicted_rms(seq_len, make_unit=True)
+            self.op_scale = {key: value for key, value in self.op_scale.items()
+                             if key[0].output.name in self.own_rows}
         self.predicted_rms(seq_len, make_unit=True)
         return self.op_scale
+
+    def _multiplier_scale(self, op: Op) -> Mono:
+        """How the derived multiplier of a use grows (its parameter's rule times its fused factor)."""
+        rule = self.rules.get(op.param.name)
+        return self.factor_scale(op) + (rule.multiplier if rule is not None else Mono())
+
+    @contextmanager
+    def _base_shape(self, axes: set[str]):
+        """For the duration, the ratios of ``axes`` at 1 (the base) and every derived factor re-evaluated."""
+        shape, factors = self.shape, self.factors
+        self.shape = replace(shape, ratios={a: 1.0 if a in axes else r for a, r in shape.ratios.items()})
+        self.factors = {name: m.value(self.shape.ratios) for name, m in self.factor_scales.items()}
+        try:
+            yield
+        finally:
+            self.shape, self.factors = shape, factors
 
     @staticmethod
     def key(name: str, layer: int) -> str:
@@ -280,6 +389,20 @@ class GraphModel(torch.nn.Module):
         scale = self._init_scale(op)
         value = torch.zeros(shape) if scale is None else of(op).init(op, shape, scale, self.ctx)
         return torch.nn.Parameter(value, requires_grad=op.param.trainable)
+
+    def initial_params(self) -> dict[str, torch.nn.Parameter]:
+        """Every stored parameter at a fresh engine init (`_init`), drawn in graph order from the global RNG; a shared
+        parameter at its first use."""
+        params = {}
+        for op in self.graph.ops:
+            if op.param is None:
+                continue
+            copies = self.shape.blocks(self.graph, self.in_block[op]) if op in self.in_block else 1
+            for layer in range(copies):
+                key = self._key(op, layer)
+                if key not in params:
+                    params[key] = self._init(op)
+        return params
 
     def use_multiplier(self, op: Op) -> float:
         """The forward multiplier of one use of a parameter: its rule's, times the use's base gain under unit
@@ -307,6 +430,10 @@ class GraphModel(torch.nn.Module):
             value = of(op).base_factor(op, self.factors[op.output.name], self.ctx)
         return op.attrs.get("base_factor", 1.0) * value
 
+    def factor_scale(self, op: Op) -> Mono:
+        """How `factor` grows: the fixed factor's scale, or the derived one's."""
+        return op.factor if op.factor is not None else self.factor_scales[op.output.name]
+
     def numeric_constant(self, op: Op, attribute: str) -> float:
         """An executed numeric attribute at this shape, relative to its value in the base graph."""
         value = op.attrs[attribute]
@@ -314,9 +441,9 @@ class GraphModel(torch.nn.Module):
         return value if derived is None else value * derived[0].value(self.shape.ratios)
 
     # ----- execution ----------------------------------------------------------------------------
-    def _walk(self, run, values: dict) -> None:
+    def _walk(self, run, *values: dict) -> None:
         """Call ``run(op, layer)`` for every op in order, each stream's block once per layer; the next block
-        reads the previous block's output as its stream (``values``: the per-tensor state)."""
+        reads the previous block's output as its stream (``values``: the per-tensor states)."""
         done: set[Op] = set()
         for op in self.graph.ops:
             if op in done:
@@ -326,7 +453,8 @@ class GraphModel(torch.nn.Module):
                 for layer in range(self.shape.blocks(self.graph, self.in_block[op])):
                     for block_op in block.ops:
                         run(block_op, layer)
-                    values[block.stream] = values[block.output]
+                    for state in values:
+                        state[block.stream] = state[block.output]
                 done.update(block.ops)
             else:
                 run(op, 0)
@@ -375,13 +503,15 @@ class GraphModel(torch.nn.Module):
         xs = [values[t] for t in op.inputs]
         w = None
         if op.param is not None:
-            if op.param.ball is not None and is_column_lookup(op):
+            if applies_ball(op):
                 renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
             w = self.used_parameter(op, layer)
         ctx = replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer))
         out = of(op).run(op, xs, w, ctx)
         if (op, layer) in self.op_scale:
             out = out * self.op_scale[(op, layer)]
+        if (op.output.name, layer) in self.probes:
+            out = out + self.probes[op.output.name, layer]
         values[op.output] = out
         if self.tape is not None:
             self.tape.append((op, layer, xs, out))
@@ -395,8 +525,7 @@ class GraphModel(torch.nn.Module):
 
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
-                 base_weight_decay: float | None = None,
-                 base_betas: tuple[float, float] = (0.9, 0.99)) -> list[dict]:
+                 base_weight_decay: float | None = None, *, base_betas: tuple[float, float]) -> list[dict]:
     """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
     ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an
     engine ``optimizer`` descriptor, also how it is updated, for `torch_optim.EngineOptimizer`."""

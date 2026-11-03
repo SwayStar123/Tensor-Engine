@@ -7,8 +7,6 @@ from torch import nn
 from tensor_engine.assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
 from tensor_engine.calculus import Elementwise, Identity, transform_named
 from tensor_engine.probes import (
-    NoiseScaleEstimate,
-    OnlineNoiseScale,
     attention_effective_keys,
     capture_gradients,
     effective_positions,
@@ -31,11 +29,6 @@ def _mccandlish(gradients, diagonal, b=1):
     big = float((mean.square() * diagonal).sum())
     total = b * n
     return (total * big - b * small) / (total - b), b * total * (small - big) / (total - b)
-
-
-def _estimate(signal, noise, variances=(0.5, 2.0, 0.1)):
-    ratio = noise / signal if signal > 0 else math.inf
-    return NoiseScaleEstimate(ratio, signal, noise, math.nan, 1, 4, *variances)
 
 
 def test_capture_from_real_forward_backward_and_groups():
@@ -120,7 +113,7 @@ def test_engine_optimizer_adam_metric_is_bias_corrected():
     torch.manual_seed(0)
     model = nn.Linear(4, 3, bias=False).double()
     weight = model.weight
-    optimizer = EngineOptimizer([{"params": [weight], "lr": 0.1, "direction": "adam"}], betas=(0.9, 0.99))
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [weight], "lr": 0.1, "direction": "adam"}])
     for _ in range(5):
         weight.grad = torch.randn_like(weight)
         optimizer.step()
@@ -158,7 +151,7 @@ def test_non_diagonal_or_nonlinear_transforms_are_refused(direction):
 
 def test_engine_optimizer_muon_is_refused():
     model = nn.Linear(2, 2, bias=False)
-    optimizer = EngineOptimizer([{"params": [model.weight], "lr": 0.1, "direction": "muon"}])
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [model.weight], "lr": 0.1, "direction": "muon"}])
     gradients = [{model.weight: torch.eye(2)}, {model.weight: torch.ones(2, 2)}]
     with pytest.raises(ValueError, match="muon update is not a fixed diagonal quadratic metric"):
         gradient_noise_scale(model, gradients, optimizer)
@@ -184,38 +177,6 @@ def test_adam_metric_needs_state():
     gradients = [{model.weight: torch.ones(1, 2)}, {model.weight: -torch.ones(1, 2)}]
     with pytest.raises(ValueError, match="second-moment state"):
         gradient_noise_scale(model, gradients, optimizer)
-
-
-def test_online_noise_scale_survives_a_negative_signal_estimate():
-    online = OnlineNoiseScale(0.2)
-    for _ in range(5):
-        online.update(_estimate(4.0, 8.0))
-    assert online.noise_scale == pytest.approx(2.0)
-    online.update(_estimate(-1.0, 8.0))      # the ratio of this one estimate is infinite
-    assert math.isfinite(online.noise_scale)
-    assert math.isfinite(online.variance)
-    assert online.noise_scale == pytest.approx(8.0 / (0.8 * 4.0 - 0.2))
-    for _ in range(30):
-        online.update(_estimate(4.0, 8.0))
-    assert online.noise_scale == pytest.approx(2.0, rel=1e-2)
-
-
-def test_online_noise_scale_is_the_ratio_of_the_averages_and_propagates_variance():
-    a = 0.2
-    online = OnlineNoiseScale(a)
-    online.update(_estimate(4.0, 8.0, (0.5, 2.0, 0.1)))
-    first = online.variance
-    assert first == pytest.approx((2.0 + 4.0 * 0.5 - 2 * 2.0 * 0.1) / 16)
-    online.update(_estimate(4.0, 8.0, (0.5, 2.0, 0.1)))
-    # every (co)variance obeys V <- (1-a)^2 V + a^2 V_hat, here (0.64 + 0.04) V
-    assert online.variance == pytest.approx(((1 - a) ** 2 + a**2) * first)
-    online.update(_estimate(2.0, 6.0))
-    assert online.noise_scale == pytest.approx((0.8 * 8.0 + 0.2 * 6.0) / (0.8 * 4.0 + 0.2 * 2.0))
-
-
-def test_online_noise_scale_requires_an_estimate():
-    with pytest.raises(ValueError, match="no estimate"):
-        OnlineNoiseScale().noise_scale
 
 
 def test_effective_positions_known_cases():
@@ -599,3 +560,17 @@ def test_position_beta_follows_the_equicorrelated_sum_model():
     assert position_correlation_beta([torch.tensor([1.0, 0.0]), torch.tensor([-1.0, 0.0])]) == pytest.approx(1.0)
     with pytest.raises(ValueError, match="two positions"):
         position_correlation_beta([torch.ones(3)])
+
+
+def test_optimizer_response_passes_the_weight_to_a_weight_relative_transform():
+    from tensor_engine import LAMB
+    values, signals = torch.tensor([[1.0, 0.0], [1.0, 1.0]]), torch.eye(2)
+    tested, weight = torch.tensor([[1.0, 0.0], [1.0, -1.0]]), torch.full((2, 2), 3.0)
+    state = (values, signals, tested)
+    with pytest.raises(ValueError, match="needs the weight"):
+        optimizer_response_fraction([state], LAMB.transform, betas=(0.0, 0.0), eps=1e-8)
+    result = optimizer_response_fraction([state], LAMB.transform, betas=(0.0, 0.0), eps=1e-8, weight=weight)
+    update = LAMB.transform.execute((signals.T @ values).double(), {}, 1, (0.0, 0.0), 1e-8, weight=weight.double())
+    tested = tested.double()
+    expected = ((tested * update).mean(-1).square().sum() / (tested.square().mean(-1) * update.square().mean(-1)).sum())
+    assert result == pytest.approx(expected.item())

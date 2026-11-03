@@ -10,6 +10,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.graph import Count, Reduction
+from tensor_engine.linear_filter import Filter
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
@@ -28,6 +29,101 @@ from .tp_models import attention_graph, executor_features, mlp_zero_readout, uni
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
 TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+
+
+def test_fast_zero_tangents_keeps_values_shapes_and_the_reference_kernel():
+    """`series._fast_zero_tangents`: nested JVPs (zero tangents of constants and scalars) are bit-identical with it, its
+    Meta add / mul give the reference kernel's shape and dtype, and leaving it restores torch's dispatch table."""
+    from tensor_engine.tp.series import _fast_zero_tangents
+
+    def nested(x, ts):
+        fn = lambda y: y * torch.rsqrt(y.pow(2).mean(-1, keepdim=True) + 1e-6) * 2.0       # noqa: E731
+        for t in ts:
+            fn = lambda *a, f=fn, t=t: torch.func.jvp(f, a, (t,))[1]                           # noqa: E731
+        return fn(x)
+    gen = torch.Generator().manual_seed(0)
+    x, *ts = (torch.randn(5, 7, dtype=torch.float64, generator=gen) for _ in range(5))
+    tables = [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")]
+    reference = nested(x, ts)
+    meta = [torch.empty(shape, dtype=dtype, device="meta") for shape, dtype in
+            [((5, 7), torch.float64), ((7,), torch.float64), ((5, 1), torch.float64), ((), torch.float32),
+             ((1, 7), torch.float32)]]
+    pairs = [(a, b) for a in meta for b in meta]
+    expected = [[(op(a, b).shape, op(a, b).dtype) for a, b in pairs] for op in (torch.add, torch.mul)]
+    with _fast_zero_tangents():
+        assert torch.equal(nested(x, ts), reference)
+        assert [[(op(a, b).shape, op(a, b).dtype) for a, b in pairs] for op in (torch.add, torch.mul)] == expected
+        with pytest.raises(RuntimeError):
+            torch.add(meta[0], torch.empty(3, dtype=torch.float64, device="meta"))
+    assert [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")] == tables
+
+
+def _meta_outcome(op, a, b, **kwargs):
+    try:
+        out = op(a, b, **kwargs)
+    except (RuntimeError, ValueError) as error:
+        return "error", type(error), str(error).splitlines()[0]
+    return out.device, tuple(out.shape), out.stride(), out.dtype
+
+
+def _meta_cases():
+    f32, i64 = torch.float32, torch.int64
+    meta = lambda *shape, dtype=f32: torch.empty(*shape, dtype=dtype, device="meta")     # noqa: E731
+    transposed = meta(4, 3).t()
+    cpu_scalar = torch.tensor(2.0)
+    return {
+        "cpu scalar + meta": (cpu_scalar, meta(3, 4), {}),
+        "meta + cpu scalar": (meta(3, 4), cpu_scalar, {}),
+        "transposed": (transposed, transposed, {}),
+        "transposed + contiguous": (transposed, meta(3, 4), {}),
+        "alpha 2": (meta(3), meta(3), {"alpha": 2}),
+        "alpha 2.5 on ints": (meta(3, dtype=i64), meta(3, dtype=i64), {"alpha": 2.5}),
+        "int alpha on ints": (meta(3, dtype=i64), meta(3, dtype=i64), {"alpha": 2}),
+        "int alpha on floats": (meta(3), meta(3), {"alpha": 2}),
+        "float alpha on floats": (meta(3), meta(3), {"alpha": 0.5}),
+        "float alpha 1.0 on ints": (meta(3, dtype=i64), meta(3, dtype=i64), {"alpha": 1.0}),
+        "broadcast": (meta(5, 1), meta(1, 7), {}),
+        "broadcast scalar": (meta(5, 7), meta(()), {}),
+    }
+
+
+@pytest.mark.parametrize("op, name", [(op, name) for op in (torch.add, torch.mul) for name, (*_, kwargs) in
+                                      _meta_cases().items() if op is torch.add or not kwargs])
+def test_fast_zero_tangents_meta_kernels_match_the_reference_in_device_stride_and_errors(op, name):
+    """`series._fast_zero_tangents`: the shape-only Meta kernel is taken only where it equals the reference kernel."""
+    from tensor_engine.tp.series import _fast_zero_tangents
+    a, b, kwargs = _meta_cases()[name]
+    expected = _meta_outcome(op, a, b, **kwargs)
+    with _fast_zero_tangents():
+        assert _meta_outcome(op, a, b, **kwargs) == expected
+
+
+def test_fast_zero_tangents_mul_by_a_python_scalar_matches_the_reference():
+    from tensor_engine.tp.series import _fast_zero_tangents
+    a = torch.empty(4, 3, device="meta").t()
+    ref = [(out.device, out.stride(), out.dtype) for out in (a * 2.0, 2.0 * a, a + 1.5)]
+    with _fast_zero_tangents():
+        assert [(out.device, out.stride(), out.dtype) for out in (a * 2.0, 2.0 * a, a + 1.5)] == ref
+
+
+def test_nested_fast_zero_tangents_keep_the_outer_registration_until_it_exits():
+    from tensor_engine.tp.series import _fast_zero_tangents
+
+    def dump():
+        return [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")]
+    plain = dump()
+    with _fast_zero_tangents():
+        active = dump()
+        assert active != plain
+        with _fast_zero_tangents():
+            assert dump() == active
+        assert dump() == active                 # the inner exit left the outer registration in place
+    assert dump() == plain
+    with pytest.raises(ZeroDivisionError), _fast_zero_tangents():
+        raise ZeroDivisionError
+    assert dump() == plain
+    with _fast_zero_tangents():
+        assert dump() == active                 # usable again after an exception
 
 
 def test_adam_direction_keeps_the_eps_dominated_limit_with_a_distant_crossover():
@@ -92,7 +188,7 @@ def test_damped_muon_series_is_newton_schulz_at_true_scale(grow, gap):
 
 
 def _damped_hyper(eps):
-    transform = SimpleNamespace(momentum_filter=lambda betas: (1.0, 0.0, 0.0))
+    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)))
     return SimpleNamespace(transform=transform, betas=(0.0, 0.0), eps=eps, lr=Scalar(0.1, Fraction(0)),
                            mult=Scalar(1.0, Fraction(0)))
 
@@ -272,16 +368,25 @@ def test_four_adam_steps_of_a_deep_transformer_match_the_executed_network():
     rules = parameterize(d, ADAM)
     tokens, targets = _tf_data()
     ratios = {"depth": 4.0}
-    lims = [LimitModel(g, d, rules, ADAM, TF_BASE, {"stream": 1}, ratios, base_lr=0.02, virtual=128, sample=32,
-                       seed=s).train(tokens, targets, 4) for s in range(2)]
-    fins = [finite_trace(g, d, rules, ADAM, TF_BASE, {"width": 16.0, **ratios}, tokens, targets, 4,
-                         base_depth={"stream": 1}, base_lr=0.02, seed=s) for s in range(3)]
-    assert all(0 < tr.fill < 0.1 for tr in lims)
-    for name in ("res_attn", "res_mlp"):
-        keys = [(name, layer) for layer in range(4)]
-        lim = math.sqrt(sum((tr.values[4][k] - tr.values[3][k]).value_rms(16) ** 2 for tr in lims for k in keys)
-                        / (2 * 4))
-        fin = math.sqrt(sum(rms(f["values"][4][k] - f["values"][3][k]) ** 2 for f in fins for k in keys) / (3 * 4))
+    names = ("res_attn", "res_mlp")
+
+    def limit_sq(seed):                                             # its own scope: the run is freed on return
+        tr = LimitModel(g, d, rules, ADAM, TF_BASE, {"stream": 1}, ratios, base_lr=0.02, virtual=128, sample=32,
+                        seed=seed).train(tokens, targets, 4)
+        assert 0 < tr.fill < 0.1
+        return {name: [(tr.values[4][(name, layer)] - tr.values[3][(name, layer)]).value_rms(16) ** 2
+                       for layer in range(4)] for name in names}
+
+    def finite_sq(seed):
+        f = finite_trace(g, d, rules, ADAM, TF_BASE, {"width": 16.0, **ratios}, tokens, targets, 4,
+                         base_depth={"stream": 1}, base_lr=0.02, seed=seed)
+        return {name: [rms(f["values"][4][(name, layer)] - f["values"][3][(name, layer)]) ** 2 for layer in range(4)]
+                for name in names}
+    lims, fins = [limit_sq(s) for s in range(2)], [finite_sq(s) for s in range(3)]
+    lim_sq = {name: sum(x for r in lims for x in r[name]) for name in names}
+    fin_sq = {name: sum(x for r in fins for x in r[name]) for name in names}
+    for name in names:
+        lim, fin = math.sqrt(lim_sq[name] / (2 * 4)), math.sqrt(fin_sq[name] / (3 * 4))
         assert abs(fin / lim - 1) < 0.08, (name, fin, lim)
 
 
@@ -428,6 +533,18 @@ def test_zero_init_readout_learns_features_from_step_two():
     }
     assert all("from step 2" in r.verdict for r in bad if r.step == 1)
     assert all("from step 1" in r.verdict for r in bad if r.step == 0)
+
+
+def test_rows_read_from_the_transient_orders_name_their_assumption():
+    """A "TP smaller" row annotated with the engine's order (`onset.orders`) rests on `TRANSIENT_PROPAGATION`; a run
+    whose rows read none of them names nothing."""
+    from tensor_engine.onset import TRANSIENT_PROPAGATION
+
+    rows = _verdicts(mlp_zero_readout(), SGD, MLP_BASE, lr=0.5)
+    annotated = [r for r in rows if r.verdict.startswith("TP smaller") and "engine" in r.verdict]
+    assert annotated and all(r.note == TRANSIENT_PROPAGATION.name for r in annotated)
+    assert all(TRANSIENT_PROPAGATION.name not in r.note for r in rows if r not in annotated)
+    assert all(TRANSIENT_PROPAGATION.name not in r.note for r in _verdicts(mlp(depth=3, act="tanh"), SGD, MLP_BASE))
 
 
 def _tf_data():

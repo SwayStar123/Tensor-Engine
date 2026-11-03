@@ -37,7 +37,7 @@ def _groups(n):
 def _train(inputs, labels, weights, init, n):
     """T shipped Adam steps on sum_s weights[s] log(1 + exp(-y_s f(x_s))); returns the outputs / h1 / weights per step."""
     U, W, v = (p.clone().requires_grad_(True) for p in init)
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(_groups(n), (U, W, v))], betas=BETAS)
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS) for g, p in zip(_groups(n), (U, W, v))])
     record = []
     for t in range(T + 1):
         outs = [_net(U, W, v, x) for x in inputs]
@@ -119,7 +119,7 @@ def _train_muon(inputs, init, n, steps=3, weights=None):
     weights = weights or [1 / len(inputs)] * len(inputs)
     U, W, v = (p.clone().requires_grad_(True) for p in init)
     opt = EngineOptimizer([dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=EPS0_M / math.sqrt(n),
-                                momentum=MU),
+                                momentum=MU, betas=(0.9, 0.99)),
                            dict(params=[U, v], lr=ETA_M * n, direction="sgd", betas=(0.0, 0.0))])
     record = []
     for t in range(steps + 1):

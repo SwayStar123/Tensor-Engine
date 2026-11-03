@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine import Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.primitives import of
-from tensor_engine.calculus import ADAM
+from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.torch_model import GraphModel, Shape
 
 
@@ -124,6 +124,109 @@ def test_a_bias_declared_random_starts_random_at_its_rule_scale():
                 assert p.std().item() == pytest.approx(rule.init_std.value({"width": 1.0}), rel=0.3)
 
 
+_SEQ, _BATCH, _INITS = 4, 4, 300
+
+
+def _biased(appended: bool, zero_init: bool = False) -> Graph:
+    """x -> W -> bias b, and a bias b0 on a zero input: one appended position (as nn.MultiheadAttention's add_bias_kv
+    traces) or every position (added to b)."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.bias(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W"), "b", zero_init=zero_init)
+    if appended:
+        g.position_extents[("x", 1)] = (_SEQ, None)
+        token = g.zero(g.slice(h, (width,), "token", position_index=(1, slice(0, 1))), "token_zero")
+        out = g.concat([h, g.bias(token, "b0", zero_init=zero_init)], (width,), "keys", along="positions",
+                       source_extent=("add", ("input", "x", 1), 1))
+    else:
+        out = g.add(h, g.bias(g.zero(h, "zero"), "b0", zero_init=zero_init), "sum")
+    g.loss(g.linear(out, g.dim("out"), "W_out"))
+    return g
+
+
+_BIASED_SHAPE = Shape({"in": 16, "width": 64, "out": 8}, {"width": 1.0}, {})
+
+
+def _measured_products(graph: Graph, names) -> dict[str, list[tuple]]:
+    """Per tensor, per init: the mean over entries of y^2, of y_t y_s (two positions of one sequence) and of y y' (two
+    sequences); NaN where a sequence has one position."""
+    out = {name: [] for name in names}
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
+    for seed in range(_INITS):
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, rules, _BIASED_SHAPE)
+        with torch.no_grad():
+            _, rec = model(None, record=True, inputs={"x": torch.randn(_BATCH, _SEQ, 16)})
+        for name in names:
+            y = rec[name][0].double()
+            batch, seq = y.shape[:2]
+            gram = torch.einsum("btf,csf->btcs", y, y) / y.shape[-1]
+            same_b = torch.eye(batch, dtype=torch.bool)[:, None, :, None].expand(gram.shape)
+            same_t = torch.eye(seq, dtype=torch.bool)[None, :, None, :].expand(gram.shape)
+            out[name].append((gram[same_b & same_t].mean().item(), gram[same_b & ~same_t].mean().item(),
+                              gram[~same_b].mean().item()))
+    return out
+
+
+def _assert_within_sampling(measured: list[tuple], predicted: tuple, name: str):
+    """Each predicted moment within 4 standard errors of its mean over the independent inits (a Gaussian 4-sigma band),
+    the standard error resolving it to 5% of the mean square."""
+    values = torch.tensor(measured, dtype=torch.float64)
+    for k, (column, target) in enumerate(zip(values.T, predicted)):
+        if target is None:
+            continue
+        se = (column.std() / len(column) ** 0.5).item()
+        assert 4 * se < 0.05 * predicted[0], (name, k, se)
+        assert abs(column.mean().item() - target) < 4 * se, (name, k, column.mean().item(), target, se)
+
+
+def test_a_random_bias_adds_its_init_energy_shared_by_every_use():
+    """predict: x + m b adds m^2 sigma^2 to every entry, fully correlated across positions and sequences; on a zero input
+    (an appended key position) it is the position's whole energy."""
+    graph = _biased(appended=True)
+    predicted = _model(graph, _BIASED_SHAPE).predicted_rms(_SEQ, with_rho=True)
+    (rms, rho), (token_rms, token_rho) = predicted["b"][0], predicted["b0"][0]
+    assert rho > 0 and token_rms > 0
+    measured = _measured_products(graph, ("b", "b0"))
+    _assert_within_sampling(measured["b"], (rms ** 2, rho * rms ** 2, None), "b")
+    # one position per sequence: its correlation is between sequences, which the shared b makes the same
+    _assert_within_sampling(measured["b0"], (token_rms ** 2, None, token_rho * token_rms ** 2), "b0")
+
+
+def test_a_random_bias_enters_the_first_step_forward_statistics():
+    """first_step: the bias's uses mix the input's with an all-ones block by energy; on a zero input every position gets
+    the bias's energy."""
+    import numpy as np
+
+    from tensor_engine.step_constants import step_constants
+    graph = _biased(appended=False)
+    model = _model(graph, _BIASED_SHAPE)
+    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ)
+    forward = steps.forward
+    measured = _measured_products(graph, ("b", "b0", "sum"))
+    for name in ("b", "b0", "sum"):
+        stat = forward[name][0]
+        ms = stat.rms ** 2
+        across = stat.rho if stat.rho_across is None else stat.rho_across
+        _assert_within_sampling(measured[name], (ms, stat.rho * ms, across * ms), name)
+    assert np.array_equal(forward["b0"][0].uses.within, np.ones((_SEQ, _SEQ)))
+    for name in ("b", "b0"):            # its stored init std (a sphere's radius); 64 drawn entries: 9% sampling error
+        assert model.params[f"{name}__0"].std().item() == pytest.approx(steps.params[(name, 0)].law.stored_std, rel=0.3)
+
+
+def test_a_zero_init_bias_leaves_the_statistics_unchanged():
+    from tensor_engine.step_constants import step_constants
+    graph = _biased(appended=False, zero_init=True)
+    model = _model(graph, _BIASED_SHAPE)
+    predicted = model.predicted_rms(_SEQ, with_rho=True)
+    assert predicted["b"] == predicted["W"] and predicted["b0"] == predicted["zero"]
+    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ)
+    x, y = steps.forward["W"][0], steps.forward["b"][0]
+    assert steps.params[("b", 0)].law.stored_std == 0.0
+    assert (y.rms, y.rho, y.rho_across, y.kurt, y.abs, y.uses) == (x.rms, x.rho, x.rho_across, x.kurt, x.abs, x.uses)
+
+
 def test_sliced_bias_rejects_incomplete_or_symbolically_inconsistent_storage():
     g = Graph()
     feature = g.dim("feature", width=1)
@@ -206,28 +309,280 @@ def test_graph_model_rejects_a_mismatched_feature_concat_extent():
         GraphModel(g, None, {}, shape)
 
 
-def test_tied_uses_get_their_own_unit_scale_base_gain():
-    """Unit scaling's base multiplier is per use: a tied embedding (one-hot ids select a column: gain 1) and head
-    (a CLT sum over the stream: 1/sqrt(fan-in of the transposed use)) sharing one weight both start at unit-scale
-    RMS, as predicted. (The head's own-row diagonal, which the prediction leaves out, adds d / vocab to its mean
-    square: small at vocab >> d.)"""
+_TIED_BASE = {"heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
+
+
+def _tied_logits_rms(graph, deriv, rules, shape, unit, seeds=8, seq=16):
+    """The executed logits' RMS over ``seeds`` inits and random tokens, and the model of the last seed."""
+    ms = []
+    for seed in range(seeds):
+        torch.manual_seed(seed)
+        model = GraphModel(graph, deriv, rules, shape, unit=unit, seq_len=seq if unit else None)
+        tokens = torch.randint(0, shape.base["vocab"], (8, seq), generator=torch.Generator().manual_seed(100 + seed))
+        with torch.no_grad():
+            (logits,), _ = model(tokens)
+        ms.append(logits.pow(2).mean().item())
+    return (sum(ms) / len(ms)) ** 0.5, model
+
+
+@pytest.mark.parametrize("vocab, width", [(512, 32), (32, 64), (16, 128)])
+def test_a_tied_head_s_init_rms_adds_its_own_rows(vocab, width):
+    """A tied embedding and head: the head reads a stream holding its token's row, so the token's logit adds the own
+    term (`own_rows`: d / vocab of the mean square, dominant at d >= vocab) to the CLT sum. Predicted matches executed
+    at vocab >> d and d >= vocab; the CLT reading alone misses where the own term dominates."""
+    from tensor_engine.model_zoo.models import deep_transformer
+    graph = deep_transformer(tied=True)
+    deriv = derive_for(graph, ADAM)
+    assert "own-row readout" in {s.name for s in deriv.stated}
+    shape = Shape({**_TIED_BASE, "vocab": vocab, "d_model": 16}, {"width": width / 16, "depth": 1.0}, {"stream": 2})
+    measured, model = _tied_logits_rms(graph, deriv, parameterize(deriv, ADAM), shape, unit=False)
+    rms = model.predicted_rms(16)
+    predicted = rms["unembed"][0]
+    assert abs(measured / predicted - 1) < 0.05, (measured, predicted)
+    head = graph.tensors["unembed"].producer
+    clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
+    assert (abs(measured / clt - 1) > 0.3) == (width >= vocab), (measured, clt)
+
+
+def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
+    """With the vocabulary growing alongside d the embedding is a Gaussian matrix (its head a Z-dot product, no
+    coherent contraction), yet the own term stays d / V of the mean square: predicted, not the CLT sum alone."""
+    g = Graph()
+    vocab, d = g.dim("vocab", width=1), g.dim("d", width=1)
+    s = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "s", depth=Mono.of(depth=1))
+    h = g.residual(s, g.linear(g.act(g.linear(g.norm(s, "ln"), d, "W_up"), "relu", name="act"), d, "W_down"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "head", shared="embed", scale=None, free_axes=("width",)))
+    deriv = derive_for(g, ADAM)
+    shape = Shape({"vocab": 64, "d": 64}, {"width": 1.0, "depth": 1.0}, {"s": 2})
+    measured, model = _tied_logits_rms(g, deriv, parameterize(deriv, ADAM), shape, unit=False)
+    rms = model.predicted_rms(16)
+    head = g.tensors["head"].producer
+    clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
+    assert abs(measured / rms["head"][0] - 1) < 0.05 < abs(measured / clt - 1), (measured, rms["head"][0], clt)
+
+
+@pytest.mark.parametrize("vocab, width", [(512, 128), (16, 128)])
+def test_a_tied_head_s_unit_constant_is_its_base_shape_s_and_its_multiplier_carries_the_width(vocab, width):
+    """Unit scaling divides the head by its predicted RMS at the base shape (`own_rows`): the logits start at RMS 1
+    there; at a wider shape the constant is the same, the head's effective multiplier follows the derived rules and
+    the executed logits match the prediction (below the crossover d ~ V they fall like n^-1/2)."""
     from tensor_engine import UnitInit
+    from tensor_engine.model_zoo.models import deep_transformer
+    graph = deep_transformer(tied=True)
+    deriv = derive_for(graph, ADAM)
+    rules = parameterize(deriv, ADAM, UnitInit())
+    head = graph.tensors["unembed"].producer
+    effective = []
+    for ratio in (1.0, width / 16):
+        shape = Shape({**_TIED_BASE, "vocab": vocab, "d_model": 16}, {"width": ratio, "depth": 1.0}, {"stream": 2})
+        measured, model = _tied_logits_rms(graph, deriv, rules, shape, unit=True)
+        predicted = model.predicted_rms(16)["unembed"][0]
+        assert abs(measured / predicted - 1) < 0.05, (ratio, measured, predicted)
+        assert ratio != 1.0 or abs(measured - 1) < 0.05, measured
+        effective.append((model.use_multiplier(head) * model.factor(head), model.op_scale[(head, 0)]))
+    (base, constant), (wide, wide_constant) = effective
+    derived = (rules["embed"].multiplier + deriv.factors["unembed"]).value({"width": width / 16, "depth": 1.0})
+    assert wide_constant == constant and wide / base == pytest.approx(derived, rel=1e-12), (effective, derived)
+
+
+def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_carry():
+    """The base-shape pass holds only the axes the head's derived multiplier carries (here the width): at depth 4 the
+    constant differs from the base's, so the logits still start at RMS 1 where the stream is deeper."""
+    from tensor_engine import UnitInit
+    from tensor_engine.model_zoo.models import deep_transformer
+    graph = deep_transformer(tied=True)
+    deriv = derive_for(graph, ADAM)
+    rules = parameterize(deriv, ADAM, UnitInit())
+    head = graph.tensors["unembed"].producer
+    constants = []
+    for depth in (1.0, 4.0):
+        shape = Shape({**_TIED_BASE, "vocab": 16, "d_model": 16}, {"width": 1.0, "depth": depth}, {"stream": 2})
+        measured, model = _tied_logits_rms(graph, deriv, rules, shape, unit=True)
+        assert model._multiplier_scale(head).axes == {"width"}
+        assert abs(measured - 1) < 0.05, (depth, measured)
+        constants.append(model.op_scale[(head, 0)])
+    assert constants[1] < 0.95 * constants[0], constants
+
+
+@pytest.mark.parametrize("tied, passes", [(False, 1), (True, 2)], ids=["untied", "tied"])
+def test_unit_op_scales_reads_the_base_shape_only_for_a_derived_own_row(monkeypatch, tied, passes):
+    from tensor_engine import UnitInit
+    from tensor_engine.model_zoo.models import deep_transformer
+    graph = deep_transformer(tied=tied)
+    deriv = derive_for(graph, ADAM)
+    shape = Shape({**_TIED_BASE, "vocab": 16, "d_model": 16}, {"width": 2.0, "depth": 1.0}, {"stream": 2})
+    model = GraphModel(graph, deriv, parameterize(deriv, ADAM, UnitInit()), shape, unit=True, seq_len=16)
+    calls = []
+    predicted_rms = model.predicted_rms
+    monkeypatch.setattr(model, "predicted_rms", lambda *a, **kw: calls.append(1) or predicted_rms(*a, **kw))
+    model.unit_op_scales(16)
+    assert bool(model.own_rows) is tied and len(calls) == passes
+
+
+def test_a_weight_read_on_its_own_transpose_of_a_dense_code_adds_its_own_rows():
+    """W (W^T c) with c a dense fixed-size code: no coherent mean (c has mean zero), but the own rows dominate the RMS
+    (`own_rows`, the source's input dense: E[c_i^2] = ms(c))."""
+    g = Graph()
+    d_in, n, code = g.dim("in"), g.dim("hidden", width=1), g.dim("code")
+    c = g.linear(g.input("x", d_in), code, "V1")
+    a = g.linear(c, n, "W")
+    g.loss(g.linear(a, code, "R"))
+    g.loss(g.linear(g.stop_gradient(a, "ad"), code, "Wf", shared="W"))
+    deriv = derive_for(g, ADAM)
+    shape = Shape({"in": 8, "hidden": 64, "code": 4}, {"width": 8.0}, {})
+    ms = []
+    for seed in range(32):
+        torch.manual_seed(seed)
+        model = GraphModel(g, deriv, parameterize(deriv, ADAM), shape)
+        with torch.no_grad():
+            outs, _ = model(torch.randint(0, 8, (1, 64), generator=torch.Generator().manual_seed(100 + seed)))
+        ms.append(outs[1].pow(2).mean().item())
+    measured = (sum(ms) / len(ms)) ** 0.5
+    rms = model.predicted_rms(64)
+    wf = g.tensors["Wf"].producer
+    clt = of(wf).predict(wf, [(rms["ad"][0], 0.0)], model.ctx)[0]
+    assert abs(measured / rms["Wf"][0] - 1) < 0.05 < abs(measured / clt - 1), (measured, rms["Wf"][0], clt)
+
+
+def _tied_head(between=lambda g, h: h, embed_dims=None, extra=None):
+    """tokens -> embed -> (``extra``) -> ``between`` -> a head tied to embed."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
-    h = g.linear(g.input("tokens", vocab), d, "embed")
-    g.loss(g.linear(g.norm(h, "ln", gain=False), vocab, "head", shared="embed"))
-    deriv = derive_for(g, ADAM)
-    rules = parameterize(deriv, ADAM, UnitInit())
-    torch.manual_seed(0)
-    model = GraphModel(g, deriv, rules, Shape({"vocab": 4096, "d": 64}, {"width": 1.0}, {}), unit=True)
-    with torch.no_grad():
-        _, rec = model(torch.randint(0, 4096, (8, 16)), record=True)
-    predicted = model.predicted_rms(16)
-    for name in ("embed", "head"):
-        measured = rec[name][0].pow(2).mean().sqrt().item()
-        assert abs(measured - 1) < 0.1 and abs(predicted[name][0] - 1) < 1e-6, (name, measured, predicted[name])
-    ops = {op.output.name: op for op in g.ops}
-    assert model.use_multiplier(ops["head"]) == pytest.approx(model.use_multiplier(ops["embed"]) / 8)   # 1/sqrt(d)
+    h = g.linear(g.input("tokens", vocab), embed_dims(g) if embed_dims else d, "embed")
+    if extra is not None:
+        h = extra(g, h)
+    g.loss(g.linear(between(g, h), vocab, "head", shared="embed"))
+    return g
+
+
+def _refusal(graph, base, **kw):
+    """The head's init-moment refusal (None: derived) and the model."""
+    deriv = derive_for(graph, ADAM)
+    model = GraphModel(graph, deriv, parameterize(deriv, ADAM), Shape(base, {"width": 1.0, "depth": 1.0}, {"s": 1}),
+                       **kw)
+    return model.unpredicted.get("head"), model
+
+
+_BASE = {"vocab": 64, "d": 32, "heads": 4, "head_dim": 8}
+
+
+def _normed(g, h):
+    return g.norm(h, "ln", gain=False)
+
+
+def _normalised_stream(g, h):
+    s = g.stream(g.norm(h, "en", gain=False), "s", depth=Mono.of(depth=1))
+    return g.residual(s, g.norm(g.linear(s, g.dims["d"], "W"), "bn", gain=False), "res", normalized="step")
+
+
+def _second_lookup(g, h):
+    other = g.linear(g.input("other", g.dims["vocab"]), g.dims["d"], "e2", shared="embed")
+    return g.add(h, other, "sum")
+
+
+def _pretrained():
+    g = _tied_head(_normed)
+    g.freeze("embed", pretrained=True)
+    return g
+
+
+@pytest.mark.parametrize("build, kw, expected", [
+    (lambda: _tied_head(lambda g, h: g.act(h, "tanh", name="a")), {},
+     "through act a, which has an exponent reading only: taken at its slope at 0, an approximation"),
+    (lambda: _tied_head(_normalised_stream), {},
+     "through residual res, which has an exponent reading only: a normalised residual renormalises its sum"),
+    (lambda: _tied_head(lambda g, h: g.norm(h, "hn", gain=False, over=(g.dims["head_dim"],)),
+                        embed_dims=lambda g: (g.dim("heads", width=1), g.dim("head_dim"))), {},
+     "through norm hn, which has an exponent reading only: its statistic does not concentrate"),
+    (_pretrained, {}, "embed is pretrained, convolutional or grouped"),
+    (lambda: _tied_head(_normed), {"init_law": "orthogonal"},
+     "its rows are drawn by the orthogonal law, whose entries are not independent"),
+], ids=["activation", "normalised_residual", "fixed_count_norm", "pretrained", "orthogonal"])
+def test_a_tied_head_s_own_row_refusal_names_what_is_missing(build, kw, expected):
+    """Where the own-row moment has no rule its init moment refuses, naming why and saying to untie."""
+    refusal, _ = _refusal(build(), _BASE, **kw)
+    assert refusal.startswith("head: its init moment reads embed's own rows, but ") and expected in refusal, refusal
+    assert refusal.endswith(": untie embed for init predictions and unit scaling (the derived rules and the mup gauge's "
+                            "execution do not read it)"), refusal
+
+
+def test_a_tied_head_with_two_sources_has_no_own_row_rule():
+    """Two lookups of the head's weight feed its input: no single source (read off `own_rows`, structure only)."""
+    from tensor_engine.own_rows import own_rows
+    from tensor_engine.provenance import init_provenance
+    graph = _tied_head(_normed, extra=_second_lookup)
+    (row,) = own_rows(graph, init_provenance(graph)).values()
+    assert row.source is None and row.missing == "embed has 2 earlier uses in the other orientation, not one"
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
+    """The share variable `M[ln:shared]` is built in some solves of a derive and not others, so the solves' variables
+    differ: a solve's certificates are sampled only against its own variables. The rules and issues are those of one
+    lookup (the norm's input is named `sum`, not `embed`)."""
+    two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
+    one = derive_for(_tied_head(_normed), optimizer)
+    two_rules, one_rules = parameterize(two, optimizer), parameterize(one, optimizer)
+    assert two_rules.keys() == one_rules.keys() == {"embed"}
+    for name in one_rules:
+        assert two_rules[name] == one_rules[name], name
+    assert [i.replace("input sum", "input embed") for i in two.issues] == one.issues
+
+
+def _own_row_notes_of(graph, *args):
+    return [n for n in derive_for(graph, ADAM, *args).assumed if "reads its own rows over a fixed count" in n]
+
+
+def test_a_tied_head_notes_its_crossover_only_where_its_own_row_is_derived():
+    from tensor_engine.own_rows import own_rows
+    from tensor_engine.provenance import init_provenance
+    for graph, derived in ((_tied_head(_normed), True), (_tied_head(_normed, extra=_second_lookup), False)):
+        (row,) = own_rows(graph, init_provenance(graph)).values()
+        assert (row.missing is None) is derived
+        assert len(_own_row_notes_of(graph)) == derived
+
+
+def test_a_tied_head_notes_no_crossover_where_the_reading_is_overestimated_or_not_coherent():
+    """No note for an own row the check against the propagated own component finds overestimated (the embedding scaled
+    by n^-1/2 before a stream of unit scale), nor for a derived own row the user reads as a CLT sum."""
+    from tensor_engine import Assumptions
+    from tensor_engine.own_rows import own_rows
+    from tensor_engine.provenance import init_provenance
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d_model", width=1), g.dim("feat")
+    e = g.scale(g.linear(g.input("tokens", vocab), d, "embed"), Mono.of(width=Fraction(-1, 2)), name="small")
+    h = g.add(e, g.linear(g.input("x", feat), d, "W_x"), "h")
+    g.loss(g.linear(g.norm(h, "ln"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
+    (row,) = own_rows(g, init_provenance(g)).values()
+    assert row.missing is None
+    assert any("the coherent init reading overestimates" in i for i in derive_for(g, ADAM).issues)
+    assert _own_row_notes_of(g) == []
+    tied = _tied_head(_normed)
+    assert len(_own_row_notes_of(tied)) == 1
+    assert _own_row_notes_of(tied, Assumptions(init_coherent=())) == []
+
+
+def test_a_tied_head_s_moment_needs_its_input_s_history():
+    refusal, model = _refusal(_tied_head(_normed), _BASE)
+    assert refusal is None
+    with pytest.raises(NotImplementedError, match=r"^head: its init moment reads its input's own component"):
+        model.predicted_rms(4, unit_inputs=True)
+
+
+def test_a_tied_head_s_first_step_constants_refuse_naming_the_two_uses():
+    """First-step constants of a tied head refuse: its init moment is derived (or why not), not its weight's two-use
+    gradient law."""
+    from tensor_engine.step_constants import step_constants
+    _, model = _refusal(_tied_head(_normed), _BASE)
+    with pytest.raises(NotImplementedError) as error:
+        step_constants(model, ADAM, batch=2, seq_len=4)
+    assert str(error.value) == (
+        "first-step constants of head: it reads embed's own rows (`own_rows`); its init moment is derived, and neither "
+        "the first step's joint gradient law of embed's two uses (whose sum this use's input correlates with the rows) "
+        "nor its backward through them is: untie embed for first-step constants")
+    _, model = _refusal(_tied_head(lambda g, h: g.act(h, "tanh", name="a")), _BASE)
+    with pytest.raises(NotImplementedError, match=r"its init moment is not derived \(its input carries embed through"):
+        step_constants(model, ADAM, batch=2, seq_len=4)
 
 
 def test_a_size_changing_slice_is_not_executed():

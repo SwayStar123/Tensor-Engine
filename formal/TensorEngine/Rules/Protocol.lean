@@ -147,6 +147,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let usesRank := if uru == "-" then [] else uru.splitOn "|"
   let ic := str f "ic" "_"
   let initCoherent := if ic == "_" then none else if ic == "-" then some [] else some (ic.splitOn "|")
+  let ca := str f "ca" "-"
+  let coherentAverages := if ca == "-" then [] else ca.splitOn "|"
   let dt := str f "dt" "-"
   let depthTied := if dt == "-" then [] else dt.splitOn "|"
   let cc := str f "cc" "_"
@@ -160,7 +162,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, depthTied, copyCommon,
+           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, coherentAverages, depthTied, copyCommon,
            broadcastMeans }
 
 def opInfo (f : Fields) : Except String OpInfo := do
@@ -322,6 +324,8 @@ def answer (fn : String) (f : Fields) : Except String String := do
       (← opt f "rank")))
   if fn == "propagation_gain" then
     return runRule ((fun e => [some e]) <$> propagationGain (← mono f "fi") (← mono f "fo") (← opt f "share"))
+  if fn == "value_change_gains" then
+    return runRule (some' (valueChangeGains (← mono f "size") a))
   if fn == "effective_count" then
     return runRule ((fun e => [some e]) <$> effectiveCount (← mono f "size") (str f "how") (← mono f "diluted"))
   if fn == "init_gain" then

@@ -18,7 +18,7 @@ from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import Primitive
+from .base import MOVES_COORDINATES, Dependence, DepthShare, Primitive, own_sum
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_start
 
@@ -73,14 +73,31 @@ class DepthPush(Gather, Primitive):
         gains = rules.sum_gains(depth, rules.depth_coherence(ctx.channel, tied))
         return rules._keep(dxs[0], *(rules._sum(dxs[1], gain, weight) for gain in gains))
 
+    def depth_share(self, op, derivation):
+        """The n entries as the rules hold them (`Primitive.depth_rules`): no sum at init (each its own slot), per step the
+        uniform mixture's change summed coherently. One entry's share whatever the depth: a push fades only with its entry."""
+        stack, entry = op.inputs
+        forward = derivation.forward
+        each_change = derivation.delta[entry.name]
+        required, changes = self.depth_rules(op, derivation, [None, each_change])
+        (init,) = required
+        return DepthShare(stack, (entry,), forward[entry.name], each_change, init + forward[stack.name],
+                          mono_max(changes) if changes else None,
+                          "no sum: each entry its own slot of the stack, the forward rule",
+                          "the uniform mixture's change, each entry 1/n summed coherently, "
+                          "claims.DEPTHMIX_UNIFORM_WEIGHTS and claims.RESIDUAL_DEPTH_SUMS (2)")
+
     def backward(self, op, xs, g, p, factor, a):
         return [g, g]                       # the stack's gradient, and the new entry's (an entry's: the stack's)
 
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return mono_max([v for v in ins if v is not None])
+    def dependence(self, op):
+        return Dependence()     # the stack and the entry in their own slots: the mean of their second moments
+
+    def own_gains(self, op):
+        return own_sum(MOVES_COORDINATES)
 
     # ----- structural zeros: the stack with one more entry -----------------------------------------------------------
     def forward_zero(self, op, z, pz):

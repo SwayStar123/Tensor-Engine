@@ -10,7 +10,8 @@ from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Do, Emit, Fail, If, Input, Le, Let,
-                                    MaxOf, Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
+                                    MaxOf, OnTestedInput, Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term,
+                                    Under, UpdateGains, Var, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -48,10 +49,10 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
 
 
 # the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
-_PORTED = {"act", "add", "bias", "expand", "gain", "grouped", "keymask", "lerp", "linear", "mul", "norm", "offset", "position_reduce",
-           "reshape", "residual", "rope", "scale", "softmax", "spatial_pool", "spatial_transform",
-           "stop_gradient", "stream"}
-_PARAMS = {"bias", "gain", "grouped", "lerp", "linear", "norm", "residual"}
+_PORTED = {"act", "add", "bias", "expand", "feature_softmax", "gain", "grouped", "keymask", "lerp", "linear", "mul",
+           "norm", "offset", "position_reduce", "reshape", "residual", "rope", "scale", "score_bias", "softmax",
+           "spatial_pool", "spatial_transform", "stop_gradient", "stream"}
+_PARAMS = {"bias", "gain", "grouped", "lerp", "linear", "norm", "residual", "score_bias"}
 PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
 
 
@@ -74,7 +75,8 @@ def test_docs_state_the_single_source_count():
     root = TARGET.parents[3]
     ported = len(set().union(*(set(kinds) for kinds in dispatch().values())))
     count = rf"{ported} of (?:the )?{len(PRIMITIVES)}"
-    for path in (root / "README.md", root / "docs/formalization.md", root / "docs/done.md", root / "docs/todo.md"):
+    # not done.md: its dated entries keep the counts of their day
+    for path in (root / "README.md", root / "docs/formalization.md", root / "docs/todo.md"):
         assert re.search(count, path.read_text(encoding="utf-8")), f"stale single-source count in {path}"
 
 # ----- the evaluator --------------------------------------------------------------------------------------------------
@@ -108,6 +110,57 @@ class _Ctx:
 
 def _forward(e, xs=(), ctx=None):
     return run_forward(RuleSet("t", e, NOTHING, ()), _Op(), list(xs), None, ctx or _Ctx())
+
+
+def test_under_declares_its_assumptions_and_lean_reads_its_expression():
+    """`Under` declares its stated assumptions when evaluated (`claims.core.read_under`); the Lean model, which states
+    none, reads its expression alone."""
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.claims.core import regimes_read
+    with regimes_read(1) as log:
+        assert _forward(Under((BACKWARD_ALIGNMENT,), Input(0)), [W]) == [W]
+    assert log == [(0, BACKWARD_ALIGNMENT)]
+    assert expr(Under((BACKWARD_ALIGNMENT,), Input(0))) == expr(Input(0))
+
+
+class _TwoInputs(_Op):
+    inputs = ("a", "b")
+
+
+@pytest.mark.parametrize("entry", [0, 1])
+def test_a_backward_entry_declares_its_regime_for_its_own_input(entry):
+    """A rule set's backward entry i is evaluated as the gradient of input i (`claims.core.gradient_of`): a regime
+    read in one entry belongs to that input alone; without the tag the multi-input read fails closed."""
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.claims.core import regimes_read
+    from tensor_engine.rulelang.semantics import backward as run_backward
+    entries = [Var("grad"), Var("grad")]
+    entries[entry] = Under((BACKWARD_ALIGNMENT,), Var("grad"))
+    with regimes_read(2) as log:
+        assert run_backward(RuleSet("t", NOTHING, NOTHING, tuple(entries)), _TwoInputs(), [W, L], W, None, None,
+                            Assumptions()) == [W, W]
+    assert log == [(entry, BACKWARD_ALIGNMENT)]
+
+
+@pytest.mark.parametrize("how, stated", [("sign", True), ("flat", False), ("aligned", False)])
+def test_update_gains_state_the_tested_use_only_under_tested_use(how, stated):
+    """`UpdateGains` itself reads no assumption, in any direction; `OnTestedInput` reads the tested-use conditions of
+    its structure (`rules.tested_use_stated`: a sign update's noncancellation and P_eff) over a growing fan-in only."""
+    from tensor_engine.claims.core import regimes_read
+    gains = UpdateGains(Input(0), Input(0), how, ONE_, NOTHING)
+    with regimes_read(1) as log:
+        _forward(gains, [W])
+        run_delta(RuleSet("t", NOTHING, gains, ()), _Op(), [W], [], None, _Ctx())
+    assert log == []
+    with regimes_read(1) as log:
+        assert _forward(OnTestedInput(gains), [W]) == _forward(gains, [W])
+    assert [r for _, r in log] == (list(rules.tested_use_stated(how, ONE, W)) if stated else [])
+    with regimes_read(1) as log:
+        _forward(OnTestedInput(gains), [ONE])
+    assert log == []
+    assert expr(OnTestedInput(gains)) == expr(gains)         # Lean's model states no assumptions
+    with pytest.raises(TypeError, match="not an UpdateGains"):
+        OnTestedInput(Input(0))
 
 
 def test_sum_adds_every_combination_first_operand_outermost():
@@ -154,12 +207,13 @@ def test_a_requirement_without_terms_reads_no_bound():
     assert _forward(Require(NOTHING, "w", bound=NOTHING)) == []
 
 
-def test_a_requirement_compares_with_its_bound_and_lean_reads_the_difference():
+def test_a_requirement_compares_with_its_bound_and_lean_refuses_a_bound():
     ctx = _Ctx()
     ctx.require_le = lambda expr, bound, why: ctx.calls.append(("require", expr, bound, why))
     assert _forward(Require(Input(0), "{name}", bound=Input(1)), [W, L], ctx) == []
     assert ctx.calls == [("require", W, L, "y")]
-    assert expr(Require(Input(0), "w", bound=Input(1))) == "(.require (.sub (.input 0) (.input 1)))"
+    with pytest.raises(ValueError, match="Lean reads no requirement against a bound"):
+        expr(Require(Input(0), "w", bound=Input(1)))
     assert expr(Require(Input(0), "w")) == "(.require (.input 0))"
 
 

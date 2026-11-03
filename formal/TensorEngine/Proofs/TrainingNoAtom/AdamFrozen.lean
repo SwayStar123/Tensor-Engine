@@ -112,7 +112,8 @@ lemma fz_region {β₁ β₂ ε η : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁' : β�
       obtain ⟨h1, h2⟩ := fz_region hβ₁ hβ₁' hβ₂ hβ₂' (ε := ε) (η := η) W x s i
       have hK := momK_nonneg (β₂ := β₂) hβ₁ hβ₁'.le s
       refine ⟨Real.sqrt_nonneg _, ?_⟩
-      have := ema_bound (g := Kw (W s) (fz β₁ β₂ ε η W s (fz0 x)).z i) hβ₁ hβ₁'.le hβ₂ hβ₂' hK h1 h2
+      have := ema_bound (g := Kw (W s) (fz β₁ β₂ ε η W s (fz0 x)).z i) hβ₁ hβ₁'.le hβ₂.le hβ₂'
+        (fun h => absurd h hβ₂.ne') hK h1 h2
       simpa [fz, fzStep, momK, mul_div_assoc] using this
 
 end TensorEngine.Programs.TrainNoAtom

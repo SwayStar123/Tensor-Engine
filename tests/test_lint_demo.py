@@ -1,0 +1,233 @@
+"""The architecture-lint demo (`experiments/lint_demo.py`) on real Hugging Face / timm / diffusers models: the README's
+claims, pinned at the versions of `requirements-corpus.txt`. Each model's lint findings (kind, parameters), or the exact
+`FrontendError` the frontend rejects it with."""
+import os
+
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
+
+import pytest
+import torch
+
+from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
+from tensor_engine import ADAM, lint
+from tensor_engine.frontend import FrontendError
+from tensor_engine.rescaling import STREAM, gauges
+from tests.test_community_model_corpus import require_pinned
+from tests.test_lint import dead_whole, rounding_bounds
+
+pytestmark = pytest.mark.usefixtures("one_thread")
+
+K_BIAS = "model.vit.layers.0.attention.k_proj.bias"
+QKV_BIAS = "model.blocks.0.attn.qkv.bias"
+
+
+def cancelled(where: str, softmax: str) -> str:
+    """A dead finding's reason: a key bias (or slice) cancelled in each layer's softmax over keys."""
+    return f"cancels in the loss ({where}): " + "; ".join(
+        f"softmax '{softmax}'@{layer} is invariant to its changes" for layer in (0, 1))
+
+
+VIT_DEAD = ("dead", (K_BIAS,), cancelled("layer 0: all of it, layer 1: all of it", "attn_output_probs"))
+# the key third of n24 (queries, keys, values of width 8), which the real-model test below perturbs
+TIMM_DEAD = ("dead", (QKV_BIAS,), cancelled("layer 0: n24 [8-15], layer 1: n24 [8-15]",
+                                            "scaled_dot_product_attention_probs"))
+GROUP_SCORES = ("group_scores: top-k dispatch from topk: the sum over each token's selected members is not of rows "
+                "weighted by the top-k values")
+SD3 = ("view: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical "
+       "layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule")
+
+LLAMA, LLAMA_LAYER = "model.model.", "model.model.layers.0."
+LLAMA_GAUGES = [
+    ("gauge", ("model.lm_head.weight", "model.model.norm.weight")),         # final RMSNorm gain against the head
+    ("gauge", (LLAMA + "embed_tokens.weight", *(LLAMA_LAYER + p + ".weight" for p in (
+        "input_layernorm", "mlp.down_proj", "mlp.gate_proj", "mlp.up_proj", "post_attention_layernorm",
+        "self_attn.k_proj", "self_attn.o_proj", "self_attn.q_proj", "self_attn.v_proj"))))]
+VIT, VIT_LAYER = "model.vit.", "model.vit.layers.0."
+VIT_GAUGES = [
+    ("gauge", ("model.classifier.weight", VIT + "layernorm.bias", VIT + "layernorm.weight")),
+    ("gauge", tuple(sorted((VIT + "embeddings.cls_token", VIT + "embeddings.position_embeddings",
+                            *(VIT + "embeddings.patch_embeddings.projection." + s for s in ("bias", "weight")),
+                            VIT_LAYER + "attention.k_proj.weight",
+                            *(VIT_LAYER + p + s for s in ("bias", "weight") for p in (
+                                "attention.o_proj.", "attention.q_proj.", "attention.v_proj.", "layernorm_before.",
+                                "mlp.fc2.")))))),
+    ("gauge", (VIT_LAYER + "layernorm_after.bias", VIT_LAYER + "layernorm_after.weight", VIT_LAYER + "mlp.fc1.weight"))]
+TIMM_GAUGES = [
+    ("gauge", ("model.blocks.0.attn.proj.bias", "model.blocks.0.attn.proj.weight", "model.blocks.0.mlp.fc2.bias",
+               "model.blocks.0.mlp.fc2.weight", "model.cls_token", "model.patch_embed.proj.bias",
+               "model.patch_embed.proj.weight", "model.pos_embed")),
+    ("gauge", ("model.blocks.0.attn.qkv.weight", "model.blocks.0.norm1.bias", "model.blocks.0.norm1.weight")),
+    ("gauge", ("model.blocks.0.mlp.fc1.weight", "model.blocks.0.norm2.bias", "model.blocks.0.norm2.weight")),
+    ("gauge", ("model.head.weight", "model.norm.bias", "model.norm.weight"))]
+MOE, MOE_LAYER = "model.model.", "model.model.layers.0."
+MOE_GAUGES = [
+    ("gauge", ("model.lm_head.weight", MOE + "norm.weight")),
+    ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
+        "input_layernorm.weight", "mlp.experts.down_proj", "self_attn.o_proj.weight", "self_attn.v_proj.weight")))),
+    ("gauge", tuple(MOE_LAYER + p for p in ("mlp.experts.gate_up_proj", "mlp.gate.weight",
+                                            "post_attention_layernorm.weight")))]
+QK_NORM_GAUGES = [       # Qwen3-MoE and OLMoE normalise q and k: each projection's scale cancels in its norm
+    ("gauge", tuple(MOE_LAYER + f"self_attn.{p}_norm.weight" for p in "kq")),
+    *(("gauge", (MOE_LAYER + f"self_attn.{p}_proj.weight",)) for p in "kq")]
+# OLMoE's padding row (pad_token_id 1) gets no gradient: nn.Embedding's padding_idx
+OLMOE_PADDING = ("dead", (MOE + "embed_tokens.weight",),
+                 f"never reaches the loss (8 of 256 entries): linear '{MOE}embed_tokens.weight'@0 reads only part of "
+                 "its parameter")
+EXPERTS = tuple(MOE_LAYER + f"mlp.experts.{p}" for p in ("down_proj", "gate_up_proj"))
+ROUTER = MOE_LAYER + "mlp.gate.weight"
+# unnormalised weights over a softmax of all N: the router's gradient is dense (only the experts starve) and the routed
+# write, ~ k / N of an expert's, fades as experts^-1; normalised ones keep the router's selection, so it starves too
+RAW_EXPERTS = [("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")), ("starved", EXPERTS),
+               *MOE_GAUGES, *QK_NORM_GAUGES]
+NORMALIZED_EXPERTS = [("starved", (*EXPERTS, ROUTER)), *MOE_GAUGES, *QK_NORM_GAUGES]
+EXPECTED = {
+    "hf_llama": LLAMA_GAUGES,
+    "hf_vit": [VIT_DEAD, *VIT_GAUGES],
+    "hf_vit_fixed_heads": [VIT_DEAD,
+                           ("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")), *VIT_GAUGES],
+    "timm_vit": [TIMM_DEAD, *TIMM_GAUGES],
+    "timm_vit_fixed_heads": [TIMM_DEAD, ("vanishing", ("model.blocks.0.attn.qkv.weight",)), *TIMM_GAUGES],
+    "hf_mixtral": [MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
+        "input_layernorm.weight", "mlp.experts.down_proj",
+        *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), MOE_GAUGES[2]],
+    "hf_qwen3_moe": [*MOE_GAUGES, *QK_NORM_GAUGES],
+    "hf_olmoe": [OLMOE_PADDING, *MOE_GAUGES, *QK_NORM_GAUGES],
+    "hf_qwen3_moe_experts": RAW_EXPERTS,
+    "hf_qwen3_moe_normalized_experts": NORMALIZED_EXPERTS,
+    "hf_olmoe_experts": [OLMOE_PADDING, *RAW_EXPERTS],
+    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *NORMALIZED_EXPERTS],
+    "hf_deepseek_v3": GROUP_SCORES,
+    "hf_glm4_moe": GROUP_SCORES,
+    "sd3_cropped_table": SD3,
+    "sd3_sincos_table": SD3,
+}
+PACKAGES = {"hf": "transformers", "timm": "timm", "sd3": "diffusers"}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", EXPECTED)
+def test_lint_demo(name):
+    require_pinned(PACKAGES[name.split("_")[0]])
+    expected = EXPECTED[name]
+    if isinstance(expected, str):
+        with pytest.raises(FrontendError) as error:
+            traced(name)
+        assert str(error.value) == expected
+        return
+    assert [(f.kind, f.params, f.reason) if f.kind == "dead" else (f.kind, f.params)
+            for f in lint(traced(name))] == expected
+
+
+@pytest.mark.slow
+def test_llama_gauge_directions_leave_the_real_logits_invariant():
+    """Every direction lint reports for hf_llama, applied with c = 2 to the real 2-layer model in float64 (generic norm
+    gains, tiny rms_norm_eps): a per-layer one to layer 0's copy, any other to every layer's copy, leaves the logits
+    exactly unchanged (a power of two rescales exactly, HF's float32 RMSNorm included); a stream-moving one on layer 0
+    alone, or any one parameter of a direction alone, does not."""
+    require_pinned("transformers")
+    model = traced("hf_llama")
+    whole = dead_whole(model)
+    directions = [(vector, scope) for g in gauges(model.graph, ADAM, ignored=whole)
+                  for vector, scope in zip(g.basis, g.scopes)]
+    assert len(directions) == 7 and {scope for _, scope in directions} == {None, "layer", STREAM}
+    torch.manual_seed(0)
+    real = causal_lm("LlamaConfig", rms_norm_eps=1e-30)(WIDTHS[-1], 2).double().eval()
+    copies: dict[str, list[torch.nn.Parameter]] = {}        # engine name -> the parameter in each layer
+    for name, parameter in real.named_parameters():
+        copies.setdefault(model.engine_name(name), []).append(parameter)
+        if name.endswith("norm.weight"):
+            with torch.no_grad():
+                parameter.mul_(1 + 0.3 * torch.randn_like(parameter))
+    assert all(len(copies[p]) == 2 for p in copies if ".layers." in p)
+    tokens = torch.randint(0, 32, (3, 8))
+
+    def logits():
+        with torch.no_grad():
+            return real(tokens)
+
+    reference = logits()
+
+    def deviation(vector, first_layer_only, only=None):
+        """The logits' largest change, relative to their largest, with c = 2 applied by exponent."""
+        touched = [(q, q.detach().clone(), 2.0 ** k) for p, k in vector.items() if only in (None, p)
+                   for q in (copies[p][:1] if first_layer_only else copies[p])]
+        with torch.no_grad():
+            for q, _, factor in touched:
+                q.mul_(factor)
+        change = ((logits() - reference).abs().max() / reference.abs().max()).item()
+        with torch.no_grad():
+            for q, original, _ in touched:
+                q.copy_(original)
+        return change
+
+    control = 1e-5         # 100x float32's eps (HF's RMSNorm): a broken direction is not rounding
+    for vector, scope in directions:
+        per_layer = scope == "layer"
+        assert deviation(vector, per_layer) == 0, vector
+        if scope == STREAM:
+            assert deviation(vector, True) > control, vector
+        for p in vector:
+            assert deviation(vector, per_layer, only=p) > control, (vector, p)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts", "hf_olmoe_experts",
+                                  "hf_olmoe_normalized_experts"])
+def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
+    """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
+    position, relative to the selected ones', exactly where `test_lint_demo` finds the router not starved
+    (unnormalised weights); under normalised weights only the float32 rounding of the model's softmax is left."""
+    require_pinned("transformers")
+    starved = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[name])
+    torch.manual_seed(0)
+    model = CASES[name].build(WIDTHS[-1], 8).double()
+    captured = []
+
+    def keep(module, args, output):
+        output[0].retain_grad()
+        captured.append(output)
+
+    model.model.model.layers[0].mlp.gate.register_forward_hook(keep)
+    logits = model(torch.randint(0, 32, (3, 8)))
+    (logits * torch.randn_like(logits)).sum().backward()
+    ((router, _, indices),) = captured
+    chosen = torch.zeros_like(router, dtype=torch.bool).scatter(-1, indices, True)
+    grad = router.grad.abs()
+    leak = grad.where(~chosen, 0).amax(-1) / grad.where(chosen, 0).amax(-1)
+    assert (leak.max() < 1e-5) if starved else (leak.min() > 1e-3)
+
+
+def biases(name: str, parameter) -> tuple:
+    """(key bias, query bias) views of an attention parameter: HF's separate ones, timm's fused q, k, v thirds."""
+    if name.endswith("qkv.bias"):
+        query, key, _ = parameter.chunk(3)
+        return key, query
+    return (parameter if name.endswith("k_proj.bias") else None, parameter if name.endswith("q_proj.bias") else None)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["hf_vit", "timm_vit"])
+def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
+    """A random perturbation of every layer's key bias moves the logits by rounding only: softmax over keys is
+    shift-invariant, but the shift q . b_k is added inside each score's dot product, so it cancels only up to that
+    sum's rounding (`rounding_bounds`); the query bias (the control) moves them far above it."""
+    require_pinned(PACKAGES[name.split("_")[0]])
+    torch.manual_seed(0)
+    model = CASES[name].build(WIDTHS[-1], 2).double().eval()
+    image = torch.randn(3, 3, 8, 8, dtype=torch.float64)
+
+    def change(slot: int) -> float:
+        state = {k: v.clone() for k, v in model.state_dict().items()}
+        with torch.no_grad():
+            before = model(image)
+            views = [biases(n, p)[slot] for n, p in model.named_parameters()]
+            assert sum(v is not None for v in views) == 2      # one per layer
+            for view in (v for v in views if v is not None):
+                view.add_(torch.randn_like(view))
+            after = model(image)
+        model.load_state_dict(state)
+        return ((after - before).abs().max() / before.abs().max()).item()
+
+    dead, live = rounding_bounds(model, (image,))
+    assert change(0) < dead
+    assert change(1) > live

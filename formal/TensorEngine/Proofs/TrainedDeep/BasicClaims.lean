@@ -1,7 +1,6 @@
 /- The part of `Proofs/TrainedDeep/Basic.lean` with the results that use proven claims. -/
 import Mathlib.Algebra.Field.GeomSum
 import Mathlib.Algebra.Order.Chebyshev
-import TensorEngine.Proofs.RuleCheck.LinkNormClaims
 import TensorEngine.Proofs.RuleCheck.NormLip
 import TensorEngine.Proofs.TrainedDeep.Basic
 
@@ -13,9 +12,6 @@ namespace TensorEngine.Rules.TrainedDeep
 open Finset
 
 /-! ### the executed ops -/
-
-theorem ms_rmsnorm_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (x : Fin n → ℝ) : ms n (Ops.rmsnorm eps x) ≤ 1 :=
-  ms_rmsnorm_le_one n eps heps x
 
 /-- The RMS norm's change under any input change d, for ε > 0: ms(N(x + d) - N(x)) ≤ (4/ε) ms d. -/
 theorem ms_rmsnorm_change (n : ℕ) (eps : ℝ) (heps : 0 < eps) (x d : Fin n → ℝ) :

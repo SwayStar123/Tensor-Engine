@@ -39,6 +39,7 @@ namespace TensorEngine
 #print axioms Coefficients.MlpAdam.nonzero
 #print axioms Coefficients.MlpMuon.nonzero
 #print axioms Coefficients.DeepTransformerAdam.nonzero
+#print axioms Coefficients.DeepTransformerSgd.nonzero
 #print axioms Coefficients.MlpTanhAdam.nonzero
 #print axioms Coefficients.MlpSiluSgd.nonzero
 #print axioms Coefficients.MlpSigmoidMuon.nonzero

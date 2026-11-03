@@ -15,9 +15,9 @@ from tensor_engine import ADAM, MUON, derive_for, parameterize
 from tensor_engine.damping import damping
 from tensor_engine.tp.compare import width_exp
 from tensor_engine.tp.finite import _Ones
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import _objective
+from tensor_engine.validate import _mean_loss
 from experiments._context import default_dtype
 from tensor_engine.model_zoo.models import deep_transformer
 from tests.tp_models import attention_graph
@@ -103,7 +103,8 @@ def run(case, d, rules, opt, r, seed, steps, lr, eps):
     params, tensors = case.params, case.tensors
     torch.manual_seed(seed)
     model = GraphModel(case.graph, d, rules, Shape(case.base, _Ones({**case.ratios, "width": float(r)}), case.depth))
-    opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt), betas=(0.9, 0.99), momentum=0.95)
+    opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt,
+                                         base_betas=(0.9, 0.99)), momentum=0.95)
     keys = {p: [k for k in model.params if k.rsplit("__", 1)[0] == p] for p in params}
     group = {id(q): g for g in opt_t.param_groups for q in g["params"]}
     tokens, targets = data(*case.data)
@@ -115,9 +116,7 @@ def run(case, d, rules, opt, r, seed, steps, lr, eps):
         if init is None:
             init = {t: [x.detach().clone() for x in rec[t]] for t in tensors}
         opt_t.zero_grad()
-        loss = loss_fn(logits, targets) if len(logits) == 1 else sum(
-            _objective(t, y, targets, targets.shape[0]) for t, y in zip(case.graph.loss_inputs, logits))
-        loss.backward()
+        _mean_loss(case.graph, logits, targets, targets.shape[0]).backward()
         before = {key: q.detach().clone() for key, q in model.params.items()}
         opt_t.step()
         for p, ks in keys.items():

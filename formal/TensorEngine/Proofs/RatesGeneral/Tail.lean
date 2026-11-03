@@ -1,6 +1,7 @@
 /- The tail calculus of `CvR`: closure under the operations the row-average induction uses (add, sub, product, inverse,
    square root, transport), each with the constants `rAdd`, `rSum`, `rMul`, `rInv`, `rSqrt`, `rScale` of
-   `Defs.lean`, and nonnegativity of those constants. -/
+   `Defs.lean`, and nonnegativity of those constants; `CvR` is `Rate.CvI` with the ideal `Rate.InvRate` (`CvR.cvI`). -/
+import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.RatesGeneral.Defs
 
 open MeasureTheory
@@ -281,5 +282,26 @@ lemma CvR.sqrt {lam : ℝ} (hX : CvR μ X c x) (hlam : 0 < lam) (hc : lam ≤ Re
     field_simp
 
 end Closure
+
+/-! ### `CvR` in the rate-ideal layer -/
+
+section Ideal
+
+open Rate
+
+variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {X : ∀ n, Ω n → ℝ} {c : ℝ} {x : RC}
+
+/-- Tail constants make the bad events O(1/n): P(|X_n − c| ≥ ε) ≤ (x.A/ε² + x.B)/n. -/
+theorem CvR.cvI (h : CvR μ X c x) : CvI InvRate μ X c := fun ε hε =>
+  ⟨ENNReal.ofReal (x.A / ε ^ 2 + x.B), ENNReal.ofReal_ne_top, fun n hn => by
+    have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+    refine (h n hn ε hε).trans_eq ?_
+    rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_div_of_pos hn']
+    congr 1
+    field_simp⟩
+
+theorem CvR.cvP (h : CvR μ X c x) : Programs.CvP μ X c := h.cvI.of_subset rateIdeal_invRate.null
+
+end Ideal
 
 end TensorEngine.RatesGen

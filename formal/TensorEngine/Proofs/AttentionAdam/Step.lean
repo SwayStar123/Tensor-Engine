@@ -5,7 +5,6 @@
    scaled by 1/(n√n) (matrices) and 1/n (readout) (`GradId`, `grad_of_ef`). -/
 import TensorEngine.Proofs.AttentionAdam.Cols
 import TensorEngine.Proofs.AttentionLimit.Grad
-import TensorEngine.Proofs.Programs.Adam.Exec
 
 open Finset
 
@@ -16,34 +15,6 @@ namespace TensorEngine.Programs.AttentionAdam.Prog
 open GenX Ops AttnNet
 
 /-! ### Width-free algebra -/
-
-/-- The scaled Adam update: width factors C of the gradient and of epsilon cancel. -/
-lemma adS_scale (a : AdamMlp.Cfg) {C : ℝ} (hC : 0 < C) {t : ℕ} (g : Fin t → ℝ) :
-    AdamMlp.adS { a with ε := a.ε / C } (fun r => g r / C) = AdamMlp.adS a g := by
-  have e1 : AdamMlp.ema a.β₁ (fun r => g r / C) = AdamMlp.ema a.β₁ g / C := by
-    unfold AdamMlp.ema
-    rw [Finset.sum_div]
-    exact Finset.sum_congr rfl fun r _ => by ring
-  have e2 : AdamMlp.ema a.β₂ (fun r => g r / C * (g r / C)) = AdamMlp.ema a.β₂ (fun r => g r * g r) / C ^ 2 := by
-    unfold AdamMlp.ema
-    rw [Finset.sum_div]
-    exact Finset.sum_congr rfl fun r _ => by field_simp
-  unfold AdamMlp.adS
-  rw [e1, e2]
-  exact AdamMlp.adamUpd_scale' _ _ _ _ hC _ _
-
-/-- A matrix run on gradients G/C with epsilon ε/C is the initial matrix minus lr times the Adam updates of G. -/
-lemma weight_of_grad (a : AdamMlp.Cfg) {m k t : ℕ} (lr : ℝ) {C : ℝ} (hC : 0 < C) (W : Fin m → Fin k → ℝ)
-    (g G : ℕ → Fin m → Fin k → ℝ) (hg : ∀ r < t, ∀ i j, g r i j = G r i j / C) (i : Fin m) (j : Fin k) :
-    (matrixRun { a with ε := a.ε / C } lr g W t).weight i j =
-      W i j - lr * ∑ s : Fin t, AdamMlp.adS a (fun r : Fin (s + 1) => G r i j) := by
-  rw [(matrixRun_invariant _ lr g W t).2.2 i j]
-  congr 2
-  refine Finset.sum_congr rfl fun s _ => ?_
-  rw [← adS_scale a hC]
-  congr 1
-  funext r
-  exact hg r (by have := r.isLt; have := s.isLt; omega) i j
 
 variable {n : ℕ}
 

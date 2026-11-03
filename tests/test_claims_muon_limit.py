@@ -14,7 +14,7 @@ float64 on CPU:
     inputs and Muon's change of the hidden pre-activation approach the Monte Carlo limit row map, errors shrinking like
     n^-1/2 (program runs up to n = 2048, and the shipped optimizer up to n = 1024); the pivots and τ*_w (proved
     nonzero and positive in Lean, `muon_mlp_t_steps_pivots`) are positive; the limit update's singular values lie in the
-    Newton-Schulz band, the second one at step 1 only because the input's (0.0084) exceeds the threshold 0.0028; beyond
+    Newton-Schulz band, the second one at step 1 only because the input's (0.0084) exceeds the threshold 1/500; beyond
     the old pivot hypotheses, act = silu (not injective): the shipped optimizer's outputs approach the program's limit and
     a mutated limit is rejected; the ε0 = 0 condition is needed: with τ*_0 = 0 (squared loss, target 0) f_1 keeps a
     random sign and does not concentrate at ε0 = 0, while at ε0 > 0 it does (`muon_eps0_degenerate_no_limit`,
@@ -23,8 +23,7 @@ The network is the engine's Muon μP parameterization of the hidden matrix (lr a
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v. What the limit says about the
 engine's rules: proved, the training converges to a width-independent limit; checked numerically (not proved), Muon's
 change of h2 in that limit is nonzero, i.e. Θ(1) per coordinate, and its eps sits at the scale of ‖G‖_F (τ*_w = Θ(1)
-vs ε0), as the rules assume. "Shipped optimizer" means `EngineOptimizer`'s free path (no sphere, lr-free
-or anytime).
+vs ε0), as the rules assume. "Shipped optimizer" means `EngineOptimizer`'s free path (no sphere).
 """
 import math
 
@@ -36,7 +35,8 @@ from tensor_engine.calculus import SGD, Assignment, Chain, Orthogonal
 from tensor_engine.param_geometry import both_fans_grow
 from tensor_engine.claims import (MUON_EPS0_DEGENERATE_NO_LIMIT, MUON_EPS0_DEGENERATE_UNDETERMINED, MUON_EPS0_ONE_STEP,
                                   MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT, MUON_MLP_T_STEPS_PIVOTS,
-                                  MUON_MLP_TRAINED_AVERAGES, MUON_ORTHOGONALISE_CORE, MUON_TAU_ALTERNATIVE_NEEDED)
+                                  MUON_MLP_TRAINED_AVERAGES, MUON_ORTHOGONALISE_CORE, MUON_TAU_ALTERNATIVE_NEEDED,
+                                  NEWTON_SCHULZ_BAND)
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.torch_precond import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
 
@@ -185,7 +185,8 @@ def _train_shipped(g0, v0, w0, T, act=torch.tanh, loss=_logistic, eps0=EPS0, mu=
     n = g0.shape[0]
     U, v, W = (x.clone().requires_grad_(True) for x in (g0, v0, w0))
     opt = EngineOptimizer([
-        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=mu),
+        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=mu,
+             betas=(0.9, 0.99)),
         dict(params=[U, v], lr=eta * n, direction="sgd", betas=(0.0, 0.0))])
     outs, dh2 = [], None
     for t in range(T + 1):
@@ -315,12 +316,13 @@ def test_muon_limit_numeric():
     targets = np.array(_stats(T, z, m, fns["h2"], np))
     assert min(targets[T + 3:T + 3 + T]) > 0.05                           # τ*_w > 0
     # the limit update A R_w Bᵀ/n: singular values = NS image of the Nesterov input's normalised ones (claim caveat)
+    delta, lo, hi = (float(NEWTON_SCHULZ_BAND.value(k)) for k in ("delta", "lo", "hi"))
     for w in range(T):
         P, Q, C = _grams(m, w, lay)
         R, tau = _core(m, w, lay)
         s_in = np.linalg.svd(_psd_sqrt(P) @ C @ _psd_sqrt(Q), compute_uv=False) / (math.sqrt(tau) + EPS0)
         s_out = np.linalg.svd(_psd_sqrt(P) @ R @ _psd_sqrt(Q), compute_uv=False)
-        assert s_in.min() > 7 / 2500 and np.all((0.68 <= s_out) & (s_out <= 1.21)), (w, s_in, s_out)
+        assert s_in.min() > delta and np.all((lo <= s_out) & (s_out <= hi)), (w, s_in, s_out)
     # step 1: the second direction is barely above the band's threshold (0.0084 in the claim text)
     assert s_in.min() < 0.02
     assert targets[T + 3 + T] > 1e-3                                       # Θ(1) Muon effect on h2

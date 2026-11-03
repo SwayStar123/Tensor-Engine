@@ -1,9 +1,9 @@
 /- The limit pivot under `PhiReg`: E res_k(ξ)² = L*_kk² (the Gram-Schmidt identity `GenX.pivot_sq_eq`, stated for
    joint pseudo-Lipschitz φ) for programs whose φ is regular only in the row, and in the moments only near
-   bounded ones (`PhiReg`). The limit objects read φ_a only at the limit moments, so they coincide with those of
-   the program that freezes the moments there (`frozenPhi`), which is joint pseudo-Lipschitz. -/
+   bounded ones (`PhiReg`). The limit objects coincide with those of the frozen program (`GenX.phiFrozen`), which is
+   joint pseudo-Lipschitz. -/
+import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 import TensorEngine.Proofs.RatesGeneral.DiagRow
-import TensorEngine.Proofs.Programs.General.X.MPivot
 
 open MeasureTheory
 
@@ -13,117 +13,9 @@ namespace TensorEngine.RatesGen
 
 open TensorEngine.Programs.GenX
 open TensorEngine.Programs (cls sg cholRec stdPi)
-open Limits (PseudoLipschitz)
 
-variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
-  (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ)
-
-/-! ### The program with frozen moments -/
-
-/-- The limit moments m*_b, b < a. -/
-def limMom (a : ℕ) : Fin a → ℝ := fun b => pg (thetaStarG mat tr σ φ ψ K K) 4 b b
-
-/-- φ with the moments frozen at the limit moments (0 beyond K). -/
-def frozenPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ :=
-  fun a _ u => if a ≤ K then φ a (limMom mat tr σ φ ψ K a) u else 0
-
-/-- The moment entries of θ are the limit moments below k. -/
-abbrev AtLim (k : ℕ) {m : ℕ} (θ : ParG m) : Prop :=
-  ∀ b < k, pg θ 4 b b = pg (thetaStarG mat tr σ φ ψ K K) 4 b b
-
-variable {mat tr σ φ ψ K}
-
-/-- `frozenPhi` is jointly pseudo-Lipschitz when φ is `PhiReg` at the limit moments. -/
-lemma frozen_jointPL {cφ : ℕ → QC} {Θ : ℝ} (hΘ0 : 0 ≤ Θ) (hφ : PhiReg φ cφ Θ K)
-    (hΘ : ∀ s t q, |thetaStarG mat tr σ φ ψ K K s t q| ≤ Θ) : JointPL (frozenPhi mat tr σ φ ψ K) := by
-  intro a
-  by_cases ha : a ≤ K
-  · have hm : ‖limMom mat tr σ φ ψ K a‖ ≤ Θ := (pi_norm_le_iff_of_nonneg hΘ0).2 fun b => by
-      rw [Real.norm_eq_abs]
-      exact pg_abs_le hΘ0 hΘ 4 b b
-    have hq := hφ a ha _ hm
-    refine ⟨(cφ a).L, (cφ a).p, fun v v' => ?_⟩
-    have h := hq.2 (limMom mat tr σ φ ψ K a) (limMom mat tr σ φ ψ K a) (fun c => v (Fin.natAdd a c)) (fun c => v' (Fin.natAdd a c)) (by simp) (by simp)
-    simp only [sub_self, norm_zero, zero_add] at h
-    simp only [frozenPhi, ha, ↓reduceIte]
-    refine h.trans ?_
-    have hL := hq.L_nonneg
-    have n1 : ∀ w : Fin (a + a) → ℝ, ‖fun c => w (Fin.natAdd a c)‖ ≤ ‖w‖ := fun w =>
-      (pi_norm_le_iff_of_nonneg (norm_nonneg w)).2 fun c => norm_le_pi_norm w _
-    have n2 : ‖(fun c => v (Fin.natAdd a c)) - fun c => v' (Fin.natAdd a c)‖ ≤ ‖v - v'‖ :=
-      (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun c => norm_le_pi_norm (v - v') (Fin.natAdd a c)
-    gcongr
-    · exact n1 v
-    · exact n1 v'
-  · exact ⟨0, 0, fun v v' => by simp [frozenPhi, ha]⟩
-
-/-! ### Agreement at the limit parameters -/
-
-lemma frozen_inpM {m k a : ℕ} (hk : k ≤ K) {θ : ParG m} (hθ : AtLim mat tr σ φ ψ K k θ) (u : Fin k → ℝ) :
-    inpM σ (frozenPhi mat tr σ φ ψ K) θ k a u = inpM σ φ θ k a u := by
-  unfold inpM
-  by_cases h : a ≤ k
-  · simp only [h, h.trans hk, ↓reduceDIte, ↓reduceIte, frozenPhi]
-    congr 2
-    funext b
-    exact (hθ b (lt_of_lt_of_le b.isLt h)).symm
-  · simp only [h, ↓reduceDIte]
-
-lemma frozen_stG : ∀ k ≤ K, ∀ θ : ParG k, AtLim mat tr σ φ ψ K k θ →
-    ∀ e, stG mat tr σ (frozenPhi mat tr σ φ ψ K) k θ e = stG mat tr σ φ k θ e
-  | 0, _, _, _, _ => funext fun i => i.elim0
-  | k + 1, hk, θ, hθ, e => by
-      have ih := frozen_stG k (by omega) (restP θ) (fun b hb => by rw [pg_restP θ 4 hb hb]; exact hθ b (by omega))
-        (Fin.init e)
-      have hD : ∀ S : Fin k → Fin 2 → ℝ, newD mat tr σ (frozenPhi mat tr σ φ ψ K) θ S = newD mat tr σ φ θ S :=
-        fun S => by
-          unfold newD
-          rw [frozen_inpM (k := k) (by omega) (fun b hb => hθ b (by omega))]
-      simp only [stG]
-      rw [ih, hD]
-
-lemma frozen_zG {k : ℕ} (hk : k ≤ K) {θ : ParG k}
-    (hθ : AtLim mat tr σ φ ψ K k θ) (e : Fin k → ℝ) :
-    zG mat tr σ (frozenPhi mat tr σ φ ψ K) k θ e = zG mat tr σ φ k θ e := by
-  funext s
-  simp only [zG, frozen_stG k hk θ hθ e]
-
-lemma frozen_gramG {k : ℕ} (hk : k ≤ K) {θ : ParG k}
-    (hθ : AtLim mat tr σ φ ψ K k θ) (a b : ℕ) :
-    gramG mat tr σ (frozenPhi mat tr σ φ ψ K) k θ a b = gramG mat tr σ φ k θ a b := by
-  unfold gramG
-  congr 1
-  funext ξ
-  rw [frozen_zG hk hθ, frozen_inpM hk hθ, frozen_inpM hk hθ]
-
-/-- The limit parameters of the frozen program are those of the program, up to the horizon. -/
-lemma frozen_thetaStar : ∀ j ≤ K, thetaStarG mat tr σ (frozenPhi mat tr σ φ ψ K) ψ K j = thetaStarG mat tr σ φ ψ K j
-  | 0, _ => rfl
-  | j + 1, hj => by
-      have ih := frozen_thetaStar j (by omega)
-      have hθ : AtLim mat tr σ φ ψ K j (thetaStarG mat tr σ φ ψ K j) :=
-        fun b hb => (pg_thetaStarGM_stage mat tr σ φ ψ (K := K) (k := K) (by omega) 4 hb hb).symm
-      have hG : gramG mat tr σ (frozenPhi mat tr σ φ ψ K) j (thetaStarG mat tr σ φ ψ K j)
-          = gramG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j) :=
-        funext fun a => funext fun b => frozen_gramG (by omega) hθ a b
-      show growP (thetaStarG mat tr σ (frozenPhi mat tr σ φ ψ K) ψ K j)
-          (newRowStar mat tr σ (frozenPhi mat tr σ φ ψ K) ψ K j (thetaStarG mat tr σ (frozenPhi mat tr σ φ ψ K) ψ K j))
-        = growP (thetaStarG mat tr σ φ ψ K j) (newRowStar mat tr σ φ ψ K j (thetaStarG mat tr σ φ ψ K j))
-      rw [ih]
-      congr 1
-      funext t q
-      simp only [newRowStar, hG, frozen_stG j (by omega) _ hθ, frozen_zG (by omega : j ≤ K) hθ,
-        frozen_inpM (by omega : j ≤ K) hθ]
-
-lemma frozen_resStar {k : ℕ} (hk : k ≤ K) (ξ : Fin k → ℝ) :
-    resStar mat tr σ (frozenPhi mat tr σ φ ψ K) ψ K k ξ = resStar mat tr σ φ ψ K k ξ := by
-  have hθ : AtLim mat tr σ φ ψ K k (thetaStarG mat tr σ φ ψ K k) :=
-    fun b hb => (pg_thetaStarGM_stage mat tr σ φ ψ (K := K) (k := K) hk 4 hb hb).symm
-  have hG : gramG mat tr σ (frozenPhi mat tr σ φ ψ K) k (thetaStarG mat tr σ φ ψ K k)
-      = gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) :=
-    funext fun a => funext fun b => frozen_gramG hk hθ a b
-  unfold resStar
-  rw [frozen_thetaStar k hk, hG, frozen_stG k hk _ hθ, frozen_zG hk hθ, frozen_inpM hk hθ]
+variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
+  {K : ℕ}
 
 /-- **The Gram-Schmidt identity under `PhiReg`**: E res_k(ξ)² = L*_kk², when the limit pivots of the earlier uses
     of k's class are nonzero (`GenX.pivot_sq_eq` for the frozen program). -/
@@ -133,16 +25,17 @@ theorem resStar_sq_integral {cφ : ℕ → QC} {Θ : ℝ} {k : ℕ} (hΘ0 : 0 �
       cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) s s ≠ 0) :
     ∫ ξ, resStar mat tr σ φ ψ K k ξ * resStar mat tr σ φ ψ K k ξ ∂(stdPi k)
       = cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k ^ 2 := by
-  have hθ : AtLim mat tr σ φ ψ K k (thetaStarG mat tr σ φ ψ K k) :=
-    fun b hb => (pg_thetaStarGM_stage mat tr σ φ ψ (K := K) (k := K) hk.le 4 hb hb).symm
-  have hG : gramG mat tr σ (frozenPhi mat tr σ φ ψ K) k (thetaStarG mat tr σ φ ψ K k)
-      = gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) :=
-    funext fun a => funext fun b => frozen_gramG hk.le hθ a b
-  have h := pivot_sq_eq mat tr σ ψ (frozen_jointPL hΘ0 hφ hΘ) hk (K := K) (u := k) (by
-    rw [frozen_thetaStar k hk.le, hG]
-    exact hprev)
-  rw [frozen_thetaStar k hk.le, hG] at h
-  simpa only [frozen_resStar hk.le] using h
+  have hJ : JointPL (phiFrozen mat tr σ φ ψ K) := jointPL_phiFrozen_of_pl mat tr σ fun a ha => by
+    have hm : ‖fun c : Fin a => momStar mat tr σ φ ψ K c‖ ≤ Θ := (pi_norm_le_iff_of_nonneg hΘ0).2 fun c => by
+      rw [Real.norm_eq_abs, ← pg_star4_eq mat tr σ φ ψ (K := K) (k := K) (c.isLt.trans ha)]
+      exact pg_abs_le hΘ0 hΘ 4 c c
+    refine ⟨(cφ a).L, (cφ a).p, fun u u' => ?_⟩
+    simpa using (hφ a ha.le _ hm).2 (fun c : Fin a => momStar mat tr σ φ ψ K c) (fun c => momStar mat tr σ φ ψ K c)
+      u u' (by simp) (by simp)
+  have hθ := thetaStar_frozen mat tr σ φ ψ k hk.le
+  have hG := gramG_frozen mat tr σ φ ψ hk _ fun b hb => pg_star4_eq mat tr σ φ ψ hb
+  have h := pivot_sq_eq mat tr σ ψ hJ hk (by rw [hθ, hG]; exact hprev)
+  rwa [hθ, hG, resStar_frozen mat tr σ φ ψ hk] at h
 
 /-! ### The residual at the limit parameters -/
 

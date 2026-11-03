@@ -358,9 +358,21 @@ def test_the_ray_search_is_exact_against_an_independent_lp(seed):
     for _ in range(25):
         axes = rng.sample(AXES, rng.randint(1, 4))
         rows = [r for (r,) in _random_groups(rng, rng.randint(1, 12), 1, axes) if r.powers] or [Mono.of(width=-1)]
-        ray = _positive_ray(rows)
+        ray = _positive_ray.__wrapped__(tuple(rows))
         assert (ray is not None) == _has_positive_ray(rows)
         assert ray is None or all(r.at(ray) > 0 for r in rows)
+
+
+def test_the_ray_cache_returns_the_fresh_ray_and_misses_on_any_changed_row():
+    rows = (Mono.of(width=-1, depth=1), Mono.of(width=1, depth=-Fraction(1, 2)))
+    _positive_ray.cache_clear()
+    fresh = _positive_ray.__wrapped__(rows)
+    assert _positive_ray(rows) == fresh
+    assert _positive_ray(rows) is _positive_ray(rows)
+    for changed in (rows[::-1], rows[:1], (*rows, Mono.of(depth=1)), (rows[0], Mono.of(width=2, depth=-1))):
+        before = _positive_ray.cache_info().misses
+        assert _positive_ray(changed) == _positive_ray.__wrapped__(changed)
+        assert _positive_ray.cache_info().misses == before + 1
 
 
 @pytest.mark.parametrize("seed", range(20))
@@ -476,6 +488,18 @@ def test_dividing_by_an_upper_only_forward_term_is_stated(monkeypatch):
     assert all(s.name != "attained divisors" for s in derive_for(g, ADAM).stated)
 
 
+def test_dividing_by_a_normalized_residual_without_its_side_conditions_is_stated():
+    """Renormalised inputs and a relu branch (not odd in W_branch): stream / branch orthogonality is not derived."""
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    h = g.stream(g.norm(g.linear(g.input("x", fixed), width, "W_in"), "n0", gain=False), "stream", depth=L)
+    branch = g.norm(g.act(g.linear(h, width, "W_branch"), "relu", name="branch"), "bn", gain=False)
+    h = g.residual(h, branch, "res", normalized="step")
+    g.loss(g.norm(h, "read_divisor", gain=False))
+    (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
+    assert "res" in stated.statement
+
+
 @pytest.mark.parametrize(("transform", "roles"), [
     (("pad", (-1, 0), 0), ("x0",)),
     (("pad", (1, 0), 2), ("x0", "1")),
@@ -504,13 +528,15 @@ def test_a_constant_classification_does_not_attain_a_folded_symbolic_alternative
     z = g.spatial_transform(x, "z", ("pad", (1, 0), 2))
     op = z.producer
 
-    from tensor_engine.claims.attainment import attains_table, forward_upper_only
+    from tensor_engine.claims.attainment import InitStructure, attains_table, forward_upper_only
+    from tensor_engine.onset import zero_at_init
     from tensor_engine.claims import positivity
     monkeypatch.setitem(positivity.ATTAINS,
                         ("spatial_transform", "forward", "passthrough", 0, "1"), "exact")
     symbolic = Affine.var(Var("F", "x"))
-    assert forward_upper_only(op, Affine(ONE), symbolic, [], attains_table())
-    assert not forward_upper_only(op, Affine(ONE), Affine(ONE), [], attains_table())
+    init = InitStructure(g, *zero_at_init(g))
+    assert forward_upper_only(op, Affine(ONE), symbolic, [], attains_table(), init)
+    assert not forward_upper_only(op, Affine(ONE), Affine(ONE), [], attains_table(), init)
 
 
 def test_missing_forward_positivity_classification_is_an_error(monkeypatch):
@@ -533,12 +559,13 @@ def test_ambiguous_forward_positivity_classification_is_an_error(monkeypatch):
     z = g.spatial_transform(x, "z", ("pad", (-1, 0), 0))
 
     from tensor_engine.claims import positivity
-    from tensor_engine.claims.attainment import attains_table, forward_upper_only
+    from tensor_engine.claims.attainment import InitStructure, attains_table, forward_upper_only
+    from tensor_engine.onset import zero_at_init
     monkeypatch.setitem(positivity.ATTAINS,
                         ("spatial_transform", "forward", "passthrough", 0, "factor+x0"), "exact")
     symbolic = Affine.var(Var("F", "x"))
     with pytest.raises(DerivationError, match=r"z: spatial_transform forward term passthrough#0 has 2 matching"):
-        forward_upper_only(z.producer, symbolic, symbolic, [], attains_table())
+        forward_upper_only(z.producer, symbolic, symbolic, [], attains_table(), InitStructure(g, *zero_at_init(g)))
 
 
 def test_no_forward_role_is_listed_both_as_passthrough_and_under_a_claim():

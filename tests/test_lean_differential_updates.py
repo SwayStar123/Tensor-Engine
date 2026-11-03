@@ -1,9 +1,11 @@
-"""Differential test, area Updates: the executable Lean `orthogonalise` (formal/TensorEngine/Ops/Updates.lean,
-evaluated on Float by the `primcheck_updates` executable) against `tensor_engine.torch_optim.orthogonalise`
-(float64), on random small matrices. Helpers: tests/lean_runner.py.
+"""Differential test, area Updates: the executable Lean ops (formal/TensorEngine/Ops/Updates.lean, evaluated on
+Float by the `primcheck_updates` executable) against the shipped code (float64): `orthogonalise` against
+`tensor_engine.torch_optim.orthogonalise` on random small matrices, `adamUpdate` against
+`calculus.Elementwise().execute` on random gradient sequences. Helpers: tests/lean_runner.py.
 
-`Generated/Updates.lean` (claim `newton_schulz_spectral`) is proved about this Lean definition (at ℝ), so this
-test ties the proof to the function Muon executes; the torch side calls `torch_optim.orthogonalise` itself.
+`Generated/Updates.lean` (claim `newton_schulz_spectral`) is proved about the Lean `orthogonalise` (at ℝ), and
+`OpsReal/Updates.lean` (`adamUpdate_eq`) about `adamUpdate`, so this test ties the proofs to the functions Muon
+and Adam execute; the torch side calls the shipped functions themselves.
 
 Tolerance: |lean - torch| <= TOL * (1 + |torch|), TOL = 1e-12 (`lean_runner.TOL`). Both sides evaluate the same
 formula in the same order within each term, but torch's matmul / norm sum in another order; after 5 steps of
@@ -16,6 +18,7 @@ vs `c * (s @ s)`; tall and wide shapes are both tested.
 import pytest
 import torch
 
+from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.torch_optim import orthogonalise
 from tests.lean_runner import TOL, check, floats, randn, requires_lean, runner
@@ -84,3 +87,47 @@ def test_singular_values_in_proved_band(lean):
         s_out = torch.linalg.svdvals(out.view(m, n))
         assert (s_in >= delta * (s_in.norm() + 1e-7)).all()
         assert (s_out >= lo).all() and (s_out <= hi).all(), s_out
+
+
+def adam_reference(grads, betas, eps):
+    """The shipped `Elementwise().execute` run over the rows of grads (K steps, one state), one update per step."""
+    state = {}
+    return torch.stack([Elementwise().execute(g.clone(), state, t, betas, eps) for t, g in enumerate(grads, 1)])
+
+
+def adam_lean_cases(grads, betas, eps):
+    """One Lean case per coordinate (column of grads): the K-step update sequence of that coordinate."""
+    return [["adam", str(len(grads)), *floats(betas[0]), *floats(betas[1]), *floats(eps), *floats(grads[:, c])]
+            for c in range(grads.shape[1])]
+
+
+def test_adam_update(lean):
+    """Lean `adamUpdate` against `Elementwise().execute`: the same recurrence and bias corrections coordinate by
+    coordinate, no summation on either side. Both evaluate `beta ** t` with libm's pow, so the corrections agree
+    bitwise (including their 1/(1 - b^t) rounding amplification at b2 = 0.999); the sides differ only where torch
+    may fuse `v + (1 - b2) g g` (an FMA), a few ulps (~1e-16) that the contracting recurrences do not amplify.
+    TOL = 1e-12 is that, with margin."""
+    g = torch.Generator().manual_seed(3)
+    cases, refs = [], []
+    for betas in [(0.9, 0.999), (0.5, 0.6), (0.0, 0.9), (0.9, 0.0)]:
+        for eps in (1e-8, 0.3):
+            for k in (1, 2, 5, 20):
+                grads = randn(g, k, 3) * torch.tensor([1.0, 1e-3, 30.0], dtype=torch.float64)
+                ref = adam_reference(grads, betas, eps)
+                cases += adam_lean_cases(grads, betas, eps)
+                refs += list(ref.T)
+    check(lean(cases), refs, "adam")
+
+
+def test_adam_exposes_semantics(lean):
+    """The comparison can see the bias corrections (at eps -> 0 the first update is sign(g), the moments' running
+    averages are not), eps, and the second-moment decay."""
+    g = torch.Generator().manual_seed(4)
+    grads = randn(g, 8, 1)
+    betas = (0.9, 0.999)
+    (first,) = lean([["adam", "1", *floats(betas[0]), *floats(betas[1]), *floats(1e-12), *floats(grads[0])]])
+    check([first], [torch.sign(grads[0])], "adam (first step is the sign)", tol=1e-9)
+    ref = adam_reference(grads, betas, 1e-8).reshape(-1)
+    for other_betas, other_eps in [(betas, 0.3), ((0.9, 0.99), 1e-8), ((0.8, 0.999), 1e-8)]:
+        (out,) = lean(adam_lean_cases(grads, other_betas, other_eps))
+        assert (out - ref).abs().max() > 1e3 * TOL

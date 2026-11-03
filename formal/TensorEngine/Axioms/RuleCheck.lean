@@ -35,6 +35,7 @@ namespace TensorEngine
 #print axioms Rules.present_sound
 #print axioms Rules.present_sound_opt
 #print axioms Rules.prune_dominates
+#print axioms Rules.upperSum_of_dominated
 #print axioms Rules.upperSum_prune
 #print axioms Rules.upperSum_map_add
 #print axioms Rules.upperSum_congr
@@ -80,6 +81,9 @@ namespace TensorEngine
 #print axioms Rules.delta_gain_sound
 #print axioms Rules.delta_lerp_sound
 #print axioms Rules.productDelta_sound
+#print axioms Rules.averagedProductDelta_sound
+#print axioms Rules.valueChangeGains_dominates
+#print axioms Rules.valueChangeGains_beta_reachable
 #print axioms Rules.delta_contract_sound
 #print axioms Rules.delta_attend_sound
 #print axioms Rules.delta_reshape_sound
@@ -245,6 +249,7 @@ namespace TensorEngine
 #print axioms Rules.softmax_row_ms_le
 #print axioms Rules.fwdHyp_softmax_of_claim
 #print axioms Rules.fwdHyp_attend_of_claim
+#print axioms Rules.fwdHyp_attend_coherent_of_claim
 #print axioms Rules.concatTotal_mem
 #print axioms Rules.fwdHyp_concat_of_claim
 #print axioms Rules.deltaHyp_add_of_claim
@@ -340,6 +345,7 @@ namespace TensorEngine
 #print axioms Rules.iterFrom_reaches_fixed
 #print axioms Rules.slowStream_sweeps_40_80
 #print axioms Rules.evaluateStreams_fuel_mono
+#print axioms Rules.EvaluatesTo.unique
 #print axioms Rules.evaluate_sound_cap
 #print axioms Rules.gronwall_discrete
 #print axioms Rules.streamClaims_of_blocks

@@ -58,6 +58,11 @@ theorem sumFin_eq_sum {M : Type} [AddCommMonoid M] (n : ℕ) (f : Fin n → M) :
     linearT k w x j = (∑ i, x i * w i j) * k := by
   simp [linearT]
 
+theorem linearT_smul {m n : ℕ} (k a : ℝ) (w : Fin m → Fin n → ℝ) (y : Fin m → ℝ) (j : Fin n) :
+    linearT k w (fun i => a * y i) j = a * linearT k w y j := by
+  simp only [linearT_apply, Finset.mul_sum, Finset.sum_mul]
+  exact Finset.sum_congr rfl fun i _ => by ring
+
 theorem meanSquare_eq (n : ℕ) (x : Fin n → ℝ) : meanSquare n x = (∑ j, x j ^ 2) / n := by
   simp [meanSquare, sumFin_eq_sum, sq]
 

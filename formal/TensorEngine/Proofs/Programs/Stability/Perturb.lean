@@ -8,24 +8,29 @@
    STATEMENTS FOR USERS (namespace `TensorEngine.Programs.Stab`; `import TensorEngine.Proofs.Programs.Stability.Perturb`
    gives all of them; they live in Stability/Basic.lean (ms lemmas, `OpNormBoundC`, `MsApprox`, `BddInProb`,
    squeeze lemmas `tendsto_measure_zero_of_subset` (S ⊆ A ∪ B) / `tendsto_measure_zero_of_subset'` (S ⊆ A)),
-   Stability/Transfer.lean (averages) and this file (programs). `OpNormBound M` is DISCHARGED:
+   Stability/Transfer.lean (averages) and this file (programs). `OpNormBound M` is DISCHARGED for the Gaussian law:
    `opNormBound_holds M` and `opNormBoundC_eight M : OpNormBoundC M 8` in Stability/OpNorm.lean;
-   Stability/Program.lean has `gvars_msClose'` (no OpNormBound hypothesis) and `gvars_msApprox64` (C² = 64)):
+   Stability/Program.lean has `gvars_msApprox64` (C² = 64); `gvars_msClose (opNormBound_holds M)` is the Gaussian
+   program stability with no hypothesis on the matrices).
+   LAW-PARAMETRIC: `OpNormBound`, `OpNormBoundC`, `MsApprox`, `MsToZero`, `BddInProb` take the law `P n` of the
+   matrices as a last argument (default `matsLaw M n`) and every lemma holds for any family `P` of measures;
+   below, `P` is shown only where it matters. Gaussian: `bilinear_tail`, `opNormBoundC_eight` and its users in
+   Stability/Program.lean.
 
-   * `OpNormBoundC M C` : ∀ w : Fin M, P(¬ OpNormLe (blk Ws w / √n) C) → 0.
+   * `OpNormBoundC M C P` : ∀ w : Fin M, P(¬ OpNormLe (blk Ws w / √n) C) → 0.
    * `MsApprox η V` : ∀ ε > 0, P(η + ε ≤ ms (V n Ws)) → 0   ("ms V ≤ η + o(1) in probability").
      `msApprox_zero_iff : MsApprox 0 V ↔ MsToZero V`;
      `MsApprox.mono`, `msApprox_add` (ms(a + b) ≤ 2 ms a + 2 ms b), `msToZero_add`, `msToZero_neg`,
      `msToZero_comm` (a − b vs b − a), `msToZero_of_le` (pointwise domination ms V ≤ c · ms U).
 
-   * `gvars_msApprox (mat tr X X' K) (hC : OpNormBoundC M C) (θ : ℕ → ℝ)
+   * `gvars_msApprox (mat tr X X' K) (hC : OpNormBoundC M C P) (θ : ℕ → ℝ)
         (hin : ∀ k < K, (∀ s : Fin K, (s : ℕ) < k →
               MsApprox (C ^ 2 * θ s) (fun n Ws i => gvarsT mat tr X n K Ws i s - gvarsT mat tr X' n K Ws i s)) →
             MsApprox (θ k) (fun n Ws => xin X (gvarsT mat tr X n k Ws) k - xin X' (gvarsT mat tr X' n k Ws) k)) :
         ∀ s : Fin K, MsApprox (C ^ 2 * θ s) (fun n Ws i => gvarsT mat tr X n K Ws i s - gvarsT mat tr X' n K Ws i s)`
      (θ k is the user's bound on the input difference of instruction k; θ may be defined recursively from a
      modulus, since C is fixed first).
-   * `gvars_msClose (hM : OpNormBound M) (mat tr X X' K)
+   * `gvars_msClose (hM : OpNormBound M P) (mat tr X X' K)
         (hin : ∀ k < K, (∀ s : Fin K, (s : ℕ) < k →
               MsToZero (fun n Ws i => gvarsT mat tr X n K Ws i s - gvarsT mat tr X' n K Ws i s)) →
             MsToZero (fun n Ws => xin X (gvarsT mat tr X n k Ws) k - xin X' (gvarsT mat tr X' n k Ws) k)) :
@@ -38,7 +43,7 @@
         (hd : ∀ s : Fin K, MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s))
         (hb : BddInProb (fun n Ws => (∑ i, ‖G n Ws i‖ ^ 2) / n))
         (hf : Limits.PseudoLipschitz f L 1) :
-        ∀ ε > 0, Tendsto (fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (G' n Ws i)) / n - (∑ i, f (G n Ws i)) / n|})
+        ∀ ε > 0, Tendsto (fun n => P n {Ws | ε ≤ |(∑ i, f (G' n Ws i)) / n - (∑ i, f (G n Ws i)) / n|})
           atTop (nhds 0)`   (‖·‖ is the sup norm of Fin K → ℝ, as in `PseudoLipschitz`).
    * `pseudoLipschitz_normSq : Limits.PseudoLipschitz (fun u : Fin K → ℝ => ‖u‖ ^ 2) 1 1`;
      `bddInProb_of_tendsto (c) (h : ∀ ε > 0, P(ε ≤ |Y n Ws − c|) → 0) : BddInProb Y`
@@ -57,7 +62,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.Stab
 
-variable {M : ℕ}
+variable {M : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)}
 
 /-! ### Columns of the executed program -/
 
@@ -96,11 +101,11 @@ end Cols
 
 /-- One instruction: inputs within θ ⇒ G-var within C² θ. -/
 lemma gvar_step_msApprox (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : GenX.InMap) {K k : ℕ} (hk : k < K)
-    {C : ℝ} (hC : OpNormBoundC M C) {θ : ℝ}
+    {C : ℝ} (hC : OpNormBoundC M C P) {θ : ℝ}
     (hx : MsApprox θ (fun n Ws => GenX.xin X (GenX.gvarsT mat tr X n k Ws) k
-      - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k)) :
+      - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k) P) :
     MsApprox (C ^ 2 * θ) (fun n Ws i =>
-      GenX.gvarsT mat tr X n K Ws i ⟨k, hk⟩ - GenX.gvarsT mat tr X' n K Ws i ⟨k, hk⟩) := by
+      GenX.gvarsT mat tr X n K Ws i ⟨k, hk⟩ - GenX.gvarsT mat tr X' n K Ws i ⟨k, hk⟩) P := by
   intro ε hε
   -- on the good event, ms(g − g') ≤ C² ms(x − x')
   have key : ∀ n (Ws : Idx M n → ℝ), OpNormLe (fun i j => blk Ws (mat k) i j / Real.sqrt n) C →
@@ -132,15 +137,15 @@ lemma gvar_step_msApprox (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : GenX.
 /-- Quantitative program stability: if the input of every instruction k is within θ k in mean square
     (in probability) whenever the earlier G-vars are within C² θ s, then every G-var is within C² θ s. -/
 theorem gvars_msApprox (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : GenX.InMap) (K : ℕ) {C : ℝ}
-    (hC : OpNormBoundC M C) (θ : ℕ → ℝ)
+    (hC : OpNormBoundC M C P) (θ : ℕ → ℝ)
     (hin : ∀ k < K, (∀ s : Fin K, (s : ℕ) < k → MsApprox (C ^ 2 * θ s) (fun n Ws i =>
-          GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s)) →
+          GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) P) →
         MsApprox (θ k) (fun n Ws => GenX.xin X (GenX.gvarsT mat tr X n k Ws) k
-          - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k)) :
+          - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k) P) :
     ∀ s : Fin K, MsApprox (C ^ 2 * θ s) (fun n Ws i =>
-      GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) := by
+      GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) P := by
   have : ∀ k, ∀ s : Fin K, (s : ℕ) < k → MsApprox (C ^ 2 * θ s) (fun n Ws i =>
-      GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) := by
+      GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) P := by
     intro k
     induction k with
     | zero => intro s hs; exact absurd hs (Nat.not_lt_zero _)
@@ -156,12 +161,13 @@ theorem gvars_msApprox (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : GenX.In
 
 /-- Program stability: if the input of every instruction k is close in mean square (→ 0 in probability)
     whenever the earlier G-vars are, then every G-var difference → 0 in mean square, in probability. -/
-theorem gvars_msClose (hM : OpNormBound M) (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : GenX.InMap) (K : ℕ)
+theorem gvars_msClose (hM : OpNormBound M P) (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : GenX.InMap) (K : ℕ)
     (hin : ∀ k < K, (∀ s : Fin K, (s : ℕ) < k → MsToZero (fun n Ws i =>
-          GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s)) →
+          GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) P) →
         MsToZero (fun n Ws => GenX.xin X (GenX.gvarsT mat tr X n k Ws) k
-          - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k)) :
-    ∀ s : Fin K, MsToZero (fun n Ws i => GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) := by
+          - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k) P) :
+    ∀ s : Fin K, MsToZero (fun n Ws i =>
+      GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) P := by
   obtain ⟨C, hC⟩ := hM
   have h := gvars_msApprox mat tr X X' K hC (fun _ => 0) (fun k hk hs => by
     simp only [mul_zero] at hs ⊢

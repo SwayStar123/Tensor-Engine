@@ -1,16 +1,15 @@
 /- Proofs of the generated claim statements of area TrainedRules (`TensorEngine/Generated/TrainedRules.lean`, generated
    from `tensor_engine/claims/trained_rules.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/TrainedRules/`. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.TrainedRules
+import TensorEngine.Proofs.Blocks.RectZdot.Gain
 import TensorEngine.Proofs.TrainedRules.InProbMlp
-import TensorEngine.Proofs.TrainedRules.SplitWitness
-import TensorEngine.Proofs.TrainedRules.WitnessHist3ModelClaims
-import TensorEngine.Proofs.TrainedRules.WitnessHist6
-import TensorEngine.Proofs.TrainedRules.ZdotBound
 import TensorEngine.Proofs.TrainedRules.SplitNodeB
 import TensorEngine.Proofs.TrainedRules.SplitTight
+import TensorEngine.Proofs.TrainedRules.SplitWitness
+import TensorEngine.Proofs.TrainedRules.WitnessHist3ModelClaims
 import TensorEngine.Proofs.TrainedRules.WitnessHist4ModelClaims
+import TensorEngine.Proofs.TrainedRules.WitnessHist6
 
 open MeasureTheory ProbabilityTheory
 
@@ -64,9 +63,23 @@ theorem propagation_split_scaling_holds : propagation_split_scaling := by
       mul_nonneg hA0.le (mul_nonneg hF0.le hC0)]
 
 theorem propagation_zdot_identity_holds : propagation_zdot_identity := by
-  intro M mat tr σ φ ψ hφ K k
-  exact ⟨Programs.GenX.zdot_bessel mat tr σ φ ψ hφ, fun hφd t htk hc hind =>
-    Programs.GenX.zdotGM_eq_zero_of_indep mat tr σ ψ hφ hφd htk hc hind⟩
+  intro D S hPL hlab K k hk
+  refine ⟨Blocks.rect_zdot_bessel S hPL hlab hk, Blocks.rect_zdot_gain S hPL hlab hk,
+    ⟨fun t htk ht hind => Blocks.rect_zdot_gia S hPL hlab hk htk ht hind,
+      fun hind => Blocks.rect_zdot_gia_all S hPL hlab hk hind⟩, fun m hm hd ho => ?_⟩
+  have hd' : (0 : ℝ) < S.dI (S.mat k) := by exact_mod_cast hd
+  have ho' : (0 : ℝ) < S.outD k := by exact_mod_cast ho
+  refine ⟨?_, ?_⟩
+  · rw [div_pow, Real.sq_sqrt (by positivity)]
+    field_simp
+  · field_simp
+
+theorem propagation_zdot_scaling_holds : propagation_zdot_scaling := by
+  intro N κ σ fi fo ε ς hN
+  rw [← Real.rpow_sub hN, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, ← Real.rpow_add hN,
+    ← Real.rpow_add hN, ← Real.rpow_add hN, ← Real.rpow_add hN]
+  congr 1
+  ring
 
 theorem propagation_split_nonvacuous_identity_holds : propagation_split_nonvacuous_identity := by
   intro m p hm hp k hk
@@ -89,46 +102,54 @@ theorem trained_in_probability_identity_holds : trained_in_probability_identity 
   fun A r _ _ _ _ X X' E hag hX' _ hU => Rules.Trained.inProb_of_upper (A := A) (r := r) X X' E hag hX' hU
 
 theorem rule_model_mlp2_trained_identity_holds : rule_model_mlp2_trained_identity :=
-  fun _ _ hr _ _ _ _ _ _ _ E M hop hM => Rules.Trained.mlp2_relu_adam_trained hr M hop hM
+  fun _ _ hr _ _ _ _ _ _ _ E M hop hM => ⟨Rules.Mlp2.evaluates, Rules.Trained.mlp2_relu_adam_trained hr M hop hM⟩
 
 theorem rule_model_mlp2_trained_gaussian_identity_holds : rule_model_mlp2_trained_gaussian_identity :=
   fun _ _ hr _ _ _ _ _ _ _ M Z1 Z2 Z3 hi1 hl1 hi2 hl2 hi3 hl3 hg hM =>
-    Rules.Trained.mlp2_relu_adam_trained_gaussian hr M Z1 Z2 Z3 hi1 hl1 hi2 hl2 hi3 hl3 hg hM
+    (Rules.Trained.mlp2_relu_adam_trained_gaussian hr M Z1 Z2 Z3 hi1 hl1 hi2 hl2 hi3 hl3 hg hM).imp_left
+      fun h => ⟨Rules.Mlp2.evaluates, h⟩
 
 theorem rule_model_mlp2_adam_trained_identity_holds : rule_model_mlp2_adam_trained_identity :=
-  fun _ _ hr _ _ _ _ _ _ _ E M hop hM hvan hAd => Rules.Trained.mlp2_relu_adam_trained_adam hr M hop hM hvan hAd
+  fun _ _ hr _ _ _ _ _ _ _ E M hop hM hvan hAd =>
+    ⟨Rules.Mlp2.evaluates, Rules.Trained.mlp2_relu_adam_trained_adam hr M hop hM hvan hAd⟩
 
 theorem rule_model_mlp2_muon_trained_identity_holds : rule_model_mlp2_muon_trained_identity :=
-  fun _ _ hr _ _ _ _ _ _ _ E M hop hM hvan hMu => Rules.Trained.mlp2_relu_muon_trained hr M hop hM hvan hMu
+  fun _ _ hr _ _ _ _ _ _ _ E M hop hM hvan hMu =>
+    ⟨Rules.MlpMuon.evaluates, Rules.Trained.mlp2_relu_muon_trained hr M hop hM hvan hMu⟩
 
 theorem rule_model_mlp2_adam_trained_gaussian_identity_holds : rule_model_mlp2_adam_trained_gaussian_identity :=
   fun _ _ hr _ _ _ _ _ _ _ M Z1 Z2 Z3 hm1 hm2 hm3 hi1 hl1 hi2 hl2 hi3 hl3 hg hAd hM =>
-    Rules.Trained.mlp2_relu_adam_trained_natural hr M Z1 Z2 Z3 hm1 hm2 hm3 hi1 hl1 hi2 hl2 hi3 hl3 hg hAd hM
+    (Rules.Trained.mlp2_relu_adam_trained_natural hr M Z1 Z2 Z3 hm1 hm2 hm3 hi1 hl1 hi2 hl2 hi3 hl3 hg hAd hM).imp_left
+      fun h => ⟨Rules.Mlp2.evaluates, h⟩
 
 theorem rule_model_mlp2_muon_trained_gaussian_identity_holds : rule_model_mlp2_muon_trained_gaussian_identity :=
   fun _ _ hr _ _ _ _ _ _ _ M Z1 Z2 Z3 hm1 hm2 hm3 hi1 hl1 hi2 hl2 hi3 hl3 hg hMu hM =>
-    Rules.Trained.mlp2_relu_muon_trained_natural hr M Z1 Z2 Z3 hm1 hm2 hm3 hi1 hl1 hi2 hl2 hi3 hl3 hg hMu hM
+    (Rules.Trained.mlp2_relu_muon_trained_natural hr M Z1 Z2 Z3 hm1 hm2 hm3 hi1 hl1 hi2 hl2 hi3 hl3 hg hMu hM).imp_left
+      fun h => ⟨Rules.MlpMuon.evaluates, h⟩
 
 theorem trained_nonvacuous_identity_holds : trained_nonvacuous_identity :=
   ⟨Rules.Trained.Witness.witness_tbase, Rules.Trained.Witness.witness_adam, Rules.Trained.Witness.witness_muon,
     Rules.Trained.Witness.net_isGauss, Rules.Trained.Witness.theta_n1,
-    by rw [Rules.Trained.Witness.val_width]; norm_num, Rules.Trained.Witness.witness_natural.1⟩
+    by rw [Rules.Trained.Witness.val_width]; norm_num,
+    ⟨Rules.Mlp2.evaluates, Rules.Trained.Witness.witness_natural.1⟩⟩
 
 theorem trained_nonvacuous_history_identity_holds : trained_nonvacuous_history_identity :=
   fun b1 b2 ε hb1 hb hb2 hε t ht c =>
     ⟨Rules.Trained.Witness.histAdamE_tbase hb1 hb hb2 hε ht c, Rules.Trained.Witness.histAdamE_adam hb1 hb hb2 hε ht c,
       Rules.Trained.Witness.histAdamE_isGauss b1 b2 ε t c,
-      (Rules.Trained.Witness.witness_hist_adam hb1 hb hb2 hε ht c).1,
+      ⟨Rules.Mlp2.evaluates, (Rules.Trained.Witness.witness_hist_adam hb1 hb hb2 hε ht c).1⟩,
       fun hc N hN => Rules.Trained.Witness.histAdamE_nonzero hb1 hb hb2 hε ht c hc N hN⟩
 
 theorem trained_nonvacuous_history_muon_identity_holds : trained_nonvacuous_history_muon_identity :=
   fun ks eps heps t ht c =>
     ⟨Rules.Trained.Witness.histMuonE_tbase heps ht c, Rules.Trained.Witness.histMuonE_muon heps ht c,
-      Rules.Trained.Witness.histMuonE_isGauss ks eps t c, (Rules.Trained.Witness.witness_hist_muon heps ht c).1,
+      Rules.Trained.Witness.histMuonE_isGauss ks eps t c,
+      ⟨Rules.MlpMuon.evaluates, (Rules.Trained.Witness.witness_hist_muon heps ht c).1⟩,
       fun hc N hN => Rules.Trained.Witness.histMuonE_nonzero heps c hc N hN⟩
 
 theorem trained_output_in_probability_identity_holds : trained_output_in_probability_identity :=
   fun A r _ _ _ _ _ _ _ E M T hag hMs hT =>
-    Rules.Trained.mlp2_output_change_inProb (A := A) (r := r) E M T hag hMs hT
+    have h8 : 8 < Rules.Mlp2.vals.length := by decide
+    ⟨h8, Rules.Trained.mlp2_output_change_inProb (A := A) (r := r) E M T hag hMs (hT 8 h8)⟩
 
 end TensorEngine

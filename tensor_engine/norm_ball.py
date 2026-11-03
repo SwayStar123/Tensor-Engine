@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from .assumptions import Stated
+from .assumptions import NotDerived, Stated
 from .exponents import mono_max
 
 if TYPE_CHECKING:
@@ -32,6 +32,12 @@ class NormBall:
         """The growth of a column's norm with its length n at Theta(1) entries: n^(1/p), p read as the decimal given."""
         return Fraction(0) if self.p == float("inf") else 1 / Fraction(repr(self.p))
 
+    def column_rms(self, length: int) -> float:
+        """The largest RMS a column of ``length`` entries has in the ball: ||x||_2 <= length^max(0, 1/2 - 1/p) ||x||_p
+        (Hoelder; attained by a constant column for p >= 2, by a basis vector for p <= 2), so
+        RMS <= radius length^-min(1/2, 1/p), with 1/inf = 0."""
+        return self.radius * length ** -min(0.5, 1 / self.p)
+
 
 def is_column_lookup(op: Op) -> bool:
     """Whether ``op`` is a lookup of a matrix's columns: an untransposed linear with one fan-in dim on a one-hot or
@@ -39,6 +45,11 @@ def is_column_lookup(op: Op) -> bool:
     from .param_geometry import is_lookup_input
     return (op.kind == "linear" and not op.param.group_dims and len(op.param.in_dims) == 1
             and not op.attrs.get("transpose") and is_lookup_input(op.inputs[0]))
+
+
+def applies_ball(op: Op) -> bool:
+    """Whether ``op`` is a column lookup of a table with a norm ball: the use that renormalises the columns it reads."""
+    return op.param.ball is not None and is_column_lookup(op)
 
 
 def renorm(op: Op, xs: list, stored, multiplier: float) -> None:
@@ -52,7 +63,7 @@ def renorm(op: Op, xs: list, stored, multiplier: float) -> None:
     torch_ops.renorm_columns_(stored, columns, multiplier, op.param.ball.radius, op.param.ball.p, axis)
 
 
-def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[str], list[Stated]]:
+def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[NotDerived], list[Stated]]:
     """(issues, stated) for the graph's norm balls. ``scales`` are those of the effective weight, which is what the ball
     constrains (a lookup's output factor acts after the renormalisation). The column norm's exponent against the fixed
     radius, per scaling axis of the graph: positive along some axis binds there (not derived); strictly negative along
@@ -77,12 +88,12 @@ def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[str
         where = (f"{name}'s columns have {ball.p:g}-norm scale {norm} against the fixed radius {ball.radius:g} "
                  "of their norm ball")
         if binding:
-            issues.append(f"coefficients not derived: {where}, which binds along {', '.join(binding)}; the rules read "
-                          "the table as unclipped")
+            issues.append(NotDerived(f"coefficients not derived: {where}, which binds along {', '.join(binding)}; the "
+                                     "rules read the table as unclipped", (name,)))
         elif log_growth:
-            issues.append(f"coefficients not derived: {where}; Theta(1) entries (Gaussian init, SGD or Muon updates) "
-                          f"can have a sup norm growing like sqrt(log n) along {', '.join(log_growth)}, so whether "
-                          "the ball binds is not derived")
+            issues.append(NotDerived(f"coefficients not derived: {where}; Theta(1) entries (Gaussian init, SGD or Muon "
+                                     "updates) can have a sup norm growing like sqrt(log n) along "
+                                     f"{', '.join(log_growth)}, so whether the ball binds is not derived", (name,)))
         elif axes and all(norm.get(a) < 0 for a in axes):
             stated.append(Stated("norm ball inactive", f"{name}: the columns' {ball.p:g}-norm shrinks along every one "
                                  f"of the graph's scaling axes, so the radius {ball.radius:g} clips nothing at large "
@@ -98,10 +109,10 @@ def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[str
     return issues, stated
 
 
-def manifold_issues(graph: Graph, optimizer, geometry: Mapping) -> list[str]:
+def manifold_issues(graph: Graph, optimizer, geometry: Mapping) -> list[NotDerived]:
     """A ball-bearing parameter on an optimizer's weight manifold: the ball's renormalisation is not composed with the
     manifold's step."""
-    return [f"coefficients not derived: {name} has both a norm ball and a weight manifold; the ball's forward-time "
-            "renormalisation is not composed with the manifold's step"
+    return [NotDerived(f"coefficients not derived: {name} has both a norm ball and a weight manifold; the ball's "
+                       "forward-time renormalisation is not composed with the manifold's step", (name,))
             for name, param in graph.params.items()
             if param.ball is not None and optimizer.manifold_for(param, geometry[name]) is not None]

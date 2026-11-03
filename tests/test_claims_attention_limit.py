@@ -856,7 +856,6 @@ def test_round6_claims_say_what_they_do_not_prove():
     from tensor_engine.claims import attention_limit
     assert set(attention_limit.CLAIMS) >= {ATTENTION_STEP2_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP}
     # round 7 (T14 A): the closed form is only the polynomial algebra; that it is the limit moment is its own claim
-    from tensor_engine.claims.attention_limit import ATTENTION_STEP2_LIMIT
     assert ATTENTION_STEP2_LIMIT in attention_limit.CLAIMS
     assert "only" in ATTENTION_STEP2_CLOSED_FORM.statement and "attention_step2_limit" in ATTENTION_STEP2_CLOSED_FORM.statement
     for needle in ("y_0 != 0", "converges in probability", "no finite-width rate"):

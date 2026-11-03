@@ -21,6 +21,10 @@ from tensor_engine.torch_ops import dropout as dropout_op
 from tensor_engine.validate import measure_noise, measure_noise_layers
 
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
+from tests.cached import copied
+
+pytestmark = pytest.mark.usefixtures("one_thread")
+
 
 HALF = Fraction(1, 2)
 
@@ -76,20 +80,37 @@ def test_per_example_mask_is_shared_over_positions_and_features():
 CASES = [(dropout_mlp, {}, ()), (dropout_stack, {"alpha": HALF}, ("depth",)), (dropout_stack, {"alpha": Fraction(1)}, ("depth",))]
 
 
+@copied
+def without_dropout(case, opt):
+    """`CASES[case]` without the dropout ops: its derivation and rules, a fresh copy per call."""
+    build_graph, kwargs, independent = CASES[case]
+    derived = derive_for(build_graph(dropout=False, **kwargs), opt, init_independent_of=independent)
+    return derived, parameterize(derived, opt)
+
+
+def test_the_shared_derivation_equals_a_fresh_one_and_follows_every_argument():
+    build_graph, kwargs, independent = CASES[1]
+    fresh = derive_for(build_graph(dropout=False, **kwargs), ADAM, init_independent_of=independent)
+    hit, rules = without_dropout(1, ADAM)
+    observed = lambda d: repr((d.params, d.factors, d.forward, d.delta))  # noqa: E731
+    assert observed(hit) == observed(fresh) and repr(rules) == repr(parameterize(fresh, ADAM))
+    assert observed(without_dropout(2, ADAM)[0]) != observed(hit) and repr(without_dropout(1, SGD)[1]) != repr(rules)
+
+
 @pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
 @pytest.mark.parametrize("per", ["coordinate", "example"])
-@pytest.mark.parametrize("build_graph,kwargs,independent", CASES, ids=["mlp", "stack-half", "stack-one"])
-def test_dropout_changes_no_parameterization(build_graph, kwargs, independent, per, opt):
+@pytest.mark.parametrize("case", range(len(CASES)), ids=["mlp", "stack-half", "stack-one"])
+def test_dropout_changes_no_parameterization(case, per, opt):
     """The mask has mean one, so every parameter's (sigma, mu), every derived factor and the rendered rules are those of
     the graph without the dropout ops, and the dropout adds no issue."""
+    build_graph, kwargs, independent = CASES[case]
     with_ = derive_for(build_graph(per=per, **kwargs), opt, init_independent_of=independent)
-    without = derive_for(build_graph(dropout=False, **kwargs), opt, init_independent_of=independent)
+    without, rules_without = without_dropout(case, opt)
     assert with_.issues == [] and without.issues == []
     assert with_.factors == without.factors
     for name, r in without.params.items():
         assert (with_.params[name].sigma, with_.params[name].mu) == (r.sigma, r.mu), name
-    rules_with, rules_without = parameterize(with_, opt), parameterize(without, opt)
-    assert rules_with == rules_without
+    assert parameterize(with_, opt) == rules_without
     for name, forward in without.forward.items():
         assert with_.forward[name] == forward and with_.delta[name] == without.delta[name], name
 
@@ -276,7 +297,8 @@ def test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata():
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import trace
 from tensor_engine.primitives.dropout import drop_path
 
 

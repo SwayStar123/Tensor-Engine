@@ -20,7 +20,7 @@ def rank_one_frobenius_scaling : Prop :=
     Real.sqrt (N ^ fo * N ^ fi * (N ^ g) ^ 2)
       = N ^ ((1 : ℝ) * g + ((1 : ℝ) / 2) * fi + ((1 : ℝ) / 2) * fo)
 
-/-- A matrix Q = U diag(sigma) V^T with U (m x r) and V (n x r) having orthonormal columns (U^T U = V^T V = 1) has ||Q||_F^2 = sum_k sigma_k^2 (exact); for equal singular values s it is r s^2, so the RMS of the m n entries is s sqrt(r / (m n)). Muon's Q = U V^T has s = 1; the 'flat' assumption of the rule is that the entries are all of this RMS scale (the identity fixes only the RMS). With m = N^fan_out, n = N^fan_in, r = N^rank and s = N^sing the entry exponent is sing + (rank - fan_in - fan_out)/2: for r = min(fan_in, fan_out) this is sing - max(fan_in, fan_out)/2, for r = 1 it is sing - (fan_in + fan_out)/2. For r = min(R, min(fan_in, fan_out)) the entry N^((r - fan_in - fan_out)/2) is increasing in r, so it is the min of this reading at rank = R and at rank = min(fan_in, fan_out): the rule applies the claim to each and takes the min (one power law when R and the fans are ordered on every axis, else an Envelope). About the mathematical matrix (Mathlib `Matrix`), not an executable op. Second part (round 3), how far the executed Muon (`Ops.orthogonalise` = torch_optim.orthogonalise, k Newton-Schulz steps of the quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 on the normalised singular values t = s / (||s||_2 + eps), `newton_schulz_spectral`) realises s = 1: (a) for t in [0, 1], min(3^k t, 17/25) <= p^k(t) <= min(3.4445^k t, 121/100): below the band the orbit grows geometrically, between 3x and 3.4445x per step, so a small singular value comes out as Theta(t) times a k-dependent constant, not 1; (b) explicit step count: if 3^k t_min >= 17/25 (k >= log_3(17/(25 t_min))), every t in [t_min, 1] ends in the band [17/25, 121/100] (k = 5: t_min = 7/2500, `newton_schulz_band`); (c) for the executed output O of g = U diag(s) V^T (orthonormal columns, s >= 0, eps >= 0) and 3^k t_min >= 17/25: (17/25)^2 #{i : s_i > 0, s_i >= t_min (||s||_2 + eps)} <= ||O||_F^2 <= (121/100)^2 #{i : s_i != 0}; (d) the honest condition on the normalisation: s_i >= t_min (sqrt(r) s_max + eps) implies s_i >= t_min (||s||_2 + eps) (r = number of singular values, s_max >= all of them). Normalisation alone guarantees no t_min > 0: t_i <= s_i / ||s||_2 can be arbitrarily small, and for r comparable singular values t ~ r^-1/2. So the s = 1 reading of the rule (sing = 0) holds within [0.68, 1.21] for the singular values with s_i / s_max >= t_min (sqrt(r) + eps / s_max); with the fixed k = 5 a flat spectrum is covered for r <= (2500/7)^2 ~ 1.3e5 (proved; ~4e5 numerically), while for r -> infinity at fixed k the output singular values are <= 3.4445^5 r^-1/2 -> 0, i.e. exponent -rank/2 instead of 0 (a fixed step count is a finite-width approximation of the polar factor).
+/-- A matrix Q = U diag(sigma) V^T with U (m x r) and V (n x r) having orthonormal columns (U^T U = V^T V = 1) has ||Q||_F^2 = sum_k sigma_k^2 (exact); for equal singular values s it is r s^2, so the RMS of the m n entries is s sqrt(r / (m n)). Muon's Q = U V^T has s = 1; the 'flat' assumption of the rule is that the entries are all of this RMS scale (the identity fixes only the RMS). With m = N^fan_out, n = N^fan_in, r = N^rank and s = N^sing the entry exponent is sing + (rank - fan_in - fan_out)/2: for r = min(fan_in, fan_out) this is sing - max(fan_in, fan_out)/2, for r = 1 it is sing - (fan_in + fan_out)/2. For r = min(R, min(fan_in, fan_out)) the entry N^((r - fan_in - fan_out)/2) is increasing in r, so it is the min of this reading at rank = R and at rank = min(fan_in, fan_out): the rule applies the claim to each and takes the min (one power law when R and the fans are ordered on every axis, else an Envelope). About the mathematical matrix (Mathlib `Matrix`), not an executable op. Second part (round 3), how far the executed Muon (`Ops.orthogonalise` = torch_optim.orthogonalise, k Newton-Schulz steps of the quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 on the normalised singular values t = s / (||s||_2 + eps), `newton_schulz_spectral`) realises s = 1, with the band [lo, hi] = [17/25, 121/100] and growth g = 321/100 of `newton_schulz_band`: (a) for t in [0, 1], min(g^k t, lo) <= p^k(t) <= min(3.4445^k t, hi): below the band the orbit grows geometrically, between g and 3.4445 times per step, so a small singular value comes out as Theta(t) times a k-dependent constant, not 1; (b) explicit step count: if g^k t_min >= lo (k >= log_g(lo / t_min)), every t in [t_min, 1] ends in the band (k = 5: t_min = delta = 1/500, `newton_schulz_band` (1)); (c) for the executed output O of G = U diag(s) V^T (orthonormal columns, s >= 0, eps >= 0) and g^k t_min >= lo: lo^2 #{i : s_i > 0, s_i >= t_min (||s||_2 + eps)} <= ||O||_F^2 <= hi^2 #{i : s_i != 0}; (d) the honest condition on the normalisation: s_i >= t_min (sqrt(r) s_max + eps) implies s_i >= t_min (||s||_2 + eps) (r = number of singular values, s_max >= all of them). Normalisation alone guarantees no t_min > 0: t_i <= s_i / ||s||_2 can be arbitrarily small, and for r comparable singular values t ~ r^-1/2. So the s = 1 reading of the rule (sing = 0) holds within [0.68, 1.21] for the singular values with s_i / s_max >= t_min (sqrt(r) + eps / s_max); with the fixed k = 5 a flat spectrum (eps = 0) is covered for r <= delta^-2 = 250000 (proved; ~4e5 numerically), while for r -> infinity at fixed k the output singular values are <= 3.4445^5 r^-1/2 -> 0, i.e. exponent -rank/2 instead of 0 (a fixed step count is a finite-width approximation of the polar factor).
     Used by: calculus.Orthogonal.entry (Muon: U V^T, singular values 1, rank r = min(R, fan_in, fan_out) with R the rank of the orthogonalised gradient: 'full' R >= every fan, 'one' R = 1, or a Mono), dual.Dual.entry (singular values `dual_step`'s), calculus.Kronecker.entry (full rank: singular values s^(1-2e)), calculus.Rotated.entry (two-sided SOAP, full rank: U V^T).
     Read by (generated): calculus._spectral_entry. -/
 def spectral_entry_scale_identity : Prop :=
@@ -30,20 +30,20 @@ def spectral_entry_scale_identity : Prop :=
     (∀ s : ℝ, (∀ k, σ k = s) →
       ∑ i, ∑ j, (U * Matrix.diagonal σ * Matrix.transpose V) i j ^ 2 = r * s ^ 2)) ∧
   (∀ (k : ℕ) (t : ℝ), 0 ≤ t → t ≤ 1 →
-    min (3 ^ k * t) (17 / 25) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
-      (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ min (3.4445 ^ k * t) (121 / 100)) ∧
-  (∀ (k : ℕ) (tmin t : ℝ), 0 < tmin → 17 / 25 ≤ 3 ^ k * tmin → tmin ≤ t → t ≤ 1 →
-    17 / 25 ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
-      (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ 121 / 100) ∧
+    min (((321 : ℝ) / 100) ^ k * t) ((17 : ℝ) / 25) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
+      (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ min (3.4445 ^ k * t) ((121 : ℝ) / 100)) ∧
+  (∀ (k : ℕ) (tmin t : ℝ), 0 < tmin → ((17 : ℝ) / 25) ≤ ((321 : ℝ) / 100) ^ k * tmin → tmin ≤ t → t ≤ 1 →
+    ((17 : ℝ) / 25) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
+      (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ ((121 : ℝ) / 100)) ∧
   (∀ (m n r k : ℕ) (eps tmin : ℝ) (U : Matrix (Fin m) (Fin r) ℝ) (s : Fin r → ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
     Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → (∀ i, 0 ≤ s i) → 0 ≤ eps → 0 < tmin →
-    17 / 25 ≤ 3 ^ k * tmin →
-    (17 / 25) ^ 2 * (∑ i, if 0 < s i ∧ tmin * (Real.sqrt (∑ i', s i' ^ 2) + eps) ≤ s i then (1 : ℝ) else 0)
+    ((17 : ℝ) / 25) ≤ ((321 : ℝ) / 100) ^ k * tmin →
+    ((17 : ℝ) / 25) ^ 2 * (∑ i, if 0 < s i ∧ tmin * (Real.sqrt (∑ i', s i' ^ 2) + eps) ≤ s i then (1 : ℝ) else 0)
         ≤ ∑ a, ∑ b, (Matrix.of (Ops.orthogonalise k eps
             (Matrix.of.symm (U * Matrix.diagonal s * Matrix.transpose V)))) a b ^ 2 ∧
       ∑ a, ∑ b, (Matrix.of (Ops.orthogonalise k eps
             (Matrix.of.symm (U * Matrix.diagonal s * Matrix.transpose V)))) a b ^ 2
-        ≤ (121 / 100) ^ 2 * ∑ i, (if s i ≠ 0 then (1 : ℝ) else 0)) ∧
+        ≤ ((121 : ℝ) / 100) ^ 2 * ∑ i, (if s i ≠ 0 then (1 : ℝ) else 0)) ∧
   ∀ (r : ℕ) (s : Fin r → ℝ) (smax eps tmin : ℝ), (∀ i, 0 ≤ s i) → (∀ i, s i ≤ smax) → 0 ≤ tmin →
     ∀ i, tmin * (Real.sqrt r * smax + eps) ≤ s i → tmin * (Real.sqrt (∑ i', s i' ^ 2) + eps) ≤ s i
 
@@ -75,6 +75,152 @@ def dual_step_identity : Prop :=
 def dual_step_scaling : Prop :=
   ∀ (N fo fi : ℝ), 0 < N →
     Real.sqrt (N ^ fo / N ^ fi) = N ^ (((1 : ℝ) / 2) * fo + ((-1 : ℝ) / 2) * fi)
+
+/-- On a real m x n matrix (columns of length m, rows of length n): (a) a column's and a row's l2 norm are at most any c with ||M x|| <= c ||x|| for all x; (b) if every column (row) has norm <= b, ||M x|| <= sqrt(n) b ||x|| (sqrt(m) b ||x||); (c) if every |M_ij| <= a, every column has norm <= sqrt(m) a; if every row has norm <= b, every column has norm <= sqrt(m) b; an entry is at most its column's norm (rows: on the transpose, as are the row versions of (e)'s witnesses). So between scaled operator, largest-line and largest-entry norms, n_j <= C n_k with C the scales' ratio times 1, the square root of one count (a line's length or the number of lines) or of the product of both (operator norm against entry: sqrt(mn)). (d) Restricting to injectively chosen columns (a use's part) does not raise the operator norm, the largest row norm, column norm or entry. (e) The bounds are attained, so every `max_norm.bound` case is exact: for b, a > 0, equal columns of norm b (op = sqrt(n) b), the row b e_0^T repeated (op = column = sqrt(m) b at row norm b), the constant matrix a (column sqrt(m) a, row sqrt(n) a, op sqrt(mn) a) and a single entry a (entry = column = row = op = a). (f) Weak duality over parts, the bound `certified` computes: G = sum_k G_k with G_k zero off the columns e_k of use k; d_k with <G_k restricted, Z> <= d_k for every Z of use-norm n_k <= 1; then <G, X> <= sum_k d_k for every X with every n_k(X restricted) <= 1. The d_k are, for n_k = a ||.||_op the nuclear norm / a (G_k restricted = U diag(s) V^T: sum s / a, orthonormal U, V, s >= 0), for a times the largest column (row) norm the sum of the columns' (rows') norms / a, for the largest entry the sum of |entries|. Not formalised: that `certified`'s multipliers and residual parts add up to g with each zero off its part (its arithmetic), and that the code's scaled operator, line and entry values are the n_k of these statements (the definitions). (g) Over any nonnegative positively homogeneous n_j and any set P of matrices closed under nonnegative scaling (the plain step: all matrices; the tangent step: a tangent space), with D in P, n_k(D) <= 1, D a (1 - gamma)-maximiser ((1 - gamma) <G, X> <= <G, D> for every X in P with n_k(X) <= 1), n_j <= C n_k on P, s = max(1, max_j n_j(D)) (`rescaled`, and the tangent step through `max_norm.within_uses`): D / s is in P and every n_j(D / s) <= 1, and every X in P and all balls has (1 - gamma) <G, X> / max(1, C) <= <G, D / s>; if C <= 1, s = 1 and (1 - gamma) <G, X> <= <G, D> there. gamma is the tangent step's certified gap (`tangent.steepest`: <G, D> >= (1 - gap) ||G + N||_* >= (1 - gap) <G, A> for tangent A in its ball, `tangent_duality` (i); its zero step below the rounding floor is gamma = 1, the gap it records). (h) The own step of a line use damped by eps (`UnitBall.lmo`), by rows and by columns, L_i = r x_i / (N_i + eps) with N_i = |x_i|, is in the ball, has <X, L> = (1 - gamma) r Sum_i N_i exactly with gamma = eps Sum_i N_i / (N_i + eps) / Sum_i N_i, and is a (1 - gamma)-maximiser over the ball; gamma <= k eps / Sum_i N_i (k nonzero lines: small where the mass is) and gamma <= eps / (mu + eps), mu > 0 at most every nonzero line's norm, with the maximiser at that gamma too. The sign's step is exact (gamma = 0, `tangent_duality` (h)); an operator use's Newton-Schulz step is not covered (its band, `spectral_entry_scale`). Exponent reading: sqrt(N^size) = N^(size / 2).
+    Used by: max_norm.bound (an upper bound on the ratio of two use norms of a parameter: the use governing their max, `max_norm.governing` along the scaling axes and `max_norm.plan` at the executed sizes), max_norm.rescaled (the own step rescaled into every use's ball, which `max_norm.step` takes per group), max_norm.certified (the duality gap of the ADMM solve), unit_ball.UnitBall.lmo with eps (a line use's damped own step, which `dual.Dual.direction` and `max_norm.step` take: (h)).
+    Read by (generated): max_norm.bound, max_norm.within_uses, max_norm.rescaled, max_norm.certified. -/
+def max_norm_step_identity : Prop :=
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (c : ℝ),
+    (∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) →
+      (∀ j, ∑ i, M i j ^ 2 ≤ c ^ 2) ∧ ∀ i, ∑ j, M i j ^ 2 ≤ c ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (b : ℝ), (∀ j, ∑ i, M i j ^ 2 ≤ b ^ 2) →
+    ∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ (Real.sqrt n * b) ^ 2 * ∑ j, x j ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (b : ℝ), (∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) →
+    ∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ (Real.sqrt m * b) ^ 2 * ∑ j, x j ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (a : ℝ), (∀ i j, M i j ^ 2 ≤ a ^ 2) →
+    ∀ j, ∑ i, M i j ^ 2 ≤ (Real.sqrt m * a) ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (b : ℝ), (∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) →
+    ∀ j, ∑ i, M i j ^ 2 ≤ (Real.sqrt m * b) ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (i : Fin m) (j : Fin n), M i j ^ 2 ≤ ∑ i', M i' j ^ 2) ∧
+  (∀ (m n w : ℕ) (e : Fin w → Fin n), Function.Injective e → ∀ M : Matrix (Fin m) (Fin n) ℝ,
+    (∀ c : ℝ, (∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) →
+      ∀ x : Fin w → ℝ, ∑ i, ((M.submatrix id e).mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) ∧
+    (∀ b : ℝ, (∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) → ∀ i, ∑ j, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) ∧
+    (∀ b : ℝ, (∀ j, ∑ i, M i j ^ 2 ≤ b ^ 2) → ∀ j, ∑ i, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) ∧
+    (∀ a : ℝ, (∀ i j, M i j ^ 2 ≤ a ^ 2) → ∀ i j, (M.submatrix id e) i j ^ 2 ≤ a ^ 2)) ∧
+  (∀ (m n : ℕ) (b : ℝ), 0 < m → 0 < n → 0 < b →
+    ∃ (M : Matrix (Fin m) (Fin n) ℝ) (x : Fin n → ℝ), (∀ j, ∑ i, M i j ^ 2 = b ^ 2) ∧ x ≠ 0 ∧
+      ∑ i, (M.mulVec x i) ^ 2 = (Real.sqrt n * b) ^ 2 * ∑ j, x j ^ 2) ∧
+  (∀ (m n : ℕ) (b : ℝ), 0 < n → 0 < b →
+    ∃ (M : Matrix (Fin m) (Fin n) ℝ) (x : Fin n → ℝ), (∀ i, ∑ j, M i j ^ 2 = b ^ 2) ∧ x ≠ 0 ∧
+      ∑ i, (M.mulVec x i) ^ 2 = (Real.sqrt m * b) ^ 2 * ∑ j, x j ^ 2 ∧ ∃ j, ∑ i, M i j ^ 2 = (Real.sqrt m * b) ^ 2) ∧
+  (∀ (m n : ℕ) (a : ℝ), 0 < m → 0 < n → 0 < a →
+    ∃ (M : Matrix (Fin m) (Fin n) ℝ) (x : Fin n → ℝ), (∀ i j, M i j = a) ∧ x ≠ 0 ∧
+      (∀ j, ∑ i, M i j ^ 2 = (Real.sqrt m * a) ^ 2) ∧ (∀ i, ∑ j, M i j ^ 2 = (Real.sqrt n * a) ^ 2) ∧
+      ∑ i, (M.mulVec x i) ^ 2 = (Real.sqrt ((m : ℝ) * n) * a) ^ 2 * ∑ j, x j ^ 2) ∧
+  (∀ (m n : ℕ) (i : Fin m) (j : Fin n) (a : ℝ), 0 < a →
+    ∃ (M : Matrix (Fin m) (Fin n) ℝ) (x : Fin n → ℝ), M i j = a ∧ (∀ i' j', M i' j' ^ 2 ≤ a ^ 2) ∧
+      ∑ i', M i' j ^ 2 = a ^ 2 ∧ ∑ j', M i j' ^ 2 = a ^ 2 ∧ x ≠ 0 ∧
+      ∑ i', (M.mulVec x i') ^ 2 = a ^ 2 * ∑ j', x j' ^ 2) ∧
+  (∀ (K m n : ℕ) (w : Fin K → ℕ) (e : ∀ k, Fin (w k) → Fin n), (∀ k, Function.Injective (e k)) →
+    ∀ (G : Fin K → Matrix (Fin m) (Fin n) ℝ) (nrm : ∀ k, Matrix (Fin m) (Fin (w k)) ℝ → ℝ) (d : Fin K → ℝ)
+      (X : Matrix (Fin m) (Fin n) ℝ),
+    (∀ k i j, j ∉ Set.range (e k) → G k i j = 0) →
+    (∀ k (Z : Matrix (Fin m) (Fin (w k)) ℝ), nrm k Z ≤ 1 → ∑ i, ∑ j, ((G k).submatrix id (e k)) i j * Z i j ≤ d k) →
+    (∀ k, nrm k (X.submatrix id (e k)) ≤ 1) →
+    ∑ i, ∑ j, (∑ k, G k i j) * X i j ≤ ∑ k, d k) ∧
+  (∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : Fin r → ℝ) (a : ℝ)
+      (D : Matrix (Fin m) (Fin n) ℝ),
+    0 < a → Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → (∀ k, 0 ≤ s k) →
+    (∀ x : Fin n → ℝ, a ^ 2 * ∑ i, (D.mulVec x i) ^ 2 ≤ ∑ j, x j ^ 2) →
+    ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j ≤ (∑ k, s k) / a) ∧
+  (∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ) (a : ℝ), 0 < a → (∀ j, a ^ 2 * ∑ i, D i j ^ 2 ≤ 1) →
+    ∑ i, ∑ j, H i j * D i j ≤ (∑ j, Real.sqrt (∑ i, H i j ^ 2)) / a) ∧
+  (∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ) (a : ℝ), 0 < a → (∀ i, a ^ 2 * ∑ j, D i j ^ 2 ≤ 1) →
+    ∑ i, ∑ j, H i j * D i j ≤ (∑ i, Real.sqrt (∑ j, H i j ^ 2)) / a) ∧
+  (∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ), (∀ i j, |D i j| ≤ 1) →
+    ∑ i, ∑ j, H i j * D i j ≤ ∑ i, ∑ j, |H i j|) ∧
+  (∀ (K m n : ℕ) (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : Fin K) (C γ : ℝ)
+      (G D : Matrix (Fin m) (Fin n) ℝ) (P : Matrix (Fin m) (Fin n) ℝ → Prop),
+    (∀ (t : ℝ) X, P X → 0 ≤ t → P (t • X)) → (∀ j (t : ℝ) X, 0 ≤ t → nrm j (t • X) = t * nrm j X) →
+    (∀ j X, 0 ≤ nrm j X) → P D → nrm k D ≤ 1 →
+    (∀ X, P X → nrm k X ≤ 1 → (1 - γ) * (∑ i, ∑ j, G i j * X i j) ≤ ∑ i, ∑ j, G i j * D i j) →
+    (∀ j X, P X → nrm j X ≤ C * nrm k X) →
+    ∀ s, s = max 1 (Finset.univ.sup' ⟨k, Finset.mem_univ k⟩ fun j => nrm j D) →
+      P (s⁻¹ • D) ∧ (∀ j, nrm j (s⁻¹ • D) ≤ 1) ∧
+      (∀ X, P X → (∀ j, nrm j X ≤ 1) → (1 - γ) * (∑ i, ∑ j, G i j * X i j) / max 1 C ≤ ∑ i, ∑ j, G i j * (s⁻¹ • D) i j) ∧
+      (C ≤ 1 → s = 1 ∧ (∀ j, nrm j D ≤ 1) ∧
+        ∀ X, P X → (∀ j, nrm j X ≤ 1) → (1 - γ) * (∑ i, ∑ j, G i j * X i j) ≤ ∑ i, ∑ j, G i j * D i j)) ∧
+  (∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r eps γ : ℝ), 0 ≤ r → 0 ≤ eps →
+    (∀ i j, L i j = r * (X i j / (Real.sqrt (∑ j', X i j' ^ 2) + eps))) →
+    γ = eps * (∑ i, Real.sqrt (∑ j, X i j ^ 2) / (Real.sqrt (∑ j, X i j ^ 2) + eps)) / (∑ i, Real.sqrt (∑ j, X i j ^ 2)) →
+    (∀ i, ∑ j, L i j ^ 2 ≤ r ^ 2) ∧ ∑ i, ∑ j, X i j * L i j = (1 - γ) * (r * (∑ i, Real.sqrt (∑ j, X i j ^ 2))) ∧
+    (∀ B : Matrix (Fin m) (Fin n) ℝ, (∀ i, ∑ j, B i j ^ 2 ≤ r ^ 2) → (1 - γ) * (∑ i, ∑ j, X i j * B i j) ≤ ∑ i, ∑ j, X i j * L i j) ∧
+    γ ≤ eps * ((Finset.univ.filter (fun i => ∑ j, X i j ^ 2 ≠ 0)).card : ℝ) / (∑ i, Real.sqrt (∑ j, X i j ^ 2)) ∧
+    ∀ μ : ℝ, 0 < μ → (∀ i, ∑ j, X i j ^ 2 = 0 ∨ μ ≤ Real.sqrt (∑ j, X i j ^ 2)) → γ ≤ eps / (μ + eps) ∧
+      ∀ B : Matrix (Fin m) (Fin n) ℝ, (∀ i, ∑ j, B i j ^ 2 ≤ r ^ 2) → (1 - eps / (μ + eps)) * (∑ i, ∑ j, X i j * B i j) ≤ ∑ i, ∑ j, X i j * L i j) ∧
+  (∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r eps γ : ℝ), 0 ≤ r → 0 ≤ eps →
+    (∀ i j, L i j = r * (X i j / (Real.sqrt (∑ i', X i' j ^ 2) + eps))) →
+    γ = eps * (∑ j, Real.sqrt (∑ i, X i j ^ 2) / (Real.sqrt (∑ i, X i j ^ 2) + eps)) / (∑ j, Real.sqrt (∑ i, X i j ^ 2)) →
+    (∀ j, ∑ i, L i j ^ 2 ≤ r ^ 2) ∧ ∑ i, ∑ j, X i j * L i j = (1 - γ) * (r * (∑ j, Real.sqrt (∑ i, X i j ^ 2))) ∧
+    (∀ B : Matrix (Fin m) (Fin n) ℝ, (∀ j, ∑ i, B i j ^ 2 ≤ r ^ 2) → (1 - γ) * (∑ i, ∑ j, X i j * B i j) ≤ ∑ i, ∑ j, X i j * L i j) ∧
+    γ ≤ eps * ((Finset.univ.filter (fun j => ∑ i, X i j ^ 2 ≠ 0)).card : ℝ) / (∑ j, Real.sqrt (∑ i, X i j ^ 2)) ∧
+    ∀ μ : ℝ, 0 < μ → (∀ j, ∑ i, X i j ^ 2 = 0 ∨ μ ≤ Real.sqrt (∑ i, X i j ^ 2)) → γ ≤ eps / (μ + eps) ∧
+      ∀ B : Matrix (Fin m) (Fin n) ℝ, (∀ j, ∑ i, B i j ^ 2 ≤ r ^ 2) → (1 - eps / (μ + eps)) * (∑ i, ∑ j, X i j * B i j) ≤ ∑ i, ∑ j, X i j * L i j)
+
+/-- Exponent reading of `max_norm_step_identity` (coefficients generated from the engine). -/
+def max_norm_step_scaling : Prop :=
+  ∀ (N s : ℝ), 0 < N → Real.sqrt (N ^ s) = N ^ (((1 : ℝ) / 2) * s)
+
+/-- Steepest descent over a constraint's tangent space: max <G, A>_F over tangent A with ||A|| <= 1. Exact: (a) Stiefel (tall W, tangent W^T A + A^T W = 0): <W S, A> = 0 for every symmetric S; (b) if S is symmetric and W^T W S + S W^T W = W^T A + A^T W, then A - W S is tangent; (c), (d): the same for a per-row sphere (tangent <w_i, a_i> = 0 for each row; normal diag(c) W; projection a_i - (<w_i, a_i> / |w_i|^2) w_i); (e) the normals `tangent.normal` reaches through a transpose or a flattening: wide Stiefel (tangent W A^T + A W^T = 0) S W, a per-column sphere W diag(c), the Frobenius sphere (tangent <W, A> = 0) c W, all orthogonal to tangent A, and the Frobenius projection A - (<W, A> / |W|^2) W is tangent (wide Stiefel's and the per-column projections are (b), (d) for W^T, A^T). (f) The solve `tangent.normal` executes: for V orthonormal, W^T W = V diag(d) V^T and every d_i + d_j != 0 (full column rank, which the execution checks), S = V ((V^T M V)_ij / (d_i + d_j)) V^T, M = W^T A + A^T W, is symmetric, the unique solution of W^T W S + S W^T W = M, and A - W S is tangent (exact arithmetic; the float64 execution is tangent to rounding, amplified by cond(W^T W)). The unit balls {||A|| <= r} of `unit_ball.UnitBall`, r = rows^a cols^b >= 0 (rows: every row's l2 norm; columns; entries; spectral: the operator norm), their dual values and LMOs: (g) <X, B> <= r Sum_i |x_i| when every row of B has norm <= r, the same for columns, <X, B> <= r Sum |X_ij| when every |B_ij| <= r; (h) the executed LMOs attain them, inside the ball: L = r x_i / |x_i| row by row (0 for a zero row, as the code's division by 1), by column, r sign(X), and for X = U diag(s) V^T (orthonormal U, V, s >= 0) L = r U V^T, with <X, L> = r Sum |x_i| (resp. Sum |X_ij|, Sum s) and <X, D> <= r Sum s for every D of operator norm <= r (`dual_step` (c) is r = sqrt(m / n)). So ||X||_* = <X, L> is the dual norm, whose formula `tangent.steepest` computes (`UnitBall.dual`; the executed spectral LMO drops singular values below `unit_ball.RANK_TOLERANCE` of the top, so <X, L> can fall short of it), and (i), the certificate: for A in the ball, N with <N, A> = 0 (every normal of (a), (c), (e) at a tangent A), X = G + N and L the LMO of X, <G, A> <= <X, L>; so ||X||_* - <G, A> bounds the step's suboptimality for every such X and every tangent A in the ball. About the mathematical step; the execution is in float64.
+    Used by: tangent.steepest (the step made tangent, to float64 rounding, by `tangent.normal`'s projection, and its certified gap), executed by `torch_optim.EngineOptimizer` for step='tangent'.
+    Read by (generated): tangent.steepest. -/
+def tangent_duality_identity : Prop :=
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin n) (Fin n) ℝ),
+    Matrix.transpose S = S → Matrix.transpose W * A + Matrix.transpose A * W = 0 → ∑ i, ∑ j, (W * S) i j * A i j = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin n) (Fin n) ℝ),
+    Matrix.transpose S = S →
+    Matrix.transpose W * W * S + S * (Matrix.transpose W * W) = Matrix.transpose W * A + Matrix.transpose A * W →
+    Matrix.transpose W * (A - W * S) + Matrix.transpose (A - W * S) * W = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (c : Fin m → ℝ),
+    (∀ i, ∑ j, W i j * A i j = 0) → ∑ i, ∑ j, (Matrix.diagonal c * W) i j * A i j = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ), (∀ i, ∑ j, W i j ^ 2 ≠ 0) →
+    ∀ i, ∑ j, W i j * (A i j - (∑ j', W i j' * A i j') / (∑ j', W i j' ^ 2) * W i j) = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin m) (Fin m) ℝ),
+    Matrix.transpose S = S → W * Matrix.transpose A + A * Matrix.transpose W = 0 → ∑ i, ∑ j, (S * W) i j * A i j = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (c : Fin n → ℝ),
+    (∀ j, ∑ i, W i j * A i j = 0) → ∑ i, ∑ j, (W * Matrix.diagonal c) i j * A i j = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (c : ℝ), ∑ i, ∑ j, W i j * A i j = 0 → ∑ i, ∑ j, (c • W) i j * A i j = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ), ∑ i, ∑ j, W i j ^ 2 ≠ 0 →
+    ∑ i, ∑ j, W i j * (A i j - (∑ i', ∑ j', W i' j' * A i' j') / (∑ i', ∑ j', W i' j' ^ 2) * W i j) = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ)
+      (S : Matrix (Fin n) (Fin n) ℝ),
+    Matrix.transpose V * V = 1 → Matrix.transpose W * W = V * Matrix.diagonal d * Matrix.transpose V →
+    (∀ i j, d i + d j ≠ 0) →
+    S = V * Matrix.of (fun i j => (Matrix.transpose V * (Matrix.transpose W * A + Matrix.transpose A * W) * V) i j
+      / (d i + d j)) * Matrix.transpose V →
+    Matrix.transpose S = S ∧
+    Matrix.transpose W * W * S + S * (Matrix.transpose W * W) = Matrix.transpose W * A + Matrix.transpose A * W ∧
+    Matrix.transpose W * (A - W * S) + Matrix.transpose (A - W * S) * W = 0 ∧
+    ∀ S' : Matrix (Fin n) (Fin n) ℝ,
+      Matrix.transpose W * W * S' + S' * (Matrix.transpose W * W) = Matrix.transpose W * A + Matrix.transpose A * W →
+      S' = S) ∧
+  (∀ (m n : ℕ) (X B : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → (∀ i, ∑ j, B i j ^ 2 ≤ r ^ 2) →
+    ∑ i, ∑ j, X i j * B i j ≤ r * ∑ i, Real.sqrt (∑ j, X i j ^ 2)) ∧
+  (∀ (m n : ℕ) (X B : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → (∀ j, ∑ i, B i j ^ 2 ≤ r ^ 2) →
+    ∑ i, ∑ j, X i j * B i j ≤ r * ∑ j, Real.sqrt (∑ i, X i j ^ 2)) ∧
+  (∀ (m n : ℕ) (X B : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), (∀ i j, |B i j| ≤ r) →
+    ∑ i, ∑ j, X i j * B i j ≤ r * ∑ i, ∑ j, |X i j|) ∧
+  (∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), (∀ i j, L i j = r * (X i j / Real.sqrt (∑ j', X i j' ^ 2))) →
+    ∑ i, ∑ j, X i j * L i j = r * ∑ i, Real.sqrt (∑ j, X i j ^ 2) ∧ ∀ i, ∑ j, L i j ^ 2 ≤ r ^ 2) ∧
+  (∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), (∀ i j, L i j = r * (X i j / Real.sqrt (∑ i', X i' j ^ 2))) →
+    ∑ i, ∑ j, X i j * L i j = r * ∑ j, Real.sqrt (∑ i, X i j ^ 2) ∧ ∀ j, ∑ i, L i j ^ 2 ≤ r ^ 2) ∧
+  (∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → (∀ i j, L i j = r * ((SignType.sign (X i j) : SignType) : ℝ)) →
+    ∑ i, ∑ j, X i j * L i j = r * ∑ i, ∑ j, |X i j| ∧ ∀ i j, |L i j| ≤ r) ∧
+  (∀ (m n q : ℕ) (U : Matrix (Fin m) (Fin q) ℝ) (V : Matrix (Fin n) (Fin q) ℝ) (s : Fin q → ℝ) (r : ℝ), 0 ≤ r →
+    Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → (∀ k, 0 ≤ s k) →
+    ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * (r • (U * Matrix.transpose V)) i j = r * ∑ k, s k ∧
+    (∀ x : Fin n → ℝ, ∑ i, ((r • (U * Matrix.transpose V)).mulVec x i) ^ 2 ≤ r ^ 2 * ∑ j, x j ^ 2) ∧
+    ∀ D : Matrix (Fin m) (Fin n) ℝ, (∀ x : Fin n → ℝ, ∑ i, (D.mulVec x i) ^ 2 ≤ r ^ 2 * ∑ j, x j ^ 2) →
+      ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j ≤ r * ∑ k, s k) ∧
+  (∀ (m n : ℕ) (A G N X : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → X = G + N → ∑ i, ∑ j, N i j * A i j = 0 →
+    (∀ i, ∑ j, A i j ^ 2 ≤ r ^ 2) → ∀ L : Matrix (Fin m) (Fin n) ℝ, (∀ i j, L i j = r * (X i j / Real.sqrt (∑ j', X i j' ^ 2))) → ∑ i, ∑ j, G i j * A i j ≤ ∑ i, ∑ j, X i j * L i j) ∧
+  (∀ (m n : ℕ) (A G N X : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → X = G + N → ∑ i, ∑ j, N i j * A i j = 0 →
+    (∀ j, ∑ i, A i j ^ 2 ≤ r ^ 2) → ∀ L : Matrix (Fin m) (Fin n) ℝ, (∀ i j, L i j = r * (X i j / Real.sqrt (∑ i', X i' j ^ 2))) → ∑ i, ∑ j, G i j * A i j ≤ ∑ i, ∑ j, X i j * L i j) ∧
+  (∀ (m n : ℕ) (A G N X : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → X = G + N → ∑ i, ∑ j, N i j * A i j = 0 →
+    (∀ i j, |A i j| ≤ r) → ∀ L : Matrix (Fin m) (Fin n) ℝ, (∀ i j, L i j = r * ((SignType.sign (X i j) : SignType) : ℝ)) → ∑ i, ∑ j, G i j * A i j ≤ ∑ i, ∑ j, X i j * L i j) ∧
+  (∀ (m n : ℕ) (A G N X : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → X = G + N → ∑ i, ∑ j, N i j * A i j = 0 →
+    (∀ x : Fin n → ℝ, ∑ i, (A.mulVec x i) ^ 2 ≤ r ^ 2 * ∑ j, x j ^ 2) → ∀ (q : ℕ) (U : Matrix (Fin m) (Fin q) ℝ) (V : Matrix (Fin n) (Fin q) ℝ) (s : Fin q → ℝ), Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → (∀ k, 0 ≤ s k) → X = U * Matrix.diagonal s * Matrix.transpose V → ∑ i, ∑ j, G i j * A i j ≤ ∑ i, ∑ j, X i j * (r • (U * Matrix.transpose V)) i j)
 
 /-- If G = U diag(s, ..., s) V^T with r orthonormal columns in U and V (all r singular values equal, the 'comparable singular values' assumption), then s = ||G||_F / sqrt(r) (exact; this is `spectral_entry_scale` read the other way). Exponent: sing = frob - rank/2. The equal-singular-value hypothesis is an assumption of the rule: the identity says nothing about a general spectrum. About the mathematical matrix, not an executable op.
     Used by: calculus._singular (full-rank block: ||G||_F spread over r = min(b_in, b_out) comparable singular values).
@@ -139,7 +285,7 @@ def kronecker_singular_map_scaling : Prop :=
     N ^ s * (N ^ ℓ) ^ (-e) = N ^ ((1 : ℝ) * s + (-1 : ℝ) * (e * ℓ))
 
 /-- The executed Adam step u_t = (m_t / (1 - b1^t)) / (sqrt(v_t / (1 - b2^t)) + eps) with zero-initialised EMAs m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2 (0 <= b1 < 1, 0 < b2 < 1, eps >= 0) satisfies, for t = n + 1 updates, |u_t| <= (1 - b1)/(1 - b1^t) * sqrt((1 - b2^t)/(1 - b2)) * sum_{k<t} (b1/sqrt(b2))^k, a number depending on (b1, b2, t) only, not on the gradients (equality 1 at t = 1; tends to (1 - b1)/sqrt(1 - b2) / (1 - b1/sqrt b2) as t grows if b1 < sqrt(b2)). So the entry is O(1) whatever the gradient's scale, and it is homogeneous of degree 0: scaling every gradient by c = N^gamma and eps by c leaves the step unchanged (scaling reading, entry exponent 0). The bound is an upper bound: it shows the entries are at most O(1), not that they are of order 1 (a sign-like gradient makes them order 1; the coherence of Adam's update is a separate matter, see the update-coherence item). It is about the per-entry recursion; Adafactor's factored second moment is not covered by the bound (only by the degree-0 homogeneity of the damped ratio). Round 3, explicit constants and the two-sided regime: (a) if b1^2 < b2 the bound is at most its t -> infinity value (1 - b1) / ((1 - b1/sqrt(b2)) sqrt(1 - b2)) for EVERY t (about 31.8 at (0.9, 0.999)); (b) a constant gradient g gives u_t = g / (|g| + eps) exactly at every step (|u| = 1 at eps = 0: the O(1) reading is attained); (c) gradients of one sign with 0 < g_min <= g_t <= g_max for all steps give g_min / (g_max + eps) <= u_t <= g_max / (g_min + eps) (two-sided, constants set by the ratio g_max / g_min and eps / g_min). So the entry exponent 0 is two-sided for a persistent gradient sign with bounded magnitude ratio. Not covered: zero-mean sign-flipping gradients, where the bias-corrected first moment averages over ~1/(1 - b1) steps and the step is about sqrt((1 - b1)/(1 + b1)) for i.i.d. noise (a heuristic, not a Lean statement): O(1) for fixed b1, but not if the duration rules scale 1 - b1 with the axes.
-    Used by: calculus.Elementwise.entry (Adam / Adafactor with damping: entries of Q(G) are O(1), exponent 0).
+    Used by: calculus.Elementwise.entry (the damped Adam family, any second-moment estimator: entries O(1), exponent 0).
     Read by (generated): calculus.Elementwise.entry. -/
 def adam_step_bound_identity : Prop :=
   (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε →
@@ -204,8 +350,8 @@ def sgd_momentum_scaling : Prop :=
       (∀ t, m' (t + 1) = b * m' t + N ^ γ * g t) →
       ∀ t : ℕ, m' t = N ^ ((1 : ℝ) * γ) * m t
 
-/-- The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised second-moment EMA v_t = b2 v + (1 - b2) g^2, is homogeneous of degree 1 in the gradient sequence: scaling every gradient by c = N^gamma scales it by c (scaling reading, exponent = the gradient's). The bias-corrected second moment under the root, v_t/(1 - b2^t), is homogeneous of degree 2 (exact, the identity; Adafactor adds its eps1 to this quantity, so `Elementwise.eps` multiplies the exponent by `power` = 2 there; its factored row/column second moment is also degree 2 but is not executed here, the identity is for the unfactored one). So eps must be of the same order as the gradient for the damped ratio to be scale-free (`adam_step_bound`'s scaling reading).
-    Used by: calculus.Elementwise.eps (Adam: eps is added to sqrt(v), exponent = gradient's; Adafactor: added to v, twice that).
+/-- The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised second-moment EMA v_t = b2 v + (1 - b2) g^2, is homogeneous of degree 1 in the gradient sequence: scaling every gradient by c = N^gamma scales it by c (scaling reading, exponent = the gradient's). The bias-corrected second moment under the root, v_t/(1 - b2^t), is homogeneous of degree 2 (exact, the identity). Adafactor adds its eps1 to g^2 before its statistics, so `Elementwise.eps` multiplies the exponent by `power` = 2 there; its factored estimator R C^T / sum R (R, C the EMAs of the row and column sums of g^2 + eps1) is also degree 2 when eps1 scales as g^2, but it is not v + eps1 and the identity is for the unfactored EMA (Adam-mini's block EMA of mean(g^2) is this EMA for the block's root mean square). So eps must be of the same order as the gradient for the damped ratio to be scale-free (`adam_step_bound`'s scaling reading).
+    Used by: calculus.Elementwise.eps (Adam, Adam-mini: eps is added to sqrt(v), exponent = gradient's; Adafactor: eps1 added to g^2, twice that).
     Read by (generated): calculus.Elementwise.eps. -/
 def adam_damping_identity : Prop :=
   ∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
@@ -263,7 +409,8 @@ def graft_norm_scaling : Prop :=
     Real.sqrt (N ^ fo * N ^ fi * (N ^ s) ^ 2 / (N ^ fo * N ^ fi)) = N ^ ((1 : ℝ) * s)
 
 /-- SOAP (Adam in the eigenbasis of L = G G^T and R = G^T G) on a rank-one G = a b^T (a, b nonzero), with eigenbases QL, QR (orthogonal) whose leading eigenvectors are a/|a| and b/|b|: the rotated gradient QL^T G QR has the single nonzero entry |a||b| at (0, 0) (exact); its entrywise sign (Adam's first step at eps = 0, and sign descent's step) is the single entry 1; rotating back, QL (sign) QR^T = (a/|a|)(b/|b|)^T, a rank-one matrix with unit singular value, whose Frobenius norm is 1 (`spectral_entry_scale`, r = 1, sigma = 1). This is the model of the rule with spread 0 on both sides. Round 3, what `spread` measures (SOAP's first step, zero-initialised EMAs, i.e. the Adam ratio Phi(x) = x / (sqrt(x^2) + eps) of the rotated gradient R = QL^T G QR, rotated back): (1) for ANY orthogonal bases QL, QR (square, Q^T Q = 1), any G and eps >= 0, the step S = QL Phi(R) QR^T has ||S||_F^2 = sum_kl Phi(R_kl)^2 <= #{R_kl != 0}, with equality at eps = 0 (a count of the rotated gradient's nonzero entries; with eps > 0 a soft count of the entries above eps). At eps = 0 the statement uses Lean's convention 0 / 0 = 0, so Phi(0) = 0; the executed torch formula gives NaN there (0 / 0), so the eps = 0 case is a limit statement for the executed code (eps -> 0+, where Phi(0) = 0 for every eps > 0). ||R||_F = ||G||_F; and G = QL D QR^T gives R = D. So in PAIRED singular bases of a rank-r G (columns u_k of QL and v_k of QR with G v_k = sigma_k u_k, e.g. the bases `eigh` returns when the nonzero singular values are distinct, up to order and sign) R has r nonzero entries and the count is r. `eigh` chooses QL and QR independently inside a repeated eigenspace: a singular value of multiplicity d then gives a d x d block sigma O with O an arbitrary orthogonal matrix (QL_block^T U_block V_block^T QR_block), generically dense, so the count is up to the sum of d^2 over the blocks: a flat spectrum of rank r (G = sigma U V^T) gives up to r^2 (r^2 generically; measured on the executed SOAP: rank 4, 16 entries, ||S||_F^2 = 16). The rule's entry reading -(fan_out (1 - s_L) + fan_in (1 - s_R))/2 is the RMS of S's m n entries exactly when this count n_eff = ||S||_F^2 equals fan_out^s_L fan_in^s_R: that is the identity defining `spread`; since 1 <= n_eff <= m n for G != 0 at eps = 0, only s_L fan_out + s_R fan_in in [0, fan_out + fan_in] is constrained (each spread in [0, 1] is the natural range). (2) Rank-one G = a b^T in ANY bases: R = x y^T with x = QL^T a, y = QR^T b, the sign step is the rank-one (QL sign x)(QR sign y)^T with ||S||_F^2 = #{x != 0} #{y != 0}: the two sides separate exactly, fan_out^s_L = #{x != 0} and fan_in^s_R = #{y != 0} (so a per-side spread is the exact parameterisation); it acts on the example's input b as S b = (QL sign x) sum_l |y_l| (coherent, like sign descent). Theory values: s = 0 for the gradient's own eigenbases (rank one: x = |a| e_0; rank r with paired bases, i.e. distinct nonzero singular values: s_L fan_out + s_R fan_in = log_N r; a flat rank-r spectrum: up to log_N r^2), s = 1 on a side whose basis is generic for the current gradient (e.g. stale bases between refreshes: x dense), and when x, y are flat on their supports the rotated entries are |a||b| / sqrt(#x #y), which is the rule's eps reading with the rotated fans scaled by (1 - spread) (a consequence of (2), not a separate Lean statement). The measured (0.75, 0.2) with EMA statistics and Adam's time-averaged second moment is not fixed by this theory (it depends on how the gradients' directions spread over the statistics' eigenbases): it stays a structural input. (3) One-sided (left rotation only) on a rank-one G with QL's first column a/|a|: the sign step is (a/|a|) sign(b)^T with ||S||_F^2 = #{b != 0}: the rotated side collects into one coordinate, the unrotated side keeps Adam's dense +-1 entries (the one-sided rule's rotated_in = 1). About mathematical matrices, not an executable op (tests/test_claims_calculus.py checks (1) on the executed `torch_precond` SOAP at step 1).
-    Used by: calculus.Rotated.entry (SOAP, two-sided, rank one, spread 0: Q(G) = u v^T with unit u, v, so its entries are the r = 1, sing = 1 case of `spectral_entry_scale`). -/
+    Used by: calculus.Rotated.structure (SOAP, two-sided, rank one, spread 0: Q(G) = u v^T with unit u, v, an aligned step; its entries, the r = 1, sing = 1 case of `spectral_entry_scale`, are `rotated_damping` at spread 0).
+    Read by (generated): calculus.Rotated.structure. -/
 def rotated_rank_one_identity : Prop :=
   (∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 →
     ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ),
@@ -275,7 +422,8 @@ def rotated_rank_one_identity : Prop :=
             = if i = 0 ∧ j = 0 then Real.sqrt (dotProduct a a) * Real.sqrt (dotProduct b b) else 0) ∧
         (∀ i j, ((SignType.sign ((Matrix.transpose QL * G * QR) i j) : SignType) : ℝ)
             = if i = 0 ∧ j = 0 then 1 else 0) ∧
-        (∀ i j, (QL * Matrix.of (fun k l => ((SignType.sign ((Matrix.transpose QL * G * QR) k l) : SignType) : ℝ))
+        (∀ i j, (QL
+            * Matrix.of (fun k l => ((SignType.sign ((Matrix.transpose QL * G * QR) k l) : SignType) : ℝ))
             * Matrix.transpose QR) i j
           = a i / Real.sqrt (dotProduct a a) * (b j / Real.sqrt (dotProduct b b)))) ∧
   (∀ (m n : ℕ) (G : Matrix (Fin m) (Fin n) ℝ) (QL : Matrix (Fin m) (Fin m) ℝ) (QR : Matrix (Fin n) (Fin n) ℝ),
@@ -319,6 +467,19 @@ def rotated_rank_one_identity : Prop :=
       ∑ i, ∑ j, (QL * Matrix.of (fun k l =>
             ((SignType.sign ((Matrix.transpose QL * Matrix.vecMulVec a b) k l) : SignType) : ℝ))) i j ^ 2
         = ∑ j, if b j ≠ 0 then (1 : ℝ) else 0
+
+/-- Consequence `own_eigenbasis_sign_step_is_unit_rank_one` of `rotated_rank_one_identity`, read by the rules. -/
+def rotated_rank_one_own_eigenbasis_sign_step_is_unit_rank_one : Prop :=
+  ∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 →
+    ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ),
+      Matrix.transpose QL * QL = 1 → Matrix.transpose QR * QR = 1 →
+      (∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a)) →
+      (∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)) →
+      ∀ G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ, G = Matrix.vecMulVec a b →
+        ∀ i j, (QL
+            * Matrix.of (fun k l => ((SignType.sign ((Matrix.transpose QL * G * QR) k l) : SignType) : ℝ))
+            * Matrix.transpose QR) i j
+          = a i / Real.sqrt (dotProduct a a) * (b j / Real.sqrt (dotProduct b b))
 
 /-- SOAP's first step as executed (`torch_precond.chain_direction('soap')` at t = 1: zero-initialised EMAs, so the bias-corrected first moment is G and the second moment the squared rotated gradient R*R; step QL (R / (sqrt(R^2) + eps)) QR^T entrywise; the eigenbases do not depend on the eps added to L and R before `eigh`) on a rank-one G = a b^T (a, b nonzero), eigenbases whose leading vectors are a/|a| and b/|b| (`rotated_rank_one`), eps > 0. Two-sided: the step is exactly (|a||b| / (|a||b| + eps)) (a/|a|)(b/|b|)^T: eps is compared with the single rotated entry |a||b| = ||G||_F. One-sided (left rotation only, the right side unrotated): the rotated gradient QL^T G has the single nonzero row |a| b, and the step's entry (i, j) is exactly (a_i/|a|) |a| b_j / (|a| |b_j| + eps): eps is compared with |a| |b_j|, the gradient's entry times the rotated side's collected norm (right-only is the transpose). Exponent reading (eps must track the quantity it is added to): |a| = sqrt(m) alpha, |b| = sqrt(n) beta with entry scale g = alpha beta give grad + rotated_out/2 + rotated_in/2, with rotated_out = fan_out (rotated left side) or 0 (unrotated), likewise rotated_in. The rule also passes the rotated fans scaled by (1 - spread) for SOAP with full-rank EMA statistics (`Rotated.spread`): that reduction is an assumption, not covered (the identity is the spread-0, rank-one case). The full-rank two-sided case (eps on the singular values) is not this claim. About the mathematical transform (Mathlib matrices); tests/test_claims_calculus.py compares the two-sided formula with the executed `torch_precond` code (the one-sided variant is not executed anywhere). Blocked SOAP (the rule passes block sizes: rotated_out = the block's fan) is covered by applying the identity per block (each block is its own rank-one problem with its own bases). The claim is about step 1 (zero EMAs, fresh bases); that the same reading holds at every later step (EMA statistics, stale bases) is an assumption. torch's `eigh` orders the eigenvectors differently (ascending eigenvalues) and with arbitrary signs; the step is invariant under reordering and sign flips of the basis vectors, which is checked numerically only (not proved: the executed step matches the formula in test_executed_soap_first_step_damping).
     Used by: calculus.Rotated.eps (SOAP, rank one: eps is added to the rotated entry, g + the rotated sides' fans / 2) and calculus.Rotated._rotated (the norm a rotation collects into one coordinate).

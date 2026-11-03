@@ -1,0 +1,257 @@
+"""A softmax over an explicit feature dim (`primitives.feature_softmax`): its rules are the n-slot softmax claims read
+with n the dim's size, the executed op and its predicted moments, the order-statistic deviation of a top-k selection of
+its weights (the conformance case's expected entries), and the frontend's rejection of an axis it cannot execute."""
+from fractions import Fraction as F
+
+import numpy as np
+import pytest
+import torch
+from torch import nn
+
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, rules
+from tensor_engine.claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import trace
+from tensor_engine.primitives import of
+from tensor_engine.primitives.route import MOE_BASE, moe_block
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.validate import measure
+
+N = Mono.of(experts=1)       # a growing member count
+
+
+class _Ctx:
+    channel = "shared"
+    assumptions = rules.Assumptions()
+
+    def factor(self, op):
+        return Mono()
+
+    def require_le(self, *args):
+        pass
+
+    def regime(self, *args):
+        pass
+
+
+def _router() -> Graph:
+    g = Graph()
+    d, out = g.dim("d", width=1), g.dim("out")
+    members = g.dim("members", experts=1)
+    probs = g.feature_softmax(g.linear(g.input("x", d, encoding="dense"), members, "W_router"), members, "probs")
+    g.loss(g.linear(probs, out, "W_out"))
+    return g
+
+
+def test_rules_read_the_n_slot_softmax_claims_at_the_dims_size():
+    op = next(op for op in _router().ops if op.kind == "feature_softmax")
+    dx, g = Mono.of(width=F(-1, 2)), Mono.of(width=-1)
+    assert rules.forward(op, [Mono()], None, _Ctx()) == BLOCK_SOFTMAX_WEIGHTS.exponent(size=N) == [-N]
+    assert rules.delta(op, [Mono()], [dx], None, _Ctx()) == BLOCK_SOFTMAX_DERIVATIVE.exponent(v=dx, size=N) == [dx - N]
+    assert rules.delta(op, [Mono()], [None], None, _Ctx()) == []
+    assert rules.backward(op, [Mono()], g, None, None, rules.Assumptions()) == [g - N]
+
+
+def test_the_executed_map_is_the_claims_softmax():
+    """torch's softmax along the last axis, and its backward the claimed map p (v - <p, v>)."""
+    op = next(op for op in _router().ops if op.kind == "feature_softmax")
+    x = torch.randn(2, 3, 5, dtype=torch.float64, requires_grad=True)
+    p = of(op).run(op, [x], None, None)
+    assert torch.allclose(p, x.exp() / x.exp().sum(-1, keepdim=True))
+    v = torch.randn_like(p)
+    (dx,) = torch.autograd.grad(p, x, v)
+    assert torch.allclose(dx, p * (v - (p * v).sum(-1, keepdim=True)))
+
+
+def test_predicted_moments_match_the_executed_probabilities():
+    """The weights' RMS and cross-position correlation at init from the logits' (independent positions: the shared
+    1/N mean makes the correlation 1 / (N E sum p^2))."""
+    g = Graph()
+    d, members = g.dim("d", width=1), g.dim("members")
+    probs = g.feature_softmax(g.linear(g.input("x", d, encoding="dense"), members, "W_router"), members, "probs")
+    g.loss(g.linear(probs, g.dim("out"), "W_out"))
+    derivation = derive_for(g, ADAM)
+    measured = []
+    for seed in range(8):           # the weights' moments average over the router's draws
+        torch.manual_seed(seed)
+        model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                           Shape({"d": 64, "members": 8, "out": 4}, {"width": 1.0}, {}))
+        with torch.no_grad():
+            _, rec = model(None, record=True, inputs={"x": torch.randn(64, 32, 64)})
+        p = rec["probs"][0].double()
+        gram = torch.einsum("bte,bse->ts", p, p) / p.shape[0]
+        measured.append((p.pow(2).mean().item(), gram[~torch.eye(32, dtype=torch.bool)].mean().item(),
+                         gram.diagonal().mean().item()))
+    ms, cross, same = np.mean(measured, axis=0)
+    rms, rho = model.predicted_rms(32, with_rho=True)["probs"][0]
+    assert ms ** 0.5 == pytest.approx(rms, rel=0.03)
+    assert cross / same == pytest.approx(rho, rel=0.03)
+    assert rho < 0.9                     # the logits' spread is resolved (uniform weights would give 1)
+
+
+RATIOS = (1, 2, 4)
+COUNTS = [MOE_BASE["experts"] * r for r in RATIOS]
+
+
+@pytest.fixture(scope="module")
+def raw_router():
+    """The conformance case's MoE block (softmax router read raw, logit RMS ~1) measured along the experts at 256
+    positions (the case's 32 give the same slopes within 0.1: routed output -0.54 there, -0.52 here), 3 seeds:
+    {quantity: slope over N}, and the measured logit RMS."""
+    _, _, data = measure(moe_block("softmax", shared_act="softplus", normalize=False), ADAM, "experts", RATIOS,
+                         MOE_BASE, {}, seq=64, batch=4, seeds=3)
+    slopes = {key: np.polyfit(np.log(COUNTS), np.log([data[r][key] for r in RATIOS]), 1)[0] for key in data[1]}
+    return slopes, data[1][("forward", "W_router")]
+
+
+def _predicted(sigma: float) -> dict[str, float]:
+    """Slopes over N of fixed-seed draws of the stated Gaussian logit law at RMS ``sigma``, with the top-k selection:
+    the selected weights' RMS (the routed output), their RMS over all N members (the values' gradient c p_e g) and the
+    logits' gradient p (dp - <p, dp>) for a gradient dp i.i.d. on the selected members (its (1 - p_max) factor
+    included)."""
+    rng, k = np.random.default_rng(0), MOE_BASE["topk"]
+    out = {"selected": [], "values": [], "logits": []}
+    for n in COUNTS:
+        s = rng.standard_normal((100000, n)) * sigma
+        p = np.exp(s - s.max(1, keepdims=True))
+        p /= p.sum(1, keepdims=True)
+        chosen = np.zeros_like(p, dtype=bool)
+        np.put_along_axis(chosen, np.argsort(-p, 1)[:, :k], True, 1)
+        dp = rng.standard_normal(p.shape) * chosen
+        out["selected"].append(np.sqrt((p ** 2 * chosen).sum(1).mean()))
+        out["values"].append(np.sqrt((p ** 2 * chosen).mean()))
+        out["logits"].append(np.sqrt(((p * (dp - (p * dp).sum(1, keepdims=True))) ** 2).mean()))
+    return {key: np.polyfit(np.log(COUNTS), np.log(v), 1)[0] for key, v in out.items()}
+
+
+@pytest.mark.parametrize(("quantity", "law", "engine"), [
+    (("forward", "routed"), "selected", -1),
+    *(((q, name), "values", -1.5) for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")),
+    (("grad", "gate"), "values", -1.5), (("grad", "glu"), "values", -1.5),
+    (("grad", "W_router"), "logits", -1.5)], ids=str)
+def test_a_raw_top_k_of_the_weights_carries_the_order_statistic_factor(raw_router, quantity, law, engine):
+    """A stated deviation, not a tolerance (`SPREAD_MEMBERS`: at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on
+    the largest weights; the conformance case's expected entries cite this test): read without renormalising, each
+    quantity carrying the selected weights follows its slope under the stated Gaussian logit law at the measured logit
+    RMS, not the engine's exponent."""
+    slopes, sigma = raw_router
+    assert slopes[quantity] == pytest.approx(_predicted(round(sigma, 2))[law], abs=0.1)
+    assert slopes[quantity] > engine + 0.3          # the engine's exponent is not what the finite sizes show
+
+
+def test_the_routers_parameter_gradient_sums_its_logit_gradient_over_independent_positions(raw_router):
+    """The router's parameter gradient at init is its logit gradient summed over independent positions (CLT, the
+    gradient scale the conformance case reads), so it carries the logit gradient's stated deviation (tested above).
+    Measured: 0.06 above the logit gradient's slope, 0.13 above the law's (not separately explained)."""
+    slopes, _ = raw_router
+    assert slopes[("param", "W_router")] == pytest.approx(slopes[("grad", "W_router")], abs=0.1)
+
+
+def test_a_softmax_over_a_feature_axis_not_executed_last_is_rejected():
+    class Heads(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj, self.out = nn.Linear(width, 8), nn.Linear(8, 4)
+
+        def forward(self, x):
+            h = self.proj(x).view(*x.shape[:2], 2, 4)
+            return self.out(h.softmax(2).flatten(2))
+
+    with pytest.raises(FrontendError, match="softmax over a feature axis that is not executed last"):
+        trace(Heads, lambda m: (torch.randn(2, 3, m.proj.in_features),), (16, 32), {"x": "BTF"})
+
+
+JOINT = ("a softmax over {}, which grows along {} with {} its logits are computed from, is not validated (its weights' "
+         "change and Tensor Programs limit depart from the rules)")
+
+
+def test_the_builder_refuses_a_dim_not_executed_last_or_growing_with_the_logits_source():
+    """N growing alone (the experts) is validated; N growing along an axis on which the logits' source dims grow too
+    is refused, whatever the axis is called."""
+    g = Graph()
+    a, b = g.dim("a"), g.dim("b")
+    with pytest.raises(ValueError) as error:
+        g.feature_softmax(g.input("x", (a, b), encoding="dense"), a, "p")
+    assert str(error.value) == "feature_softmax p: x's last dim must be a, not b"
+    outer, mid = g.dim("outer", width_outer=1), g.dim("mid", width_mid=1)
+    cases = ((outer, g.dim("m1", width_outer=1), True), (outer, g.dim("m2", width_mid=1), False),
+             (mid, g.dim("m3", width_outer=1, width_mid=1), True))
+    for source, members, refused in cases:
+        logits = g.linear(g.input(f"in_{members.name}", source, encoding="dense"), members, f"W_{members.name}")
+        if not refused:
+            g.feature_softmax(logits, members, f"p_{members.name}")
+            continue
+        with pytest.raises(ValueError) as error:
+            g.feature_softmax(logits, members, f"p_{members.name}")
+        axis = next(axis for axis, _ in members.size.powers if source.size.get(axis))
+        assert str(error.value) == f"feature_softmax p_{members.name}: " + JOINT.format(members, axis, source)
+
+
+def test_a_softmax_over_a_dim_growing_with_the_width_is_refused_by_the_frontend():
+    class Wide(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.router, self.out = nn.Linear(width, width), nn.Linear(width, 3)
+
+        def forward(self, x):
+            return self.out(self.router(x).softmax(-1))
+
+    with pytest.raises(FrontendError) as error:
+        trace(Wide, lambda m: (torch.randn(2, 3, m.router.in_features),), (16, 32), {"x": "BTF"})
+    assert str(error.value) == "softmax (over axis 2): feature_softmax softmax: " + JOINT.format("n16", "width", "n16")
+
+
+class _Router(nn.Module):
+    """A biased router whose logits go through an optional softcap before the softmax."""
+
+    def __init__(self, width, experts, softcap=False):
+        super().__init__()
+        self.router, self.out, self.softcap = nn.Linear(width, experts, bias=True), nn.Linear(experts, 3), softcap
+
+    def forward(self, x):
+        logits = self.router(x)
+        return self.out((30 * torch.tanh(logits / 30) if self.softcap else logits).softmax(-1))
+
+
+@pytest.mark.parametrize("softcap", [False, True])
+def test_a_biased_or_softcapped_router_traces_along_the_experts(softcap):
+    """The logits' source dims are those of the contraction, looking through the bias and the cap: `over` is not one."""
+    traced = trace(lambda width, experts: _Router(width, experts, softcap),
+                   lambda m: (torch.randn(2, 3, m.router.in_features),), None, {"x": "BTF"},
+                   axes={"width": (8, 16), "experts": (4, 8)})
+    assert [op.kind for op in traced.graph.ops].count("feature_softmax") == 1
+
+
+def test_a_biased_softmax_over_a_dim_growing_with_the_width_is_still_refused():
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: _Router(width, width), lambda m: (torch.randn(2, 3, m.router.in_features),), (16, 32),
+              {"x": "BTF"})
+    assert str(error.value) == "softmax (over axis 2): feature_softmax softmax: " + JOINT.format("n16", "width", "n16")
+
+
+class _Logits(nn.Module):
+    def __init__(self, width, table=False, dim=-1):
+        super().__init__()
+        self.router, self.out, self.dim = nn.Linear(width, 4), nn.Linear(4, 3), dim
+        self.register_buffer("table", torch.linspace(-20, 20, 4) if table else torch.zeros(4))
+
+    def forward(self, x):
+        return self.out((self.router(x) + self.table).softmax(self.dim))
+
+
+def _trace_logits(**kwargs):
+    return trace(lambda width: _Logits(width, **kwargs), lambda m: (torch.randn(2, 3, m.router.in_features),),
+                 (16, 32), {"x": "BTF"})
+
+
+def test_a_fixed_table_added_to_the_logits_is_refused():
+    with pytest.raises(FrontendError) as error:
+        _trace_logits(table=True)
+    assert str(error.value) == ("softmax: softmax of scores with a fixed table 'table' added (an additive mask or "
+                                "position bias) is not modelled")
+
+
+def test_a_softmax_over_the_batch_axis_is_refused():
+    with pytest.raises(FrontendError) as error:
+        _trace_logits(dim=0)
+    assert str(error.value) == "softmax: softmax over the batch axis is not supported"

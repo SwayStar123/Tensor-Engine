@@ -28,7 +28,8 @@ def changes(task, traced, rules, widths, lr, steps, param, seed=0):
     model = HDiT(**widths).cuda()
     if param == "engine":
         traced.init_(model, rules, widths)
-        opt = torch.optim.Adam(traced.param_groups(model, rules, widths, lr, base_eps=1e-12), betas=(0.9, 0.99))
+        opt = torch.optim.Adam(traced.param_groups(model, rules, widths, lr, base_eps=1e-12,
+                                                   base_betas=(0.9, 0.99)), betas=(0.9, 0.99))
     else:
         opt = torch.optim.Adam(model.parameters(), lr=lr, betas=(0.9, 0.99), eps=1e-12)
     outputs = {}

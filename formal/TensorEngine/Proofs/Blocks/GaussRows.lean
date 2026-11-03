@@ -14,6 +14,7 @@ import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.MeasureTheory.Measure.LevyConvergence
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import TensorEngine.Proofs.Programs.GS
+import TensorEngine.Proofs.Programs.Gauss
 
 open MeasureTheory ProbabilityTheory Matrix Finset Filter Topology
 open scoped RealInnerProductSpace

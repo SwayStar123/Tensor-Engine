@@ -18,7 +18,7 @@
    `Reg.adam_net_avg_limit`.
 
    Proof sketch: the executed program (`Exec.lean`) and the frozen ideal program run on the same matrices; by
-   induction over the instructions every input difference is small in mean square (`Stab.gvars_msClose'`, operator
+   induction over the instructions every input difference is small in mean square (`Stab.gvars_msClose`, operator
    norm of the Gaussian matrices ≤ 8, `CloseInd.lean`): row functions are Lipschitz compositions (the batch means
    are finite sums), act' of a close pre-activation is close when e has no atom along its limit (`CQ_dact`), products
    of a bounded factor with one whose ideal version has a bounded fourth moment, the output average of a product of

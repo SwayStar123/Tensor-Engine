@@ -16,7 +16,7 @@ from tensor_engine.claims import (ADAM_FIRST_STEP_PAIRING, AREAS, BATCH_GRADIENT
                                   GRAFTED_PAIRING, KRONECKER_PAIRING, MOMENTUM_LATE_STEP_NO_PAIRING,
                                   NEWTON_SCHULZ_BAND, ORTHOGONAL_PAIRING, ROTATED_PAIRING, SGD_PAIRING,
                                   SIGN_PAIRING, ZERO_GRADIENT_FIXED_POINT)
-from tensor_engine.calculus import Kronecker
+from tensor_engine.calculus import Kronecker, transform_named
 from tensor_engine.torch_precond import KINDS, chain_direction, orthogonalise
 
 DT = torch.float64
@@ -38,7 +38,7 @@ def _step1(kind, g, eps=1e-3, **kw):
 
 def test_every_claim_of_the_area_is_covered_here():
     assert {c.name for c in PAIRING.CLAIMS} == {
-        "first_step_descent", "sgd_pairing", "sign_pairing", "adam_first_step_pairing",
+        "first_step_descent", "sgd_pairing", "gain_sgd_step", "sign_pairing", "adam_first_step_pairing",
         "momentum_late_step_no_pairing", "orthogonal_pairing", "kronecker_pairing", "rotated_pairing",
         "grafted_pairing", "zero_gradient_fixed_point", "batch_gradient_iid",
         "sphere_step_pairing", "sphere_step_no_pairing"}
@@ -78,7 +78,7 @@ def test_first_step_descent_on_the_executed_linear_op():
     assert math.isclose(_inner(delta, torch_ops.linear(x, D, 1, 1, factor=k)), _inner(G, D), rel_tol=1e-12)
     h = 1e-6
     for kind in KINDS:
-        D = _step1(kind, G)
+        D = _step1(kind, G, weight=W)
         slope = (loss(W - h * D) - loss(W + h * D)).item() / (2 * h)       # d/d eta L(W - eta D)
         assert math.isclose(slope, -_inner(G, D), rel_tol=1e-6), kind
         assert _inner(G, D) > 0, kind
@@ -94,6 +94,27 @@ def test_sgd_pairing():
     for t, g in enumerate(G, start=1):                                        # b = 0: every step
         u = chain_direction("sgd", g, state, t, (0.0, 0.99), 0.0)
         assert math.isclose(_inner(g, u), g.pow(2).sum().item(), rel_tol=1e-14)
+
+
+def test_gain_sgd_step_on_the_executed_norm():
+    """`gain_sgd_step`: autograd's gradient of the executed norm's gain w = k g is k delta x_hat, an SGD step changes the
+    output by exactly -eta k^2 delta x_hat^2, and with delta independent of x_hat (a product of empirical laws)
+    E[change^2] = eta^2 k^4 E delta^2 E x_hat^4 >= eta^2 k^4 E delta^2 (E x_hat^2)^2."""
+    n, k, eta = 8, 0.7, 0.3
+    x, g, c = _randn(n, seed=1), 1 + 0.1 * _randn(n, seed=2), _randn(n, seed=3)
+    gv = g.clone().requires_grad_(True)
+    y = torch_ops.norm(x, (-1,), k * gv)
+    y.retain_grad()
+    (torch.tanh(y) * c).sum().backward()
+    delta, x_hat = y.grad, torch_ops.norm(x, (-1,))
+    assert torch.allclose(gv.grad, k * delta * x_hat, rtol=1e-12)
+    change = torch_ops.norm(x, (-1,), k * (g - eta * gv.grad)) - torch_ops.norm(x, (-1,), k * g)
+    assert torch.allclose(change, -eta * k ** 2 * delta * x_hat ** 2, rtol=1e-10, atol=1e-14)
+    deltas, x_hats = _randn(200, seed=4), torch_ops.norm(_randn(300, n, seed=5), (-1,))[:, 0]
+    second = (eta * k ** 2 * deltas[:, None] * x_hats[None, :] ** 2).pow(2).mean().item()
+    assert math.isclose(second, eta ** 2 * k ** 4 * deltas.pow(2).mean().item() * x_hats.pow(4).mean().item(),
+                        rel_tol=1e-12)
+    assert second >= eta ** 2 * k ** 4 * deltas.pow(2).mean().item() * x_hats.pow(2).mean().item() ** 2
 
 
 def test_sign_pairing():
@@ -119,16 +140,20 @@ def test_adam_first_step_pairing(eps):
     assert torch.allclose(u, G / (G.abs() + eps), rtol=1e-12)
     pair = _inner(G, u)
     assert pair > 0
-    nnz = (G != 0).sum().item()
-    assert pair >= G.abs().sum().item() - nnz * eps - 1e-12                  # the nnz bound
-    assert pair >= G.abs().sum().item() - G.numel() * eps - 1e-12            # its m n corollary
+    nnz, l1 = (G != 0).sum().item(), G.abs().sum().item()
+    assert pair >= l1 ** 2 / (l1 + nnz * eps) * (1 - 1e-12)                  # Cauchy-Schwarz over the nonzero entries
+    assert l1 ** 2 / (l1 + nnz * eps) >= l1 - nnz * eps                     # dominates the subtraction bound
+    small = G * 1e-3 * eps                                                   # every |g| < eps: l1 - nnz eps < 0
+    if eps > 0:
+        s1, n1 = small.abs().sum().item(), (small != 0).sum().item()
+        assert s1 - n1 * eps < 0 < s1 ** 2 / (s1 + n1 * eps) * (1 - 1e-12) <= _inner(small, _step1("adam", small, eps=eps))
     big = (G.abs() >= eps) & (G != 0)
     assert (u.abs()[big] >= 0.5 - 1e-12).all()
     assert ((G * u)[big] >= G.abs()[big] / 2 - 1e-12).all()
 
 
 def test_adam_without_momentum_pairs_at_every_step():
-    """b1 = 0 (the schedule-free z step): every step pairs entrywise, whatever the past second moments."""
+    """b1 = 0: every step pairs entrywise, whatever the past second moments."""
     state = {}
     for t in range(1, 30):
         g = _randn(4, 4, seed=20 + t) * (1e3 if t % 7 == 0 else 1.0)
@@ -228,36 +253,52 @@ def test_zero_gradient_is_a_fixed_point_of_every_executor():
     """`zero_gradient_fixed_point`: every executed direction is 0 at zero state and zero gradient (eps > 0); with
     eps = 0 torch's 0/0 gives NaN for Adam / Muon / SOAP (every executed config has eps > 0)."""
     g = torch.zeros(4, 3, dtype=DT)
+    weight = _randn(4, 3, seed=5)
     for kind in KINDS:
         state = {}
         for t in range(1, 4):
-            u = chain_direction(kind, g, state, t, BETAS, 1e-8)
+            u = chain_direction(kind, g, state, t, BETAS, 1e-8, weight=weight)
             assert torch.equal(u, torch.zeros_like(u)), kind
-    assert torch.isnan(_step1("adam", g, eps=0.0)).all()
+    assert torch.isnan(_step1("adam", g, eps=0.0, weight=weight)).all()
     assert torch.isnan(orthogonalise(g, eps=0.0)).all()
 
 
-@pytest.mark.parametrize("kind", KINDS)
+def _zero_layers_backward(W1, W2, t):
+    """One backward pass of y = W2 relu(W1 x) at W1 = W2 = 0: asserts the zero gradients, upstream gradient included."""
+    xin = _randn(8, 5, seed=90).requires_grad_(True)
+    y = torch_ops.linear(torch.relu(torch_ops.linear(xin, W1, 1, 1, factor=0.5)), W2, 1, 1, factor=2.0)
+    ((y - _randn(8, 3, seed=91)) ** 2).sum().backward()
+    assert torch.equal(W1.grad, torch.zeros_like(W1)) and torch.equal(W2.grad, torch.zeros_like(W2)), t
+    assert torch.equal(xin.grad, torch.zeros_like(xin)), t
+
+
+@pytest.mark.parametrize("kind", [k for k in KINDS if not transform_named(k).weight_relative])
 def test_two_zero_layers_never_train(kind):
     """The deadlock: y = W2 relu(W1 x) with W1 = W2 = 0, no biases: autograd's gradients are exactly zero, so no
     executor ever moves them (with weight decay too), and the gradient passed upstream is zero."""
-    x = _randn(8, 5, seed=90)
     W1 = torch.zeros(6, 5, dtype=DT, requires_grad=True)
     W2 = torch.zeros(3, 6, dtype=DT, requires_grad=True)
-    target = _randn(8, 3, seed=91)
     states = ({}, {})
     for t in range(1, 5):
-        xin = x.clone().requires_grad_(True)
-        y = torch_ops.linear(torch.relu(torch_ops.linear(xin, W1, 1, 1, factor=0.5)), W2, 1, 1, factor=2.0)
-        ((y - target) ** 2).sum().backward()
-        assert torch.equal(W1.grad, torch.zeros_like(W1)) and torch.equal(W2.grad, torch.zeros_like(W2))
-        assert torch.equal(xin.grad, torch.zeros_like(xin))
+        _zero_layers_backward(W1, W2, t)
         with torch.no_grad():
             for W, state in zip((W1, W2), states):
-                u = chain_direction(kind, W.grad, state, t, BETAS, 1e-8)
+                u = chain_direction(kind, W.grad, state, t, BETAS, 1e-8, weight=W)
                 W.sub_(0.1 * (u + 0.01 * W))
                 W.grad = None
         assert torch.equal(W1, torch.zeros_like(W1)) and torch.equal(W2, torch.zeros_like(W2))
+
+
+@pytest.mark.parametrize("kind", [k for k in KINDS if transform_named(k).weight_relative])
+def test_weight_relative_kinds_refuse_the_two_zero_layers(kind):
+    """The same deadlock for a weight-relative step: its size is relative to the weight, so a zero weight at the
+    first step is refused instead of silently staying at zero."""
+    W1 = torch.zeros(6, 5, dtype=DT, requires_grad=True)
+    W2 = torch.zeros(3, 6, dtype=DT, requires_grad=True)
+    _zero_layers_backward(W1, W2, 1)
+    for W in (W1, W2):
+        with pytest.raises(ValueError, match="zero weight at its first step"):
+            chain_direction(kind, W.grad, {}, 1, BETAS, 1e-8, weight=W)
 
 
 def test_batch_gradient_iid_exact_on_a_finite_law():
@@ -289,9 +330,10 @@ def _sphere_dL(direction, per, step, W0, G, lr=1e-6):
     """The real EngineOptimizer (sphere=True) on the linear loss <G, W>: (observed change, -lr <P_T G, u>)."""
     from tensor_engine.torch_optim import EngineOptimizer
     W = torch.nn.Parameter(W0.clone())
-    opt = EngineOptimizer([{"params": [W], "lr": lr, "direction": direction, "sphere": True, "per": per,
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [W], "lr": lr, "direction": direction, "sphere": True,
+                            "per": per,
                             "step": step, "out_ndim": 1}], eps=1e-12)
-    u = chain_direction(direction, G, {}, 1, opt.defaults["betas"], 1e-12, momentum=opt.defaults["momentum"])
+    u = chain_direction(direction, G, {}, 1, opt.param_groups[0]["betas"], 1e-12, momentum=opt.defaults["momentum"])
     if step == "normalized":
         norms = W0.norm(dim=1, keepdim=True) if per == "row" else W0.norm()
         u = u * norms / (u.norm(dim=1, keepdim=True) if per == "row" else u.norm())

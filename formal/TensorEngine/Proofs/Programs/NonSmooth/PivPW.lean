@@ -149,26 +149,16 @@ include hφ
 
 lemma pg_star_chol_pw {K u s t : ℕ} (hs : s < u) (ht : t ≤ s) :
     pg (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K u) 0 s t
-      = cholRec (cls mat tr) (gramG mat tr σ (pwFun eφ) u (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K u)) s t := by
-  rw [pg_thetaStarGM_stage mat tr σ _ _ (Nat.succ_le_of_lt hs) 0 (Nat.lt_succ_self s) (Nat.lt_succ_of_le ht)]
-  show pg (growP (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K s) _) 0 s t = _
-  rw [pg_growP_new _ _ 0 (Nat.lt_succ_of_le ht)]
-  show cholRec (cls mat tr) (gramG mat tr σ (pwFun eφ) s (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K s)) s t = _
-  exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gramPW_stage mat tr σ hφ hs.le hc hd).symm) t
+      = cholRec (cls mat tr) (gramG mat tr σ (pwFun eφ) u (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K u)) s t :=
+  (pg_star_own_chol mat tr σ _ hs ht).trans
+    (cholRec_congr (cls mat tr) s (fun c d hc hd => (gramPW_stage mat tr σ hφ hs.le hc hd).symm) t)
 
 lemma pg_star_inv_pw {K u s : ℕ} (hs : s < u) (hu : u < K) (hm : mat u = mat s) :
     pg (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K u) 3 s s
       = (cholRec (cls mat tr) (gramG mat tr σ (pwFun eφ) u
-          (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K u)) s s)⁻¹ := by
-  rw [pg_thetaStarGM_stage mat tr σ _ _ (Nat.succ_le_of_lt hs) 3 (Nat.lt_succ_self s) (Nat.lt_succ_self s)]
-  show pg (growP (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K s) _) 3 s s = _
-  rw [pg_growP_new _ _ 3 (Nat.lt_succ_self s)]
-  show (if s = s ∧ usedLater mat K s then
-    (cholRec (cls mat tr) (gramG mat tr σ (pwFun eφ) s (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K s)) s s)⁻¹
-    else 0) = _
-  rw [if_pos ⟨rfl, ⟨u, Finset.mem_Ioo.2 ⟨hs, hu⟩, hm⟩⟩]
-  congr 1
-  exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gramPW_stage mat tr σ hφ hs.le hc hd).symm) s
+          (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K u)) s s)⁻¹ :=
+  (pg_star_own_inv mat tr σ _ hs ⟨u, Finset.mem_Ioo.2 ⟨hs, hu⟩, hm⟩).trans
+    (congrArg _ (cholRec_congr (cls mat tr) s (fun c d hc hd => (gramPW_stage mat tr σ hφ hs.le hc hd).symm) s))
 
 /-- **Gram-Schmidt in L², piecewise nonlinearities.** -/
 theorem pivot_sq_eq_pw {K u : ℕ} (hu : u < K)
