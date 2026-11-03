@@ -7,6 +7,7 @@ import TensorEngine.Proofs.LrTransfer
 namespace TensorEngine
 
 #print axioms tanh_one_step_lr_transfer_identity_holds
+#print axioms tanh_one_step_lr_transfer_order_one_identity_holds
 #print axioms tanh_argmin_set_transfer_identity_holds
 #print axioms tanh_crossing_zero_stability_identity_holds
 #print axioms tanh_horizon_noncollapse_identity_holds
