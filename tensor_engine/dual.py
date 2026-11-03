@@ -1,21 +1,31 @@
-"""Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`): Modula's dualisation, read off the
-graph. Each kind's unit-norm step is its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T
-("spectral", Muon's Newton-Schulz scaled), unit-RMS columns ("columns"), rows of norm 1 / sqrt(length) ("rows"), the
-sign ("sign"). The step moves its block's output by O(1) per unit lr, so the lr keeps only the engine's derived
-coefficients (depth, batch, duration), in place of Modula's masses and sensitivities. Registered with `calculus`.
+"""Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`; exact at eps 0 for lines and the
+sign, within Newton-Schulz's band for an operator norm, within max(1, C) / (1 - γ) in a max of uses' norms
+whose governing step is a line's or the sign's, `max_norm`; a Newton-Schulz governing step is not covered), read off
+the graph: the steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`). Each kind's
+unit-norm step is its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T ("spectral",
+executed by Muon's Newton-Schulz, scaled), unit-RMS columns ("columns"), rows of norm 1 / sqrt(length) ("rows"), the sign ("sign"). The
+step moves its block's output by O(1) per unit lr, so the lr keeps only the engine's derived coefficients (depth,
+batch, duration), in place of Modula's masses and sensitivities. Registered with `calculus`.
+
+A parameter whose uses read it differently or in slices (a tied lookup and head, a packed bias) takes the step, and
+the rules, of the use whose norm bounds the others' up to Θ(1) along the scaling axes (`ParamNorm.uses`), rescaled into
+every use's ball (the guarantee: `max_norm`). The uses' derived multipliers are not in their norms (findings
+2026-10-30).
 """
 from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
 
+from . import max_norm
 from .assumptions import Structure
-from .calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Chain, Elementwise,
-                       MemoryClass, Orthogonal, Transform, _frobenius, _linear_map, _spectral_entry)
+from .calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, MemoryClass, Orthogonal,
+                       Transform, _frobenius, _linear_map, _spectral_entry, orthogonal_saturated_branch)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
 from .exponents import ONE, Mono
-from .param_geometry import ParamGeometry
+from .param_geometry import ParamGeometry, ParamNorm
+from .unit_ball import UnitBall
 
 KINDS = ("auto", "spectral", "columns", "rows", "sign")
 
@@ -23,16 +33,24 @@ KINDS = ("auto", "spectral", "columns", "rows", "sign")
 @dataclass(frozen=True)
 class Dual(Transform):
     """``kind`` "auto" is a descriptor: `resolved` gives each parameter its norm's kind, block fans, stored ``rows`` and
-    ``flipped`` layout (an explicit kind must match the derived one), and only a resolved step executes. ``rank``,
-    ``momentum``: as `Orthogonal`'s (Muon's defaults)."""
+    ``flipped`` layout (an explicit kind must match the derived one) and, for a max of uses' norms, the ``uses``; only a
+    resolved step executes. ``rank``, ``momentum``: as `Orthogonal`'s (Muon's defaults). ``solve``: in a max of uses'
+    norms, solve the step by ADMM where C > 1 (`max_norm.certified`, one SVD per operator use per iteration) instead
+    of rescaling the governing use's, certified to ``gap``, the relative duality gap it stops at, with one damping
+    factor on the whole step where the own step damps per line (`max_norm._damping`); where C <= 1 the governing use's
+    own step runs (Newton-Schulz's for an operator norm: not steepest)."""
     kind: str = "auto"
     fan_in: Mono | None = None
     fan_out: Mono | None = None
     rows: int | None = None
     flipped: bool = False
+    uses: tuple[ParamNorm, ...] = ()
     rank: str | Mono = "full"
     momentum: float = 0.95
+    solve: bool = False
+    gap: float = 1e-6
     memory_class = MemoryClass.FIXED
+    keeps_sign = True           # a scaled polar factor, unit-RMS rows or columns, or Sign(G): positive rescalings of G
     normalises_after_filter = True
     output_homogeneity = (0, 0)
 
@@ -87,7 +105,7 @@ class Dual(Transform):
     def assumes(self):
         if not self._matrix:
             return ()
-        common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+        common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
         return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
@@ -99,7 +117,7 @@ class Dual(Transform):
             raise DerivationError(f"dual {self.kind}: the parameter's norm is {norm.reason}")
         rank = self._orthogonal.resolved(geometry).rank
         return dataclasses.replace(self, kind=norm.kind, fan_in=norm.fan_in, fan_out=norm.fan_out, rows=norm.rows,
-                                   flipped=norm.flipped, rank=rank)
+                                   flipped=norm.flipped, uses=norm.uses, rank=rank)
 
     def stored_rows(self, param, transposed: bool = False) -> int:
         if self.rows is None:
@@ -107,7 +125,12 @@ class Dual(Transform):
         return len(param.shape) - self.rows if transposed else self.rows     # stored (in, out): the other run
 
     def transposed(self) -> Transform:
-        return dataclasses.replace(self, flipped=not self.flipped)
+        return dataclasses.replace(self, flipped=not self.flipped,
+                                   uses=tuple(dataclasses.replace(use, flipped=not use.flipped) for use in self.uses))
+
+    def _of(self, use) -> Dual:
+        """The step in one use's norm alone."""
+        return dataclasses.replace(self, kind=use.kind, flipped=use.flipped, uses=())
 
     def _block(self, fi: Mono, fo: Mono) -> tuple[Mono, Mono]:
         """One block's fans: the norm's, or (unresolved) the fans the rule is given."""
@@ -130,36 +153,57 @@ class Dual(Transform):
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
-        import torch
+        return self.direction(self.filtered(g, state, betas), eps)
 
-        if "m" not in state:
-            state["m"] = torch.zeros_like(g)
-        state["m"].mul_(self.momentum).add_(g)
-        return self.direction(g + self.momentum * state["m"], eps)
+    def filtered(self, g, state, betas):
+        return self._orthogonal.filtered(g, state, betas)
+
+    def unit_ball(self):
+        """The ball `direction` is the (damped, for vectors; Newton-Schulz, for a matrix) LMO of. In a max of uses'
+        norms, the governing use's, carrying the uses its tangent step is rescaled into
+        (`max_norm.within_uses`); disjoint slices each have their own governing use, and no one ball holds
+        them."""
+        self._executed()
+        if self.uses:
+            if self.solve:
+                raise DerivationError("dual: a tangent step over the intersection of the uses' balls is not "
+                                      "implemented (`solve` solves the plain max-norm step only)")
+            leads = [use for use in self.uses if use.governs]
+            if len(leads) != 1:
+                raise DerivationError(f"dual: a tangent step in a max of uses' norms needs one governing use, and "
+                                      f"{len(leads)} disjoint groups of uses have one each: no one ball holds them")
+            if leads[0].slice is not None:
+                raise DerivationError(f"dual: the governing use ({leads[0].reason}) reads only part {leads[0].slice} "
+                                      "of the parameter: the tangent step's ball is on the whole view")
+            return dataclasses.replace(self._of(leads[0]).unit_ball(), uses=self.uses)
+        return UnitBall.of(self.kind, self.flipped)
 
     def direction(self, u, eps: float = 1e-7):
-        """The unit-norm step of the momentum-filtered gradient ``u`` (stateless)."""
-        import torch
-
+        """The unit-norm step of the momentum-filtered gradient ``u`` (stateless): the LMO of `unit_ball`, damped by
+        eps for lines and Newton-Schulz's for an operator norm. In a max of uses' norms, `max_norm.step`: the governing
+        use's step rescaled into every ball, steepest only as far as that step is (Newton-Schulz's band for an operator
+        norm, exact at eps 0 for lines and the sign); with ``solve``, the certified solve where C > 1."""
         from .newton_schulz import orthogonalise
-        rows, cols = u.shape
-        if self.kind == "sign":
-            return torch.sign(u)
-        if self.kind == "spectral":
-            return orthogonalise(u, eps=eps) * ((cols / rows) if self.flipped else (rows / cols)) ** 0.5
-        # one vector per column (axis 0) or row; sqrt(length) u / |u| for the block's out side, u / (sqrt(length) |u|)
-        # for its in side
-        out_side = self.kind == "columns"
-        axis = 0 if out_side != self.flipped else 1
-        length = u.shape[axis]
-        scale = length ** 0.5 if out_side else length ** -0.5
-        return u * (scale / (u.norm(dim=axis, keepdim=True) + eps))
+        if self.uses:
+            return max_norm.step(self.uses, u, lambda use, g: self._of(use).direction(g, eps), eps, self.solve,
+                                 self.gap)
+        ball = UnitBall.of(self.kind, self.flipped)
+        return orthogonalise(u, eps=eps) * ball.r(*u.shape) if self.kind == "spectral" else ball.lmo(u, eps)
 
     def momentum_filter(self, betas):
         return self._orthogonal.momentum_filter(betas)
 
     def correlation_map(self, rows, cols):
         self._executed()
+        if self.uses:          # the governing use's map, approximate: the rescale s depends on the gradient
+            if self.solve and max_norm.solves(self.uses, rows, cols):
+                raise NotImplementedError(f"dual solve: at {rows} x {cols} the step is a convex solve, whose "
+                                          "pure-noise correlation map is neither stated nor measured")
+            leads = [lead for _, _, lead, _ in max_norm.plan(self.uses, rows, cols)]
+            if len({lead.kind for lead in leads}) > 1:
+                raise NotImplementedError(f"dual: at {rows} x {cols} its parts are governed by norms of different "
+                                          "kinds: no single stated map")
+            return self._of(leads[0]).correlation_map(rows, cols)
         if self.kind == "sign":
             return Elementwise(damped=False).correlation_map(rows, cols)      # the sign's arcsine law, exact
         if self.kind == "spectral":
@@ -169,8 +213,8 @@ class Dual(Transform):
 
     def stateless_step(self):
         """The step's stateless form, measured per shape where the map above is approximate (its default eps
-        negligible against Gaussian vector norms, as for Muon's)."""
-        return None if self.kind == "sign" else self.direction
+        negligible against Gaussian vector norms, as for Muon's); a max of uses' norms always."""
+        return None if self.kind == "sign" and not self.uses else self.direction
 
 
 DUAL = Chain(Dual(), "dual")

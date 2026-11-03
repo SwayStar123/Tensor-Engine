@@ -63,8 +63,8 @@ def test_weight_decay_shrinks_a_free_parameter_by_one_minus_lr_wd():
     a zero gradient leaves only the decay."""
     w = torch.nn.Parameter(torch.ones(4, 3))
     plain = torch.nn.Parameter(torch.ones(4, 3))
-    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "weight_decay": 1.0, "direction": "sgd"},
-                           {"params": [plain], "lr": 0.1, "direction": "sgd"}])
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "weight_decay": 1.0, "direction": "sgd"},
+                           {"betas": (0.9, 0.99), "params": [plain], "lr": 0.1, "direction": "sgd"}])
     for p in (w, plain):
         p.grad = torch.zeros_like(p)
     opt.step()
@@ -97,8 +97,10 @@ def test_weight_decay_on_a_sphere_is_refused():
     """The radius replaces decay on a sphere: a nonzero weight_decay there is an error, not silently ignored."""
     w = torch.nn.Parameter(torch.randn(4, 3))
     with pytest.raises(ValueError, match="radius replaces decay"):
-        EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "adam", "sphere": True, "weight_decay": 0.1}])
-    EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "adam", "sphere": True, "weight_decay": 0.0}])
+        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam", "sphere": True,
+                          "weight_decay": 0.1}])
+    EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam", "sphere": True,
+                      "weight_decay": 0.0}])
 
 
 @pytest.mark.parametrize("key", ["memory_class", "memory_clocks"])
@@ -153,7 +155,8 @@ def test_manifold_enums_are_serialized_as_plain_strings_for_weights_only_load():
     from tensor_engine import ManifoldPer, ManifoldStep
 
     parameter = torch.nn.Parameter(torch.ones(3, 4))
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.1, "direction": "adam", "sphere": True,
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": 0.1, "direction": "adam",
+                                  "sphere": True,
                                   "per": ManifoldPer.ROW, "step": ManifoldStep.NORMALIZED}])
     group = optimizer.param_groups[0]
     assert type(group["per"]) is str and type(group["step"]) is str

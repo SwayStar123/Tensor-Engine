@@ -1,26 +1,13 @@
-/- The Ż term of a product W x, from the Ż theorem (`netsor_moment_zdot_stein`, `netsor_yang_zdot`): the part of the input
-   built through W^T, and its size.
-
-   In the limit of a NETSOR⊤+ program (one dimension class n, matrices square) the coherent part of W x (x passed through
-   W^T at earlier transposed uses t) is Σ_t c*_tk dir_t with c*_tk = E[ξ_t res_k(ξ)]: the coefficient of the input's
-   Gram-Schmidt residual res_k along the Gaussian ξ_t of the use t (`zdotStar_eq_cov`), i.e. the coefficients of the
-   L²-projection of res_k on the span of the opposite class's Gaussians. That projection is what the engine calls the built
-   part of the change (`provenance.built_parts`): this file proves
-     * (Bessel) its size is at most the input's innovation: Σ_t (c*_tk)² <= E res_k² (= L*_kk², `pivot_sq_eq`), so the
-       coherent part is never larger than the change itself, whatever the dependence on W;
-     * (GIA) it is exactly zero when the residual does not depend on the Gaussians of the earlier transposed uses
-       (`zdotGM_eq_zero_of_indep`): a change independent of W has nothing built through W^T (the engine's share `none`).
-   Square matrices only (a rectangular class is todo P0.7.2), where the coherent and CLT gains coincide: the exponent
-   claim for rectangular shapes (claims.PROPAGATION_SPLIT) is proved at finite width from the operator norm and
-   independence, not from this theorem. -/
+/- Bessel's inequality for the standard Gaussian coordinates (`bessel_coords`): the coefficients E[ξ_t f] of a
+   pseudo-Lipschitz f along any set of coordinates satisfy Σ_t E[ξ_t f]² <= E f². The rectangular Ż coefficients'
+   Bessel bound (`Blocks/RectZdot/Coef.lean`, `propagation_zdot`) is this inequality for the class-filtered
+   Gaussians. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MStein
 
 set_option linter.unusedSimpArgs false
-set_option linter.deprecated false
-set_option linter.unusedSectionVars false
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -29,9 +16,6 @@ noncomputable section
 namespace TensorEngine.Programs.GenX
 
 open Limits (PseudoLipschitz)
-
-variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
-  (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
 
 /-- Bessel's inequality for the standard Gaussian coordinates: for f in L² (pseudo-Lipschitz), the coefficients
     E[ξ_t f] of any set of coordinates satisfy Σ_t E[ξ_t f]² <= E f². -/
@@ -87,18 +71,5 @@ theorem bessel_coords {k : ℕ} (T : Finset (Fin k)) {f : (Fin k → ℝ) → �
   rw [e1, e2] at hnn
   simp only [hc] at *
   linarith
-
-/-- **The Ż coefficients of an instruction are bounded by its input's innovation** (Bessel): for the earlier uses t of the
-    class opposite to k, Σ_t (c*_tk)² <= E res_k², with c*_tk = `zdotC` and res_k the limit Gram-Schmidt residual of the
-    input of k (`resStar`; E res_k² = L*_kk² when the earlier pivots of k's class are nonzero, `pivot_sq_eq`). -/
-theorem zdot_bessel (hφ : JointPL φ) {K k : ℕ} :
-    ∑ t ∈ (Finset.univ.filter fun t : Fin k => cls mat tr t = oppClass mat tr k),
-        (pg (thetaStarG mat tr σ φ ψ K (k + 1)) 2 k t) ^ 2
-      ≤ ∫ ξ, resStar mat tr σ φ ψ K k ξ * resStar mat tr σ φ ψ K k ξ ∂(stdPi k) := by
-  obtain ⟨L, p, hpl⟩ := locPL_resStar mat tr σ ψ hφ K k
-  have := bessel_coords (Finset.univ.filter fun t : Fin k => cls mat tr t = oppClass mat tr k) hpl
-  refine le_of_eq_of_le (Finset.sum_congr rfl fun t ht => ?_) this
-  have hc : cls mat tr t = oppClass mat tr k := (Finset.mem_filter.1 ht).2
-  rw [zdotStar_eq_cov mat tr σ ψ hφ t.isLt hc]
 
 end TensorEngine.Programs.GenX

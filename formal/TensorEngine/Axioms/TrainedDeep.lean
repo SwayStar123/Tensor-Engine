@@ -44,6 +44,8 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.uniform_of_ctrl
 #print axioms Rules.TrainedDeep.prenorm_stream_uniform_one
 #print axioms Rules.TrainedDeep.prenorm_stream_uniform_half
+#print axioms Rules.TrainedDeep.changeR_qStream
+#print axioms Rules.TrainedDeep.q_le_qStream
 #print axioms Rules.TrainedDeep.integral_ind_odd
 #print axioms Rules.TrainedDeep.BSymAt.state
 #print axioms Rules.TrainedDeep.BSymAt.dbW_fix

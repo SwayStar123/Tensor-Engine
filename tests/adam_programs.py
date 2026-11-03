@@ -128,6 +128,22 @@ def check_limit(make_prog, make_mutated, idx, keys, zero_keys, samples, seeds_li
     return mean[:k], lim[:k], mut, bound[:k]
 
 
+def check_concentration(draw, widths, seeds, control):
+    """Width concentration of the shipped runs. ``draw(n, seed)`` returns the statistics (outputs) of one run at width n,
+    ``control(n, seed)`` one that does not concentrate (a single hidden coordinate). Null: the spread across seeds does
+    not depend on the width (log-log slope 0). With s seeds the s.e. of one log std is 1/sqrt(2(s - 1)), so the slope
+    over `widths` has s.e. ~ 0.09 at 3 widths a factor 4 apart and 16 seeds; the claim (spread ~ n^(-1/2)) is rejected
+    above -0.25 (2.7 s.e. from both the null and -1/2). The control must stay above it."""
+    def slopes(fn):
+        stds = np.array([np.std([fn(n, s) for s in range(seeds)], axis=0, ddof=1) for n in widths])
+        return stds, np.polyfit(np.log(widths), np.log(stds), 1)[0]
+    stds, slope = slopes(draw)
+    assert np.all(slope < -0.25), (stds, slope)
+    stds_c, slope_c = slopes(control)
+    assert np.all(slope_c > -0.25), (stds_c, slope_c)
+    return stds
+
+
 def f_instr(t):
     """The instruction of the forward use of W at step t."""
     return 2 + 3 * t
@@ -248,8 +264,7 @@ class SingleInputMlp:
     def train(self, U, W, v, group_list):
         """T steps of the shipped optimizer; returns the outputs f_0..f_T, the first layers h1_0..h1_T and v_0..v_T."""
         params = [p.clone().requires_grad_(True) for p in (U, W, v)]
-        opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(group_list, params)],
-                              betas=BETAS)
+        opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS) for g, p in zip(group_list, params)])
         fs, h1s, vs = [], [], []
         for t in range(T + 1):
             h1, f = self.net(*params)
@@ -300,7 +315,7 @@ class SingleInputMlp:
         engine_groups = [{"params": [params[i]], "lr": ETA * val(rules[name].lr, n),
                           "eps": EPS0 * val(rules[name].eps, n)}
                          for i, name in enumerate(("W_in", "W_h1", "W_out"))]
-        opt = EngineOptimizer([dict(g, direction="adam") for g in engine_groups], betas=BETAS)
+        opt = EngineOptimizer([dict(g, direction="adam", betas=BETAS) for g in engine_groups])
         x0 = torch.tensor([1.0, 0.0], dtype=D)
         for t in range(T + 1):
             f = torch_ops.linear(act(torch_ops.linear(act(torch_ops.linear(x0, params[0], 1, 1)),

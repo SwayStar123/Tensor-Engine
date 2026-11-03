@@ -54,6 +54,6 @@ lemma allPivots_sigmoidCfg : AllPivots (sigmoidCfg η β₁ β₂ εA εN γ ηG
     (Fstar (sigmoidCfg η β₁ β₂ εA εN γ ηG) T) (Gstar (sigmoidCfg η β₁ β₂ εA εN γ ηG) T) := by
   obtain ⟨-, -, -, -, hd, hd2⟩ := sigmoid_hyps
   exact allPivots_star (reg_sigmoidCfg hβ₂ hβ₂' hεA hεN) T hη hγ Real.sigmoid_injective hd hd2
-    dlogistic_ne_zero hβ₁ hβ₁'
+    (fun _ _ => dlogistic_ne_zero _) hβ₁ hβ₁'
 
 end TensorEngine.Programs.NormAdamExec

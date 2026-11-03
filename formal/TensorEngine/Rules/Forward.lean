@@ -36,7 +36,8 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
                               ("factor", ← ctxFactor ctx)]
   if kind == "attend" then
     let keys ← need op.keys "attrs[keys]"
-    let common := (← effectiveCount keys ctx.assumptions.valueIndependence).neg.smul (1 / 2)
+    let how := averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence
+    let common := (← effectiveCount keys how).neg.smul (1 / 2)
     let v ← nth xs 1 "xs[1]"
     return prune (← ATTEND_MEAN_PLUS_NOISE.exponent [("size", keys), ("weight", x), ("mean", v.add common),
                                                      ("noise", v)])
@@ -52,7 +53,8 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
         | none => need p.grown "the pool bias's grown scale"
       bounded bias
     let size ← need op.block "attrs[block].size"
-    let common := (← effectiveCount size ctx.assumptions.valueIndependence).neg.smul (1 / 2)
+    let how := averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence
+    let common := (← effectiveCount size how).neg.smul (1 / 2)
     return prune (← CONVEX_MEAN_PLUS_NOISE.exponent [("size", size), ("mean", x.add common), ("noise", x)])
   if kind == "depth_push" then
     requireLe ((← nth xs 1 "xs[1]").sub x) Exp.one
@@ -61,11 +63,12 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let n ← need op.depth "the depth stack's sources"
     let p ← need p "op.param"
     match p.sigma with
-    | none => return ← DEPTHMIX_MEAN.present [("x", some x), ("sources", some n), ("p", xs[1]?)]
-    | some sigma =>
-      requireLe (sigma.add (initGain op.outputSize)) Exp.one
-      let terms ← xs.mapM fun value => DEPTHMIX_CONVEX_BOUND.exponent [("x", value)]
-      return terms.flatten
+    | none =>
+      if averageCoherence op ctx.assumptions "independent" == "independent" then
+        return ← DEPTHMIX_MEAN.present [("x", some x), ("sources", some n), ("p", xs[1]?)]
+    | some sigma => requireLe (sigma.add (initGain op.outputSize)) Exp.one
+    let terms ← xs.mapM fun value => DEPTHMIX_CONVEX_BOUND.exponent [("x", value)]
+    return terms.flatten
   if kind == "mix" then
     let claim := if initCoherent op ctx.assumptions then WEIGHTED_SUM_COHERENT else WEIGHTED_SUM_ORTHOGONAL
     return ← claim.exponent [("size", ← need op.over "attrs[over]"), ("weight", x),
@@ -85,6 +88,9 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     return ← SINK_SOFTMAX_NORMALISATION.exponent [("keys", ← need op.keys "attrs[keys]")]
   if kind == "route" then
     let (weight, _) ← routeWeights op x
+    if averageCoherence op ctx.assumptions "independent" == "aligned" then
+      return ← WEIGHTED_SUM_COHERENT.exponent [("size", ← need op.top "attrs[top]"), ("weight", weight),
+        ("x", ← nth xs 1 "xs[1]"), ("factor", ← ctxFactor ctx)]
     return ← ROUTE_FORWARD.exponent [("scale", ← ctxFactor ctx), ("weight", weight),
       ("top", ← need op.top "attrs[top]"), ("value", ← nth xs 1 "xs[1]")]
   if kind == "sinkhorn" then
@@ -104,7 +110,8 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
       requireLe stability Exp.one
     let how := if op.sameInputs || initCoherent op ctx.assumptions then "aligned" else "independent"
     return ← DELTA_RULE_UNROLL.exponent [("beta", beta), ("q", q), ("k", k), ("v", v),
-      ("key_sum", ← alignedGain keySize how), ("memory_sum", memoryGain memory "independent")]
+      ("key_sum", ← alignedGain keySize how),
+      ("memory_sum", memoryGain memory (averageCoherence op ctx.assumptions "independent"))]
   if kind == "hyper_residual" then
     let stream ← nth xs 0 "stream"
     let write ← nth xs 2 "write"

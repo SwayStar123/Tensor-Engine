@@ -300,8 +300,8 @@ theorem deep_witness_bounds :
   have h14' : dq 14 = dnBase2.D.qx := dnR1_qz.symm
   have h18 : dq 18 = dnBase2.D.qb := dnR2_qb.symm
   have h19 : dq 19 = dnBase2.D.qz := dnR2_qz.symm
-  exact deep_adam_bounds_derived_orth dnr_nonneg dq hx hxl hembed hembed_low hstream hln_attn hln_attn_low hW_q
+  exact (deep_adam_bounds_derived_orth dnr_nonneg dq hx hxl hembed hembed_low hstream hln_attn hln_attn_low hW_q
     hW_q_low hW_k hW_k_low hW_v hq_norm hk_norm hscores hprobs dnAttReal h10 h6 h11 hmerge hW_o dnBase1
-    dnBase1_horth h2 h13 h14 hln_mlp hW_up hact hW_down dnBase2 dnBase2_horth h14' h18 h19 hln_f hunembed
+    dnBase1_horth h2 h13 h14 hln_mlp hW_up hact hW_down dnBase2 dnBase2_horth h14' h18 h19 hln_f hunembed).2
 
 end TensorEngine.Rules.Bundles

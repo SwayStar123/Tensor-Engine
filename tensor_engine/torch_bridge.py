@@ -18,15 +18,14 @@ from .roles import stream_sides
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
-                 base_lr: float, base_eps: float | None = None, *, optimizer=None, graph: Graph | None = None,
-                 engine_name: Callable[[str], str] | None = None, transposed: Collection[str] = (),
-                 base_weight_decay: float | None = None,
-                 base_betas: tuple[float, float] = (0.9, 0.99),
+                 base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
+                 graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
+                 transposed: Collection[str] = (), base_weight_decay: float | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
-    parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like
-    optimizers). With an engine ``optimizer`` descriptor, also how the parameter is updated
-    (`torch_optim.update_config`, plus ``out_ndim``), for `torch_optim.EngineOptimizer`.
+    parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
+    ``base_eps`` is required where the rule scales eps). With an engine ``optimizer`` descriptor, also how the
+    parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for `torch_optim.EngineOptimizer`.
 
     ``params``: name -> tensor (e.g. ``dict(model.named_parameters())``); each group is named by its key.
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
@@ -34,10 +33,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``optimizer`` (each parameter's dims, and which side of it is the residual stream, the side of a
     per-row sphere: `stream_sides`; and each parameter's geometry, `param_geometry`, which the descriptor assigns
     its update by). ``transposed``: engine parameters stored as (fan-in, fan-out), e.g.
-    nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab). ``base_weight_decay``: also give each group a
-    ``weight_decay``, the base value times the rule's (`Rule.weight_decay`; 0 where the rule has none, e.g. on a
-    sphere): decay as torch.optim.AdamW and `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
-    ``base_betas`` are rendered by scaling each complement, ``1 - beta``, by its rule.
+    nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab). ``base_weight_decay``: each group's
+    ``weight_decay`` is the base value times the rule's (`Rule.weight_decay`; 0 where the rule has none, e.g. on a
+    sphere), and 0 for every group if None (never the optimizer's own default): decay as torch.optim.AdamW and
+    `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
+    ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
+    ``1 - beta``, by its rule.
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides)")
@@ -58,6 +59,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
                 raise ValueError(f"{name}: {coefficient} is undetermined: {value.reason}")
+        if base_eps is None and rule.eps is not None:
+            raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):
@@ -69,10 +72,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             index, beta = invalid[0]
             raise ValueError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
         group["betas"] = betas
-        if base_eps is not None and rule.eps is not None:
+        if rule.eps is not None:
             group["eps"] = base_eps * rule.eps.value(ratios)
+        no_decay = base_weight_decay is None or rule.weight_decay is None
+        group["weight_decay"] = 0.0 if no_decay else base_weight_decay * rule.weight_decay.value(ratios)
         if base_weight_decay is not None:
-            group["weight_decay"] = 0.0 if rule.weight_decay is None else base_weight_decay * rule.weight_decay.value(ratios)
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if optimizer is not None:
             group.update(_stored_update_config(optimizer, graph.params[name], geometry[name], sides.get(name, "in"),

@@ -1,8 +1,6 @@
 """Finite DeepSeek Sinkhorn ending in an epsilon-regularised column normalization."""
 from __future__ import annotations
 
-import math
-
 from .. import provenance, rules
 from ..capture import Law
 from ..assumptions import Stated
@@ -10,8 +8,8 @@ from ..claims import SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const
-from .base import MixingBound, Primitive, RegimeRead
+from ..lipschitz import OpBound, const, extent
+from .base import Dependence, MixingBound, Primitive, RegimeRead
 
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
@@ -21,13 +19,8 @@ BOUNDED_LOGITS = Stated(
     "proved for pure normalisations; an executed eps > 0 step changes an entry's relative size by at most a factor "
     "of two per normalisation (the log-ratio lemmas of claims.SINKHORN_EXECUTED), so for the fixed iters the "
     "constant is O(1) (4^iters-type), not iteration-uniform; logits whose range grows (a sharpening assignment) "
-    "make the entries and the derivative rules under-estimates")
-
-FIXED_SIZE_DEFECT_SENSITIVITY = Stated(
-    "fixed-size Sinkhorn defect sensitivity",
-    "the Sinkhorn matrix size is constant along every declared scaling axis, so the finite-difference per-column "
-    "bound in claims.SINKHORN_EXECUTED absorbs all matrix-size factors and gives eps + change; when it grows, only "
-    "the untightened whole-change or whole-gradient bound is used")
+    "make the entries and the derivative rules under-estimates",
+    consequence=("sinkhorn_executed",))
 
 POSITIVE_EPS_TRANSFER = Stated(
     "positive sinkhorn epsilon transfer",
@@ -35,21 +28,26 @@ POSITIVE_EPS_TRANSFER = Stated(
     "retention exp(-Theta(eps L)) stays Theta(1); without a growing composed depth epsilon is width-constant")
 
 
-def _copy_defect(op, decay) -> Stated:
-    """What the copy rule assumes about the executed column sums of identical input copies at ``op``."""
+def _copy_defect(op, decay) -> tuple[Stated, ...]:
+    """What the copy rule assumes about the executed column sums of identical input copies at ``op``: nothing for a
+    growing matrix without a declared decay, whose defect the whole gradient bounds (`Sinkhorn._source_constant`)."""
     iters, eps = op.attrs["iters"], op.attrs["eps"]
     open_target = ("C and rho < 1 are unproved (open Lean target: executed Sinkhorn column-sum sensitivity <= "
                    "eps C rho^(K-1), docs/todo.md P0.10.1)")
     if decay.powers:
-        return Stated("declared Sinkhorn iteration growth",
-                      f"the iteration count grows with the scaling axes so that rho^(K-1) <= c prod N_axis^(-gamma_axis), "
-                      f"gamma = {{{', '.join(f'{a}: {p}' for a, p in decay.powers)}}} (Assumptions.sinkhorn_defect_decay); "
-                      f"the traced K={iters} is the model's count at the traced size and is not checked against it; on copied input streams the copy rule's "
-                      f"source-constant term takes the eps scale minus gamma; {open_target}")
-    return Stated("fixed Sinkhorn iteration count",
-                  f"the column-sum defect eps C rho^(K-1) of identical input copies (K={iters}, eps={eps:g}) is fixed "
-                  f"along every scaling axis, so the copy rule bounds the source-constant term without the factor "
-                  f"rho^(K-1) (an upper bound: executed, it contracts like rho^(K-1)); {open_target}")
+        gamma = ", ".join(f"{a}: {p}" for a, p in decay.powers)
+        return (Stated("declared Sinkhorn iteration growth",
+                       "the iteration count grows with the scaling axes so that C rho^(K-1) <= c prod "
+                       f"N_axis^(-gamma_axis) (C with any matrix-size factor), gamma = {{{gamma}}} "
+                       f"(Assumptions.sinkhorn_defect_decay); the traced K={iters} is the model's count at the traced "
+                       "size and is not checked against it; on copied input streams the copy rule's source-constant "
+                       f"term takes the eps scale minus gamma; {open_target}"),)
+    if op.attrs["rows"].size.powers:
+        return ()
+    return (Stated("fixed Sinkhorn iteration count",
+                   f"the column-sum defect eps C rho^(K-1) of identical input copies (K={iters}, eps={eps:g}) is fixed "
+                   f"along every scaling axis, so the copy rule bounds the source-constant term without the factor "
+                   f"rho^(K-1) (an upper bound: executed, it contracts like rho^(K-1)); {open_target}"),)
 
 
 class Sinkhorn(Primitive):
@@ -98,7 +96,7 @@ class Sinkhorn(Primitive):
         if op.attrs["eps"] == 0:
             return self.assumes
         decay = Mono() if assumptions is None else assumptions.sinkhorn_defect_decay
-        return self.assumes + (FIXED_SIZE_DEFECT_SENSITIVITY, POSITIVE_EPS_TRANSFER, _copy_defect(op, decay))
+        return self.assumes + (POSITIVE_EPS_TRANSFER, *_copy_defect(op, decay))
 
     def numeric_scales(self, op, graph):
         if op.attrs["eps"] == 0:
@@ -207,6 +205,9 @@ class Sinkhorn(Primitive):
     def carried(self, op):
         return ()                           # weights over streams, not the logits' coordinates
 
+    def dependence(self, op):
+        return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
+
     def forward_zero(self, op, z, pz):
         return False                        # positive entries
 
@@ -231,10 +232,10 @@ class Sinkhorn(Primitive):
         # 2 iters - 1 normalisations x / (sum + eps), eps >= 0, at most doubles that: |d log y| <= 4^iters max |dz|.
         # y >= 0 with column sums below 1, so entries are at most 1 and a column's l2 norm at most 1: |dy| <=
         # y |d log y| integrates to an RMS change of at most 4^iters max |dz| / sqrt(rows)
-        rows = ctx.size(op.attrs["rows"])
-        unit = 1 / math.sqrt(rows)
-        return OpBound(("max",), (const(4.0 ** op.attrs["iters"] * unit),), const(unit),
-                       also={"max": const(1.0), "l1": const(ctx.numel(op.output.dims) / rows)})
+        rows = extent(ctx, (op.attrs["rows"],))
+        unit = rows ** -0.5
+        return OpBound(("max",), (4.0 ** op.attrs["iters"] * unit,), unit,
+                       also={"max": const(1.0), "l1": extent(ctx, op.output.dims) / rows})
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
@@ -253,7 +254,8 @@ class Sinkhorn(Primitive):
         return (torch_ops.sinkhorn,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         x = args[0]
         if len(x.axes) < 2 or x.axes[-1].role != "feat" or x.axes[-2].role != "feat":
             raise FrontendError(f"{node.name}: sinkhorn over the last two axes, which must be feature axes")

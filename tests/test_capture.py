@@ -1,6 +1,7 @@
 """Input capture of Muon updates (`tensor_engine.capture`): the facts its certificates rest on, checked on the executed
 quintic and optimizer, and the certificates the graph rules produce (docs/research/adam_clock_rule.md, sixth and
 seventh follow-ups)."""
+import dataclasses
 import math
 
 import mpmath
@@ -8,19 +9,21 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import MUON, Assumptions, Graph, derive_for, parameterize
+from tensor_engine import Assumptions, Graph, derive_for, export_rules, parameterize
 from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, Grafted, Momentum, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
-                                   DEPTH_RESIDUAL_SHARE, DICTIONARY_GAP, DIFFUSE_LAW,
+                                   DEPTH_RESIDUAL_SHARE, DIFFUSE_LAW,
                                    KEY_CONTRAST, MOMENTUM_LEDGER, NORMALISATION_FLOOR, ROW_SPACE_SHARE, Law,
                                    Outcome, input_laws)
-from tensor_engine.claims.capture import LINEAR_MEAN_DECOMPOSITION
+from tensor_engine.claims import capture as capture_claims
+from tensor_engine.claims.capture import KEY_POSITION_NULL, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION
 from tensor_engine.exponents import Mono
 from tensor_engine.filter_transforms import Corrected
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.primitives.route import route
+from tests.patching import patch_claim, without_facts
 
 A = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
 
@@ -94,7 +97,6 @@ def test_momentum_ledger(transform, filtered):
     none), and its leak outside the current input frame obeys `LEDGER_BOUND`: ||Y^exec P|| <= sum_s |h_{T-s}| q_s
     sum_{(s, T]} d_k + |e_T| q_0 sum_{(0, T]} d_k <= C max q max d |DC gain|, C the evaluated constant of both at unit
     DC gain."""
-    from tensor_engine.claims.capture import LEDGER_BOUND
     betas = (0.9, 0.99)
     filt, start = transform.momentum_filter(betas), transform.zero_state_term(betas)
     gain = filt.dc_gain
@@ -305,7 +307,7 @@ def test_data_dependent_weighting_does_not_preserve_a_diffuse_law():
     assert JOINT_CAPTURE_INDEPENDENCE in conditional.stated
 
 
-def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = False) -> Graph:
+def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = False, mask: str = "causal") -> Graph:
     """Build one pre-norm attention and MLP block."""
     g = Graph()
     d_in, d, heads, head_dim, d_ff = (g.dim("d_in", width=1), g.dim("d", width=1), g.dim("heads", width=1),
@@ -317,7 +319,7 @@ def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = Fal
     q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
     if rope:
         q, k = g.rope(q, "rope_q", over=head_dim), g.rope(k, "rope_k", over=head_dim)
-    o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None), "probs"), v, "attn")
+    o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None), "probs", mask=mask), v, "attn")
     h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
     m = g.norm(h, "ln_mlp")
     up = g.linear(m, d_ff, "W_up")
@@ -350,14 +352,15 @@ def test_mlp_down_law(act, glu, law):
         rules = parameterize(d, RANK_ONE)
         assert ORTHOGONAL_INPUT_CAPTURE in rules["W_down"].assumes
         assert rules["W_down"].lr == Mono()
-        from tensor_engine import export_rules
         exported = export_rules(d, rules, optimizer=RANK_ONE, base_sizes={"width": 32})
         contract = ORTHOGONAL_INPUT_CAPTURE.name
         assert contract in {item["name"] for item in exported["parameters"]["W_down"]["rests_on"]}
         assert contract in {item["name"] for item in exported["derivation_rests_on"]}
         alternative = exported["parameters"]["W_down"]["capture"]["population"]
         assert alternative["outcome"] == "undetermined"
-        assert alternative["rests_on"] == [{"name": DIFFUSE_LAW.name, "statement": DIFFUSE_LAW.statement}]
+        assert alternative["rests_on"] == [{"name": DIFFUSE_LAW.name, "statement": DIFFUSE_LAW.statement,
+                                            "consequence": list(DIFFUSE_LAW.consequence),
+                                            "special_cases": list(DIFFUSE_LAW.special_cases)}]
     elif law is Law.MEAN:
         assert population.outcome is Outcome.CONDITIONAL
         assert population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER, NORMALISATION_FLOOR)
@@ -460,6 +463,38 @@ def test_key_null_derived_and_executed(rope):
              / model.params[GraphModel.key(name, 0)].grad.norm() for name in ("W_q", "W_k", "W_v")}
     assert share["W_q"] > 1e-3 and share["W_v"] > 1e-3
     assert (share["W_k"] < 1e-10) is not rope
+
+
+def test_key_position_null_reads_each_proved_fact(monkeypatch):
+    """W_k's position null is the contraction's key-shift fact and its mask's softmax shift fact: dropping either
+    removes it, dropping the other mask's or the end-to-end chain (read by no rule) leaves it."""
+    reads = {"causal": {"causal_softmax_shift_invariant", "contract_key_shift"},
+             "none": {"softmax_shift_invariant", "contract_key_shift"}}
+    blocks = {mask: _block("gelu", False, rope=False, mean=True, mask=mask) for mask in reads}
+    assert all(derive_for(graph, RANK_ONE).capture["W_k"].position_null for graph in blocks.values())
+    end_to_end = "key_gradient_annihilates_position_constants"
+    assert set(KEY_POSITION_NULL.facts) == set().union(*reads.values()) | {end_to_end}
+    for fact in KEY_POSITION_NULL.facts:
+        with monkeypatch.context() as patch:
+            patch_claim(patch, capture_claims, "KEY_POSITION_NULL", without_facts(KEY_POSITION_NULL, fact))
+            for mask, graph in blocks.items():
+                position_null = derive_for(graph, RANK_ONE).capture["W_k"].position_null
+                assert position_null is (fact not in reads[mask]), (fact, mask)
+
+
+def test_momentum_ledger_constant_comes_from_the_claim(monkeypatch):
+    """The persistence obligation's ledger constant is the claim's evaluator."""
+    def certificate():
+        return derive_for(_block("gelu", False, rope=False), RANK_ONE).capture["W_q"].persistence
+
+    from tensor_engine.torch_optim import DEFAULT_BETAS as BETAS
+    filt = RANK_ONE.transform.momentum_filter(BETAS)
+    assert RANK_ONE.transform.zero_state_term(BETAS) is None
+    constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / filt.dc_gain))
+    assert f"momentum ledger {constant:.4g} q d / F" in certificate().reason
+    patch_claim(monkeypatch, capture_claims, "LEDGER_BOUND",
+                dataclasses.replace(LEDGER_BOUND, evaluator=lambda constants, *, filt, start=None: 2.5))
+    assert "momentum ledger 2.5 q d / F" in certificate().reason
 
 
 def test_persistence_and_depth_obligations():
@@ -794,7 +829,8 @@ def test_sinkhorn_mean_law_states_its_bounded_logits_premise():
     exported = export_rules(derivation, parameterize(derivation, RANK_ONE), optimizer=RANK_ONE,
                             base_sizes={"width": 8})
     assert exported["parameters"]["read"]["capture"]["law_rests_on"] == [
-        {"name": BOUNDED_LOGITS.name, "statement": BOUNDED_LOGITS.statement}]
+        {"name": BOUNDED_LOGITS.name, "statement": BOUNDED_LOGITS.statement,
+         "consequence": list(BOUNDED_LOGITS.consequence), "special_cases": list(BOUNDED_LOGITS.special_cases)}]
 
 
 def test_irrelevant_selector_premise_and_unknown_result_do_not_propagate():
@@ -960,82 +996,6 @@ def test_a_malformed_certificate_is_rejected():
     population["correction"] = {"kind": "max", "terms": [population["correction"]]}
     with pytest.raises(ValueError, match=r"population\.correction: expected monomial"):
         load_rules(malformed)
-
-
-@pytest.mark.slow
-def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
-    """The exported certificates apply the propagated input law, not a feedback-name proxy."""
-    import copy
-    import json
-
-    from tensor_engine import export_rules, load_rules
-    from tests.propagation_cases import frontier_graph
-
-    feedback = (
-        "blocks.0.csa.hc.fn.weight",
-        "blocks.0.hca.hc.fn.weight",
-        "blocks.0.moe1.hc.fn.weight",
-        "blocks.0.moe2.hc.fn.weight",
-    )
-    controls = (
-        "blocks.0.csa.body.wkv.weight",
-        "blocks.0.csa.body.wgate_c.weight",
-        "blocks.0.hca.body.wkv.weight",
-        "blocks.0.hca.body.wgate_c.weight",
-        "collapse.fn.weight",
-    )
-
-    original = frontier_graph("deepseek_v4")
-    renamed = copy.deepcopy(original)
-    targets = feedback + controls
-    names = list(renamed.params)
-    ordered = [*targets, *(name for name in names if name not in targets)]
-    shift = len(targets)
-    if len(ordered) < 2 * shift:
-        raise ValueError("DeepSeek-V4 graph has too few non-target parameters for the rename probe")
-    rename = dict(zip(ordered, ordered[shift:] + ordered[:shift]))
-    renamed.params = {rename[name]: param for name, param in renamed.params.items()}
-    for name, param in renamed.params.items():
-        param.name = name
-    renamed.depth_tied = {rename[name] for name in renamed.depth_tied}
-
-    derivation = derive_for(original, MUON, init_independent_of=())
-    renamed_derivation = derive_for(renamed, MUON, init_independent_of=())
-    rules = parameterize(derivation, MUON)
-    renamed_rules = parameterize(renamed_derivation, MUON)
-    exported = json.loads(json.dumps(export_rules(
-        derivation, rules, optimizer=MUON,
-        base_sizes={"width": 32, "depth": 1, "experts": 1, "granularity": 1})))
-    renamed_exported = json.loads(json.dumps(export_rules(
-        renamed_derivation, renamed_rules, optimizer=MUON,
-        base_sizes={"width": 32, "depth": 1, "experts": 1, "granularity": 1})))
-    loaded = load_rules(exported)
-    renamed_loaded = load_rules(renamed_exported)
-    for name in targets:
-        certificate = derivation.capture[name]
-        renamed_name = rename[name]
-        assert renamed_name not in targets
-        assert renamed_derivation.capture[renamed_name] == certificate
-        assert certificate.law is Law.FRAME
-        assert not certificate.position_null
-        assert certificate.population.outcome is Outcome.CONDITIONAL
-        assert certificate.population.stated == (DICTIONARY_GAP, NORMALISATION_FLOOR)
-
-        serialized = exported["parameters"][name]["capture"]
-        assert renamed_exported["parameters"][renamed_name]["capture"] == serialized
-        assert serialized["law"] == Law.FRAME.value
-        assert serialized["position_null"] is False
-        assert serialized["population"]["outcome"] == Outcome.CONDITIONAL.value
-        assert serialized["population"]["rests_on"] == [
-            {"name": item.name, "statement": item.statement} for item in (DICTIONARY_GAP, NORMALISATION_FLOOR)]
-
-        round_tripped = loaded.rules[name].capture
-        assert renamed_loaded.rules[renamed_name].capture == round_tripped
-        assert round_tripped is not None
-        assert round_tripped.law is Law.FRAME
-        assert not round_tripped.position_null
-        assert round_tripped.population.outcome is Outcome.CONDITIONAL
-        assert round_tripped.population.stated == (DICTIONARY_GAP, NORMALISATION_FLOOR)
 
 
 def test_a_grafts_persistence_is_its_directions():

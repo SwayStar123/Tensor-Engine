@@ -46,11 +46,6 @@ lemma tailF_congr (L : ℕ) (ℓ : ℝ → ℝ) {W W' : ℕ → Fin n → Fin n 
 
 end Congr
 
-lemma linearT_smul' (κ a : ℝ) {n : ℕ} (Wm : Fin n → Fin n → ℝ) (y : Fin n → ℝ) (j : Fin n) :
-    Ops.linearT κ Wm (fun i => a * y i) j = a * Ops.linearT κ Wm y j := by
-  simp only [Ops.linearT_apply, Finset.mul_sum, Finset.sum_mul]
-  exact Finset.sum_congr rfl fun i _ => by ring
-
 /-- The executed norm backward is linear in the incoming gradient. -/
 lemma rmsnormGainVjp_smul (ε γ a : ℝ) {n : ℕ} (y x : Fin n → ℝ) (i : Fin n) :
     Ops.rmsnormGainVjp ε (fun _ => γ) (fun j => a * y j) x i
@@ -66,7 +61,7 @@ lemma rmsnormGainVjp_smul (ε γ a : ℝ) {n : ℕ} (y x : Fin n → ℝ) (i : F
 lemma branchGrad_smul (dact : ℝ → ℝ) (ε γ c a : ℝ) {n : ℕ} (Wm : Fin n → Fin n → ℝ) (x y : Fin n → ℝ) :
     branchGrad dact ε γ c Wm x (fun i => a * y i) = fun j => a * branchGrad dact ε γ c Wm x y j := by
   funext j
-  simp only [branchGrad, linearT_smul']
+  simp only [branchGrad, Ops.linearT_smul]
   ring
 
 section Traj

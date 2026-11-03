@@ -29,8 +29,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .assumptions import (USES_RANK, Assumptions, Choice, Coherence, GradientScale, Propagation, Structure,
-                          coherence)
+from .assumptions import (ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION, USES_RANK, VALUE_CHANGE_COHERENCE,
+                          Assumptions, Choice, Coherence, GradientScale, Propagation, Stated, Structure, coherence,
+                          declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
@@ -135,6 +136,13 @@ def init_coherent(op: Op, assumptions: Assumptions) -> bool:
     return any(output.source is op.output.source for output in assumptions.init_coherent or ())
 
 
+def average_coherence(op: Op, assumptions: Assumptions, otherwise: Coherence | str) -> Coherence | str:
+    """How ``op``'s average over its count adds at init: aligned where its operands meet (`Assumptions.coherent_averages`,
+    `provenance.COHERENT_AVERAGE`: claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1),
+    DEPTHMIX_CONVEX_BOUND), else ``otherwise``."""
+    return Coherence.ALIGNED if op.output.name in (assumptions.coherent_averages or ()) else otherwise
+
+
 def sum_gains(size: Mono, how: Coherence | str) -> list[Mono]:
     """A sum of K = `size` terms of size 1, as a list of terms whose max is its size.
 
@@ -184,7 +192,7 @@ def copy_common(op: Op, assumptions: Assumptions) -> bool:
 
 
 def stream_depth_tied(op, assumptions) -> bool:
-    """Whether the repeated stream update ``op`` is structurally marked as sharing its whole block over depth."""
+    """Whether the repeated stream update ``op``'s L writes are read as the same vector (`Assumptions.depth_tied`)."""
     return assumptions.depth_tied is not None and op.output.name in assumptions.depth_tied
 
 
@@ -209,10 +217,40 @@ def _prune(terms: list) -> list:
     return kept
 
 
+def gradient_common(count: Mono, a: Assumptions, init: Coherence | str = Coherence.INDEPENDENT) -> Mono:
+    """-K_eff/2, the relative size of the common part of the terms a gradient sums over ``count`` coordinates
+    (`sum_gains`): aligned once training correlates them, ``init`` at init (the reading's gradient-independence
+    regime)."""
+    return -_effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING else init) / 2
+
+
 def aligned_gain(size: Mono, how: Coherence | str) -> Mono:
     """Single-term `sum_gains` ("aligned" or "independent")."""
     (gain,) = sum_gains(size, how)
     return gain
+
+
+def value_change_gains(size: Mono, a: Assumptions) -> list[Mono]:
+    """`sum_gains` of an averaged values' change over ``size`` positions: the more coherent of activation_alignment
+    and value_independence (one position-shared weight change keeps its inputs' common part)."""
+    return _prune(sum_gains(size, a.activation_alignment) + sum_gains(size, a.value_independence))
+
+
+def value_change_stated(size: Mono, a: Assumptions) -> tuple[Stated, ...]:
+    """`VALUE_CHANGE_COHERENCE` where the values' own reading changes `value_change_gains` (beats the alignment's)."""
+    beats = value_change_gains(size, a) != _prune(sum_gains(size, a.activation_alignment))
+    return (VALUE_CHANGE_COHERENCE,) if beats else ()
+
+
+def averaged_product_delta(weight: Mono, dweights: list, values: Mono, dvalues: Mono | None, size: Mono,
+                           a: Assumptions) -> list:
+    """Change of a normalised average sum_k w_k v_k over ``size`` positions (claims.MUL_DELTA): each weights' change
+    (summing to zero over the positions, so it reads the values' deviation) acts on the values and on their change with
+    the alignment gain; the weights act on the values' change with `value_change_gains`."""
+    gain = aligned_gain(size, a.activation_alignment)
+    return ([t for dw in dweights for t in _product_delta(None, dw, values, None, gain)]
+            + [t for g in value_change_gains(size, a) for t in _product_delta(weight, None, values, dvalues, g)]
+            + [t for dw in dweights for t in _product_delta(None, dw, None, dvalues, gain)])
 
 
 def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE, rank: Mono | None = None) -> list[Mono]:
@@ -238,6 +276,17 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     if how == Structure.INDEPENDENT:     # claims.INDEPENDENT_UPDATE_ACTION
         return [fi * INDEPENDENT_UPDATE_ACTION.coef(0, "fan_in")]
     return sum_gains(fi, how)   # fractional coherences ("1/2", ...); validates ``how``
+
+
+def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, routed: bool = False) -> tuple[Stated, ...]:
+    """What `update_gains`' reading of an update of structure ``how`` (over ``positions``) on its tested input rests
+    on: a sign-like update's non-cancellation and its declared P_eff, and its coherence over a routed member's M
+    (``routed``) where M grows, statements about its sum over ``fan_in`` (`claims.core.growing`), forward and backward
+    alike. The declared P_eff is a declaration, stated even at P_eff = 1."""
+    if how != Structure.SIGN or not claims.core.growing(fan_in):
+        return ()
+    coherent = routed and claims.core.growing(positions)
+    return TESTED_USE_NONCANCELLATION, declared_positions(positions), *((ROUTED_SIGN_COHERENCE,) if coherent else ())
 
 
 def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
@@ -338,10 +387,8 @@ def _present(claim, **inputs) -> list:
 def _present_terms(claim, indices, **inputs) -> list:
     """Selected claim terms whose inputs are all present."""
     present = {name: value for name, value in inputs.items() if value is not None}
-    kept = tuple((index, claim.terms[index]) for index in indices
-                 if all(name in present for name, _ in claim.terms[index]))
-    return replace(claim, terms=tuple(term for _, term in kept),
-                   term_indices=tuple(index for index, _ in kept)).exponent(**present)
+    kept = tuple(index for index in indices if all(name in present for name, _ in claim.terms[index]))
+    return claim.restricted(kept).exponent(**present)
 
 
 def broadcast_mean(a: "Assumptions", op: Op):

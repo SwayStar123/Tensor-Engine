@@ -89,7 +89,7 @@ def run(arm: str, setup, width: int, seed: int, steps: int, data, bases: Path | 
     traced.init_(model, rules, scale)
     if arm != "fresh base" and bases is not None:
         load_base(model, torch.load(bases / f"gpt_w{width}_d{DEPTH}.pt", map_location="cpu"))
-    groups = [g for g in traced.param_groups(model, rules, scale, LR, EPS, optimizer=ADAM)
+    groups = [g for g in traced.param_groups(model, rules, scale, LR, EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
               if g["params"][0].requires_grad]
     opt = EngineOptimizer(groups)
     outputs = {}

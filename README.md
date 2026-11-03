@@ -95,7 +95,7 @@ untoggleable primitive statements remain global. It intentionally omits O(1) con
 such as the base learning rate: theory does not determine them. Record the optimizer and gauge beside the document.
 `load_rules` reconstructs the rules and their reference sizes. Every rule carries its graph-derived data exposure
 (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
-exported under `capture`).
+exported under `capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`.
 
 For a hand-built IR, the same path starts with a `Graph`:
 
@@ -134,7 +134,8 @@ from tensor_engine import validate
 model = MLP(16)
 scale = {"width": 16}
 traced.init_(model, rules, scale)
-groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_weight_decay=0.01)
+groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
+                             base_weight_decay=0.01)
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 checks = validate.module_conformance(
@@ -148,10 +149,14 @@ assert not failures, "\n".join(map(str, failures))
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown
 axes raise. Pass non-architecture base values when tracing, for example `scale_bases={"batch": 8, "tokens": 1e9}`.
+The model must be built at `scale` (each parameter's sizes, each stack's depth), or setup refuses it. `param_groups`
+needs `base_betas` and, wherever a rule scales eps, `base_eps`. The base init std is read from the trace's base build under a fixed seed,
+so `init_` is reproducible across processes (only torch's CPU and CUDA RNGs are seeded, and restored after).
 
 `init_(..., init_law="orthogonal")` draws each random parameter orthogonal at the rule's entry scale instead of
-Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact norm); the derived rules are the
-same for both laws (`tests/test_init_law.py`). Pass the same `init_law` to `validate.module_conformance` and
+Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact norm); `"uniform"` draws iid uniform at
+the same std. The derived rules are the same for every law (`tests/test_init_law.py`). `init_` returns the
+assumptions the law's limits rest on (`init_law.stated`). Pass the same `init_law` to `validate.module_conformance` and
 `codegen.generate`.
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
@@ -159,7 +164,7 @@ once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` 
 checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
 fail explicitly with the operation or parameter name; there are no silent skips.
 
-`tensor_engine.codegen.generate(traced, model, rules, ..., numeric_scales=derivation.numeric_scales)` emits the same
+`tensor_engine.codegen.generate(traced, model, rules, ..., base_betas=..., numeric_scales=derivation.numeric_scales)` emits the same
 initialization, multipliers, numeric op constants, and parameter groups as standalone Python importing only torch.
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
@@ -175,7 +180,7 @@ def fit(width, base_lr):
     candidate = MLP(width)
     traced.init_(candidate, rules, {"width": width})
     groups = traced.param_groups(candidate, rules, {"width": width}, base_lr=base_lr, base_eps=1e-8,
-                                 base_weight_decay=base_weight_decay)
+                                 base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay)
     traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors)
     candidate_optimizer = torch.optim.AdamW(groups)
     for _ in range(3):
@@ -199,6 +204,14 @@ The search objective and data belong to the user; training runs never feed the d
 coefficients transfer automatically. Batch and duration transfer are less strongly validated than width transfer and
 should be checked for the target workload.
 
+Public evidence on CPU (`experiments/hf_transfer.py`, pre-registered): on `transformers`' `LlamaForCausalLM` and `timm`'s
+`VisionTransformer`, driven only through this API, the engine's optimal base lr stays within 0.75 octaves from width 64
+to 512 (Llama 0.19; ViT 0.74, noise-limited) while SP's falls 0.5-0.8 octaves per width doubling; along depth (2 to 8)
+it stays within the thresholds, noise-limited. With no clipping and no 1-D decay in any arm, the transferred engine is
+within the registered tolerance of tuned SP at width 512 on Llama (worse in all three paired seeds) and trails it by 5%
+on ViT, as μP does. 400 steps, far below TP5's minimum scale. Numbers, confounds and run commands (about 4.3 h plus
+2.8 h for the matched follow-up on 4 CPU cores): `docs/findings_log.md` (2026-10-31) and the module's docstring.
+
 Transformers, ViTs, ResNets, U-Nets, and LoRA use this same interface when composed of supported primitives. Pass
 `axes={"width": (32, 64), "depth": (1, 2)}` for multiple axes; repeated residual stacks are discovered structurally.
 Frozen parameters use `requires_grad=False`; `pretrained=...` declares a frozen base trained previously.
@@ -217,9 +230,29 @@ for finding in lint(traced, ADAM):
 
 Most severe first: parameters, or slices of them along any dim (rows, heads, experts), whose every entry has an
 exactly zero gradient by structure (`tensor_engine.liveness`: a backward pass of per-primitive index-dependence rules,
-checked against autograd), and a traced module's parameters its forward never reads; stated desiderata that stability
-makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
-tensors that do not learn; undetermined coefficients.
+checked against autograd) or whose changes the loss is invariant to (the same pass carries, per tensor entry, the
+primitives' invariances: a key bias, or the key slice of a fused one), and a traced module's parameters its forward
+never reads; stated desiderata that stability makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
+per stream update, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
+whose data exposure vanishes along a ray (routed experts as N grows with k fixed); gauge directions,
+rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
+stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,
+from per-primitive rescaling rules checked on the executed ops); undetermined coefficients.
+
+**Demo** (`python -m experiments.lint_demo`, asserted by `tests/test_lint_demo.py`; small CPU traces at the versions of
+`tests/requirements-corpus.txt`):
+
+- **HF Llama:** nothing dead, fading, lazy or conflicting; two gauge components (the final norm's gain against
+  `lm_head`; the block's with the embedding, six rescalings), each exact at c = 2 on the unrolled model and broken when
+  a stream-moving one hits a single layer.
+- **HF ViT, timm ViT:** `k_proj.bias` (timm: the key third of `qkv.bias`) is dead in every layer (softmax over keys is
+  shift-invariant), plus gauges; at a fixed head count, head collapse on q and k.
+- **MoE** (Mixtral, Qwen3-MoE, OLMoE with `batched_mm` experts): nothing dead but OLMoE's `padding_idx` row (modelled
+  unread: todo); gauges as for Llama, the router moving with its norm's gain and `gate_up_proj`, Qwen3-MoE's / OLMoE's
+  q and k each cancelled by their norm. With the experts growing at k = 2 the experts are `starved`; the router too under
+  normalised weights, not under the default raw softmax weights (checked on the real models; its routed write, ~k/N of
+  an expert's, is `fading`); details in `docs/findings_log.md` (2026-11-02). DeepSeek-V3, GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with
+  its exact reason.
 
 ### Geometry
 
@@ -238,7 +271,8 @@ from tensor_engine.geometry import PRESETS
 
 geometry = PRESETS["hyperp"]
 rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
-groups = traced.param_groups(model, rules, {"width": 1024}, base_lr=1.0, base_eps=1e-8, optimizer=geometry.optimizer)
+groups = traced.param_groups(model, rules, {"width": 1024}, base_lr=1.0, base_eps=1e-8, base_betas=(0.9, 0.99),
+                             optimizer=geometry.optimizer)
 opt = EngineOptimizer(groups)
 ```
 
@@ -260,18 +294,43 @@ output and its Lipschitz constants in every input and every parameter, per posit
 its own bound; the composition multiplies along paths and adds over branches (Lean-proved). Constants are functions
 of the weights, each measured in the norm `DUAL` steps in (`param_geometry.ParamNorm`): evaluate them at
 `lipschitz.weight_norms(...)`, or at `lipschitz.projected_norms(...)`, which bounds every matrix kept on a `Sphere`,
-`Stiefel` manifold or `SpectralBall` by its radius for the whole run (when its matrices are the norm's blocks). An
+`Stiefel` manifold or `SpectralBall` by its radius for the whole run (when its matrices are the norm's blocks), and a
+`max_norm` table's lookup use by the column RMS its radius implies, for the columns a forward pass reads. An
 op without a finite bound (top-k routing) is reported unbounded with its reason. A norm's global constant is
 1/sqrt(eps); stating a floor on its input RMS (`lipschitz.measured_floors` reads one off a batch) replaces it. Under
 the derived rules with `Stiefel` weights an MLP's certified constants do not grow with width.
+`lipschitz_growth.exponents(certificate, lipschitz_growth.weight_scales(certificate, derivation))` derives how every
+constant grows along each scaling axis or joint ray (depth through the blocks' recurrence) and what it assumes. Its
+default is the worst case; with `typical=True` it states attention's head-spread premise (measured at one shape by
+`lipschitz.measured_spreads`, not derived from the rules; training can concentrate a head), which makes a
+transformer's constants width-independent where the worst case grows with the head count.
+
+### Minimum width
+
+`min_width.min_widths(model, factor, delta, inputs=None)` (or `min_widths_module(traced, scale, factor, delta, rules)`)
+returns, per parameter and coefficient, the width from which the predicted init RMS of the parameter's op output holds
+within `factor` with probability at least `1 - delta`, or `Undetermined` with the reason. Each primitive's `netsor`
+reads its op as an instruction; the least width over the proved certificates whose hypotheses the program meets is
+reported (`MinWidth.claim`): a plain chain by `mlp_init_rate` (any Lipschitz nonlinearity), `mlp_init_rate_homogeneous`
+(relu: linear, not geometric, growth in depth) and `first_layer_rate` (first layer, any activation); the residual MLP by
+`residual_init_window` (the executed embedding and the window included). Any other shape, a tied matrix, and every
+training coefficient are `Undetermined`. `inputs` lists a dense input's mean square per position; `min_widths_module`
+certifies the engine's Gaussian re-draw at the module's sample std. The widths are sufficient, not tight, and the
+numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
+
+| network (4 layers / blocks) | widths |
+|---|---|
+| relu chain, layers 0 to 3 | 15, 52, 89, 127 |
+| tanh chain, layers 0 to 3 | 15, 78, 7.1e3, 1.5e4 |
+| residual MLP, largest over matrices (relu / tanh) | 624 / 157 |
 
 ## What it covers
 
 | | |
 |---|---|
 | **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
-| **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax, attention (including SDPA grouped-query key/value broadcasting), residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
-| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor (factored second moment, update clipping), Adam-mini (block second moments from the parameter's structure), Muon, NorMuon, AdaMuon, Shampoo, SOAP, AdEMAMix, MARS (approximate form), LAMB and LARS (weight-relative steps), plus blocking and grafting, update-RMS matching and QK-Clip. Momentum filters are taps plus geometric tails (`linear_filter.py`). `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, Modula's dualisation without per-layer choices. `Sphere(...)` puts any of them on a hypersphere; `Stiefel` and `SpectralBall` hold a matrix's singular values equal to, or under, its init's. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
+| **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax (over attention keys or a feature dim such as a router's experts), learned score biases, attention (including SDPA grouped-query key/value broadcasting), residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
+| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor (factored second moment, update clipping), Adam-mini (block second moments from the parameter's structure), Muon, NorMuon, AdaMuon, Shampoo, SOAP, AdEMAMix, MARS (approximate form), LAMB and LARS (weight-relative steps), plus blocking and grafting, update-RMS matching and QK-Clip. Momentum filters are taps plus geometric tails (`linear_filter.py`). `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, the steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`) without per-layer choices. A tied or packed parameter takes its governing use's step rescaled into every use's ball (`max_norm`). `Sphere(...)` puts any of them on a hypersphere (`step="tangent"`: steepest descent on its tangent space, with a certified gap, for a transform whose direction is a norm ball's LMO; for a tied parameter within max(1, C) / (1 - gap) of it); `Stiefel` and `SpectralBall` hold a matrix's singular values equal to, or under, its init's. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
 | **Constants** (`constants.py`) | Unit-scaling constants (activation gains, attention averaging, cross-position correlation, dropout's 1/(1−p)) by closed form or quadrature, never fitted. |
 | **Assumptions** (`assumptions.py`) | Alignment, coherence and propagation are typed, stated assumptions. Every rule lists the ones it reads, so a validation mismatch can be traced to one. |
 | **Input capture** (`capture.py`) | Muon's lr assumes its update captures a Θ(1) share of the input energy. `Derivation.capture` gives each Muon parameter its own-input, population, persistence and depth obligations, each derived, conditional on stated premises or undetermined, from per-primitive input-law rules and the loss's position invariances. Conditional alternatives do not change coefficients. |
@@ -325,7 +384,7 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 **Formal verification** ([`formal/`](formal), Lean 4 + Mathlib):
 - **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
   generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
-- **The rule model:** 22 of the 40 primitives (linear, act, norm, residual, softmax and the elementwise / structural ops)
+- **The rule model:** 24 of the 42 primitives (linear, act, norm, residual, softmax and the elementwise / structural ops)
   write their rules once in a small rule language (`tensor_engine/rulelang`), run in Python and generated into the
   Lean model; the rest of the Lean model is hand-written. Both are checked differentially against the Python on
   about 155k queries. The solver's symbolic affine minimum and its LP constraints are Python-only; Lean's `Saturate` is
@@ -345,9 +404,9 @@ by a few large files, so neither percentage is a fraction of engine behavior pro
 | Path | Contents |
 |---|---|
 | `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterize` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `codegen` (the rules as a standalone file), `torch_model` / `torch_optim` (execution), `claims/` (the formal claims). |
-| `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `capture` (Muon's input-capture obligations), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks). |
+| `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `capture` (Muon's input-capture obligations), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks), `lipschitz` (Lipschitz certificates of a model's maps), `lipschitz_growth` (how a certificate's constants grow along each axis). |
 | `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
-| `tensor_engine/` (optimizer execution) | `torch_precond` (the update direction of each calculus transform), `newton_schulz` (Muon's orthogonalisation), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `gradient_spectrum` (SOAP's spread), `step_correlation` (lag correlations of executed steps: the weight-decay equilibrium's correlation factor). |
+| `tensor_engine/` (optimizer execution) | `torch_precond` (the update direction of each calculus transform), `newton_schulz` (Muon's orthogonalisation), `unit_ball` (a norm's ball: value, LMO, projection, dual norm), `max_norm` (DUAL's step in a max of uses' norms), `tangent` (steepest descent on a manifold's tangent space), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `gradient_spectrum` (SOAP's spread), `step_correlation` (lag correlations of executed steps: the weight-decay equilibrium's correlation factor). |
 | `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). |
 | `tools/` | Scripts: the behaviour dump, the release package check (`package_check.py`), the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`), and the formalization map (`formalization_map.py`: which Lean verifies which engine computation). |
 | `experiments/` | Validation experiments sized for one consumer GPU: coordinate checks, LR-transfer sweeps. Each module's docstring says what it tests. |
@@ -375,16 +434,23 @@ python -m experiments.coord_check --axis depth
 ### Running the tests
 
 ```bash
-python -m pytest -n 8 --dist loadfile --basetemp=<dir>   # default: parallel, one worker per file
-python -m pytest                                         # serial
-python -m pytest -m "not lean"                           # without the Lean toolchain
-python -m pytest -m "not slow and not lean"              # the quick loop
+python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change
+python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: the merge gate
+python -m pytest                                                                    # serial
+python -m pytest -m "not lean"                                                      # without the Lean toolchain
+python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
+# refresh tests/file_times.json from a complete Linux run (the execution golden is made on Windows)
+python -m pytest -n 4 --dist loadfile --write-file-times \
+    --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
 
-`-n 8 --dist loadfile` is the documented default: module fixtures are computed once per file, and it needs
-pytest-xdist (in the `dev` extra). `--basetemp` avoids a stale per-user temp directory. The markers only select
-tests; an unmarked run executes everything (`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more
-than about 10 s.
+On 4 cores in a 14 GB memory cgroup the full suite with the Lean tests takes ~80 min at `-n 4` (peak 11.9 GB of
+anonymous memory over all workers); the fast tier ~12 min. `--dist loadfile` runs each file on one worker, so module
+fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one worker and never overlap, and work units
+go out longest first by `tests/file_times.json`. It needs pytest-xdist (in the `dev` extra). Each worker's intra-op
+threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale
+per-user temp directory. The markers only select tests; an unmarked run executes everything (`tests/conftest.py` lists
+them): `lean` runs `lake`, `slow` takes more than about 10 s.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
 tests run when `lake` is on PATH and are skipped otherwise. After editing a claim, run

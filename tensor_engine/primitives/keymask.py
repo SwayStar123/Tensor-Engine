@@ -37,7 +37,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import Primitive
+from .base import MASKED, Dependence, KeyRestriction, Primitive, own_first
 
 MODES = ("window", "blocks", "topk")
 
@@ -108,13 +108,17 @@ class Keymask(Primitive):
     claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS",)      # its builder reads the visible count
 
     def visible_keys(self, op):
-        return op.attrs["keys"]
+        return KeyRestriction(op.attrs["keys"], MASKED)
 
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def dependence(self, op):
+        # `predict` keeps the scores' moments on the selected keys: a top-k selection independent of the scores
+        return Dependence(((0, 1),) if op.attrs["mode"] == "topk" else ())
+
+    def own_gains(self, op):
+        return own_first("it replaces the masked entries")
 
     # ----- structural zeros: visible entries pass, masked ones are -inf (never identically zero) ---------------------
     def forward_zero(self, op, z, pz):
@@ -172,7 +176,7 @@ class Keymask(Primitive):
         if op.attrs["mode"] == "topk":
             raise NotImplementedError(
                 f"first-step coefficients of {op.output.name}: top-k needs the selector-covariance law")
-        return StepRule(lambda g: (g,), inherit=True)
+        return StepRule(lambda g: (g,), inherit=True)       # the visible scores keep their classes (the softmax masks)
 
     limit_masked = True
 
@@ -225,7 +229,8 @@ class Keymask(Primitive):
         return (keymask, objective)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         if node.target is objective:
             x = args[0]
             builder.g.loss(x.tensor)
@@ -240,7 +245,7 @@ class Keymask(Primitive):
         count = None if counts[0] is None else (int(counts[0]) if len(set(counts)) == 1 else builder.dim(*counts))
         blocks = builder.literal(node, 3, "block")
         block = None if blocks[0] is None else builder.dim(*(int(b) for b in blocks))
-        selector = _argument(builder, node, args, 4, "selector")
+        selector = builder.argument(node, "selector", 4)
         out = builder.g.keymask(scores.tensor, node.name, mode, selector=None if selector is None else selector.tensor,
                                 count=count, block=block)
         return Value(out, list(scores.axes))
@@ -270,14 +275,6 @@ def conformance_graph() -> Graph:
     values = g.concat([kv, kv_pooled], (heads, hd), "values", along="positions")
     g.loss(g.linear(g.attend(probs, values, "attended"), g.dim("classes"), "W_out"))
     return g
-
-
-def _argument(builder, node, args, index: int, key: str):
-    """A traced call's tensor argument, positional or keyword (None if absent)."""
-    if len(node.args) > index:
-        return args[index]
-    value = node.kwargs.get(key)
-    return builder.val(value) if value is not None else None
 
 
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
@@ -388,17 +385,6 @@ class Visibility:
         if self.mode == "joint":
             return np.concatenate([p.mask(T) for p in self.parts], axis=1)
         raise ValueError(f"unknown visibility {self.mode!r}")
-
-    def moments(self, seq_len: int, score_rms: float, key_count: int | None = None):
-        """(S_t, M_tt') for i.i.d. scores over each query's visible keys (and the sink
-        slot): S_t = E[sum_k p_tk^2], M_tt' = sum over shared keys of the mean weights (independent queries)."""
-        import numpy as np
-        V = self.mask(seq_len, key_count).astype(float)
-        n = V.sum(axis=1)
-        from .sink_softmax import mean_visible_weight_energy
-        S = np.array([mean_visible_weight_energy(int(c), score_rms, self.sink) for c in n])
-        mean = np.where(n > 0, 1.0 / np.maximum(n + (self.sink is not None), 1), 0.0)
-        return S, (V @ V.T) * np.outer(mean, mean)
 
 
 def _visible(op, step):

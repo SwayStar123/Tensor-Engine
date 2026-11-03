@@ -132,7 +132,7 @@ lemma cvP_netLaw_of_stateN {act dact dl : ℝ → ℝ} (ha : Measurable act) (hd
   have hK : 3 < kN T + 1 := by
     have : 7 ≤ bzN T * (T + 1) := le_trans (by unfold bzN; omega) (Nat.le_mul_of_pos_right _ (Nat.succ_pos T))
     unfold kN; omega
-  refine netLaw_tendsto_cols hK (fun n θ => G n (runN act dact dl ε η γ θ t))
+  refine netLaw_tendsto_cols hK (matsLaw_readsNet _) (fun n θ => G n (runN act dact dl ε η γ θ t))
     (fun n => (hG n).comp (measurable_runN act dact dl ε η γ ha hd hl t))
     (fun n θ z => by simp only [runN_replace_second, hinv])
     (fun n Ws i k => RwN act dact dl s η γ T Ws i k)

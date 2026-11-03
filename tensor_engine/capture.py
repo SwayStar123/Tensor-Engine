@@ -122,15 +122,18 @@ class Capture:
 
 OWN_FRAME_GAP = Stated(
     "own-frame gap",
-    "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, with c bounded below.")
+    "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, with c bounded below.",
+    consequence=("capture_frame",))
 NORMALISATION_FLOOR = Stated(
     "damped normalisation floor",
     "The gradient Y Newton-Schulz normalises, through any linear filter (taps and tails: MARS's correction), keeps "
     "||Y||_F / (||Y||_F + eps) >= v0 with v0 bounded below: the Newton-Schulz damping part of `attained step "
-    "magnitude`, which every capture bound carries (claim `capture_frame`).")
+    "magnitude`, which every capture bound carries (claim `capture_frame`).",
+    consequence=("capture_frame",))
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
-    "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.")
+    "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.",
+    consequence=("capture_frame",))
 COTANGENT_MEAN_SHARE = Stated(
     "cotangent mean share",
     "For N positions with cotangents y_j, define b = N^-1 sum_j y_j. There is a width-uniform c > 0 such "
@@ -167,7 +170,8 @@ DEPTH_RESIDUAL_SHARE = Stated(
 DEPTH_CONE_GEOMETRY = Stated(
     "depth cone geometry",
     "The positive block maps have condition number <= Q*, comparable size, order-one stripped transport to the "
-    "output, and momentum preserves their common cone.")
+    "output, and momentum preserves their common cone.",
+    consequence=("depth_cone",))
 
 
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,

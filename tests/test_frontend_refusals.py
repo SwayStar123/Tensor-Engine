@@ -1,0 +1,288 @@
+"""Options and forms of supported ops that the traced graph cannot represent: refused with a precise error under
+``check=False`` (where no graph check would catch them), or traced exactly as torch executes them."""
+import re
+
+import pytest
+import torch
+import torch.nn.functional as F
+from torch import nn
+from torch.nn.utils import parametrize
+
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import _canonical_rms_norms, _record, _symbolic_trace, trace
+
+TOKENS = lambda m: (torch.randn(2, 5, m.width),)  # noqa: E731
+
+
+class _Block(nn.Module):
+    """Two projections of the input handed to ``body(self, x, y)``."""
+
+    def __init__(self, width, body):
+        super().__init__()
+        self.width = width
+        self.body = body
+        self.q = nn.Linear(width, width)
+        self.k = nn.Linear(width, width)
+
+    def forward(self, x):
+        return self.body(self, self.q(x), self.k(x))
+
+
+def _trace(body, **options):
+    return trace(lambda width: _Block(width, body), TOKENS, (8, 16), {"x": "BTF"}, **options)
+
+
+def _scores(m, q, k):
+    heads = lambda y: y.view(2, 5, 2, m.width // 2).transpose(1, 2)  # noqa: E731
+    return heads(q) @ heads(k).transpose(-2, -1), heads(q)
+
+
+@pytest.mark.parametrize("body", [
+    lambda m, q, k: torch.div(q, 2.0, rounding_mode="floor"),
+    lambda m, q, k: q.div(2.0, rounding_mode="trunc"),
+], ids=["function", "method"])
+def test_division_with_a_rounding_mode_is_refused(body):
+    with pytest.raises(FrontendError, match="rounding_mode"):
+        _trace(body, check=False)
+
+
+def test_a_hand_written_rms_norm_divided_with_a_rounding_mode_is_not_canonicalised():
+    class Floored(nn.Module):
+        def forward(self, x):
+            return torch.div(x, torch.sqrt(x.pow(2).mean(-1, keepdim=True) + 1e-6), rounding_mode="floor")
+
+    inputs = (torch.randn(2, 5, 8),)
+    gm = _symbolic_trace(Floored(), inputs)
+    assert not _canonical_rms_norms(gm, _record(gm, inputs))
+    assert F.rms_norm not in {node.target for node in gm.graph.nodes}
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+def test_softmax_without_a_dim_is_refused(use_export):
+    def body(m, q, k):
+        scores, values = _scores(m, q, k)
+        return (F.softmax(scores) @ values).transpose(1, 2).flatten(2)
+
+    with pytest.raises(FrontendError, match="softmax without an explicit dim"):
+        _trace(body, check=False, use_export=use_export)
+
+
+def test_layer_norm_default_eps_is_torchs_under_export():
+    traced = _trace(lambda m, q, k: F.layer_norm(q, (m.width,)), use_export=True)     # runs the graph check
+    (norm,) = [op for op in traced.graph.ops if op.kind == "norm"]
+    assert norm.attrs["eps"] == 1e-5 and not norm.attrs.get("default_eps")
+
+
+@pytest.mark.parametrize("norm", [F.layer_norm, F.rms_norm])
+def test_a_computed_norm_gain_is_refused(norm):
+    with pytest.raises(FrontendError, match="computed .* gain"):
+        _trace(lambda m, q, k: norm(q, (m.width,), k[0, 0]), check=False)
+
+
+def test_tensor_repeats_are_refused():
+    def body(m, q, k):
+        heads = q.view(2, 5, 2, m.width // 2)
+        return heads.repeat_interleave(torch.tensor([1, 3]), dim=2).flatten(2)
+
+    with pytest.raises(FrontendError, match="tensor of repeats"):
+        _trace(body, check=False)
+
+
+def test_a_one_entry_tensor_of_repeats_traces_as_its_count():
+    def body(m, q, k, repeats):
+        heads = q.view(2, 5, 2, m.width // 2)
+        return heads.repeat_interleave(repeats, dim=2).flatten(2)
+
+    traced = _trace(lambda m, q, k: body(m, q, k, torch.tensor([3])))
+    counted = _trace(lambda m, q, k: body(m, q, k, 3))
+    assert [op.kind for op in traced.graph.ops] == [op.kind for op in counted.graph.ops]
+    assert [tuple(d.base_size for d in t.dims) for t in traced.graph.tensors.values()] == \
+        [tuple(d.base_size for d in t.dims) for t in counted.graph.tensors.values()]
+
+
+def test_a_fixed_projection_of_a_learned_value_is_refused():
+    class Fourier(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.proj = nn.Linear(width, width)
+            self.register_buffer("frequencies", torch.randn(width, width))
+
+        def forward(self, x):
+            return (self.proj(x) @ self.frequencies).sin()
+
+    with pytest.raises(FrontendError, match="computed from 'proj"):
+        trace(Fourier, TOKENS, (8, 16), {"x": "BTF"}, check=False)
+
+
+class _FrozenFourier(nn.Module):
+    """Fixed frequencies applied to a frozen projection of the input, or to the input itself."""
+
+    def __init__(self, width, project=True):
+        super().__init__()
+        self.width = width
+        self.project = project
+        self.proj = nn.Linear(width, width).requires_grad_(False)
+        self.register_buffer("frequencies", torch.randn(width, width))
+        self.head = nn.Linear(width, width)
+
+    def forward(self, x):
+        return self.head(((self.proj(x) if self.project else x) @ self.frequencies).sin())
+
+
+def test_a_fixed_projection_of_a_frozen_value_is_refused_for_its_derived_scale():
+    """Frozen, the projection has no gradient to cut, but its scale is derived (its init rule, or a pretraining's
+    growth); a new input would take an assumed O(1) scale instead."""
+    with pytest.raises(FrontendError, match="computed from 'proj.bias' would become a new input of assumed O"
+                                            r"\(1\) scale, dropping the scale the engine derives"):
+        trace(_FrozenFourier, TOKENS, (8, 16), {"x": "BTF"}, check=False)
+
+
+def test_a_fixed_projection_of_an_input_traces_as_a_new_input():
+    traced = trace(lambda width: _FrozenFourier(width, project=False), TOKENS, (8, 16), {"x": "BTF"}, check=False)
+    assert [t.name for t in traced.graph.tensors.values() if t.producer is None] == ["x", "matmul"]
+    assert traced.graph.tensors["matmul"].encoding == "dense"
+
+
+def test_a_cast_to_a_non_floating_dtype_is_refused():
+    with pytest.raises(FrontendError, match="casts a float tensor to torch.int64"):
+        _trace(lambda m, q, k: q.to(torch.long).to(torch.float32), check=False)
+
+
+def test_a_float_to_float_cast_traces_as_an_identity():
+    cast = _trace(lambda m, q, k: q.to(torch.float64).to(torch.float32) + k)
+    plain = _trace(lambda m, q, k: q + k)
+    assert [op.kind for op in cast.graph.ops] == [op.kind for op in plain.graph.ops]
+
+
+class _Square(nn.Module):
+    def forward(self, weight):
+        return weight * weight
+
+
+@pytest.mark.parametrize("module, example, layout", [
+    (lambda width: nn.Linear(width, width), TOKENS, "BTF"),
+    (lambda width: nn.LayerNorm(width), TOKENS, "BTF"),
+    (lambda width: nn.Conv2d(3, width, 3), lambda m: (torch.randn(2, 3, 6, 6),), "BCHW"),
+    (lambda width: nn.Embedding(11, width), lambda m: (torch.randint(0, 11, (2, 5)),), "BT"),
+], ids=["linear", "layer_norm", "conv2d", "embedding"])
+def test_a_parametrized_module_is_refused(module, example, layout):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.inner = module(width)
+            parametrize.register_parametrization(self.inner, "weight", _Square())
+
+        def forward(self, x):
+            return self.inner(x)
+
+    with pytest.raises(FrontendError, match="inner: torch parametrizations"):
+        trace(Model, example, (8, 16), {"x": layout}, check=False)
+
+
+def test_a_parametrized_parameter_read_by_its_own_module_is_refused():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.weight = nn.Parameter(torch.randn(width, width))
+            parametrize.register_parametrization(self, "weight", _Square())
+
+        def forward(self, x):
+            return F.linear(x, self.weight)
+
+    with pytest.raises(FrontendError, match=r"model: torch parametrizations of \['weight'\]"):
+        trace(Model, TOKENS, (8, 16), {"x": "BTF"}, check=False)
+
+
+@pytest.mark.parametrize("layout", ["BT", "BTFF"])
+def test_an_input_layout_names_every_axis(layout):
+    with pytest.raises(FrontendError, match=f"layout '{layout}' names {len(layout)} axes, the input has 3"):
+        trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout}, check=False)
+
+
+@pytest.mark.parametrize("layout", ["bTF", "BXF", "BT?"])
+def test_an_input_layout_letter_must_name_a_role(layout):
+    with pytest.raises(FrontendError, match=f"layout '{re.escape(layout)}' has letters"):
+        trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout}, check=False)
+
+
+@pytest.mark.parametrize("layout", ["BTF", "BSF", "BDF", "BHF", "BWC"])
+def test_every_documented_position_letter_traces_a_position_axis(layout):
+    traced = trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout})
+    assert traced.graph.tensors["x"].dims[0].base_size == 8
+    assert list(traced.graph.position_extents) == [("x", 1)]
+
+
+@pytest.mark.parametrize("check", [False, True])
+def test_a_matmul_with_a_fixed_left_operand_is_refused(check):
+    class FixedLeft(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.register_buffer("fixed", torch.randn(5, 5))
+            self.fc = nn.Linear(width, width)
+
+        def forward(self, x):
+            return self.fc(self.fixed @ x)
+
+    with pytest.raises(FrontendError, match="matmul with a fixed left operand"):
+        trace(FixedLeft, TOKENS, (8, 16), {"x": "BTF"}, check=check)
+
+
+class _Residual(nn.Module):
+    def __init__(self, width, inner=0):
+        super().__init__()
+        self.fc = nn.Linear(width, width)
+        self.inner = nn.ModuleList([_Residual(width) for _ in range(inner)])
+
+    def forward(self, x):
+        for block in self.inner:
+            x = block(x)
+        return x + self.fc(torch.relu(x))
+
+
+class _Stacked(nn.Module):
+    """A residual stack ``blocks`` of ``n`` blocks, each holding a residual stack ``inner`` of ``inner`` blocks."""
+
+    def __init__(self, width, n=1, inner=0):
+        super().__init__()
+        self.width = width
+        self.inp, self.out = nn.Linear(width, width), nn.Linear(width, 4)
+        self.blocks = nn.ModuleList([_Residual(width, inner) for _ in range(n)])
+
+    def forward(self, x):
+        x = self.inp(x)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(x)
+
+
+@pytest.mark.parametrize("check", [False, True])
+@pytest.mark.parametrize("n", [0, 2])
+def test_a_declared_stack_must_hold_one_block(n, check):
+    """Two blocks would trace as one repeated unit of two layers; none leaves nothing to repeat."""
+    with pytest.raises(FrontendError, match=re.escape(f"stack 'blocks': trace one block per stack (the build has {n} "
+                                                      f"blocks: {[str(i) for i in range(n)]})")):
+        trace(lambda width: _Stacked(width, n), TOKENS, (8, 16), {"x": "BTF"}, stacks={"blocks": "depth"},
+              check=check)
+
+
+def test_a_declared_stack_names_a_module():
+    with pytest.raises(FrontendError, match="stack 'block': the model has no module 'block'"):
+        trace(_Stacked, TOKENS, (8, 16), {"x": "BTF"}, stacks={"block": "depth"})
+
+
+@pytest.mark.parametrize("stacks", [{"blocks": "depth", "blocks.0.inner": "depth_inner"},
+                                    {"blocks.0.inner": "depth_inner", "blocks": "depth"}])
+def test_nested_stacks_are_refused(stacks):
+    with pytest.raises(FrontendError, match="stacks 'blocks' and 'blocks.0.inner' are nested"):
+        trace(lambda width: _Stacked(width, inner=1), TOKENS, (8, 16), {"x": "BTF"}, stacks=stacks, check=False)
+
+
+def test_a_chunk_of_a_parameter_is_refused():
+    """``W.chunk(2)[0]`` is a parameter view the frontend does not select (it raised ZeroDivisionError)."""
+    with pytest.raises(FrontendError, match=r"^getitem: chunk of parameter 'q.weight' is not supported: a parameter "
+                                            r"view is selected by indexing$"):
+        _trace(lambda m, q, k: F.linear(q, m.q.weight.chunk(2)[0]))

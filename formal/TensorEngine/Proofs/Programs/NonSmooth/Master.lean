@@ -108,12 +108,12 @@ lemma gramPW_stage (hφ : PWF eφ) {K j k : ℕ} (hjk : j ≤ k) {a b : ℕ} (ha
   | base => rfl
   | succ k hjk ih => rw [gramPW_succ mat tr σ hφ (ha.trans hjk) (hb.trans hjk), ih]
 
-/-- The no-atom condition of an expression evaluated at the limit point of instruction a, lifted to every later
+/-- The no-atom condition of an expression evaluated at the limit point of instruction a is the same at every later
     stage k ≥ a (marginals of the limit row map). -/
-lemma kink_lift (hφ : PWF eφ) {K a : ℕ} {ex : PExpr (a + a)} (hex : ex.WF)
-    (h0 : ex.NoKinkAtom (stdPi a) (limPt mat tr σ eφ eψ K a)) :
+lemma kink_lift (hφ : PWF eφ) {K a : ℕ} {ex : PExpr (a + a)} (hex : ex.WF) :
     ∀ k (h : a ≤ k), ex.NoKinkAtom (stdPi k)
-      (ptAt mat tr σ eφ (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K k) a h) := by
+      (ptAt mat tr σ eφ (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K k) a h)
+      ↔ ex.NoKinkAtom (stdPi a) (limPt mat tr σ eφ eψ K a) := by
   intro k h
   induction k, h using Nat.le_induction with
   | base =>
@@ -122,7 +122,6 @@ lemma kink_lift (hφ : PWF eφ) {K a : ℕ} {ex : PExpr (a + a)} (hex : ex.WF)
         funext ξ
         simp [ptAt, limPt]
       rw [e]
-      exact h0
   | succ k hak ih =>
       have e : ptAt mat tr σ eφ (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K (k + 1)) a (hak.trans (Nat.le_succ k))
           = ptAt mat tr σ eφ (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K k) a hak ∘ fun e => Fin.init e := by
@@ -133,11 +132,11 @@ lemma kink_lift (hφ : PWF eφ) {K a : ℕ} {ex : PExpr (a + a)} (hex : ex.WF)
             = thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K k from restP_growP _ _)
       rw [e]
       exact (PExpr.noKinkAtom_comp (Programs.measurable_init k) (Programs.stdPi_map_init k)
-        (measurable_ptAt mat tr σ hφ _ a hak) ex hex).2 ih
+        (measurable_ptAt mat tr σ hφ _ a hak) ex hex).trans ih
 
 lemma kinkAt_star (hφ : PWF eφ) {K : ℕ} (hKO : KinksOK mat tr σ eφ eψ K) {k : ℕ} (hk : k ≤ K) :
     KinkAt mat tr σ eφ k (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K k) := fun a ha =>
-  kink_lift mat tr σ hφ (hφ a) (hKO.1 a (lt_of_lt_of_le ha hk)) k ha.le
+  (kink_lift mat tr σ hφ (hφ a) k ha.le).2 (hKO.1 a (lt_of_lt_of_le ha hk))
 
 /-! ### The empirical pivot (law), for piecewise nonlinearities -/
 
@@ -256,7 +255,7 @@ theorem thetaHatPW_cvp {K k0 : ℕ} (hOK : PivotsOK mat tr σ (pwFun eφ) (pwFun
       have hev : ∀ s, LocReg (fun (_ : ParG k) (e : Fin k → ℝ) => eg e s) θs := fun s => locReg_eg s
       have hzG : ∀ a, LocReg (fun θ e => inpM σ φ θ k a (zG mat tr σ φ k θ e)) θs := fun a =>
         locReg_inp_zGM mat tr σ hφ θs hK a fun h =>
-          kink_lift mat tr σ hφ (hφ a) (hKO.1 a (lt_of_le_of_lt h hkK)) k h
+          (kink_lift mat tr σ hφ (hφ a) k h).2 (hKO.1 a (lt_of_le_of_lt h hkK))
       -- the Gram matrix and the Cholesky row
       have hΓ : ∀ a b, CvP (fun n => Limits.weightLaw n (k + 1))
           (fun n E => empGramM σ φ (thetaHatG mat tr σ φ ψ K k (initCol E))

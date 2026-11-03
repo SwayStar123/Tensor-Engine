@@ -6,7 +6,6 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.Pivots
-import TensorEngine.Proofs.Programs.General.X.MlpT
 
 open MeasureTheory Finset
 
@@ -44,6 +43,6 @@ lemma pivots_tanhCfg (T : ℕ) (hη : η ≠ 0) (hβ₁ : 0 ≤ β₁) (hβ₁' 
         (idealPsi (tanhCfg η β₁ β₂ ε) (Fstar (tanhCfg η β₁ β₂ ε) T) (Gstar (tanhCfg η β₁ β₂ ε) T)) (K T) (bI t)))
       (bI t) (bI t) ≠ 0 := by
   obtain ⟨hinj, hd, hd2, hdl, -⟩ := tanh_logistic_T_hyps
-  exact pivot_bI_star (reg_tanhCfg hβ₂ hβ₂' hε) hη hinj hd hd2 hdl hβ₁ hβ₁' t ht
+  exact pivot_bI_star (reg_tanhCfg hβ₂ hβ₂' hε) hη hinj hd hd2 (fun _ _ => hdl _) hβ₁ hβ₁' t ht
 
 end TensorEngine.Programs.AdamMlp

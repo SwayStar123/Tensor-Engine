@@ -7,12 +7,16 @@ import math
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
-from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
+from ..assumptions import Coherence, Stated
+from ..claims import (CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
+                      KEY_POSITION_NULL)
+from ..claims.core import gradient_of
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..lipschitz import OpBound, least
-from .base import KEYS, POSITION, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes
+from ..lipschitz import OpBound, extent, factor, key_count, least, spread
+from .base import (KEYS, POSITION, Dependence, Primitive, UnsupportedFirstStepError, count_attrs,
+                   first_step_keys, passes, rescaled)
+from .softmax import ScoreClasses
 
 
 INDEPENDENT_ROWS = Stated(
@@ -24,17 +28,12 @@ INDEPENDENT_ROWS = Stated(
 
 class Contract(Primitive):
     kind = "contract"
-    assumes = (Stated("gradient independence",
-                      "a contraction's score gradient dS is independent of its operands' noise, and their common part "
-                      "is repeated content (the init reading's beta); keys and values from one width-D input add "
-                      "T_eff / D to dq's mean square (T_eff = (1 - sum p^2)^2 / sum p^2), off under "
-                      "gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr overstated, Adam / Muon eps "
-                      "understated"),)
     output_factor = True
     bilinear_score = True
 
+    # its change: `rules._product_delta` (claims.MUL_DELTA)
     claims = ("CONTRACT_SELF_DIAGONAL", "CONTRACT_INIT_FORWARD", "CONTRACT_BACKWARD_KEYS",
-              "CONTRACT_BACKWARD_QUERIES")                # its change: `rules._product_delta` (claims.MUL_DELTA)
+              "CONTRACT_BACKWARD_QUERIES", "KEY_POSITION_NULL")
 
     builders = ("contract",)
 
@@ -92,22 +91,35 @@ class Contract(Primitive):
         # (claims.CONTRACT_BACKWARD_KEYS / _QUERIES). The other operand's part aligned with dS: all of it once
         # training correlates dS with it, else a common part of relative size T^-beta/2 (value_independence).
         keys = op.attrs.get("keys", ONE)
-        training = a.gradient_scale == GradientScale.TRAINING
-        common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
-        return [mono_max(claim.exponent(grad=g, factor=factor, count=keys, mean=other + common, noise=other))
-                for claim, other in ((CONTRACT_BACKWARD_KEYS, xs[1]), (CONTRACT_BACKWARD_QUERIES, xs[0]))]
+        common = rules.gradient_common(keys, a, a.value_independence)
+        with gradient_of(0):
+            d_a = CONTRACT_BACKWARD_KEYS.exponent(grad=g, factor=factor, count=keys, mean=xs[1] + common, noise=xs[1])
+        with gradient_of(1):
+            d_b = CONTRACT_BACKWARD_QUERIES.exponent(grad=g, factor=factor, count=keys, mean=xs[0] + common, noise=xs[0])
+        return [mono_max(d_a), mono_max(d_b)]
 
-    def homogeneous(self, op):
-        return (0, 1)  # bilinear
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
+
+    def linear_inputs(self, op):
+        return (0, 1)
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)
+
+    def dependence(self, op):
+        # `predict`'s CLT sum of products of independent operands, E[a_i^2 b_i^2] = E[a^2] E[b^2] (a coherent sum over a
+        # growing dim is its own record, `init_parity`), given the block's input as claims.CONTRACT_INIT_FORWARD reads
+        # it; each operand's coordinates along a fixed ``over`` dim as uncorrelated
+        fixed = [dim for dim in op.attrs["over"] if not provenance.grows((dim,))]
+        return Dependence(((0, 1),), given_input=True, uncorrelated=tuple((i, dim) for i in (0, 1) for dim in fixed))
 
     # ----- structural zeros: a . b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         # scores a_q . b_k: a shift of the keys' operand b by a vector b0 the same at every position adds a_q . b0, constant
         # along the keys (operand 1 is the keys', as in `backward`)
-        return [passes(out), passes(out) | ({POSITION} if KEYS in out else set())]
+        shifted = KEYS in out and "contract_key_shift" in KEY_POSITION_NULL.facts
+        return [passes(out), passes(out) | ({POSITION} if shifted else set())]
 
     def forward_zero(self, op, z, pz):
         return z[0] or z[1]
@@ -123,20 +135,22 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        coherent = not provenance.odd_product(xs[0], xs[1])
+        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
+        apart = provenance.apart(a, b, xs[1], sweep.out)
+        pa, pb = (provenance.without_sources(p, sweep.out.pretrained) for p in (xs[0], apart))
+        coherent = not provenance.odd_product(pa, pb)
         if a is b:
             reason = "an operand with itself"
         elif coherent:
-            shared = [k for k in provenance.shared_sources(xs[0], xs[1]) if not k.endswith(provenance.OWN)]
-            reason = "operands share " + (", ".join(shared) if shared else "no random source (deterministic)")
+            reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
         else:
             reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
-                                              for k in provenance.odd_sources(xs[0], xs[1]))
+                                              for k in provenance.odd_sources(pa, pb))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent or a is b,
-                                                             reason, a is b))
+                                                             reason, a is b, lineage=True))
         return {}                           # an LLN limit is deterministic
 
-    def change_coherence(self, op, trained, assumptions):
+    def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):
             return None
         q, k = op.inputs
@@ -147,12 +161,17 @@ class Contract(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         # per score entry |c a_h . b_h| <= |c| ||a_h|| ||b_h|| (Cauchy-Schwarz over the n contracted features; a head's
-        # l2 norm is at most the slot's, sqrt(N) RMS, or sqrt(n) max); a_h . b_h - a'_h . b'_h = da_h . b_h + a'_h db_h
-        c, n = abs(ctx.factor(op)), math.sqrt(ctx.numel(op.attrs["over"]))
-        n_slot = math.sqrt(ctx.numel(op.inputs[0].dims))
-        a, b =(least(n_slot * x.size_in("rms"), n * x.size_in("max")) for x in xs)
-        return OpBound(("rms", "rms"), (c * n_slot * b, c * n_slot * a), c * a * b, "max",
-                       keys=finite_keys(op, ctx))
+        # l2 norm is at most the slot's, sqrt(N) RMS, s sqrt(n) RMS under the spread premise, or sqrt(n) max);
+        # a_h . b_h - a'_h . b'_h = da_h . b_h + a'_h db_h
+        c, n = factor(ctx, op), extent(ctx, op.attrs["over"]) ** 0.5
+        head = least(extent(ctx, op.inputs[0].dims) ** 0.5, spread(op) * n) if self.spread_heads(op) else n
+        a, b = (least(head * x.size_in("rms"), n * x.size_in("max")) for x in xs)
+        return OpBound(("rms", "rms"), (c * head * b, c * head * a), c * a * b, "max", keys=key_count(op, ctx))
+
+    def spread_heads(self, op):
+        over = op.attrs["over"]
+        heads = {i: tuple(d for d in t.dims if d not in over) for i, t in enumerate(op.inputs)}
+        return heads if any(heads.values()) else {}
 
     def constants(self, op, step):
         import torch
@@ -192,10 +211,11 @@ class Contract(Primitive):
         f = sc.ctx.factor(op)
         # a score gradient is carried as the row-summed mean square of its entries (`softmax`'s rule gives it that way):
         # dq_c = f Sum_k dS_qk k_kc, so ms(dq) = f^2 ms(k) Sum_k E dS_qk^2, likewise dk (claims.CONTRACT_BACKWARD_KEYS /
-        # _QUERIES, independent keys); the position average of the row sums is that of the column sums
+        # _QUERIES, independent keys); the position average of the row sums is that of the column sums when queries == keys
         a, b = xs
-        queries = sc.seq_len
-        keys = finite_keys(op, sc.ctx)
+        queries = sc.extent(a)
+        keys = first_step_keys(op, sc, b)
+        classes = _score_classes(_shares(sc.uses_of(a).within), _normalised(sc.uses_of(b).within))
         query_independent = Uses(equicorrelated(queries, 0.0), 0.0)
         key_independent = Uses(equicorrelated(keys, 0.0), 0.0)
 
@@ -215,7 +235,8 @@ class Contract(Primitive):
             raw = transport(sc.uses_of(g).within)
             scale = float(np.diag(raw).mean())
             if scale <= 0:
-                raise UnsupportedFirstStepError(op.kind, op, "a score gradient with energy carries no covariance to an operand")
+                raise UnsupportedFirstStepError(op.kind, op,
+                                                "a score gradient with energy carries no covariance to an operand")
             kernel = None if g.loss_kernel is None else Uses(transport(g.loss_kernel.within) / scale, 0.0)
             out = passed(g, other, Uses(raw / scale, 0.0), fan_in)
             return replace(out, rms=out.rms * math.sqrt(scale / g.score_rows.energy), loss_kernel=kernel)
@@ -223,15 +244,25 @@ class Contract(Primitive):
         def backward(g):
             rows = g.score_rows
             if rows is None:            # no softmax row moments (linear attention, a soft-capped score, ...)
-                sc.state(INDEPENDENT_ROWS)
+                if g.rms > 0:           # else dS = 0 (every row sees one key): dq = dk = 0, nothing read
+                    _require_independent_rows(op, classes, queries, keys)
+                    sc.state(INDEPENDENT_ROWS)
                 return (passed(g, b, query_independent, sizes[0]),
                         replace(passed(g, a, key_independent, sizes[1]), loss_kernel=key_independent))
             # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments (`softmax.ScoreRows`; the key
             # side against the queries' position covariance Q); no between-sequence part
+            if rows.visible.shape != (queries, keys):
+                raise ValueError(f"score rows' visibility {rows.visible.shape} against ({queries}, {keys}) "
+                                 "queries and keys")
+            if rows.classes is not classes:
+                raise UnsupportedFirstStepError(
+                    op.kind, op, "its score rows were not built on its operands' zero or unequal per-position variances "
+                                 "(an op between it and the softmax is not position-wise: it drops `Stat.score_classes`)")
             sc.state(rows.stated)
             q = sc.uses_of(a).within
-            return (through_rows(g, b, rows.query, sizes[0]), through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))
-        return StepRule(backward, positions=queries)
+            return (through_rows(g, b, rows.query, sizes[0]),
+                    through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))
+        return StepRule(backward, positions=queries, classes=classes)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs
@@ -245,3 +276,43 @@ class Contract(Primitive):
             if best is not None:
                 model.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
         return model.tape.scale(node, f, name) if (f.coef, f.exp) != (1.0, 0) else node
+
+
+def _require_independent_rows(op, classes: ScoreClasses | None, queries: int, keys: int) -> None:
+    """Reject operands the independent rows (`INDEPENDENT_ROWS`) do not cover."""
+    if classes is not None and not classes.one_law:
+        raise UnsupportedFirstStepError(
+            op.kind, op, "its score gradient carries no softmax row moments (no softmax, an elementwise map of the "
+                         "scores, or several readers' gradients merged), and the independent rows that replace them "
+                         "need its operands' positions at one law: these have zero positions or unequal per-position "
+                         "query variances")
+    if queries != keys:
+        raise UnsupportedFirstStepError(
+            op.kind, op, f"independent score rows with {queries} queries and {keys} keys: without softmax row moments "
+                         "the score gradient does not record which queries see each key, so the key gradient's per-key "
+                         "profile is not derived")
+
+
+def _normalised(within: np.ndarray) -> np.ndarray:
+    """A position covariance over its mean variance (all zero for a zero operand)."""
+    mean = np.diag(within).mean()
+    return within / mean if mean > 0 else np.zeros_like(within)
+
+
+def _shares(within: np.ndarray) -> np.ndarray:
+    """Each position's variance over the mean (all zero for a zero operand)."""
+    return np.diag(_normalised(within))
+
+
+def _score_classes(query_share: np.ndarray, keys: np.ndarray) -> ScoreClasses | None:
+    """The score rows' classes of operands with these query variance shares and normalised key covariance (None: every
+    position at one law, independent keys of one variance): a zero key is a constant key (score 0), a zero query a row
+    of score RMS 0. The softmax law reads them (`softmax.classified`, which rejects what it has no class for)."""
+    key_share = np.diag(keys)
+    constant = key_share <= 1e-12
+    nonzero = key_share[~constant]
+    # the predicted score RMS averages over every (query, key) pair: the score variance at (t, s) is it times
+    # query_share_t key_share_s, so a row's Gaussian keys sit at sqrt(query_share_t * the nonzero keys' share) times it
+    # (their key-centred part: `softmax.classified`)
+    classes = ScoreClasses(np.sqrt(query_share * (nonzero.mean() if nonzero.size else 0.0)), constant, keys)
+    return None if classes.one_law and np.allclose(keys, np.eye(len(keys)), rtol=0.0, atol=1e-12) else classes

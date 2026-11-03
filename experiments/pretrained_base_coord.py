@@ -80,7 +80,8 @@ def scale_of(traced, width, depth):
 
 
 def groups(traced, rules, model, width, optimizer, lr, depth=DEPTH):
-    result = traced.param_groups(model, rules, scale_of(traced, width, depth), lr, EPS, optimizer=optimizer)
+    result = traced.param_groups(model, rules, scale_of(traced, width, depth), lr, EPS, optimizer=optimizer,
+                                 base_betas=(0.9, 0.99))
     return [group for group in result if group["params"][0].requires_grad]
 
 

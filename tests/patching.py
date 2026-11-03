@@ -12,6 +12,7 @@ of times, so the holders of a (name, original) pair are cached. The cache is reb
 changes, and each use re-checks that the cached holders still hold the original (an outer patch may have replaced
 it)."""
 import sys
+from fractions import Fraction
 
 from tensor_engine.rules import depth_coherence as _stated_depth_coherence     # the engine's policy, before any patch
 
@@ -52,6 +53,17 @@ def patch_claim(monkeypatch, module, name, value):
     """`monkeypatch.setattr(module, name, value)`, but in every module holding `module.name` (see patch_everywhere).
     The attribute must exist on `module`."""
     return patch_everywhere(monkeypatch, name, getattr(module, name), value)
+
+
+def with_constants(claim, **constants):
+    """A copy of `claim` with the named constants replaced."""
+    return claim.__class__(**{**claim.__dict__, "constants": tuple((k, Fraction(constants.get(k, v)))
+                                                                    for k, v in claim.constants)})
+
+
+def without_facts(claim, *facts):
+    """A copy of `claim` without the named `Claim.facts`."""
+    return claim.__class__(**{**claim.__dict__, "facts": {k: v for k, v in claim.facts.items() if k not in facts}})
 
 
 def patch_depth_coherence(monkeypatch, **channels):
