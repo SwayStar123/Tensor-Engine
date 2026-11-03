@@ -23,7 +23,7 @@ class _Ones(dict):
 
 def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, tokens, targets, steps: int, *,
                  base_depth: dict | None = None, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
-                 betas=(0.9, 0.99), momentum: float = 0.95, seed: int = 0, inputs: dict | None = None) -> dict:
+                 betas=(0.9, 0.99), momentum: float | None = None, seed: int = 0, inputs: dict | None = None) -> dict:
     """``inputs``: graph inputs not built from ``tokens`` (dense ones), as `GraphModel.forward`.
 
     ``base_eps`` scales the engine epsilon; the zero-gradient limit assumes damping dominates finite-width noise.
