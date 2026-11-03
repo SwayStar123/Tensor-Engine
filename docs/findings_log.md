@@ -21,6 +21,7 @@ fails them (z 5.59, 5.20). Budget-checked on the calibration / test block: 91 d 
 -0.10 / 1.78, 45 coherences z <= -19.0 / -17.2. Nulls tested at calibration z >= 9.57 (predictive power 0.999): kernels
 99 / 102 (z >= 28.6), RMS 16 / 18 (13.7), coherence 18 / 30 (9.75, power 0.9994), slot 5 / 10 (11.0), centring 18 / 18
 (48), scale 12 / 12 (20.0); the rest skip, naming their z (`POWERLESS`).
+
 ## 2026-11-02 — Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds
 
 `test_attention_mask_signals` now runs one batched block of 10,000 seeds per (case, law) on the shipped model

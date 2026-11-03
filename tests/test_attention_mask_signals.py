@@ -23,11 +23,15 @@ groups (`_jackknife`). A check is z = (statistic - its limit) / sd against `Z`:
 `python -m tests.test_attention_mask_signals` prints every pin and powerless null from `CALIBRATION_SEEDS` (~4 min); the
 dicts below are its output.
 
-False failures on a fresh block (normal tails, the calibration block's values as the means; findings 2026-11-03): at
-most 1.0e-7 per budget check, 2.0e-7 per pin (2.9e-7 at the RMS pin nearest the budget), 8.4e-6 file-wide, provided
-the 40 zero parts kept checked are exact zeros. Read as means, their calibration entries give up to 6e-3 per part and
-3.6e-2 file-wide: an upper estimate (an exact zero's noise read as signal); a nonzero part the calibration passed
-fails with probability at most `_open_level` (1.0-1.6%), by construction.
+False failures on a fresh block (normal tails; findings 2026-11-03) are not bounded below percent level: read as
+means, the 40 zero parts' calibration entries give up to 3.6e-2 file-wide (an upper estimate: an exact zero's noise is
+read as signal; their norms hint that W_v's are generically nonzero), and a nonzero part the calibration passed fails
+with probability up to `_open_level` (1.0-1.6%). If those parts are exact zeros and the calibration values are the
+means: at most 1.0e-7 per budget check, 2.0e-7 per pin (2.9e-7 at the RMS pin nearest its budget), 8.4e-6 file-wide; a
+cell at its budget's edge exceeds its figure (window3_6q_4k's W_q RMS: z -0.10 / 1.78). A pin tolerates Z sqrt(2) sd
+around its own noisy calibration value, so at the budget's edge it accepts up to 2.15 sd more degradation than the
+budget check would (`causal_4q_6k` W_q: r >= 0.717 against 0.743); the budget bound alone fails pinned edge cells on
+the test block (cross_4q_6k's W_q, z 5.59).
 """
 import functools
 from types import SimpleNamespace

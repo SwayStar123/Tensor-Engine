@@ -595,10 +595,20 @@ def test_measure_refuses_edited_rules_with_dropped_or_extra_keys():
     def add(rules):
         return {**rules, "W_extra": rules["W_out"]}
 
-    with pytest.raises(ValueError, match=r"dropped \['W_out'\]"):
-        _measure_with_edit(drop)
-    with pytest.raises(ValueError, match=r"added \['W_extra'\]"):
-        _measure_with_edit(add)
+    def drop_in_place(rules):
+        del rules["W_out"]
+        return rules
+
+    def add_in_place(rules):
+        rules["W_extra"] = rules["W_out"]
+        return rules
+
+    for edit in (drop, drop_in_place):
+        with pytest.raises(ValueError, match=r"dropped \['W_out'\]"):
+            _measure_with_edit(edit)
+    for edit in (add, add_in_place):
+        with pytest.raises(ValueError, match=r"added \['W_extra'\]"):
+            _measure_with_edit(edit)
 
 
 def test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule():
