@@ -466,15 +466,3 @@ def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
                             )})
     patch_claim(monkeypatch, sc, "QUINTIC_DIVIDED_DIFFERENCE", changed)
     assert error() > 1e-3
-
-
-def test_a_markov_data_law_samples_its_chain():
-    import torch
-    from tensor_engine.assumptions import DataLaw
-    law = DataLaw.markov([[9, 1], [1, 9]])
-    tokens, targets = law.sample(2, 64, 50, torch.Generator().manual_seed(0))
-    assert torch.equal(tokens[:, 1:], targets[:, :-1])                  # the target is the next token of the chain
-    stay = float((tokens == targets).double().mean())
-    assert stay == pytest.approx(0.9, abs=0.03)
-    assert law.entropy() == pytest.approx(-(0.9 * np.log(0.9) + 0.1 * np.log(0.1)))
-    assert "Markov chain" in law.statements()[0].statement

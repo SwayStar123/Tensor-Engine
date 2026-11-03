@@ -1,4 +1,4 @@
-# Tensor Engine — geometry-aware scaling engine for LR-free training
+# Tensor Engine — geometry-aware scaling engine for hyperparameter transfer
 
 ## Goal
 
@@ -11,16 +11,8 @@ hypersphere training are native.
 
 **Current focus (todo P0.10):** the engine as a library. A user traces their model, gets correct coefficients plus the
 assumptions they rest on, tunes the O(1) base constants on a small model, and transfers. The engine's job ends at
-coefficients; never add tuning helpers or per-group constant estimation. Lean work serves coefficient correctness and
+coefficients; never add tuning helpers or constant estimation. Lean work serves coefficient correctness and
 must be tied to the shipped engine.
-
-**Later:** engine geometry + unit scaling + hypersphere optimization + online step-size estimation as an lr-free
-recipe. The engine fixes every width / depth / batch / duration exponent; the per-group O(1) constants are task
-statistics (residual-weighted curvature spectrum, gradient-noise law, tracking of moving conditional optima), not
-architecture constants, so "one global scalar is left" is false in general (`docs/research/per_group_constants.md`).
-Hypothesis: an lr-free method should take the engine's exponents as given and estimate per-group geometry online
-(curvature normalisation, exposure, the drift of each group's conditional optimum and its covariance with own noise)
-under one shared adaptive schedule, not a best constant-rate vector; marginal tracking statistics (q/r) are not enough. Status in `docs/findings.md`.
 
 ## The derivation recipe
 
@@ -138,7 +130,7 @@ paper's rule from memory.
   `rulelang` (the rule language the ported primitives' rules are written in, generated into `Rules/Gen.lean`),
   `frontend` (fx trace with a graph-equals-model check) and `codegen` / `torch_bridge` (init, groups, multipliers),
   `rules_data` (JSON export), `validate` (conformance on `GraphModel` and on the user's module), `torch_optim`
-  (`EngineOptimizer`, incl. `lr_free` / `anytime`), `tp/` (Tensor Programs limit calculator), `claims/` (single-source
+  (`EngineOptimizer`), `tp/` (Tensor Programs limit calculator), `claims/` (single-source
   claims). Public API: `tensor_engine.__all__`.
 - `formal/`: Lean 4 + Mathlib proofs. `tensor_engine/claims/` holds each claim; `python -m tensor_engine.claims --write`
   generates `formal/TensorEngine/{Generated,Axioms}/`. Proofs in `Proofs/`, executable ops in `Ops/` (bridged in
@@ -153,7 +145,7 @@ paper's rule from memory.
 - Generators (tests check staleness): `python -m tensor_engine.claims --write`,
   `python -m tensor_engine.claims.solver_certificates --write`, `python -m tensor_engine.claims.coefficient_certificates
   --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`; behaviour goldens: `python tools/behaviour_dump.py <section> --update`.
-- Tests: `python -m pytest -n 4 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow`, `reference` (README).
+- Tests: `python -m pytest -n 4 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow` (README).
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.
 - Docs: `docs/todo.md` (prioritised, keep current), `docs/done.md`, `docs/findings.md` (current beliefs and open
   questions, with an index into `docs/findings_log.md`, newest first: add an entry when validation contradicts or

@@ -169,14 +169,6 @@ def test_invalid_constraint_combinations_raise(config, match):
         EngineOptimizer([group])
 
 
-@pytest.mark.parametrize("constraint", ["stiefel", "spectral_ball"])
-def test_lr_free_refuses_constrained_groups(constraint):
-    groups = [_group(_param(4, 3), constraint, step="normalized" if constraint == "stiefel" else "raw"),
-              {"betas": (0.9, 0.99), "params": [_param(5, 3, seed=1)], "lr": 1.0, "direction": "adam", "sphere": True}]
-    with pytest.raises(ValueError, match="constrained"):
-        EngineOptimizer(groups, lr_free=True)
-
-
 def test_update_config_adds_the_constraint_key_only_for_constraints():
     graph = mlp(2)
     geometry = param_geometry(graph)

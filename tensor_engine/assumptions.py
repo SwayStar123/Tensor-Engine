@@ -461,12 +461,6 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
     "moments. These joint laws preserve the recorded capture law; marginal symmetry or pairwise independence alone "
     "does not.")
 
-INDEPENDENT_CONFINEMENT_RATIOS = Stated(
-    "independent confinement ratios",
-    "The anytime detector aggregates different sphere matrices as independent under its pure-noise null; "
-    "shared minibatches can violate this assumption.",
-)
-
 
 # stated by the softmax and attend primitives (docs/findings.md 2026-10-02 "Two unstated assumptions found by
 # formalization")
@@ -567,14 +561,9 @@ class DataLaw:
     cross-entropy gradient is independent of the others'); a skewed law gives every use the same mean gradient 1/V - pi, whose
     shared part sums coherently across uses (the table of text laws against the random-target one: docs/findings_log.md).
     Both are independent of the inputs by assumption: a language model's next token depends on its context, which a unigram
-    law does not see, so the measured text law is a bound on how much the target law can matter.
-    ``transitions``: a Markov chain instead (row v: the law of the next token after v): a sequence starts from ``tokens``
-    (uniform if None) and the target of each position is the chain's next token, so the targets depend on the inputs (a
-    first-order language model, whose loss floor is the chain's conditional entropy). The first-step constants do not model it
-    (they assume targets independent of the inputs); `sample` draws from it."""
+    law does not see, so the measured text law is a bound on how much the target law can matter."""
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
-    transitions: tuple[tuple[float, ...], ...] | None = None
 
     @classmethod
     def from_counts(cls, tokens=None, targets=None) -> "DataLaw":
@@ -590,43 +579,8 @@ class DataLaw:
         """What the constants assume about the data, for the report."""
         def describe(law):
             return "uniform" if law is None else f"a given law (collision probability {sum(p * p for p in law):.3g})"
-        if self.transitions is not None:
-            return (Stated("data law", f"a Markov chain over {len(self.transitions)} tokens (conditional entropy "
-                                       f"{self.entropy():.3g} nats), started from {describe(self.tokens)}; the target is the "
-                                       "next token"),)
         return (Stated("data law", f"token inputs i.i.d. {describe(self.tokens)}; targets independent of the inputs, "
                                    f"{describe(self.targets)}"),)
-
-    @classmethod
-    def markov(cls, counts) -> "DataLaw":
-        """The Markov chain of a bigram count matrix (counts[v][w]: w followed v), started from the counts' unigram law."""
-        rows = [tuple(float(c) / sum(r) for c in r) for r in counts]
-        total = [sum(r) for r in counts]
-        return cls(tuple(t / sum(total) for t in total), None, tuple(rows))
-
-    def entropy(self) -> float:
-        """The chain's conditional entropy H(next | current) in nats, under its starting law (the loss floor of a model that
-        sees the current token)."""
-        import math
-        start = self.tokens or tuple(1.0 / len(self.transitions) for _ in self.transitions)
-        return -sum(p * sum(q * math.log(q) for q in row if q > 0) for p, row in zip(start, self.transitions))
-
-    def sample(self, vocab: int, batch: int, seq: int, generator=None):
-        """(tokens, targets), each (batch, seq) long: a Markov chain's sequences and their next tokens, or tokens and targets
-        drawn independently from their laws (uniform where None)."""
-        import torch
-
-        def law(p):
-            return torch.full((vocab,), 1.0 / vocab, dtype=torch.float64) if p is None else torch.as_tensor(p, dtype=torch.float64)
-        if self.transitions is None:
-            tokens = torch.multinomial(law(self.tokens), batch * seq, True, generator=generator).view(batch, seq)
-            return tokens, torch.multinomial(law(self.targets), batch * seq, True, generator=generator).view(batch, seq)
-        rows = torch.as_tensor(self.transitions, dtype=torch.float64)
-        chain = [torch.multinomial(law(self.tokens), batch, True, generator=generator)]
-        for _ in range(seq):
-            chain.append(torch.multinomial(rows[chain[-1]], 1, generator=generator).squeeze(1))
-        chain = torch.stack(chain, 1)
-        return chain[:, :-1], chain[:, 1:]
 
 
 @dataclass(frozen=True)

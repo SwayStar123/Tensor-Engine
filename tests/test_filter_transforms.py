@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, derive_for, parameterize, walk
+from tensor_engine import ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, derive_for, parameterize, step_correlation
 from tensor_engine.calculus import Chain, Elementwise, Identity
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.linear_filter import Filter
@@ -27,8 +27,8 @@ FILTERS = {
 
 @pytest.mark.parametrize("name", FILTERS)
 def test_filter_statistics_are_the_brute_force_sums(name):
-    """Autocorrelation, the truncated filter's Gram (`walk.filter_gram`), the walk and power sums of every filter shape
-    the transforms state, against sums over its taps."""
+    """Autocorrelation, the truncated filter's Gram (`step_correlation.filter_gram`) and power sums of every filter
+    shape the transforms state, against sums over its taps."""
     filt = FILTERS[name]
     h = filt(np.arange(200_000))
     power = (h * h).sum()
@@ -39,11 +39,8 @@ def test_filter_statistics_are_the_brute_force_sums(name):
     coef = np.array([[h[k - i] if i <= k else 0.0 for i in range(n)] for k in range(n)])
     cov = coef @ coef.T
     expected = cov / np.sqrt(np.outer(np.diag(cov), np.diag(cov)))
-    np.testing.assert_allclose(walk.filter_gram(filt, 0, n), expected, atol=1e-12)
-    np.testing.assert_allclose(walk.filter_gram(filt, 25, n), expected[25:, 25:], atol=1e-12)
-    for t in (1, 2, 30, 300):
-        double = t + 2 * sum((t - d) * rho(d) for d in range(1, t))
-        assert walk.filter_walk(t, rho) == pytest.approx(math.sqrt(double), rel=1e-10)
+    np.testing.assert_allclose(step_correlation.filter_gram(filt, 0, n), expected, atol=1e-12)
+    np.testing.assert_allclose(step_correlation.filter_gram(filt, 25, n), expected[25:, 25:], atol=1e-12)
     for p in (2, 3):
         assert filt.power_sum(p) == pytest.approx((np.abs(h) ** p).sum(), rel=1e-12)
     prefilter = (1.3, -0.5, 0.2)
@@ -403,15 +400,6 @@ def test_momentum_ledger_conditions_every_executed_filter():
         assert obligation.outcome is Outcome.UNDETERMINED and "zero DC gain" in obligation.reason
     assert _persistence(Law.MEAN, "order-one", False, Orthogonal(momentum=0.0).momentum_filter(None), None).outcome \
         is Outcome.DERIVED
-
-
-def test_corrected_null_is_not_exact_from_the_start():
-    """The uncorrected first step is not the stationary prefilter truncated at step 1 (the walk's model of the first
-    steps, `walk.filter_gram`), so no inner keeps an exact-from-step-0 null under the correction."""
-    from tensor_engine.calculus import Orthogonal
-    assert Identity().null_from_start and Orthogonal().null_from_start and Elementwise().null_from_start
-    assert not any(Corrected(inner).null_from_start for inner in (Identity(), Orthogonal(), Elementwise()))
-
 
 
 @pytest.mark.parametrize("chain", [MARS, MARS_LION, MARS_SHAMPOO], ids=lambda c: c.name)

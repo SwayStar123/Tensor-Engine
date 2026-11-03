@@ -256,24 +256,10 @@ Statement review (what each says; what it does not):
   identity and bound are also stated, not derived. The engine prints the frame and descent constants in its
   certificates; no coefficient depends on them. Open: these witnesses and a population frame gap from the graph.
 
-## L2 — schedules and lr-free (`sde.py`, `torch_optim.py`)
-- [x] momentum_walk closed form: Σ_ij β^|i-j| = tτ − 2β(1−β^t)/(1−β)² (exact; checked against the executed formula, a closed form with no coefficient to route)
-- [x] polynomial averaging: weights (r+1)(s)_r/(T)_{r+1} exactly for natural r; sum 1, nonnegative (checked against the executed `_anytime_update`)
-- [x] sde exponents: 9 claims (steps, gradient noise, normaliser, lr, injected variance, eps, wd, decoupled wd, EMA complement); `sde.schedule` computes from them
-- [x] anytime rendering (`anytime_rule`, routed) and injected noise η0² t0 log((T+1)/t0) ≤ Σ η² ≤ η0²(1 + t0 log(T/t0)) (`anytime_injected_noise`)
-- [x] sphere random walk: E cos = Π cos e_k exactly, ≤ exp(−Σe²/2) (`sphere_walk_cosine`). Round 3, any (momentum-
-  correlated) directions: cos θ_T = 1 − ‖x_T − x_0‖²/2 exactly, and for correlations β^|i−j| torch_optim's exp(−Θ²/2)
-  is right to second order; at the executed operating point the proved relative error (~2%) exceeds the confinement
-  margin (~1.25%), so it justifies the form of the reference, not its use at that threshold. Concentration (typical
-  angle = angle of the mean cosine) not covered; β^|i−j| for Muon's normalised directions is assumed
-- [ ] confinement null spread: the detector reads each matrix's first-order Wishart variance
-  2 tr(M A M A)/(n h²) from `confinement_null_spread`, with shape and step kind entering through A, M, and h. Lean
-  proves the diagonal Gaussian case; the componentwise-to-trace contraction remains open. Combining matrices assumes
-  zero cross-matrix covariance; a tight correlated model remains open. The
-  diagonal result Var/E² = 2Σv²/(Σv)² has tails: the threshold is crossed with
-  probability ≤ exp(−4.5 D_eff/D) per check (e^−4.5 ≈ 0.011 for equal variances), D_eff the executed statistic's
-  participation ratio (HyperP D_eff/D ≈ 0.82–0.86); Chebyshev upper tail for misses. These assume an unbiased reference;
-  the measured −0.44% calibration bias dominates (engine finding 4)
+## L2 — schedules (`sde.py`)
+- [x] sde exponents: 8 `sde_*` claims (steps, gradient noise, moment candidate, transform and horizon response,
+  fixed-filter mean response, integrated covariance and matching); `sde.schedule` computes from all but
+  `sde_gradient_noise`, which is cited
 - [x] gradient noise scale (2026-10-04, PR #3; `Proofs/SchedulesNoise.lean`): `gradient_noise_scale_identity_holds` (one
   minibatch SGD step on a quadratic: the exact expected change, the unique minimiser ε* = ε_max/(1 + B_noise/B) and its
   minimum, the steps / examples hyperbola with its limits) and `gradient_noise_scale_scaling_holds` (the denominator
@@ -285,14 +271,6 @@ Statement review (what each says; what it does not):
   limit derived from the vector recurrence plus the geometric-correlation closed form) and `weight_decay_equilibrium_scaling_holds`. Part (a)
   assumes per-step ⟨W, u⟩ = 0 and constant |u|; part (d) exposes momentum's lag correlations and the long-run
   `U sqrt(K)` step size. `Optimizer.weight_decay` and `sde_weight_decay` read it
-- Round 6 candidates (T6; nothing new proved, no claim added or changed, `sde.py` untouched; all elementary, none started):
-  - [ ] the exact finite-size noise cost of polynomial averaging: Σ_s w_{s,T}² = ((r+1)² / (2r+1)) / T up to the rising-factorial
-    correction (builds on `polynomial_average_power_law`; r natural);
-  - [ ] the identity behind the scaling form: for L(S, T) = B S^-ν + K S^p / T, the minimum over S has L* ∝ B^(p/(p+ν)) K^(ν/(p+ν)), and
-    φ(x) = (p x^-ν + ν x^p) / (p + ν) ≥ 1 with equality only at x = 1 (one-variable calculus, `claims/calculus.py`);
-  - [ ] the exponent bookkeeping γ = 1 − 1/(p + ν), e*(T) ~ T^(α−γ) as an LP / solver certificate (`claims/solver_certificates.py`);
-  - not formalisable cheaply: the exactness of the per-mode second-moment recursion (needs probability for the linear Gaussian
-    system); it is checked by sampling and by the dense sum in `tests/test_averaging_theory.py`.
 - Round 6 candidates (T7; none done in Lean; `Rotated(decay=...)` computes its spread from `gradient_spectrum.spread_exponent`, which is not a
   claim, so `tests/test_claims*.py` are unaffected):
   - [ ] majorisation of the overlaps (exact, finite size; easy): for an orthogonal O and any λ, Σ_i (Σ_j O_ij² λ_j)² ≤ Σ_j λ_j² (Jensen per row
@@ -1603,9 +1581,7 @@ Recorded in `docs/findings.md`; listed here so each is traceable to the claim th
 3. With `solve.MAX_STREAM_ITERATIONS` = 20, contrived slowly converging streams are misreported (graphs of one
    structure need 40 and 80 sweeps, `slowStream_sweeps_40_80`); the Lean cap is a parameter, raising solve's to 200 is
    planned.
-4. The lr-free confinement detector's reference has a −0.44% calibration bias, giving ~0.9% false triggers per check
-   instead of 0.135% (`confinement_null_spread`; findings 2026-10-02).
-5. SOAP's spread: theory for paired / fresh bases and the flat-spectrum count r² (`rotated_rank_one`); the measured
+5\. SOAP's spread: theory for paired / fresh bases and the flat-spectrum count r² (`rotated_rank_one`); the measured
    (0.75, 0.2) stays a structural input.
 
 ## Engine findings (round 4)

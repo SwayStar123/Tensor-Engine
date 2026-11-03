@@ -706,7 +706,7 @@ def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(m
         _certifying(lambda: solve._solve_axis(rows, [A], [], "width", {}))
 
 
-def test_a_parameter_free_growing_sum_has_no_stable_parameterization():
+def test_a_parameterless_growing_sum_has_no_stable_parameterization():
     """A feature sum over the width grows like n^(1/2) and no scale restores it: `derive_for` says so and names
     the op."""
     def graph(operation):

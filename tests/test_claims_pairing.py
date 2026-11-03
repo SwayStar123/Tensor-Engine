@@ -153,7 +153,7 @@ def test_adam_first_step_pairing(eps):
 
 
 def test_adam_without_momentum_pairs_at_every_step():
-    """b1 = 0 (the schedule-free z step): every step pairs entrywise, whatever the past second moments."""
+    """b1 = 0: every step pairs entrywise, whatever the past second moments."""
     state = {}
     for t in range(1, 30):
         g = _randn(4, 4, seed=20 + t) * (1e3 if t % 7 == 0 else 1.0)

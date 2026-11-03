@@ -1,6 +1,4 @@
 """Each parameter's derived norm (`param_geometry.ParamNorm`) and steepest descent in it (`dual.Dual`, `DUAL`)."""
-import math
-
 import pytest
 import torch
 
@@ -12,7 +10,6 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import conformance_cases
-from tensor_engine.sampled_map import SampledMap, null_correlation_map
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -226,31 +223,26 @@ def test_the_shipped_path_lays_every_kind_out_and_steps_it():
             torch.testing.assert_close(step.reshape(rows, -1), expected)
 
 
-@pytest.mark.slow
-def test_dual_on_a_sphere_does_not_fire_on_pure_noise():
-    """Sphere(DUAL) puts the spectral and lookup (columns) matrices on spheres. The lr-free optimizer's null for the
-    lookup uses the map measured from its stateless step (`Dual.null_map_sampler`), and on pure-noise gradients (one
-    seed: a sanity check, not a calibration) its first confinement statistic is 1 within 3 null spreads."""
+def test_sphere_dual_keeps_the_spectral_and_lookup_matrices_on_their_spheres():
+    """Sphere(DUAL) puts the spectral and lookup (columns) matrices on spheres; a step moves them and keeps each at its
+    init radius."""
     optimizer = Sphere(DUAL)
     graph = M.mlp()
     d = derive_for(graph, optimizer)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape({"in": 16, "hidden": 32, "out": 8},
                                                                    {"width": 1.0}, {}))
-    lr_free = EngineOptimizer(param_groups(model, 1.0, 1e-8, optimizer=optimizer,
-                                           base_betas=(0.9, 0.99)), lr_free=True, anytime=True)
-    spheres = {g["transform"].kind: g for g in lr_free.param_groups if g["sphere"]}
-    assert set(spheres) == {"columns", "spectral"}
-    shapes = [key[:3] for _, key, *_ in lr_free.null_models]
-    (lookup,) = spheres["columns"]["params"]
-    assert (spheres["columns"]["transform"], *lookup.shape) in shapes
-    assert isinstance(null_correlation_map(spheres["columns"]["transform"], *lookup.shape), SampledMap)
+    opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
+    spheres = [g for g in opt.param_groups if g["sphere"]]
+    assert {g["transform"].kind for g in spheres} == {"columns", "spectral"}
+    matrices = [p for g in spheres for p in g["params"]]
+    before = [p.detach().clone() for p in matrices]
     torch.manual_seed(5)
-    while not lr_free.checks and lr_free.t < 2000:
-        for p in model.parameters():
-            p.grad = torch.randn_like(p)
-        lr_free.step()
-    (_, statistic, spread), = lr_free.checks
-    assert abs(statistic - 1) < 3 * math.hypot(spread, lr_free.confinement_floor()) and lr_free.t0 is None
+    for p in model.parameters():
+        p.grad = torch.randn_like(p)
+    opt.step()
+    for p, b in zip(matrices, before):
+        assert not torch.equal(p, b)
+        torch.testing.assert_close(p.norm(), b.norm())
 
 
 def _unit_step(groups):

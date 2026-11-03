@@ -38,7 +38,7 @@ def _task(script: str, *args) -> Task:
 def _matrix() -> dict[str, tuple[Task, ...]]:
     out: dict[str, list[Task]] = {name: [] for name in EXPERIMENTS}
     for width in (256, 512, 1024):
-        for group in ("baselines_wide", "radius", "anytime_radius"):
+        for group in ("baselines_wide", "radius"):
             for seed in SEEDS:
                 out["lora"].append(_task("lora_gap", "--width", width, "--depth", 4, "--steps", 1000,
                                          "--variants", group, "--seeds", seed))

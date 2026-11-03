@@ -20,9 +20,6 @@ n^-1/2 rate from `KinksOK` alone ([relu](findings_log.md#2026-11-01--kinksok-alo
 ([universality](findings_log.md#2026-10-31--hidden-matrices-are-universal-vector-like-parameters-are-not)). x* is the lexicographic maximum of the executed stable set at every depth, not the shipped lr
 ([lexicographic](findings_log.md#2026-11-01--the-lexicographic-maximum-does-not-transfer-to-the-shipped-lr)); at α = 1 one trained step forgets the hidden init weights ([forgets](findings_log.md#2026-11-01--at-α--1-one-trained-step-forgets-the-hidden-init-weights-on-joint-widthdepth-rays)).
 
-The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
-shared-minibatch gradients can make its reported aggregate spread too small.
-
 Broadcast parameter gradients use a per-use exact-zero mean when an axis-compatible loss invariance makes that use
 invisible and otherwise a stated, user-overridable Theta(1) loss/data mean; deriving generic nonzero means from loss
 contracts remains open.
@@ -46,10 +43,10 @@ products preserve a capture law only under the explicit joint-independence premi
 For executed SiLU and exact GELU, the reflected Gaussian derivative bracket theorem is at least 1/16 for every real
 shift coefficient. The shipped SiLU/SGD certificate covers eta in [1e-4, 10]; it does not certify every base learning
 rate. The exact-GELU Adam certificate remains conditional on eta at most 1/4.
-Per-group base constants are task statistics, not architecture constants: across architectures they transfer only
-when each transferred value minimises the role-matched group's risk functional, one global scalar repairs them only
-under a common rescale of every role's functional, the gauge cannot change them on the entrywise degree-0 path, and an
-extra group on a role's output mode or an expert's exposure k/N shifts that role's optimum by a predicted amount
+Base constants transfer across architectures only when each transferred value minimises the role-matched group's risk
+functional, one global scalar repairs them only under a common rescale of every role's functional, the gauge cannot
+change them on the entrywise degree-0 path, and an extra group on a role's output mode or an expert's exposure k/N
+shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
@@ -202,7 +199,7 @@ before they are relied on.
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
-- Parameter-free growing position sums and means use their stated CLT initialisation scales; graphs with reachable
+- Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
   backward.
@@ -320,14 +317,6 @@ before they are relied on.
     ∝ n^-½. On the DeepSeek-V4 replica (3 seeds, widths 64-256) one shared lr drifts about -0.8 to -1 octave per
     doubling; the engine's rules drift less than 0.5 (0 at 300 steps, -0.31 at 600: not resolved from 0). V4.1 and K3
     agree qualitatively (coarse grids). Along the experts axis the lr does not move (2026-10-06).
-- **lr-free training.**
-  - Anytime beats Prodigy and AdamG on every task tested (ViT, ResNet, LoRA), by 0.15-1.6 nats.
-  - It is within 0.01-0.04 of the best tuned baseline on ViT and ResNet (ViT at depth 12: -0.003).
-  - Most of the win over Prodigy comes from the HyperP geometry: tuned HyperP beats tuned AdamW by 0.2-0.3.
-  - Against per-length tuned cosine (d_model 128, 3 seeds), the shipped schedule's gap grows with length: -0.001 at 1k
-    to +0.017 at 16k (mean; monotone in 2 of 3 seeds). No constant post-switch level fixes it at α ½ or ⅓. A faster
-    decay from a higher level (α ⅔-0.8, level 2-2.8) is paired-better than shipped at 2k-16k in 3 of 3 seeds (the best arms by ~0.009 at 8k, 0.006-0.009
-    at 16k); its absolute gap to tuned cosine is within seed sd at 4k-8k (2026-10-06).
 - **LR transfer** (3 seeds):
   - HF Llama and timm ViT on CPU, public API, 400 steps, far below TP5's minimum scale (2026-10-31): the optimum
     transfers along width and depth (four gates pass, three noise-limited, close to the limits); with no clipping and
@@ -336,6 +325,8 @@ before they are relied on.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
   - SP drifts as theory predicts.
+- **Geometry** (3 seeds): tuned HyperP beats tuned SP / μP AdamW by ~0.2-0.3 on ViT and ResNet; LoRA is the exception
+  (tuned SP 1.498 vs HyperP 1.593 at width 256).
 - **Disagreements with papers.**
   - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
   - Complete(d)P's batch/token ε √(D/B) holds εη fixed while the noise moves along D; √v ∝ B^-½ with no D factor
@@ -362,10 +353,8 @@ before they are relied on.
     step 2). For a verified scalar product saddle, a caller-supplied constant Jacobian conditionally gives the leading
     crossing coefficient `d / ln(λ)`; amplitude and threshold leave an unknown O(1) intercept. The graph prerequisite
     and Jacobian remain underived (2026-10-22).
-  - The lr-free gap (+0.21 on 2026-10-03; +0.24 against tuned SP in the 2026-10-06 runs) is caused neither by the
-    frozen base nor by A's init.
   - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the
-    cause (A off the sphere matches μP). At width 256 the gap is the O(1) radius / B-lr constant: radius x8 recovers
+    cause (A off the sphere matches μP). At width 256 the shortfall against μP is the O(1) radius / B-lr constant: radius x8 recovers
     μP (2026-10-06; width 1024 untuned, the factor's width dependence open).
 - **Dropout:** a constant rate is maximal, and its effect fades in μP logits and in α = 1 streams.
 
@@ -394,41 +383,24 @@ before they are relied on.
 - **Post-filter-normalised fixed-β transfer remains unsettled in the tested width-16 pure-noise fixture.** Three
   12-pair blocks: batch 4→16 within 1% of the approximate finite-horizon recursion; duration through 16x tokens falls
   0.4-7.2% short, neither explained nor excluded by the map-error band. No valid null for cross-condition residuals yet (findings 2026-10-22).
-- (α ⅔, level 2), chosen at d_model 128, also beats tuned cosine at d_model 512 / 8 blocks (2k-4k, 3 seeds; 8k, one
-  seed): one configuration, not a default yet;
-- the LoRA lr-free fix B lr x8 with level x2 (gap +0.242 → +0.031 at width 256); its width dependence;
 - the nGPT-preset results;
-- per-group lr constants (~0.05 nats; they transfer across width). T11 predicts the step-1 function-space step
-  per class to 0.89-1.18 of measured for Adam at widths 64-512, but no step-1 criterion explains the sweep's
-  constants; the horizon explains the embedding's constant and leaves the vector class unexplained;
+- first-step constants (`step_constants`, T11): the function-space step per class is predicted to 0.89-1.18 of measured
+  for Adam at widths 64-512 (Muon / HyperP hidden 0.70-0.91 at d 64-256);
 - HyperP is the best geometry preset, and the nGPT stream hurts at this scale;
 - calculus-derived lr transfer (Adam / Muon / Shampoo / Lion);
 - depth-coherence magnitudes (blocks' own updates coherent, propagated changes incoherent);
 - "a near-zero embedding init is an lr schedule in disguise", which is likely tied to the pre-fix embedding scale.
 
 **Tested on GPU, mixed** (2026-10-06):
-- **The long-horizon lr-free gap (T6):** the level is a cause only in part, and the best levels sit 1.4-2x *above*
-  DoG's, the opposite of the model's reading; P1 and P4 held qualitatively, P3 not confirmed; the measured local γ falls
-  with T where the model has it rise.
 - **mHC under DeepSeek's gate init** (learned α, 0.01 at every model size, no stated rule; `docs/papers/mhc.md`): the
   engine's `hyper_stream_deviation` reading is an upper bound
   (`upper_only`), not shown attained for a near-identity mixing (inconclusive run); the predictions it feeds changed
   with the executed-Sinkhorn copy rules (findings 2026-10-16 "DeepSeek V4 / V4.1 predictions ...").
-- **Gradient noise scale as the lr-free input (P1.9a):** it does not set the switch time or the level and does not
-  explain per-group constants (Euclidean metric; Muon proxied).
 - **HyperP's lr optimum** drifts slightly negative on every vision task (-0.18 to -0.28 octaves per doubling) for an
   unknown reason.
 
 **Retracted or superseded:**
-- depth dilution K;
-- the confinement detector firing at step 250;
-- the extrapolated-baseline anytime claims;
-- "edge of coherence" exactness;
-- the "injected noise held fixed" reading of anytime (the injected noise grows ~ log t, proved);
-- α = γ as the decay exponent at T ≤ 8000.
-
-Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anytime recipe and their code removed
-(2026-10-04); the findings stand, with restore pointers.
+- depth dilution K.
 
 **Open** (with the work addressing each):
 - **Depth transfer without depth scaling:** hybrid Transformer-SSMs share one LR optimum across depths 4-32, but only
@@ -438,7 +410,6 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - **Trained limits beyond one step with a trained stream / readout:** the rectangular and per-head init theorem
   and one-layer trained limits are proved (T10); T ≥ 2 with a trained stream / readout is done under Adam (ε > 0) for
   the square regime (task 44). Open: the block regime, SGD, GQA / MQA training.
-- **O(1) per-group constants** from the limit (T11).
 - **Adafactor's β₂ clock** (1 − β₂_t = t^-0.8): no memory class expresses it; the factored moment, update clipping and
   relative step are executed (2026-10-29; todo 13).
 - **Uniqueness modulo gauge:** the full quotient theorem remains open; the two-sided form is false (T8).
@@ -446,15 +417,16 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
   remains open (todo P0.8).
 - **Strengthen wave 1's weak results:** HDEPTH for gradient-based training, the attention witnesses, the coefficient
   certificates (T13, T14).
-- **The anytime schedule's decay and level from theory** (T6's model mis-predicts the level's direction), the LoRA
-  radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups (todo P1.7, P1.9a, P2.17a-b).
+- **The LoRA radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups** (todo P2.17a-b).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
+- **Duration exponent:** the tuned cosine-to-0 peak lr falls as T^-0.36 (width 128, T 1k-16k, 2 seeds)
+  where the engine's fixed-horizon rule has T^-1/2; open (todo P1.7,
+  `docs/research/adam_clock_rule.md`).
 - **Rerun the key pre-fix results** with 3 seeds.
 - **Paper conflicts (moved from CLAUDE.md, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
-  derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted; why averaging cannot replace annealing on
-  the hypersphere; Prodigy's d is a running max (an overestimate is permanent; it still needs warmup / schedule).
+  derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted.
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
@@ -546,7 +518,6 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [A symmetric Adam shift does not by itself give the readout coefficient](findings_log.md#2026-10-15--a-symmetric-adam-shift-does-not-by-itself-give-the-readout-coefficient)
 - [The smooth SGD readout bracket is uniform in the shift](findings_log.md#2026-10-15--the-smooth-sgd-readout-bracket-is-uniform-in-the-shift)
 - [Repeated singular values require the continuous divergence weight](findings_log.md#2026-10-22--repeated-singular-values-require-the-continuous-divergence-weight)
-- [Confinement aggregation requires an independence assumption](findings_log.md#2026-10-22--confinement-aggregation-requires-an-independence-assumption)
 - [Broadcast parameter sums use per-use stated means](findings_log.md#2026-10-22--broadcast-parameter-sums-use-per-use-stated-means)
 - [Feedback reachability does not yet imply rule-B failure](findings_log.md#2026-10-22--feedback-reachability-does-not-yet-imply-rule-b-failure)
 - [Step-4 trained-logit slope depends on the base learning rate](findings_log.md#2026-10-22--step-4-trained-logit-slope-depends-on-the-base-learning-rate)
@@ -687,16 +658,15 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [Init coherence reaches unit-gauge forward rules structurally](findings_log.md#2026-10-08--init-coherence-reaches-unit-gauge-forward-rules-structurally)
 - [A norm gain's first Adam step has stable logits, not only stable hidden RMS](findings_log.md#2026-10-07--a-norm-gains-first-adam-step-has-stable-logits-not-only-stable-hidden-rms)
 - [Depthwise convolution is vector-like along channel width](findings_log.md#2026-10-07--depthwise-convolution-is-vector-like-along-channel-width)
-- [Pure-noise walk predictions are functions of shape, not cache history](findings_log.md#2026-10-07--pure-noise-walk-predictions-are-functions-of-shape-not-cache-history)
 - [Router scaling is a fan geometry question; fixed and growing expert counts select different rules](findings_log.md#2026-10-07--router-scaling-is-a-fan-geometry-question-fixed-and-growing-expert-counts-select-different-rules)
 - [Weight-decay equilibrium with momentum: the per-step reading undercounts the radius by the steps' correlation sum](findings_log.md#2026-10-06--weight-decay-equilibrium-with-momentum-the-per-step-reading-undercounts-the-radius-by-the-steps-correlation-sum)
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
-- [GPU validation: anytime level, frontier replicas, LoRA gap, larger GPT, noise scale](findings_log.md#2026-10-06--gpu-validation-anytime-level-frontier-replicas-lora-gap-larger-gpt-noise-scale)
+- [GPU validation: frontier replicas, larger GPT width transfer, LoRA sphere gauge](findings_log.md#2026-10-06--gpu-validation-frontier-replicas-larger-gpt-width-transfer-lora-sphere-gauge)
 - [The master theorem for real transformers: rectangular weights, per-head blocks, trained limits, top-k MoE (cloud task T10)](findings_log.md#2026-10-05--the-master-theorem-for-real-transformers-rectangular-weights-per-head-blocks-trained-limits-top-k-moe-cloud-task-t10)
-- [O(1) constants from the limit: the first step's coefficients are a proved claim family and predict each group's step; no step-1 criterion explains the sweep's per-group lr constants (cloud task T11)](findings_log.md#2026-10-05--o1-constants-from-the-limit-the-first-steps-coefficients-are-a-proved-claim-family-and-predict-each-groups-step-no-step-1-criterion-explains-the-sweeps-per-group-lr-constants-cloud-task-t11)
+- [First-step constants from the limit: the first step's coefficients are a proved claim family and predict each group's step (cloud task T11)](findings_log.md#2026-10-05--first-step-constants-from-the-limit-the-first-steps-coefficients-are-a-proved-claim-family-and-predict-each-groups-step-cloud-task-t11)
 - [Tensor Programs limits for every primitive, the frontier replicas against the limit, attention-probability dropout (cloud task T12)](findings_log.md#2026-10-05--tensor-programs-limits-for-every-primitive-the-frontier-replicas-against-the-limit-attention-probability-dropout-cloud-task-t12)
-- [Repository review: execution-layer bugs fixed, sampled null maps made deterministic](findings_log.md#2026-10-05--repository-review-execution-layer-bugs-fixed-sampled-null-maps-made-deterministic)
+- [Repository review: execution-layer bugs fixed](findings_log.md#2026-10-05--repository-review-execution-layer-bugs-fixed)
 - [Uniqueness, part 2: why the certificates said what they said, the two desiderata as constraints, order independence up to a certified gauge (cloud task T8)](findings_log.md#2026-10-04--uniqueness-part-2-why-the-certificates-said-what-they-said-the-two-desiderata-as-constraints-order-independence-up-to-a-certified-gauge-cloud-task-t8)
 - [The propagation reading is derived: which part of a change is built through a weight's transpose (cloud task T9)](findings_log.md#2026-10-04--the-propagation-reading-is-derived-which-part-of-a-change-is-built-through-a-weights-transpose-cloud-task-t9)
 - [Noise-scale claim, weight-decay principle, codegen, formalization map (PR #3)](findings_log.md#2026-10-04--noise-scale-claim-weight-decay-principle-codegen-formalization-map-pr-3)
@@ -706,48 +676,33 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [Optimizer limits: reuse coherence, singular batches, rank-capped Muon and its regime (cloud task T3)](findings_log.md#2026-10-03--optimizer-limits-reuse-coherence-singular-batches-rank-capped-muon-and-its-regime-cloud-task-t3)
 - [Gaussian constants: the remaining coefficients and accurate quadrature (cloud task T4)](findings_log.md#2026-10-03--gaussian-constants-the-remaining-coefficients-and-accurate-quadrature-cloud-task-t4)
 - [LoRA and pretrained graphs: the limit, A's init, and the frozen-parameter leftovers (cloud task T5)](findings_log.md#2026-10-03--lora-and-pretrained-graphs-the-limit-as-init-and-the-frozen-parameter-leftovers-cloud-task-t5)
-- [Theory of the anytime schedule: averaging power and decay exponent (cloud task T6)](findings_log.md#2026-10-03--theory-of-the-anytime-schedule-averaging-power-and-decay-exponent-cloud-task-t6)
-- [Random-matrix statistics of optimizer updates: SOAP's spread and the confinement detector's null (cloud task T7)](findings_log.md#2026-10-03--random-matrix-statistics-of-optimizer-updates-soaps-spread-and-the-confinement-detectors-null-cloud-task-t7)
+- [Random-matrix statistics of optimizer updates: SOAP's spread (cloud task T7)](findings_log.md#2026-10-03--random-matrix-statistics-of-optimizer-updates-soaps-spread-cloud-task-t7)
 - [Frontier architectures (DeepSeek-V4, DeepSeek-V4.1-Flash, Kimi K3): general primitives, derived rules vs published, coordinate checks](findings_log.md#2026-10-03--frontier-architectures-deepseek-v4-deepseek-v41-flash-kimi-k3-general-primitives-derived-rules-vs-published-coordinate-checks)
 - [Is the derived parameterization unique? The priority order decides two things: hidden-tensor scale and α](findings_log.md#2026-10-03--is-the-derived-parameterization-unique-the-priority-order-decides-two-things-hidden-tensor-scale-and-α)
-- [Cross-architecture queue 2: the LoRA gap is not the frozen base; ViT d12; depth transfer](findings_log.md#2026-10-03--cross-architecture-queue-2-the-lora-gap-is-not-the-frozen-base-vit-d12-depth-transfer)
+- [Cross-architecture queue 2: LoRA under a frozen base; ViT d12; depth transfer](findings_log.md#2026-10-03--cross-architecture-queue-2-lora-under-a-frozen-base-vit-d12-depth-transfer)
 - [Formalization round 5: trained residual / pre-norm / attention theorems, and what they found](findings_log.md#2026-10-03--formalization-round-5-trained-residual--pre-norm--attention-theorems-and-what-they-found)
 - [Formalization round 4: trained-network rule soundness, and what it found about the engine](findings_log.md#2026-10-03--formalization-round-4-trained-network-rule-soundness-and-what-it-found-about-the-engine)
-- [The confinement detector's schedule, derived: it now localises the onset (steps 70-320)](findings_log.md#2026-10-03--the-confinement-detectors-schedule-derived-it-now-localises-the-onset-steps-70-320)
 - [Dropout scaling derived: a constant rate is maximal; its effect fades in muP logits and alpha=1 streams](findings_log.md#2026-10-03--dropout-scaling-derived-a-constant-rate-is-maximal-its-effect-fades-in-mup-logits-and-alpha1-streams)
 - [Correction: the rule-level theorems with growing sizes were vacuous (size convention)](findings_log.md#2026-10-03--correction-the-rule-level-theorems-with-growing-sizes-were-vacuous-size-convention)
-- [The confinement detector's null, derived exactly: calibrated to ~0.05% and the nominal rate](findings_log.md#2026-10-02--the-confinement-detectors-null-derived-exactly-calibrated-to-005-and-the-nominal-rate)
 - [Generality refactor: fixes (registry)](findings_log.md#2026-10-02--generality-refactor-fixes-registry)
 - [SOAP's rank-one conformance failure is floating-point noise above a too-small damping](findings_log.md#2026-10-02--soaps-rank-one-conformance-failure-is-floating-point-noise-above-a-too-small-damping)
 - [Generality refactor: transforms own their semantics; roles from structure](findings_log.md#2026-10-02--generality-refactor-transforms-own-their-semantics-roles-from-structure)
 - [Unrolled maximality order: a stream's change before the block that reads it](findings_log.md#2026-10-02--unrolled-maximality-order-a-streams-change-before-the-block-that-reads-it)
 - [Pretrained frozen parameters; upstream-first order inside a representative block](findings_log.md#2026-10-02--pretrained-frozen-parameters-upstream-first-order-inside-a-representative-block)
 - [Frozen parameters](findings_log.md#2026-10-02--frozen-parameters)
-- [The confinement detector's null is miscalibrated by ~0.4%: false triggers ~6.5x too often](findings_log.md#2026-10-02--the-confinement-detectors-null-is-miscalibrated-by-04-false-triggers-65x-too-often)
 - [Two unstated assumptions found by formalization: spread attention and a flat update spectrum](findings_log.md#2026-10-02--two-unstated-assumptions-found-by-formalization-spread-attention-and-a-flat-update-spectrum)
-- [Cross-architecture validation (first results) and the measured duration exponent gamma](findings_log.md#2026-10-02--cross-architecture-validation-first-results-and-the-measured-duration-exponent-gamma)
+- [Cross-architecture validation (first results): tuned arms, lr transfer along width, and the measured duration exponent gamma](findings_log.md#2026-10-02--cross-architecture-validation-first-results-tuned-arms-lr-transfer-along-width-and-the-measured-duration-exponent-gamma)
 - [Tensor Programs limit: the engine's exponents hold; weight reuse breaks init independence](findings_log.md#2026-10-01--tensor-programs-limit-the-engines-exponents-hold-weight-reuse-breaks-init-independence)
 - [Generality refactor: fixes (executors)](findings_log.md#2026-10-01--generality-refactor-fixes-executors)
 - [Formal verification round 2: rule fixes, rule findings, L3 / L4 results](findings_log.md#2026-10-01--formal-verification-round-2-rule-fixes-rule-findings-l3--l4-results)
-- [Anytime decay exponent: the noisy-quadratic prediction (alpha = gamma ~ 1/3) is falsified](findings_log.md#2026-10-01--anytime-decay-exponent-the-noisy-quadratic-prediction-alpha--gamma--13-is-falsified)
-- [Hardening: conformance tests, fixes they found, an honest confinement detector, Lean proofs](findings_log.md#2026-10-01--hardening-conformance-tests-fixes-they-found-an-honest-confinement-detector-lean-proofs)
+- [Hardening: conformance tests, fixes they found, Lean proofs](findings_log.md#2026-10-01--hardening-conformance-tests-fixes-they-found-lean-proofs)
 - [Audit: mistakes in the theory and confounds in recent findings](findings_log.md#2026-10-01--audit-mistakes-in-the-theory-and-confounds-in-recent-findings)
-- [Duration-free lr-free training matches cosine tuned for each length](findings_log.md#2026-10-01--duration-free-lr-free-training-matches-cosine-tuned-for-each-length) (refined 2026-10-06: the gap grows with length)
-- [Confinement schedule: lr-free and anytime, beats the curvature recipe; its clock is not tau_r (superseded: see "2026-10-03 — The confinement detector's schedule, derived")](findings_log.md#2026-10-01--confinement-schedule-lr-free-and-anytime-beats-the-curvature-recipe-its-clock-is-not-tau_r-superseded-see-2026-10-03--the-confinement-detectors-schedule-derived) *(superseded)*
-- [Angular rate: no drift signal, but a precise confinement signal (superseded: see "2026-10-02 — The confinement detector's null, derived exactly")](findings_log.md#2026-10-01--angular-rate-no-drift-signal-but-a-precise-confinement-signal-superseded-see-2026-10-02--the-confinement-detectors-null-derived-exactly) *(superseded)*
 - [SOAP's drift explained by a measured spread; the derived rule transfers](findings_log.md#2026-10-01--soaps-drift-explained-by-a-measured-spread-the-derived-rule-transfers)
-- [Schedule-free on the sphere: the sphere helps cosine, not schedule-free (superseded: see "2026-10-03 — The confinement detector's schedule, derived")](findings_log.md#2026-10-01--schedule-free-on-the-sphere-the-sphere-helps-cosine-not-schedule-free-superseded-see-2026-10-03--the-confinement-detectors-schedule-derived) *(superseded)*
-- [Curvature feedback at depth: measuring sooner does not help (superseded: see "2026-10-03 — The confinement detector's schedule, derived")](findings_log.md#2026-10-01--curvature-feedback-at-depth-measuring-sooner-does-not-help-superseded-see-2026-10-03--the-confinement-detectors-schedule-derived) *(superseded)*
 - [Calculus-derived rules transfer in training: Adam, Muon, Shampoo, Lion; SOAP drifts](findings_log.md#2026-10-01--calculus-derived-rules-transfer-in-training-adam-muon-shampoo-lion-soap-drifts)
 - [Optimizer calculus: any preconditioner's rules from its gradient transform](findings_log.md#2026-10-01--optimizer-calculus-any-preconditioners-rules-from-its-gradient-transform)
-- [Schedule-free on the hypersphere + angle estimator: lr-free within 0.03 of tuned cosine (superseded: see "2026-10-03 — The confinement detector's schedule, derived")](findings_log.md#2026-10-01--schedule-free-on-the-hypersphere--angle-estimator-lr-free-within-003-of-tuned-cosine-superseded-see-2026-10-03--the-confinement-detectors-schedule-derived) *(superseded)*
-- [The best angle sits at the "edge of coherence": displacement ~ sqrt(tau) eta sqrt(T) (superseded: see "2026-10-01 — Audit", item 9, and "2026-10-03 — Theory of the anytime schedule")](findings_log.md#2026-09-30--the-best-angle-sits-at-the-edge-of-coherence-displacement--sqrttau-eta-sqrtt-superseded-see-2026-10-01--audit-item-9-and-2026-10-03--theory-of-the-anytime-schedule) *(superseded)*
 - [Geometry presets on a modern transformer: all transfer; HyperP best; nGPT stream hurts here](findings_log.md#2026-09-30--geometry-presets-on-a-modern-transformer-all-transfer-hyperp-best-ngpt-stream-hurts-here)
 - [Unit-scaling constants derived: init statistics predicted layer by layer](findings_log.md#2026-09-30--unit-scaling-constants-derived-init-statistics-predicted-layer-by-layer)
 - [A near-zero embedding init is an lr schedule in disguise (all of ArchScale's gain)](findings_log.md#2026-09-30--a-near-zero-embedding-init-is-an-lr-schedule-in-disguise-all-of-archscales-gain)
-- [Equal per-step relative change does not set the constants, on the sphere either](findings_log.md#2026-09-30--equal-per-step-relative-change-does-not-set-the-constants-on-the-sphere-either)
-- [Hypersphere optimizers collapse most per-group lr constants](findings_log.md#2026-09-30--hypersphere-optimizers-collapse-most-per-group-lr-constants)
-- [Per-group lr constants matter (~0.05 nats) and transfer across width](findings_log.md#2026-09-30--per-group-lr-constants-matter-005-nats-and-transfer-across-width)
 - [Correction: blocks' own updates DO add coherently over depth; no dilution K](findings_log.md#2026-09-30--correction-blocks-own-updates-do-add-coherently-over-depth-no-dilution-k)
 - [HDiT's P_eff saturates with width: muP's 1/n is asymptotically right for Adam](findings_log.md#2026-09-30--hdits-p_eff-saturates-with-width-mups-1n-is-asymptotically-right-for-adam)
 - [(Superseded above) Depth coherence has its own dilution K ~ 20-50; alpha = min(L^-1/2, sqrt(K)/L)](findings_log.md#2026-09-30--superseded-above-depth-coherence-has-its-own-dilution-k--20-50-alpha--minl-12-sqrtkl) *(superseded)*
@@ -759,8 +714,6 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [HDiT: per-stack depth axes, and shared conditioning couples them](findings_log.md#2026-09-30--hdit-per-stack-depth-axes-and-shared-conditioning-couples-them)
 - [LR transfer on a real model, rules traced by the frontend](findings_log.md#2026-09-30--lr-transfer-on-a-real-model-rules-traced-by-the-frontend)
 - [Correction: single-seed loss comparisons at this scale are within noise](findings_log.md#2026-09-30--correction-single-seed-loss-comparisons-at-this-scale-are-within-noise)
-- [Per-step feature change is not a good lr-free target](findings_log.md#2026-09-30--per-step-feature-change-is-not-a-good-lr-free-target)
-- [Prodigy in engine coordinates: d becomes width-invariant; its level is the gap](findings_log.md#2026-09-30--prodigy-in-engine-coordinates-d-becomes-width-invariant-its-level-is-the-gap)
 - [Batch-size validation: the sweep sat at the noise/signal crossover](findings_log.md#2026-09-30--batch-size-validation-the-sweep-sat-at-the-noisesignal-crossover)
 - [Hypersphere optimizers: update spectrum decides the rule; HyperP's LM head](findings_log.md#2026-09-30--hypersphere-optimizers-update-spectrum-decides-the-rule-hyperps-lm-head)
 - [Why unit-scaled attention needs a norm (muS), derived](findings_log.md#2026-09-30--why-unit-scaled-attention-needs-a-norm-mus-derived)

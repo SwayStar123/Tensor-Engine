@@ -9,7 +9,7 @@ The three are independent choices, and any combination is derived by the engine:
 * ``optimizer``: an engine optimizer descriptor. Hypersphere optimizers are `calculus.Assignment`s (data
   below): predicates on each parameter's geometry (`param_geometry`: which fans grow, the input's norm) give it
   an optimizer and optionally a `Manifold`, the sphere it stays on at its init radius: per matrix (HyperP) or
-  per row (engine nGPT interpretation), with a normalised step (lr is an angle, HyperP) or the transform's raw step (nGPT).
+  per row (engine nGPT interpretation), with a normalised step (lr is a relative step, HyperP) or the transform's raw step (nGPT).
 * ``gauge``: where scale lives. "mup" puts it in init stds; "unit" (unit scaling, u-muP) keeps every
   stored weight at unit scale and moves scale into forward multipliers, so an Adam lr acts as a
   relative step at init. On a sphere the dynamics do not depend on the gauge.
@@ -26,7 +26,7 @@ from .param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, has_gro
 from .update_norms import Balanced, UnitRMS
 from .parameterize import Gauge, MultiplierFree, UnitInit
 
-SPHERE = Manifold()                                   # per-matrix sphere, normalised steps (lr is an angle)
+SPHERE = Manifold()                                   # per-matrix sphere, normalised steps (lr is a relative step)
 ROW_SPHERE_RAW = Manifold(per="row", step="raw")      # every row on its sphere, raw steps then retraction
 
 # HyperP (ArchScale): vectors and embeddings Adam, hidden matrices MuonH, head AdamH
