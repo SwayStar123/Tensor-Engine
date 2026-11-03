@@ -309,6 +309,7 @@ def test_ordinary_prediction_honours_the_arms_init_where_the_trace_reads_a_zero(
         0.0 if name == "out.weight" else ordinary_init_std(cfg, shapes, name, parameter)))
     _, zeroed = predicted(cfg)
     assert zeroed.graph.params["out.weight"].zero_init is True and zeroed.forward[logits] != derivation.forward[logits]
+    assert arms._engine(cfg)[0].graph.params["out.weight"].zero_init is False    # the cached trace is not mutated
 
 
 def test_ordinary_scales_reject_an_init_zero_at_some_sizes_only(monkeypatch):

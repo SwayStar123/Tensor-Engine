@@ -277,6 +277,7 @@ def main():
                 "arch": args.arch,
                 "widths": widths,
                 "steps": args.steps,
+                "gated": gated,
                 "criteria": rows,
                 "issues": issues,
                 "conformance_failures": failures,

@@ -437,12 +437,14 @@ STAGE_VARIANTS = {"2": "small", "3": "medium"}
 
 
 def _coord_passed(result):
-    """A coord JSON passes only with rows of both quantities for every arm, all passing: an incomplete file is a failed
-    run (coord does not rerun over an existing output), not a missing one."""
+    """A coord JSON passes only with a passing row for every arm, quantity and gated tensor: an incomplete file is a
+    failed run (coord does not rerun over an existing output), not a missing one."""
     rows = result.get("criteria", [])
-    covered = {(row.get("arm"), row.get("quantity")) for row in rows}
+    gated = result.get("gated", {})
+    covered = {(row.get("arm"), row.get("quantity"), row.get("tensor")) for row in rows}
+    required = {(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated.get(arm, ())}
     return (result.get("passed") is True and result.get("conformance_failures") == []
-            and covered >= {(arm, quantity) for arm in ARMS for quantity in QUANTITIES}
+            and all(gated.get(arm) for arm in ARMS) and covered >= required
             and all(row.get("passed") is True for row in rows))
 
 

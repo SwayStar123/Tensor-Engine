@@ -514,7 +514,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   construction (CPU, 1 seed: init slope −0.50 for both, −0.35 to −0.46 after 3 steps, the init part still dominating).
   Options: (a) gate the logits' change since init, RMS(logits_t − logits_0), which Table 3 makes Θ(1), instead of
   the logits themselves; (b) zero-init the output layer in both arms (TP5's recommendation; an arm change).
-  Recommendation: (a).
+  Recommendation: (a). Resolved 2026-11-03 (below): the gate compares with the engine's derived exponents.
 - 2026-10-30: implementation of the grid rules, as written above: a diverged run is loss = ∞ and never the minimum, so
   it neither stops the ladder nor triggers an edge extension; whether a curve extends is decided from its 7 grid
   points, so it extends at most once (the code had re-decided from the extended curve).
@@ -527,7 +527,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   finite neighbours (gate 2.5's anchor; the location stays the seed-averaged parabola); a variant's runs are identified
   by shape and tokens only, so 1b.2 adjustments between SMALL and MEDIUM keep the shared P, D and X results. Gate 2.3
   reads FAIL (the code crashed) when tuned SP diverged at every seed-1 target grid point (no baseline): open for
-  the user to confirm.
+  the user to confirm (confirmed 2026-11-03).
 - 2026-10-31, before any stage ran: the σ_init law in "Where σ comes from" now carries the measured n^-0.38 (σ² ∝
   n^-0.76) instead of n^-½, says the rate after init is assumed, and marks the gate 1a.3 fp32-escape prediction
   unmeasured at release widths. Changes no arm, gate, grid or seed count.
