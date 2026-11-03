@@ -36,7 +36,7 @@ macro "bridge" sp:ident : tactic => `(tactic| (
     List.nil_append, params]
   simp only [List.getD_cons_zero, List.getD_cons_succ, cInt, qInt, dInt, innerV, outerInt, rhoInt, s11Int, tauInt, epsInt, tiltW, tiltD, tiltB, tiltXi,
     tiltZeta, mixC, mixC2, rawV0, rowMu, rowJ, rowV, rowA, colK0Int, colKhInt, colMBInt, colMNInt, colGInt, colMean, colScale, colU1,
-    rawOmega, finInt, List.map_cons, List.map_nil, mixG, mixM, mixGj, mixR, Fin.sum_univ_three, mixK, mixW,
+    rawOmega, finInt, mixG, mixM, mixGj, mixR, Fin.sum_univ_three, mixK, mixW,
     Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_two, Matrix.head_cons, Matrix.tail_cons, d,
     gaussianPDFReal, NNReal.coe_one, sub_zero, mul_one, div_eq_mul_inv, ← inv_pow]
   push_cast
@@ -67,8 +67,12 @@ theorem computes_row (ρ : ℕ → ℝ) :
 
 set_option maxHeartbeats 0 in
 theorem computes_col (ρ : ℕ → ℝ) :
-    colSplit.Computes2 ρ (List.map (fun g w => g (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4) (ρ 6) (ρ 7) (ρ 8) (ρ 9) (ρ 10) w.1 w.2)
-      [colK0Int, colKhInt, colMBInt, colMNInt, colGInt]) :=
+    colSplit.Computes2 ρ
+      [fun w => colK0Int (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4) (ρ 6) (ρ 7) (ρ 8) (ρ 9) (ρ 10) w.1 w.2,
+        fun w => colKhInt (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4) (ρ 6) (ρ 7) (ρ 8) (ρ 9) (ρ 10) w.1 w.2,
+        fun w => colMBInt (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4) (ρ 6) (ρ 7) (ρ 8) (ρ 9) (ρ 10) w.1 w.2,
+        fun w => colMNInt (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4) (ρ 6) (ρ 7) (ρ 8) (ρ 9) (ρ 10) w.1 w.2,
+        fun w => colGInt (ρ 0) (ρ 1) (ρ 2) (ρ 3) (ρ 4) (ρ 6) (ρ 7) (ρ 8) (ρ 9) (ρ 10) w.1 w.2] :=
   forall₂_of_forall fun x => forall₂_of_forall fun y => by bridge colSplit
 
 set_option maxHeartbeats 0 in
