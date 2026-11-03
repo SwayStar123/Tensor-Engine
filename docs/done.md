@@ -25,13 +25,15 @@
   finite-dimensional real inner product space, dimension-free constants): Var f ≤ K² for K-Lipschitz f, ‖f − Ef‖_q ≤
   (q/2)K for even q, the restricted-event bound ‖1_S(f − E[f|S])‖_q ≤ (q/2 + P(S)^(-1/2))K for f Lipschitz on S
   only (round C's form), and the attaining witness K⟨e, x⟩ (`claims/vardim_poincare.py`). No engine rule reads them.
+- **TP limit at real base sizes (2026-11-02).** A growing dim's base size may be any positive real, so `LimitModel` runs
+  irrational ratios; transposed-then-forward reuse (`shared=`) already worked (`tests/test_tp_transpose_reuse.py`).
 - **Task 56 real-ratio limit (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: for Lipschitz
   moment-free programs and Lipschitz tests the class average converges to E ψ(Z_ρ) under the real-ratio Z_VarDim
   recursion (`netsor_master_vardim_real_deg1_test`, claim `cdc_master_real_ratios`): the limit exists via the exact
   `VardimReal.execute` ↔ `Blocks.bvars` bridge, commensurate limits equal the recursion at their profiles, and
   ρ ↦ E ψ(Z_ρ) is continuous through rank changes. The Lean witness limit (`tanh_real_ratio_limit`) is proved positive
-  and ratio-dependent. The engine test compares `GaussianMatrix` at ratio ρ = (√2, 1) (float 1/√2), against a Python
-  transcription of the claim's recursion at the same ratio; three-instruction program, both classes.
+  and ratio-dependent. The engine test runs the three-instruction program as an engine graph through `LimitModel` at
+  base sizes (√2, 1) and (1, 1) against a Python transcription of the claim's recursion at each ratio, both classes.
 - **Task 41: universality beyond Gaussian init (2026-10-31; findings too).** Hidden n×n matrices i.i.d. from a
   standardised law (PyTorch's uniform, Rademacher, truncated normal) have the Gaussian init's limit: general NETSOR⊤
   with transposes for smooth φ (Lean: tanh; every moment finite) and Lipschitz φ incl. relu (sub-Gaussian), at every test
