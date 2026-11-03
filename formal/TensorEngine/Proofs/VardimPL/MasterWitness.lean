@@ -31,9 +31,6 @@ theorem gegluSpec_not_lipschitz (L : ℝ) : ¬ LipschitzProgram gegluSpec 5 L :=
     rw [Gelu.gelu_eq]
     nlinarith) L
 
-private theorem continuous_of_lip {f : ℝ → ℝ} (hl : ∀ x y, |f x - f y| ≤ 2 * |x - y|) : Continuous f :=
-  (LipschitzWith.of_dist_le_mul (K := 2) fun x y => by simpa [Real.dist_eq] using hl x y).continuous
-
 section Limit
 
 variable {f : ℝ → ℝ} (hb : ∀ x, |f x| ≤ |x|) (hl : ∀ x y, |f x - f y| ≤ 2 * |x - y|) {ρ : Bool → ℝ}
@@ -81,11 +78,13 @@ private theorem input_three (h : ℕ → ℝ) : ((gluSpec f).stage ρ 3).input (
 
 /-- The reverse history of `h³` is `h⁰ = W 1`, whose cross moment E[ĥ⁰ f(ĥ⁰) ĥ¹] vanishes: no correction. -/
 private theorem coefVec_three : ((gluSpec f).stage ρ 3).coefVec (gluSpec f) ρ 3 = 0 := by
+  have hc : Continuous f :=
+    (LipschitzWith.of_dist_le_mul (K := 2) fun x y => by simpa [Real.dist_eq] using hl x y).continuous
   have hb : ((gluSpec f).stage ρ 3).cross (gluSpec f) 3 = 0 := funext fun i => by
     fin_cases i
     · simp only [Stage.cross, input_three, ← mul_assoc]
       rw [expect_three hb hl hρ (F₀ := fun x => x * f x) (F₁ := fun x => x)
-        (continuous_id.mul (continuous_of_lip hl)) continuous_id]
+        (continuous_id.mul hc) continuous_id]
       simp
     all_goals simp [Stage.cross, Spec.reverse, gluSpec]
   simp [Stage.coefVec, hb]
@@ -94,6 +93,8 @@ private theorem coefVec_three : ((gluSpec f).stage ρ 3).coefVec (gluSpec f) ρ 
 theorem gluSpec_realLimit :
     (gluSpec f).realLimit (T := 5) ρ false (fun u => u 3 * u 3) =
       ρ true / ρ false * ∫ x, f x ^ 2 ∂gaussianReal 0 1 := by
+  have hc : Continuous f :=
+    (LipschitzWith.of_dist_le_mul (K := 2) fun x y => by simpa [Real.dist_eq] using hl x y).continuous
   have hS := (gluSpec f).stage_posSemidef ρ (gluSpec_pl hb hl) hρ le_rfl
   have hrow : ∀ h : EuclideanSpace ℝ (Fin 5), (gluSpec f).realRow ρ 5 false h 3 = h 3 := fun h => by
     simp [Spec.realRow, Spec.row, (gluSpec f).stage_coef_of_le ρ (k := 4) (by norm_num : 4 ≤ 5)
@@ -105,7 +106,7 @@ theorem gluSpec_realLimit :
     change ((gluSpec f).stage ρ (3 + 1)).cov 3 3 = _
     rw [Spec.stage_succ_cov_new _ _ 3 (Or.inl ⟨rfl, le_rfl⟩)]
     simp_rw [input_three, show ∀ x y : ℝ, f x * y * (f x * y) = f x ^ 2 * y ^ 2 from fun _ _ => by ring]
-    rw [expect_three hb hl hρ (F₀ := fun x => f x ^ 2) (F₁ := fun x => x ^ 2) ((continuous_of_lip hl).pow 2)
+    rw [expect_three hb hl hρ (F₀ := fun x => f x ^ 2) (F₁ := fun x => x ^ 2) (hc.pow 2)
       (continuous_pow 2),
       integral_sq_gaussianReal_zero]
     simp [Spec.sameClass, Spec.hatScale, Spec.inputClass, gluSpec]
@@ -126,9 +127,11 @@ theorem gluSpec_real_ratio_limit {f : ℝ → ℝ} (hb : ∀ x, |f x| ≤ |x|) (
       0 < (gluSpec f).realLimit (T := 5) tanhRatio false (fun u => u 3 * u 3) ∧
       (gluSpec f).realLimit (T := 5) (fun _ => 1) false (fun u => u 3 * u 3) =
         Real.sqrt 2 * (gluSpec f).realLimit (T := 5) tanhRatio false (fun u => u 3 * u 3) := by
+  have hc : Continuous f :=
+    (LipschitzWith.of_dist_le_mul (K := 2) fun x y => by simpa [Real.dist_eq] using hl x y).continuous
   have hint : Integrable (fun x => f x ^ 2) (gaussianReal 0 1) := by
     refine ((memLp_id_gaussianReal 2).integrable_sq).mono ?_ (.of_forall fun x => ?_)
-    · exact ((continuous_of_lip hl).pow 2).aestronglyMeasurable
+    · exact (hc.pow 2).aestronglyMeasurable
     · simp only [Real.norm_eq_abs, id, abs_pow, sq_abs]
       exact sq_le_sq.2 (hb x)
   have hpos : 0 < ∫ x, f x ^ 2 ∂gaussianReal 0 1 := by

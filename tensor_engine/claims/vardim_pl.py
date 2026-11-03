@@ -188,7 +188,8 @@ NETSOR_MASTER_VARDIM_REAL_PL = Claim(
         "psi(Z_rho) is continuous at rho. Proof: clip every argument at K (the clipped program is l1-Lipschitz, the "
         "clipped test degree-1 pseudo-Lipschitz, so cdc_master_real_ratios applies), the clipping error is O(1/K) in "
         "L1 uniformly over balanced widths (truncation_l1, from uniform_moments_pl), the clipped limits converge "
-        "(vardim_pl_law_stability), epsilon/3 split. NOT covered: scalar instructions or moment feedback into "
+        "(vardim_pl_law_stability), epsilon/3 split. NOT covered: convergence in probability only (not L^r), scalar "
+        "instructions or moment feedback into "
         "nonlinearities (so no RMSNorm / LayerNorm), initial arrays (the first input is a constant), uniform "
         "moments with moment feedback (open)."),
     terms=(),
@@ -276,8 +277,9 @@ PL_MASTER_WITNESSES = Claim(
         "netsor_master_vardim_real_pl applies to the SwiGLU-type program of pl_witness_moments and to its GEGLU "
         "twin (same wiring, GELU(a) b): both are pseudo-Lipschitz of degree 1 (L = 2) and the GEGLU one is "
         "Lipschitz for no constant (degree 0 fails, so cdc_master_real_ratios does not apply). At the irrational "
-        "ratios (sqrt 2, 1) (model class false at sqrt 2, hidden class true at 1) with product tests u_j u_l (the energy for j = l) "
-        "the class averages converge in probability to the real-ratio limit, which is continuous in the ratios. "
+        "ratios (sqrt 2, 1) (model class false at sqrt 2, hidden class true at 1) with product tests u_j u_l "
+        "(the energy for j = l) the class averages converge in probability to the real-ratio limit, which is "
+        "continuous in the ratios. "
         "Hence the headline is satisfiable and its hypotheses are met by programs with W^T reuse. The limits are "
         "nondegenerate and ratio-dependent: the class-false energy of h3 = W^T(f(h0) h1) is (rho_true / rho_false) "
         "E[f(g)^2] (the transpose's correction vanishes since E[g0 f(g0)] E[g1] = 0), i.e. E[f(g)^2] / sqrt 2 > 0 at "

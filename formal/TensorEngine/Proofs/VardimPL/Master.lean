@@ -55,7 +55,7 @@ theorem cvp_of_l1_truncation
     (htr : ∀ K : ℕ, 1 ≤ K → ∀ᶠ m in atTop,
       Integrable (fun ω => |A m ω - AK K m ω|) (μ m) ∧ ∫ ω, |A m ω - AK K m ω| ∂μ m ≤ Ctr / K)
     (hK : ∀ K : ℕ, 1 ≤ K → CvP μ (AK K) (ℓK K))
-        (hbias : ∀ K : ℕ, 1 ≤ K → |ℓK K - ℓ| ≤ Ctr / K) :
+    (hbias : ∀ K : ℕ, 1 ≤ K → |ℓK K - ℓ| ≤ Ctr / K) :
     CvP μ A ℓ := by
   intro ε hε
   rw [ENNReal.tendsto_nhds_zero]
@@ -173,16 +173,15 @@ theorem tendsto_comp_clip {k : ℕ} {β : Type*} [TopologicalSpace β] (g : (Fin
 /-- p7c Theorem `netsor_master_vardim_real_pseudoLipschitz` (9.1)–(9.2). -/
 theorem netsor_master_vardim_real_pl {C : Type} [DecidableEq C] [Fintype C] (S : Spec C) {T : ℕ} {L Lψ : ℝ}
     {p pψ : ℕ} (P : PLProgram S T L p) (c : C) (ψ : (Fin T → ℝ) → ℝ)
-        (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ)
-        (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :
+    (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ)
+    (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :
     CvP (fun m => law S (n m)) (fun m W => empiricalAverage S (n m) (execute S (n m) W T) c ψ)
-        (S.realLimit ρ c ψ) ∧
+      (S.realLimit ρ c ψ) ∧
       ContinuousAt (fun ρ' => S.realLimit ρ' c ψ) ρ := by
   refine ⟨?_, S.realLimit_pl_continuousAt P c ψ hψ ρ hρ⟩
   obtain ⟨R, hR⟩ := eventually_balanced hρ hn
-  obtain ⟨Ctr, hCtr⟩ := truncation_l1 S (R := R) P (fun k hk => single_le_sum
-    (f := fun k => |S.σ k * S.φ k 0 0|) (fun _ _ => abs_nonneg _) (mem_range.2 hk)) hψ
+  obtain ⟨B, -, hB⟩ := exists_bias_bound S T
+  obtain ⟨Ctr, hCtr⟩ := truncation_l1 S (R := R) P hB hψ
   have hℓ := S.realLimit_pl_stability (fun K => (S.clipped K).φ) P (fun K => P.clip_pl K.cast_nonneg)
     (fun k _ => tendsto_comp_clip _) (fun K => clipTest K ψ) ψ
     (fun K => pseudoLipschitz_comp_clip hψ.abs_const (abs_nonneg _) K.cast_nonneg) (tendsto_comp_clip ψ)

@@ -51,7 +51,8 @@ end Profile
 variable [DecidableEq C] (S : Spec C)
 
 /-- **Variable-dimension master theorem at real ratios.** For widths n_c(m) / m → ρ_c > 0 the class average of a
-    degree-1 pseudo-Lipschitz test converges in probability to E ψ(Z_ρ), continuous in ρ (`realLimit_pl_continuousAt`). -/
+    degree-1 pseudo-Lipschitz test converges in probability to E ψ(Z_ρ), continuous in ρ
+    (`realLimit_pl_continuousAt`). -/
 theorem netsor_master_vardim_real_deg1_test [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) {T : ℕ} {L Lψ : ℝ}
     (P : LipschitzProgram S T L) (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ 1)
     (n : ℕ → C → ℕ) (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :

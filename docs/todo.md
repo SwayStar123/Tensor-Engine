@@ -223,7 +223,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      degree-1 pseudo-Lipschitz tests (energy x²), with pseudo-Lipschitz moment feedback by freezing (`cdc_master_real_ratios`,
      `cdc_plus_master_real_ratios`). Done (p7c round D, `claims/vardim_pl.py`):
      moment-free programs with pseudo-Lipschitz φ of any degree and tests of any degree at real ratios, with
-     continuity in ρ (`netsor_master_vardim_real_pl`; SwiGLU/GEGLU witnesses at (√2, 1)). Open: uniform moments with
+     continuity in ρ (`netsor_master_vardim_real_pl`; SwiGLU/GEGLU witnesses at (√2, 1)). Open: Lʳ convergence (only in
+     probability proved); uniform moments with
      moment feedback (RMSNorm without ε, degree > 1 tests combined with feedback): `Energy`'s estimates,
      `continuous_execute` and `Clip`'s defect must carry the moment channel (|μ| bounded on the operator event,
      W-Lipschitz moments, clipped moment arguments); freezing gives only the frozen program's moments. Inputs with

@@ -60,14 +60,6 @@ theorem clipTest_sub_le {T : ℕ} {Lψ : ℝ} {pψ : ℕ} {ψ : (Fin T → ℝ) 
 
 variable {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {N : C → ℕ}
 
-/-- Cauchy–Schwarz: `Σ |v_i| ≤ √n ‖v‖`. -/
-private theorem sum_abs_le_sqrt {n : ℕ} (v : Vec n) : ∑ i, |v i| ≤ Real.sqrt n * ‖v‖ := by
-  have h := sq_sum_le_card_mul_sum_sq (s := (univ : Finset (Fin n))) (f := fun i => |v i|)
-  simp only [sq_abs, card_univ, Fintype.card_fin] at h
-  rw [EuclideanSpace.norm_eq, ← Real.sqrt_mul (Nat.cast_nonneg n)]
-  refine (le_abs_self _).trans (Real.abs_le_sqrt ?_)
-  simpa [Real.norm_eq_abs, sq_abs] using h
-
 /-- The `m`-th power class average of a history column is at most the instruction's empirical moment. -/
 private theorem pow_avg_le (W : WIdx S N → ℝ) (c : C) (j : Fin T) {m : ℕ} (hm : m ≠ 0) :
     (∑ i : Fin (N c), |history S c (execute S N W T) i j| ^ m) / N c ≤ empMoment S N W j m := by
@@ -93,7 +85,7 @@ private theorem gap_avg_le (W : WIdx S N → ℝ) (K : ℝ) (c : C) (j : Fin T) 
     · simp [h0, hg]
     · have hn' : (0 : ℝ) < n := by exact_mod_cast hn
       set d : Vec n := outVec S N W j - (show Vec n from outVec (S.clipped K) N W j)
-      have h := sum_abs_le_sqrt d
+      have h := sum_abs_le_sqrt_mul_norm d
       have hsum : ∑ i : Fin n, |history S (S.outputClass j) (execute S N W T) i j -
           history (S.clipped K) (S.outputClass j) (execute (S.clipped K) N W T) i j| = ∑ i, |d i| :=
         sum_congr rfl fun i _ => by

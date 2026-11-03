@@ -652,10 +652,9 @@ theorem Spec.realLimit_pl_stability {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
     (ψs : ℕ → (Fin T → ℝ) → ℝ) (ψ : (Fin T → ℝ) → ℝ)
     (hψs : ∀ j, Limits.PseudoLipschitz (ψs j) Lψ pψ) (hψ : ∀ x, Tendsto (fun j => ψs j x) atTop (𝓝 (ψ x)))
     {ρs : ℕ → C → ℝ} {ρ : C → ℝ} (hρs : ∀ j c, 0 < ρs j c) (hρ : ∀ c, 0 < ρ c)
-        (hlim : Tendsto ρs atTop (𝓝 ρ))
-    (c : C) :
+    (hlim : Tendsto ρs atTop (𝓝 ρ)) (c : C) :
     Tendsto (fun j => ({ S with φ := φs j } : Spec C).realLimit (ρs j) c (ψs j)) atTop
-        (𝓝 (S.realLimit ρ c ψ)) := by
+      (𝓝 (S.realLimit ρ c ψ)) := by
   obtain ⟨B, hB, hb, hb₀⟩ := exists_bias_bound_of_tendsto S φs fun k hk => hφ k hk 0
   obtain ⟨Bψ, -, hψb, -⟩ := exists_abs_le_of_tendsto (hψ 0)
   exact Spec.Stable.realLimit_tendsto ⟨P, Ps, hφ, hρs, hρ, hlim, hB, hb, hb₀⟩ c hψs hψb hψ
@@ -663,7 +662,7 @@ theorem Spec.realLimit_pl_stability {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
 /-- ρ ↦ E ψ(Z_ρ) is continuous at every positive ρ₀ for a pseudo-Lipschitz program and test. -/
 theorem Spec.realLimit_pl_continuousAt [Fintype C] {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : PLProgram S T L p)
     (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ρ₀ : C → ℝ)
-        (hρ₀ : ∀ c, 0 < ρ₀ c) :
+    (hρ₀ : ∀ c, 0 < ρ₀ c) :
     ContinuousAt (fun ρ => S.realLimit ρ c ψ) ρ₀ := by
   rw [ContinuousAt, tendsto_nhds_iff_seq_tendsto]
   intro u hu
