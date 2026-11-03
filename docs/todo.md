@@ -266,6 +266,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      `Orthogonal(rank="auto")` reads it as rank one: align the two. Inputs from a fixed-size set (vocab < width
      feeding a matrix) cap the rank too, unmodelled. `Grafted(..., Kronecker())`'s norm equivalence rests on
      rank Θ(1) (Qiu et al.), unstated;
+     (f) a traced nonzero constant init ("const") on a parameter with a growing fan-in is scaled with the zero-mean
+     init exponent, like the kept inits `init_plan` now refuses: refuse it too, or derive the coherent rule;
    - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
      limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
      and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch
