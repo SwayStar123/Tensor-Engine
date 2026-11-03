@@ -49,10 +49,9 @@ constraints and assumptions and computes backward (gradient) scales.
 """
 from __future__ import annotations
 
-from contextlib import ExitStack
 from contextvars import ContextVar
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
 import itertools
@@ -65,7 +64,7 @@ import numpy as np
 from . import copies, primitives, rule_memo, rules
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
-                         violates as _violates)
+                         split_groups, violates as _violates)
 from .claims.core import claim_terms_used, claims_used
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
@@ -76,7 +75,7 @@ from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mo
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
-from .lp import TOL, FeasibleRows, adjusted, exact_dual, farkas_support, infeasibility_witness, rational_point
+from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
@@ -730,7 +729,14 @@ def _unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple
     claim where it fails (`Primitive.unattained_inputs`); a parameter when one of its uses has an attained output gradient
     and `param_activation` reads none. One attained path suffices (the paths add). Which claims a rule reads does not
     depend on the scale values, so they are evaluated at O(1). The claims a backward call reads are not attributed to its
-    results: a primitive that reads an unattained claim for one input only says so in `unattained_inputs`."""
+    results: a primitive that reads an unattained claim for one input only says so in `unattained_inputs`. Once per
+    graph, assumptions object and zero set within a `rule_memo` scope."""
+    weak, unattained = rule_memo.once(("unattained gradients", graph, id(a), frozenset(zero)), a,
+                                      lambda: _unattained_gradients_of(graph, a, zero))
+    return set(weak), set(unattained)
+
+
+def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
     attained: set[Tensor] = set(graph.loss_inputs)
     strong: set[str] = set()
     for op in reversed(graph.ops):
@@ -830,63 +836,61 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                            if read.divisor and read.input_index is not None)
         xs = [fwd[t] for t in op.inputs]
         ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
-        claims = ExitStack()
-        used = claims.enter_context(claims_used())
-        term_reads = claims.enter_context(claim_terms_used())
-        ctx.used_known = False
-        raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
-        forward_terms = [ctx.sound(t) for t in raw_forward_terms]
-        ctx.operands = None
-        forward_frozen = ctx.used_known
-        # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
-        claims_attained = not any(claim.unattained for claim in used)
-        affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
-        forward_metadata[out] = (op, affine_terms, list(term_reads), claims_attained)
-        if (_unattained_inputs(graph, op, used) or any(t.name in ctx.bounded for t in op.inputs)):
-            ctx.bounded.add(out.name)
-        init_zero[out] = primitives.of(op).forward_zero(
-            op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)
-        forward_terms_of[out] = forward_terms
-        if out in imposed_ancestors:
-            path_inputs = [forward_alternatives[t] for t in op.inputs]
-            forward_alternatives[out] = _forward_paths(op, forward_terms, path_inputs)
-        for index in op.attrs.get("imposed_scale_inputs", ()):
-            if init_zero[op.inputs[index]]:        # exactly zero at init (a zero-init writer): no scale to impose
-                continue
-            terms = forward_alternatives[op.inputs[index]]
-            if (op.param is not None and index in primitives.of(op).parameter_scaled_inputs(op)
-                    and live[name].sigma is not None):
-                terms = [term + live[name].sigma for term in terms]
-            parameters = sorted({var.owner for term in terms for var, coefficient in term.coeffs
-                                 if var.kind == "sigma" and coefficient})
-            label = "parameter" if len(parameters) == 1 else "parameters"
-            suffix = f" ({label} {', '.join(repr(name) for name in parameters)})" if parameters else ""
-            why = f"{op.kind} op {out.name!r} has imposed scale on input {index}{suffix}"
-            imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in terms), why)))
-        exact_inputs = [exact[t] for t in op.inputs]
-        exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
-        exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
-        if exact[out] is not None:
-            ctx.divisors[out.name] = exact[out]
-        if out in graph.unit_tensors:
-            # "Exactly unit" is also a lower bound, which upper-bound variables cannot express.
-            # Use the exact expression when there is one, else the previous solve's exact scales.
-            if exact[out] is None:
-                fallback = rules.forward(op, [known.get(t.name, x) for t, x in zip(op.inputs, xs)], live.get(name), ctx)
-                if len(fallback) != 1:
-                    raise DerivationError(f"unit scale of {out.name} needs a single-term forward rule")
-                ctx.frozen = True               # built from the previous solve's scales
-                ctx.le(-fallback[0], ONE, f"{out.name} is exactly unit scale at init")
-                ctx.frozen = False
-            else:
-                ctx.le(-exact[out], ONE, f"{out.name} is exactly unit scale at init")
-        ctx.frozen = forward_frozen
-        fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init")
-        ctx.frozen = ctx.used_known = False
-        delta_before = len(used)
-        terms = _delta_terms(op, xs, change, live.get(name), frozen.get(name), ctx)
-        ctx.frozen = ctx.used_known
-        claims.close()
+        with claims_used() as used, claim_terms_used() as term_reads:      # reset however the op's rules end
+            ctx.used_known = False
+            raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
+            forward_terms = [ctx.sound(t) for t in raw_forward_terms]
+            ctx.operands = None
+            forward_frozen = ctx.used_known
+            # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
+            claims_attained = not any(claim.unattained for claim in used)
+            affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
+            forward_metadata[out] = (op, affine_terms, list(term_reads), claims_attained)
+            if (_unattained_inputs(graph, op, used) or any(t.name in ctx.bounded for t in op.inputs)):
+                ctx.bounded.add(out.name)
+            init_zero[out] = primitives.of(op).forward_zero(
+                op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)
+            forward_terms_of[out] = forward_terms
+            if out in imposed_ancestors:
+                path_inputs = [forward_alternatives[t] for t in op.inputs]
+                forward_alternatives[out] = _forward_paths(op, forward_terms, path_inputs)
+            for index in op.attrs.get("imposed_scale_inputs", ()):
+                if init_zero[op.inputs[index]]:        # exactly zero at init (a zero-init writer): no scale to impose
+                    continue
+                terms = forward_alternatives[op.inputs[index]]
+                if (op.param is not None and index in primitives.of(op).parameter_scaled_inputs(op)
+                        and live[name].sigma is not None):
+                    terms = [term + live[name].sigma for term in terms]
+                parameters = sorted({var.owner for term in terms for var, coefficient in term.coeffs
+                                     if var.kind == "sigma" and coefficient})
+                label = "parameter" if len(parameters) == 1 else "parameters"
+                suffix = f" ({label} {', '.join(repr(name) for name in parameters)})" if parameters else ""
+                why = f"{op.kind} op {out.name!r} has imposed scale on input {index}{suffix}"
+                imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in terms), why)))
+            exact_inputs = [exact[t] for t in op.inputs]
+            exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
+            exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
+            if exact[out] is not None:
+                ctx.divisors[out.name] = exact[out]
+            if out in graph.unit_tensors:
+                # "Exactly unit" is also a lower bound, which upper-bound variables cannot express.
+                # Use the exact expression when there is one, else the previous solve's exact scales.
+                if exact[out] is None:
+                    fallback = rules.forward(op, [known.get(t.name, x) for t, x in zip(op.inputs, xs)], live.get(name),
+                                             ctx)
+                    if len(fallback) != 1:
+                        raise DerivationError(f"unit scale of {out.name} needs a single-term forward rule")
+                    ctx.frozen = True               # built from the previous solve's scales
+                    ctx.le(-fallback[0], ONE, f"{out.name} is exactly unit scale at init")
+                    ctx.frozen = False
+                else:
+                    ctx.le(-exact[out], ONE, f"{out.name} is exactly unit scale at init")
+            ctx.frozen = forward_frozen
+            fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init")
+            ctx.frozen = ctx.used_known = False
+            delta_before = len(used)
+            terms = _delta_terms(op, xs, change, live.get(name), frozen.get(name), ctx)
+            ctx.frozen = ctx.used_known
         # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`).
         attained = not _unattained_inputs(graph, op, used)
         if not attained:
@@ -1242,8 +1246,7 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
                     for item in desiderata if len(item.alternatives) > 1
                 ]
                 certificate.disjunction_whys = [item.why for item in desiderata if len(item.alternatives) > 1]
-                certificate.levels = [_desideratum_level(item, variables, certificate.point, weights)
-                                      for item in desiderata if len(item.alternatives) > 1]
+                certificate.levels = [_desideratum_level(rows, certificate.point) for rows in certificate.disjunctions]
             expected = {index: result[var] for index, var in enumerate(variables) if var in order or var in pinned}
             if expected and not desiderata and not any(all(certificate.point[i] == value for i, value in expected.items())
                                     for certificate in emitted):
@@ -1297,17 +1300,36 @@ def _require_result_coordinates(result, order, pinned, axis):
             raise CertificateValidationError(f"[{axis}] solver result missing requested coordinate {variable}")
 
 
-def _desideratum_level(item, variables, point, weights):
-    """Largest alternative residual at a certified point (nonnegative means the desideratum holds)."""
-    index = {variable: i for i, variable in enumerate(variables)}
-    return max(-alt.const.at(weights)
-               - sum(coefficient * point[index[variable]] for variable, coefficient in alt.coeffs)
-               for alt in item.alternatives)
+def _desideratum_level(alternatives, point):
+    """Largest residual of a desideratum's alternatives (exact rows) at a certified point (nonnegative means it
+    holds)."""
+    return max(bound - dot(form, point) for form, bound in alternatives)
+
+
+def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
+    """Each ``expr <= 0`` of ``rows`` as (exact form, bound, float form, float bound) along ``weights``; shared
+    read-only within a `derive` call (`_solve_memo`) per expression object, ``index`` and ``weights``."""
+    def form(expr) -> tuple:
+        bound = -expr.const.at(weights)
+        return ({index[v]: Fraction(c) for v, c in expr.coeffs}, bound,
+                {index[v]: float(c) for v, c in expr.coeffs}, float(bound))
+
+    memo = _solve_memo.get()
+    if memo is None:
+        return [form(expr) for expr in rows]
+    known = memo.setdefault(("rows", tuple(index.items()), tuple(weights.items())), {})     # id -> (expression, row)
+    forms = []
+    for expr in rows:
+        found = known.get(id(expr))
+        if found is None or found[0] is not expr:
+            found = known[id(expr)] = expr, form(expr)
+        forms.append(found[1])
+    return forms
 
 
 def _exact_rows(rows, index: dict[Var, int], weights) -> list:
-    """The exact rows (index -> coefficient, bound) of ``rows`` (expr <= 0) along ``weights``."""
-    return [({index[v]: Fraction(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr in rows]
+    """The exact rows (index -> coefficient, bound) of ``rows`` (expr <= 0) along ``weights``, shared as `_row_forms`."""
+    return [(exact, bound) for exact, bound, *_ in _row_forms(rows, index, weights)]
 
 
 def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, evaluator=None):
@@ -1349,16 +1371,18 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             except Unbounded as unbounded:
                 if not choices:
                     raise
-                chosen = next((item for item in choices
-                               if any(v in unbounded.ray for alt in item.alternatives for v, _ in alt.coeffs)),
-                              choices[0])
+                groups = groups_of(choices)
+                chosen = next((group for group in groups if any(v in unbounded.ray for item in group
+                                                                for alt in item.alternatives for v, _ in alt.coeffs)),
+                              groups[0])
             else:
                 certificate = emitted[-1]
                 completion = _complete(solve_rows, index, weights, order, pinned, choices, solution, certificate.point)
                 if completion is not None:
                     certificate.point = completion
-                chosen = next((item for item in choices
-                               if _desideratum_level(item, variables, certificate.point, weights) < 0), None)
+                chosen = next((group for group in groups_of(choices)
+                               if any(_desideratum_level(exact_alternatives[id(item)], certificate.point) < 0
+                                      for item in group)), None)
         except Infeasible:
             return SearchNode(leaf=empty_certificate(solve_rows)), None
         finally:
@@ -1369,22 +1393,26 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             certified = {v: certificate.point[index[v]] for v in variables}
             return SearchNode(leaf=certificate), (tuple(certified[v] for v in order if v not in pinned), certified)
         del emitted[start:]
-        rest = [item for item in choices if item is not chosen]
+        rest = [item for item in choices if all(item is not member for member in chosen)]
         children = []
         feasible = []
-        for alternative in chosen.alternatives:
-            child, branch = certify(solve_rows + [(alternative, chosen.why)], rest)
+        for k in range(len(chosen[0].alternatives)):
+            child, branch = certify(solve_rows + [(item.alternatives[k], item.why) for item in chosen], rest)
             children.append(child)
             if branch is not None:
                 feasible.append(branch)
-        split = next(k for k, item in enumerate(disjunctions) if item is chosen)
+        split = tuple(next(j for j, item in enumerate(disjunctions) if item is member) for member in chosen)
         return SearchNode(split=split, children=children), (max(feasible, key=lambda item: item[0]) if feasible else None)
+
+    def groups_of(choices):
+        return [[item for item, _ in group] for group in split_groups(choices, index, weights)]
 
     plain = [(item.alternatives[0], item.why) for item in desiderata if len(item.alternatives) == 1]
     disjunctions = [item for item in desiderata if len(item.alternatives) > 1]
+    alternatives = [_exact_rows(item.alternatives, index, weights) for item in disjunctions]
+    exact_alternatives = {id(item): exact for item, exact in zip(disjunctions, alternatives)}
     tree, best = certify(rows + plain, disjunctions)
     exact_base = _exact_rows([expr for expr, _ in rows + plain], index, weights)
-    alternatives = [_exact_rows(item.alternatives, index, weights) for item in disjunctions]
     result_point = (None if result is None or best is None else
                     [result.get(v, best[1][v]) for v in variables])
     if result is not None and any(result[v] != value for v, value in pinned.items()):
@@ -1392,7 +1420,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     search = SearchCertificate(str(axis), [f"{v.kind}[{v.owner}]" for v in variables],
                                [str(why) for _, why in rows + plain], exact_base, objectives, requested_pins,
                                alternatives, [item.why for item in disjunctions], tree, result_point,
-                               ([_desideratum_level(item, variables, result_point, weights) for item in disjunctions]
+                               ([_desideratum_level(exact, result_point) for exact in alternatives]
                                 if result_point is not None else []), dict(weights))
     problems = verify_certificate(search, rows=exact_base, objectives=objectives, pins=requested_pins)
     if problems:
@@ -1536,6 +1564,45 @@ def _infeasible(constraint_set: str, rows, variables: list[Var], pinned: dict[Va
 def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                        pinned: dict[Var, Fraction], point: list | None = None,
                        constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
+    """`_lexicographic_solve`, memoised within a `derive` call (`_solve_memo`) on everything it returns or certifies;
+    a hit replays ``point``'s values and copies the solution and certificate."""
+    memo = _solve_memo.get()
+    if memo is None:
+        return _lexicographic_solve(rows, variables, order, axis, pinned, point, constraint_set)
+    certificates = _solve_certificates.get()
+    key = ("lexmax", _memo_key(rows, variables, order, axis, pinned, ()), tuple(type(x) for x in pinned.values()),
+           None if certificates is None else (str(axis), tuple(str(why) for _, why in rows)))
+    if key not in memo:
+        values: list = []
+        emitted = None if certificates is None else []
+        token = _solve_certificates.set(emitted)
+        try:
+            solution = _lexicographic_solve(rows, variables, order, axis, pinned, values, constraint_set)
+        finally:
+            _solve_certificates.reset(token)
+            if point is not None and values:
+                point[:] = values
+        memo[key] = (solution, values, emitted)
+    solution, values, emitted = memo[key]
+    if point is not None and values:
+        point[:] = values
+    if certificates is not None:
+        certificates.extend(map(_fresh_certificate, emitted))
+    return dict(solution)
+
+
+def _fresh_certificate(certificate: SolveCertificate) -> SolveCertificate:
+    """A copy of a certificate that shares no container with it."""
+    copy = replace(certificate, **{f.name: type(value)(value) for f in fields(certificate)
+                                   if isinstance(value := getattr(certificate, f.name), (list, dict))})
+    copy.rows = [(dict(form), bound) for form, bound in certificate.rows]
+    copy.steps = [(target, dict(dual)) for target, dual in certificate.steps]
+    return copy
+
+
+def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
+                         pinned: dict[Var, Fraction], point: list | None = None,
+                         constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
     """The LPs of `_solve_axis`: one persistent HiGHS model (`highspy`) per call, one LP per ordered variable with only
     the objective and the solved variable's bounds changing between solves. ``point`` receives the last solve's values
     of all variables (bound variables included), for `desiderata.enforce`'s checks. An infeasible LP is remembered for
@@ -1544,13 +1611,14 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
 
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
-    exact_rows = _exact_rows([expr for expr, _ in rows], index, weights)
+    forms = _row_forms([expr for expr, _ in rows], index, weights)
+    exact_rows = [(exact, bound) for exact, bound, *_ in forms]
     requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
     memo = _solve_memo.get()
     infeasible = None if memo is None else ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
     if memo is not None and infeasible in memo:
         raise _infeasible(constraint_set, rows, variables, pinned, axis, memo[infeasible])
-    columns = [{index[v]: float(c) for v, c in expr.coeffs} for expr, _ in rows]
+    columns = [floats for _, _, floats, _ in forms]
     A = sparse.csc_matrix(sparse.csr_matrix(([x for row in columns for x in row.values()],
                                              [j for row in columns for j in row],
                                              np.cumsum([0] + [len(row) for row in columns])),
@@ -1565,7 +1633,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             lower[index[v]] = upper[index[v]] = float(value)
     lp.col_cost_, lp.col_lower_, lp.col_upper_ = np.zeros(len(variables)), lower, upper
     lp.row_lower_ = np.full(len(rows), -inf)
-    lp.row_upper_ = np.array([float(bound) for _, bound in exact_rows])
+    lp.row_upper_ = np.array([bound for *_, bound in forms])
     lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
     lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = A.indptr, A.indices, A.data
     model = highspy.Highs()
@@ -1595,6 +1663,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
                 memo[infeasible] = name
             raise _infeasible(constraint_set, rows, variables, pinned, axis, name)
         solved = model.getSolution()
+        values = solved.col_value         # (each read converts the whole vector)
         try:
             dual = exact_dual(exact_rows, fixed_indices, {i: Fraction(1)},
                               np.maximum(-np.array(solved.row_dual), 0.0))
@@ -1603,15 +1672,15 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
         # fix the exact upper bound of a feasible dual (HiGHS's maximum within TOL; attained by the certified point
         # when certifying) rather than a rounding of HiGHS's value, which can exceed the maximum
         value = sum(y * adjusted(exact_rows[r], fixed_indices) for r, y in dual.items())
-        if abs(float(value) - solved.col_value[i]) > TOL * max(1.0, abs(solved.col_value[i])):
+        if abs(float(value) - values[i]) > TOL * max(1.0, abs(values[i])):
             raise CertificateValidationError(
-                f"[{axis}] exact dual of stage {v}: bound {value} != HiGHS maximum {solved.col_value[i]}")
+                f"[{axis}] exact dual of stage {v}: bound {value} != HiGHS maximum {values[i]}")
         solution[v] = value
         if certifying:
             steps.append((i, dual))
         fixed_indices[i] = value
         if point is not None:
-            point[:] = list(solved.col_value)
+            point[:] = values
         model.changeColBounds(i, float(value), float(value))
     status = highs_status(model) if previous is None else None    # nothing was maximised (or all pinned)
     if status is not None and status != highspy.HighsModelStatus.kOptimal:
@@ -3302,7 +3371,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
-        fwd[out] = mono_max(rules.forward(op, xs, scales.get(name), ctx)) if forward is None else forward[out.name]
+        fwd[out] = (mono_max(rule_memo.forward_terms(rules.forward, op, xs, scales.get(name), ctx)) if forward is None
+                    else forward[out.name])
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")

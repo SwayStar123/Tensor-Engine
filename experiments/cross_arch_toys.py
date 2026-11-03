@@ -23,6 +23,7 @@ def risk(cs, alpha, T=T_QUAD, B=B_QUAD):
     return decay @ mu_w + (cs / B) * (((1 - decay) / (2 - cs[:, None] * LAM[None, :])) @ nu_w)
 
 
+@lru_cache(maxsize=None)
 def best(alpha, B=B_QUAD):
     rs = risk(CS, alpha, B=B)
     i = rs.argmin()
@@ -136,6 +137,7 @@ def gate_toy(c_g, per_decade=12):
                 pergroup_loss=pergroup_loss, bracketed=(a_bracketed, s_bracketed, c1_bracketed))
 
 
+@lru_cache(maxsize=None)
 def duration_alpha(alpha):
     """alpha estimated from the dense group's optimum at T and 2T: c*_T ~ T^(-alpha/(alpha+1)) (an A-side sweep)."""
     c1, c2 = best(alpha)[0], CS[risk(CS, alpha, T=2 * T_QUAD).argmin()]
@@ -147,8 +149,7 @@ def exposure_conversion(alpha, frac):
     """Regrets (exact risk) of the exposed group's zero-shot and converted base constants, the conversion using the
     A-estimated alpha; the risk's argument is the effective rate c sqrt(B_g), so a base constant c maps to c sqrt(frac)."""
     c_dense = best(alpha)[0]
-    rs = risk(CS, alpha, B=B_QUAD * frac)
-    opt = rs.min()
+    opt = best(alpha, B=B_QUAD * frac)[1]
     at = lambda rho: risk(np.array([rho]), alpha, B=B_QUAD * frac)[0]
     converted = c_dense * np.sqrt(frac) * exposure_law(duration_alpha(alpha), frac)
     return dict(zero_shot=at(c_dense * np.sqrt(frac)) - opt, converted=at(converted) - opt, optimum=opt)

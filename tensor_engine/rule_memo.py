@@ -1,6 +1,6 @@
 """A memo of the change rules a sweep runs (`solve._delta_terms` on a `solve._EvalContext`), scoped to the outermost
 `solve._derived_propagation` (`scope`: no op, claim or rule set changes inside). `recorded` also serves
-`provenance.built_parts`."""
+`provenance.built_parts`; `forward_terms` the forward rules; `once` other rule evaluations that read only their key."""
 from __future__ import annotations
 
 import contextlib
@@ -14,6 +14,7 @@ from .rules import CHANGE_CHANNELS
 
 _MEMO: ContextVar[dict | None] = ContextVar("rule_memo", default=None)
 _POOL: ContextVar[dict | None] = ContextVar("rule_memo_pool", default=None)
+_ONCE: ContextVar[dict | None] = ContextVar("rule_memo_once", default=None)
 
 
 @contextlib.contextmanager
@@ -22,10 +23,11 @@ def scope():
     if _MEMO.get() is not None:
         yield
         return
-    token, pool_token = _MEMO.set({}), _POOL.set({})
+    token, pool_token, once_token = _MEMO.set({}), _POOL.set({}), _ONCE.set({})
     try:
         yield
     finally:
+        _ONCE.reset(once_token)
         _POOL.reset(pool_token)
         _MEMO.reset(token)
 
@@ -100,7 +102,11 @@ class _View:
         self._effect("regime", input_index, what, saturates, gain)
 
     def emit(self, channel, term) -> None:
-        self.emitted[channel].append(term)
+        if self.emitted is None:        # outside a delta rule's own terms (`forward_terms`): not recordable
+            self.complete = False
+            self.ctx.emit(channel, term)
+        else:
+            self.emitted[channel].append(term)
 
     def __getattr__(self, name):
         self.complete = False
@@ -131,6 +137,21 @@ def recorded(compute):
     return result, Logs(tuple(claims), tuple(claim_terms), frozenset(branches))
 
 
+def once(key: tuple, kept, compute):
+    """``compute()`` once per ``key`` within the scope (outside one: every time), its `Logs` replayed where it is
+    skipped; ``kept``: the objects whose ids ``key`` holds, kept alive with the entry."""
+    memo = _ONCE.get()
+    if memo is None or regimes_active():        # (a replay would skip the regimes the call reads)
+        return compute()
+    if key in memo:
+        value, logs, _ = memo[key]
+        logs.replay()
+        return value
+    value, logs = recorded(compute)
+    memo[key] = value, logs, kept
+    return value
+
+
 @dataclass(frozen=True)
 class _Entry:
     assumptions: object         # kept alive: its id is in the key
@@ -138,7 +159,7 @@ class _Entry:
     effects: tuple
     logs: Logs
     channel: object
-    emitted: tuple              # (channel, terms) pairs
+    emitted: tuple | None       # (channel, terms) pairs; None for a call that does not set them (`forward_terms`)
     terms: tuple
 
     def holds(self, ctx) -> bool:
@@ -148,13 +169,36 @@ class _Entry:
         except KeyError:        # a multiplier ``ctx`` does not have (`factor`)
             return False
 
-    def replay(self, ctx) -> dict:
+    def replay(self, ctx) -> tuple:
+        """Replay the effects on ``ctx``; the recorded (frozen) terms."""
         for name, args in self.effects:
             getattr(ctx, name)(*args)
         self.logs.replay()
         ctx.channel = self.channel
-        ctx.emitted = {c: list(terms) for c, terms in self.emitted}
-        return {c: list(terms) for c, terms in self.terms}
+        if self.emitted is not None:
+            ctx.emitted = {c: list(terms) for c, terms in self.emitted}
+        return self.terms
+
+
+def _call(key: tuple, ctx, compute, freeze, emitting: bool):
+    """(the frozen terms of a recorded call to which ``ctx`` gives the same reads, its effects replayed, None), else
+    (None, ``compute(view)``), recorded if it read nothing else of the context. ``emitting``: the call sets the
+    context's emitted terms (a delta rule's)."""
+    entries = _MEMO.get().setdefault(key, [])
+    for entry in entries:
+        if entry.holds(ctx):
+            return entry.replay(ctx), None
+    view = _View(ctx)
+    try:
+        terms, logs = recorded(lambda: compute(view))
+    finally:
+        ctx.channel = view.channel
+        if emitting:
+            ctx.emitted = view.emitted
+    if view.complete:
+        entries.append(_Entry(ctx.assumptions, tuple(view.reads), tuple(view.effects), _pooled_logs(logs), view.channel,
+                              _frozen(view.emitted) if emitting else None, freeze(terms)))
+    return None, terms
 
 
 def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
@@ -167,17 +211,17 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     key = (op, id(ctx.assumptions), ctx.deviation_axis, exact_key(xs),
            tuple(exact_key(change[t][c]) for t in op.inputs for c in CHANGE_CHANNELS),
            param_key(live), param_key(frozen))
-    entries = memo.setdefault(key, [])
-    for entry in entries:
-        if entry.holds(ctx):
-            return entry.replay(ctx)
-    view = _View(ctx)
-    try:
-        terms, logs = recorded(lambda: compute(op, xs, change, live, frozen, view))
-    finally:
-        ctx.channel = view.channel
-        ctx.emitted = view.emitted
-    if view.complete:
-        entries.append(_Entry(ctx.assumptions, tuple(view.reads), tuple(view.effects), _pooled_logs(logs), view.channel,
-                              _frozen(view.emitted), _frozen(terms)))
-    return terms
+    replayed, terms = _call(key, ctx, lambda view: compute(op, xs, change, live, frozen, view), _frozen, True)
+    return terms if replayed is None else {c: list(by) for c, by in replayed}
+
+
+def forward_terms(compute, op, xs: list, p, ctx) -> list:
+    """``compute(op, xs, p, ctx)`` (`rules.forward` on an evaluation context), replayed with its effects where recorded
+    (it reads the context's channel and leaves it as it found it)."""
+    memo = _MEMO.get()
+    if memo is None or regimes_active():        # (a replay would skip the regimes the rule reads)
+        return compute(op, xs, p, ctx)
+    key = ("forward", op, id(ctx.assumptions), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))
+    replayed, terms = _call(key, ctx, lambda view: compute(op, xs, p, view),
+                            lambda found: _pooled(("forward", exact_key(found)), tuple(found)), False)
+    return terms if replayed is None else list(replayed)

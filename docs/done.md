@@ -1,4 +1,8 @@
 # Done
+- **Suite speed (2026-11-03, task 52).** Engine output byte-identical. Shifted-equivalent desiderata split once per group
+  (Lean `shiftedOk`); the rulecheck corpus built once per run on every core (`tests/disk_cache.py`); LP, row, quadrature
+  and rule memos within a derive; `lean_decl_deps` by hash table; `--replicas reduced` for task PRs; the attention-mask
+  statistics recalibrated (findings 2026-11-02); `tools/lean_cache.py` shares master Lean builds.
 - **`step_correlation` (2026-11-03).** Lag correlations of executed steps on Gaussian gradients, for the weight-decay
   equilibrium and the post-filter β-clock checks.
 - **Tied heads' init moment and unit scaling (2026-11-03).** A use reading its weight's own rows (`own_rows`) gets
@@ -182,9 +186,9 @@
   arithmetic and claim readings, a per-derive `_build` memo, one sweep per distinct scaled parameterization in
   `built_parts`, shared feasibility checks.
   `pytest --shard I/N` splits whole files over N machines by `tests/file_times.json` (`--write-file-times`).
-- **Test suite speed and memory (2026-10-30).** `pytest -n 4 --dist loadfile` completes in ~76 min without Lean
-  where master OOM-hung: threads per worker, sharded frontier tests, shared deep-copied builds (`tests/cached`), blocked
-  Gaussian draws, one rulecheck corpus copy, a `lake` file lock, per-case `SLOW` (fast tier ~12 min). Coverage unchanged.
+- **Test suite speed and memory (2026-10-30).** `pytest -n 4 --dist loadfile` completes without Lean where
+  master OOM-hung: threads per worker, sharded frontier tests, shared deep-copied builds (`tests/cached`), blocked
+  Gaussian draws, one rulecheck corpus copy, a `lake` file lock, per-case `SLOW`. Coverage unchanged.
 - **Attention first steps beyond squares (task 22, 2026-10-29/31).** Single-part fixed masks (visible-key matrix per
   operand extent) and zero key / value / query positions (constant keys) read one two-class, key-centred score-row law,
   exact under its Monte Carlo tables (equicorrelated keys without constant keys; zero with correlated keys reject); a

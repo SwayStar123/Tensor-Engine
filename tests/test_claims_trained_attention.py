@@ -59,6 +59,7 @@ from tensor_engine.claims import (RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_AT
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import attention_block
+from .cached import copied
 from .gaussian_blocks import randn_blocks
 from .prenorm_scaffolding import loglog_slope, mean_square
 
@@ -85,9 +86,22 @@ def test_claims_registered():
         assert c.lean_identity.strip() and len(c.statement) > 200
 
 
+@copied
 def _derived(grow):
     d = derive_for(attention_block(grow=grow), ADAM)
     return d, parameterize(d, ADAM)
+
+
+@pytest.mark.parametrize("grow", ["heads", "head_dim"])
+def test_the_shared_derivation_equals_a_fresh_one_for_its_variant(grow):
+    d, rules = _derived(grow)
+    fresh = derive_for(attention_block(grow=grow), ADAM)
+    assert repr((d.forward, d.delta, d.grad, d.params, d.scales, d.factors)) == repr(
+        (fresh.forward, fresh.delta, fresh.grad, fresh.params, fresh.scales, fresh.factors))
+    assert repr(rules) == repr(parameterize(fresh, ADAM))
+    assert _derived(grow)[0] is not d
+    other = _derived("head_dim" if grow == "heads" else "heads")[0]
+    assert repr(other.factors) != repr(d.factors)
 
 
 @pytest.mark.parametrize("grow", ["heads", "head_dim"])

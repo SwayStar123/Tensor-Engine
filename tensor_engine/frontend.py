@@ -1308,20 +1308,21 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
             parameter.grad = None
         engine.zero_grad(set_to_none=True)
         trainable = [parameter for parameter in parameters.values() if parameter.requires_grad]
+        differentiable = [value for value in inputs if isinstance(value, torch.Tensor) and value.requires_grad]
+        for value in differentiable:
+            value.grad = None
+        differentiated = trainable if module_output.requires_grad else []
+        targets = differentiated + differentiable
         try:        # differentiable gradients: the roundoff bound differentiates them by the projection
-            gradients = torch.autograd.grad(
-                (module_output.to(dtype) * projection).sum(), trainable, retain_graph=True, create_graph=True,
-                allow_unused=True) if trainable and module_output.requires_grad else []
+            gradients = torch.autograd.grad((module_output.to(dtype) * projection).sum(), targets,
+                                            retain_graph=True, create_graph=True, allow_unused=True) if targets else []
         except RuntimeError as exc:
             raise FrontendError(f"graph check could not differentiate the module's gradients: {exc}") from exc
-        module_gradients = dict(zip((id(parameter) for parameter in trainable), gradients))
-        differentiable = [value for value in inputs if isinstance(value, torch.Tensor) and value.requires_grad]
-        module_inputs = torch.autograd.grad((module_output.to(dtype) * projection).sum(), differentiable,
-                                            retain_graph=True, allow_unused=True) if differentiable else []
-        engine_inputs = torch.autograd.grad((engine_output.to(dtype) * projection).sum(), differentiable,
-                                            retain_graph=True, allow_unused=True) if differentiable else []
+        module_gradients = dict(zip((id(parameter) for parameter in differentiated), gradients))
+        module_inputs = gradients[len(differentiated):]
         if engine_output.requires_grad:
             (engine_output.to(dtype) * projection).sum().backward(retain_graph=index == 0)
+        engine_inputs = [value.grad for value in differentiable]
         _compare_one_projection_gradients(traced, parameters, engine, members, projection, module_gradients)
         for input_index, (expected, actual) in enumerate(zip(module_inputs, engine_inputs)):
             if expected is None or actual is None:
