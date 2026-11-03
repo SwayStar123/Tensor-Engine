@@ -280,7 +280,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference | on failure |
 |---|---|---|---|
-| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits lies within ±0.15. SP after 10 steps: the logits' slope is ≥ +0.3. The engine arm also passes `validate.module_conformance` at tolerance 0.4 where the engine can measure the model; a model it cannot measure is reported with the reason, not gated (change log 2026-10-23). | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
+| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models, every arm. The per-width-doubling log₂ slope of the RMS of every residual stream (over its blocks) and every loss input (the logits), at init and of its change since init, lies within ±0.15 of the exponent the engine derives for that arm and quantity (Engine: its derivation; SP, μP: `solve.evaluate` of the arm's init and lr width exponents); a quantity without a derived exponent fails (change log 2026-11-03). The engine arm also passes `validate.module_conformance` at tolerance 0.4 where the engine can measure the model; a model it cannot measure is reported with the reason, not gated (change log 2026-10-23). | the engine's derived exponents per arm | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
 | 1a.2 tiny landscape | both models, widths 128 / 256 / 512, depth 2 (Llama 4), 7 lrs, all arms, 2000 steps × B 64 on FineWeb-Edu; `analyze.py` produces every plot and gate table | — (a dry run of the analysis; the numbers are not a claim) | fix the pipeline |
 | 1a.3 GPU resume | on one GPU, deterministic mode: STOP after step 30 and resume gives bit-identical records to the uninterrupted 60-step run (both models); in non-deterministic bf16 mode, the per-step losses agree within 1e-3 relative | the uninterrupted run | fix checkpoint / RNG / data position |
 
@@ -299,9 +299,9 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 |---|---|---|---|
 | 2.1 engine optimum fixed | Engine's fitted optimum over W widths 256 to 2048 (Llama and DeepSeek): range ≤ 0.75 octaves, and the drift slope magnitude ≤ 0.25 octaves per width doubling. SP's drift slope < 0 (lr* falls with width). | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
 | 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
-| 2.3 transfer | Engine's 3-seed mean test loss at the pilot target ≤ tuned SP's 3-seed mean + the larger of the two 3-seed ranges, for each architecture | tuned SP | stop and diagnose before MEDIUM |
+| 2.3 transfer | Engine's 3-seed mean test loss at the pilot target ≤ tuned SP's 3-seed mean + the larger of the two 3-seed ranges, for each architecture; FAIL if tuned SP diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
 | 2.4 β control | report the control − Engine gap. If the control is better by more than the Engine's seed range, flag it to the user before MEDIUM. The headline arm stays as pre-registered. | Engine headline run | decision for the user |
-| 2.5 stability | no divergence at the best grid point or its neighbours in any seed, and every curve has an interior minimum after at most one 2-point extension | — | widen / shift the grid for MEDIUM (logged) |
+| 2.5 stability | no divergence at the best grid point or its neighbours in any seed, and every curve, exploratory (X) ones included, has an interior minimum after at most one 2-point extension (both its seed-1 best and its seed-averaged minimum) | — | widen / shift the grid for MEDIUM (logged) |
 
 Analysis and plots must run end to end on the pilot data.
 
@@ -402,8 +402,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    "${release_python[@]}" -m experiments.release.collect --stage 1a --root "$RELEASE_ROOT"
    ```
 
-6. **Stage 1b** (if 1a passes, except 1a.1's logit rows, which fail by construction until the change-log decision
-   below): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it first reruns the environment preflight with CUDA and the
+6. **Stage 1b** (if 1a passes): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it first reruns the environment preflight with CUDA and the
    CPU mask on every rank), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and then the 2-node
    requeue job (two or three 20-min slices, ≤ 8 GPU-h; after the benches, which hold the 8 nodes).
 
@@ -519,14 +518,26 @@ test pins the same at smaller vocab / seq / widths):
   code used the largest W model); MEDIUM's W / L runs are named apart from SMALL's (the code reused SMALL's).
 - 2026-10-30: implementation: tuned SP's target centre requires every W SP curve's seed-1 best to be interior with
   finite neighbours (gate 2.5's anchor; the location stays the seed-averaged parabola); a variant's runs are identified
-  by shape and tokens only, so 1b.2 adjustments between SMALL and MEDIUM keep the shared P, D and X results. Gate 2.3
-  reads FAIL (the code crashed) when tuned SP diverged at every seed-1 target grid point (no baseline): open for
-  the user to confirm.
+  by shape and tokens only, so 1b.2 adjustments between SMALL and MEDIUM keep the shared P, D and X results.
 - 2026-10-31, before any stage ran: the σ_init law in "Where σ comes from" now carries the measured n^-0.38 (σ² ∝
   n^-0.76) instead of n^-½, says the rate after init is assumed, and marks the gate 1a.3 fp32-escape prediction
   unmeasured at release widths. Changes no arm, gate, grid or seed count.
 - 2026-10-31, before any stage ran: the μP arm's code is corrected to its registered definition (TP5 Table 3,
   base-width form). Against the constant-std SP init, hidden init variance ÷ ñ and output ÷ ñ²; the code had kept
   hidden constant and divided the output variance by ñ only. The arm row said "output init var ÷ ñ", which is Table 3
-  only against TP5's 1/fan_in SP; it now states both factors against the constant-std SP. A CPU coordinate check (Llama, widths 256–1024, 1 seed): μP block RMS slope +1.29 log₂ per width
-  doubling before, +0.005 after.
+  only against TP5's 1/fan_in SP; it now states both factors against the constant-std SP. CPU coordinate check
+  (Llama, widths 256–1024, 1 seed): μP block RMS slope +1.29 log₂ per width doubling before, +0.005 after.
+- 2026-11-03, before any stage ran (user decision): gate 1a.1 compares every measured slope with the exponent the
+  engine derives for that arm and quantity, ±0.15, instead of fixed bands (width-independent for Engine and μP, SP
+  logits ≥ +0.3). Reason: TP5's μP readout init (variance 1/fan_in²) makes the logits ∝ width^-½ at init by design,
+  so the fixed band failed μP and Engine by construction (CPU, 1 seed: init slope −0.50); the engine predicts −½ at
+  init and 0 for the change since init. Measured: the residual streams and the logits, at init and their change since
+  init; a quantity the engine cannot predict fails. Arms unchanged.
+- 2026-11-03, before any stage ran (user decision): gate 2.3 reads FAIL (stop and diagnose) when tuned SP diverged at
+  every seed-1 target grid point: with no baseline the comparison is undefined, and passing it vacuously would let an
+  unchecked engine through.
+- 2026-11-03, before any stage ran (user decision): gate 2.5's interior-minimum check covers every curve, the
+  exploratory X curves included, as "every curve" reads; an edge minimum on an exploratory scan blocks MEDIUM, since a
+  role's optimum outside its grid is the finding the scan exists to locate. The check holds for both the seed-1 best
+  (where seeds 2 and 3 run) and the seed-averaged minimum (where the optimum is located); anchoring on the seed-1 best
+  alone had loosened it.
