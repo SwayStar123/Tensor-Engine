@@ -140,14 +140,19 @@ def test_counted_rank_paths_read_their_claims(g, fans, rank, block):
 
 @pytest.mark.parametrize("g,fans,block", list(itertools.product(GRADS, FANS, BLOCKS)))
 def test_counted_rank_one_is_the_rank_one_path(g, fans, block):
-    """At R = 1 the general path (`flat_singular_value` over r = 1, `spectral_entry_scale`) equals the rank-one claims
-    (`kronecker_rank_one`, `rotated_damping`) for Shampoo and two-sided SOAP."""
+    """A rank ONE reads "one" for Shampoo and two-sided SOAP: the rank-one entry, eps, structure and assumptions. At
+    R = ONE `test_counted_rank_paths_read_their_claims` checks those rank-one claims (`kronecker_rank_one`,
+    `rotated_damping`) against the general path (`flat_singular_value` over r = 1, `spectral_entry_scale`)."""
     fi, fo = fans
+
+    def read(t):
+        return t.entry(g, fi, fo), t.eps(g, fi, fo), t.structure, t.assumes
+
     for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
         general, one = (Kronecker(e_left, e_right, block=block, rank=rank) for rank in (ONE, "one"))
-        assert (general.entry(g, fi, fo), general.eps(g, fi, fo)) == (one.entry(g, fi, fo), one.eps(g, fi, fo))
+        assert general.rank == "one" and read(general) == read(one)
     general, one = (Rotated(True, True, block=block, rank=rank) for rank in (ONE, "one"))
-    assert (general.entry(g, fi, fo), general.eps(g, fi, fo)) == (one.entry(g, fi, fo), one.eps(g, fi, fo))
+    assert general.rank == "one" and read(general) == read(one)
 
 
 @pytest.mark.parametrize("g,fans", list(itertools.product(GRADS, FANS)))

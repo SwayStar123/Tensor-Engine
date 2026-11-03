@@ -101,12 +101,36 @@ def test_kept_init_of_a_zero_tensor_is_refused(setup):
     model = Tables(32)
     with torch.no_grad():
         model.slopes.zero_()
-    with pytest.raises(ValueError, match="slopes"):
-        traced.init_(model, rules, {"width": 32})
+    before = {key: value.clone() for key, value in model.state_dict().items()}
     code = generate(traced, Tables(32), rules, {"width": 32}, 1e-3, 1e-8,
                     numeric_scales=derive(traced.graph).numeric_scales, base_betas=(0.9, 0.99))
-    with pytest.raises(ValueError, match="slopes"):
-        code.load()["init_"](model)
+    for init in (lambda: traced.init_(model, rules, {"width": 32}), lambda: code.load()["init_"](model)):
+        with pytest.raises(ValueError, match="slopes"):
+            init()
+        assert all(torch.equal(value, before[key]) for key, value in model.state_dict().items())
+
+
+class Shifted(nn.Module):
+    """A hidden matrix (fan-in growing with width) drawn with a nonzero mean."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.lin = nn.Linear(width, width)
+        nn.init.uniform_(self.lin.weight, 0, 2 / width)
+
+    def forward(self, x):
+        return self.lin(x)
+
+
+def test_kept_init_of_a_growing_fan_in_is_refused():
+    traced = trace(Shifted, example, (16, 32), {"x": "BF"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    assert traced.base_init["lin.weight"][0] == "rescaled"
+    with pytest.raises(ValueError, match="lin.weight: a use sums over a growing fan-in"):
+        traced.init_(Shifted(32), rules, {"width": 32})
+    with pytest.raises(ValueError, match="lin.weight: a use sums over a growing fan-in"):
+        generate(traced, Shifted(32), rules, {"width": 32}, 1e-3, 1e-8,
+                 numeric_scales=derive(traced.graph).numeric_scales, base_betas=(0.9, 0.99))
 
 
 def test_a_build_that_names_parameters_differently_per_call_is_refused():
@@ -150,3 +174,17 @@ def test_a_nonzero_mean_is_detected(numel):
     for _ in range(100):
         assert base_law(mu + torch.randn(numel), mu + torch.randn(numel))[0] == "rescaled"
         assert base_law(torch.rand(numel), torch.rand(numel))[0] == "rescaled"
+
+
+def test_a_dependent_zero_mean_draw_is_read_by_its_own_law():
+    """One random vector repeated in every row (d x d) is outside the test's i.i.d. null: |p + r|^2 / |p - r|^2 is
+    F(d, d), not F(d^2, d^2), so it is read as kept (not redrawn) with probability P(F(d, d) > the F(d^2, d^2)
+    threshold), and as an i.i.d. draw (redrawn, its dependence not kept: "module init redrawn") otherwise."""
+    d, trials = 32, 2000
+    expected = f.sf(f.isf(ZERO_MEAN_ALPHA, d * d, d * d), d, d)
+    torch.manual_seed(0)
+    kinds = [base_law(torch.randn(d).expand(d, d).clone(), torch.randn(d).expand(d, d).clone())[0]
+             for _ in range(trials)]
+    assert set(kinds) == {"rescaled", "normal"}
+    kept = kinds.count("rescaled") / trials
+    assert abs(kept - expected) < 4 * (expected * (1 - expected) / trials) ** 0.5, (kept, expected)

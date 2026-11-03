@@ -82,8 +82,8 @@ def test_growing_use_count_is_the_rank(name, rho):
 
 @pytest.mark.parametrize("name", PRESETS)
 def test_explicit_rank_one_is_stated_and_is_the_counted_rank_one(name):
-    """rank="one" (Qiu et al.'s model) states `RANK_ONE_GRADIENT`, and its rules are those of the general counted-rank
-    path at R = 1 (the claims' r = 1 case, `tests/test_claims_calculus.py`)."""
+    """rank="one" (Qiu et al.'s model) and a rank ONE state `RANK_ONE_GRADIENT` and derive the same rules (the claims'
+    r = 1 case, `tests/test_claims_calculus.py`)."""
     preset = PRESETS[name]
     d, rules = _derived(M.transformer(), _ranked(preset, "one"))
     _, counted = _derived(M.transformer(), _ranked(preset, ONE))

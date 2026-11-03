@@ -56,6 +56,10 @@ _RUNTIME = '''
 def init_(model):
     """Re-initialise fresh parameters; pretrained checkpoint parameters are omitted."""
     params = _parameters_by_original_name(model)
+    own = {name: float(params[name].double().pow(2).mean().sqrt()) for name, kind, _ in INIT if kind == "rescaled"}
+    zero = [name for name, rms in own.items() if rms == 0]
+    if zero:        # checked before any change, so a refusal leaves the model as it was
+        raise ValueError(f"{', '.join(zero)}: base init kept and rescaled, but the module's tensor is zero")
     for name, kind, value in INIT:
         p = params[name]
         if kind == "zero":
@@ -63,10 +67,7 @@ def init_(model):
         elif kind == "const":
             p.fill_(value)
         elif kind == "rescaled":
-            rms = float(p.double().pow(2).mean().sqrt())
-            if rms == 0:
-                raise ValueError(f"{name}: its base init is kept and rescaled, but the module's tensor is zero")
-            p.mul_(value / rms)
+            p.mul_(value / own[name])
         elif kind == "orthogonal":
             std, members, rows = value
             for member in p.view(members, rows, -1):

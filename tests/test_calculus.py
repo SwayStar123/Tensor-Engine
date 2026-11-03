@@ -10,8 +10,9 @@ from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNI
                                        VANISHING_Z_DOT, declared_positions)
 from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Kronecker, Momentum, Orthogonal, Rotated)
+from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.update_norms import ADAFACTOR, Clipped
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -574,7 +575,7 @@ def test_assumptions_follow_the_rank_regime():
                                         FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT,
                                         orthogonal_saturated_branch)
     common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
-    assert Orthogonal(rank="one").assumes == common
+    assert Orthogonal(rank="one").assumes == Orthogonal(rank=ONE).assumes == (RANK_ONE_GRADIENT, *common)
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
     full, grown = (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM), (FLAT_GRADIENT_SPECTRUM,)
     assert Kronecker(rank="full").assumes == Kronecker().assumes == full       # unresolved "auto" reads "full"
@@ -584,8 +585,15 @@ def test_assumptions_follow_the_rank_regime():
     assert Rotated(rank=n(1)).assumes == (*grown, FLAT_SPECTRUM)
     assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, DAMPING_ABOVE_ROUNDOFF)
     assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT,)
-    # one-sided rotation is the rank-one model at any rank, stated
-    assert Rotated(True, False).assumes == Rotated(True, False, rank=n(1)).assumes == (RANK_ONE_GRADIENT,)
+    # one-sided rotation has only the rank-one model: "auto" resolves to it, a growing use count is refused
+    assert Rotated(True, False).assumes == Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT,)
+    one_sided, fixed, grown = Rotated(True, False), ParamGeometry(n(1), n(1)), ParamGeometry(n(1), n(1), uses=n(1))
+    assert one_sided.resolved(fixed).rank == "one" and Rotated().resolved(fixed).rank == "full"
+    for rank in ("full", n(1)):
+        with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
+            Rotated(False, True, rank=rank)
+    with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
+        one_sided.resolved(grown)
     with pytest.raises(ValueError, match="only at rank 'one'"):
         Rotated(spread=Fraction(1, 2))
     with pytest.raises(ValueError, match="cannot shrink"):

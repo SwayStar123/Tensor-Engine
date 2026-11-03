@@ -75,6 +75,7 @@ from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENT
 from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
+from .param_geometry import contracted
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
 from .primitives.offset import selected_table
@@ -712,6 +713,10 @@ class Traced:
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
         plan = self.init_plan(model, rules, scale, init_law)
+        own = {name: rms(params[name]) for name, kind, _ in plan if kind == "rescaled"}
+        zero = [name for name, value in own.items() if value == 0]
+        if zero:        # checked before any change, so a refusal leaves the model as it was
+            raise ValueError(f"{', '.join(zero)}: base init kept and rescaled, but the module's tensor is zero")
         for name, kind, value in plan:
             p = params[name]
             if kind == "zero":
@@ -719,10 +724,7 @@ class Traced:
             elif kind == "const":
                 p.fill_(value)
             elif kind == "rescaled":
-                own = rms(p)
-                if own == 0:
-                    raise ValueError(f"{name}: its base init is kept and rescaled, but the module's tensor is zero")
-                p.mul_(value / own)
+                p.mul_(value / own[name])
             elif kind == "orthogonal":
                 orthogonal_(p, *value)
             elif kind == "uniform":
@@ -739,6 +741,7 @@ class Traced:
         ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
         built, ratios = self._check_built_at(model, scale, frozenset(self._axes(rules, ("init_std",))))
+        growing = {op.param.name for op in self.graph.ops if op.param is not None and contracted(op).axes}
 
         plan = []
         for stored_name, p in model.named_parameters():
@@ -761,6 +764,10 @@ class Traced:
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
             elif kind == "normal" and law == InitLaw.UNIFORM:
                 plan.append((name, "uniform", scaled))
+            elif kind == "rescaled" and engine in growing:
+                raise ValueError(f"{name}: a use sums over a growing fan-in, and the engine's init exponent for it is "
+                                 "derived for zero-mean i.i.d. entries, but its base init is not read as one: "
+                                 "initialise it as a zero-mean draw, or freeze it")
             else:
                 plan.append((name, kind, scaled))
         return plan

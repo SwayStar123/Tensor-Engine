@@ -1164,23 +1164,24 @@ FLAT_GRADIENT_SPECTRUM = Stated(
     consequence=("flat_singular_value",))
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
-    "Each step's gradient has rank R >= every fan: its per-step batch x positions are at least both fans at the "
-    "trained sizes. Not derived: the graph's use count does not grow along the scaling axes (whether it exceeds the "
-    "fans is a size the engine does not read), or rank='full' was chosen (todo P0.5 (a): batch x sequence >> width "
-    "in real training).")
+    "Each step's gradient has rank R >= every fan: per-step batch x positions at least both fans, and inputs and "
+    "backward signals spanning them (a fixed-size input set such as vocab < width, or few output classes, caps R).")
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
-    "Each step's gradient is rank one (a step on O(1) examples, Qiu et al.'s model); chosen, not derived from the "
-    "graph's use count.")
+    "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
+    "al.'s model; the Tensor Programs limit's fixed batch).")
 
 
-def _checked_rank(owner: str, rank) -> None:
-    """Rejects a rank other than "full", "one", "auto" or a Mono no axis shrinks (a rank is at least 1)."""
+def _checked_rank(owner: str, rank):
+    """``rank`` with a Mono equal to ONE read as "one"; rejects other than "full", "one", "auto" or a Mono no axis
+    shrinks (a rank is at least 1)."""
     if isinstance(rank, Mono):
         if not ONE.le(rank):
             raise ValueError(f"{owner} rank {rank}: a rank cannot shrink along an axis (exponents >= 0)")
-    elif rank not in ("full", "one", "auto"):
+        return "one" if rank == ONE else rank
+    if rank not in ("full", "one", "auto"):
         raise ValueError(f"{owner} rank {rank!r}: 'full', 'one', 'auto' or a Mono")
+    return rank
 
 
 def _rank_from_uses(geometry: ParamGeometry, fixed: str):
@@ -1311,7 +1312,7 @@ class Orthogonal(Transform):
             object.__setattr__(self, "form", Momentum(self.form))
         except ValueError:
             raise ValueError(f"transform {self.name}: unknown momentum form {self.form!r}") from None
-        _checked_rank("Orthogonal", self.rank)
+        object.__setattr__(self, "rank", _checked_rank("Orthogonal", self.rank))
 
     spectral = True
     @property
@@ -1321,7 +1322,7 @@ class Orthogonal(Transform):
     @property
     def assumes(self):
         common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
-        return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
+        return (RANK_ONE_GRADIENT, *common) if self.rank == "one" else (FLAT_SPECTRUM, *common)
 
     @classmethod
     def variants(cls):
@@ -1450,10 +1451,7 @@ class Kronecker(Transform):
     (eigenvalue units). e_left = e_right = 1/4 is the original Shampoo (~ orthogonalisation).
     ``block=(b_in, b_out)``: blocked Shampoo; each block has its own eigenvalue g^2 b_in b_out, and the
     blocks' contributions to an output add coherently (Qiu et al. B.5), so the action stays aligned.
-    ``rank``: the gradient's rank R, as `Orthogonal`'s; a rank other than one spreads ||G||_F evenly over r = min(R,
-    b_in, b_out) singular values, each mapped to s^(1 - 2(e_left + e_right)). "auto" (default) reads R off the
-    parameter's ``uses`` where it grows, else reads "full": unlike Muon's "auto", a fixed use count does not say the
-    gradient is rank one, only that the graph does not fix the regime (`FULL_RANK_GRADIENT`).
+    ``rank``: R as `Orthogonal`'s, but "auto" reads a fixed use count as "full" (`FULL_RANK_GRADIENT`), not "one".
     Vectors run Adam. Executed unblocked: EMA statistics, inverse roots every ``every`` steps."""
     e_left: float = 0.25
     e_right: float = 0.25
@@ -1473,7 +1471,7 @@ class Kronecker(Transform):
         except ValueError:
             raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
         object.__setattr__(self, "memory_class", memory)
-        _checked_rank("Kronecker", self.rank)
+        object.__setattr__(self, "rank", _checked_rank("Kronecker", self.rank))
 
     @property
     def output_homogeneity(self):
@@ -1621,10 +1619,8 @@ class Rotated(Transform):
     ``spread`` is the exponent over scaling axes (asymptotic); a participation ratio measured over a narrow range of
     widths is a local slope, which for decays a >~ 0.7 is well above it (a = 1: ~0.33 over 128-512, asymptote 0;
     `gradient_spectrum.participation` gives the finite-width value).
-    ``rank``: the gradient's rank R, resolved as `Kronecker`'s (a fixed use count reads "full", not Muon's "one").
-    Two-sided at a rank other than one, Adam normalises the r = min(R, b_in, b_out) flat singular values (U V^T), so
-    ``spread`` / ``decay`` (rank-one models) need rank "one" there; one-sided, they are applied at any rank and the
-    rank-one model is stated (`RANK_ONE_GRADIENT`).
+    ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided "one" only ("auto": a growing use
+    count is refused).
     Vectors run Adam. Executed two-sided and unblocked."""
     left: bool = True
     right: bool = True
@@ -1647,9 +1643,11 @@ class Rotated(Transform):
             raise ValueError(f"Rotated: give the spread ({self.spread}) or the spectral decay ({self.decay}), not both")
         if not all(0 <= s <= 1 for s in self._spreads):
             raise ValueError(f"Rotated spread {self.spread}: each side's spread is in [0, 1]")
-        _checked_rank("Rotated", self.rank)
+        object.__setattr__(self, "rank", _checked_rank("Rotated", self.rank))
         if self._flat and (self.decay is not None or self.spread != 0):
             raise ValueError(f"Rotated rank {self.rank!r}: two-sided SOAP reads a spread or decay only at rank 'one'")
+        if not (self.left and self.right) and self.rank not in ("one", "auto"):
+            raise ValueError(f"Rotated rank {self.rank}: one-sided SOAP has only the rank-one model")
 
     @property
     def spectral(self):
@@ -1669,7 +1667,9 @@ class Rotated(Transform):
         return (RANK_ONE_GRADIENT, *derived, *own)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        return self if self.rank != "auto" else dataclasses.replace(self, rank=_rank_from_uses(geometry, "full"))
+        if self.rank != "auto":
+            return self
+        return dataclasses.replace(self, rank=_rank_from_uses(geometry, "full" if self.left and self.right else "one"))
 
     @property
     def cap(self) -> Mono | None:
