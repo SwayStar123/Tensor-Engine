@@ -7,11 +7,11 @@ namespace TensorEngine
 theorem uniform_moments_pl_identity_holds : uniform_moments_pl_identity :=
   fun S _ _ _ _ _ P hb => VardimReal.uniform_moments_pl S P hb
 
-theorem pl_witness_moments_identity_holds : pl_witness_moments_identity := fun R =>
-  ⟨VardimReal.swigluSpec_pl, VardimReal.swigluSpec_not_lipschitz, VardimReal.swigluSpec_classes.2.2,
-    VardimReal.reluGramSpec_lipschitz,
-    by simpa using VardimReal.Balanced.const (C := Bool) le_rfl, VardimReal.swiglu_uniform_moments R,
-    VardimReal.reluGram_uniform_moments R⟩
+theorem pl_witness_moments_identity_holds : pl_witness_moments_identity := fun R => by
+  obtain ⟨-, -, h3, t3, h4, t4⟩ := VardimReal.swigluSpec_classes
+  exact ⟨VardimReal.swigluSpec_pl, VardimReal.swigluSpec_not_lipschitz, h3, t3, h4, t4,
+    VardimReal.reluGramSpec_lipschitz, by simpa using VardimReal.Balanced.const (C := Bool) le_rfl,
+    VardimReal.swiglu_uniform_moments R, VardimReal.reluGram_uniform_moments R⟩
 
 theorem lipschitz_program_moments_identity_holds : lipschitz_program_moments_identity :=
   fun S _ _ _ _ _ _ _ P hb hB hJ hJ1 _ hk _ ha i => VardimReal.eLpNorm_outVec_le S P hb hB hJ hJ1 hk ha i
