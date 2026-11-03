@@ -26,7 +26,7 @@ every line as predicted).
 ## Open PRs
 | PR | Task | What | Next step |
 |---|---|---|---|
-| #47 | 23 | JUPITER release pipeline submit-ready | user decisions 2026-11-03: gate 1a.1 measures the logit change since init, plus a one-sided init-logit slope ≤ +0.15 (arms unchanged); 2.3 with no SP baseline reads FAIL; 2.5 covers every curve. Round `task23-decisions` is applying them, self-checking and merging master; then train 9 with #49 and #71 |
+| #47 | 23 | JUPITER release pipeline submit-ready | user decisions 2026-11-03: gate 1a.1 compares every measured width slope (init logits, logit change, the rest) with the engine's derived exponent for that arm, ±0.15 (arms unchanged; anything unpredicted fails loudly); 2.3 with no SP baseline reads FAIL; 2.5 covers every curve. Round `task23-decisions` is applying them, self-checking and merging master; then train 9 with #49 and #71 |
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
 | #51 | 32 | TP Master Theorem part 2 (stacked on #35) | lead self-check; train 5 after #54 |
 | #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | reviewed, fix round done (head 5ec70f85); tied lr ∝ n accepted; train 5 |
