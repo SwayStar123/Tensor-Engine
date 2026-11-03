@@ -1218,17 +1218,12 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   actual homogeneous MLP energy CLT at every fixed depth (`CLT.homogeneous_energy_clt`).
   Its covariance recursion is `V_(l+1) = (σ² m)² V_l + σ⁴ κ P_l²`, with `m = E φ(G)²`, `κ = Var(φ(G)²)`.
   The nonlinear He–ReLU witness has unit limiting energy and fluctuation variance `5l` at every fixed depth `l`.
-- Proved in Lean: hidden empirical statistics at every fixed depth. Statement: for `Y_l = σ√P_l G`,
-  `√n(ms(post_l) − P_l) ⇒ N(0, V_l)`, `V_0 = 0`, `V_(l+1) = Var φ(Y_l)² + d_(φ²)² V_l` (`CLT.layered_energy_clt`);
-  finite pseudo-Lipschitz test families at layer l+1 have covariance `Cov(ψ_a(Y_l), ψ_b(Y_l)) + V_l d_a d_b`
-  (`CLT.layered_finite_pseudoLipschitz_clt`); energy at l and statistic at l+1 are jointly Gaussian with covariance
-  `[[V_l, dV_l], [dV_l, Var ψ(Y_l) + d²V_l]]` (`CLT.layered_joint_energy_statistic_clt`; l = 1 is
-  `CLT.two_layer_joint_statistic_clt`). `d = ∂_q E ψ(σ√q G)` is proved, not assumed; shifted-tanh/cos witness
-  with all hypotheses discharged. Scope: one deterministic input, bias-free MLP, independent Gaussian layers, common
-  width and scale, continuous polynomial-growth φ, ψ, positive kernels `P_0..P_l`. Validated against the executed
-  `GraphModel` (2+tanh and linear, depths 1–3: seed variances and the cross covariance `dV_l`; zero cross
-  covariance fails, and so does a recursion without `d²V` for cos and the linear chain, not for the 2+tanh energy,
-  where `d²V` is ~0.1% of `V`). These are now corollaries of the k = 1 Gram theorems.
+- Proved in Lean as the k = 1 case of the Gram theorems below (`GramSingle.lean`): the hidden energy
+  `√n(ms(post_l) − P_l) ⇒ N(0, V_l)`, `V_(l+1) = Var φ(Y_l)² + d_(φ²)² V_l` (`CLT.layered_energy_clt`), finite
+  pseudo-Lipschitz test families (`CLT.layered_finite_pseudoLipschitz_clt`) and energy jointly with the next statistic
+  (`CLT.layered_joint_energy_statistic_clt`; l = 1: `CLT.two_layer_joint_statistic_clt`). Validated against the
+  executed `GraphModel` (2+tanh and linear, depths 1–3, cross covariance `dV_l`; the zero-covariance and no-`d²V`
+  controls fail).
 - Proved in Lean: multi-input Gram fluctuations of layered programs (k vectors per layer, one fresh Gaussian matrix
   per layer, continuous polynomial-growth layer maps φ_(l,a) of the k preactivation coordinates). With
   `K_(l+1) = E φ_l(U)φ_l(U)ᵀ`, `U ~ N(0, σ²K_l)`: `√n(Gram_l − K_l) ⇒ N(0, V_l)`, `V_(l+1) = C_l + J_l V_l J_lᵀ`
@@ -1267,7 +1262,7 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   This is not a Kolmogorov/Berry–Esseen bound. Reusable finite-product joint CLT and polynomial delta method added.
 - Engine bridge (numerical evidence): contraction/covariance tests and claim-quadrature comparison with the seed-averaged
   shifted-tanh Gram. The engine's sampled fluctuation is conditionally Gaussian with empirical Gram; Monte Carlo error
-  vanishes as particle count V grows (linear witness excess kurtosis `6/V`). This is a docstring correction; runtime unchanged.
+  vanishes as particle count V grows (linear witness excess kurtosis `6/V`).
 - **Open:** `sgd_fluctuation_expansion` (one μP SGD step, keeping shared-weight correlations);
   `resampling_fluctuation_expansion` (reused / transposed weights, Ż); `conditional_be_step` (Berry–Esseen for the
   propagated innovations).
