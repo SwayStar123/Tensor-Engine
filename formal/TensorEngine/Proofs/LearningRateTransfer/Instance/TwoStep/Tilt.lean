@@ -387,7 +387,7 @@ lemma le_lin {a K : ℝ} (x : ℝ) (h : a ≤ K) (hK : 0 ≤ K) : a ≤ K * (1 +
 
 /-- The true row moments condition the same way: every first-row integrand is a quadratic in (E, V) with
     coefficients in h = H x, a = s tanh h, d(h), times a Gaussian sum in H₁. -/
-lemma row_close (s x : ℝ) (c : Fin 3 → ℝ) (A : Fin 3 → ℝ) (p₀ p₁ p₂ p₃ p₄ : ℝ) :
+lemma row_close {ι : Type*} [Fintype ι] (s x : ℝ) (c A : ι → ℝ) (p₀ p₁ p₂ p₃ p₄ : ℝ) :
     ∑ j, tiltQuad (c j) (A j) (C s / q * H x) (J s * d (H x)) (sigmaSq s) p₀ p₁ p₂ p₃ p₄ =
       ∑ j, tiltW (c j) (A j) (rowMu q (C s) x) (rowV s q (C s) (Q s) (D s) x) *
         (p₀ + p₁ * tiltXi (A j) (rowMu q (C s) x) (rowJ s q (C s) (D s) x) (rowV s q (C s) (Q s) (D s) x) +
@@ -401,16 +401,89 @@ lemma row_close (s x : ℝ) (c : Fin 3 → ℝ) (A : Fin 3 → ℝ) (p₀ p₁ p
 /-- ϱ̃ (P5e (42)): the mixture moment E[V d(H) a₁ d̃(H₁)] is ∫ rhoInt. -/
 theorem rho_mix {s : ℝ} (hs : s ≠ 0) :
     ∫ x, rhoInt s q (C s) (Q s) (D s) x ∂γ = ∫ w, w.2 * d (H w.1.1) * a1 s w * dT (Hplus s w) ∂rowLaw := by
+  have h := row_moment hs mixC (fun j => (mixK j : ℝ) ^ 2) (fun j => sq_nonneg _) (p₀ := fun _ => 0)
+    (p₁ := fun x => d (H x) * (s * Real.tanh (H x))) (p₂ := fun x => d (H x)) (p₃ := fun _ => 0)
+    (p₄ := fun _ => 0) (by fun_prop) (by fun_prop) (by fun_prop) (by fun_prop) (by fun_prop) (K := |s| + 1)
+    fun x => le_lin x (by
+      have := abs_d_mul_le _ (abs_rowA_le s x) (H x)
+      simp only [abs_zero, add_zero]
+      linarith [abs_d_le (H x)]) (by positivity)
   rw [integral_congr_ae (ae_of_all _ fun w => show w.2 * d (H w.1.1) * a1 s w * dT (Hplus s w) =
       quad 0 (d (H w.1.1) * (s * Real.tanh (H w.1.1))) (d (H w.1.1)) 0 0 (w.1.2, w.2) *
-        ∑ j, mixC j * Real.exp (-((mixK j : ℝ) ^ 2 * Hplus s w ^ 2)) by rw [← dT_eq, quad, a1]; ring),
-    row_moment hs mixC _ (fun j => sq_nonneg _) (by fun_prop) (by fun_prop) (by fun_prop) (by fun_prop)
-      (by fun_prop) (K := |s| + 1) fun x => le_lin x (by
-        have := abs_d_mul_le _ (abs_rowA_le s x) (H x)
-        linarith [abs_d_le (H x), abs_zero (α := ℝ)]) (by positivity)]
+        ∑ j, mixC j * Real.exp (-((mixK j : ℝ) ^ 2 * Hplus s w ^ 2)) by rw [← dT_eq, quad, a1]; ring), h]
   refine integral_congr_ae (ae_of_all _ fun x => ?_)
+  dsimp only
   rw [row_close]
   simp only [rhoInt, Finset.mul_sum, rowA, H]
+  exact Finset.sum_congr rfl fun j _ => by ring
+
+/-- S̃₁₁: the mixture moment E[a₁² d̃(H₁)²] is ∫ s11Int. -/
+theorem s11_mix {s : ℝ} (hs : s ≠ 0) :
+    ∫ x, s11Int s q (C s) (Q s) (D s) x ∂γ = ∫ w, a1 s w ^ 2 * dT (Hplus s w) ^ 2 ∂rowLaw := by
+  have h := row_moment hs (fun ik : Fin 3 × Fin 3 => mixC2 ik.1 ik.2)
+    (fun ik => (mixK ik.1 : ℝ) ^ 2 + (mixK ik.2 : ℝ) ^ 2) (fun ik => by positivity)
+    (p₀ := fun x => (s * Real.tanh (H x)) ^ 2) (p₁ := fun x => 2 * (s * Real.tanh (H x))) (p₂ := fun _ => 1)
+    (p₃ := fun _ => 0) (p₄ := fun _ => 0) (by fun_prop) (by fun_prop) (by fun_prop) (by fun_prop) (by fun_prop)
+    (K := (|s| + 1) ^ 2) fun x => le_lin x (by
+      have ha := abs_rowA_le s x
+      have h2 : |2 * (s * Real.tanh (H x))| ≤ 2 * |s| := by
+        rw [abs_mul, abs_two]
+        linarith
+      have hsq : |(s * Real.tanh (H x)) ^ 2| ≤ |s| ^ 2 := by
+        rw [abs_pow]
+        exact pow_le_pow_left₀ (abs_nonneg _) ha 2
+      simp only [abs_zero, abs_one, add_zero]
+      nlinarith) (by positivity)
+  rw [integral_congr_ae (ae_of_all _ fun w => show a1 s w ^ 2 * dT (Hplus s w) ^ 2 =
+      quad ((s * Real.tanh (H w.1.1)) ^ 2) (2 * (s * Real.tanh (H w.1.1))) 1 0 0 (w.1.2, w.2) *
+        ∑ ik : Fin 3 × Fin 3, mixC2 ik.1 ik.2 *
+          Real.exp (-(((mixK ik.1 : ℝ) ^ 2 + (mixK ik.2 : ℝ) ^ 2) * Hplus s w ^ 2)) by
+      rw [← dT_sq, quad, a1]
+      ring), h]
+  refine integral_congr_ae (ae_of_all _ fun x => ?_)
+  dsimp only
+  rw [row_close]
+  simp only [s11Int, rowA, H]
+  rw [← Fintype.sum_prod_type']
+  exact Finset.sum_congr rfl fun ik _ => by ring
+
+/-- τ̃: the mixture moment E[H a₁ d̃(H₁)] is ∫ tauInt. -/
+theorem tau_mix {s : ℝ} (hs : s ≠ 0) :
+    ∫ x, tauInt s q (C s) (Q s) (D s) x ∂γ = ∫ w, H w.1.1 * a1 s w * dT (Hplus s w) ∂rowLaw := by
+  have h := row_moment hs mixC (fun j => (mixK j : ℝ) ^ 2) (fun j => sq_nonneg _)
+    (p₀ := fun x => H x * (s * Real.tanh (H x))) (p₁ := fun x => H x) (p₂ := fun _ => 0) (p₃ := fun _ => 0)
+    (p₄ := fun _ => 0) (by fun_prop) (by fun_prop) (by fun_prop) (by fun_prop) (by fun_prop) (K := |s| + 1)
+    fun x => by
+      have ha := abs_rowA_le s x
+      have hH := abs_H_le x
+      rw [abs_mul]
+      simp only [abs_zero, add_zero]
+      nlinarith [abs_nonneg (H x), abs_nonneg x, abs_nonneg (s * Real.tanh (H x))]
+  rw [integral_congr_ae (ae_of_all _ fun w => show H w.1.1 * a1 s w * dT (Hplus s w) =
+      quad (H w.1.1 * (s * Real.tanh (H w.1.1))) (H w.1.1) 0 0 0 (w.1.2, w.2) *
+        ∑ j, mixC j * Real.exp (-((mixK j : ℝ) ^ 2 * Hplus s w ^ 2)) by rw [← dT_eq, quad, a1]; ring), h]
+  refine integral_congr_ae (ae_of_all _ fun x => ?_)
+  dsimp only
+  rw [row_close]
+  simp only [tauInt, Finset.mul_sum, rowA, H]
+  exact Finset.sum_congr rfl fun j _ => by ring
+
+/-- ε̃: the mixture moment E[E a₁ d̃(H₁)] is ∫ epsInt. -/
+theorem eps_mix {s : ℝ} (hs : s ≠ 0) :
+    ∫ x, epsInt s q (C s) (Q s) (D s) x ∂γ = ∫ w, w.1.2 * a1 s w * dT (Hplus s w) ∂rowLaw := by
+  have h := row_moment hs mixC (fun j => (mixK j : ℝ) ^ 2) (fun j => sq_nonneg _) (p₀ := fun _ => 0)
+    (p₁ := fun _ => 0) (p₂ := fun _ => 0) (p₃ := fun x => s * Real.tanh (H x)) (p₄ := fun _ => 1)
+    (by fun_prop) (by fun_prop) (by fun_prop) (by fun_prop) (by fun_prop) (K := |s| + 1)
+    fun x => le_lin x (by
+      simp only [abs_zero, abs_one, zero_add]
+      linarith [abs_rowA_le s x]) (by positivity)
+  rw [integral_congr_ae (ae_of_all _ fun w => show w.1.2 * a1 s w * dT (Hplus s w) =
+      quad 0 0 0 (s * Real.tanh (H w.1.1)) 1 (w.1.2, w.2) *
+        ∑ j, mixC j * Real.exp (-((mixK j : ℝ) ^ 2 * Hplus s w ^ 2)) by rw [← dT_eq, quad, a1]; ring), h]
+  refine integral_congr_ae (ae_of_all _ fun x => ?_)
+  dsimp only
+  rw [row_close]
+  simp only [epsInt, Finset.mul_sum, rowA, H]
   exact Finset.sum_congr rfl fun j _ => by ring
 
 end TensorEngine.LearningRateTransfer.Instance
