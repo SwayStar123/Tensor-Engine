@@ -107,7 +107,7 @@ def test_adam_claim_network_is_the_shipped_adam():
     params = [torch.randn(n, 2, generator=gen, dtype=D).requires_grad_(True),
               torch.randn(n, n, generator=gen, dtype=D).requires_grad_(True),
               torch.randn(n, generator=gen, dtype=D).requires_grad_(True)]
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(n), params)], betas=BETAS)
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS) for g, p in zip(groups(n), params)])
     hz, hc, hpx, fs = [], [], [], []
     for _ in range(steps):
         U, W, v = (p.detach().clone() for p in params)
