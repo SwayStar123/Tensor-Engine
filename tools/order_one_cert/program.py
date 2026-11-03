@@ -313,29 +313,29 @@ def _plane(f, n: int, jet_x: bool) -> Program:
     return b.prog, [b.mul(o, pdf) for o in outs]
 
 
-def deriv_prog(prog: Program, wide: list[int]) -> Program:
-    """The program followed by its forward-mode tangents in each param of `wide`; its outputs are
-    ∂_i out_k for i in wide (in order), k over the outputs (a zero tangent is the slot `rat 0`)."""
+def tangent_prog(prog: Program, wide: list[int], n: int) -> Program:
+    """The program followed by its forward-mode tangent in the direction δ = (param n + j)_j of the params `wide`
+    (params ≥ n move up by len(wide)); its outputs are Σ_j δ_j ∂_{wide_j} out_k (a zero tangent is `rat 0`)."""
     b = Builder()
+    shift = lambda ins: ("param", ins[1] + len(wide)) if ins[0] == "param" and ins[1] >= n else ins
     val: list = []
     for ins in prog[0]:
-        val.append(b.emit(ins[0], *(val[a] for a in ins[1:])) if ins[0] in UNARY + BINARY else b.emit(*ins))
+        val.append(b.emit(ins[0], *(val[a] for a in ins[1:])) if ins[0] in UNARY + BINARY else b.emit(*shift(ins)))
+    seeds = {i: b.param(n + j) for j, i in enumerate(wide)}
+    tan: list = []
+    for k, ins in enumerate(prog[0]):
+        args = ins[1:] if ins[0] in UNARY + BINARY else ()
+        tan.append(_tangent(b, ins, val[k], [val[j] for j in args], [tan[j] for j in args], seeds))
     zero = b.rat(0)
-    outs = []
-    for i in wide:
-        tan: list = []
-        for k, ins in enumerate(prog[0]):
-            args = ins[1:] if ins[0] in UNARY + BINARY else ()
-            tan.append(_tangent(b, ins, val[k], [val[j] for j in args], [tan[j] for j in args], i))
-        outs += [zero if tan[k] is None else tan[k] for k in prog[1]]
-    return b.prog, outs
+    return b.prog, [zero if tan[k] is None else tan[k] for k in prog[1]]
 
 
-def _tangent(b: Builder, ins: tuple, v: int, a: list, ta: list, i: int) -> Optional[int]:
-    """The tangent in param i of one instruction (None for zero) from its value slot v and its arguments' slots."""
+def _tangent(b: Builder, ins: tuple, v: int, a: list, ta: list, seeds: dict) -> Optional[int]:
+    """The tangent of one instruction (None for zero) from its value slot v, its arguments' slots and the seed slots
+    of the params."""
     op = ins[0]
     if op == "param":
-        return b.rat(1) if ins[1] == i else None
+        return seeds.get(ins[1])
     if op in ("rat", "pi", "var") or all(t is None for t in ta):
         return None
     if op in ("add", "sub"):

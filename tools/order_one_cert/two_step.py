@@ -17,7 +17,7 @@ from .dyadic import Ival, mag, rat
 from .generate import (CHUNK_COST, FLAT_COST, G, THEOREM_COST, TOL, UNIT, abs_hull, add_all, cell_cost, cell_ival,
                        channel, chunks_of, cost, fl, gauss, ledger, mid_pt, outer_f, refine, sigma, sum_claims,
                        values, widen)
-from .program import ALL_PROGRAMS, deriv_prog, eval_ival, eval_jet
+from .program import ALL_PROGRAMS, tangent_prog, eval_ival, eval_jet
 
 TAIL2 = 1 << (dy.P - 32)  # the tail at radius 8 of an envelope 32(1 + x²) or 32(1 + x² + y²)
 TOLI = rat(TOL)
