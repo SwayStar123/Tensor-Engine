@@ -1,10 +1,10 @@
 /- Variable-dimension master theorem at real width ratios with an identified limit: the real-ratio limit of
    `real_ratio_limit_exists` is E ψ(Z_ρ) under the real-ratio Z_VarDim recursion. Each commensurate limit is the
-   recursion at its rational profile (`RealBridge`) and ρ ↦ E ψ(Z_ρ) is continuous (`RealContinuity`). -/
+   recursion at its rational profile (`RealBridge`) and ρ ↦ E ψ(Z_ρ) is continuous (`LawStability`). -/
 import TensorEngine.Proofs.VardimReal.Master
 import TensorEngine.Proofs.VardimReal.RealBridge
-import TensorEngine.Proofs.VardimReal.RealContinuity
 import TensorEngine.Proofs.VardimReal.RealWitness
+import TensorEngine.Proofs.VardimPL.LawStability
 
 open MeasureTheory Filter Topology
 
@@ -51,7 +51,8 @@ end Profile
 variable [DecidableEq C] (S : Spec C)
 
 /-- **Variable-dimension master theorem at real ratios.** For widths n_c(m) / m → ρ_c > 0 the class average of a
-    degree-1 pseudo-Lipschitz test converges in probability to E ψ(Z_ρ), continuous in ρ (`realLimit_continuousAt`). -/
+    degree-1 pseudo-Lipschitz test converges in probability to E ψ(Z_ρ), continuous in ρ
+    (`realLimit_pl_continuousAt`). -/
 theorem netsor_master_vardim_real_deg1_test [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) {T : ℕ} {L Lψ : ℝ}
     (P : LipschitzProgram S T L) (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ 1)
     (n : ℕ → C → ℕ) (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :
@@ -59,7 +60,7 @@ theorem netsor_master_vardim_real_deg1_test [Fintype C] (ρ : C → ℝ) (hρ : 
       (S.realLimit ρ c ψ) := by
   obtain ⟨F, hF, hall⟩ := real_ratio_limit_exists S ρ hρ P c ψ hψ
   have hreal : Tendsto (S.profileLimit P ρ c ψ) atTop (𝓝 (S.realLimit ρ c ψ)) :=
-    ((S.realLimit_continuousAt P c ψ hψ ρ hρ).tendsto.comp (profileRatio_tendsto hρ)).congr fun j =>
+    ((S.realLimit_pl_continuousAt P.toPL c ψ hψ ρ hρ).tendsto.comp (profileRatio_tendsto hρ)).congr fun j =>
       (S.profileLimit_eq_realLimit ρ hρ P c ψ hψ j).symm
   rw [← tendsto_nhds_unique hF hreal]
   exact hall n hn

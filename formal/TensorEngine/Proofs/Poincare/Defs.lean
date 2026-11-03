@@ -1,8 +1,6 @@
 /- Definitions for the Gaussian Poincare inequality in Lipschitz form: the standard Gaussian product law, Euclidean
    Lipschitz continuity, coordinate partials. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
-import Mathlib.MeasureTheory.Constructions.Pi
-import Mathlib.Analysis.Calculus.FDeriv.Basic
 
 open MeasureTheory ProbabilityTheory
 

@@ -2,7 +2,7 @@
    the test outputs under the fixed Gaussian limit law. -/
 import TensorEngine.Proofs.Blocks.CDCFactor
 import TensorEngine.Proofs.Blocks.CDCMarginal
-import TensorEngine.Proofs.StableDegree.Clip
+import TensorEngine.Proofs.Limits.Clip
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -11,7 +11,6 @@ noncomputable section
 namespace TensorEngine.Blocks.CDC
 
 open Programs Programs.GenX
-open Programs.StableDeg
 
 variable {C : Type} [DecidableEq C] {D : ℕ} {S : Spec C D}
 
@@ -57,9 +56,9 @@ lemma classLimit_factorization_bounded (hPL : BlockPL S.blocks) (K : ℕ)
   exact (div_left_inj' (pow_ne_zero _ hB.ne')).1 h
 
 lemma pl_output_clip {K : ℕ} {f : (Fin K → ℝ) → ℝ} (hf : PLx f) (R : ℝ) :
-    PLx (fun x => max (-R) (min R (f x))) := by
+    PLx (fun x => Limits.clip R (f x)) := by
   obtain ⟨L, p, h⟩ := hf
-  exact ⟨L, p, fun x y => (abs_clip_sub_clip R (f x) (f y)).trans (h x y)⟩
+  exact ⟨L, p, fun x y => (Limits.clip_lipschitz R (f x) (f y)).trans (h x y)⟩
 
 lemma blockTest_pl_limit (hPL : BlockPL S.blocks) {K : ℕ}
     {F : (Fin K → Fin D → ℝ) → ℝ} (hF : PLx (blockFlat F)) :
@@ -77,26 +76,26 @@ lemma integrable_blockTest_limit (hPL : BlockPL S.blocks) {K : ℕ}
   exact Limits.integrable_pi_gaussian h (fun _ => 1)
 
 lemma tendsto_output_clip (x : ℝ) :
-    Tendsto (fun n : ℕ => max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) x)) atTop (𝓝 x) := by
+    Tendsto (fun n : ℕ => Limits.clip (n + 1 : ℝ) x) atTop (𝓝 x) := by
   apply tendsto_const_nhds.congr'
   have h : ∀ᶠ n : ℕ in atTop, |x| ≤ (n + 1 : ℝ) := by
     filter_upwards [eventually_ge_atTop ⌈|x|⌉₊] with n hn
     have hn' : (⌈|x|⌉₊ : ℝ) ≤ n := by exact_mod_cast hn
     linarith [Nat.le_ceil |x|]
   filter_upwards [h] with n hn
-  exact (clip_eq_of_abs_le (n + 1 : ℝ) x hn).symm
+  exact (Limits.clip_of_abs_le hn).symm
 
 /-- Dominated clipping removes a bound from factorization of product moments. -/
 lemma integral_factorization_of_clips {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     {ι : Type*} [Fintype ι] (F : ι → Ω → ℝ) (hm : ∀ i, Measurable (F i))
     (hi : ∀ i, Integrable (F i) μ) (hp : Integrable (fun x => ∏ i, F i x) μ)
     (hclip : ∀ n : ℕ,
-      (∫ x, ∏ i, max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (F i x)) ∂μ) =
-        ∏ i, ∫ x, max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (F i x)) ∂μ) :
+      (∫ x, ∏ i, Limits.clip (n + 1 : ℝ) (F i x) ∂μ) =
+        ∏ i, ∫ x, Limits.clip (n + 1 : ℝ) (F i x) ∂μ) :
     (∫ x, ∏ i, F i x ∂μ) = ∏ i, ∫ x, F i x ∂μ := by
   classical
   have hsingle : ∀ i, Tendsto
-      (fun n : ℕ => ∫ x, max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (F i x)) ∂μ)
+      (fun n : ℕ => ∫ x, Limits.clip (n + 1 : ℝ) (F i x) ∂μ)
       atTop (𝓝 (∫ x, F i x ∂μ)) := by
     intro i
     refine tendsto_integral_of_dominated_convergence (fun x => |F i x|) ?_ (hi i).abs ?_ ?_
@@ -105,10 +104,10 @@ lemma integral_factorization_of_clips {Ω : Type*} [MeasurableSpace Ω] (μ : Me
     · intro n
       exact Eventually.of_forall fun x => by
         rw [Real.norm_eq_abs]
-        exact abs_clip_le _ _ (by positivity)
+        exact Limits.abs_clip_le_abs (by positivity) _
     · exact Eventually.of_forall fun x => tendsto_output_clip (F i x)
   have hprod : Tendsto
-      (fun n : ℕ => ∫ x, ∏ i, max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (F i x)) ∂μ)
+      (fun n : ℕ => ∫ x, ∏ i, Limits.clip (n + 1 : ℝ) (F i x) ∂μ)
       atTop (𝓝 (∫ x, ∏ i, F i x ∂μ)) := by
     refine tendsto_integral_of_dominated_convergence (fun x => |∏ i, F i x|) ?_ hp.abs ?_ ?_
     · intro n
@@ -118,7 +117,7 @@ lemma integral_factorization_of_clips {Ω : Type*} [MeasurableSpace Ω] (μ : Me
       exact Eventually.of_forall fun x => by
         rw [Real.norm_eq_abs, Finset.abs_prod, Finset.abs_prod]
         exact Finset.prod_le_prod₀ (fun i _ => abs_nonneg _)
-          (fun i _ => abs_clip_le _ _ (by positivity))
+          (fun i _ => Limits.abs_clip_le_abs (by positivity) _)
     · exact Eventually.of_forall fun x => tendsto_finsetProd univ (fun i _ => tendsto_output_clip (F i x))
   have hright := tendsto_finsetProd univ (fun i _ => hsingle i)
   exact tendsto_nhds_unique (hprod.congr (fun n => hclip n)) hright
@@ -141,16 +140,16 @@ theorem classLimit_factorization_all_stable (hPL : BlockPL S.blocks) (K : ℕ)
   have hp : Integrable (fun ξ => ∏ a, F a ξ) (stdPi (K * (D * D))) :=
     integrable_blockTest_limit hPL (classProductTest_pl c hf)
   have hc : ∀ n : ℕ,
-      (∫ ξ, ∏ a, max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (F a ξ)) ∂(stdPi (K * (D * D)))) =
-        ∏ a, ∫ ξ, max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (F a ξ)) ∂(stdPi (K * (D * D))) := by
+      (∫ ξ, ∏ a, Limits.clip (n + 1 : ℝ) (F a ξ) ∂(stdPi (K * (D * D)))) =
+        ∏ a, ∫ ξ, Limits.clip (n + 1 : ℝ) (F a ξ) ∂(stdPi (K * (D * D))) := by
     intro n
     have h := classLimit_factorization_bounded hPL K hRS c
-      (fun a x => max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (f a x)))
+      (fun a x => Limits.clip (n + 1 : ℝ) (f a x))
       (fun a => pl_output_clip (hf a) _) (B := n + 1) (by positivity)
-      (fun a x => abs_clip_le_R _ _ (by positivity))
+      (fun a x => Limits.abs_clip_le (by positivity) _)
     have hchan : ∀ a, classLimit S K c
-        (fun x => max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (f a x))) =
-          ∫ ξ, max (-(n + 1 : ℝ)) (min (n + 1 : ℝ) (F a ξ)) ∂(stdPi (K * (D * D))) := by
+        (fun x => Limits.clip (n + 1 : ℝ) (f a x)) =
+          ∫ ξ, Limits.clip (n + 1 : ℝ) (F a ξ) ∂(stdPi (K * (D * D))) := by
       intro a
       exact classLimit_of_channel_stable hPL K hRS c a _ (pl_output_clip (hf a) _)
     simp_rw [hchan] at h

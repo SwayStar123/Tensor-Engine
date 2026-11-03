@@ -11,53 +11,28 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
+open TensorEngine.Limits (clip abs_clip_le abs_clip_le_abs clip_lipschitz clip_of_abs_le clip_zero abs_sub_clip_le)
+
 /-! ### Clipping -/
 
-/-- Clipping is 1-Lipschitz. -/
-theorem clip_lipschitz (K x y : ℝ) : |clip K x - clip K y| ≤ |x - y| := by
-  have h := abs_le.1 (le_refl |x - y|)
-  rw [abs_le]
-  simp only [clip, max_def, min_def]
-  split_ifs <;> constructor <;> linarith
-
-/-- Clipped values lie in `[-K, K]`. -/
-theorem abs_clip_le {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |clip K x| ≤ K := by
-  rw [abs_le]
-  simp only [clip, max_def, min_def]
-  split_ifs <;> constructor <;> linarith
-
-/-- Clipping fixes `[-K, K]`. -/
-theorem clip_of_abs_le {K x : ℝ} (h : |x| ≤ K) : clip K x = x := by
-  rw [abs_le] at h
-  simp [clip, min_eq_right h.2, max_eq_right h.1]
-
-/-- Clipping fixes zero. -/
-theorem clip_zero {K : ℝ} (hK : 0 ≤ K) : clip K 0 = 0 :=
-  clip_of_abs_le (by simpa using hK)
-
-/-- Clipping moves a point by at most its own size. -/
-private theorem abs_sub_clip_le {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |x - clip K x| ≤ |x| := by
-  have h := abs_le.1 (le_refl |x|)
-  rw [abs_le]
-  simp only [clip, max_def, min_def]
-  split_ifs <;> constructor <;> linarith
-
-private theorem abs_clip_le_abs {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |clip K x| ≤ |x| := by
-  simpa [clip_zero hK] using clip_lipschitz K x 0
-
-private theorem norm_clip_le {k : ℕ} {K : ℝ} (hK : 0 ≤ K) (u : Fin k → ℝ) :
+theorem norm_clip_le {k : ℕ} {K : ℝ} (hK : 0 ≤ K) (u : Fin k → ℝ) :
     ‖fun j => clip K (u j)‖ ≤ K :=
   (pi_norm_le_iff_of_nonneg hK).2 fun j => by simpa [Real.norm_eq_abs] using abs_clip_le hK (u j)
-
-/-- The sup norm is at most the `ℓ¹` norm. -/
-private theorem norm_le_sum_abs {k : ℕ} (u : Fin k → ℝ) : ‖u‖ ≤ ∑ j, |u j| :=
-  (pi_norm_le_iff_of_nonneg (sum_nonneg fun j _ => abs_nonneg _)).2 fun j => by
-    rw [Real.norm_eq_abs]
-    exact single_le_sum (f := fun j => |u j|) (fun j _ => abs_nonneg _) (mem_univ j)
 
 /-! ### The clipped program (p7c (5.2)-(5.3)) -/
 
 variable {C : Type} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
+
+/-- A pseudo-Lipschitz function of the clipped argument is `ℓ¹`-Lipschitz with constant `|L| (1 + 2K)^p`. -/
+theorem Limits.PseudoLipschitz.clip_l1 {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+    (hf : Limits.PseudoLipschitz f L p) {K : ℝ} (hK : 0 ≤ K) (u v : Fin k → ℝ) :
+    |f (fun j => clip K (u j)) - f (fun j => clip K (v j))| ≤ |L| * (1 + 2 * K) ^ p * ∑ j, |u j - v j| := by
+  have hn : (1 + ‖fun j => clip K (u j)‖ + ‖fun j => clip K (v j)‖) ^ p ≤ (1 + 2 * K) ^ p :=
+    pow_le_pow_left₀ (by positivity) (by linarith [norm_clip_le hK u, norm_clip_le hK v]) p
+  have hs : ‖(fun j => clip K (u j)) - fun j => clip K (v j)‖ ≤ ∑ j, |u j - v j| :=
+    (Limits.pi_norm_le_sum_abs _).trans (sum_le_sum fun j _ => clip_lipschitz K _ _)
+  refine (hf.abs_const _ _).trans ?_
+  gcongr
 
 /-- p7c (5.3): the clipped program is `ℓ¹`-Lipschitz with constant `L (1 + 2K)^p`. -/
 theorem PLProgram.clipped (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) :
@@ -65,13 +40,8 @@ theorem PLProgram.clipped (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) :
   L_nonneg := mul_nonneg P.L_nonneg (by positivity)
   momentFree k hk μ μ' u := P.momentFree k hk μ μ' _
   lipschitz k hk u v := by
-    have hn : (1 + ‖fun j => clip K (u j)‖ + ‖fun j => clip K (v j)‖) ^ p ≤ (1 + 2 * K) ^ p :=
-      pow_le_pow_left₀ (by positivity) (by linarith [norm_clip_le hK u, norm_clip_le hK v]) p
-    have hs : ‖(fun j => clip K (u j)) - fun j => clip K (v j)‖ ≤ ∑ j, |u j - v j| :=
-      (norm_le_sum_abs _).trans (sum_le_sum fun j _ => clip_lipschitz K _ _)
-    refine (P.pl k hk _ _).trans ?_
-    have := P.L_nonneg
-    gcongr
+    rw [← abs_of_nonneg P.L_nonneg]
+    exact Limits.PseudoLipschitz.clip_l1 (P.pl k hk) hK u v
 
 /-- p7c: `f^K(0) = f(0)`. -/
 theorem clipped_bias {K : ℝ} (hK : 0 ≤ K) (k : ℕ) :
@@ -79,18 +49,6 @@ theorem clipped_bias {K : ℝ} (hK : 0 ≤ K) (k : ℕ) :
   change S.σ k * S.φ k 0 (fun _ => clip K 0) = _
   rw [clip_zero hK]
   rfl
-
-/-- A Lipschitz program is pseudo-Lipschitz of degree zero; the `ℓ¹` gap costs a factor `T` in the sup norm. -/
-theorem LipschitzProgram.toPL (P : LipschitzProgram S T L) : PLProgram S T (L * T) 0 := by
-  refine ⟨mul_nonneg P.L_nonneg T.cast_nonneg, P.momentFree, fun k hk u v => ?_⟩
-  have hs : ∑ j, |u j - v j| ≤ T * ‖u - v‖ := by
-    refine (sum_le_sum fun j _ => (norm_le_pi_norm (u - v) j : |u j - v j| ≤ ‖u - v‖)).trans ?_
-    rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
-    gcongr
-  have := P.L_nonneg
-  calc _ ≤ L * ∑ j, |u j - v j| := P.lipschitz k hk u v
-    _ ≤ L * (T * ‖u - v‖) := by gcongr
-    _ = _ := by ring
 
 /-- Degree-zero PL (sup-norm gap) is `ℓ¹`-Lipschitz with the same constant. -/
 theorem PLProgram.toLipschitz (P : PLProgram S T L 0) : LipschitzProgram S T L :=
@@ -100,7 +58,7 @@ theorem PLProgram.toLipschitz (P : PLProgram S T L 0) : LipschitzProgram S T L :
       _ ≤ L * ∑ j, |u j - v j| := by
         rw [pow_zero, mul_one]
         gcongr
-        exact norm_le_sum_abs (u - v)⟩
+        exact Limits.pi_norm_le_sum_abs (u - v)⟩
 
 /-- A PL program has continuous nonlinearities: near `u₀` it agrees with its Lipschitz clipping. -/
 theorem PLProgram.continuous (P : PLProgram S T L p) :
@@ -129,12 +87,13 @@ theorem PLProgram.clip_defect_le (P : PLProgram S T L p) {k : ℕ} (hk : k < T) 
     rw [he, sub_self, abs_zero]
     positivity
   · rw [not_le] at hu
-    have hus : ‖u‖ ≤ s := norm_le_sum_abs u
+    have hus : ‖u‖ ≤ s := Limits.pi_norm_le_sum_abs u
     have hcu : ‖fun j => clip K (u j)‖ ≤ ‖u‖ := (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun j => by
       rw [Real.norm_eq_abs]
       exact (abs_clip_le_abs (by linarith) (u j)).trans (by simpa using norm_le_pi_norm u j)
     have hd : ‖u - fun j => clip K (u j)‖ ≤ s :=
-      (norm_le_sum_abs _).trans (sum_le_sum fun j _ => abs_sub_clip_le (by linarith) (u j))
+      (Limits.pi_norm_le_sum_abs _).trans (sum_le_sum fun j _ =>
+        abs_sub_clip_le K (u j) (by linarith))
     have hn : (1 + ‖u‖ + ‖fun j => clip K (u j)‖) ^ p ≤ (3 * (1 + s)) ^ p :=
       pow_le_pow_left₀ (by positivity) (by linarith) p
     have hKs : K ^ β ≤ (1 + s) ^ β := pow_le_pow_left₀ (by linarith) (by linarith) β
@@ -192,8 +151,10 @@ private theorem applyOp_gap_le (W : WIdx S N → ℝ) (k : ℕ) (x y : ℕ → �
     funext i
     unfold applyOp extend
     split_ifs <;> simp [matrix, Ops.linear_apply, Ops.linearT_apply]
-  have h := applyOp_norm_le S W k (opNormMax_nonneg S N W)
-    (((mem_operatorEvent_iff S N (opNormMax_nonneg S N W)).2 le_rfl) (S.mat k)) (x - y)
+  have h : rowNorm N (S.outputClass k) (applyOp S N W k (x - y)) ≤
+      opNormMax S N W * rowNorm N (S.inputClass k) (x - y) :=
+    oriented_operator_bound S W k _ (opNormMax_nonneg S N W)
+      (((mem_operatorEvent_iff S N (opNormMax_nonneg S N W)).2 le_rfl) (S.mat k))
   have hs := applyOp_sub S W W k x y
   rw [h0, add_zero] at hs
   calc _ = rowNorm N (S.outputClass k) (applyOp S N W k (x - y)) := by rw [← hs]; rfl
@@ -310,7 +271,7 @@ private theorem sum_pow_le {ι : Type*} (s : Finset ι) {f : ι → ℝ} (hf : �
   · have h := pow_sum_div_card_le_sum_pow hf q
     rwa [div_le_iff₀' (pow_pos (Nat.cast_pos.2 hs.card_pos) q)] at h
 
-private theorem one_add_sum_pow_le {j : ℕ} {x : Fin j → ℝ} (hx : ∀ l, 0 ≤ x l) (q : ℕ) :
+theorem one_add_sum_pow_le {j : ℕ} {x : Fin j → ℝ} (hx : ∀ l, 0 ≤ x l) (q : ℕ) :
     (1 + ∑ l, x l) ^ (q + 1) ≤ ((j : ℝ) + 1) ^ q * (1 + ∑ l, x l ^ (q + 1)) := by
   have h := sum_pow_le univ (f := (Fin.cons 1 x : Fin (j + 1) → ℝ))
     (fun i _ => Fin.cases zero_le_one (fun l => hx l) i) q
@@ -601,7 +562,6 @@ theorem prefix_clipping_error_from_predecessor_moments (P : PLProgram S T L p) {
 #print axioms PLProgram.clipped
 #print axioms PLProgram.toLipschitz
 #print axioms clipped_bias
-#print axioms LipschitzProgram.toPL
 #print axioms PLProgram.continuous
 #print axioms PLProgram.clip_defect_le
 #print axioms PLProgram.clipGap_le

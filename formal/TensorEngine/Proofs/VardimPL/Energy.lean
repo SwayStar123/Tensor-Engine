@@ -39,25 +39,6 @@ theorem applyOp_sub (W W' : WIdx S N → ℝ) (k : ℕ) (x y : ℕ → ℝ) :
     · simp [hi]
 
 omit [DecidableEq C] in
-/-- An operator bound on the matrix of instruction `k` bounds either executed orientation. -/
-theorem applyOp_norm_le (W : WIdx S N → ℝ) (k : ℕ) {K : ℝ} (hK0 : 0 ≤ K)
-    (hK : ∀ v, ‖linearE (factor S N (S.mat k)) (matrix S W (S.mat k)) v‖ ≤ K * ‖v‖) (x : ℕ → ℝ) :
-    rowNorm N (S.outputClass k) (applyOp S N W k x) ≤ K * rowNorm N (S.inputClass k) x := by
-  unfold rowNorm rowVec applyOp Spec.outputClass Spec.inputClass
-  cases ht : S.tr k
-  · convert hK (WithLp.toLp 2 fun i => x i) using 1
-    · congr 1
-      ext i
-      simp [extend, linearE]
-    · rfl
-  · convert transpose_operator_bound (factor S N (S.mat k)) (matrix S W (S.mat k))
-      hK0 hK (WithLp.toLp 2 fun i => x i) using 1
-    · congr 1
-      ext i
-      simp [extend]
-    · rfl
-
-omit [DecidableEq C] in
 /-- Frobenius bound for the executed forward primitive. -/
 private theorem linearE_frobenius {a b : ℕ} {α : ℝ} (hα : 0 ≤ α) (M : Fin a → Fin b → ℝ) (v : Vec b) :
     ‖linearE α M v‖ ≤ α * Real.sqrt (∑ i, ∑ j, M i j ^ 2) * ‖v‖ := by
@@ -113,7 +94,7 @@ private theorem inputE_sub_norm_le {k : ℕ} (H H' : Fin k → ℕ → ℝ) {L :
   simpa only [inputE, PiLp.sub_apply, PiLp.toLp_apply, input, hMF _ 0 _, g] using
     hLip (history S c H i) (history S c H' i)
 
-/-- Unnormalised input energy: the bias over the input class plus the history norms. -/
+/-- The per-column unnormalised bound that `inputE_execute_le` needs: bias over the input class plus history norms. -/
 private theorem inputE_norm_le {k : ℕ} (H : Fin k → ℕ → ℝ) {L : ℝ} (hL : 0 ≤ L)
     (hMF : ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
     (hLip : ∀ u v, |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * ∑ j, |u j - v j|) :
@@ -126,9 +107,7 @@ private theorem inputE_norm_le {k : ℕ} (H : Fin k → ℕ → ℝ) {L : ℝ} (
     ext i
     simp [inputE, input, hh, hMF _ 0 _]
   have hz : ‖inputE S N (0 : Fin k → ℕ → ℝ)‖ = |S.σ k * S.φ k 0 0| * Real.sqrt (N (S.inputClass k)) := by
-    rw [h0]
-    apply (sq_eq_sq₀ (norm_nonneg _) (by positivity)).1
-    simp [EuclideanSpace.real_norm_sq_eq, mul_pow, Real.sq_sqrt, sq_abs, mul_comm]
+    rw [h0, norm_const_vec]
   have hd := inputE_sub_norm_le S (N := N) H 0 hL hMF hLip
   simp only [Pi.zero_apply, sub_zero] at hd
   have ht := norm_add_le (inputE S N H - inputE S N 0) (inputE S N 0)
@@ -179,7 +158,8 @@ private theorem outVec_norm_le_Q (P : LipschitzProgram S T L) (hb : ∀ k < T, |
   | _ k ih =>
     intro hk
     have hI := inputE_execute_le S P hb hB hK0 W hk fun j hj => ih j hj (hj.trans hk)
-    have hO := next_norm_bound_event S W (execute S N W k) hK0 (hW (S.mat k))
+    have hO : ‖nextE S N W (execute S N W k)‖ ≤ K * ‖inputE S N (execute S N W k)‖ :=
+      oriented_operator_bound S W k (input S N (execute S N W k)) hK0 (hW (S.mat k))
     calc ‖outVec S N W k‖ ≤ K * ‖inputE S N (execute S N W k)‖ := hO
       _ ≤ (1 + K) * (Real.sqrt (R * ν) * B * ((1 + K) * (1 + L)) ^ k) :=
         mul_le_mul (by linarith) hI (norm_nonneg _) (by linarith)
@@ -282,9 +262,14 @@ private theorem outVec_sub_step (P : LipschitzProgram S T L) (hK0 : 0 ≤ K) {W 
       factor S N (S.mat k) * Real.sqrt (∑ x, (W x - W' x) ^ 2) * ‖v‖ := fun v =>
     (linearE_frobenius hf _ v).trans (mul_le_mul_of_nonneg_right
       (mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt (matrix_sq_le S (W - W') _)) hf) (norm_nonneg _))
-  have h1 := applyOp_norm_le S W k hK0 (hW (S.mat k))
-    (input S N (execute S N W k) - input S N (execute S N W' k))
-  have h2 := applyOp_norm_le S (W - W') k hF hD (input S N (execute S N W' k))
+  have h1 : rowNorm N (S.outputClass k) (applyOp S N W k (input S N (execute S N W k) -
+      input S N (execute S N W' k))) ≤
+      K * rowNorm N (S.inputClass k) (input S N (execute S N W k) - input S N (execute S N W' k)) :=
+    oriented_operator_bound S W k _ hK0 (hW (S.mat k))
+  have h2 : rowNorm N (S.outputClass k) (applyOp S N (W - W') k (input S N (execute S N W' k))) ≤
+      factor S N (S.mat k) * Real.sqrt (∑ x, (W x - W' x) ^ 2) *
+        rowNorm N (S.inputClass k) (input S N (execute S N W' k)) :=
+    oriented_operator_bound S (W - W') k _ hF hD
   have h3 := inputE_sub_norm_le S (N := N) (execute S N W k) (execute S N W' k) P.L_nonneg
     (P.momentFree k hk) (P.lipschitz k hk)
   simp only [rowNorm, rowVec_execute_sub] at h3

@@ -44,8 +44,6 @@ Tolerances, fixed from theory before the comparison:
 """
 import functools
 import math
-from statistics import NormalDist
-from typing import Callable, NamedTuple
 
 import numpy as np
 import pytest
@@ -56,25 +54,10 @@ from tensor_engine.claims import CDC_MASTER_REAL_RATIOS
 from tensor_engine.claims.vardim_recursion import Instruction, Program
 from tensor_engine.gaussian_quadrature import normal_nodes
 from tensor_engine.tp.program import LimitModel
+from tests.vardim_stats import (D, DISCRIMINATION, INVERTED, PARTICLES, SEEDS, SQUARE, Statistic,
+                                bonferroni_quantile, covariance)
 
-D = torch.float64
-FALSE_FAILURE_RATE = 1e-6
 NODES = 80
-DISCRIMINATION = 5
-# tolerances small enough that every statistic discriminates every wrong ratio by DISCRIMINATION
-PARTICLES, SEEDS = 40000, 32
-SQUARE, INVERTED = {False: 1.0, True: 1.0}, {False: 1.0, True: math.sqrt(2)}
-
-
-class Statistic(NamedTuple):
-    """psi on a row of the T = 3 instructions, and the same statistic on class false (z1) and class true (z0, z2).
-
-    `false` / `true` take the array module (numpy or torch) first; `classes` are the compared classes.
-    """
-    psi: Callable
-    false: Callable
-    true: Callable
-    classes: tuple
 
 
 def _summed(name):
@@ -175,12 +158,6 @@ def _engine_means(ratio):
     return {name: np.array(v) for name, v in out.items()}
 
 
-def _covariance(values, weights):
-    """Covariance of the rows of `values` under the quadrature `weights`."""
-    centred = values - values @ weights[:, None]
-    return (centred * weights) @ centred.T
-
-
 @functools.cache
 def _delta_variance(statistic, rho_a: float, nodes: int = NODES):
     """Per class average of the engine, (grad_T' Sigma_T grad_T, grad_F' Sigma_F grad_F) to divide by N_T and N_F.
@@ -219,7 +196,7 @@ def _delta_variance(statistic, rho_a: float, nodes: int = NODES):
     variances = []
     for out in (out_false, out_true):
         gt, gf = (g.detach() for g in torch.autograd.grad(out, (lt, lf), retain_graph=True))
-        variances.append((float(gt @ _covariance(vt, wt) @ gt), float(gf @ _covariance(vf, wf) @ gf)))
+        variances.append((float(gt @ covariance(vt, wt) @ gt), float(gf @ covariance(vf, wf) @ gf)))
     return np.array(variances)
 
 
@@ -227,8 +204,7 @@ def _tolerance(statistic, rho):
     """Per compared class: the Bonferroni normal quantile times the delta-method standard error of the seed average."""
     particles = np.array([round(rho[True] * PARTICLES), round(rho[False] * PARTICLES)])
     variance = _delta_variance(statistic, rho[True] / rho[False]) @ (1 / particles) / SEEDS
-    quantile = NormalDist().inv_cdf(1 - FALSE_FAILURE_RATE / (2 * COMPARISONS))   # two-sided at FALSE_FAILURE_RATE / N
-    return quantile * np.sqrt(variance)[list(STATISTICS[statistic].classes)]
+    return bonferroni_quantile(COMPARISONS) * np.sqrt(variance)[list(STATISTICS[statistic].classes)]
 
 
 def _compared(statistic, values):

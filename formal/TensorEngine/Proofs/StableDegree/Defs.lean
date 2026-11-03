@@ -6,6 +6,7 @@
    * `ConvDeg p G Z`: every pseudo-Lipschitz average of degree p of the array G converges in probability to the
      Gaussian expectation under the row map Z (`Limits.PseudoLipschitz f L p`: growth ‖u‖^(p+1)). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Limits.Clip
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Defs
 
@@ -20,7 +21,7 @@ open Limits (PseudoLipschitz)
 variable {M k : ℕ}
 
 /-- The coordinatewise clip to [−R, R]. -/
-def clip (R : ℝ) (u : Fin k → ℝ) : Fin k → ℝ := fun c => max (-R) (min R (u c))
+def clip (R : ℝ) (u : Fin k → ℝ) : Fin k → ℝ := fun c => Limits.clip R (u c)
 
 /-- (1/n) Σ_i ‖G_i‖^q 1{‖G_i‖^q > R}: the empirical tail of the q-th power of the row norm (sup norm). -/
 def tailPow (q : ℕ) (R : ℝ) {n : ℕ} (G : Fin n → Fin k → ℝ) : ℝ :=

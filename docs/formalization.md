@@ -1705,8 +1705,9 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   `real_ratio_limit_exists` (limit of the commensurate limits at rational profiles, via `VardimReal.Bridge`; the
   pad/crop coupling bounds the degree-1 test by deterministic energies on the operator event, and exchangeable deletion
   gives E[error·1_G] = O(√δ)); `RealBridge` (each commensurate limit is the recursion at its profile s_j/D_j, no rank
-  condition); `RealContinuity` (ρ ↦ E ψ(Z_ρ) continuous, singular covariances included, rows L²-continuous and
-  `L2Tendsto.integral_pseudoLipschitz` for the test); shared layers `RealRecursionLaw`, `RealRecursionStep`, `RealRowLip`.
+  condition); `VardimPL.LawStability` (ρ ↦ E ψ(Z_ρ) continuous for pseudo-Lipschitz programs and tests, singular
+  covariances included: rows L²-continuous under dominated couplings, `L2Tendsto.comp_pl` for the test); shared layers
+  `RealRecursionLaw`, `RealRecursionStep`, `RealRowLip`.
 - **Proved in Lean:** `VardimReal.netsor_plus_master_vardim_real_pl` (claim `cdc_plus_master_real_ratios`, `Plus`):
   causal scalar moments with `FeedbackProgram` feedback (inputs `InputFeedback`: ℓ¹-Lipschitz in the history with
   constant affine in the moments; moment maps `MomentFeedback`: jointly degree-1 pseudo-Lipschitz), degree-1 test, no
@@ -1718,9 +1719,15 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   they are small. Witness `moment_feedback_real_ratio_instance` (`feedbackSpec`, (ρ_false, ρ_true) = (√2, 1)): moment 1
   is the mean square of Z_0 (→ α_1 = tanh² 1), input 2 is moment 1 alone, fed through a fresh Bᵀ; the energy of Z_2 →
   (ρ_true/ρ_false) α_1² = tanh⁴ 1 / √2 > 0.
-- **Open:** inputs pseudo-Lipschitz in the history (φ = u², moment-free or not) at real ratios, and tests of degree
-  above 1: the ℓ² norm of (1 + |h_i|) Δ_i is not controlled by class energies, so both wait on a uniform-moment bound for
-  the finite executions. Normalisation without ε is outside the class.
+- **Proved in Lean:** `VardimReal.netsor_master_vardim_real_pl` (claim `netsor_master_vardim_real_pl`, with
+  `vardim_pl_law_stability`, `truncation_l1`, `pl_master_witnesses`, on `uniform_moments_pl`): moment-free programs with
+  pseudo-Lipschitz φ of any degree (SiLU(a)b, GELU(a)b, W-transpose reuse) and pseudo-Lipschitz tests of any degree,
+  real ratios, in probability and every Lʳ (r ∈ ℕ≥1), continuity in ρ. Route: clip at K (ℓ¹-Lipschitz, degree-1 test),
+  L¹ error
+  Ctr/K from the uniform moments, clipped limits converge by law stability, ε/3; Lʳ from eventually bounded 2r-th
+  moments (p7c (9.8)). Witnesses `swiglu_real_pl_instance`, `geglu_real_pl_instance` at (√2, 1).
+- **Open:** uniform moments with moment feedback, hence RMSNorm without ε and degree > 1 φ or tests combined with
+  feedback; inputs with initial arrays.
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
   separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios
   need uniform-in-ratio moment bounds; the two-use theorem and broadcast stack above are individual instances.

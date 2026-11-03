@@ -1,6 +1,5 @@
 /- Smooth Euclidean-Lipschitz approximation by mollification. -/
 import Mathlib.Analysis.Calculus.BumpFunction.Convolution
-import Mathlib.Analysis.Calculus.BumpFunction.FiniteDimension
 import TensorEngine.Proofs.Poincare.Gradient
 
 open MeasureTheory Metric Filter Topology

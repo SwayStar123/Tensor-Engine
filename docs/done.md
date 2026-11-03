@@ -37,12 +37,18 @@
   `test_learning_rate_transfer_instance.py` checks the engine's μP SGD rules execute that network.
 - **TP limit at real base sizes (2026-11-02).** A growing dim's base size may be any positive real, so `LimitModel` runs
   irrational ratios; transposed-then-forward reuse (`shared=`) already worked (`tests/test_tp_transpose_reuse.py`).
+- **p7c round D: real-ratio master theorem for pseudo-Lipschitz programs and tests (2026-11-03).**
+  `netsor_master_vardim_real_pl` (`claims/vardim_pl.py`): moment-free programs, pseudo-Lipschitz φ and tests of any
+  degree, real ratios, in probability and every Lʳ (r ∈ ℕ≥1), continuity in ρ; by truncation (`truncation_l1`) and law
+  stability (`vardim_pl_law_stability`). SwiGLU/GEGLU witnesses with Wᵀ reuse at (√2, 1), non-degenerate
+  (`pl_master_witnesses`). `LimitModel` from base sizes on these graphs matches the claim's evaluator; wrong ratios are
+  rejected. Open: moment feedback with uniform moments, initial arrays.
 - **Task 56 real ratios, degree-1 tests and moment feedback (2026-11-02).** `netsor_master_vardim_real_deg1_test`:
   degree-1 pseudo-Lipschitz tests (energy x², cross moments) at real ratios, continuity in ρ included;
   `netsor_plus_master_vardim_real_pl`: pseudo-Lipschitz moment feedback by freezing, no rank hypothesis, with a
   mean-square witness; class members proved (mean square, centred square, RMSNorm/LayerNorm with ε > 0, (1+μ)u:
-  `inputFeedback_*`, `momentFeedback_*`). `GaussianMatrix` energies and a cross moment match the claim at
-  ρ = (√2, 1); wrong ratios are rejected.
+  `inputFeedback_*`, `momentFeedback_*`). `LimitModel` energies and a cross moment match the claim at
+  ρ = (√2, 1) and (1, 1); wrong ratios are rejected.
 - **p7c round A: Gaussian Lipschitz moment lemmas (2026-11-02).** Under Mathlib's `stdGaussian E` (any
   finite-dimensional real inner product space, dimension-free constants): Var f ≤ K² for K-Lipschitz f, ‖f − Ef‖_q ≤
   (q/2)K for even q, the restricted-event bound ‖1_S(f − E[f|S])‖_q ≤ (q/2 + P(S)^(-1/2))K for f Lipschitz on S

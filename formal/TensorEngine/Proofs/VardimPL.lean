@@ -1,6 +1,5 @@
 /- Width-uniform all-order moments of pseudo-Lipschitz moment-free programs on the shipped evaluator (p7c round C). -/
 import TensorEngine.Generated.VardimPL
-import TensorEngine.Proofs.VardimPL.Moments
 
 namespace TensorEngine
 
@@ -32,5 +31,21 @@ theorem lipschitz_program_estimates_identity_holds : lipschitz_program_estimates
   fun S _ _ _ _ _ _ _ P hb hB hK0 _ hk =>
     ⟨fun hW hW' => VardimReal.outVec_sub_norm_le S P hb hB hK0 hW hW' hk,
       fun W => VardimReal.outVec_norm_le_opNormMax S P hb hB W hk⟩
+
+theorem netsor_master_vardim_real_pl_identity_holds : netsor_master_vardim_real_pl_identity :=
+  fun S _ _ _ _ _ P c ψ hψ ρ hρ n hn => VardimReal.netsor_master_vardim_real_pl S P c ψ hψ ρ hρ n hn
+
+theorem vardim_pl_law_stability_identity_holds : vardim_pl_law_stability_identity :=
+  fun S _ _ _ _ _ φs P Ps hφ ψs ψ hψs hψ _ _ hρs hρ hlim c =>
+    VardimReal.Spec.realLimit_pl_stability S φs P Ps hφ ψs ψ hψs hψ hρs hρ hlim c
+
+theorem truncation_l1_identity_holds : truncation_l1_identity :=
+  fun S _ _ _ _ _ _ _ P hb _ hψ => VardimReal.truncation_l1 S P hb hψ
+
+theorem pl_master_witnesses_identity_holds : pl_master_witnesses_identity :=
+  ⟨VardimReal.gegluSpec_pl, fun L h => VardimReal.gegluSpec_not_lipschitz L h.toLipschitz,
+    fun c j l n hn => VardimReal.swiglu_real_pl_instance c j l n hn,
+    fun c j l n hn => VardimReal.geglu_real_pl_instance c j l n hn, VardimReal.swiglu_real_pl_limit,
+    VardimReal.geglu_real_pl_limit⟩
 
 end TensorEngine

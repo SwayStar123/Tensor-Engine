@@ -1,6 +1,6 @@
-/- L² convergence of random variables with the facts the real-ratio continuity proof uses: Lipschitz combinations,
-   convergence of products and of degree-1 pseudo-Lipschitz tests, the L² norm of a difference, and the Gram operator
-   of a history. -/
+/- L² convergence of random variables with the facts the real-ratio stability proof uses: Lipschitz combinations,
+   products, pseudo-Lipschitz images of variables dominated by a function with moments, the L² norm of a difference,
+   and the Gram operator of a history. -/
 import TensorEngine.Proofs.Limits.PseudoLipschitz
 import TensorEngine.Proofs.VardimReal.IdentifyLemmas
 import Mathlib.Algebra.Order.Chebyshev
@@ -51,7 +51,8 @@ theorem L2Tendsto.of_lipschitz {n : ℕ} {u : Fin n → ℕ → Ω → ℝ} {v :
 theorem L2Tendsto.const {g : Ω → ℝ} (hg : MemLp g 2 μ) : L2Tendsto μ (fun _ => g) g :=
   ⟨fun _ => hg, hg, by simp⟩
 
-theorem L2Tendsto.add {f f' : ℕ → Ω → ℝ} {g g' : Ω → ℝ} (hf : L2Tendsto μ f g) (hf' : L2Tendsto μ f' g') :
+theorem L2Tendsto.add {f f' : ℕ → Ω → ℝ} {g g' : Ω → ℝ} (hf : L2Tendsto μ f g)
+    (hf' : L2Tendsto μ f' g') :
     L2Tendsto μ (fun j ω => f j ω + f' j ω) (fun ω => g ω + g' ω) := by
   refine L2Tendsto.of_lipschitz (u := ![f, f']) (v := ![g, g']) (K := 1) (fun i => ?_)
     (fun j => (hf.1 j).add (hf'.1 j)) (hf.2.1.add hf'.2.1) (fun j ω => ?_)
@@ -93,46 +94,126 @@ theorem L2Tendsto.integral_mul {f f' : ℕ → Ω → ℝ} {g g' : Ω → ℝ} (
   simp_rw [← inner_toLp (hf.1 _) (hf'.1 _), ← inner_toLp hf.2.1 hf'.2.1]
   exact hf.tendsto_toLp.inner hf'.tendsto_toLp
 
-/-- A degree-1 pseudo-Lipschitz test of L²-convergent variables converges in expectation. -/
-theorem L2Tendsto.integral_pseudoLipschitz [IsFiniteMeasure μ] {k : ℕ} {u : Fin k → ℕ → Ω → ℝ}
-    {v : Fin k → Ω → ℝ} (hu : ∀ i, L2Tendsto μ (u i) (v i)) {ψ : (Fin k → ℝ) → ℝ} {L : ℝ}
-    (hψ : Limits.PseudoLipschitz ψ L 1) :
-    Tendsto (fun j => ∫ ω, ψ (fun i => u i j ω) ∂μ) atTop (𝓝 (∫ ω, ψ (fun i => v i ω) ∂μ)) := by
-  have habs : ∀ {w : Fin k → Ω → ℝ}, (∀ i, MemLp (w i) 2 μ) → MemLp (fun ω => ∑ i, |w i ω|) 2 μ :=
-    fun hw => memLp_finsetSum _ fun i _ => (hw i).abs
-  have hint : ∀ {w : Fin k → Ω → ℝ}, (∀ i, MemLp (w i) 2 μ) → Integrable (fun ω => ψ fun i => w i ω) μ := by
-    intro w hw
-    have h1 : MemLp (fun ω => 1 + ∑ i, |w i ω|) 2 μ := (memLp_const (1 : ℝ)).add (habs hw)
-    have hb : Integrable (fun ω => (|ψ 0| + |L|) * (1 + ∑ i, |w i ω|) ^ 2) μ := h1.integrable_sq.const_mul _
-    have hm : AEMeasurable (fun ω i => w i ω) μ :=
-      AEMeasurable.of_eval fun i => (hw i).aestronglyMeasurable.aemeasurable
-    refine hb.mono' (hψ.continuous.comp_aestronglyMeasurable hm.aestronglyMeasurable) (ae_of_all _ fun ω => ?_)
-    rw [Real.norm_eq_abs]
-    refine (hψ.growth _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) ?_ 2) (by positivity))
-    exact add_le_add le_rfl (Limits.pi_norm_le_sum_abs _)
-  have hv : ∀ i, MemLp (v i) 2 μ := fun i => (hu i).2.1
-  have huj : ∀ j i, MemLp (u i j) 2 μ := fun j i => (hu i).1 j
-  have ha : L2Tendsto μ (fun j ω => 1 + ∑ i, |u i j ω| + ∑ i, |v i ω|)
-      fun ω => 1 + ∑ i, |v i ω| + ∑ i, |v i ω| :=
-    L2Tendsto.of_lipschitz hu (K := 1) (fun j => ((memLp_const (1 : ℝ)).add (habs (huj j))).add (habs hv))
-      (((memLp_const (1 : ℝ)).add (habs hv)).add (habs hv)) fun j ω => by
-        rw [one_mul, add_sub_add_right_eq_sub, add_sub_add_left_eq_sub, ← sum_sub_distrib]
-        exact (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => abs_abs_sub_abs_le_abs_sub _ _)
-  have hs : L2Tendsto μ (fun j ω => ∑ i, |u i j ω - v i ω|) fun _ => 0 :=
-    L2Tendsto.of_lipschitz hu (K := 1) (fun j => habs fun i => (huj j i).sub (hv i)) (memLp_const (0 : ℝ))
+theorem L2Tendsto.tendsto_integral [IsFiniteMeasure μ] {f : ℕ → Ω → ℝ} {g : Ω → ℝ}
+    (h : L2Tendsto μ f g) :
+    Tendsto (fun j => ∫ ω, f j ω ∂μ) atTop (𝓝 (∫ ω, g ω ∂μ)) := by
+  simpa using h.integral_mul (L2Tendsto.const (memLp_const 1))
+
+/-- Two L²-small differences chain. -/
+theorem L2Tendsto.of_sub {f c : ℕ → Ω → ℝ} {g : Ω → ℝ} (hf : ∀ j, MemLp (f j) 2 μ)
+    (hc : L2Tendsto μ c g)
+    (hfc : Tendsto (fun j => ∫ ω, (f j ω - c j ω) ^ 2 ∂μ) atTop (𝓝 0)) : L2Tendsto μ f g := by
+  refine ⟨hf, hc.2.1, ?_⟩
+  have hle : ∀ j, ∫ ω, (f j ω - g ω) ^ 2 ∂μ ≤
+      2 * ∫ ω, (f j ω - c j ω) ^ 2 ∂μ + 2 * ∫ ω, (c j ω - g ω) ^ 2 ∂μ := fun j => by
+    have h1 : Integrable (fun ω => (f j ω - c j ω) ^ 2) μ := ((hf j).sub (hc.1 j)).integrable_sq
+    have h2 : Integrable (fun ω => (c j ω - g ω) ^ 2) μ := ((hc.1 j).sub hc.2.1).integrable_sq
+    rw [← integral_const_mul, ← integral_const_mul, ← integral_add (h1.const_mul 2) (h2.const_mul 2)]
+    exact integral_mono_of_nonneg (ae_of_all _ fun _ => sq_nonneg _) ((h1.const_mul 2).add (h2.const_mul 2))
+      (ae_of_all _ fun ω => by nlinarith [sq_nonneg (f j ω - 2 * c j ω + g ω)])
+  have hlim := (hfc.const_mul 2).add (hc.2.2.const_mul 2)
+  simp only [mul_zero, add_zero] at hlim
+  exact squeeze_zero (fun j => integral_nonneg fun _ => sq_nonneg _) hle hlim
+
+/-- G is a.e. measurable and nonnegative, and every power of 1 + G is integrable. -/
+structure HasMoments (μ : Measure Ω) (G : Ω → ℝ) : Prop where
+  aestronglyMeasurable : AEStronglyMeasurable G μ
+  nonneg : ∀ ω, 0 ≤ G ω
+  integrable : ∀ q : ℕ, Integrable (fun ω => (1 + G ω) ^ q) μ
+
+theorem HasMoments.memLp {G : Ω → ℝ} (hG : HasMoments μ G) (q : ℕ) (c : ℝ) :
+    MemLp (fun ω => c * (1 + G ω) ^ q) 2 μ := by
+  have hm : AEStronglyMeasurable (fun ω => c * (1 + G ω) ^ q) μ :=
+    ((hG.aestronglyMeasurable.const_add 1).pow q).const_mul c
+  refine (memLp_two_iff_integrable_sq hm).2 (((hG.integrable (q * 2)).const_mul (c ^ 2)).congr
+    (ae_of_all _ fun ω => ?_))
+  simp only [mul_pow, ← pow_mul]
+
+/-- A nonnegative function below a polynomial in G has moments. -/
+theorem HasMoments.of_le {G H : Ω → ℝ} (hG : HasMoments μ G) (hH : AEStronglyMeasurable H μ)
+    (hH0 : ∀ ω, 0 ≤ H ω) {c : ℝ} {r : ℕ} (hle : ∀ ω, H ω ≤ c * (1 + G ω) ^ r) : HasMoments μ H := by
+  refine ⟨hH, hH0, fun q => ((hG.integrable (r * q)).const_mul ((1 + |c|) ^ q)).mono'
+    ((hH.const_add 1).pow q) (ae_of_all _ fun ω => ?_)⟩
+  have h1 : 1 ≤ (1 + G ω) ^ r := one_le_pow₀ (by linarith [hG.nonneg ω])
+  rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (by linarith [hH0 ω]) q), pow_mul, ← mul_pow]
+  refine pow_le_pow_left₀ (by linarith [hH0 ω]) ?_ q
+  nlinarith [hle ω, le_abs_self c, abs_nonneg c]
+
+/-- Pseudo-Lipschitz images, with common constants and pointwise-convergent maps, of L²-convergent variables
+dominated by a function with moments converge in L². -/
+theorem L2Tendsto.comp_pl [IsProbabilityMeasure μ] {n : ℕ} {u : ℕ → Ω → Fin n → ℝ}
+    {v : Ω → Fin n → ℝ}
+    {G : Ω → ℝ} (hu : ∀ t, L2Tendsto μ (fun j ω => u j ω t) fun ω => v ω t) (hG : HasMoments μ G)
+    (huG : ∀ j ω, ‖u j ω‖ ≤ G ω) (hvG : ∀ ω, ‖v ω‖ ≤ G ω) {f : ℕ → (Fin n → ℝ) → ℝ}
+    {g : (Fin n → ℝ) → ℝ} {L B : ℝ} {p : ℕ} (hf : ∀ j, Limits.PseudoLipschitz (f j) L p)
+    (hb : ∀ j, |f j 0| ≤ B) (hfg : ∀ x, Tendsto (fun j => f j x) atTop (𝓝 (g x))) :
+    L2Tendsto μ (fun j ω => f j (u j ω)) fun ω => g (v ω) := by
+  have hg : Limits.PseudoLipschitz g L p := fun x y =>
+    le_of_tendsto' ((hfg x).sub (hfg y)).abs fun j => hf j x y
+  have hg0 : |g 0| ≤ B := le_of_tendsto' (hfg 0).abs hb
+  have hum : ∀ j, AEStronglyMeasurable (u j) μ := fun j =>
+    (AEMeasurable.of_eval fun t => ((hu t).1 j).aestronglyMeasurable.aemeasurable).aestronglyMeasurable
+  have hvm : AEStronglyMeasurable v μ :=
+    (AEMeasurable.of_eval fun t => (hu t).2.1.aestronglyMeasurable.aemeasurable).aestronglyMeasurable
+  set c := B + |L|
+  have hc0 : 0 ≤ c := add_nonneg ((abs_nonneg _).trans (hb 0)) (abs_nonneg L)
+  have hgrow : ∀ {F : (Fin n → ℝ) → ℝ}, Limits.PseudoLipschitz F L p → |F 0| ≤ B → ∀ x
+      (y : ℝ), ‖x‖ ≤ y →
+      |F x| ≤ c * (1 + y) ^ (p + 1) := fun hF hF0 x y hx =>
+    (hF.growth x).trans (mul_le_mul (add_le_add_left hF0 _) (pow_le_pow_left₀ (by positivity) (by linarith) _)
+      (by positivity) hc0)
+  have hmem : ∀ {F : (Fin n → ℝ) → ℝ}, Limits.PseudoLipschitz F L p → |F 0| ≤ B →
+      ∀ {w : Ω → Fin n → ℝ}, AEStronglyMeasurable w μ → (∀ ω, ‖w ω‖ ≤ G ω) → MemLp
+          (fun ω => F (w ω)) 2 μ :=
+    fun hF hF0 w hw hwG => (hG.memLp (p + 1) c).of_le (hF.continuous.comp_aestronglyMeasurable hw)
+      (ae_of_all _ fun ω => by
+        rw [Real.norm_eq_abs, Real.norm_eq_abs,
+          abs_of_nonneg (mul_nonneg hc0 (pow_nonneg (by linarith [hG.nonneg ω]) _))]
+        exact hgrow hF hF0 _ _ (hwG ω))
+  have h2 : L2Tendsto μ (fun j ω => f j (v ω)) fun ω => g (v ω) := by
+    refine ⟨fun j => hmem (hf j) (hb j) hvm hvG, hmem hg hg0 hvm hvG, ?_⟩
+    have h := tendsto_integral_of_dominated_convergence (F := fun j ω => (f j (v ω) - g (v ω)) ^ 2)
+      (f := fun _ => 0) (fun ω => (2 * c) ^ 2 * (1 + G ω) ^ ((p + 1) * 2))
+          (fun j => (((hf j).continuous.comp_aestronglyMeasurable hvm).sub
+        (hg.continuous.comp_aestronglyMeasurable hvm)).pow 2) ((hG.integrable _).const_mul _)
+      (fun j => ae_of_all _ fun ω => ?_) (ae_of_all _ fun ω => ?_)
+    · simpa using h
+    · have h1 := hgrow (hf j) (hb j) _ _ (hvG ω)
+      have h2 := hgrow hg hg0 _ _ (hvG ω)
+      rw [Real.norm_eq_abs, abs_pow, pow_mul, ← mul_pow]
+      exact pow_le_pow_left₀ (abs_nonneg _) ((abs_sub _ _).trans (by linarith)) 2
+    · simpa using ((hfg (v ω)).sub_const (g (v ω))).pow 2
+  have hs : L2Tendsto μ (fun j ω => ∑ t, |u j ω t - v ω t|) fun _ => 0 :=
+    L2Tendsto.of_lipschitz hu (K := 1) (fun j => memLp_finsetSum _ fun t _ => (((hu t).1 j).sub (hu t).2.1).abs)
+      (memLp_const (0 : ℝ))
       fun j ω => by rw [sub_zero, one_mul, abs_of_nonneg (sum_nonneg fun _ _ => abs_nonneg _)]
-  have hprod := (ha.integral_mul hs).const_mul |L|
-  simp only [mul_zero, integral_zero] at hprod
-  rw [tendsto_iff_dist_tendsto_zero]
-  refine squeeze_zero (fun _ => dist_nonneg) (fun j => ?_) hprod
-  rw [Real.dist_eq, ← integral_sub (hint (huj j)) (hint hv), ← integral_const_mul]
-  refine (abs_integral_le_integral_abs).trans (integral_mono_of_nonneg (ae_of_all _ fun _ => abs_nonneg _)
-    (((ha.1 j).integrable_mul (hs.1 j)).const_mul _) (ae_of_all _ fun ω => ?_))
-  refine (hψ.abs_const _ _).trans ?_
-  rw [pow_one, mul_assoc]
-  refine mul_le_mul_of_nonneg_left
-    (mul_le_mul ?_ (Limits.pi_norm_le_sum_abs _) (norm_nonneg _) (by positivity)) (abs_nonneg _)
-  linarith [Limits.pi_norm_le_sum_abs fun i => u i j ω, Limits.pi_norm_le_sum_abs fun i => v i ω]
+  set c' : ℝ := 2 ^ (2 * p + 1) * |L| ^ 2
+  have hpt : ∀ j ω, (f j (u j ω) - f j (v ω)) ^ 2 ≤ c' * (1 + G ω) ^
+      (2 * p + 1) * ∑ t, |u j ω t - v ω t| := by
+    intro j ω
+    set d := ‖u j ω - v ω‖
+    have hd : d ≤ ∑ t, |u j ω t - v ω t| := Limits.pi_norm_le_sum_abs _
+    have hd2 : d ≤ 2 * (1 + G ω) := (norm_sub_le _ _).trans (by linarith [huG j ω, hvG ω, hG.nonneg ω])
+    have hbase : (1 + ‖u j ω‖ + ‖v ω‖) ^ p ≤ 2 ^ p * (1 + G ω) ^ p := by
+      rw [← mul_pow]
+      exact pow_le_pow_left₀ (by positivity) (by linarith [huG j ω, hvG ω, hG.nonneg ω]) p
+    have h1 : |f j (u j ω) - f j (v ω)| ≤ |L| * (2 ^ p * (1 + G ω) ^ p) * d :=
+      ((hf j).abs_const _ _).trans (mul_le_mul_of_nonneg_right
+        (mul_le_mul_of_nonneg_left hbase (abs_nonneg L)) (norm_nonneg _))
+    have hG0 : 0 ≤ 1 + G ω := by linarith [hG.nonneg ω]
+    calc (f j (u j ω) - f j (v ω)) ^ 2 = |f j (u j ω) - f j (v ω)| ^ 2 := (sq_abs _).symm
+      _ ≤ (|L| * (2 ^ p * (1 + G ω) ^ p) * d) ^ 2 := pow_le_pow_left₀ (abs_nonneg _) h1 2
+      _ = |L| ^ 2 * 2 ^ (2 * p) * (1 + G ω) ^ (2 * p) * d * d := by ring
+      _ ≤ |L| ^ 2 * 2 ^ (2 * p) * (1 + G ω) ^ (2 * p) * (2 * (1 + G ω)) * ∑ t, |u j ω t - v ω t| := by
+        have := norm_nonneg (u j ω - v ω)
+        gcongr
+      _ = _ := by ring
+  have hΦ := hG.memLp (2 * p + 1) c'
+  have hlim := (L2Tendsto.const hΦ).integral_mul hs
+  simp only [mul_zero, integral_zero] at hlim
+  refine L2Tendsto.of_sub (fun j => hmem (hf j) (hb j) (hum j) (huG j)) h2 (squeeze_zero
+    (fun j => integral_nonneg fun _ => sq_nonneg _) (fun j => integral_mono_of_nonneg
+      (ae_of_all _ fun _ => sq_nonneg _) (hΦ.integrable_mul (hs.1 j)) (ae_of_all _ (hpt j))) hlim)
 
 theorem coeFn_sum_smul_toLp {ι : Type*} (s : Finset ι) (c : ι → ℝ) {Y : ι → Ω → ℝ}
     (hY : ∀ i, MemLp (Y i) 2 μ) :
@@ -156,9 +237,10 @@ theorem historyGram_toLp {K : ℕ} {H : Type*} [NormedAddCommGroup H] [InnerProd
 theorem continuous_toEuclideanLin_clm (K : ℕ) :
     Continuous fun M : Matrix (Fin K) (Fin K) ℝ => (Matrix.toEuclideanLin M).toContinuousLinearMap :=
   LinearMap.continuous_of_finiteDimensional (𝕜 := ℝ)
-    ((LinearMap.toContinuousLinearMap : (EuclideanSpace ℝ (Fin K) →ₗ[ℝ] EuclideanSpace ℝ (Fin K)) ≃ₗ[ℝ] _).toLinearMap
+    ((LinearMap.toContinuousLinearMap : (EuclideanSpace ℝ (Fin K) →ₗ[ℝ] EuclideanSpace ℝ (Fin K)) ≃ₗ[ℝ]
+        _).toLinearMap
       ∘ₗ (Matrix.toEuclideanLin (𝕜 := ℝ) (m := Fin K) (n := Fin K)).toLinearMap)
 
-#print axioms L2Tendsto.integral_pseudoLipschitz
+#print axioms L2Tendsto.comp_pl
 
 end TensorEngine.VardimReal
