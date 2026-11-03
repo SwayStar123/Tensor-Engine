@@ -1,6 +1,7 @@
 /- p7c §5, (5.2)-(5.11): the `K`-clipped program is Lipschitz with constant `L (1 + 2K)^p`, and its normalised gap
    to the original execution has second moment `O(K^{2(k+1)p - 2β})` in the predecessors' empirical moments only. -/
 import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.Limits.PseudoLipschitz
 import TensorEngine.Proofs.VardimPL.Energy
 import TensorEngine.Proofs.VardimReal.ComplementPart
 import TensorEngine.Proofs.VardimReal.UniformMoments
@@ -49,12 +50,6 @@ private theorem norm_clip_le {k : ℕ} {K : ℝ} (hK : 0 ≤ K) (u : Fin k → �
     ‖fun j => clip K (u j)‖ ≤ K :=
   (pi_norm_le_iff_of_nonneg hK).2 fun j => by simpa [Real.norm_eq_abs] using abs_clip_le hK (u j)
 
-/-- The sup norm is at most the `ℓ¹` norm. -/
-private theorem norm_le_sum_abs {k : ℕ} (u : Fin k → ℝ) : ‖u‖ ≤ ∑ j, |u j| :=
-  (pi_norm_le_iff_of_nonneg (sum_nonneg fun j _ => abs_nonneg _)).2 fun j => by
-    rw [Real.norm_eq_abs]
-    exact single_le_sum (f := fun j => |u j|) (fun j _ => abs_nonneg _) (mem_univ j)
-
 /-! ### The clipped program (p7c (5.2)-(5.3)) -/
 
 variable {C : Type} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
@@ -68,7 +63,7 @@ theorem PLProgram.clipped (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) :
     have hn : (1 + ‖fun j => clip K (u j)‖ + ‖fun j => clip K (v j)‖) ^ p ≤ (1 + 2 * K) ^ p :=
       pow_le_pow_left₀ (by positivity) (by linarith [norm_clip_le hK u, norm_clip_le hK v]) p
     have hs : ‖(fun j => clip K (u j)) - fun j => clip K (v j)‖ ≤ ∑ j, |u j - v j| :=
-      (norm_le_sum_abs _).trans (sum_le_sum fun j _ => clip_lipschitz K _ _)
+      (Limits.pi_norm_le_sum_abs _).trans (sum_le_sum fun j _ => clip_lipschitz K _ _)
     refine (P.pl k hk _ _).trans ?_
     have := P.L_nonneg
     gcongr
@@ -83,10 +78,8 @@ theorem clipped_bias {K : ℝ} (hK : 0 ≤ K) (k : ℕ) :
 /-- A Lipschitz program is pseudo-Lipschitz of degree zero; the `ℓ¹` gap costs a factor `T` in the sup norm. -/
 theorem LipschitzProgram.toPL (P : LipschitzProgram S T L) : PLProgram S T (L * T) 0 := by
   refine ⟨mul_nonneg P.L_nonneg T.cast_nonneg, P.momentFree, fun k hk u v => ?_⟩
-  have hs : ∑ j, |u j - v j| ≤ T * ‖u - v‖ := by
-    refine (sum_le_sum fun j _ => (norm_le_pi_norm (u - v) j : |u j - v j| ≤ ‖u - v‖)).trans ?_
-    rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
-    gcongr
+  have hs : ∑ j, |u j - v j| ≤ T * ‖u - v‖ :=
+    (Limits.sum_abs_comp_le id u v).trans (by gcongr)
   have := P.L_nonneg
   calc _ ≤ L * ∑ j, |u j - v j| := P.lipschitz k hk u v
     _ ≤ L * (T * ‖u - v‖) := by gcongr
@@ -100,7 +93,7 @@ theorem PLProgram.toLipschitz (P : PLProgram S T L 0) : LipschitzProgram S T L :
       _ ≤ L * ∑ j, |u j - v j| := by
         rw [pow_zero, mul_one]
         gcongr
-        exact norm_le_sum_abs (u - v)⟩
+        exact Limits.pi_norm_le_sum_abs (u - v)⟩
 
 /-- A PL program has continuous nonlinearities: near `u₀` it agrees with its Lipschitz clipping. -/
 theorem PLProgram.continuous (P : PLProgram S T L p) :
@@ -129,12 +122,12 @@ theorem PLProgram.clip_defect_le (P : PLProgram S T L p) {k : ℕ} (hk : k < T) 
     rw [he, sub_self, abs_zero]
     positivity
   · rw [not_le] at hu
-    have hus : ‖u‖ ≤ s := norm_le_sum_abs u
+    have hus : ‖u‖ ≤ s := Limits.pi_norm_le_sum_abs u
     have hcu : ‖fun j => clip K (u j)‖ ≤ ‖u‖ := (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun j => by
       rw [Real.norm_eq_abs]
       exact (abs_clip_le_abs (by linarith) (u j)).trans (by simpa using norm_le_pi_norm u j)
     have hd : ‖u - fun j => clip K (u j)‖ ≤ s :=
-      (norm_le_sum_abs _).trans (sum_le_sum fun j _ => abs_sub_clip_le (by linarith) (u j))
+      (Limits.pi_norm_le_sum_abs _).trans (sum_le_sum fun j _ => abs_sub_clip_le (by linarith) (u j))
     have hn : (1 + ‖u‖ + ‖fun j => clip K (u j)‖) ^ p ≤ (3 * (1 + s)) ^ p :=
       pow_le_pow_left₀ (by positivity) (by linarith) p
     have hKs : K ^ β ≤ (1 + s) ^ β := pow_le_pow_left₀ (by linarith) (by linarith) β
@@ -192,8 +185,10 @@ private theorem applyOp_gap_le (W : WIdx S N → ℝ) (k : ℕ) (x y : ℕ → �
     funext i
     unfold applyOp extend
     split_ifs <;> simp [matrix, Ops.linear_apply, Ops.linearT_apply]
-  have h := applyOp_norm_le S W k (opNormMax_nonneg S N W)
-    (((mem_operatorEvent_iff S N (opNormMax_nonneg S N W)).2 le_rfl) (S.mat k)) (x - y)
+  have h : rowNorm N (S.outputClass k) (applyOp S N W k (x - y)) ≤
+      opNormMax S N W * rowNorm N (S.inputClass k) (x - y) :=
+    oriented_operator_bound S W k _ (opNormMax_nonneg S N W)
+      (((mem_operatorEvent_iff S N (opNormMax_nonneg S N W)).2 le_rfl) (S.mat k))
   have hs := applyOp_sub S W W k x y
   rw [h0, add_zero] at hs
   calc _ = rowNorm N (S.outputClass k) (applyOp S N W k (x - y)) := by rw [← hs]; rfl
