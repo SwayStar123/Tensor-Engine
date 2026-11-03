@@ -2522,12 +2522,12 @@ def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | Non
                            per_task: int = UNITS_PER_TASK) -> bytes:
     """The corpus of the units of `collect` (``graphs``, ``builtin``): its summary and its calls in chunks, each pickled
     on its own, after a header of the part count and the parts' lengths. The units are independent: up to ``workers``
-    processes (default: the cores available, shared among the xdist workers) build runs of ``per_task`` and the
-    results merge in order."""
+    processes (default: every core available; the xdist workers that need the corpus wait on its lock meanwhile) build
+    runs of ``per_task`` and the results merge in order."""
     count = len(_units(graphs, builtin))
     runs = [(lo, min(lo + per_task, count)) for lo in range(0, count, per_task)]
     cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    workers = min(workers or max(1, cores // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", 1))), len(runs))
+    workers = min(workers or cores, len(runs))
     if workers <= 1:
         results = [_corpus_task(graphs, builtin, lo, hi) for lo, hi in runs]
     else:
