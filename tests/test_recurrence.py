@@ -487,7 +487,8 @@ def test_a_growing_memory_over_maps_of_the_scores_input_is_coherent(decay):
     """Values and gates of the fixed-size input the scores read meet them at each position (E[(q . k_s) v_s] does not
     vanish with T): the read over the declared growing memory is read as a coherent sum (claims.DELTA_RULE_READOUT_MOMENT
     (1): T, not the CLT T^1/2). With a decay gate the effective memory is O(1) and the reading is only an upper bound
-    (the declaration is inconsistent: `test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms`)."""
+    (the declaration is inconsistent; this test checks the record and the derived assumption, not the executed read,
+    which `test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms` measures)."""
     from tensor_engine.provenance import correlated_operands
     graph = _sequence_graph(Mono.of(seq=1), False, decay)
     assert str(correlated_operands(graph)[0][0]).startswith(

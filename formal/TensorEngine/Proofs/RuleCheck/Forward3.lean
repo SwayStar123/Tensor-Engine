@@ -109,7 +109,7 @@ theorem forward_softmax_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
     n² qw qm + n qw qs for n = N^keys keys of uniform squared weight qw (`hid`), with the values' common part m of
     the scale the model gives it (value scale shifted by -K_eff/2, `hm`: the value_independence assumption, or K_eff = 1
     for an average read coherent, `averageCoherence`, whose `hid` `fwdHyp_attend_coherent_of_claim` derives from
-    claims.ATTEND_COHERENT_BOUND), and the model's
+    claims.ATTEND_COHERENT_BOUND for a causal softmax row of bounded scores), and the model's
     prune (a dominated term is dropped). `heff`: the model's K_eff for these keys. -/
 theorem forward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "attend") (kx eff : Exp)
     (hkeys : op.keys = some kx) (ctx : Ctx)

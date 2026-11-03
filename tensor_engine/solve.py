@@ -2742,8 +2742,9 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     reads (`Derivation.degenerate`) are reported among its issues.
     """
     _check_broadcast_means(graph, assumptions)
+    assumptions = resolve_assumptions(graph, assumptions)
+    _check_averages(graph, assumptions)
     derivation = _evaluated(graph, scales, assumptions, factors)
-    _check_averages(graph, derivation.assumptions)
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
     return derivation

@@ -36,14 +36,15 @@ so the sum is a law-of-large-numbers sum: a normalised average keeps the values'
 unnormalised one gains the count (T, not T^½). The engine reads every such average coherent
 (`Assumptions.coherent_averages`, derived from `provenance.correlated_operands`; `COHERENT_AVERAGE` stated): the
 Cauchy–Schwarz / convexity bound (claims ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1),
-DEPTHMIX_CONVEX_BOUND), which holds on every draw; in expectation at the operands' scales it needs weights bounded on
-every draw (attention, pool, route; the rule model's link `fwdHyp_attend_coherent_of_claim` proves it for a causal
-softmax of scores within 2M and any joint law with the values), a fourth-moment reading for the delta rule's scores,
-nothing for a uniform depth read; so the derived multipliers and lrs are on the stable side. Attained while the cross
+DEPTHMIX_CONVEX_BOUND), which holds on every draw; in expectation at the operands' scales it needs logits within O(1)
+on every draw, i.e. weights O(1/T) (attention, pool, route, a depth read with a non-zero (pseudo-)query; weights ≤ 1
+alone give only T² ms(P) ≤ T; the rule model's link `fwdHyp_attend_coherent_of_claim` proves it for a causal softmax
+of scores within 2M, the row condition T ≤ c (q + 1) (the first ~T/c rows excluded) and any joint law with the
+values; pool has no link), a fourth-moment reading for the delta rule's scores, nothing for a zero-query depth read; so the derived multipliers and lrs are on the stable side. Attained while the cross
 moment is Θ(1) and the effective count is the declared one (a decayed memory averages O(1) positions: there the read
 executes T^-1 below the engine's reading). Its size is a data / init statistic: `predicted_rms`, first-step constants
 and unit scaling refuse. At the init gradient scale the backward's sums through such an average are still read as CLT
-sums (executed flatter: attention's W_q / W_k / W_v gradients −0.02 / −0.04 / −0.10 against −½ along T); the
+sums (executed flatter: attention's W_q / W_k / W_v gradients about −0.05 ± 0.05 (re-run −0.07 / −0.04 / −0.05), flat against −½ along T); the
 default training scale reads them aligned. Executed
 under the derived parameterization (float64, 4 seeds, an input of 4 features, d = 64; `validate.conformance` in tests):
 - attention, T = 16 / 64 / 256 / 1024: 0.376 / 0.355 / 0.381 / 0.351 (engine T^0); values of their own input
