@@ -1,8 +1,10 @@
 # Done
 - **Suite speed 2 (2026-11-03, task 52).** Shifted-equivalent desiderata split once per group, exactly (LoRA derive
-  147 to 9 CPU-s; Lean checker `shiftedOk`); parallel rulecheck corpus build;
-  `formalization_map --write` 100+ min to 45 s; the GPU-harness smoke bounded by its CPU, not wall time. Full suite
-  1:06:18 to 41:23 against master.
+  147 to 9 CPU-s; Lean checker `shiftedOk`); the rulecheck corpus built once per run on every core (the three corpus
+  tests 655 to 127 s); `formalization_map --write` 100+ min to 45 s; reduced frontier replicas for task PRs
+  (`--replicas reduced`); the attention-mask statistics on one batched block of 10k hashed seeds at z = 5.2 (findings
+  2026-11-02); the GPU-harness smoke bounded by its CPU, not wall time. Against master: full suite 1:05:37 to 36:32,
+  fast tier 15:48 to 11:36, 4 shards at most 10:08.
 - **Suite speed (2026-11-02, task 52).** Quiet 4-core VM, `-n 4`, against master: fast tier 15:28 to 12:07, full
   suite with Lean 1:03:32 to 41:49, 4 shards at most 14:35; engine output byte-identical. The rulecheck attribute file
   is six over one corpus per run (`tests/disk_cache.py`, streamed); LP, row, quadrature and rule memos within a derive;

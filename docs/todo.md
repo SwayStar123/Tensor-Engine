@@ -1014,11 +1014,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
       and Muon spectral-gap condition remain unproved.
 
-12. **Test runtime follow-up** (task 52, quiet 4-core VM, `-n 4`: fast tier 13 min, full suite 41 min, 4 shards
-    16 min; targets 5 / 15 / 5 and no file over 3 min). CPU-bound over a broad tail (`tests/file_times.json`, ~2.7
-    CPU-hours); with the top 20 files instant the full suite would still take ~22 min. Open, largest first:
-    - the rulecheck attribute corpus build (~535 CPU-s per run; parallel only when cores are free, i.e. in shards)
-      and `helper_only[contains]` (~185 s);
+12. **Test runtime follow-up** (task 52, quiet 4-core VM, `-n 4`: fast tier 12 min, full suite 37 min, 4 shards
+    10 min; targets 5 / 15 / 5 and no file over 3 min). CPU-bound over a broad tail (`tests/file_times.json`, ~2.4
+    CPU-hours); with the top 20 files instant the full suite would still take ~20 min. Open, largest first:
+    - the rulecheck attribute corpus build (~125 s on 4 cores, ~500 CPU-s, once per run) and
+      `helper_only[contains]` (~150-270 s);
     - replica derivations (Kimi K3 321 s, DeepSeek V4 / V4.1 190-273 s per file): ~230 lexicographic stages on
       4.4k-row LPs with exact duals per stage (about half of each solve), and rule evaluation (18-25%);
     - `test_attention_mask_signals`: recalibrated (one batched block of 10k hashed seeds per (case, law), z = 5.2 per
