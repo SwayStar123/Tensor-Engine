@@ -1,0 +1,1224 @@
+**Proved.** The requested endpoint bracket and exclusion of \(1/K\) can be certified within your budget. The completed certificate uses **4,492,970 interval-arithmetic operations**. A more conservative count that also charges interval input construction and allows for endpoint and partition bookkeeping is **below \(8\cdot10^6\)**.
+
+The certificate proves
+\[
+f_2^\infty(7/5)<1<f_2^\infty(7/4)
+\]
+and, uniformly on
+\[
+J=\left[\frac{1250}{979},\frac{10000}{7829}\right]\ni\frac1K,
+\qquad
+f_2^\infty(\eta)<\frac{49}{50}.
+\]
+Consequently there is an additional zero-loss rate
+\[
+\boxed{\rho\in(7/5,7/4),\qquad \rho-\frac1K>\frac3{25}.}
+\]
+
+The complete source, fixed partition witnesses, executed output, and analytic proofs are here:
+
+[cheap_two_step_midpoint_certificate.zip](https://chatgpt.com/library?file_id=libfile_5d2fefacc5c08191be3d187c450ed84f&account_id=personal)
+
+These are **exact-arithmetic computer-assisted proofs**, with the analytic justification given below and in the bundle. **The new certificate has not yet been formalised or kernel-checked in Lean.** The preferred three-million budget is not met; the ten-million budget is met, including under the broader counting convention.
+
+All mathematical assertions below labelled **proved** are deductions or exact certificate results. No heuristic or floating-point numerical premise is used.
+
+# 1. The end-goal theorem
+
+## Theorem `two_step_order_one_displacement` — **proved**
+
+Use the executed network in the question, with \(y=1\), and put
+\[
+I=[1/4,5],\qquad
+p=\frac75,\qquad q_{\mathrm{end}}=\frac74,\qquad
+J=\left[\frac{1250}{979},\frac{10000}{7829}\right].
+\]
+
+Assume the already established fixed-horizon limiting recursion and continuity of \(f_2^\infty\). The certificate proves the following rational inequalities:
+
+| Quantity | Certified lower bound | Certified upper bound |
+|---|---:|---:|
+| \(f_2^\infty(7/5)\) | \(923501033/10^9\) | \(997631984/10^9\) |
+| \(f_2^\infty(7/4)\) | \(1002232642/10^9\) | \(1108792670/10^9\) |
+| \(f_2^\infty(\eta)\), **every** \(\eta\in J\) | \(857655906/10^9\) | \(975985548/10^9\) |
+
+In particular,
+\[
+f_2^\infty(7/5)<\frac{999}{1000},
+\qquad
+f_2^\infty(7/4)>\frac{1001}{1000},
+\qquad
+\sup_{\eta\in J}f_2^\infty(\eta)<\frac{49}{50}.
+\tag{1}
+\]
+
+Together with the initialization certificate
+\[
+\frac{7829}{10000}<K<\frac{7832}{10000},
+\tag{2}
+\]
+these imply:
+
+1. There exists \(\rho\in(7/5,7/4)\) with \(f_2^\infty(\rho)=1\).
+2. Its displacement satisfies
+   \[
+   \rho-\frac1K>
+   \frac75-\frac{10000}{7829}
+   =\frac{4803}{39145}
+   >\frac3{25}.
+   \tag{3}
+   \]
+3. Throughout \(J\),
+   \[
+   L_2(\eta)>\frac1{5000}.
+   \tag{4}
+   \]
+   Thus every minimizer of \(L_2\) on \(I\) lies outside \(J\).
+4. The additional zero \(\rho\) and the given one-step zero
+   \(\eta_1^*\in(3,5)\) are distinct zero-loss optima at every later fixed horizon \(T\ge2\).
+
+### Proof
+
+Continuity and the two strict endpoint inequalities in (1) give \(\rho\) by the intermediate value theorem.
+
+Since \(K>7829/10000>0\), inversion gives
+\[
+\frac1K<\frac{10000}{7829},
+\]
+which proves (3).
+
+Similarly, (2) gives \(1/K\in\operatorname{int}J\). On \(J\), (1) implies
+\[
+1-f_2^\infty(\eta)>\frac1{50};
+\]
+squaring and dividing by two proves (4). The minimum loss on \(I\) is zero because \(\rho\in I\), so no minimizer lies in \(J\).
+
+A zero residual makes every subsequent update zero. Therefore a zero reached after step two persists at all later steps. The two rates are distinct because
+\[
+\rho<7/4<3<\eta_1^*.
+\]
+This proves all four assertions. ∎
+
+The exact reciprocal endpoints matter: \(10000/7829>1.2773\), so the decimal interval ending at \(1.2773\) would not follow from (2).
+
+## Corollary `all_two_step_minimizers_displaced` — **proved**
+
+The initialization checker actually gives the tighter enclosure
+\[
+\frac{782943759}{10^9}\le K\le\frac{783155395}{10^9}.
+\tag{5}
+\]
+Exact rational arithmetic verifies
+\[
+\frac{10^9}{783155395}-\frac{1250}{979}
+=\frac{1013750}{13940166031}>\frac1{15000},
+\]
+and
+\[
+\frac{10000}{7829}-\frac{10^9}{782943759}
+=\frac{437590000}{6129666689211}>\frac1{15000}.
+\]
+Hence \(1/K\) lies more than \(1/15000\) inside both endpoints of \(J\). If
+\[
+S_2=\operatorname*{argmin}_{I}L_2,
+\]
+then
+\[
+\boxed{\operatorname{dist}(1/K,S_2)>\frac1{15000}.}
+\tag{6}
+\]
+
+This conclusion concerns the entire optimal set and requires no zero-count theorem.
+
+## Lemma `second_update_nonzero` — **proved**
+
+At the additional root, both training steps have nonzero update coefficients. Indeed, your one-step facts give
+\[
+F(\rho)\le F(3)<\frac{19}{20},
+\]
+so the second signed displacement obeys
+\[
+\alpha=\rho(1-F(\rho))>\frac{\rho}{20}>0.
+\tag{7}
+\]
+
+The nondegeneracy bounds proved below imply that the first-layer, middle-layer, and readout update directions are nonzero in the limiting law at both steps. Thus this instance uses two actual updates of all three trainable layers.
+
+# 2. Identification from exact Gaussian conditioning
+
+I use your established convergence theorem to connect the executed program to its limiting scalar recursion. The identification of that recursion below is derived from finite Gaussian conditioning; no Tensor Programs IV correction rule is cited.
+
+Throughout, write
+\[
+\phi=\tanh,\qquad d=\phi',
+\qquad \langle x,y\rangle_n=\frac{x^\top y}{n}.
+\]
+An update with signed displacement \(\gamma\) is
+\[
+u^+=u+\gamma c,\qquad
+A^+=A+\gamma ph^\top/n,\qquad
+a^+=a+\gamma z.
+\tag{8}
+\]
+At \(y=1\), \(\gamma=\eta(1-f)\). At initialization the limiting output is zero, so the first displacement is \(s=\eta\).
+
+I use \(\varrho\) for a backward covariance below, reserving \(\rho\) for the additional learning-rate root.
+
+## Lemma `adaptive_gaussian_query_conditioning` — **proved**
+
+Let \(A_0\) have independent \(N(0,1/n)\) entries. Suppose the exposed history consists of predictable queries
+\[
+A_0H_c=Z_r,\qquad A_0^\top P_r=B_c.
+\]
+Here each query direction is a measurable function of independent initial data and previous answers. Assume the columns of \(H_c,P_r\) are independent, and define
+\[
+R=\frac{H_c^\top H_c}{n},\quad
+S=\frac{P_r^\top P_r}{n},\quad
+T=\frac{Z_r^\top P_r}{n}
+ =\frac{H_c^\top B_c}{n}.
+\]
+Then, conditionally on the history,
+\[
+A_0=M+\Pi_P^\perp\widetilde A\Pi_H^\perp
+\quad\text{in distribution},
+\tag{9}
+\]
+where \(\widetilde A\) is fresh iid \(N(0,1/n)\), and
+\[
+M=
+Z_rR^{-1}H_c^\top/n+
+P_rS^{-1}\bigl(B_c^\top-T^\top R^{-1}H_c^\top\bigr)/n.
+\tag{10}
+\]
+
+For a new forward direction \(h\), set
+\[
+k=H_c^\top h/n,\quad m=B_c^\top h/n,\quad
+v=\langle h,h\rangle_n-k^\top R^{-1}k.
+\]
+Then its conditional law is
+\[
+A_0h=
+Z_rR^{-1}k+
+P_rS^{-1}(m-T^\top R^{-1}k)
++\sqrt v\,\Pi_P^\perp z,
+\tag{11}
+\]
+with fresh standard Gaussian \(z\).
+
+For a new transpose direction \(p\), set
+\[
+t=Z_r^\top p/n,\quad r=P_r^\top p/n,\quad
+w=\langle p,p\rangle_n-r^\top S^{-1}r.
+\]
+Then
+\[
+A_0^\top p=
+B_cS^{-1}r+
+H_cR^{-1}(t-TS^{-1}r)
++\sqrt w\,\Pi_H^\perp z.
+\tag{12}
+\]
+
+### Proof
+
+The homogeneous constraint space is
+\[
+\mathcal K=\{D:DH_c=0,\ D^\top P_r=0\}.
+\]
+Its Frobenius-orthogonal projection is
+\[
+D\longmapsto\Pi_P^\perp D\Pi_H^\perp.
+\]
+Direct multiplication shows that (10) satisfies both affine constraints. Each summand of \(M\) is orthogonal to \(\mathcal K\), so \(M\) is the orthogonal representative of the affine constraint set.
+
+An isotropic Gaussian vector has independent orthogonal projections. Applying this fact to the vector of entries of \(A_0\) gives (9). For adaptive directions, induct on the queries: conditionally on the previous history, the next direction is fixed, and conditioning the remaining Gaussian on that linear observation projects onto the new intersection of kernels.
+
+Multiplying (9) gives (11) and (12). The variances \(v,w\) are squared projection residuals and therefore nonnegative. Empty histories use empty matrices. Orthogonal projections and pseudoinverses give the corresponding rank-deficient version. ∎
+
+### Explicit projection-error inequality — **proved**
+
+Replacing the projected noise in (11) by \(\sqrt v\,z\) creates an error \(e\) satisfying
+\[
+\mathbb E[\|e\|_n^2\mid\mathcal F]
+=\frac{v\,\operatorname{rank}P_r}{n}.
+\]
+Conditional Markov therefore gives
+\[
+\mathbb P(\|e\|_n\ge\varepsilon\mid\mathcal F)
+\le\frac{v\,\operatorname{rank}P_r}{n\varepsilon^2}.
+\tag{13}
+\]
+The transpose version replaces \(v,P_r\) by \(w,H_c\).
+
+For each fixed \(\eta\in[1,2]\), the four nontrivial projection removals in this program satisfy
+\[
+\mathbb P(\text{some normalized error}\ge\varepsilon)
+\le\frac{49}{n\varepsilon^2}+\frac6n.
+\tag{14}
+\]
+To see this, let
+\[
+E_0=\{\|a_0\|_n^2\le2,\ |f_0|\le1/2\}.
+\]
+Chebyshev gives
+\[
+\mathbb P(\|a_0\|_n^2>2)\le2/n.
+\]
+Conditionally on the initial forward variables, \(f_0\) is exactly centered Gaussian with variance at most \(1/n\), so
+\[
+\mathbb P(|f_0|>1/2)\le4/n.
+\]
+On \(E_0\), the first displacement is at most \(3\) in absolute value,
+\[
+\|p_0\|_n^2\le2,\qquad \|p_1\|_n^2\le22.
+\]
+The four rank bounds in (13) sum to \(2+1+44+2=49\). A union bound proves (14). This is a projection-error bound at a fixed rate, not a uniform fluctuation-rate theorem.
+
+## Queries 1 and 2: initialization — **proved**
+
+Take independent scalar bases
+\[
+U,V,E,N,Z\sim N(0,1),\qquad
+H\sim N(0,q),\qquad B\sim N(0,\beta).
+\]
+
+The initial forward query has
+\[
+h_0=\phi(U),\qquad A_0h_0\rightsquigarrow H,
+\qquad q=\mathbb E h_0^2.
+\]
+Its correction is zero.
+
+Set
+\[
+z_0=\phi(H),\qquad p_0=Vd(H),\qquad
+\beta=\mathbb E p_0^2=\mathbb E d(H)^2.
+\]
+Since
+\[
+\mathbb E[Hp_0]=\mathbb E[HVd(H)]=0,
+\]
+the initial transpose query has hat \(B\), variance \(\beta\), and correction zero.
+
+The first update is therefore
+\[
+u_1=U+s\,d(U)B,\quad h_1=\phi(u_1),
+\qquad a_1=V+s\phi(H).
+\tag{15}
+\]
+
+## Query 3: forward after the first update — **proved**
+
+Define
+\[
+C=\mathbb E[h_0h_1],\quad Q=\mathbb E h_1^2,\quad
+D=\mathbb E[d(U)d(u_1)],
+\]
+\[
+v_0=Q-C^2/q,\qquad J_0=s(C+D).
+\]
+Conditional Gaussian integration by parts gives
+\[
+\mathbb E[Bh_1]=\beta sD.
+\tag{16}
+\]
+Thus (11) gives
+\[
+A_0h_1\rightsquigarrow G+sDp_0,
+\qquad
+G=\frac CqH+\sqrt{v_0}E,
+\]
+with hat covariance
+\[
+\operatorname{Cov}(H,G)=
+R=\begin{pmatrix}q&C\\C&Q\end{pmatrix}.
+\tag{17}
+\]
+
+The explicit matrix update contributes \(sCp_0\). Consequently
+\[
+H_1=G+J_0p_0,\qquad
+z_1=\phi(H_1),\qquad p_1=a_1d(H_1),
+\]
+\[
+F(s)=\mathbb E[a_1z_1].
+\tag{18}
+\]
+
+This separates the two sources: **\(sD\) is the transpose correction; \(sC\) is the matrix-update contribution.**
+
+## Query 4: the second transpose — **proved**
+
+Set
+\[
+\varrho=\mathbb E[p_0p_1],\qquad
+S_{11}=\mathbb E p_1^2,\qquad
+\omega=S_{11}-\varrho^2/\beta.
+\]
+The new backward hat is
+\[
+\widehat B_1=\frac{\varrho}{\beta}B+\sqrt\omega N,
+\]
+and
+\[
+\operatorname{Cov}(B,\widehat B_1)
+=S=\begin{pmatrix}\beta&\varrho\\\varrho&S_{11}\end{pmatrix}.
+\tag{19}
+\]
+
+Treat \(H,G\) as separate formal arguments before substituting their correlated Gaussian law. Define
+\[
+\kappa_1=\mathbb E[a_1d'(H_1)],
+\]
+\[
+\kappa_0=
+\mathbb E\!\left[
+s\,d(H)d(H_1)
++J_0Va_1d'(H)d'(H_1)
+\right].
+\tag{20}
+\]
+Gaussian integration by parts yields
+\[
+\mathbb E[Hp_1]=q\kappa_0+C\kappa_1,
+\qquad
+\mathbb E[Gp_1]=C\kappa_0+Q\kappa_1.
+\tag{21}
+\]
+
+For explicit verification against (12), the old forward answers are
+\[
+Z_{\rm old}=(H,G+sDp_0)^\top.
+\]
+Hence
+\[
+t_0=\mathbb E[Z_{\rm old}p_0]=(0,sD\beta)^\top,
+\]
+and
+\[
+t_1-\frac{\varrho}{\beta}t_0
+=(\mathbb E[Hp_1],\mathbb E[Gp_1])^\top
+=R(\kappa_0,\kappa_1)^\top.
+\]
+Substitution in (12) proves
+\[
+A_0^\top p_1\rightsquigarrow
+\widehat B_1+\kappa_0h_0+\kappa_1h_1.
+\]
+The explicit update of \(A\) adds \(s\varrho h_0\), giving
+\[
+b_1=\widehat B_1+(\kappa_0+s\varrho)h_0+\kappa_1h_1,
+\qquad c_1=d(u_1)b_1.
+\tag{22}
+\]
+
+## Query 5: the final forward — **proved**
+
+For an arbitrary second displacement \(\alpha\), put
+\[
+u_2=u_1+\alpha c_1,\qquad h_2=\phi(u_2),\qquad
+a_2=a_1+\alpha z_1.
+\]
+Define
+\[
+k_0=\mathbb E[h_0h_2],\quad
+k_h=\mathbb E[h_1h_2],\quad Q_2=\mathbb E h_2^2,
+\]
+\[
+k_\perp=k_h-\frac Cqk_0,\qquad
+v_2=Q_2-\frac{k_0^2}{q}-\frac{k_\perp^2}{v_0}\ge0.
+\tag{23}
+\]
+The final forward hat is
+\[
+G_2=\frac{k_0}{q}H+\frac{k_\perp}{\sqrt{v_0}}E+\sqrt{v_2}Z,
+\]
+with complete forward covariance
+\[
+\operatorname{Cov}(H,G,G_2)=
+\begin{pmatrix}
+q&C&k_0\\
+C&Q&k_h\\
+k_0&k_h&Q_2
+\end{pmatrix}.
+\tag{24}
+\]
+
+Hold \(U\) fixed and treat \(B,\widehat B_1\) as separate formal arguments. Direct differentiation gives the two corrections:
+\[
+\delta_1=\alpha\,\mathbb E[d(u_1)d(u_2)],
+\]
+\[
+\delta_0=s\,\mathbb E\!\left[
+d(U)d(u_2)
+\bigl(1+\alpha d'(u_1)b_1+\alpha\kappa_1d(u_1)^2\bigr)
+\right].
+\tag{25}
+\]
+
+Here is the full conditioning cancellation. Write
+\[
+k=(k_0,k_h)^\top,\quad
+\kappa=(\kappa_0,\kappa_1)^\top,\quad
+\delta=(\delta_0,\delta_1)^\top.
+\]
+The old transpose answers are
+\[
+B_{\rm old}=(B,\widehat B_1+\kappa_0h_0+\kappa_1h_1)^\top.
+\]
+Gaussian integration by parts gives
+\[
+m=\mathbb E[B_{\rm old}h_2]
+=S\delta+(0,\kappa^\top k)^\top,
+\]
+while (21) gives
+\[
+T=\mathbb E[Z_{\rm old}(p_0,p_1)]
+=R[0,\kappa]+sD\,e_1(\beta,\varrho).
+\]
+Consequently
+\[
+\begin{aligned}
+&Z_{\rm old}^\top R^{-1}k
++(p_0,p_1)S^{-1}(m-T^\top R^{-1}k)\\
+&\hspace{2em}=(H,G)R^{-1}k+\delta_0p_0+\delta_1p_1.
+\end{aligned}
+\tag{26}
+\]
+The two \(sD\) terms cancel exactly.
+
+Adding the two explicit matrix updates now gives
+\[
+H_2=G_2+\ell_0p_0+\ell_1p_1,
+\quad
+\ell_0=\delta_0+sk_0,\quad
+\ell_1=\delta_1+\alpha k_h.
+\tag{27}
+\]
+
+For the computational expression, define
+\[
+m_B=\mathbb E[Bh_2],\qquad m_N=\mathbb E[Nh_2].
+\]
+Then
+\[
+m_B=\beta\delta_0+\varrho\delta_1,\qquad
+m_N=\sqrt\omega\,\delta_1,
+\]
+so
+\[
+\boxed{
+\ell_0=\frac{m_B}{\beta}+sk_0-
+       \frac{\varrho m_N}{\beta\sqrt\omega},
+\qquad
+\ell_1=\frac{m_N}{\sqrt\omega}+\alpha k_h.
+}
+\tag{28}
+\]
+
+Finally,
+\[
+\boxed{
+f_2^\infty(s)=
+\mathbb E[(a_1+\alpha z_1)\phi(H_2)],
+\qquad
+\alpha=s(1-F(s)).
+}
+\tag{29}
+\]
+
+Equations (15)–(29) identify every query, hat covariance, transpose correction, and explicit update contribution. Neither (27) nor (29) divides by \(\alpha\) or \(v_2\).
+
+# 3. Nondegeneracy and domination
+
+## Lemma `two_step_gram_lower_bounds` — **proved**
+
+If
+\[
+1\le s\le2,\quad
+1/4\le q\le1/2,\quad
+1/2\le\beta\le1,\quad \chi\le1/4,
+\]
+then
+\[
+v_0\ge\frac1{16200}>2^{-14},
+\qquad
+\omega\ge2^{-82}.
+\tag{30}
+\]
+
+For \(v_0\), use
+\[
+v_0\ge\mathbb E[\operatorname{Var}(h_1\mid U)].
+\]
+On \(|U|\le1/4\), \(d(U)\ge15/16\). The events
+\(B\in[1/2,1]\) and \(B\in[-1,-1/2]\) put \(u_1\) respectively above \(7/32\) and below \(-7/32\). Since
+\(\tanh x\ge x-x^3/3\) for \(x\ge0\), the corresponding \(h_1\) ranges are separated by more than \(2/5\).
+
+Elementary Gaussian density bounds give probabilities at least
+\[
+\frac18,\qquad\frac1{18},\qquad\frac1{18}.
+\]
+The independent-copy formula for conditional variance gives
+\[
+v_0\ge\frac18\left(\frac1{18}\right)^2
+                   \left(\frac25\right)^2
+=\frac1{16200}.
+\]
+
+For \(\omega\), use
+\[
+\omega\ge\mathbb E[\operatorname{Var}(p_1\mid H,V)].
+\]
+Symmetry and the tanh addition formula show \(0\le C\le q\); also
+\(0<D\le1-q\), so \(0<J_0\le s\).
+
+Restrict
+\[
+H\in[0,1/10],\quad V\in[1/100,1/50].
+\]
+Their probabilities are at least \(2^{-6},2^{-10}\). On this event \(a_1\ge1/100\), and the conditional mean of \(H_1\) belongs to \([0,1/4]\). Compare the independent \(E\)-events
+\[
+[0,1/4],\qquad[1,5/4],
+\]
+whose probabilities are at least \(2^{-4},2^{-6}\). On \([0,2]\),
+\[
+-d'(x)=2\tanh(x)d(x)\ge\frac{2x}{75}.
+\]
+Therefore the two \(d(H_1)\) ranges are separated by at least \(v_0/80\), and the two \(p_1\) ranges by more than \(2^{-28}\). The variance formula gives
+\[
+\omega\ge2^{-6-10-4-6-56}=2^{-82}.
+\]
+The density bounds use only \(\sqrt{2\pi}<3\), \(e<3\), and \(e^{-x}\ge1-x\). ∎
+
+In particular,
+\[
+\lambda_{\min}(R)\ge2^{-17},\qquad
+\lambda_{\min}(S)\ge2^{-86}.
+\]
+The certificate domains satisfy these hypotheses. Their computed bounds are much stronger: \(v_0,\omega>1/8\).
+
+## Lemma `query_domination` — **proved**
+
+On the same domain, for \(|\alpha|\le A\),
+\[
+|a_1|,|p_1|\le |V|+2,
+\]
+\[
+|\partial_Gp_1|\le2(|V|+2),\qquad
+|\partial_H^{\rm formal}p_1|
+\le2+8|V|(|V|+2).
+\tag{31}
+\]
+These imply
+\[
+|\kappa_1|\le6,\quad |\kappa_0|\le26,\quad
+|\varrho|\le2,
+\]
+and hence
+\[
+|b_1|\le36+4|B|+2|N|.
+\]
+The derivatives in (25) obey
+\[
+|\partial_{\widehat B_1}h_2|\le A,
+\]
+\[
+|\partial_B^{\rm formal}h_2|
+\le2+156A+16A|B|+8A|N|.
+\tag{32}
+\]
+Moreover
+\[
+|a_2\phi(H_2)|\le |V|+2+A.
+\tag{33}
+\]
+
+All displayed dominators are integrable polynomials in Gaussian variables. Gaussian density times each such polynomial tends to zero at infinity. These bounds justify the Gaussian integrations by parts, conditional Fubini steps, and differentiation under expectations used above.
+
+The certificate does **not** differentiate the limiting output in \(\eta\). Its spatial derivative jets differentiate explicit finite formulas on compact cells.
+
+# 4. The two remaining two-dimensional expectations
+
+Define the exact Gaussian convolutions
+\[
+\Psi(m,v)=\mathbb E\phi(m+\sqrt v\,Z),\qquad
+\Theta(m,v)=\mathbb E d(m+\sqrt v\,Z),\qquad v\ge0.
+\]
+
+## Lemma `second_column_reduction` — **proved**
+
+Given \(U,B\), write \(d_1=d(u_1)\) and
+\[
+M_c=(\kappa_0+s\varrho)h_0+\kappa_1h_1+
+                         \frac{\varrho}{\beta}B,
+\]
+\[
+m_c=u_1+\alpha d_1M_c,\qquad
+j_c=\alpha d_1\sqrt\omega.
+\]
+Then
+\[
+\begin{aligned}
+k_0&=\mathbb E_{U,B}[h_0\Psi(m_c,j_c^2)],\\
+k_h&=\mathbb E_{U,B}[h_1\Psi(m_c,j_c^2)],\\
+m_B&=\mathbb E_{U,B}[B\Psi(m_c,j_c^2)],\\
+m_N&=\mathbb E_{U,B}[j_c\Theta(m_c,j_c^2)],\\
+Q_2&=1-\mathbb E_{U,B}[\Theta(m_c,j_c^2)].
+\end{aligned}
+\tag{34}
+\]
+This follows by conditioning on \(U,B\), using
+\(u_2=m_c+j_cN\), Gaussian integration by parts in \(N\), and
+\(\phi^2=1-d\). The bounds \(|\phi|,d\le1\) justify every conditional expectation.
+
+These five moments are evaluated together in one two-dimensional pass.
+
+## Lemma `final_row_reduction` — **proved**
+
+Condition on \(H\), and put
+\[
+e=d(H),\quad
+\sigma=\sqrt{v_0+J_0^2e^2},\quad
+t=\frac{J_0e}{\sigma},\quad
+\nu=\frac{\sqrt{v_0}}{\sigma}.
+\]
+Rotate the independent pair \(V,E\):
+\[
+V=t z+\nu R_0,\qquad E=\nu z-tR_0.
+\]
+Since \(t^2+\nu^2=1\), the variables \(z,R_0\) are conditionally independent standard Gaussians. Their conditional law is independent of \(H\).
+
+Let
+\[
+Y=\frac CqH+\sigma z,\qquad A_r=tz+s\phi(H),
+\]
+\[
+\mu=\frac{k_0}{q}H+
+\frac{k_\perp}{\sqrt{v_0}}\nu z+
+\ell_0etz+\ell_1A_rd(Y),
+\]
+\[
+\lambda=-\frac{k_\perp}{\sqrt{v_0}}t+
+\ell_0e\nu+\ell_1\nu d(Y).
+\]
+Then
+\[
+H_2=\mu+\lambda R_0+\sqrt{v_2}Z,\qquad
+a_2=A_r+\alpha\phi(Y)+\nu R_0.
+\]
+An exact Gaussian convolution and integration by parts in \(R_0\) give
+\[
+\boxed{
+f_2^\infty(s)=
+\mathbb E_{H,z}\!\left[
+(A_r+\alpha\phi(Y))\Psi(\mu,v_2+\lambda^2)
++\nu\lambda\Theta(\mu,v_2+\lambda^2)
+\right].
+}
+\tag{35}
+\]
+The output domination is (33). This identity also holds when \(v_2=0\).
+
+# 5. Making the first state one-dimensional
+
+The cost reduction comes from doing all first-state expectations in one dimension, then using only (34) and (35) as two-dimensional integrals.
+
+## Lemma `erf_mixture_certificate` — **proved**
+
+Use
+\[
+M(x)=\sum_{i=1}^3w_i\operatorname{erf}(a_ix)
+\]
+with the rational parameters
+
+| \(i\) | \(10^8a_i\) | \(10^8w_i\) |
+|---|---:|---:|
+| 1 | 53697034 | 20753047 |
+| 2 | 85457706 | 58672273 |
+| 3 | 132747250 | 20574680 |
+
+The shared 1024-cell certificate proves globally
+\[
+\|\phi-M\|_\infty<\delta_0:=\frac1{4800},
+\qquad
+\|d-M'\|_\infty<\delta_1:=\frac1{2850}.
+\tag{36}
+\]
+
+Here is its analytic error bound. The rational coefficients satisfy
+\[
+\sum_iw_i=1,\quad
+\sum_iw_ia_i^2<1,\quad
+\sum_iw_ia_i^3<1.
+\]
+Using \(1/\sqrt\pi<3/5\),
+\[
+|\phi''|\le1,\quad |\phi'''|\le2,\quad
+|M''|\le6/5,\quad |M'''|\le12/5.
+\]
+For \(R=\phi-M\), therefore,
+\[
+|R''|\le11/5,\qquad |R'''|\le22/5.
+\]
+On the cells of length \(1/128\) covering \([0,8]\), with midpoint \(m\) and radius \(r=1/256\),
+\[
+|R(x)|\le |R(m)|+r|R'(m)|+\frac{11}{655360},
+\]
+\[
+|R'(x)|\le |R'(m)|+r|R''(m)|+\frac{11}{327680}.
+\tag{37}
+\]
+The exact finite maxima are bounded by
+\[
+205191/10^9<1/4800,\qquad
+345575/10^9<1/2850.
+\]
+
+For \(x\ge8\), the tanh defects are bounded by \(2^{-21},2^{-20}\), and the mixture defects by \(2^{-24},2^{-24}\). These follow from
+\[
+1-\operatorname{erf}(x)
+\le\frac{e^{-x^2}}{x\sqrt\pi},\qquad e>8/3.
+\]
+Odd/even symmetry supplies the negative half-line. This proves (36).
+
+## Lemma `mixture_gaussian_convolution` — **proved**
+
+Put \(c_i=2w_ia_i/\sqrt\pi\). The mixture convolutions are exactly
+\[
+P(m,v)=
+\sum_iw_i\operatorname{erf}
+ \left(\frac{a_im}{\sqrt{1+2a_i^2v}}\right),
+\]
+\[
+D_M(m,v)=
+\sum_i\frac{c_i}{\sqrt{1+2a_i^2v}}
+ \exp\left(-\frac{a_i^2m^2}{1+2a_i^2v}\right).
+\tag{38}
+\]
+Completing the Gaussian square proves the second identity. For the first, use
+\(\operatorname{erf}(x)=2\Phi(\sqrt2x)-1\) and the exact law of the difference of two independent Gaussians.
+
+Integrating (36) against a probability measure gives
+\[
+|\Psi-P|\le\delta_0,\qquad
+|\Theta-D_M|\le\delta_1.
+\tag{39}
+\]
+
+The first column moments are consequently one-dimensional:
+\[
+C=\mathbb E_U[\phi(U)\Psi(U,s^2\beta d(U)^2)],
+\]
+\[
+Q=1-\mathbb E_U[\Theta(U,s^2\beta d(U)^2)],
+\]
+\[
+D=\mathbb E_U[d(U)\Theta(U,s^2\beta d(U)^2)].
+\tag{40}
+\]
+
+## Lemma `gaussian_tilt_first_row` — **proved**
+
+Condition on \(H\). Write
+\[
+m=(C/q)H,\quad j=J_0d(H),\quad a=s\phi(H),\quad
+v=v_0+j^2.
+\]
+Thus \(H_1=m+jV+\sqrt{v_0}E\) and \(a_1=V+a\).
+
+For a Gaussian component \(c e^{-A H_1^2}\), define
+\[
+D_A=1+2Av,\qquad
+W=\frac c{\sqrt{D_A}}e^{-Am^2/D_A},
+\]
+\[
+\xi=-\frac{2Amj}{D_A},\qquad
+\zeta=1-\frac{2Aj^2}{D_A}.
+\]
+Completing the square in the joint \(V,E\) density gives
+\[
+\mathbb E[c e^{-AH_1^2}\mid H]=W,
+\]
+\[
+\mathbb E[V c e^{-AH_1^2}\mid H]=W\xi,
+\quad
+\mathbb E[V^2 c e^{-AH_1^2}\mid H]=W(\zeta+\xi^2).
+\tag{41}
+\]
+
+Apply (41) to the three components of \(M'\). With \(b_i=2a_i^2/(1+2a_i^2v)\), the approximate conditional integrands are
+\[
+\widetilde F=jD_M(m,v)+aP(m,v),
+\]
+\[
+\widetilde\varrho
+=d(H)\sum_iW_i(\zeta_i+\xi_i^2+a\xi_i),
+\]
+\[
+\widetilde\tau
+=H\sum_iW_i(\xi_i+a),
+\]
+\[
+\widetilde\kappa_1
+=\sum_iW_i\{j(-b_i+b_i^2m^2)-ab_im\}.
+\tag{42}
+\]
+For \(S_{11}\), expand \(M'^2\) into its six Gaussian terms and sum
+\[
+W\{\zeta+(\xi+a)^2\}.
+\tag{43}
+\]
+Every remaining expectation in (42)–(43) is one-dimensional in \(H\).
+
+## Lemma `mixture_error_propagation` — **proved**
+
+The initialization bounds imply
+\[
+q\le2/5,\quad\beta\le13/20,\quad\chi\le1/4.
+\]
+For all three checks, \(s\le7/4\), so
+\[
+\mathbb E a_1^2=1+s^2\chi\le113/64<(4/3)^2.
+\]
+
+The complete added error allowances are:
+
+| Moment | Added error |
+|---|---:|
+| \(C\) | \(\sqrt q\,\delta_0\) |
+| \(Q\) | \(\delta_1\) |
+| \(D\) | \((1-q)\delta_1\) |
+| \(F\) | \((4/3)\delta_0\) |
+| \(S_{11}\) | \((113/64)(2\delta_1+\delta_1^2)\) |
+| \(\varrho\) | \((11/10)\delta_1\) |
+| \(\tau=\mathbb E[Hp_1]\) | \((17/20)\delta_1\) |
+| \(\kappa_1\) | \(4\delta_1/(3\sqrt{v_0})\) |
+| \(k_0\) | \(\sqrt q\,\delta_0\) |
+| \(k_h\) | \(\sqrt Q\,\delta_0\) |
+| \(m_B\) | \(\sqrt\beta\,\delta_0\) |
+| \(m_N\) | \(|\alpha|\sqrt\omega(1-Q)\delta_1\) |
+| \(Q_2\) | \(\delta_1\) |
+
+These follow from (39), Cauchy–Schwarz, and
+\[
+|d^2-M'^2|\le2\delta_1+\delta_1^2.
+\]
+
+For \(\kappa_1\), one must not assume a derivative approximation:
+\[
+\sqrt{v_0}\,\kappa_1=\mathbb E[Ea_1d(H_1)].
+\]
+Replacing \(d\) by \(M'\) changes the right side by at most
+\(\delta_1\sqrt{\mathbb E a_1^2}\). This proves its stated allowance using only (36).
+
+After all moment intervals have been inflated, the final output allowance is
+\[
+\boxed{
+\bigl(\sqrt{1+s^2/4}+|\alpha|\bigr)\delta_0+
+\left(
+\frac{|k_\perp|}{2\sqrt{v_0}}+|\ell_0|+|\ell_1|
+\right)\delta_1.
+}
+\tag{44}
+\]
+Here \(|\nu t|\le1/2\) gives the factor \(1/2\).
+
+All subsequent coefficient calculations use the inflated intervals. In particular, no uncertainty in \(C,Q,D,F,\kappa,\omega\) is omitted.
+
+# 6. The midpoint certificate and its error bounds
+
+## Lemma `gaussian_weighted_midpoint` — **proved**
+
+This certificate uses a **Gaussian-weighted midpoint**: the conditional Gaussian mean of the cell, rather than its geometric centre.
+
+Let \(\gamma\) be the standard normal density. For a cell \([a,b]\), put
+\[
+M_0=\Phi(b)-\Phi(a),\quad
+M_1=\gamma(a)-\gamma(b),
+\]
+\[
+M_2=M_0+a\gamma(a)-b\gamma(b),
+\quad
+\mu=M_1/M_0,\quad C_2=M_2-M_1^2/M_0.
+\]
+Integration of \(\gamma'=-x\gamma\) proves the moment identities. In particular,
+\[
+\int_a^b(x-\mu)\gamma(x)\,dx=0.
+\]
+Taylor’s theorem therefore gives
+\[
+\left|\int_a^b f(x)\gamma(x)\,dx-M_0f(\mu)\right|
+\le\frac{C_2}{2}\sup_{[a,b]}|f''|.
+\tag{45}
+\]
+
+Applying (45) successively in the two coordinates yields, on a product cell,
+\[
+|\text{integral}-M_xM_y f(\mu_x,\mu_y)|
+\le
+\frac{C_xM_y}{2}\sup|f_{xx}|
++\frac{M_xC_y}{2}\sup|f_{yy}|.
+\tag{46}
+\]
+There is no mixed-derivative term.
+
+The verifier also uses the proved bounds
+\[
+\mu\in[a,b],\qquad
+0\le C_2\le M_0(b-a)^2/4.
+\]
+If rounding makes the mass interval contain zero, it encloses \(\mu\) by the entire cell and uses the variance cap. It does not divide by that mass interval.
+
+The jets store only
+\[
+(f,f_x,f_{xx},f_y,f_{yy}).
+\]
+Product and chain rules propagate these enclosures. **No fourth-derivative quadrature jets are used.**
+
+## Lemma `radius_six_tails` — **proved**
+
+For standard \(Z\) and \(R>0\),
+\[
+\mathbb P(|Z|>R)\le2\gamma(R)/R,
+\]
+\[
+\mathbb E[|Z|1_{\{|Z|>R\}}]=2\gamma(R),
+\]
+\[
+\mathbb E[Z^2 1_{\{|Z|>R\}}]
+\le2(R+1/R)\gamma(R).
+\tag{47}
+\]
+These follow by integration by parts.
+
+Every first-state one-dimensional approximate integrand is bounded either by \(29\) or by \(4|x|\). Thus its omitted tail at radius six is at most
+\[
+\frac{29}{6}e^{-18}
+\le\frac{29}{6}(3/8)^{18}<2^{-23}.
+\tag{48}
+\]
+
+For the remaining two-dimensional integrands, the verifier checks
+\[
+|\alpha|\le1,\quad0<\omega\le1,\quad v_0>0,\quad
+\frac{|k_\perp|}{\sqrt{v_0}}+|\ell_0|+|\ell_1|<8.
+\]
+These imply the common envelope
+\[
+64(1+x^2+z^2).
+\]
+Independence and a union bound using (47) give
+\[
+\text{omitted two-dimensional tail}
+\le1664\gamma(6)
+\le832e^{-18}
+\le832(3/8)^{18}<2^{-15}.
+\tag{49}
+\]
+
+The integration domains are \([0,6]\) and
+\([0,6]\times[-6,6]\), doubled by the exact evenness or simultaneous-sign symmetry of the integrands.
+
+## Fixed cells and coverage — **proved**
+
+The executed cell counts are:
+
+| Check | First column, 1D | First row, 1D | Second column, 2D | Final row, 2D |
+|---|---:|---:|---:|---:|
+| \(s=7/5\) | 75 | 69 | 400 | 400 |
+| \(s=7/4\) | 77 | 80 | 350 | 350 |
+| All \(s\in J\) | 74 | 64 | 300 | 300 |
+| **Total** | **226** | **213** | **1050** | **1050** |
+
+Thus the network integrations use **439 one-dimensional cells and 2100 two-dimensional cells**, plus the shared 1024-cell mixture proof.
+
+The \(J\) check uses \(s\) as an interval throughout. It is not sampling learning rates and needs no Lipschitz interpolation in \(\eta\).
+
+The witnesses are binary partition forests. A leaf is evaluated by (45) or (46); an internal node splits one coordinate at its dyadic midpoint. Induction on the tree proves complete coverage with disjoint interiors. The verifier checks all splits, permitted symbols, depth, leaf counts, and complete input consumption.
+
+Across the twelve integrals there are 2539 leaves, 438 initial roots, 2101 cuts, and 4640 syntax-symbol visits. Adaptive discovery is untrusted certificate generation; verification reads the fixed trees and checks every leaf anew.
+
+# 7. Transcendentals, initialization, and exact arithmetic
+
+## Primitive enclosures — **proved**
+
+The main verifier uses integer endpoints divided by \(2^{44}\), with outward rounding.
+
+The exponential table has mesh \(1/32\) on \([0,32]\). A degree-12 Taylor seed and outward multiplication enclose its nodes. A nearest-node degree-5 Taylor query has error
+\[
+\frac{2}{64^6\,6!}<2^{-44}.
+\]
+For \(x\ge32\), \(e^{-x}<2^{-44}\).
+
+The erf table has mesh \(1/64\) on \([0,5]\). Explicit Hermite-polynomial formulas give
+\[
+|\operatorname{erf}^{(6)}|\le512,\qquad
+|\operatorname{erf}^{(8)}|\le8192.
+\]
+Degree-7 table propagation and degree-5 queries have respective errors
+\[
+\frac{8192}{64^8\,8!}<2^{-44},
+\qquad
+\frac{512}{128^6\,6!}<3\cdot2^{-44}.
+\]
+For \(x\ge5\), \(1-\operatorname{erf}(x)<2^{-36}\).
+
+These are fixed global bounds for primitive evaluation, not high-order spatial jets. Jets use the derivatives of the exact functions enclosed by the tables; they never differentiate a lookup approximation.
+
+The rational enclosure of \(\pi\) follows from
+\[
+\pi=16\arctan(1/5)-4\arctan(1/239),
+\]
+using 12 and 4 alternating-series terms:
+\[
+\frac{3141592653589793}{10^{15}}
+<\pi<
+\frac{3141592653589794}{10^{15}}.
+\]
+
+## Initialization certificate — **proved**
+
+For completeness, the bundle rechecks the initialization quantities. All endpoints in this table have denominator \(10^9\):
+
+| Quantity | Lower numerator | Upper numerator |
+|---|---:|---:|
+| \(q\) | 394273991 | 394314989 |
+| \(\alpha_0\) | 464384207 | 464421598 |
+| \(\beta\) | 636501725 | 636587862 |
+| \(\chi\) | 236406333 | 236494109 |
+| \(K\) | 782943759 | 783155395 |
+
+This small checker uses three one-dimensional integrations, with 1536 mesh cells in total. It retains the inexpensive Simpson rule with a fixed scalar fourth-derivative bound; it uses no fourth-derivative jets.
+
+Specifically, for
+\[
+I_j(v)=\int_0^\infty e^{-x^2/(2v)}d(x)^j\,dx,
+\qquad
+\mathbb E d(\sqrt v Z)^j=I_j(v)/I_0(v),
+\]
+one has, for \(1/4\le v\le1,\ j=0,1,2\),
+\[
+\sup|(e^{-x^2/(2v)}d(x)^j)^{(4)}|<6000.
+\]
+The product-rule bounds in the proof file give \(4928\). On \([0,8]\), mesh \(1/64\), the quadrature error plus tail is bounded by
+\[
+\frac{8\cdot6000}{180\cdot64^4}+2^{-35}<\frac1{62500}.
+\]
+Monotonicity of \(v\mapsto\mathbb E d(\sqrt vZ)^j\) brackets the unknown variance \(q\) using its two rational endpoints. No derivative of an expectation is needed.
+
+## Operation count — **proved**
+
+The main verifier’s arithmetic count, including primitive tables, mixture verification, every quadrature pass, and error propagation, is:
+
+| Primitive | Count |
+|---|---:|
+| Interval addition | 1,474,548 |
+| Interval negation | 176,913 |
+| Interval multiplication, including interval squares | 2,537,606 |
+| Interval division | 93,670 |
+| Interval square root | 34,732 |
+| **Main total** | **4,317,469** |
+| Initialization checker | **175,501** |
+| **Combined arithmetic total** | **4,492,970** |
+
+A broader convention also charges all interval input constructors and reserves 100,000 operations for the main endpoint and partition bookkeeping. It gives
+\[
+6,905,460+254,028=7,159,488
+\]
+before the small rational-constant checks, leaving a total budget below eight million.
+
+These are high-level operation counts. They are not Lean kernel reduction counts or bit-complexity estimates. The main verifier separately records **10,220,348 checked integer products**; that is a different unit.
+
+The reproduction commands are:
+
+```text
+python3 cheap_rational_constants.py
+python3 fast_primitives_constants.py
+python3 cheap_initialization_certificate.py
+g++ -O2 -std=c++17 cheap_midpoint_certificate.cpp -o certificate
+./certificate verify
+```
+
+Keep assertions enabled: **do not compile with `-DNDEBUG`**. The final assertions all passed.
+
+# 8. Finite-width consequences and later horizons
+
+## Corollary `executed_argmins_avoid_kernel_window` — **proved**
+
+Let
+\[
+E_n^L=\sup_{\eta\in I}|L_2^n(\eta)-L_2(\eta)|.
+\]
+For every executed argmin selector, measurable or not,
+\[
+\boxed{
+\mathbb P^*(\widehat\eta_n\in J)
+\le\mathbb P(E_n^L\ge1/10000)\longrightarrow0.
+}
+\tag{50}
+\]
+
+On \(E_n^L<1/10000\), the executed loss at a limiting zero is less than \(1/10000\), while every executed loss on \(J\) is greater than
+\[
+1/5000-1/10000=1/10000.
+\]
+This proves the deterministic event inclusion behind (50).
+
+By (6), the same bound applies to the event
+\[
+|\widehat\eta_n-1/K|\le1/15000.
+\]
+
+## Corollary `executed_displaced_zero_persists_all_times` — **proved**
+
+Write
+\[
+E_{2,n}^f=\sup_{\eta\in I}|f_2(n,\eta)-f_2^\infty(\eta)|.
+\]
+The endpoint margins in (1) give
+\[
+\boxed{
+\mathbb P\!\left(
+\exists\eta\in(7/5,7/4)\ 
+\forall t\ge2:\ f_t(n,\eta)=1
+\right)
+\ge1-\mathbb P(E_{2,n}^f\ge1/2000).
+}
+\tag{51}
+\]
+
+Indeed, on the good event, the executed endpoint residuals have opposite signs. Finite-width continuity supplies an exact zero after step two. At that rate every subsequent exact SGD update is zero.
+
+This is simultaneous in all later times. It uses only horizon-two convergence and exact zero-residual persistence, with no exchange of a width limit and an unbounded time horizon.
+
+Using additionally your one-step endpoint bounds
+\[
+F(3)<19/20,\qquad F(5)>27/25,
+\]
+let \(E_{1,n}^f=\sup_I|f_1(n,\cdot)-F|\). A union bound gives **two distinct executed zero-loss rates at every horizon \(t\ge2\)**, one in \((7/5,7/4)\) and one in \((3,5)\), with probability at least
+\[
+1-\mathbb P(E_{2,n}^f\ge1/2000)
+ -\mathbb P(E_{1,n}^f\ge1/40).
+\tag{52}
+\]
+Both error probabilities tend to zero by your established uniform convergence.
+
+## Beyond this certificate
+
+**Proved:** there are at least two persistent limiting optima for every \(T\ge2\), with the additional one displaced by more than \(3/25\) from \(1/K\). Equations (51)–(52) give corresponding finite-width existence statements.
+
+I have **not** established exclusion of \(1/K\) at \(T=3\), exclusion on all of \([1,3/2]\), or an exact zero count.
+
+**Proved conditional obstruction to a time-uniform gap.** If, at a fixed rate, the residual recursion eventually satisfies
+\[
+r_t=r_{t-1}(1-\eta\bar k_t),
+\qquad
+0<k_-\le\bar k_t\le k_+<1/\eta,
+\]
+then a nonzero residual stays nonzero at every finite later time, but
+\[
+|r_T|\le |r_j|(1-\eta k_-)^{T-j}\longrightarrow0.
+\]
+Thus exclusion at each finite horizon and a positive gap uniform over all horizons are different assertions. Those all-time kernel bounds have not been verified here for this network at \(1/K\); the two-step certificate alone implies neither a \(T=3\) exclusion nor a time-uniform gap.
