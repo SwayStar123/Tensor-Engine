@@ -285,6 +285,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
         rules = edit_rules(rules)
+        if not isinstance(rules, dict):
+            raise ValueError(f"edit_rules must return the rules dict, got {type(rules).__name__}")
         if rules.keys() != rendered:
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")

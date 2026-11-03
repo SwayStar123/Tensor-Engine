@@ -609,6 +609,8 @@ def test_measure_refuses_edited_rules_with_dropped_or_extra_keys():
     for edit in (add, add_in_place):
         with pytest.raises(ValueError, match=r"added \['W_extra'\]"):
             _measure_with_edit(edit)
+    with pytest.raises(ValueError, match="must return the rules dict, got NoneType"):
+        _measure_with_edit(lambda rules: None)
 
 
 def test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule():

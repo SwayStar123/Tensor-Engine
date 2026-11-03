@@ -719,3 +719,7 @@ def test_the_cached_pure_order_transformer_equals_a_fresh_derivation():
     for stream in ("prenorm", "normalized"):
         cached, fresh = _pure_order_transformer(stream), _pure_order_transformer.__wrapped__(stream)
         assert parameterize(cached, ADAM) == parameterize(fresh, ADAM)      # graphs compare by identity
+        assert [str(t) for t in cached.undetermined()] == [str(t) for t in fresh.undetermined()]
+        assert ([(str(t), t.exact) for t in cached.uniqueness().undetermined()]
+                == [(str(t), t.exact) for t in fresh.uniqueness().undetermined()])
+        assert cached.uniqueness().summary() == fresh.uniqueness().summary()

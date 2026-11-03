@@ -11,27 +11,26 @@ the file that runs it (`SHARDS`; anything unlisted runs in the main file `test_f
 reduced ones (`REDUCED`, task PRs: every sublayer kind of a block once). Assertions on the full replicas' exact
 configuration are ``full_replica``; their reduced counterparts generate the expectation from the replica's own graph.
 
-The structural bugs the full replicas found, with the fix reverted by hand in a scratch worktree (2026-11-03; the
-commits cited in earlier drafts are pre-squash branch commits, objects but not ancestors of master; the hash below is
-where the fix first lands on master). Per class: the failing test, reduced / full tier; all fail on both:
-* Muon's flat structure kept the whole-matrix bound over a routed output (83a2153bf, rulelang form 956453e05):
-  `test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-muon]`.
-* router nondegeneracy is not coordinatewise, the joint ray experts = width (83a2153bf; findings_log 2026-10-14;
-  revert: `_vanishing_ray` on axes alone): the same test.
-* coupled envelopes are returned only if their exact evaluation is clean (83a2153bf; revert: `_at_returned_rules`
-  always returns them): the same test.
-* built shares jumping inside the cone are read on each axis alone (83a2153bf; revert: `INTERIOR_SWEEPS` unbounded and
-  no per-axis read): `test_replica_issues_...[deepseek_v4-adam]` (the 40-monomial share).
-* positive-eps Sinkhorn, eps at the inverse composed depth (83a2153bf; revert: eps width-constant):
+The structural bugs the full replicas found, each reverted by hand in a scratch worktree (2026-11-03). Per class:
+the commit that introduced the reverted code (`git log origin/master -S`), the failing test, and the outcome (fails on
+the reduced and the full tier unless noted):
+* Muon's flat structure kept the whole-matrix bound over a routed output: d03493463 (removed the `!= Structure.FLAT`
+  exclusion; rulelang form 956453e05 #43): `test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-muon]`.
+* router nondegeneracy is not coordinatewise, the joint ray experts = width (findings_log 2026-10-14): 43552b8e6 #19
+  (`_vanishing_ray`, reverted to axes alone): the same test.
+* coupled envelopes are returned only if their exact evaluation is clean: b253b86dc #10 (`_at_returned_rules`, reverted
+  to always return them): the same test.
+* built shares jumping inside the cone are read on each axis alone: b253b86dc #10 (`INTERIOR_SWEEPS` unbounded and no
+  per-axis read): `test_replica_issues_...[deepseek_v4-adam]` (the 40-monomial share).
+* positive-eps Sinkhorn, eps at the inverse composed depth: 2c05734ed #22 (`_eps_scale`, reverted to width-constant):
   `test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[deepseek_v4-adam]`.
-* every instance of a loss is a liveness root (b40ff1fcf; revert: last instance only):
+* every instance of a loss is a liveness root: b40ff1fcf #33 (reverted to the last instance only):
   `test_every_layers_indexer_is_live_through_its_own_objective` (V4 and V4.1).
-* the Sinkhorn copied-stream defect is zero only at eps = 0 (83a2153bf; revert: eps > 0 copied as exact):
-  `test_shared_parameters_have_the_frozen_full_predictions[deepseek_v4/adam]` (full tier:
-  `test_derived_predictions_are_frozen`).
-  Reverting only `Sinkhorn.fixed_sums` (eps = 0 condition) fails no replica test, reduced or full.
-* expert granularity and partial RoPE (83a2153bf) are replica-model features, not engine rules: model-level reverts
-  (granularity ignored; RoPE on the whole head) fail `test_every_advertised_replica_axis_changes_the_model` and
+* the Sinkhorn copied-stream defect is zero only at eps = 0: 06c3ddbba (`copy_backward`'s eps > 0 condition, reverted to
+  exact): `test_shared_parameters_have_the_frozen_full_predictions[deepseek_v4/adam]` (full tier:
+  `test_derived_predictions_are_frozen`). Reverting only `Sinkhorn.fixed_sums` (2c05734ed #22) fails no replica test.
+* expert granularity and partial RoPE: 8a767bc12 (replica-model code, reverted at model level: granularity ignored, RoPE
+  on the whole head): `test_every_advertised_replica_axis_changes_the_model` and
   `test_deepseek_attention_partial_rope_logits_and_output_match_reference`, which do not read the tier's trace. NOT
   reproduced: the engine's granularity fan rule (`constants.py`) was not reverted, so the reduced replicas' coverage
   of it is unverified.
