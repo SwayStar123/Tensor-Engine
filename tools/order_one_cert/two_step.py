@@ -207,16 +207,20 @@ def margin(name: str, f2: Ival) -> Fraction:
 
 
 def gates(name: str, bs: Base, m: dict) -> dict:
-    """The pivots, the envelopes' parameter conditions and the output gate of one check."""
+    """The pivots, the envelopes' parameter conditions, the inverses the formulas take (where `dy.inv` is sound)
+    and the output gate of one check (`checkGates`, `outGates` in Check/Gates.lean)."""
     env = dy.add(dy.add(dy.mul(abs_hull(m["kperp"]), dy.inv(dy.sqrt(m["v0"]))), abs_hull(m["ell0"])),
                  abs_hull(m["ell1"]))
     out = {"lo": lambda f: dy.hi_lt(f, F_(1)), "hi": lambda f: dy.lo_gt(f, F_(1)),
            "J": lambda f: dy.hi_lt(f, F_(49, 50))}[name]
+    so, sv = dy.sqrt(m["omega"]), dy.sqrt(m["v0"])
+    invs = [bs.q, bs.beta, sv, so, dy.mul(bs.beta, so), dy.mul_nat(sv, 2)]
     return {"v0 > 0": dy.pos(m["v0"]), "omega > 0": dy.pos(m["omega"]), "omega <= 1": le_one(m["omega"]),
             "F < 1": dy.hi_lt(m["F"], F_(1)), "|alpha| <= 1": le_one(m["disp2"]),
             "|k_perp|/sqrt(v0) + |l0| + |l1| < 8": dy.hi_lt(env, F_(8)),
             "0 < beta <= 1": dy.pos(bs.beta) and le_one(bs.beta),
-            "0 < s <= 7/4": dy.pos(m["s"]) and m["s"].hi <= dy.rat(F_(7, 4)).hi, "f2": out(m["f2"])}
+            "0 < s <= 7/4": dy.pos(m["s"]) and m["s"].hi <= dy.rat(F_(7, 4)).hi,
+            "inverses ok": all(dy.inv_ok(i) for i in invs), "f2": out(m["f2"])}
 
 
 def k_gates(k: Ival) -> dict:

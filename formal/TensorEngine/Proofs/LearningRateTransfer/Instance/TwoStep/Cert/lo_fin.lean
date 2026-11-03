@@ -76,9 +76,10 @@ def lo_fin : Channel2 := ⟨
     lo_fin_218, lo_fin_219, lo_fin_220, lo_fin_221, lo_fin_222, lo_fin_223, lo_fin_224, lo_fin_225]⟩,
   [⟨17311168336047362462, 18281112400433328244⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem lo_fin_ok : Channel2.Ok finSplit lo_fin_box lo_fin := by
   refine ⟨by decide +kernel, ?_⟩
-  simp only [lo_fin, List.forall_mem_cons, Part2.chunks]
+  simp only [lo_fin, List.forall_mem_cons]
   exact ⟨lo_fin_0_ok, lo_fin_1_ok, lo_fin_2_ok, lo_fin_3_ok, lo_fin_4_ok, lo_fin_5_ok, lo_fin_6_ok, lo_fin_7_ok,
     lo_fin_8_ok, lo_fin_9_ok, lo_fin_10_ok, lo_fin_11_ok, lo_fin_12_ok, lo_fin_13_ok, lo_fin_14_ok, lo_fin_15_ok,
     lo_fin_16_ok, lo_fin_17_ok, lo_fin_18_ok, lo_fin_19_ok, lo_fin_20_ok, lo_fin_21_ok, lo_fin_22_ok, lo_fin_23_ok,

@@ -9,6 +9,7 @@ open TensorEngine.LearningRateTransfer.Instance.Window.Check
 def chiCh : Channel := ⟨[chiCh_0, chiCh_1],
   [⟨4361633462180763618, 4361861441351328830⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem chiCh_ok : Channel.Ok4 chiSplit chiCh_box chiCh := by
   refine ⟨by decide +kernel, ?_⟩
   simp only [chiCh, List.forall_mem_cons]

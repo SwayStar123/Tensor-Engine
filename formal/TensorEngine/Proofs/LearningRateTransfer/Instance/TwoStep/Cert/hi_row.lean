@@ -12,6 +12,7 @@ def hi_row : Channel := ⟨[hi_row_0, hi_row_1, hi_row_2, hi_row_3, hi_row_4, hi
     ⟨5115999058204003588, 5228274921460869710⟩, ⟨3515470134036799230, 3573017845074977660⟩,
     ⟨-3720865269064199022, -3653992860725588612⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem hi_row_ok : Channel.Ok4 rowSplit hi_row_box hi_row := by
   refine ⟨by decide +kernel, ?_⟩
   simp only [hi_row, List.forall_mem_cons]

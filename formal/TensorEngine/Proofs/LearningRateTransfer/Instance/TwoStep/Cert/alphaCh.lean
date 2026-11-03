@@ -9,6 +9,7 @@ open TensorEngine.LearningRateTransfer.Instance.Window.Check
 def alphaCh : Channel := ⟨[alphaCh_0, alphaCh_1],
   [⟨8566637046774045306, 8566805566746744192⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem alphaCh_ok : Channel.Ok4 betaSplit alphaCh_box alphaCh := by
   refine ⟨by decide +kernel, ?_⟩
   simp only [alphaCh, List.forall_mem_cons]

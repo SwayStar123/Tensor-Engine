@@ -12,6 +12,7 @@ def J_row : Channel := ⟨[J_row_0, J_row_1, J_row_2, J_row_3, J_row_4, J_row_5,
     ⟨4488202543907807516, 4581620451098795444⟩, ⟨2212900024383831840, 2251420137191084494⟩,
     ⟨-3153429695294938842, -3085204754978906328⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem J_row_ok : Channel.Ok4 rowSplit J_row_box J_row := by
   refine ⟨by decide +kernel, ?_⟩
   simp only [J_row, List.forall_mem_cons]

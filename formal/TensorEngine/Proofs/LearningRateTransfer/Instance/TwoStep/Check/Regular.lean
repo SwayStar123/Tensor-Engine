@@ -108,31 +108,33 @@ lemma integral_env2 : ∫ w : ℝ × ℝ, 1 + w.1 ^ 2 + w.2 ^ 2 ∂columnLaw = 3
 lemma abs_tilt_sum_le {ι : Type*} [Fintype ι] (c A : ι → ℝ) (hA : ∀ k, 0 ≤ A k) (m j : ℝ) {v₀ : ℝ}
     (hv : 0 < v₀) {B : ℝ} (hB : ∀ y, |∑ k, c k * Real.exp (-(A k * y ^ 2))| ≤ B) (p₀ p₁ p₂ p₃ p₄ : ℝ) :
     |∑ k, tiltQuad (c k) (A k) m j v₀ p₀ p₁ p₂ p₃ p₄| ≤ 3 * B * (|p₀| + |p₁| + |p₂| + |p₃| + |p₄|) := by
-  set P := |p₀| + |p₁| + |p₂| + |p₃| + |p₄|
-  set f : ℝ × ℝ → ℝ := fun w => quad p₀ p₁ p₂ p₃ p₄ w *
-    ∑ k, c k * Real.exp (-(A k * (m + Real.sqrt v₀ * w.1 + j * w.2) ^ 2))
   have hint (k : ι) : Integrable (fun w : ℝ × ℝ => quad p₀ p₁ p₂ p₃ p₄ w *
       (c k * Real.exp (-(A k * (m + Real.sqrt v₀ * w.1 + j * w.2) ^ 2)))) columnLaw :=
     (integrable_quad _ _ _ _ _).mul_bdd (Continuous.aestronglyMeasurable (by fun_prop))
       (ae_of_all _ fun w => by simpa only [Real.norm_eq_abs] using abs_gauss_le (hA k) (c k) _)
-  have he : ∑ k, tiltQuad (c k) (A k) m j v₀ p₀ p₁ p₂ p₃ p₄ = ∫ w, f w ∂columnLaw := by
-    simp only [f, Finset.mul_sum]
+  have he : ∑ k, tiltQuad (c k) (A k) m j v₀ p₀ p₁ p₂ p₃ p₄ = ∫ w, quad p₀ p₁ p₂ p₃ p₄ w *
+      ∑ k, c k * Real.exp (-(A k * (m + Real.sqrt v₀ * w.1 + j * w.2) ^ 2)) ∂columnLaw := by
+    simp only [Finset.mul_sum]
     rw [integral_finsetSum _ fun k _ => hint k]
     exact Finset.sum_congr rfl fun k _ => (tilt (hA k) m j hv _ _ _ _ _ _).symm
-  have hB0 : 0 ≤ B := (abs_nonneg _).trans (hB 0)
-  have hb : ∀ w, |f w| ≤ B * P * (1 + w.1 ^ 2 + w.2 ^ 2) := fun w => by
+  have hb (w : ℝ × ℝ) : |quad p₀ p₁ p₂ p₃ p₄ w *
+      ∑ k, c k * Real.exp (-(A k * (m + Real.sqrt v₀ * w.1 + j * w.2) ^ 2))| ≤
+      B * (|p₀| + |p₁| + |p₂| + |p₃| + |p₄|) * (1 + w.1 ^ 2 + w.2 ^ 2) := by
     rw [abs_mul]
-    calc _ ≤ P * (1 + w.1 ^ 2 + w.2 ^ 2) * B :=
+    calc _ ≤ (|p₀| + |p₁| + |p₂| + |p₃| + |p₄|) * (1 + w.1 ^ 2 + w.2 ^ 2) * B :=
           mul_le_mul (abs_quad_le _ _ _ _ _ w) (hB _) (abs_nonneg _) (by positivity)
       _ = _ := by ring
+  have hi := integrable_env2.const_mul (B * (|p₀| + |p₁| + |p₂| + |p₃| + |p₄|))
   rw [he]
-  calc |∫ w, f w ∂columnLaw| ≤ ∫ w, B * P * (1 + w.1 ^ 2 + w.2 ^ 2) ∂columnLaw :=
-        abs_integral_le_integral_abs.trans (integral_mono ((integrable_env2.const_mul _).mono'
-          (Continuous.aestronglyMeasurable (by fun_prop)) (ae_of_all _ fun w => by
-            simpa only [Real.norm_eq_abs] using hb w)).abs (integrable_env2.const_mul _) hb)
-    _ = 3 * B * P := by
-        rw [integral_const_mul, integral_env2]
-        ring
+  refine (abs_integral_le_integral_abs.trans (integral_mono (hi.mono' (Continuous.aestronglyMeasurable
+    (by fun_prop)) (ae_of_all _ fun w => by simpa only [Real.norm_eq_abs] using hb w)).abs hi hb)).trans_eq ?_
+  rw [integral_const_mul, integral_env2]
+  ring
+
+/-- 3BP ≤ M(1 + x²) from B ≤ b, P ≤ p and 3bp ≤ M. -/
+lemma tilt_env {B P b p M : ℝ} (hB : B ≤ b) (hP : P ≤ p) (hP0 : 0 ≤ P) (hb : 0 ≤ b) (h : 3 * b * p ≤ M)
+    (x : ℝ) : 3 * B * P ≤ M * (1 + x ^ 2) := by
+  nlinarith [mul_le_mul hB hP hP0 hb, sq_nonneg x]
 
 /-- The kernel d̃ is within 1 + δ₁. -/
 lemma abs_dT_kernel (y : ℝ) : |∑ j, mixC j * Real.exp (-((mixK j : ℝ) ^ 2 * y ^ 2))| ≤ 1 + tol1 := by
@@ -224,7 +226,7 @@ lemma continuous_tilts {A : ℝ} (hA : 0 ≤ A) (cc : ℝ) :
     continuous_const.div hD fun x => (hD0 x).ne'⟩
 
 variable (hs : |s| ≤ 7 / 4) (hp : p ≤ 1)
-include hs
+include hs hp
 
 /-- The first-row integrands are regular at a parameter with v₀ > 0, |s| ≤ 7/4 and p ≤ 1. -/
 theorem reg1_row :
@@ -256,9 +258,9 @@ theorem reg1_row :
   · simp only [rhoInt, rowMu_neg, rowJ_neg, rowV_neg, rowA_neg, d_sqrt_neg, tiltW_neg, tiltXi_neg]
     exact congrArg _ (Finset.sum_congr rfl fun j _ => by ring)
   · rw [rhoInt_eq]
-    refine (abs_tilt_sum_le _ _ hA _ _ hv abs_dT_kernel _ _ _ _ _).trans ?_
-    simp only [abs_zero, add_zero, zero_add]
-    nlinarith [hdh x, hd x, sq_nonneg x]
+    refine (abs_tilt_sum_le _ _ hA _ _ hv abs_dT_kernel _ _ _ _ _).trans (tilt_env (b := 1 + 1 / 1000)
+      (p := 11 / 4) (by linarith) ?_ (by positivity) (by norm_num) (by norm_num) x)
+    linarith [hdh x, hd x, abs_zero (α := ℝ)]
   · unfold s11Int tiltZeta tiltXi rowA rowJ
     refine continuous_finsetSum _ fun i _ => continuous_finsetSum _ fun k _ => ?_
     obtain ⟨h1, h2⟩ := continuous_tilts hv (s := s) (dd := dd) (hA2 (i, k)) (mixC2 i k)
@@ -266,9 +268,11 @@ theorem reg1_row :
   · simp only [s11Int, rowMu_neg, rowJ_neg, rowV_neg, rowA_neg, tiltW_neg, tiltXi_neg]
     exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun k _ => by ring
   · rw [s11Int_eq]
-    refine (abs_tilt_sum_le _ _ hA2 _ _ hv abs_dT_sq_kernel _ _ _ _ _).trans ?_
+    have ht0 : 0 ≤ tol1 := by norm_num [tol1]
+    refine (abs_tilt_sum_le _ _ hA2 _ _ hv abs_dT_sq_kernel _ _ _ _ _).trans (tilt_env (b := 1 + 1 / 400)
+      (p := 121 / 16) (by nlinarith) ?_ (by positivity) (by norm_num) (by norm_num) x)
     simp only [abs_zero, add_zero, abs_one, abs_pow, abs_mul, abs_two]
-    nlinarith [ha x, abs_nonneg (rowA s p x), sq_nonneg x, sq_abs (rowA s p x)]
+    nlinarith [ha x, abs_nonneg (rowA s p x)]
   · unfold tauInt tiltXi rowA rowJ
     refine (by fun_prop : Continuous fun x => Real.sqrt p * x).mul (continuous_finsetSum _ fun j _ => ?_)
     obtain ⟨h1, h2⟩ := continuous_tilts hv (s := s) (dd := dd) (hA j) (mixC j)
@@ -277,8 +281,11 @@ theorem reg1_row :
     ring
   · rw [tauInt_eq]
     refine (abs_tilt_sum_le _ _ hA _ _ hv abs_dT_kernel _ _ _ _ _).trans ?_
-    simp only [abs_zero, add_zero, abs_mul]
-    nlinarith [hh x, ha x, hx x, abs_nonneg (Real.sqrt p * x), abs_nonneg (rowA s p x)]
+    have hP : |Real.sqrt p * x * rowA s p x| + |Real.sqrt p * x| + |0| + |0| + |0| ≤ 11 / 4 * |x| := by
+      rw [abs_mul (Real.sqrt p * x), abs_zero, add_zero, add_zero, add_zero]
+      nlinarith [hh x, ha x, abs_nonneg (Real.sqrt p * x), abs_nonneg (rowA s p x)]
+    nlinarith [mul_le_mul (show 1 + tol1 ≤ 1 + 1 / 1000 by linarith) hP (by positivity) (by norm_num), hx x,
+      abs_nonneg x]
   · unfold epsInt rowA rowJ
     refine continuous_const.mul (continuous_finsetSum _ fun j _ => ?_)
     obtain ⟨h1, h2⟩ := continuous_tilts hv (s := s) (dd := dd) (hA j) (mixC j)
@@ -286,9 +293,10 @@ theorem reg1_row :
   · simp only [epsInt, rowMu_neg, rowJ_neg, rowV_neg, rowA_neg, tiltW_neg, Fin.sum_univ_three]
     ring
   · rw [epsInt_eq]
-    refine (abs_tilt_sum_le _ _ hA _ _ hv abs_dT_kernel _ _ _ _ _).trans ?_
+    refine (abs_tilt_sum_le _ _ hA _ _ hv abs_dT_kernel _ _ _ _ _).trans (tilt_env (b := 1 + 1 / 1000)
+      (p := 11 / 4) (by linarith) ?_ (by positivity) (by norm_num) (by norm_num) x)
     simp only [abs_zero, zero_add, abs_one]
-    nlinarith [ha x, sq_nonneg x]
+    linarith [ha x]
 
 end Row
 
@@ -331,25 +339,29 @@ theorem reg2_col (s : ℝ) (hα : |disp2 s| ≤ 1) (hω : omega s ≤ 1) :
     rw [abs_of_nonneg sqrt_beta_bounds.1]
     exact sqrt_beta_bounds.2
   refine ⟨reg2_of_le (by fun_prop) (fun w => ?_) (B := 2) (by norm_num) fun w => ?_,
-    reg2_of_le ((continuous_X s).mul hM) (fun w => ?_) (B := 2) (by norm_num) fun w => ?_,
+    reg2_of_le (by fun_prop) (fun w => ?_) (B := 2) (by norm_num) fun w => ?_,
     reg2_of_le (by fun_prop) (fun w => ?_) (B := 2) (by norm_num) fun w => ?_,
     reg2_of_le ((continuous_jc s).mul hG) (fun w => ?_) (B := 2) (by norm_num) fun w => ?_,
     reg2_of_le hG (fun w => ?_) (B := 2) (by norm_num) fun w => ?_⟩
+  all_goals dsimp only
   · rw [Prod.fst_neg, Real.tanh_neg, mc_neg, jc_neg, mixM_neg']
     ring
   · rw [abs_mul]
     nlinarith [abs_tanh_le_one w.1, abs_nonneg (Real.tanh w.1), hm w, hsq w]
-  · rw [X_neg, mc_neg, jc_neg, mixM_neg']
+  · rw [u_neg, Real.tanh_neg, mc_neg, jc_neg, mixM_neg']
     ring
   · rw [abs_mul]
-    nlinarith [abs_tanh_le_one (u s w), abs_nonneg (X s w), hm w, hsq w]
+    nlinarith [abs_tanh_le_one (u s w), abs_nonneg (Real.tanh (u s w)), hm w, hsq w]
   · rw [Prod.snd_neg, mc_neg, jc_neg, mixM_neg']
     ring
-  · rw [abs_mul, abs_mul]
-    nlinarith [abs_nonneg w.2, abs_nonneg (Real.sqrt beta), hm w, hy w, abs_nonneg (mixM (mc s w) (jc s w ^ 2))]
+  · have h2 : |Real.sqrt beta * w.2| ≤ |w.2| := by
+      rw [abs_mul]
+      exact mul_le_of_le_one_left (abs_nonneg _) hB
+    rw [abs_mul]
+    nlinarith [mul_le_mul h2 (hm w) (abs_nonneg _) (abs_nonneg _), hy w, abs_nonneg w.2]
   · rw [mc_neg, jc_neg, mixG_neg']
   · rw [abs_mul]
-    nlinarith [hjc w, hg w, hsq w, abs_nonneg (jc s w)]
+    nlinarith [mul_le_mul (hjc w) (hg w) (abs_nonneg _) zero_le_one, hsq w]
   · rw [mc_neg, jc_neg, mixG_neg']
   · nlinarith [hg w, hsq w]
 
@@ -413,8 +425,8 @@ theorem reg2_fin {s : ℝ} (hs : s ≠ 0) (hs4 : |s| ≤ 7 / 4) (hα : |disp2 s|
   have hσ := Real.sqrt_pos.2 hv
   have hk : |kperp s| / (2 * Real.sqrt (sigmaSq s)) ≤ |kperp s| / Real.sqrt (sigmaSq s) :=
     div_le_div_of_nonneg_left (abs_nonneg _) hσ (by linarith)
-  refine reg2_of_le ((((hAr.add (continuous_const.mul (continuous_Y s).tanh)).mul hM).add
-    (((hN.comp continuous_fst).mul hlam).mul hG))) (fun w => ?_) (B := 12) (by norm_num) fun w => ?_
+  refine reg2_of_le (by fun_prop) (fun w => ?_) (B := 12) (by norm_num) fun w => ?_
+  all_goals dsimp only
   · rw [Ar_neg, Y_neg, mu2_neg, lam2_neg, Prod.fst_neg, rotN_neg, mixM_neg', mixG_neg', Real.tanh_neg]
     ring
   · have hA : |Ar s w + disp2 s * Real.tanh (Y s w)| ≤ |w.2| + 11 / 4 := by

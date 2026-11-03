@@ -48,9 +48,10 @@ def lo_col2 : Channel2 := ⟨
     ⟨5122170346817791140, 5238553904563962686⟩, ⟨1010543664220818850, 1068635883700671122⟩,
     ⟨8057297735276210984, 8193897938816134376⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem lo_col2_ok : Channel2.Ok colSplit lo_col2_box lo_col2 := by
   refine ⟨by decide +kernel, ?_⟩
-  simp only [lo_col2, List.forall_mem_cons, Part2.chunks]
+  simp only [lo_col2, List.forall_mem_cons]
   exact ⟨lo_col2_0_ok, lo_col2_1_ok, lo_col2_2_ok, lo_col2_3_ok, lo_col2_4_ok, lo_col2_5_ok, lo_col2_6_ok, lo_col2_7_ok,
     lo_col2_8_ok, lo_col2_9_ok, lo_col2_10_ok, lo_col2_11_ok, lo_col2_12_ok, lo_col2_13_ok, lo_col2_14_ok,
     lo_col2_15_ok, lo_col2_16_ok, lo_col2_17_ok, lo_col2_18_ok, lo_col2_19_ok, lo_col2_20_ok, lo_col2_21_ok,

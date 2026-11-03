@@ -10,6 +10,7 @@ def hi_col1 : Channel := ⟨[hi_col1_0, hi_col1_1, hi_col1_2, hi_col1_3, hi_col1
   [⟨6374296738466876818, 6377716812045805322⟩, ⟨7894700489322686206, 7897488663906338476⟩,
     ⟨5482874625921386520, 5484420737474319372⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem hi_col1_ok : Channel.Ok4 innerSplit hi_col1_box hi_col1 := by
   refine ⟨by decide +kernel, ?_⟩
   simp only [hi_col1, List.forall_mem_cons]

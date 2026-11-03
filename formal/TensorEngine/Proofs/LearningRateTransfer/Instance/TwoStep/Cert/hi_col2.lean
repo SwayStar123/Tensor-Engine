@@ -45,9 +45,10 @@ def hi_col2 : Channel2 := ⟨
     ⟨5620665762473906400, 5843505960065729976⟩, ⟨1003303505154919412, 1107450061991515254⟩,
     ⟨7358567844035818498, 7605607376878432968⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem hi_col2_ok : Channel2.Ok colSplit hi_col2_box hi_col2 := by
   refine ⟨by decide +kernel, ?_⟩
-  simp only [hi_col2, List.forall_mem_cons, Part2.chunks]
+  simp only [hi_col2, List.forall_mem_cons]
   exact ⟨hi_col2_0_ok, hi_col2_1_ok, hi_col2_2_ok, hi_col2_3_ok, hi_col2_4_ok, hi_col2_5_ok, hi_col2_6_ok, hi_col2_7_ok,
     hi_col2_8_ok, hi_col2_9_ok, hi_col2_10_ok, hi_col2_11_ok, hi_col2_12_ok, hi_col2_13_ok, hi_col2_14_ok,
     hi_col2_15_ok, hi_col2_16_ok, hi_col2_17_ok, hi_col2_18_ok, hi_col2_19_ok, hi_col2_20_ok, hi_col2_21_ok,

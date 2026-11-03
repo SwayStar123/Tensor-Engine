@@ -178,10 +178,9 @@ def channel_ok(pt: Part) -> str:
     """The channel's `Ok` theorem from its chain check and its chunk theorems."""
     ch = pt.ch
     oks = [f"{pt.name(j)}_ok" for j in range(len(pt.chunks))] + ["nofun"]
-    ok, mem = ("Channel2.Ok", "List.forall_mem_cons, Part2.chunks") if pt.two else ("Channel.Ok4",
-                                                                                      "List.forall_mem_cons")
-    return (f"theorem {ch.name}_ok : {ok} {pt.split} {ch.name}_box {ch.name} := by\n"
-            f"  refine ⟨by decide +kernel, ?_⟩\n  simp only [{ch.name}, {mem}]\n" + wrap("  exact ⟨", oks, "⟩") + "\n")
+    ok = "Channel2.Ok" if pt.two else "Channel.Ok4"
+    return (f"set_option maxRecDepth 100000 in\ntheorem {ch.name}_ok : {ok} {pt.split} {ch.name}_box {ch.name} := by\n"
+            f"  refine ⟨by decide +kernel, ?_⟩\n  simp only [{ch.name}, List.forall_mem_cons]\n" + wrap("  exact ⟨", oks, "⟩") + "\n")
 
 
 def channels(bs, checks) -> list:

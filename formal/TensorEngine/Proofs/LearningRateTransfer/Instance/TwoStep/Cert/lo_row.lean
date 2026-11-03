@@ -12,6 +12,7 @@ def lo_row : Channel := ⟨[lo_row_0, lo_row_1, lo_row_2, lo_row_3, lo_row_4, lo
     ⟨4542441529822041954, 4599463189686207340⟩, ⟨2560156081628291798, 2581000547141024530⟩,
     ⟨-3313825595827424946, -3270587100803710916⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem lo_row_ok : Channel.Ok4 rowSplit lo_row_box lo_row := by
   refine ⟨by decide +kernel, ?_⟩
   simp only [lo_row, List.forall_mem_cons]

@@ -9,6 +9,7 @@ open TensorEngine.LearningRateTransfer.Instance.Window.Check
 def beta2Ch : Channel := ⟨[beta2Ch_0, beta2Ch_1],
   [⟨11742046043936637560, 11742302877585665504⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem beta2Ch_ok : Channel.Ok4 betaSplit beta2Ch_box beta2Ch := by
   refine ⟨by decide +kernel, ?_⟩
   simp only [beta2Ch, List.forall_mem_cons]

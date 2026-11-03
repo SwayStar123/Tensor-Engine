@@ -10,6 +10,7 @@ def lo_col1 : Channel := ⟨[lo_col1_0, lo_col1_1, lo_col1_2, lo_col1_3, lo_col1
   [⟨6600497377115707758, 6603401127045790604⟩, ⟨8554821133513365614, 8558544028266869342⟩,
     ⟨6082807089016832752, 6086438418647075248⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem lo_col1_ok : Channel.Ok4 innerSplit lo_col1_box lo_col1 := by
   refine ⟨by decide +kernel, ?_⟩
   simp only [lo_col1, List.forall_mem_cons]

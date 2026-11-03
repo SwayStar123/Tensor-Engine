@@ -40,9 +40,10 @@ def J_col2 : Channel2 := ⟨
     ⟨4867338963746651874, 5088457691871469976⟩, ⟨973420071487926482, 1066346291454009278⟩,
     ⟨8256624007061305700, 8495907161174175898⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem J_col2_ok : Channel2.Ok colSplit J_col2_box J_col2 := by
   refine ⟨by decide +kernel, ?_⟩
-  simp only [J_col2, List.forall_mem_cons, Part2.chunks]
+  simp only [J_col2, List.forall_mem_cons]
   exact ⟨J_col2_0_ok, J_col2_1_ok, J_col2_2_ok, J_col2_3_ok, J_col2_4_ok, J_col2_5_ok, J_col2_6_ok, J_col2_7_ok,
     J_col2_8_ok, J_col2_9_ok, J_col2_10_ok, J_col2_11_ok, J_col2_12_ok, J_col2_13_ok, J_col2_14_ok, J_col2_15_ok,
     J_col2_16_ok, J_col2_17_ok, J_col2_18_ok, J_col2_19_ok, J_col2_20_ok, J_col2_21_ok, J_col2_22_ok, J_col2_23_ok,

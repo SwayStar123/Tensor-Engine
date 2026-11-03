@@ -63,9 +63,10 @@ def J_fin : Channel2 := ⟨
     J_fin_180, J_fin_181, J_fin_182, J_fin_183, J_fin_184, J_fin_185, J_fin_186, J_fin_187, J_fin_188]⟩,
   [⟨16205952825576624966, 17924320614797267966⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem J_fin_ok : Channel2.Ok finSplit J_fin_box J_fin := by
   refine ⟨by decide +kernel, ?_⟩
-  simp only [J_fin, List.forall_mem_cons, Part2.chunks]
+  simp only [J_fin, List.forall_mem_cons]
   exact ⟨J_fin_0_ok, J_fin_1_ok, J_fin_2_ok, J_fin_3_ok, J_fin_4_ok, J_fin_5_ok, J_fin_6_ok, J_fin_7_ok, J_fin_8_ok,
     J_fin_9_ok, J_fin_10_ok, J_fin_11_ok, J_fin_12_ok, J_fin_13_ok, J_fin_14_ok, J_fin_15_ok, J_fin_16_ok, J_fin_17_ok,
     J_fin_18_ok, J_fin_19_ok, J_fin_20_ok, J_fin_21_ok, J_fin_22_ok, J_fin_23_ok, J_fin_24_ok, J_fin_25_ok, J_fin_26_ok,

@@ -63,9 +63,10 @@ def hi_fin : Channel2 := ⟨
     hi_fin_173, hi_fin_174, hi_fin_175, hi_fin_176, hi_fin_177, hi_fin_178, hi_fin_179, hi_fin_180, hi_fin_181]⟩,
   [⟨18559376366204092842, 20753785535648776420⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem hi_fin_ok : Channel2.Ok finSplit hi_fin_box hi_fin := by
   refine ⟨by decide +kernel, ?_⟩
-  simp only [hi_fin, List.forall_mem_cons, Part2.chunks]
+  simp only [hi_fin, List.forall_mem_cons]
   exact ⟨hi_fin_0_ok, hi_fin_1_ok, hi_fin_2_ok, hi_fin_3_ok, hi_fin_4_ok, hi_fin_5_ok, hi_fin_6_ok, hi_fin_7_ok,
     hi_fin_8_ok, hi_fin_9_ok, hi_fin_10_ok, hi_fin_11_ok, hi_fin_12_ok, hi_fin_13_ok, hi_fin_14_ok, hi_fin_15_ok,
     hi_fin_16_ok, hi_fin_17_ok, hi_fin_18_ok, hi_fin_19_ok, hi_fin_20_ok, hi_fin_21_ok, hi_fin_22_ok, hi_fin_23_ok,

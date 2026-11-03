@@ -9,6 +9,7 @@ open TensorEngine.LearningRateTransfer.Instance.Window.Check
 def q2Ch : Channel := ⟨[q2Ch_0, q2Ch_1],
   [⟨7273368188714961024, 7273531246998080286⟩]⟩
 
+set_option maxRecDepth 100000 in
 theorem q2Ch_ok : Channel.Ok4 qSplit q2Ch_box q2Ch := by
   refine ⟨by decide +kernel, ?_⟩
   simp only [q2Ch, List.forall_mem_cons]
