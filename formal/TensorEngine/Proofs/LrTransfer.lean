@@ -6,6 +6,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Crossing
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferEveryHorizon
 import TensorEngine.Proofs.LearningRateTransfer.SPSelector
 import TensorEngine.Proofs.LearningRateTransfer.ZeroReadoutRate
+import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Rate
 
 namespace TensorEngine
 
@@ -44,5 +45,14 @@ theorem tanh_one_step_noncollapse_identity_holds : tanh_one_step_noncollapse_ide
       LearningRateTransfer.Instance.one_step_argmin_noncollapse hy hb,
       fun eta harg => LearningRateTransfer.Instance.one_step_executed_noncollapse hy hb eta harg⟩,
     fun _ hy hy' hb hb3 => LearningRateTransfer.Instance.one_step_argmin_near_inverse_K hy hy' hb hb3⟩
+
+theorem sp_tanh_min_argmin_rate_identity_holds : sp_tanh_min_argmin_rate_identity := fun T hT y _ hη n =>
+  ⟨LearningRateTransfer.measurable_minArgmin hη.le (LearningRateTransfer.SPTanh.continuous_genxLoss y T n),
+    LearningRateTransfer.minArgmin_isArgmin hη.le (LearningRateTransfer.SPTanh.continuous_genxLoss y T n),
+    fun Ws _ h => LearningRateTransfer.minArgmin_le hη.le (LearningRateTransfer.SPTanh.continuous_genxLoss y T n) Ws h,
+    fun hn _ hδ => LearningRateTransfer.SPTanh.sp_tanh_min_argmin_rate hT y hη hn hδ⟩
+
+theorem sp_tanh_no_uniform_transfer_identity_holds : sp_tanh_no_uniform_transfer_identity :=
+  fun _ hT y _ hη => LearningRateTransfer.SPTanh.sp_tanh_no_uniform_transfer hT y hη
 
 end TensorEngine

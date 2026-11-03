@@ -1,4 +1,5 @@
-"""Executed μP tanh MLP: lr transfer (small and order-one targets), argmin sets, crossings, slope at zero, non-collapse.
+"""Learning-rate transfer across width for the executed tanh MLP. μP: small and order-one targets, argmin sets,
+crossings, slope at zero, non-collapse; SP: the smallest argmin's rate and no uniform transfer.
 
 Lean: statement generated into `formal/TensorEngine/Generated/LrTransfer.lean`; proof in
 `formal/TensorEngine/Proofs/LrTransfer.lean` (the work is in `Proofs/LearningRateTransfer/`)."""
@@ -8,7 +9,8 @@ from .core import Claim, claim_exports
 
 AREA = "LrTransfer"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon",
-                                 "TensorEngine.Proofs.LearningRateTransfer.FrozenKernel")
+                                 "TensorEngine.Proofs.LearningRateTransfer.FrozenKernel",
+                                 "TensorEngine.Proofs.LearningRateTransfer.SPTanh.Rate")
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "Set", "Filter", "Topology")
 # headline theorems of the claim-less stacks imported by the proof root (axiom-checked, counted in the map)
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -255,7 +257,53 @@ TANH_ONE_STEP_NONCOLLAPSE = Claim(
 """,
 )
 
+_SP_USED_BY = ("the SP contrast to the engine's μP rules on the same tanh MLP graph "
+               "(tests/test_learning_rate_transfer_sp_tanh.py checks a torch twin of `SPTanh.genxStep` on the "
+               "engine's W_in / W_h1 init, fan-in W_out, one shared SGD lr)")
+
+SP_TANH_MIN_ARGMIN_RATE = Claim(
+    name="sp_tanh_min_argmin_rate",
+    used_by=_SP_USED_BY,
+    statement=("T ≥ 1 squared-loss SGD steps (any target y, input (1, 0)) of the executed Gaussian-initialised SP tanh "
+               "MLP, all three groups at one shared lr η; the loss is the post-step loss on the training input, "
+               "minimised over [0, η̄]. The smallest minimiser `minArgmin` is a measurable argmin below every "
+               "argmin, and with K = χ + qβ (q = E tanh(Z)², χ = E tanh(√q Z)², β = E tanh'(√q Z)²), for "
+               "n ≥ 2/(K η̄) and δ > 0, P(|n η̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, 1/2)²), D_T = `SPTanh.rateConst`. "
+               "The content is the rate n η̂_min = 1/K + O_P(n^-1/2); D_1(0) ≈ 3.2e5 (nontrivial from n ≈ 1.3e6 "
+               "when Kδ ≥ 1/2), D_3(0) ≈ 1.4e8; D_T grows like T²·4^T, so for T ≥ 4 only at impractical width"),
+    terms=(),
+    lean_identity="""
+∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar → ∀ n : ℕ,
+  Measurable (LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar) ∧
+  (∀ Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPTanh.genxLoss y T n Ws) 0 ηbar
+    (LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar Ws)) ∧
+  (∀ Ws η, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPTanh.genxLoss y T n Ws) 0 ηbar η →
+    LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar Ws ≤ η) ∧
+  (2 / (LearningRateTransfer.SPTanh.K * ηbar) ≤ n → ∀ δ : ℝ, 0 < δ →
+    Programs.matsLaw 3 n {Ws | δ < |n * LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n)
+      0 ηbar Ws - 1 / LearningRateTransfer.SPTanh.K|}
+      ≤ ENNReal.ofReal (LearningRateTransfer.SPTanh.rateConst T y
+        / (n * min (LearningRateTransfer.SPTanh.K * δ) (1 / 2) ^ 2)))
+""",
+)
+
+SP_TANH_NO_UNIFORM_TRANSFER = Claim(
+    name="sp_tanh_no_uniform_transfer",
+    used_by=_SP_USED_BY,
+    statement=("For the same executed SP tanh MLP (T ≥ 1 steps, any target, loss minimised over [0, η̄]), it is false "
+               "that every measurable argmin selector converges in probability to one η* > 0: the smallest minimiser "
+               "converges to 0. Whether some other selector (e.g. the largest minimiser) has a positive limit is not "
+               "decided here"),
+    terms=(),
+    lean_identity="""
+∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar →
+  ¬ ∃ ηStar > 0, ∀ eta : ∀ n, (Programs.Idx 3 n → ℝ) → ℝ, (∀ n, Measurable (eta n)) →
+    (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPTanh.genxLoss y T n Ws) 0 ηbar (eta n Ws)) →
+    Programs.CvP (fun n => Programs.matsLaw 3 n) eta ηStar
+""",
+)
+
 CLAIMS = (TANH_ONE_STEP_LR_TRANSFER, TANH_ONE_STEP_LR_TRANSFER_ORDER_ONE, TANH_LR_TRANSFER_ORDER_ONE_EVERY_HORIZON,
-          TANH_ARGMIN_SET_TRANSFER, TANH_CROSSING_ZERO_STABILITY,
-          TANH_HORIZON_NONCOLLAPSE, TANH_ONE_STEP_NONCOLLAPSE)
+          TANH_ARGMIN_SET_TRANSFER, TANH_CROSSING_ZERO_STABILITY, TANH_HORIZON_NONCOLLAPSE, TANH_ONE_STEP_NONCOLLAPSE,
+          SP_TANH_MIN_ARGMIN_RATE, SP_TANH_NO_UNIFORM_TRANSFER)
 __all__ = claim_exports(globals())
