@@ -8,7 +8,7 @@ from fractions import Fraction
 
 from .assumptions import Choice, Stated
 from .calculus import MemoryClass, MemoryClocks, ResponseScope, Transform, TransformRuleData, transform_rule_data
-from .claims import (ANYTIME_RULE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
+from .claims import (SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                      SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .exponents import Mono
@@ -533,15 +533,3 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,
                              augmented_state="integrated Ornstein-Uhlenbeck first moment"
                              if memory is MemoryClass.SLOW else None)
-
-
-def anytime(exps: ScheduleExponents, tokens_seen: float, tokens_at_start: float, *,
-            coefficients=("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")):
-    unresolved = {name: str(getattr(exps, name)) for name in coefficients
-                  if isinstance(getattr(exps, name), Undetermined)}
-    if unresolved:
-        raise ValueError(f"no anytime factors for an undetermined schedule: {unresolved}")
-    ratio = max(tokens_seen, tokens_at_start) / tokens_at_start
-    return {name: 1.0 if getattr(exps, name) is None else
-            float(ratio ** (ANYTIME_RULE.coef(0, "tokens") * getattr(exps, name).get("tokens")))
-            for name in coefficients}

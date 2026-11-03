@@ -22,10 +22,6 @@ The engine is **theory-only**. A rule comes from the graph, the per-primitive ru
 transform and stated assumptions, never from a training run or a fitted constant. Anything the theory leaves
 open, such as the O(1) base lr, is reported as undetermined. Experiments only validate the rules.
 
-The end goal is **learning-rate-free training**. Once the engine fixes every *relative* scale, a
-parameter-free method only has to estimate one width-independent O(1) quantity, instead of one global scale
-for tensors whose natural scales differ by powers of the width.
-
 ## Scaling rules in plain language
 
 What the engine assumes (modelling choices are `Assumptions` fields; the stated assumptions a derivation read are in
@@ -258,7 +254,7 @@ from per-primitive rescaling rules checked on the executed ops); undetermined co
   an expert's, is `fading`); details in `docs/findings_log.md` (2026-11-02). DeepSeek-V3, GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with
   its exact reason.
 
-### Geometry and lr-free training
+### Geometry
 
 Geometry is three independent choices (`geometry.py`):
 
@@ -267,8 +263,7 @@ Geometry is three independent choices (`geometry.py`):
   matrices.
 - **Gauge:** μP-style or unit scaling.
 
-The presets are data: `mup`, `unit`, `hyperp`, `ngpt`, `synthesis`. `EngineOptimizer` executes any of them,
-and with `lr_free=True, anytime=True` it trains with no learning rate and no planned training length:
+The presets are data: `mup`, `unit`, `hyperp`, `ngpt`, `synthesis`. `EngineOptimizer` executes any of them:
 
 ```python
 from tensor_engine import EngineOptimizer, derive_for
@@ -278,28 +273,13 @@ geometry = PRESETS["hyperp"]
 rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
 groups = traced.param_groups(model, rules, {"width": 1024}, base_lr=1.0, base_eps=1e-8, base_betas=(0.9, 0.99),
                              optimizer=geometry.optimizer)
-opt = EngineOptimizer(groups, lr_free=True, anytime=True)
+opt = EngineOptimizer(groups)
 ```
 
-The anytime recipe runs in two phases:
-
-1. Angle-space DoG on the hypersphere, until a derived confinement detector sees the weights' angle fall
-   below the calibrated pure-noise walk.
-2. The engine's duration LR and weight-decay rules rendered for an open-ended run (η ∝ t^-½), plus a polynomial weight average
-   used for evaluation.
-
-`EngineOptimizer.state_dict()` also carries the lr-free state (step count, DoG's angle, the anytime switch, windows,
-averages), so a resumed run is exact given identical parameters and gradients
-under the same deterministic execution conditions. Use the same parameter layout and sphere geometry; loading
-checks ratios, transforms, tensor shapes, geometry, numerical settings and detector settings. Sampled null maps use
-deterministic, precision-specific prefixes, so cache history and diagnostic calls cannot change optimizer statistics.
-Pass
-`base_weight_decay=` to `param_groups` to give each group the engine's weight-decay rule (without it every group
-states `weight_decay=0`); free groups decay as
-`θ ← θ (1 − lr·wd)` (as `torch.optim.AdamW`), and a sphere group refuses a nonzero decay (its radius replaces it).
-
-In lr-free training, free-group decay stays constant before the anytime switch; afterward it follows
-`sde.anytime`'s weight-decay factor alongside the LR factor (both proportional to t^-1/2).
+Resuming from `EngineOptimizer.state_dict()` is exact given identical parameters and gradients under the same
+deterministic execution conditions. Pass `base_weight_decay=` to `param_groups` to give each group the engine's
+weight-decay rule; free groups decay as `θ ← θ (1 − lr·wd)` (as `torch.optim.AdamW`), and a sphere group refuses a
+nonzero decay (its radius replaces it).
 
 ### Structural probes
 
@@ -397,18 +377,9 @@ update-RMS-matched Muon with a single lr does not transfer across width on its o
 `docs/findings.md`). One example: Complete(d)P gives the final norm gain a width-independent Adam ε, but its
 gradient is Θ(1/n), so ε should scale as 1/n. CompleteP's reference code agrees.
 
-**LR-free results** (3 seeds, test loss, baselines tuned per condition). The anytime optimizer beats Prodigy
-and AdamG on every task tested, by 0.15–1.6 nats, including ViT from scratch and LoRA, the two settings where
-Prodigy is known to fail:
-
-| Task | Gap to the best tuned baseline |
-|---|---|
-| ViT | +0.01 to +0.04 |
-| ResNet / CIFAR-10 | +0.04 |
-| LoRA | +0.21 (rerun with the frozen-parameter fix: +0.21 to +0.22, so the frozen base is not the cause; open) |
-
-Most of the win comes from the geometry: tuned HyperP beats tuned AdamW by 0.2–0.3. Full tables, caveats and
-open questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/findings.md).
+**Geometry results** (3 seeds, test loss, baselines tuned per condition): tuned HyperP beats tuned SP / μP AdamW by
+~0.2–0.3 on ViT and ResNet; LoRA is the exception (tuned SP 1.498 vs HyperP 1.593 at width 256). Tables and open
+questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/findings.md).
 
 **Formal verification** ([`formal/`](formal), Lean 4 + Mathlib):
 - **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
@@ -432,20 +403,20 @@ by a few large files, so neither percentage is a fraction of engine behavior pro
 
 | Path | Contents |
 |---|---|
-| `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterize` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `codegen` (the rules as a standalone file), `torch_model` / `torch_optim` (execution, lr-free), `claims/` (the formal claims). |
+| `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterize` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `codegen` (the rules as a standalone file), `torch_model` / `torch_optim` (execution), `claims/` (the formal claims). |
 | `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `capture` (Muon's input-capture obligations), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks), `lipschitz` (Lipschitz certificates of a model's maps), `lipschitz_growth` (how a certificate's constants grow along each axis). |
 | `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
-| `tensor_engine/` (optimizer execution) | `torch_precond` (the update direction of each calculus transform), `newton_schulz` (Muon's orthogonalisation), `unit_ball` (a norm's ball: value, LMO, projection, dual norm), `max_norm` (DUAL's step in a max of uses' norms), `tangent` (steepest descent on a manifold's tangent space), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `walk` (how far steps move a parameter under pure-noise gradients, for DoG and the confinement detector), `adam_noise`, `sampled_map` and `gradient_spectrum` (the pieces the walk and SOAP's spread use). |
+| `tensor_engine/` (optimizer execution) | `torch_precond` (the update direction of each calculus transform), `newton_schulz` (Muon's orthogonalisation), `unit_ball` (a norm's ball: value, LMO, projection, dual norm), `max_norm` (DUAL's step in a max of uses' norms), `tangent` (steepest descent on a manifold's tangent space), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `gradient_spectrum` (SOAP's spread), `step_correlation` (lag correlations of executed steps: the weight-decay equilibrium's correlation factor). |
 | `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). |
 | `tools/` | Scripts: the behaviour dump, the release package check (`package_check.py`), the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`), and the formalization map (`formalization_map.py`: which Lean verifies which engine computation). |
-| `experiments/` | Validation experiments sized for one consumer GPU: coordinate checks, LR-transfer sweeps, lr-free comparisons. Each module's docstring says what it tests. |
+| `experiments/` | Validation experiments sized for one consumer GPU: coordinate checks, LR-transfer sweeps. Each module's docstring says what it tests. |
 | `formal/` | Lean proofs (generated claims, proofs, executable ops, the rule model). |
 | `docs/` | `findings.md` (current beliefs and an index) with `findings_log.md` (the dated entries), `todo.md` (priorities), `formalization.md` (checklist), `formalization_map.md` (what each Lean area verifies), `research/` (per-paper technical notes). |
 
 ## Running
 
 ```bash
-pip install -e ".[dev,torch]"          # pytest, pytest-xdist, mpmath, prodigyopt (reference Prodigy); torch
+pip install -e ".[dev,torch]"          # pytest, pytest-xdist, mpmath; torch
 pip install -e ".[experiments]"        # also matplotlib, for the experiments that plot
 ```
 
@@ -468,7 +439,6 @@ python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean
 python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: the merge gate
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
-python -m pytest -m "not reference"                                                 # no prodigyopt / references/
 python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
 # refresh tests/file_times.json from a complete Linux run (the execution golden is made on Windows)
 python -m pytest -n 4 --dist loadfile --write-file-times \
@@ -481,7 +451,7 @@ fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one wo
 go out longest first by `tests/file_times.json`. It needs pytest-xdist (in the `dev` extra). Each worker's intra-op
 threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale
 per-user temp directory. The markers only select tests; an unmarked run executes everything (`tests/conftest.py` lists
-them): `lean` runs `lake`, `slow` takes more than about 10 s, `reference` compares with a reference implementation.
+them): `lean` runs `lake`, `slow` takes more than about 10 s.
 `--replicas full|reduced` (default `full`; the header prints it) picks the frontier replicas the replica tests derive:
 task PRs run `reduced` (every sublayer kind of a block once, `experiments.models.frontier.REDUCED`; the structural bug
 classes are listed in `tests/frontier_replicas_shared.py`), integration trains `full`. `full_replica` tests assert the

@@ -859,7 +859,7 @@ def test_a_random_bias_on_overlapped_pooling_widens_its_2r_logits():
 # ----- the frontend: a DeepSeek-V4-style compressed-attention block ----------------------------------------------------
 
 class CompressedAttention(nn.Module):
-    """V4-style core attention in miniature: queries from a low-rank latent with a parameter-free per-head RMSNorm,
+    """V4-style core attention in miniature: queries from a low-rank latent with a parameterless per-head RMSNorm,
     one shared K = V head (RMSNorm), a causal window over the raw keys, block-pooled (overlapped, positional-bias)
     compressed keys selected by a top-k over a one-head indexer (detached input, RMS-normalised, its scores masked to
     complete earlier blocks and trained by an objective of its own), one softmax over both key sets with a per-head

@@ -270,8 +270,8 @@ class Balanced(Transform):
     aligned): on an input it acts with gain fan_in - min(R, fan_in, fan_out)/2, so the rank dilutes it only down
     to the smaller fan, and not at all on a matrix with a fixed fan (embedding, head), unlike Adam's entrywise sign.
     Vectors run Adam (as published). Its correlation map is the linear one, an approximation (on Gaussian noise the
-    balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); the confinement null measures the executed
-    map at each shape (`null_map_sampler`)."""
+    balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); the executed map is measured at each shape
+    (`stateless_step`)."""
     rank: str | Mono = USES_RANK
     momentum: float = 0.95
     tau: float = 1e-3
@@ -379,7 +379,7 @@ class Balanced(Transform):
     def correlation_map(self, rows, cols):
         return _linear_map(rows, cols)
 
-    def null_map_sampler(self):
+    def stateless_step(self):
         import functools
 
         return functools.partial(self.balance, tau=self.tau, iterations=self.iterations, side=self.side)
@@ -402,8 +402,8 @@ SIGN_SHARED_INPUT = Stated(
     "action-ratio correction is not derived for Sign.")
 SIGN_CORRELATION_MAP = Stated(
     "sign_correlation_map",
-    "The walk reads Sign's exact entry map 2/pi arcsin(rho), then Newton-Schulz's Gaussian map, valid for sign "
-    "matrices only by universality (not proved).")
+    "The step correlation reads Sign's exact entry map 2/pi arcsin(rho), then Newton-Schulz's Gaussian map, valid "
+    "for sign matrices only by universality (not proved).")
 
 
 @dataclass(frozen=True)
@@ -489,7 +489,7 @@ class SignOrthogonal(Orthogonal):
         f = super().correlation_map(rows, cols)
         return lambda rho: f(2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0)))     # `SIGN_CORRELATION_MAP`
 
-    def null_map_sampler(self):
+    def stateless_step(self):
         from .newton_schulz import orthogonalise
         return lambda g: orthogonalise(g.sign())
 
@@ -537,7 +537,8 @@ class PostSecondMoment(Wrapper):
     cap kept, `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a full-rank
     flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused. Its eps is a damping of its own, resting on
     `attained step magnitude` unless V is deterministic (``inner_unit_rows``, `UNIT_ROW_MOMENT`). Vectors run the
-    inner's vector rule; the walk is the inner's, V read as slowly varying and even over blocks (Adam's approximation)."""
+    inner's vector rule; the step correlation is the inner's, V read as slowly varying and even over blocks (Adam's
+    approximation)."""
     inner: Transform = Orthogonal()
     block: SecondMoment = SecondMoment.ENTRY
     beta: float | None = 0.95
@@ -548,7 +549,6 @@ class PostSecondMoment(Wrapper):
     output_homogeneity = (0, 0)
     stationary_response_degree = None
     weight_relative = False         # the division removes a weight-relative inner's scale
-    null_from_start = False         # V's first steps (zero-initialised, uncorrected) are not modelled
     spectral = False                # D Q is not U f(S) V^T
 
     def __post_init__(self):
@@ -682,9 +682,6 @@ class PostSecondMoment(Wrapper):
 
     def transposed(self):
         return dataclasses.replace(self, inner=self.inner.transposed(), flipped=not self.flipped)
-
-    def early_steps(self, betas):
-        return None
 
     def full_rank_rms(self, rows, cols):
         return None         # Q / sqrt(V)'s RMS follows V's history (zero-initialised, uncorrected), not the shape

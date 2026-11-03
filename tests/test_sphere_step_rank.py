@@ -62,13 +62,13 @@ def test_spectral_counterfactual_rescales_only_normalized_sphere_groups():
     direction = spectral._direction(group, {"t": 1, "radius": radius}, gradient, parameter.detach())
     assert torch.linalg.matrix_norm(direction, ord=2).item() == pytest.approx(6 / 3**0.5)
 
-    free_parameter = nn.Parameter(torch.randn(4, 3))
-    counterfactual = _optimizer(S.SpectralSphereOptimizer, free_parameter, False)
-    shipped = _optimizer(EngineOptimizer, nn.Parameter(free_parameter.detach().clone()), False)
+    unconstrained = nn.Parameter(torch.randn(4, 3))
+    counterfactual = _optimizer(S.SpectralSphereOptimizer, unconstrained, False)
+    shipped = _optimizer(EngineOptimizer, nn.Parameter(unconstrained.detach().clone()), False)
     state_a = {"t": 1}
     state_b = {"t": 1}
-    actual = counterfactual._direction(counterfactual.param_groups[0], state_a, gradient, free_parameter.detach())
-    expected = shipped._direction(shipped.param_groups[0], state_b, gradient, free_parameter.detach())
+    actual = counterfactual._direction(counterfactual.param_groups[0], state_a, gradient, unconstrained.detach())
+    expected = shipped._direction(shipped.param_groups[0], state_b, gradient, unconstrained.detach())
     assert torch.equal(actual, expected)
 
 
@@ -129,8 +129,7 @@ def test_measurement_names_missing_scaling_metadata():
 
 def test_measure_closes_hooks_and_records_divergence(monkeypatch):
     tiny = X.Task("vit", lambda width, depth: nn.Sequential(nn.Linear(3, width, bias=False)), (2, 4),
-                  lambda model: (torch.randn(2, 3),), {"input_1": "BF"}, {}, "tiny", batch_size=2,
-                  width=2, depth=1, check=False)
+                  lambda model: (torch.randn(2, 3),), {"input_1": "BF"}, {}, "tiny", batch_size=2, check=False)
     monkeypatch.setitem(S.TASKS, "vit", tiny)
     X.engine.cache_clear()
     X.trace_task.cache_clear()
@@ -245,8 +244,6 @@ def test_cli_smoke_writes_and_reports_two_widths(tmp_path, monkeypatch, capsys):
         {},
         "tiny",
         batch_size=4,
-        width=4,
-        depth=1,
         check=False,
     )
     monkeypatch.setitem(X.TASKS, "vit", tiny)

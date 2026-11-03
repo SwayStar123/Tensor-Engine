@@ -13,6 +13,8 @@ if TYPE_CHECKING:
     from .graph import Graph
     from .param_geometry import ParamGeometry
 
+BETAS = (0.9, 0.99)     # the group betas the ledger's filter is read at (`MOMENTUM_LEDGER`)
+
 
 class Law(Choice):
     FRAME = "frame"           # supported on a fixed finite dictionary (position-wise of fixed-vocabulary lookups)
@@ -160,8 +162,8 @@ MOMENTUM_LEDGER = Stated(
     "C max q max d / F <= l < 1. C is claim `momentum_ledger`'s closed form for the step's filter (`momentum_filter`; "
     "EMA: beta / (1 - beta)) plus that of its first-step term (`Transform.zero_state_term`: MARS's uncorrected first "
     "step subtracts g f_T G_0, g the correction coefficient gamma beta1 / (1 - beta1), f the inner filter, also "
-    "scaled by 1 / DC gain). C is read at the fixed `walk.BETAS`, not the group's betas: exact for a filter with its "
-    "own momentum (Muon's, MARS's over it), not for one built from the group's beta1 (an Adam-family EMA).")
+    "scaled by 1 / DC gain). C is read at the fixed `BETAS` (0.9, 0.99), not the group's betas: exact for a filter "
+    "with its own momentum (Muon's, MARS's over it), not for one built from the group's beta1 (an Adam-family EMA).")
 DEPTH_RESIDUAL_SHARE = Stated(
     "depth residual-support share",
     "The residual direction has a depth-uniform positive share rho* in every block gradient.")
@@ -344,7 +346,6 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
     from .param_geometry import param_geometry
     from .primitives import of
     from .primitives.base import ANY, POSITION
-    from .walk import BETAS
     graph = d.graph
     geometry = param_geometry(graph)
     trained = {t: d.trained(t) for t in graph.tensors}

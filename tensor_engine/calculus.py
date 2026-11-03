@@ -13,7 +13,8 @@ Momentum and EMAs change no exponents.
 
 A transform owns everything about its optimizer, so supporting an optimizer is one `Transform` subclass (or a
 `Wrapper` of another): its exponents (above) and the declarations and hooks `Transform` documents (assumptions, vector
-and per-geometry forms, execution, the pure-noise walk's filter and correlation map, the Tensor Programs limit).
+and per-geometry forms, execution, its steps' filter and correlation on Gaussian gradients (`step_correlation`), the
+Tensor Programs limit).
 
 `Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains. An
 `Assignment` (data) gives parameters a chain and, optionally, a `Manifold` (a fixed-radius sphere) by predicates on
@@ -51,8 +52,6 @@ from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matr
 from .unit_ball import UnitBall
 
 if TYPE_CHECKING:
-    import numpy as np
-
     from .solve import ParamResult
     from .step_constants import StepResponse
 
@@ -273,7 +272,7 @@ def _bias_correction(state: dict, moment: str, beta: float) -> float:
 
 def _linear_map(rows: int, cols: int) -> Callable:
     """Linear directions, and Adam / Shampoo / SOAP preconditioning assuming slowly varying second-moment
-    statistics (an approximation: within 1.2% of simulation at beta2 = 0.99)."""
+    statistics (an approximation, checked against the executed steps in tests/test_step_correlation.py)."""
     return lambda rho: rho
 
 
@@ -314,23 +313,21 @@ class TransformRuleData:
 
 def transform_rule_data(transform: "Transform", *, memory_class=None, output_homogeneity=None,
                         damping_homogeneity=..., second_moment_normalised=None,
-                        normalised_after_filter: bool = False,
                         memory_clocks: MemoryClocks | None = None) -> TransformRuleData:
     """Resolve the duration-rule declaration for an executed transform."""
     return TransformRuleData(
         transform=transform,
         memory_class=MemoryClass(memory_class or transform.memory_class),
-        output_homogeneity=((0, 0) if normalised_after_filter else
-                            transform.output_homogeneity if output_homogeneity is None else output_homogeneity),
+        output_homogeneity=transform.output_homogeneity if output_homogeneity is None else output_homogeneity,
         damping_homogeneity=(transform.damping_homogeneity if damping_homogeneity is ... else damping_homogeneity),
         second_moment_normalised=(transform.second_moment_normalised if second_moment_normalised is None else
-                                  second_moment_normalised) and not normalised_after_filter,
-        stationary_response_degree=(None if normalised_after_filter else transform.stationary_response_degree),
-        entrywise=transform.entrywise and not normalised_after_filter,
+                                  second_moment_normalised),
+        stationary_response_degree=transform.stationary_response_degree,
+        entrywise=transform.entrywise,
         memory_clocks=memory_clocks,
-        centring_claims=() if normalised_after_filter else transform.centring_claims,
-        response_claims=() if normalised_after_filter else transform.response_claims,
-        response_scope=None if normalised_after_filter else transform.response_scope,
+        centring_claims=transform.centring_claims,
+        response_claims=transform.response_claims,
+        response_scope=transform.response_scope,
     )
 
 
@@ -341,7 +338,6 @@ class Transform:
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     uses = ()               # (ParamNorm, ...): the uses' norms a step in their max is taken in (`dual.Dual`)
-    null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
     # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
     # Lion: `Rule.plain_step`, codegen); not one with settings or state of its own (AdEMAMix, MARS, Muon, ...)
@@ -468,7 +464,7 @@ class Transform:
         raise NotImplementedError(f"first-step coefficients of transform {self}")
 
     def momentum_filter(self, betas) -> Filter:
-        """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `walk.py`)."""
+        """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `step_correlation`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
     def zero_state_term(self, betas) -> Filter | None:
@@ -477,21 +473,13 @@ class Transform:
         return None
 
     def correlation_map(self, rows: int, cols: int) -> Callable:
-        """f: the executed direction's correlation as a function of its input's (`walk.py`)."""
+        """f: the executed direction's correlation as a function of its input's (`step_correlation`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
-    def early_steps(self, betas) -> tuple[Callable[[int, int], np.ndarray], float] | None:
-        """When the direction's preconditioner is not stationary in the first steps: (gram, remainder), ``gram(start,
-        stop)`` the correlation matrix of the unit steps taken at steps start .. stop - 1 (counted from the first) on pure
-        Gaussian noise, ``remainder`` the error left in it (`walk.step_gram`, `walk.confinement_floor`). None: the
-        stated correlation map is the whole story. A transform whose steps depend on state that is not modelled
-        keeps ``null_from_start`` False, and the null's first window starts after one filter memory."""
-        return None
-
-    def null_map_sampler(self) -> Callable | None:
-        """When ``correlation_map`` is only approximate at some shapes: the direction's stateless form (one
-        torch gradient in, the step out), whose map the confinement null measures at each matrix's shape
-        (`sampled_map`). None: the stated map is used as it is."""
+    def stateless_step(self) -> Callable | None:
+        """When ``correlation_map`` is only approximate at some shapes: the direction's stateless form (one torch
+        gradient in, the step out), whose map is measured at each matrix's shape (`step_correlation.shape_map`).
+        None: the stated map is used as it is."""
         return None
 
     def unit_rows(self, geometry: ParamGeometry) -> bool:
@@ -556,7 +544,6 @@ class Wrapper(Transform):
 
     executable = _inner("executable")
     entrywise = _inner("entrywise")
-    null_from_start = _inner("null_from_start")
     normalises_after_filter = _inner("normalises_after_filter")
     weight_relative = _inner("weight_relative")
     second_moment_normalised = _inner("second_moment_normalised")
@@ -575,8 +562,7 @@ class Wrapper(Transform):
     momentum_filter = _inner_hook("momentum_filter")
     zero_state_term = _inner_hook("zero_state_term")
     correlation_map = _inner_hook("correlation_map")
-    early_steps = _inner_hook("early_steps")
-    null_map_sampler = _inner_hook("null_map_sampler")
+    stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
 
     def __post_init__(self):
@@ -669,7 +655,6 @@ class Identity(Transform):
     executable = True
     entrywise = True
     linear = True               # heavy ball: a fixed linear filter of the gradients
-    null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
     plain_step = True
     step_form = StepForm.SGD
     keeps_row_space = True      # U = M
@@ -910,12 +895,6 @@ class Elementwise(Transform):
         return self.moment.entrywise
 
     @property
-    def null_from_start(self):
-        # Lion's sign is stateless given the filter; Adam's early second moment is modelled (`adam_noise`), the
-        # factored and block ones are not
-        return self.moment.entrywise
-
-    @property
     def output_homogeneity(self):
         return (1, -1) if self.damped else (0, 0)
 
@@ -1137,17 +1116,6 @@ class Elementwise(Transform):
         import numpy as np
         return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))     # sign, exact
 
-    def early_steps(self, betas):
-        """Adam's second moment averages k + 1 squared gradients at step k, and step 0 is a sign: the steps' correlations
-        from the executed bias-corrected EMAs, exactly for the first steps (`adam_noise`). Lion has no second
-        moment: its stationary map is exact from step 0. The factored and block estimators' early steps are not
-        modelled (`null_from_start` is False)."""
-        if not (self.damped and self.moment.entrywise):
-            return None
-        from . import adam_noise
-        betas = (float(betas[0]), float(betas[1]))
-        return (lambda start, stop: adam_noise.step_gram(betas, start, stop)), adam_noise.remainder(betas)
-
 
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
@@ -1256,7 +1224,6 @@ class Orthogonal(Transform):
     memory_class: MemoryClass = MemoryClass.FIXED
     form: Momentum = Momentum.NESTEROV
     executable = True
-    null_from_start = True      # stateless given the momentum filter (no preconditioner statistics)
     normalises_after_filter = True
     output_homogeneity = (0, 0)
     damping_homogeneity = (1, 0)
@@ -1366,7 +1333,7 @@ class Orthogonal(Transform):
         from .newton_schulz import correlation_map
         return correlation_map(rows, cols)
 
-    def null_map_sampler(self):
+    def stateless_step(self):
         from .newton_schulz import orthogonalise        # the higher-chaos table is for one shape
         return orthogonalise
 
@@ -2129,7 +2096,7 @@ class Manifold(Constraint):
 
     ``per``: "matrix" (Frobenius sphere, HyperP) or "row" (every row a sphere, engine nGPT interpretation); same
     exponents, only the retraction differs (`torch_optim.EngineOptimizer`). ``step``: "normalized" (rescaled to
-    lr * ||W||: lr is an angle, lr = mu - sigma, HyperP), "raw" (the transform's step: lr keeps its semantics, nGPT) or
+    lr * ||W||: lr is a relative step, lr = mu - sigma, HyperP), "raw" (the transform's step: lr keeps its semantics, nGPT) or
     "tangent" (steepest descent on the tangent space in the transform's norm, `tangent`: raw's lr, undamped, stated
     `TANGENT_STEP`; only for a transform with a `Transform.unit_ball`; orders of magnitude over a raw step's cost, see
     `tangent`). A zero-initialised matrix has no radius and is not kept on it; weight decay only reparameterises

@@ -183,7 +183,7 @@ def test_blocked_preconditioners_match_qiu_et_al():
 def test_full_rank_shampoo_and_soap_are_orthogonalisation():
     """With many positions per batch (full-rank gradients) Shampoo(1/4, 1/4) and two-sided SOAP both
     normalise every singular value: they have Muon's learning rates, and on a sphere HyperP's
-    width-independent angle for hidden matrices (rank one they would need n^-1/2)."""
+    width-independent relative step for hidden matrices (rank one they would need n^-1/2)."""
     from tensor_engine import Sphere
     from tensor_engine.calculus import Kronecker
     muon = parameterize(derive_for(deep_transformer(), MUON, init_independent_of=("depth",)), MUON)

@@ -487,7 +487,7 @@ def test_momentum_ledger_constant_comes_from_the_claim(monkeypatch):
     def certificate():
         return derive_for(_block("gelu", False, rope=False), RANK_ONE).capture["W_q"].persistence
 
-    from tensor_engine.walk import BETAS
+    from tensor_engine.capture import BETAS
     filt = RANK_ONE.transform.momentum_filter(BETAS)
     assert RANK_ONE.transform.zero_state_term(BETAS) is None
     constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / filt.dc_gain))

@@ -208,8 +208,7 @@ within radius gamma*rho; unbiased oracle, variance <= sigma^2 in l2)
    must be variance-preserving (ScaledReLU = sqrt(2) ReLU, ScaledReLU^2 = 2 ReLU^2, sqrt(2) GELU) — the
    engine should auto-insert such gains (unit-scaling rule for nonlinearities).
 7. **Hidden hyperparameters**: radii rho_1, rho_l, rho_L (and gamma, alpha) — the engine should treat
-   radii as the *scale* part of the geometry. A parameter-free extension could estimate per-layer rho / step length
-   online; Prodigy itself estimates one global distance scalar (`docs/papers/prodigy.md:190`).
+   radii as the *scale* part of the geometry.
 
 ## Empirical claims / validation targets
 - Width transfer of optimal gamma (NanoGPT 64M -> ~1B params, widths 512..2560 at 12 layers, Fig. 1):
@@ -238,7 +237,7 @@ within radius gamma*rho; unbiased oracle, variance <= sigma^2 in l2)
   "spectral" is special only because of this), alpha = 1 (no momentum), MLP without residuals/norms,
   "≈" steps, and assumes no cancellation between the two terms of Delta f.
 - **Radii are real hyperparameters** and large/odd for NanoGPT (rho_l = 50, rho_L = 3000); they are tuned
-  on a proxy just like muP multipliers. Unconstrained Scion is therefore not "parameter-free"; the constant
+  on a proxy just like muP multipliers. The constant
   gamma*rho_l defines the absolute step length. Radius transfer across width is assumed.
 - Convergence rates are worst-case nonconvex stationarity bounds; constant-momentum versions have a
   non-vanishing O(sigma) term; they say nothing about which norm is better (constants L, rho depend on norm).

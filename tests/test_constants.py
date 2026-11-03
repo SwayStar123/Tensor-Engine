@@ -158,7 +158,7 @@ def test_act_rms_sin_has_a_closed_form_at_every_scale():
 
 
 def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
-    """A nested adaptive QUADPACK calculation checks the 2-D panel rule by a different quadrature algorithm."""
+    """An adaptive, nested QUADPACK calculation checks the 2-D panel rule by a different quadrature algorithm."""
     from scipy.integrate import quad
     r, rho = 10.0, 0.37
     conditional = math.sqrt(1 - rho ** 2)

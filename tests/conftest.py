@@ -4,8 +4,6 @@ Markers only select tests, except ``torch_threads(n)`` (run with n torch threads
   * ``lean``: the test runs Lean (`lake`). Derived from `tests.lean_runner.requires_lean`, which every Lean test
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
-  * ``reference``: the test compares against a reference implementation (the `prodigyopt` package or a clone under
-    `references/`); `-m "not reference"` drops them where none is installed.
   * ``full_replica``: the test asserts the full frontier replicas' exact configuration (op names that depend on the
     layer count, exposure constants, the frozen snapshot); skipped under ``--replicas reduced``.
 
@@ -81,11 +79,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_programs.py::test_mlp_sgd_step_zero_loss_derivative_numeric",
     "test_claims_programs.py::test_transpose_master_theorem_and_gia_numeric",
     "test_claims_programs.py::test_two_input_mlp_kernel_numeric",
-    "test_claims_schedules.py::test_shipped_detector_decisions_for_sign_and_orthogonal_steps[muon]",
     "test_claims_solver.py::test_retained_searches_correspond_to_the_solve_requests",
     "test_claims_trained_attention.py::test_value_independence_is_one_over_T",
     "test_codegen.py::test_small_gpt_with_depth_and_weight_decay",
-    "test_confinement_null.py::test_shipped_detector_is_calibrated_on_pure_noise",
     "test_conformance.py::test_mlp_width_tangent_step",
     "test_conformance.py::test_primitive_case[route-experts-adam]",
     "test_conformance.py::test_primitive_case[route-experts-muon]",
@@ -155,19 +151,12 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lipschitz.py::test_primitive_bounds_hold[gpt]",
     "test_lipschitz.py::test_primitive_bounds_hold[multi_stream]",
     "test_lipschitz.py::test_primitive_bounds_hold[transformer]",
-    "test_lr_free.py::test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half",
-    "test_lr_free.py::test_anytime_does_not_fire_on_a_random_walk",
-    "test_lr_free.py::test_anytime_fires_at_different_steps_across_conditions",
-    "test_lr_free.py::test_anytime_first_check_is_at_the_first_window_and_calibrated_on_noise",
     "test_normalized_stream_depth.py::test_finite_width_offsets_match_the_tangent_rms_replacements",
     "test_normalized_stream_depth.py::test_flip_curvature_matches_the_exact_in_lr_width_limit",
     "test_normalized_stream_depth.py::test_flip_free_monte_carlo_matches_the_one_layer_closed_form",
     "test_normalized_stream_depth.py::test_kink_coefficient_matches_a_finite_width_monte_carlo",
     "test_normalized_stream_depth.py::test_output_identifies_base_learning_rate",
     "test_optimizer_references.py::test_normuon_lr_given_depth_mup_branches",
-    "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
-    "test_optimizer_state.py::test_pure_noise_muon_resumes_with_a_cold_cache",
-    "test_optimizer_state.py::test_resumed_run_is_the_uninterrupted_run[lr_free]",
     "test_param_groups.py::test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere",
     "test_param_groups.py::test_frozen_parameters_get_no_group",
     "test_param_groups.py::test_per_row_sphere_keeps_each_stream_vector_norm[stacks]",
@@ -208,7 +197,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_rules_data.py::test_a_derivation_note_does_not_block_provenance",
     "test_rules_data.py::test_coupled_envelope_round_trip",
     "test_rules_data.py::test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count",
-    "test_sampled_walk_square.py::test_sampled_walk_is_bitwise_stable_when_its_cache_grows_square",
     "test_sde_post_filter.py::test_fixed_beta_transfer_prediction_and_measurements",
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor-deep_modern]",
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor_relative_matrices-deep_modern]",
@@ -241,7 +229,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_the_branch_multiplier_is_a_choice_without_the_desiderata_and_determined_with_them",
     "test_uniqueness_anomalies.py::test_the_exact_relative_rule_keeps_the_depth_trade_off_for_nonunit_inputs",
     "test_verify_power_lines_decay.py::test_power_lines_recursion_checks_finite_duration_diagnostics",
-    "test_xarch_smoke.py::test_anytime_arm_is_the_shipped_optimizer",
     "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-lora]",
     "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-vit]",
     "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-lora]",
@@ -354,7 +341,6 @@ def merged_times(table, seconds):
 def pytest_configure(config):
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
-                 "reference: compares with a reference implementation that may not be installed",
                  "full_replica: asserts the full frontier replicas' exact configuration; skipped under --replicas "
                  "reduced",
                  "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
