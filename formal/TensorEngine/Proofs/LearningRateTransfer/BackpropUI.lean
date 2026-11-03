@@ -40,7 +40,8 @@ theorem executed_stable_empUI {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool
     EmpUI (fun n Ws i => F
       (fun c : Fin K => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) c)
       (gvarsT mat tr (xM σ φ ψ) n K Ws i)) := by
-  obtain ⟨hcols, hm⟩ := frozen_close_stab mat tr σ hφ hψ
+  obtain ⟨hcols, hm⟩ := frozen_close_stab mat tr σ (Stab.opNormBound_holds M) hφ hψ fun _ hk =>
+    good_frozen mat tr σ hφ hψ hk
   have hGF := good_frozen mat tr σ hφ hψ (le_refl K)
   have hUI := (hGF.regAlong (LocPL.of_pl hF.1.choose_spec.choose_spec)).2
   have hclose := hF.2 _ _ hGF

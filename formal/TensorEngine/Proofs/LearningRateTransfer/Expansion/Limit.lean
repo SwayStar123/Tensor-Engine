@@ -53,7 +53,7 @@ theorem sgd_limit_netLaw (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| �
     CvP (fun n => netLawD 2 n) (fun n (θ : Params n) => netOut act (sgdRun act dact dl η θ t).2.1
       (sgdRun act dact dl η θ t).1 (sgdRun act dact dl η θ t).2.2 ![1, 0]) (limitingOutput act dact dl T t η) :=
   sgd_out_limit_netLaw act dact dl ha.continuous.measurable hd.continuous.measurable hl.continuous.measurable η T t
-    (tExec_out_limit_free ha hd hB hl ht)
+    (matsLaw_readsNet _) (tExec_out_limit_free ha hd hB hl ht)
 
 /-- The limit output after `t` steps does not depend on the horizon T ≥ t. -/
 theorem limitingOutput_indep (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl) (η : ℝ)
