@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Erf
-import TensorEngine.Proofs.Programs.Stein
+import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
 
 /-! Helpers shared by the analysis files of the order-one window: facts about tanh, d, erf, Gaussian expectations
 of affine arguments, Stein's identity with quadratic growth, and the erf mixture (constants, derivatives, bounds). -/

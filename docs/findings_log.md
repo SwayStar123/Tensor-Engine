@@ -25,13 +25,23 @@ fails them (z 5.59, 5.20). Budget-checked on the calibration / test block: 91 d 
 99 / 102 (z >= 28.6), RMS 16 / 18 (13.7), coherence 18 / 30 (9.75, power 0.9994), slot 5 / 10 (11.0), centring 18 / 18
 (48), scale 12 / 12 (20.0); the rest skip, naming their z (`POWERLESS`).
 
-## 2026-11-02 — At an order-one target the one-step loss-minimising lr on [1, 5] ∋ 1/K is more than twice the kernel prediction
+## 2026-11-02 — At every horizon the order-one one-step optimum stays a zero-loss optimum, and the kernel benchmark is 1/K, not 1/(TK)
+
+Refines the 2026-11-02 one-step entry. Proved in Lean (`tanh_lr_transfer_order_one_every_horizon`), target 1, base lr
+window [1/4, 5]: η* ∈ (3, 5) is the unique one-step optimum, and for every T ≥ 1 it is still a root of the T-step
+limit output, so it minimises the T-step loss, and every executed argmin selector converges to the limit argmin set.
+The frozen-kernel model's T-step optimum is 1/K at every T (1/(TK) is only the root of the first-order Taylor
+expansion in η), so the network's optimal set contains a point more than 3/2 above it and is not {1/K}. For T ≥ 2,
+whether 1/K is in the set, and where its other points lie (numerically a second root ≈ 1.52 at T = 2, against
+1/K ≈ 1.28), is open. Exponents unaffected.
+
+## 2026-11-02 — At an order-one target the one-step loss-minimising lr on [1/4, 5] ∋ 1/K is more than twice the frozen-kernel optimum
 
 Proved in Lean (`tanh_one_step_lr_transfer_order_one`), for one SGD step of the executed μP tanh MLP on one input at
-target 1, base lr η ∈ [1, 5]: every argmin of the post-step training loss converges to η* ∈ (3, 5) (numerically ≈ 3.70;
-|η̂_n − η*| = O_P(n^(−1/3)), n^(−1/2) not proved), while the linearisation at η = 0 predicts 1/K ∈ [1, 3/2]. Outside
-[1, 5], other targets and T ≥ 2: not covered. The engine's exponents are unaffected (they fix how η scales with width,
-not its O(1) value).
+target 1, base lr η ∈ [1/4, 5]: every argmin of the post-step training loss converges to η* ∈ (3, 5) (numerically
+≈ 3.70; |η̂_n − η*| = O_P(n^(−1/3)), n^(−1/2) not proved), while the frozen-kernel optimum is 1/K ∈ [1, 3/2] (at T = 1
+also the root of the linearisation at η = 0). Outside [1/4, 5], other targets and uniqueness at T ≥ 2: not covered.
+The engine's exponents are unaffected (they fix how η scales with width, not its O(1) value).
 
 ## 2026-11-02 — Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds
 

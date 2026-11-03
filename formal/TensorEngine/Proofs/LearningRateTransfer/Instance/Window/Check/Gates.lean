@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.All
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.Nodes
 
-/-! The numeric gates of the order-one window (p4b (20)–(22), extended to [1, 3]) and the node checks (12): interval
+/-! The numeric gates of the order-one window (p4b (20)–(22), extended to [1/4, 3]) and the node checks (12): interval
 formulas for the gate quantities from the certificate's channel totals, the replacement-error ledger and the mean value
 step (20), proved sound, and the final `node_bounds` (from the certificate's node checks) and `numeric_gates`. -/
 
@@ -106,7 +106,7 @@ def slabsCover : ℚ → ℚ → List Slab → Bool
 
 /-- All gates of the certificate. -/
 def Cert.gates (c : Cert) : Bool :=
-  slabsCover 1 3 c.lo && slabsCover 3 5 c.hi && c.lo.all (slabGate (c.q.val 0) false) &&
+  slabsCover (1 / 4) 3 c.lo && slabsCover 3 5 c.hi && c.lo.all (slabGate (c.q.val 0) false) &&
     c.hi.all (slabGate (c.q.val 0) true) && endpointOk (c.q.val 0) c.e3 3 && endpointOk (c.q.val 0) c.e5 5 &&
     (endpointF (c.q.val 0) c.e3).loGt (9 / 10) && (endpointF (c.q.val 0) c.e3).hiLt (19 / 20) &&
     (endpointF (c.q.val 0) c.e5).loGt (27 / 25)
@@ -323,8 +323,8 @@ theorem cert_sound (hA : AnalyticInputs) {c : Cert} (hc : c.Ok) (hg : c.gates = 
   have hq : (c.q.val 0).Mem q := val_mem1 hM hT hRq (inBox_params .nil) (computes_qProg _) hqc
   have hb : (c.beta.val 0).Mem beta :=
     val_mem1 hM hT (hRb q) (inBox_params (.cons hq .nil)) (computes_betaProg (params [q])) hbc
-  have hlo2 : ∀ s ∈ Icc (1 : ℝ) 3, 0 < C s ∧ C' s < 0 ∧ 0 < eD s ∧ 0 < Bb s ∧ 0 < Nn s := fun s hs => by
-    obtain ⟨sl, hsl, hss⟩ := slabsCover_sound hlo s (by exact_mod_cast hs)
+  have hlo2 : ∀ s ∈ Icc (1 / 4 : ℝ) 3, 0 < C s ∧ C' s < 0 ∧ 0 < eD s ∧ 0 < Bb s ∧ 0 < Nn s := fun s hs => by
+    obtain ⟨sl, hsl, hss⟩ := slabsCover_sound hlo s (by push_cast; exact hs)
     obtain ⟨h1, h2, h3, h4, h5, -⟩ := slab_sound hA hq hb (hslo sl hsl) (hglo sl hsl) hss
     exact ⟨h1, h2, h3, h4, h5⟩
   have hhi2 : ∀ s ∈ Icc (3 : ℝ) 5, (0 < C s ∧ C' s < 0 ∧ 0 < eD s ∧ 0 < Bb s ∧ 0 < Nn s) ∧
@@ -346,7 +346,7 @@ theorem cert_sound (hA : AnalyticInputs) {c : Cert} (hc : c.Ok) (hg : c.gates = 
 /-- The certificate's gates pass. -/
 theorem cert_gates : Data.cert.gates = true := by decide +kernel
 
-/-- The window gates from the analytic inputs (p4b (21), (22) on [3, 5], their extension to [1, 3]). -/
+/-- The window gates from the analytic inputs (p4b (21), (22) on [3, 5], their extension to [1/4, 3]). -/
 theorem numeric_gates (h : AnalyticInputs) : WindowGates := cert_sound h Data.cert_ok cert_gates
 
 /-- The node checks (12). -/

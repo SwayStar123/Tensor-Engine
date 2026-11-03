@@ -28,6 +28,10 @@
   ratios), #83, #92 with its base `cl-astra-53` (lr transfer) landed together: stacks adapted to train 6's Programs API,
   one copy of the helpers they shared or re-proved, astra-53's dead code and dominated headlines removed, the SP
   selection contrast states its selectors are the least / greatest measurable argmins (finding vs `thm:std-noHP`).
+- **LR transfer: order-one transfer at every horizon (2026-11-02).** `tanh_lr_transfer_order_one_every_horizon`: η*
+  is the unique T = 1 optimum and persists as a zero-loss optimum at every T ≥ 1, set transfer on [1/4, 5],
+  S_T ≠ {1/K} (`frozen_kernel_optimum`); measurable selector at every horizon. The one-step window widened from [1, 5]
+  to [1/4, 5] (three certificate slabs on [1/4, 1], +124 cells).
 - **LR transfer: argmin sets, crossings, non-collapse (2026-11-02).** Claims `tanh_argmin_set_transfer` (no
   uniqueness, every T, t ≤ T), `tanh_crossing_zero_stability` (endpoint convergence suffices),
   `tanh_horizon_noncollapse` (slope tyK at η = 0 at every horizon, from a finite-width η^{3/2} expansion on an init

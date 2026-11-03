@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.OrderOne
-import TensorEngine.Proofs.LearningRateTransferNet
 
-/-! The limit pivots of the one-step program at target 1 are bounded below uniformly on the window [1, 5]. -/
+/-! The limit pivots of the one-step program at target 1 are bounded below uniformly on the window [1/4, 5]. -/
 
 open Set
 open TensorEngine.Programs TensorEngine.Programs.GenX
@@ -20,11 +19,11 @@ lemma training_pivot (y η : ℝ) (u : ℕ) :
   exact (pg_star_own_chol (tMat 1) (tTr 1) (fun _ => 1) (tPsi Real.tanh d (fun f => f - y) η 1)
     (Nat.lt_succ_self u) le_rfl).symm
 
-/-- One pivot bound lam > 0 holds for every learning rate in [1, 5]: the pivots are 1, √q, √β and the residual
+/-- One pivot bound lam > 0 holds for every learning rate in [1/4, 5]: the pivots are 1, √q, √β and the residual
     Cholesky deviation √sigmaSq η, positive and continuous away from zero. -/
-theorem order_one_pivots : ∃ lam > 0, ∀ η ∈ Icc (1 : ℝ) 5,
+theorem order_one_pivots : ∃ lam > 0, ∀ η ∈ Icc (1 / 4 : ℝ) 5,
     TrainingPivots Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) 1 lam η := by
-  obtain ⟨s₀, hs₀, hmin⟩ := isCompact_Icc.exists_isMinOn (nonempty_Icc.mpr (by norm_num : (1 : ℝ) ≤ 5))
+  obtain ⟨s₀, hs₀, hmin⟩ := isCompact_Icc.exists_isMinOn (nonempty_Icc.mpr (by norm_num : (1 / 4 : ℝ) ≤ 5))
     continuous_sigmaSq.continuousOn
   have hσ : 0 < sigmaSq s₀ := residual_variance_pos (by linarith [hs₀.1])
   refine ⟨min (1 / 2) (min (Real.sqrt beta) (Real.sqrt (sigmaSq s₀))),

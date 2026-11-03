@@ -3,7 +3,7 @@
 import TensorEngine.Generated.LrTransfer
 import TensorEngine.Proofs.LearningRateTransfer.RandomLrTrain
 import TensorEngine.Proofs.LearningRateTransfer.Crossing
-import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferOrderOne
+import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferEveryHorizon
 import TensorEngine.Proofs.LearningRateTransfer.SPSelector
 import TensorEngine.Proofs.LearningRateTransfer.ZeroReadoutRate
 
@@ -11,6 +11,12 @@ namespace TensorEngine
 
 theorem tanh_one_step_lr_transfer_identity_holds : tanh_one_step_lr_transfer_identity :=
   LearningRateTransfer.Instance.tanh_one_step_lr_transfer
+
+theorem tanh_one_step_lr_transfer_order_one_identity_holds : tanh_one_step_lr_transfer_order_one_identity :=
+  LearningRateTransfer.Instance.tanh_one_step_lr_transfer_order_one
+
+theorem tanh_lr_transfer_order_one_every_horizon_identity_holds : tanh_lr_transfer_order_one_every_horizon_identity :=
+  LearningRateTransfer.Instance.tanh_lr_transfer_order_one_every_horizon
 
 theorem tanh_argmin_set_transfer_identity_holds : tanh_argmin_set_transfer_identity :=
   fun y a b _ _ hab ht => ⟨LearningRateTransfer.tanh_argminSet_nonempty y hab ht,
@@ -38,8 +44,5 @@ theorem tanh_one_step_noncollapse_identity_holds : tanh_one_step_noncollapse_ide
       LearningRateTransfer.Instance.one_step_argmin_noncollapse hy hb,
       fun eta harg => LearningRateTransfer.Instance.one_step_executed_noncollapse hy hb eta harg⟩,
     fun _ hy hy' hb hb3 => LearningRateTransfer.Instance.one_step_argmin_near_inverse_K hy hy' hb hb3⟩
-
-theorem tanh_one_step_lr_transfer_order_one_identity_holds : tanh_one_step_lr_transfer_order_one_identity :=
-  LearningRateTransfer.Instance.tanh_one_step_lr_transfer_order_one
 
 end TensorEngine

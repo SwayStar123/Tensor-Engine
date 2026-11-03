@@ -24,11 +24,6 @@ theorem limitingOutput_eq_F (η : ℝ) :
       F (η / 512) := by
   rw [limitingOutput_one_step, mul_one_div]
 
-/-- The executed loss of TrainTransfer is the one Selector.lean selects from. -/
-theorem executedSquaredLoss_eq (n : ℕ) (Ws : Idx (tK 1 + 1) n → ℝ) (η : ℝ) :
-    executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1 / 512) 1 1 (1 / 512) n Ws η =
-      executedLoss (1 / 512) n Ws η := rfl
-
 /-- One-step learning-rate transfer at target 1/512: the limit output hits the target at η* ∈ (1/2, 2), it misses
     by at least |η − η*|/1024 elsewhere on [1/2, 2] (so η* is the unique root there), a measurable argmin selector of
     the executed loss on [1/2, 2] exists, and every such selector converges to η* in probability as the width grows. -/
@@ -59,9 +54,7 @@ theorem tanh_one_step_lr_transfer :
     rw [← limitingOutput_eq_F, h, sub_self, abs_zero] at hb
     have h0 : |η - ηStar| = 0 := le_antisymm (by linarith [abs_nonneg (η - ηStar)]) (abs_nonneg _)
     exact sub_eq_zero.mp (abs_eq_zero.mp h0)
-  · obtain ⟨eta, hmeas, harg⟩ :=
-      exists_measurable_argmin_selector_on (1 / 512) (1 / 2) 2 (by norm_num)
-    exact ⟨eta, hmeas, fun n Ws => by rw [funext (executedSquaredLoss_eq n Ws)] <;> exact harg n Ws⟩
+  · exact exists_measurable_argmin_selector_on (1 / 512) (1 / 2) 2 (by norm_num) 1 1
   · intro eta harg
     refine tanh_argmin_transfer (T := 1) (t := 1) (1 / 512) (1 / 2) 2 ηStar le_rfl eta
       ⟨Ioo_subset_Icc_self hStar, ?_⟩ ?_ harg
