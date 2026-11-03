@@ -405,6 +405,7 @@ RESEARCH_AREA_REASONS = {
     "NonSmooth": "nonsmooth limit research, not a shipped rule",
     "BatchLimit": "batch-limit research, not a shipped rule",
     "VardimPoincare": "Gaussian Poincare and Lipschitz moment research for the pseudo-Lipschitz VarDim theorem, not a shipped rule",
+    "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
     "AdamRelu": "Adam/ReLU limit research, not a shipped rule",

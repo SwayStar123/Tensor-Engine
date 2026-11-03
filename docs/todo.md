@@ -254,8 +254,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      universality (`claims/vardim.py`). Real ratios `n_c(m)/m → ρ_c > 0`: limit E ψ(Z_ρ) for Lipschitz programs and
      degree-1 pseudo-Lipschitz tests (energy x²), with pseudo-Lipschitz moment feedback by freezing (`cdc_master_real_ratios`,
      `cdc_plus_master_real_ratios`). Open there: φ pseudo-Lipschitz in the history and tests of degree > 1 (needs a
-     uniform-moment lemma for the finite executions; the Gaussian Lipschitz moment lemmas are done:
-     `claims/vardim_poincare.py`).
+     uniform-moment lemma for the finite executions; done: the Gaussian Lipschitz moment lemmas,
+     `claims/vardim_poincare.py`, and building blocks, `claims/vardim_uniform.py`; open: the program induction proving
+     the energy, ξ-Lipschitz and pointwise bounds, and an evaluator with initial arrays).
      Layered Stiefel: rectangular Gaussian–Stiefel coupling;
      transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
