@@ -54,7 +54,7 @@ theorem muon_batch_witness_identity_holds : muon_batch_witness_identity := by
   obtain ⟨hinj, hd, hd2, hdl, hbd⟩ := Programs.GenX.tanh_logistic_T_hyps
   exact ⟨Programs.GenX.MuonBatch.witnessCfg T B, rfl, rfl, hB, Programs.GenX.MuonBatch.witness_gram_det,
     Programs.GenX.lip_tanh, Programs.GenX.lip_dtanh, fun _ => Programs.GenX.lip_dlogistic, hinj, hd, hd2,
-    fun _ _ => hdl, hbd, ⟨1, BatchLimit.dtanh_bdd⟩, zero_le_one, zero_lt_one, le_rfl, one_ne_zero, by norm_num⟩
+    fun _ _ => hdl, hbd, ⟨1, Programs.GenX.abs_dtanh_le_one⟩, zero_le_one, zero_lt_one, le_rfl, one_ne_zero, by norm_num⟩
 
 theorem muon_rank_cap_identity_holds : muon_rank_cap_identity := by
   intro m n steps eps heps g

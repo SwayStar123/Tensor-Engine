@@ -267,6 +267,27 @@ section Stream
 def wOf {M n : ℕ} (Ws : Programs.Idx M n → ℝ) (k : ℕ) : Fin n → Fin n → ℝ :=
   if h : k < M then Programs.blk Ws ⟨k, h⟩ else fun _ _ => 0
 
+lemma wOf_apply' {M n k : ℕ} (hk : k < M) (Ws : Programs.Idx M n → ℝ) (i j : Fin n) :
+    wOf Ws k i j = Ws (⟨k, hk⟩, i, j) := by
+  simp [wOf, hk, Programs.blk]
+
+lemma wOf_congr {M n : ℕ} {Ws Ws' : Programs.Idx M n → ℝ} (m : ℕ)
+    (h : ∀ p : Programs.Idx M n, (p.1 : ℕ) = m → Ws p = Ws' p) : wOf Ws m = wOf Ws' m := by
+  unfold wOf
+  split_ifs with hm
+  · funext i j
+    exact h (⟨m, hm⟩, i, j) rfl
+  · rfl
+
+lemma measurable_wOf {M n : ℕ} (m : ℕ) (i j : Fin n) :
+    Measurable fun Ws : Programs.Idx M n → ℝ => wOf Ws m i j := by
+  unfold wOf
+  by_cases hm : m < M
+  · simp only [hm, dite_true]
+    exact (measurable_pi_apply ((⟨m, hm⟩ : Fin M), i, j))
+  · simp only [hm, dite_false]
+    exact measurable_const
+
 /-- A stream whose block k adds c · (B_k/√n) y_k(stream). -/
 def gstream {L n : ℕ} (c : ℝ) (u : Fin n → ℝ) (y : ℕ → (Programs.Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ)
     (Ws : Programs.Idx (2 * L) n → ℝ) : ℕ → Fin n → ℝ
@@ -356,12 +377,6 @@ structure Causal {L n : ℕ} (Y : ℝ) (y : ℕ → (Idx (2 * L) n → ℝ) → 
 
 variable {L n : ℕ} {c Y : ℝ} {u : Fin n → ℝ} {y : ℕ → (Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ}
 
-lemma wOf_meas {k : ℕ} (i j : Fin n) : Measurable (fun Ws : Idx (2 * L) n → ℝ => wOf Ws k i j) := by
-  unfold wOf
-  split_ifs
-  · exact measurable_pi_apply _
-  · exact measurable_const
-
 lemma wOf_apply {k : ℕ} (hk : k < L) (Ws : Idx (2 * L) n → ℝ) (i j : Fin n) :
     wOf Ws k i j = Ws (⟨k, by omega⟩, i, j) := by
   simp [wOf, show k < 2 * L by omega, Programs.blk]
@@ -378,7 +393,7 @@ lemma Reg.yk_meas {k : ℕ} (hg : Measurable fun Ws : Idx (2 * L) n → ℝ => g
 lemma Reg.bvec_meas {k : ℕ} (hg : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k) (i : Fin n) :
     Measurable fun Ws => bvec c u y Ws k i := by
   simp only [bvec_apply]
-  exact (Finset.measurable_sum _ fun j _ => (wOf_meas i j).mul (hy.yk_meas hg j)).mul measurable_const
+  exact (Finset.measurable_sum _ fun j _ => (measurable_wOf k i j).mul (hy.yk_meas hg j)).mul measurable_const
 
 lemma Reg.gs_meas (k : ℕ) : Measurable fun Ws : Idx (2 * L) n → ℝ => gstream c u y Ws k := by
   induction k with

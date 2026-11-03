@@ -1,0 +1,660 @@
+import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
+import TensorEngine.Proofs.Programs.General.X.MCalc
+
+/-! Identification of the literal one-step training program with its closed Gaussian law. -/
+
+open MeasureTheory ProbabilityTheory
+open TensorEngine.Programs TensorEngine.Programs.GenX
+
+noncomputable section
+
+namespace TensorEngine.LearningRateTransfer.Instance
+
+namespace Identification
+
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+  (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
+
+lemma state_last {K k : ℕ} (e : Fin (k + 1) → ℝ) :
+    GenX.stG mat tr σ φ (k + 1) (GenX.thetaStarG mat tr σ φ ψ K (k + 1)) e (Fin.last k) =
+      ![GenX.newG mat tr (GenX.thetaStarG mat tr σ φ ψ K (k + 1))
+          (GenX.stG mat tr σ φ k (GenX.thetaStarG mat tr σ φ ψ K k) (Fin.init e)) (eg e),
+        GenX.newD mat tr σ φ (GenX.thetaStarG mat tr σ φ ψ K (k + 1))
+          (GenX.stG mat tr σ φ k (GenX.thetaStarG mat tr σ φ ψ K k) (Fin.init e))] := by
+  simp only [GenX.stG, Fin.snoc_last, GenX.thetaStarG, restP_growP]
+
+end Identification
+
+/-- Limit parameters for the literal one-step training program. -/
+abbrev oneStepParameters (y η : ℝ) (k : ℕ) : GenX.ParG k :=
+  GenX.thetaStarG (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) 12 k
+
+/-- The instruction rows driven by independent standard Gaussian coordinates. -/
+abbrev oneStepRow (y η : ℝ) (k : ℕ) (e : Fin k → ℝ) : Fin k → ℝ :=
+  GenX.zG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+    k (oneStepParameters y η k) e
+
+private lemma initial_input (y η : ℝ) (k : ℕ) (hk : k ≤ 2) (m u : Fin k → ℝ) :
+    tPhi Real.tanh d (fun f => f - y) η 1 k m u = 1 := by
+  interval_cases k <;> norm_num [tPhi, posOf, stepOf, bsz]
+
+private lemma first_matrix (k : ℕ) (hk : k ≤ 3) : ∀ s < k, tMat 1 s ≠ tMat 1 k := by
+  intro s hs
+  interval_cases k <;> interval_cases s <;> norm_num [tMat, isW, posOf, stepOf, bsz, tK]
+
+private lemma initial_pivot (y η : ℝ) (k : ℕ) (hk : k ≤ 2) (m : ℕ) (hm : k < m) :
+    GenX.pg (oneStepParameters y η m) 0 k k = 1 := by
+  rw [pivotStar_first (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) hm]
+  · simp only [GenX.gramG, inpM, le_refl, dite_true, one_mul, initial_input y η k hk]
+    simp
+  · intro s hs h
+    have hmat : tMat 1 s = tMat 1 k := by
+      simp only [cls, Fin.mk.injEq] at h
+      split_ifs at h <;> apply Fin.ext <;> omega
+    exact first_matrix k (by omega) s hs hmat
+
+/-- Instructions zero, one and two have their own unscaled Gaussian rows. -/
+lemma initial_rows (y η : ℝ) {m : ℕ} (e : Fin m → ℝ) (k : Fin m) (hk : (k : ℕ) ≤ 2) :
+    oneStepRow y η m e k = e k := by
+  unfold oneStepRow
+  rw [zG_first_use (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) (first_matrix k (by omega)) m k.isLt,
+    initial_pivot y η k hk m k.isLt, one_mul]
+private lemma pair_integral {k : ℕ} (i j : Fin k) (hij : i ≠ j)
+    (f : ℝ × ℝ → ℝ) (hf : Measurable f) :
+    (∫ e, f (e i, e j) ∂stdPi k) = ∫ w, f w ∂columnLaw := by
+  have hind : iIndepFun (fun i (e : Fin k → ℝ) => e i) (stdPi k) :=
+    iIndepFun_pi (X := fun _ (x : ℝ) => x) (fun _ => aemeasurable_id)
+  have hm := (hind.indepFun hij).map_prod_eq_prod_map_map
+    (measurable_pi_apply i).aemeasurable (measurable_pi_apply j).aemeasurable
+  have hi := (measurePreserving_eval (fun _ : Fin k => γ) i).map_eq
+  have hj := (measurePreserving_eval (fun _ : Fin k => γ) j).map_eq
+  change (stdPi k).map (fun e => e i) = γ at hi
+  change (stdPi k).map (fun e => e j) = γ at hj
+  rw [hi, hj] at hm
+  change _ = ∫ w, f w ∂(γ.prod γ)
+  rw [← hm]
+  exact (integral_map ((measurable_pi_apply i).prodMk (measurable_pi_apply j)).aemeasurable
+    hf.aestronglyMeasurable).symm
+
+private lemma forward_input (y η : ℝ) (m u : Fin 3 → ℝ) :
+    tPhi Real.tanh d (fun f => f - y) η 1 3 m u = Real.tanh (u 0) := by
+  simp [tPhi, posOf, stepOf, bsz, h1F, eg]
+
+private lemma forward_pivot (y η : ℝ) {m : ℕ} (hm : 3 < m) :
+    GenX.pg (oneStepParameters y η m) 0 3 3 = Real.sqrt q := by
+  rw [pivotStar_first (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) hm]
+  · apply congrArg Real.sqrt
+    simp only [GenX.gramG, inpM, le_refl, dite_true, one_mul, forward_input]
+    change (∫ e, Real.tanh (oneStepRow y η 3 e 0) *
+      Real.tanh (oneStepRow y η 3 e 0) ∂stdPi 3) = q
+    have he : (fun e : Fin 3 → ℝ => Real.tanh (oneStepRow y η 3 e 0) *
+        Real.tanh (oneStepRow y η 3 e 0)) = fun e => Real.tanh (e 0) ^ 2 := by
+      funext e
+      rw [initial_rows y η e 0 (by norm_num)]
+      ring
+    rw [he]
+    exact integral_stdPi_coord 0 (continuous_tanh'.measurable.pow_const 2)
+  · intro s hs h
+    interval_cases s <;> norm_num [cls, tMat, tTr, isW, posOf, stepOf, bsz, tK] at h
+
+/-- Instruction three is the initial hidden preactivation with variance q. -/
+lemma initial_forward_row (y η : ℝ) {m : ℕ} (hm : 3 < m) (e : Fin m → ℝ) :
+    oneStepRow y η m e ⟨3, hm⟩ = H (e ⟨3, hm⟩) := by
+  unfold oneStepRow
+  rw [zG_first_use (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) (first_matrix 3 (by norm_num)) m hm,
+    forward_pivot y η hm]
+  rfl
+
+private lemma initial_output_input (y η : ℝ) (m u : Fin 4 → ℝ) :
+    tPsi Real.tanh d (fun f => f - y) η 1 4 m u = u 1 * Real.tanh (u 3) := by
+  change vF Real.tanh d (fun f => f - y) η 1 (eg u) (eg m) 0 *
+    Real.tanh (h2F Real.tanh d (fun f => f - y) η 1 (eg u) (eg m) 0) = _
+  rw [vF, h2F]
+  simp [fIdx, bsz, eg]
+
+/-- The initial output moment is exactly zero for every target and learning rate. -/
+theorem initial_output_zero (y η : ℝ) {m : ℕ} (hm : 4 < m) :
+    GenX.pg (oneStepParameters y η m) 4 4 4 = 0 := by
+  rw [pg_thetaStarGM_stage (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1)
+    (show 5 ≤ m by omega) 4 (by norm_num) (by norm_num),
+    pg_star_new (tMat 1) (tTr 1) (fun _ => 1)
+    (tPsi Real.tanh d (fun f => f - y) η 1) (k := 4) (t := 4) (by norm_num) (by norm_num) 4]
+  change (∫ e, tPsi Real.tanh d (fun f => f - y) η 1 4 _ (oneStepRow y η 4 e) ∂stdPi 4) = 0
+  simp only [initial_output_input]
+  have he : (fun e : Fin 4 → ℝ => oneStepRow y η 4 e 1 * Real.tanh (oneStepRow y η 4 e 3)) =
+      fun e => e 1 * Real.tanh (H (e 3)) := by
+    funext e
+    have h3 : oneStepRow y η 4 e 3 = H (e 3) := initial_forward_row y η (by norm_num) e
+    rw [initial_rows y η e 1 (by norm_num), h3]
+  rw [he]
+  rw [pair_integral (k := 4) 1 3 (by decide) (fun w => w.1 * Real.tanh (H w.2))
+    (measurable_fst.mul (continuous_tanh'.measurable.comp (continuous_H.measurable.comp measurable_snd)))]
+  change (∫ w : ℝ × ℝ, w.1 * Real.tanh (H w.2) ∂(γ.prod γ)) = 0
+  rw [integral_prod_mul (fun x : ℝ => x) (fun z => Real.tanh (H z))]
+  simp
+
+private lemma backward_input_row (y η : ℝ) (e : Fin 6 → ℝ) :
+    inpM (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1) (oneStepParameters y η 6)
+      6 6 (oneStepRow y η 6 e) = -y * e 1 * d (H (e 3)) := by
+  simp only [inpM, le_refl, dite_true, one_mul, transpose_input]
+  change (GenX.pg (oneStepParameters y η 6) 4 4 4 - y) *
+    oneStepRow y η 6 e 1 * d (oneStepRow y η 6 e 3) = _
+  have h3 : oneStepRow y η 6 e 3 = H (e 3) := initial_forward_row y η (by norm_num) e
+  rw [initial_output_zero y η (m := 6) (by norm_num), initial_rows y η e 1 (by norm_num), h3, zero_sub]
+
+/-- Instruction six has backward input variance y squared times beta. -/
+theorem backward_variance (y η : ℝ) :
+    GenX.gramG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+      6 (oneStepParameters y η 6) 6 6 = y ^ 2 * beta := by
+  unfold GenX.gramG
+  simp only [backward_input_row]
+  have he : (fun e : Fin 6 → ℝ => (-y * e 1 * d (H (e 3))) * (-y * e 1 * d (H (e 3)))) =
+      fun e => y ^ 2 * ((e 1) ^ 2 * d (H (e 3)) ^ 2) := by
+    funext e
+    ring
+  rw [he, integral_const_mul,
+    pair_integral (k := 6) 1 3 (by decide) (fun w => w.1 ^ 2 * d (H w.2) ^ 2)
+      ((measurable_fst.pow_const 2).mul ((continuous_d.measurable.comp
+        (continuous_H.measurable.comp measurable_snd)).pow_const 2))]
+  change y ^ 2 * (∫ w : ℝ × ℝ, w.1 ^ 2 * d (H w.2) ^ 2 ∂(γ.prod γ)) = _
+  rw [integral_prod_mul (fun x : ℝ => x ^ 2) (fun z => d (H z) ^ 2), gaussian_sq, one_mul]
+  rfl
+
+private lemma backward_same (s : Fin 6) : cls (tMat 1) (tTr 1) s ≠ cls (tMat 1) (tTr 1) 6 := by
+  fin_cases s <;> decide
+
+/-- The transpose input has zero covariance with the first forward innovation. -/
+lemma backward_correction_zero (y η : ℝ) :
+    GenX.pg (oneStepParameters y η 7) 2 6 3 = 0 := by
+  rw [pg_star_new (tMat 1) (tTr 1) (fun _ => 1)
+    (tPsi Real.tanh d (fun f => f - y) η 1) (k := 6) (t := 3) (by norm_num) (by norm_num) 2]
+  have hc : cls (tMat 1) (tTr 1) 3 = oppClass (tMat 1) (tTr 1) 6 := by decide
+  change (if cls (tMat 1) (tTr 1) 3 = oppClass (tMat 1) (tTr 1) 6 then _ else 0) = _
+  rw [ite_eq_left hc]
+  simp only [backward_same, ite_false, Finset.sum_const_zero, sub_zero]
+  simp only [aRow_star, backward_input_row]
+  have he : (fun e : Fin 6 → ℝ => eg e 3 * (-y * e 1 * d (H (e 3)))) =
+      fun e => -y * (e 1 * (e 3 * d (H (e 3)))) := by
+    funext e
+    change e 3 * (-y * e 1 * d (H (e 3))) = -y * (e 1 * (e 3 * d (H (e 3))))
+    ring
+  rw [he, integral_const_mul,
+    pair_integral (k := 6) 1 3 (by decide) (fun w => w.1 * (w.2 * d (H w.2)))
+      (measurable_fst.mul (measurable_snd.mul
+        (continuous_d.measurable.comp (continuous_H.measurable.comp measurable_snd))))]
+  change -y * (∫ w : ℝ × ℝ, w.1 * (w.2 * d (H w.2)) ∂(γ.prod γ)) = 0
+  rw [integral_prod_mul (fun x : ℝ => x) (fun z => z * d (H z))]
+  simp
+
+private lemma backward_pivot (y η : ℝ) :
+    GenX.pg (oneStepParameters y η 7) 0 6 6 = Real.sqrt (y ^ 2 * beta) := by
+  rw [pivotStar_first (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) (by norm_num)]
+  · rw [backward_variance]
+  · intro s hs
+    exact backward_same ⟨s, hs⟩
+
+/-- Instruction six is a fresh Gaussian with the backward variance, including at y equal to zero. -/
+lemma backward_row (y η : ℝ) (e : Fin 7 → ℝ) :
+    oneStepRow y η 7 e 6 = Real.sqrt (y ^ 2 * beta) * e 6 := by
+  change GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+    7 (oneStepParameters y η 7) e (Fin.last 6) 0 = _
+  rw [Identification.state_last]
+  change GenX.newG (tMat 1) (tTr 1) (oneStepParameters y η 7)
+    (GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+      6 (oneStepParameters y η 6) (Fin.init e)) (eg e) = _
+  simp only [GenX.newG, backward_same, ite_false, Finset.sum_const_zero, zero_add,
+    aRow_star]
+  have hop : ∀ s : Fin 6, cls (tMat 1) (tTr 1) s = oppClass (tMat 1) (tTr 1) 6 ↔ s = 3 := by
+    intro s
+    fin_cases s <;> decide
+  simp only [hop, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
+  norm_num only [Fin.coe_ofNat_eq_mod]
+  rw [backward_correction_zero, zero_mul, add_zero]
+  rw [backward_pivot]
+  simp [eg]
+
+/-- The backward row retains its closed form at every later stage. -/
+lemma backward_row_stage (y η : ℝ) {m : ℕ} (hm : 6 < m) (e : Fin m → ℝ) :
+    oneStepRow y η m e ⟨6, hm⟩ = Real.sqrt (y ^ 2 * beta) * e ⟨6, hm⟩ := by
+  have hs := stG_stage (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1)
+    (K := 12) (show 7 ≤ m by omega) e (6 : Fin 7) 0
+  change oneStepRow y η m e ⟨6, hm⟩ =
+    oneStepRow y η 7 (fun i => e (Fin.castLE (show 7 ≤ m by omega) i)) 6 at hs
+  rw [hs, backward_row]
+  rfl
+
+private lemma backward_inverse (y η : ℝ) :
+    GenX.pg (oneStepParameters y η 7) 3 6 6 = (Real.sqrt (y ^ 2 * beta))⁻¹ := by
+  have hu : usedLater (tMat 1) 12 6 := by
+    refine ⟨8, ?_, ?_⟩
+    · norm_num
+    · decide
+  rw [pg_star_new (tMat 1) (tTr 1) (fun _ => 1)
+    (tPsi Real.tanh d (fun f => f - y) η 1) (k := 6) (t := 6) (by norm_num) (by norm_num) 3]
+  change (if (6 : ℕ) = 6 ∧ usedLater (tMat 1) 12 6 then _ else 0) = _
+  rw [ite_eq_left ⟨rfl, hu⟩]
+  have hp := backward_pivot y η
+  rw [pg_star_new (tMat 1) (tTr 1) (fun _ => 1)
+    (tPsi Real.tanh d (fun f => f - y) η 1) (k := 6) (t := 6) (by norm_num) (by norm_num) 0] at hp
+  exact congrArg Inv.inv hp
+
+/-- The normalized transpose direction is totalized at a zero backward pivot. -/
+lemma backward_direction (y η : ℝ) (e : Fin 7 → ℝ) :
+    GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+      7 (oneStepParameters y η 7) e 6 1 =
+      (Real.sqrt (y ^ 2 * beta))⁻¹ * (-y * e 1 * d (H (e 3))) := by
+  change GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+    7 (oneStepParameters y η 7) e (Fin.last 6) 1 = _
+  rw [Identification.state_last]
+  change GenX.newD (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+    (oneStepParameters y η 7)
+    (GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+      6 (oneStepParameters y η 6) (Fin.init e)) = _
+  simp only [GenX.newD, backward_same, ite_false, Finset.sum_const_zero, sub_zero]
+  rw [backward_inverse]
+  change _ * inpM (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+    (oneStepParameters y η 7) 6 6 (oneStepRow y η 6 (Fin.init e)) = _
+  have hi : inpM (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+      (oneStepParameters y η 7) 6 6 (oneStepRow y η 6 (Fin.init e)) =
+      -y * e 1 * d (H (e 3)) := by
+    simp only [inpM, le_refl, dite_true, one_mul, transpose_input]
+    have h3 : oneStepRow y η 6 (Fin.init e) 3 = H (e 3) :=
+      initial_forward_row y η (by norm_num) (Fin.init e)
+    change (GenX.pg (oneStepParameters y η 7) 4 4 4 - y) *
+      oneStepRow y η 6 (Fin.init e) 1 * d (oneStepRow y η 6 (Fin.init e) 3) = _
+    rw [initial_output_zero y η (m := 7) (by norm_num), initial_rows y η (Fin.init e) 1 (by norm_num),
+      h3, zero_sub]
+    rfl
+  rw [hi]
+
+private lemma backward_scale (y : ℝ) : Real.sqrt (y ^ 2 * beta) = |y| * Real.sqrt beta := by
+  rw [Real.sqrt_mul (sq_nonneg y), Real.sqrt_sq_eq_abs]
+
+private lemma even_absolute_step (f : ℝ → ℝ) (hf : ∀ s, f (-s) = f s) (y η : ℝ) :
+    f (-η * |y|) = f (η * y) := by
+  rcases le_total 0 y with hy | hy
+  · rw [abs_of_nonneg hy, show -η * y = -(η * y) by ring, hf]
+  · rw [abs_of_nonpos hy, show -η * -y = η * y by ring]
+
+private lemma updated_query_row (y η : ℝ) (e : Fin 8 → ℝ) :
+    inpM (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1) (oneStepParameters y η 8)
+      8 8 (oneStepRow y η 8 e) = X (-η * |y|) (e 0, e 6) := by
+  simp only [inpM, le_refl, dite_true, one_mul, updated_forward_input]
+  have h6 : oneStepRow y η 8 e 6 = Real.sqrt (y ^ 2 * beta) * e 6 :=
+    backward_row_stage y η (by norm_num) e
+  change Real.tanh (oneStepRow y η 8 e 0 - η * oneStepRow y η 8 e 6 *
+    d (oneStepRow y η 8 e 0)) = _
+  rw [initial_rows y η e 0 (by norm_num), h6, backward_scale]
+  congr 1
+  dsimp only [u]
+  ring
+
+private lemma overlap_input (y η : ℝ) (m u : Fin 7 → ℝ) :
+    tPsi Real.tanh d (fun f => f - y) η 1 7 m u =
+      Real.tanh (u 0) * Real.tanh (u 0 - η * u 6 * d (u 0)) := by
+  change Real.tanh (h1F Real.tanh d η 1 (eg u) (eg m) 0) *
+    Real.tanh (h1F Real.tanh d η 1 (eg u) (eg m) 1) = _
+  rw [h1F, h1F, h1F]
+  simp [bIdx, bsz, eg]
+
+/-- The stored first-layer overlap equals the covariance in the paper's signed-step law. -/
+theorem forward_covariance (y η : ℝ) {m : ℕ} (hm : 7 < m) :
+    GenX.pg (oneStepParameters y η m) 4 7 7 = C (η * y) := by
+  rw [pg_thetaStarGM_stage (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1)
+    (show 8 ≤ m by omega) 4 (by norm_num) (by norm_num),
+    pg_star_new (tMat 1) (tTr 1) (fun _ => 1)
+    (tPsi Real.tanh d (fun f => f - y) η 1) (k := 7) (t := 7) (by norm_num) (by norm_num) 4]
+  change (∫ e, tPsi Real.tanh d (fun f => f - y) η 1 7 _ (oneStepRow y η 7 e) ∂stdPi 7) = _
+  simp only [overlap_input]
+  have he : (fun e : Fin 7 → ℝ => Real.tanh (oneStepRow y η 7 e 0) *
+      Real.tanh (oneStepRow y η 7 e 0 - η * oneStepRow y η 7 e 6 * d (oneStepRow y η 7 e 0))) =
+      fun e => Real.tanh (e 0) * X (-η * |y|) (e 0, e 6) := by
+    funext e
+    rw [initial_rows y η e 0 (by norm_num), backward_row, backward_scale]
+    congr 1
+    congr 1
+    dsimp only [u]
+    ring
+  rw [he, pair_integral (k := 7) 0 6 (by decide)
+    (fun w => Real.tanh w.1 * X (-η * |y|) w)
+    ((continuous_tanh'.measurable.comp measurable_fst).mul (continuous_X _).measurable)]
+  exact even_absolute_step C C_even y η
+
+/-- The second forward input has the paper's variance and covariance with the original input. -/
+theorem updated_forward_gram (y η : ℝ) :
+    GenX.gramG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+      8 (oneStepParameters y η 8) 8 8 = Q (η * y) ∧
+    GenX.gramG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+      8 (oneStepParameters y η 8) 8 3 = C (η * y) := by
+  have h3 : ∀ e : Fin 8 → ℝ,
+      inpM (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1) (oneStepParameters y η 8)
+        8 3 (oneStepRow y η 8 e) = Real.tanh (e 0) := by
+    intro e
+    simp only [inpM, show 3 ≤ 8 by norm_num, dite_true, one_mul, forward_input]
+    change Real.tanh (oneStepRow y η 8 e 0) = _
+    rw [initial_rows y η e 0 (by norm_num)]
+  constructor
+  · unfold GenX.gramG
+    simp only [updated_query_row, ← sq]
+    rw [pair_integral (k := 8) 0 6 (by decide) (fun w => X (-η * |y|) w ^ 2)
+      ((continuous_X _).measurable.pow_const 2)]
+    exact even_absolute_step Q Q_even y η
+  · unfold GenX.gramG
+    simp only [updated_query_row, h3]
+    rw [pair_integral (k := 8) 0 6 (by decide) (fun w => X (-η * |y|) w * Real.tanh w.1)
+      ((continuous_X _).measurable.mul (continuous_tanh'.measurable.comp measurable_fst))]
+    simp_rw [mul_comm (X (-η * |y|) _) (Real.tanh _)]
+    exact even_absolute_step C C_even y η
+
+private lemma forward_same (s : Fin 3) : cls (tMat 1) (tTr 1) s ≠ cls (tMat 1) (tTr 1) 3 := by
+  fin_cases s <;> decide
+
+private lemma forward_inverse (y η : ℝ) :
+    GenX.pg (oneStepParameters y η 4) 3 3 3 = (Real.sqrt q)⁻¹ := by
+  have hu : usedLater (tMat 1) 12 3 := by
+    refine ⟨6, ?_, ?_⟩
+    · norm_num
+    · decide
+  rw [pg_star_new (tMat 1) (tTr 1) (fun _ => 1)
+    (tPsi Real.tanh d (fun f => f - y) η 1) (k := 3) (t := 3) (by norm_num) (by norm_num) 3]
+  change (if (3 : ℕ) = 3 ∧ usedLater (tMat 1) 12 3 then _ else 0) = _
+  rw [ite_eq_left ⟨rfl, hu⟩]
+  have hp := forward_pivot y η (m := 4) (by norm_num)
+  rw [pg_star_new (tMat 1) (tTr 1) (fun _ => 1)
+    (tPsi Real.tanh d (fun f => f - y) η 1) (k := 3) (t := 3) (by norm_num) (by norm_num) 0] at hp
+  exact congrArg Inv.inv hp
+
+private lemma forward_direction_base (y η : ℝ) (e : Fin 4 → ℝ) :
+    GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+      4 (oneStepParameters y η 4) e 3 1 = (Real.sqrt q)⁻¹ * Real.tanh (e 0) := by
+  change GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+    4 (oneStepParameters y η 4) e (Fin.last 3) 1 = _
+  rw [Identification.state_last]
+  change GenX.newD (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+    (oneStepParameters y η 4)
+    (GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+      3 (oneStepParameters y η 3) (Fin.init e)) = _
+  simp only [GenX.newD, forward_same, ite_false, Finset.sum_const_zero, sub_zero]
+  rw [forward_inverse]
+  simp only [inpM, le_refl, dite_true, one_mul, forward_input]
+  change _ * Real.tanh (oneStepRow y η 3 (Fin.init e) 0) = _
+  rw [initial_rows y η (Fin.init e) 0 (by norm_num)]
+  rfl
+
+private lemma forward_direction_stage (y η : ℝ) {m : ℕ} (hm : 3 < m) (e : Fin m → ℝ) :
+    GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+      m (oneStepParameters y η m) e ⟨3, hm⟩ 1 = (Real.sqrt q)⁻¹ * Real.tanh (e ⟨0, by omega⟩) := by
+  have hs := stG_stage (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1)
+    (K := 12) (show 4 ≤ m by omega) e (3 : Fin 4) 1
+  change GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+    m (oneStepParameters y η m) e ⟨3, hm⟩ 1 = _ at hs
+  rw [hs, forward_direction_base]
+  rfl
+
+/-- Gaussian integration by parts computes the column innovation covariance. -/
+lemma column_stein (s : ℝ) :
+    (∫ w : ℝ × ℝ, w.2 * X s w ∂columnLaw) = s * Real.sqrt beta * D s := by
+  have hi : Integrable (fun w : ℝ × ℝ => w.2 * X s w) columnLaw :=
+    (((memLp_id_gaussianReal (μ := 0) (v := 1) 2).integrable one_le_two).comp_snd γ).mul_bdd
+      (continuous_X s).measurable.aestronglyMeasurable
+      (Filter.Eventually.of_forall fun w => (Real.abs_tanh_lt_one _).le)
+  rw [integral_prod _ hi, D, integral_prod _ (integrable_D s), ← integral_const_mul]
+  apply integral_congr_ae
+  apply Filter.Eventually.of_forall
+  intro z
+  have he : ∀ v : ℝ, X s (z, v) = Real.tanh (z + (s * d z * Real.sqrt beta) * v) := by
+    intro v
+    unfold X u
+    congr 1
+    ring
+  simp_rw [he]
+  rw [gaussian_stein_tanh]
+  have hu : ∀ v : ℝ, u s (z, v) = z + (s * d z * Real.sqrt beta) * v := by
+    intro v
+    dsimp [u]
+    ring
+  simp_rw [hu]
+  rw [integral_const_mul]
+  ring
+
+private lemma updated_same (s : Fin 8) :
+    cls (tMat 1) (tTr 1) s = cls (tMat 1) (tTr 1) 8 ↔ s = 3 := by
+  fin_cases s <;> decide
+
+/-- Instruction eight's transpose coefficient is the negative Stein covariance of its input. -/
+theorem updated_transpose_coefficient (y η : ℝ) :
+    GenX.pg (oneStepParameters y η 9) 2 8 6 =
+      -η * Real.sqrt (y ^ 2 * beta) * D (η * y) := by
+  have hzero : (∫ e : Fin 8 → ℝ, eg e 6 *
+      sg (GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+        8 (oneStepParameters y η 8) e) 1 3 ∂stdPi 8) = 0 := by
+    have he : (fun e : Fin 8 → ℝ => eg e 6 *
+        sg (GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+          8 (oneStepParameters y η 8) e) 1 3) =
+        fun e => (Real.sqrt q)⁻¹ * (e 6 * Real.tanh (e 0)) := by
+      funext e
+      have hd : GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+          8 (oneStepParameters y η 8) e 3 1 = (Real.sqrt q)⁻¹ * Real.tanh (e 0) :=
+        forward_direction_stage y η (by norm_num) e
+      change e 6 * GenX.stG (tMat 1) (tTr 1) (fun _ => 1)
+        (tPhi Real.tanh d (fun f => f - y) η 1) 8 (oneStepParameters y η 8) e 3 1 = _
+      rw [hd]
+      ring
+    rw [he, integral_const_mul,
+      pair_integral (k := 8) 6 0 (by decide) (fun w => w.1 * Real.tanh w.2)
+        (measurable_fst.mul (continuous_tanh'.measurable.comp measurable_snd))]
+    change _ * (∫ w : ℝ × ℝ, w.1 * Real.tanh w.2 ∂(γ.prod γ)) = 0
+    rw [integral_prod_mul (fun x : ℝ => x) Real.tanh]
+    simp
+  rw [pg_star_new (tMat 1) (tTr 1) (fun _ => 1)
+    (tPsi Real.tanh d (fun f => f - y) η 1) (k := 8) (t := 6) (by norm_num) (by norm_num) 2]
+  let S := GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+    8 (oneStepParameters y η 8)
+  change (∫ e : Fin 8 → ℝ, GenX.aRow (tMat 1) (tTr 1) (oneStepParameters y η 8) (S e) (eg e) 6 *
+      inpM (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1) (oneStepParameters y η 8)
+        8 8 (oneStepRow y η 8 e) ∂stdPi 8) -
+    (∑ u : Fin 8, if cls (tMat 1) (tTr 1) u = cls (tMat 1) (tTr 1) 8 then
+      cholRec (cls (tMat 1) (tTr 1))
+        (GenX.gramG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+          8 (oneStepParameters y η 8)) 8 u *
+        ∫ e : Fin 8 → ℝ, GenX.aRow (tMat 1) (tTr 1) (oneStepParameters y η 8) (S e) (eg e) 6 *
+          sg (S e) 1 u ∂stdPi 8 else 0) = _
+  simp only [updated_same, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
+  norm_num only [Fin.coe_ofNat_eq_mod]
+  simp only [aRow_star, S, hzero, mul_zero, sub_zero, updated_query_row]
+  have he : (fun e : Fin 8 → ℝ => eg e 6 * X (-η * |y|) (e 0, e 6)) =
+      fun e => (e 0, e 6).2 * X (-η * |y|) (e 0, e 6) := by
+    funext e
+    rfl
+  change (∫ e : Fin 8 → ℝ, eg e 6 * X (-η * |y|) (e 0, e 6) ∂stdPi 8) = _
+  rw [he, pair_integral (k := 8) 0 6 (by decide) (fun w => w.2 * X (-η * |y|) w)
+    (measurable_snd.mul (continuous_X _).measurable), column_stein,
+    even_absolute_step D D_even, backward_scale]
+  ring
+
+private lemma backward_direction_eight (y η : ℝ) (e : Fin 8 → ℝ) :
+    GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+      8 (oneStepParameters y η 8) e 6 1 =
+      (Real.sqrt (y ^ 2 * beta))⁻¹ * (-y * e 1 * d (H (e 3))) := by
+  have hs := stG_stage (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1)
+    (K := 12) (show 7 ≤ 8 by norm_num) e (6 : Fin 7) 1
+  change GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+    8 (oneStepParameters y η 8) e 6 1 = _ at hs
+  rw [hs, backward_direction]
+  rfl
+
+/-- The normalized instruction-six direction yields exactly the paper's transpose correction. -/
+theorem updated_transpose_correction (y η : ℝ) (e : Fin 8 → ℝ) :
+    GenX.pg (oneStepParameters y η 9) 2 8 6 *
+      GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+        8 (oneStepParameters y η 8) e 6 1 = η * y * D (η * y) * e 1 * d (H (e 3)) := by
+  rw [updated_transpose_coefficient, backward_direction_eight]
+  by_cases hy : y = 0
+  · subst y
+    simp
+  · have hb : Real.sqrt (y ^ 2 * beta) ≠ 0 :=
+      (Real.sqrt_pos.mpr (mul_pos (sq_pos_of_ne_zero hy) beta_pos)).ne'
+    field_simp
+
+private lemma updated_original_variance (y η : ℝ) :
+    GenX.gramG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+      8 (oneStepParameters y η 8) 3 3 = q := by
+  unfold GenX.gramG
+  have he : ∀ e : Fin 8 → ℝ,
+      inpM (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1) (oneStepParameters y η 8)
+        8 3 (oneStepRow y η 8 e) = Real.tanh (e 0) := by
+    intro e
+    simp only [inpM, show 3 ≤ 8 by norm_num, dite_true, one_mul, forward_input]
+    change Real.tanh (oneStepRow y η 8 e 0) = _
+    rw [initial_rows y η e 0 (by norm_num)]
+  simp only [he, ← sq]
+  exact integral_stdPi_coord 0 (continuous_tanh'.measurable.pow_const 2)
+
+/-- The second forward use has the canonical two-dimensional Cholesky coefficients. -/
+theorem updated_forward_cholesky (y η : ℝ) :
+    GenX.pg (oneStepParameters y η 9) 0 8 3 = C (η * y) / Real.sqrt q ∧
+    GenX.pg (oneStepParameters y η 9) 0 8 8 = Real.sqrt (Q (η * y) - C (η * y) ^ 2 / q) := by
+  let Γ := GenX.gramG (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) 8 (oneStepParameters y η 8)
+  have hΓ33 : Γ 3 3 = q := updated_original_variance y η
+  have hΓ83 : Γ 8 3 = C (η * y) := (updated_forward_gram y η).2
+  have hΓ88 : Γ 8 8 = Q (η * y) := (updated_forward_gram y η).1
+  have hc : cls (tMat 1) (tTr 1) 3 = cls (tMat 1) (tTr 1) 8 := by decide
+  have hp : cholRec (cls (tMat 1) (tTr 1)) Γ 3 3 = Real.sqrt q := by
+    rw [cholRec_diag]
+    simp only [forward_same, ite_false, Finset.sum_const_zero, sub_zero]
+    rw [hΓ33]
+  have h83 : cholRec (cls (tMat 1) (tTr 1)) Γ 8 3 = C (η * y) / Real.sqrt q := by
+    rw [cholRec_lt_same _ _ (by norm_num) hc]
+    have hne : ∀ s : Fin 3, cls (tMat 1) (tTr 1) s ≠ cls (tMat 1) (tTr 1) 8 := by
+      intro s h
+      exact forward_same s (h.trans hc.symm)
+    simp only [hne, ite_false, Finset.sum_const_zero, sub_zero, hp]
+    rw [hΓ83]
+  constructor
+  · rw [pg_star_new (tMat 1) (tTr 1) (fun _ => 1)
+      (tPsi Real.tanh d (fun f => f - y) η 1) (k := 8) (t := 3) (by norm_num) (by norm_num) 0]
+    exact h83
+  · rw [pg_star_new (tMat 1) (tTr 1) (fun _ => 1)
+      (tPsi Real.tanh d (fun f => f - y) η 1) (k := 8) (t := 8) (by norm_num) (by norm_num) 0]
+    change cholRec (cls (tMat 1) (tTr 1)) Γ 8 8 = _
+    rw [cholRec_diag]
+    simp only [updated_same, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
+    norm_num only [Fin.coe_ofNat_eq_mod]
+    rw [h83, hΓ88, div_pow, Real.sq_sqrt q_pos.le]
+
+private lemma forward_revelation (y η : ℝ) {m : ℕ} (S : Fin m → Fin 2 → ℝ) (e : ℕ → ℝ) :
+    GenX.gamRow (tMat 1) (tTr 1) (oneStepParameters y η 9) S e 3 = e 3 := by
+  have ho : ∀ s : Fin 3, cls (tMat 1) (tTr 1) s ≠ oppClass (tMat 1) (tTr 1) 3 := by
+    intro s
+    fin_cases s <;> decide
+  simp only [GenX.gamRow, aRow_star, ho, ite_false, Finset.sum_const_zero, add_zero]
+  rw [pg_thetaStarGM_stage (tMat 1) (tTr 1) (fun _ => 1)
+    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1)
+    (show 4 ≤ 9 by norm_num) 3 (by norm_num) (by norm_num), forward_inverse,
+    forward_pivot y η (m := 9) (by norm_num)]
+  exact inv_mul_cancel_left₀ (Real.sqrt_pos.mpr q_pos).ne' _
+
+/-- Instruction eight has the paper's Gaussian part and exactly its transpose correction. -/
+lemma updated_forward_row (y η : ℝ) (e : Fin 9 → ℝ) :
+    oneStepRow y η 9 e 8 = G (η * y) (e 3, e 8) + η * y * D (η * y) * e 1 * d (H (e 3)) := by
+  change GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+    9 (oneStepParameters y η 9) e (Fin.last 8) 0 = _
+  rw [Identification.state_last]
+  let S := GenX.stG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh d (fun f => f - y) η 1)
+    8 (oneStepParameters y η 8) (Fin.init e)
+  change GenX.newG (tMat 1) (tTr 1) (oneStepParameters y η 9) S (eg e) = _
+  have ho : ∀ s : Fin 8, cls (tMat 1) (tTr 1) s = oppClass (tMat 1) (tTr 1) 8 ↔ s = 6 := by
+    intro s
+    fin_cases s <;> decide
+  simp only [GenX.newG, updated_same, ho, Finset.sum_ite_eq', Finset.mem_univ, ite_true,
+    aRow_star]
+  norm_num only [Fin.coe_ofNat_eq_mod]
+  have hc : GenX.pg (oneStepParameters y η 9) 2 8 6 * sg S 1 6 =
+      η * y * D (η * y) * e 1 * d (H (e 3)) := updated_transpose_correction y η (Fin.init e)
+  rw [forward_revelation, (updated_forward_cholesky y η).1, (updated_forward_cholesky y η).2, hc]
+  change C (η * y) / Real.sqrt q * e 3 +
+    Real.sqrt (Q (η * y) - C (η * y) ^ 2 / q) * e 8 + _ = _
+  have hq : Real.sqrt q ≠ 0 := (Real.sqrt_pos.mpr q_pos).ne'
+  have hdiv : C (η * y) / Real.sqrt q = C (η * y) / q * Real.sqrt q := by
+    apply (div_eq_iff hq).mpr
+    calc
+      C (η * y) = C (η * y) / q * q := (div_mul_cancel₀ _ q_pos.ne').symm
+      _ = C (η * y) / q * (Real.sqrt q ^ 2) :=
+        congrArg (fun a => C (η * y) / q * a) (Real.sq_sqrt q_pos.le).symm
+      _ = (C (η * y) / q * Real.sqrt q) * Real.sqrt q := by ring
+  unfold G H
+  rw [hdiv]
+  ring
+private lemma triple_integral (f : (ℝ × ℝ) × ℝ → ℝ) (hf : Measurable f) :
+    (∫ e : Fin 9 → ℝ, f ((e 3, e 8), e 1) ∂stdPi 9) = ∫ w, f w ∂rowLaw := by
+  let pick : Fin 3 → Fin 9 := ![3, 8, 1]
+  have hinj : Function.Injective pick := by
+    intro i j h
+    fin_cases i <;> fin_cases j <;> norm_num [pick] at *
+  have hind : iIndepFun (fun i (e : Fin 9 → ℝ) => e i) (stdPi 9) :=
+    iIndepFun_pi (X := fun _ (x : ℝ) => x) (fun _ => aemeasurable_id)
+  have hselect : MeasurePreserving (fun e : Fin 9 → ℝ => fun i : Fin 3 => e (pick i))
+      (stdPi 9) (stdPi 3) := by
+    refine ⟨measurable_pi_iff.mpr (fun i => measurable_pi_apply _), ?_⟩
+    rw [(iIndepFun_iff_map_fun_eq_pi_map
+      (fun i : Fin 3 => (measurable_pi_apply (pick i)).aemeasurable)).mp (hind.precomp hinj)]
+    change Measure.pi (fun i : Fin 3 => (stdPi 9).map (fun e => e (pick i))) = _
+    congr 1
+    funext i
+    exact map_coord (pick i)
+  have hsplit := (Measure.measurePreserving_swap (μ := γ) (ν := stdPi 2)).comp
+    (measurePreserving_piFinSuccAbove (fun _ : Fin 3 => γ) (Fin.last 2))
+  have hprod := ((measurePreserving_piFinTwo (fun _ : Fin 2 => γ)).prod
+    (MeasurePreserving.id γ)).comp hsplit
+  have ht := hprod.comp hselect
+  change MeasurePreserving (fun e : Fin 9 → ℝ => ((e 3, e 8), e 1)) (stdPi 9) rowLaw at ht
+  rw [← ht.map_eq]
+  exact (integral_map ht.measurable.aemeasurable hf.aestronglyMeasurable).symm
+
+/-- The literal program's output is the closed one-step Gaussian law. -/
+theorem programOutput_eq_F (y η : ℝ) : programOutput y η = F (η * y) := by
+  let f : (ℝ × ℝ) × ℝ → ℝ := fun w =>
+    (w.2 + η * y * Real.tanh (H w.1.1)) * Real.tanh (Hplus (η * y) w)
+  have hf : Measurable f :=
+    ((measurable_snd.add (measurable_const.mul
+      (continuous_tanh'.measurable.comp (continuous_H.measurable.comp
+        (measurable_fst.comp measurable_fst))))).mul
+      (continuous_tanh'.measurable.comp (continuous_Hplus (η * y)).measurable))
+  change (∫ e, tPsi Real.tanh d (fun f => f - y) η 1 9
+    (fun c : Fin 9 => GenX.pg (oneStepParameters y η 9) 4 c c) (oneStepRow y η 9 e) ∂stdPi 9) = _
+  have he : ∀ e : Fin 9 → ℝ, tPsi Real.tanh d (fun f => f - y) η 1 9
+      (fun c : Fin 9 => GenX.pg (oneStepParameters y η 9) 4 c c) (oneStepRow y η 9 e) =
+      f ((e 3, e 8), e 1) := by
+    intro e
+    rw [updated_output_moment]
+    change (oneStepRow y η 9 e 1 - η * (GenX.pg (oneStepParameters y η 9) 4 4 4 - y) *
+      Real.tanh (oneStepRow y η 9 e 3)) *
+      Real.tanh (oneStepRow y η 9 e 8 - η * GenX.pg (oneStepParameters y η 9) 4 7 7 *
+        ((GenX.pg (oneStepParameters y η 9) 4 4 4 - y) *
+          oneStepRow y η 9 e 1 * d (oneStepRow y η 9 e 3))) = _
+    have h3 : oneStepRow y η 9 e 3 = H (e 3) := initial_forward_row y η (by norm_num) e
+    rw [initial_rows y η e 1 (by norm_num), h3, initial_output_zero y η (m := 9) (by norm_num),
+      forward_covariance y η (m := 9) (by norm_num), updated_forward_row]
+    dsimp only [f, Hplus, J]
+    congr 1
+    · ring
+    · congr 1
+      ring
+  simp_rw [he]
+  exact triple_integral f hf
+
+end TensorEngine.LearningRateTransfer.Instance
+
+#print axioms TensorEngine.LearningRateTransfer.Instance.programOutput_eq_F

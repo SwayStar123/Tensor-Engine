@@ -57,6 +57,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 60 | moonshots lead (local): tasks 53–57 and the gpt-6-pro proofs, formalised with local sol |
 | 61 | integration train 7, moonshots: #76–#79, #81, #83, #86, #88, #89, #92 |
 | 62 | integration train 8, engine: #74, #82, #91, #99, #84, #70, #103, #40, #41 |
+| 63 | integration train 9, moonshots 2: #90, #93, #97, #94, #95, #96, #98, #101, #102 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 

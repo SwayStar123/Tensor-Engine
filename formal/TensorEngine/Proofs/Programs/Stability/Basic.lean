@@ -45,6 +45,15 @@ lemma avg_mul_sq_le {n : ℕ} (a b : Fin n → ℝ) : ((∑ i, a i * b i) / n) ^
   rw [div_pow, div_mul_div_comm, ← sq]
   exact div_le_div_of_nonneg_right (sum_mul_sq_le_sq_mul_sq _ _ _) (sq_nonneg _)
 
+/-- A matrix with Frobenius norm ≤ C has operator norm ≤ C (Cauchy–Schwarz on every row). -/
+lemma opNormLe_of_sum_sq_le {n : ℕ} {A : Fin n → Fin n → ℝ} {C : ℝ} (h : ∑ i, ∑ j, A i j ^ 2 ≤ C ^ 2) :
+    OpNormLe A C := by
+  intro v
+  calc ∑ i, (∑ j, A i j * v j) ^ 2 ≤ ∑ i, (∑ j, A i j ^ 2) * ∑ j, v j ^ 2 :=
+        sum_le_sum fun i _ => sum_mul_sq_le_sq_mul_sq univ (A i) v
+    _ = (∑ i, ∑ j, A i j ^ 2) * ∑ j, v j ^ 2 := by rw [← sum_mul]
+    _ ≤ C ^ 2 * ∑ j, v j ^ 2 := mul_le_mul_of_nonneg_right h (sum_nonneg fun _ _ => sq_nonneg _)
+
 /-- An operator-norm bound passes to the transpose: ‖Aᵀ‖ = ‖A‖. -/
 lemma opNormLe_transpose {n : ℕ} {A : Fin n → Fin n → ℝ} {C : ℝ} (h : OpNormLe A C) :
     OpNormLe (fun i j => A j i) C := by

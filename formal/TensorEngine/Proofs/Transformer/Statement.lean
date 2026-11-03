@@ -4,7 +4,6 @@
    a base lr η₀ at the witness for every group but W_Q / W_K (γ_A only when H ≥ 1) (`FeatureLearningStatement`,
    `transformer_adam_feature_learning`), (G3) W_Q / W_K and the attention pattern do not move at step 1
    (`QKStep1Statement`, `transformer_adam_qk_step1_law`). The witness: `Witness.lean`. -/
-import TensorEngine.Proofs.Programs.Stability.Defs
 import TensorEngine.Proofs.Transformer.Net
 import TensorEngine.Proofs.Transformer.Witness
 

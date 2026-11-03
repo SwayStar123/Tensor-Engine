@@ -37,6 +37,38 @@
 - **A softmax router's starvation from its gradient's support (2026-11-02).** `route.carried_selections` keeps a selection
   through an op the loss is invariant to (`Primitive.local_along`): raw top-k weights leave the router dense (findings
   2026-11-02).
+- **Integration train 7 (2026-11-02).** #76, #89 (CLT), #77, #81 (block depth two), #78, #79, #86, #88 (VarDim real
+  ratios), #83, #92 with its base `cl-astra-53` (lr transfer) landed together: stacks adapted to train 6's Programs API,
+  one copy of the helpers they shared or re-proved, astra-53's dead code and dominated headlines removed, the SP
+  selection contrast states its selectors are the least / greatest measurable argmins (finding vs `thm:std-noHP`).
+- **LR transfer: argmin sets, crossings, non-collapse (2026-11-02).** Claims `tanh_argmin_set_transfer` (no
+  uniqueness, every T, t ≤ T), `tanh_crossing_zero_stability` (endpoint convergence suffices),
+  `tanh_horizon_noncollapse` (slope tyK at η = 0 at every horizon, from a finite-width η^{3/2} expansion on an init
+  event of probability ≥ 1/2 plus prefix consistency of the limit), `tanh_one_step_noncollapse` (optimum 1/K ± O(|y|)).
+- **Task 53 instance (2026-11-01).** `tanh_one_step_lr_transfer` (area LrTransfer): unconditional one-step lr
+  transfer for the executed Gaussian tanh MLP at y = 1/512, instantiating `tanh_argmin_transfer`;
+  `test_learning_rate_transfer_instance.py` checks the engine's μP SGD rules execute that network.
+- **TP limit at real base sizes (2026-11-02).** A growing dim's base size may be any positive real, so `LimitModel` runs
+  irrational ratios; transposed-then-forward reuse (`shared=`) already worked (`tests/test_tp_transpose_reuse.py`).
+- **Task 56 real-ratio limit (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: for Lipschitz
+  moment-free programs and Lipschitz tests the class average converges to E ψ(Z_ρ) under the real-ratio Z_VarDim
+  recursion (`netsor_master_vardim_real_lipschitz`, claim `cdc_master_real_ratios`): the limit exists via the exact
+  `VardimReal.execute` ↔ `Blocks.bvars` bridge, commensurate limits equal the recursion at their profiles, and
+  ρ ↦ E ψ(Z_ρ) is continuous through rank changes. The Lean witness limit (`tanh_real_ratio_limit`) is proved positive
+  and ratio-dependent. The engine test runs the three-instruction program as an engine graph through `LimitModel` at
+  base sizes (√2, 1) and (1, 1) against a Python transcription of the claim's recursion at each ratio, both classes.
+- **Task 54 round 4: symmetric block-depth-two separation (2026-11-01).** The α=½ true first-order
+  term `|halfSecondLinear|` is ≥2⁻¹⁴c₀²η₀ with probability →1 on the matched n=L⁴ family, so the α=½ relative gap →0;
+  `secondSGD_depth_scale_separation` now compares relative gaps on both sides.
+- **Task 55, history and singular kernels (2026-11-02).** `netsor_clt` (history statistics of used-once NETSOR
+  programs, via `conditional_lyapunov_clt`), singular Gram kernels for C² maps (heat equation along the PSD cone); the
+  single-input stack is now the k = 1 case. Checked against the executed residual stack.
+- **Task 55, Gram CLT (2026-11-02).** Multi-input Gram fluctuations of layered programs jointly with the next layer's
+  statistics (`layered_gram_statistic_joint_clt`; MLP instance `mlp_gram_statistic_joint_clt`), from the Gaussian density,
+  the covariance gradient of a Gaussian mean and a vector delta method. Checked against the executed two-input MLP.
+- **Task 55 round 4 (2026-11-01).** One depth-l joint energy/next-statistic CLT (`layered_joint_energy_statistic_clt`;
+  the two-layer theorem is its l = 1 instance) replaces the TwoStage / TwoLayer* stacks. Claim evaluators for the
+  layered recursions, checked against the executed `GraphModel`'s seed variances and cross covariance.
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
