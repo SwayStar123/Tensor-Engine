@@ -48,10 +48,14 @@ PL_WITNESS_MOMENTS = Claim(
     terms=(),
     lean_identity="""
 ∀ R : ℝ,
-  VardimReal.PLProgram VardimReal.swigluSpec 5 2 1 ∧ (∀ L, ¬ VardimReal.LipschitzProgram VardimReal.swigluSpec 5 L) ∧
+  VardimReal.PLProgram VardimReal.swigluSpec 5 2 1 ∧
+  (∀ L, ¬ VardimReal.LipschitzProgram VardimReal.swigluSpec 5 L) ∧
+  VardimReal.swigluSpec.mat 3 = VardimReal.swigluSpec.mat 0 ∧ VardimReal.swigluSpec.tr 3 = true ∧
+  VardimReal.swigluSpec.mat 4 = VardimReal.swigluSpec.mat 0 ∧ VardimReal.swigluSpec.tr 4 = false ∧
   VardimReal.LipschitzProgram VardimReal.reluGramSpec 2 1 ∧ VardimReal.Balanced (fun _ : Bool => (1 : ℕ)) 1 1 ∧
   (∃ M : ℕ → ℕ → ℝ, ∀ (N : Bool → ℕ) (ν : ℝ), VardimReal.Balanced N R ν → ∀ k < 5, ∀ q : ℕ,
-    Integrable (fun W => VardimReal.empMoment VardimReal.swigluSpec N W k q) (VardimReal.law VardimReal.swigluSpec N) ∧
+    Integrable (fun W => VardimReal.empMoment VardimReal.swigluSpec N W k q)
+      (VardimReal.law VardimReal.swigluSpec N) ∧
       ∫ W, VardimReal.empMoment VardimReal.swigluSpec N W k q ∂VardimReal.law VardimReal.swigluSpec N ≤ M k q) ∧
   (∃ M : ℕ → ℕ → ℝ, ∀ (N : Unit → ℕ) (ν : ℝ), VardimReal.Balanced N R ν → ∀ k < 2, ∀ q : ℕ,
     Integrable (fun W => VardimReal.empMoment VardimReal.reluGramSpec N W k q)

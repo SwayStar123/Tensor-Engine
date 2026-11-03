@@ -177,7 +177,8 @@ variable {S} in
 theorem LipschitzProgram.continuous {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) :
     ∀ k < T, Continuous (fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) := by
   intro k hk
-  have hl : LipschitzWith ⟨L * k, mul_nonneg P.L_nonneg k.cast_nonneg⟩ (fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) := by
+  have hl : LipschitzWith ⟨L * k, mul_nonneg P.L_nonneg k.cast_nonneg⟩
+      (fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) := by
     apply LipschitzWith.of_dist_le_mul
     intro u v
     have hh : ∑ j, |u j - v j| ≤ (k : ℝ) * dist u v := by
