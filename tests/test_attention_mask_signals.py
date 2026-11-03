@@ -34,8 +34,8 @@ with the calibration values as means, 7.9e-6 with the pins' unconditional rates.
 bounded below percent level: read as means, those parts' calibration entries give up to 3.6e-2 (an upper estimate: an
 exact zero's noise read as signal), and a nonzero part the calibration passed fails with probability up to
 `_open_level` (1.0-1.6%). A d or r pin tolerates Z sqrt(2) sd around its own noisy value, so at the budget's edge it
-accepts up to 2.15 sd more degradation than the budget check (`causal_4q_6k` W_q: r >= 0.717 against 0.743); the budget
-bound alone fails pinned edge cells on the test block (cross_4q_6k's W_q, z 5.59).
+accepts 2.15 sd more degradation than the budget check (`causal_4q_6k` W_q, 0.25 sd inside the edge: 2.40 sd, r >=
+0.717 against 0.743); the budget bound alone fails pinned edge cells on the test block (cross_4q_6k's W_q, z 5.59).
 """
 import functools
 from types import SimpleNamespace
