@@ -4,10 +4,11 @@
 from __future__ import annotations
 
 import contextlib
+from contextlib import ExitStack
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from .claims.core import claim_reads, claim_terms_used, claims_used, log_claim_reads, regimes_active
+from .claims.core import claim_reads, claim_terms_used, claims_used, log_claim_reads, reads_active, regimes_active
 from .exponents import exact_key
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS
@@ -45,7 +46,8 @@ def _pooled_logs(logs: "Logs") -> "Logs":
     """``logs``, shared between equal ones (claims by identity, the terms read by exact value)."""
     key = (tuple(map(id, logs.claims)),
            tuple((name, tuple((index, exact_key(out)) for index, out in read)) for name, read in logs.claim_terms),
-           tuple((id(claim), tuple((name, exact_key(v)) for name, v in inputs)) for claim, inputs in logs.reads),
+           None if logs.reads is None else tuple((id(claim), tuple((name, exact_key(v)) for name, v in inputs))
+                                                  for claim, inputs in logs.reads),
            logs.branches)
     return _pooled(key, logs)
 
@@ -113,10 +115,12 @@ class Logs:
     """The claim reads and rule branches a computation logged (`recorded`), replayed where it is skipped."""
     claims: tuple
     claim_terms: tuple
-    reads: tuple
+    reads: tuple | None     # the readings with their inputs, kept only inside a `claim_reads` block
     branches: frozenset
 
     def replay(self) -> None:
+        if self.reads is None and reads_active():
+            raise RuntimeError("replaying a computation recorded outside `claim_reads` inside one would drop its readings")
         log_claim_reads(self.claims, self.claim_terms, self.reads)
         semantics.record_taken(self.branches)
 
@@ -124,14 +128,18 @@ class Logs:
 def recorded(compute):
     """``compute()`` and its `Logs`; its claim reads also reach the enclosing logs (its branches reach every
     recording)."""
-    claims, claim_terms, reads = [], [], []
+    claims, claim_terms, reads = [], [], None
     try:
-        with (claims_used() as claims, claim_terms_used() as claim_terms, claim_reads() as reads,
-              semantics.record_branches() as branches):
+        with ExitStack() as stack:
+            claims = stack.enter_context(claims_used())
+            claim_terms = stack.enter_context(claim_terms_used())
+            reads = stack.enter_context(claim_reads()) if reads_active() else None
+            branches = stack.enter_context(semantics.record_branches())
             result = compute()
     finally:
         log_claim_reads(claims, claim_terms, reads)
-    return result, Logs(tuple(claims), tuple(claim_terms), tuple(reads), frozenset(branches))
+    return result, Logs(tuple(claims), tuple(claim_terms), None if reads is None else tuple(reads),
+                        frozenset(branches))
 
 
 @dataclass(frozen=True)
@@ -171,8 +179,9 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
            tuple(exact_key(change[t][c]) for t in op.inputs for c in CHANGE_CHANNELS),
            param_key(live), param_key(frozen))
     entries = memo.setdefault(key, [])
+    keeping = reads_active()
     for entry in entries:
-        if entry.holds(ctx):
+        if (entry.logs.reads is not None or not keeping) and entry.holds(ctx):
             return entry.replay(ctx)
     view = _View(ctx)
     try:

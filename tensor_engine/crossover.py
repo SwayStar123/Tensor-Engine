@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .assumptions import Stated
-from .exponents import ONE, Mono
+from .exponents import Mono
 
 UNIT_CROSSOVER_CONSTANT = Stated(
     "unit crossover constant",
@@ -102,7 +102,7 @@ def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: dict[str, B
     """(base, crossover, constant, conservative) of leading term j over dropped term k, or None where no count fixed
     along ``ray`` sets it."""
     lead, drop = dict(claim.terms[j]), dict(claim.terms[k])
-    diff = {name: lead.get(name, 0) - drop.get(name, 0) for name in lead.keys() | drop.keys()}
+    diff = {name: lead.get(name, 0) - drop.get(name, 0) for name in sorted(lead.keys() | drop.keys())}
     diff = {name: c for name, c in diff.items() if c}
     read = {name: counts[name] if name in counts and counts[name].reads(inputs[name])
             else BaseCount(f"{claim.name}'s {name} (no base count from its primitive)", inputs[name], None)

@@ -3635,7 +3635,8 @@ class _Builder:
                 out_per_group = self.dim(*(m[n.target].out_channels // m[n.target].groups for m in self.modules))
                 grouped = self.g.grouped_conv(x.tensor, groups, out_per_group, inp, kernel, name,
                                               zero_init=self.is_zero(name),
-                                              uses=self.parameter_uses(n.name, feature_axis=1))
+                                              uses=self.parameter_uses(n.name, feature_axis=1),
+                                              base_uses=self.use_counts(n.name, feature_axis=1)[0])
                 self.traced.storage_member_dims[name] = (groups, out_per_group)
                 # The module exposes the merged channel layout, but both engine tensors are the same FX value:
                 # RMS measurements are invariant to this reshape and must cover the parameter-producing tensor too.

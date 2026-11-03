@@ -27,10 +27,11 @@ SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of e
 MIN_WIDTHS = 2
 ARMS = ("sp", "mup", "engine")
 QUANTITIES = ("forward", "delta")
-# PROTOCOL 1a.1 (change log 2026-11-03): one step's tokens (TRACE_BATCH x SEQ, the sign law's use count) and the
-# vocabulary (the head's fixed fan-out) set the logits' and streams' crossovers; these put every gated width above them
-VOCAB = 320
-SEQ = 128
+# PROTOCOL 1a.1 (change log 2026-11-03, crossovers): one step's tokens (TRACE_BATCH x SEQ, the sign law's use count)
+# and the vocabulary (the head's fixed fan-out) set the changes' minimum widths; the largest (SEQ a power of two) that
+# leave every gated quantity of both models MIN_WIDTHS widths at or above them
+VOCAB = 109
+SEQ = 16
 
 
 def _config(args, arch, arm, width, seed, widths):

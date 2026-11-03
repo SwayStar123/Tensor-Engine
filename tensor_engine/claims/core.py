@@ -70,10 +70,15 @@ def claim_reads():
         _READS.reset(token)
 
 
+def reads_active() -> bool:
+    """Whether a `claim_reads` block is open: a recorded rule call must keep its readings for replay inside it."""
+    return _READS.get() is not None
+
+
 def log_claim_reads(used, terms, inputs) -> None:
     """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used`,
     `claim_terms_used` and `claim_reads` blocks."""
-    for log, reads in ((_USED.get(), used), (_TERMS_USED.get(), terms), (_READS.get(), inputs)):
+    for log, reads in ((_USED.get(), used), (_TERMS_USED.get(), terms), (_READS.get(), inputs or ())):
         if log is not None:
             log.extend(reads)
 

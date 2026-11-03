@@ -269,6 +269,39 @@ def test_coord_compares_a_quantity_whose_violations_hold_along_width():
     assert all(row["undetermined"] is None for row in _criteria("mup", derivation).values())
 
 
+def test_coord_compares_a_crossover_row_over_the_widths_above_its_derived_minimum_width():
+    """The logits' and stream's changes rest on Adam's sign law (crossing at (pi/2) x the uses per step, TRACE_BATCH x
+    SEQ) and the head's propagation split (crossing at the vocabulary): each row is compared over the widths at or above
+    its largest `Crossover.min_ratio`; the init scales rest on none and use every width."""
+    derivation = _derivation("mup")[1]
+    crossing = derivation.crossovers_along("width")
+    claims = {(c.claim, c.base[0].base) for c in crossing["delta", "out.weight"] if c.tensor == "out.weight"}
+    assert claims == {("sign_update_coherence", arms.TRACE_BATCH * coord.SEQ), ("propagation_split", coord.VOCAB)}
+    for key, row in _criteria("mup", derivation).items():
+        lows = [c.min_ratio(coord.SLOPE_TOLERANCE) for c in crossing.get(key, ())]
+        if key[0] == "forward":
+            assert not lows and row["min_width"] is None and row["compared_widths"] == [128, 256, 512]
+        else:
+            assert row["min_width"] == pytest.approx(128 * max(lows))
+            assert row["compared_widths"] == [w for w in (128, 256, 512) if w >= 128 * max(lows)]
+            # the head's propagation split (7/3 x 109) binds the logits; the hidden sign laws (7/3 x (pi/2) x 32) the stream
+            assert row["compared_widths"] == ([256, 512] if key[1] == "out.weight" else [128, 256, 512])
+        assert row["undetermined"] is None and row["measured"] == pytest.approx(1.0) and row["passed"] is False
+
+
+def test_coord_reads_a_row_below_its_minimum_width_as_undetermined(monkeypatch):
+    """At 128 positions per sequence the sign law's minimum width (7/3 x (pi/2) x 256 uses at the base width 128, 938)
+    exceeds every measured width: the changes are undetermined, the init scales still compared."""
+    monkeypatch.setattr(coord, "SEQ", 128)
+    rows = _criteria("mup", _derivation("mup")[1])
+    for name in ("blocks.stream", "out.weight"):
+        row = rows["delta", name]
+        assert row["undetermined"].startswith("0 measured widths reach its minimum width 938 (fewer than 2)")
+        assert "sign_update_coherence" in row["undetermined"] and row["predicted"] is None and row["passed"] is False
+        assert row["measured"] == pytest.approx(1.0)
+        assert rows["forward", name]["undetermined"] is None
+
+
 def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():
     """An unconverged evaluation (DeepSeek's SP stream sweep) leaves exponents like n^119205: undetermined, not a crash;
     the other quantities are still compared."""

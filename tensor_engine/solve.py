@@ -3321,34 +3321,42 @@ def _rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assu
     the input and stream closure for changes; the other reads are read off the code, not proved."""
     if not own:
         return {}
+    items = list(dict.fromkeys(item for found in own.values() for item in found))
+    index = {item: i for i, item in enumerate(items)}
+    mask = {key: sum(1 << index[item] for item in found) for key, found in own.items()}   # the items as bit sets
     members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if _in_stream(op)]
     trained = assumptions.gradient_scale == GradientScale.TRAINING
+    reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops]
     fwd, change, grad, param = {}, {}, {}, {}
     while True:
         before = tuple(dict(rests) for rests in (fwd, change, grad, param))
-        for op in graph.ops:
-            out, free = op.output.name, _scale_free(op)
-            fwd[out] = _union(fwd.get(out, ()), own.get(("forward", out), ()),
-                              *(fwd.get(t.name, ()) for i, t in enumerate(op.inputs) if i not in free))
-            change[out] = _union(change.get(out, ()), fwd[out], own.get(("delta", out), ()),
-                                 *(by.get(t.name, ()) for t in op.inputs for by in (fwd, change)))
+        for op, scaled in reads:
+            out = op.output.name
+            fwd[out] = fwd.get(out, 0) | mask.get(("forward", out), 0)
+            for name in scaled:
+                fwd[out] |= fwd.get(name, 0)
+            change[out] = change.get(out, 0) | fwd[out] | mask.get(("delta", out), 0)
+            for t in op.inputs:
+                change[out] |= fwd.get(t.name, 0) | change.get(t.name, 0)
         for op in graph.ops:
             out = op.output.name
-            scales = (fwd, change) if trained else (fwd,)
-            acts = [by.get(t.name, ()) for t in op.inputs for by in scales]
-            if op.param is not None:
-                param[op.param.name] = _union(param.get(op.param.name, ()), grad.get(out, ()), *acts)
+            acts = 0
             for t in op.inputs:
-                grad[t.name] = _union(grad.get(t.name, ()), grad.get(out, ()), fwd.get(out, ()), *acts)
+                acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
+            if op.param is not None:
+                param[op.param.name] = param.get(op.param.name, 0) | grad.get(out, 0) | acts
+            for t in op.inputs:
+                grad[t.name] = grad.get(t.name, 0) | grad.get(out, 0) | fwd.get(out, 0) | acts
         for rests in (fwd, change, grad):
-            streams: dict[str, tuple] = {}
+            streams: dict[str, int] = {}
             for out, stream in members:
-                streams[stream] = _union(streams.get(stream, ()), rests.get(out, ()))
+                streams[stream] = streams.get(stream, 0) | rests.get(out, 0)
             rests.update({out: streams[stream] for out, stream in members})
         if (fwd, change, grad, param) == before:
             break
-    return {(quantity, name): rests for quantity, by in (("forward", fwd), ("delta", change), ("grad", grad),
-                                                         ("param", param)) for name, rests in by.items() if rests}
+    return {(quantity, name): tuple(item for i, item in enumerate(items) if bits >> i & 1)
+            for quantity, by in (("forward", fwd), ("delta", change), ("grad", grad), ("param", param))
+            for name, bits in by.items() if bits}
 
 
 def _union(*parts: tuple) -> tuple:
