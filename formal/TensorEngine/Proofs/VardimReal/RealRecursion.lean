@@ -85,7 +85,7 @@ def Spec.stage : ℕ → Stage
 def Spec.realRow (T : ℕ) (c : C) (h : EuclideanSpace ℝ (Fin T)) : Fin T → ℝ :=
   fun k => if S.outputClass k = c then S.row (S.stage ρ T).coef (padHats h) T k else 0
 
-/-- E ψ(Z_ρ) for the class-c row of the first T instructions (meaningful for `LipschitzProgram`, positive ρ). -/
+/-- E ψ(Z_ρ) for the class-c row of the first T instructions (meaningful for `PLProgram`, positive ρ). -/
 def Spec.realLimit {T : ℕ} (c : C) (ψ : (Fin T → ℝ) → ℝ) : ℝ :=
   ∫ h, ψ (S.realRow ρ T c h) ∂multivariateGaussian 0 ((S.stage ρ T).hatCov T)
 

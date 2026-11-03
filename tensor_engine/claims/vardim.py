@@ -1,4 +1,4 @@
-"""Checked CDC limits: commensurate rays, and real ratios for Lipschitz moment-free programs.
+"""Checked CDC limits: commensurate rays, and real ratios (moment-free, and with pseudo-Lipschitz moment feedback).
 
 No rule computes from these claims. The graph regressions compare the executed engine and
 its TP calculator with the proved dense-network limits; particle conditioning is numerical.
@@ -14,8 +14,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCRecursionWitness",
     "TensorEngine.Proofs.Blocks.CDCNonlinearWitness",
     "TensorEngine.Proofs.Blocks.CDCBackpropStacked",
-    "TensorEngine.Proofs.VardimReal.Coupled",
-    "TensorEngine.Proofs.VardimReal.RealRecursion",
+    "TensorEngine.Proofs.VardimReal.Plus",
     "TensorEngine.Proofs.Blocks.CDCFrozen",
     "TensorEngine.Proofs.Blocks.CDCMomentWitness",
 )
@@ -248,8 +247,8 @@ CDC_MASTER_COMMENSURATE = Claim(
     statement=(
         "For a scalar CDC program with dimensions m*size(c), positive fixed natural sizes, "
         "jointly pseudo-Lipschitz maps and moment-free inputs, every pseudo-Lipschitz class "
-        "empirical average converges in probability to its test expectation under canonicalClassRow. This is the actual "
-        "embedded limit identified as centered Gaussian hats plus the aspect-ratio-scaled "
+        "empirical average converges in probability to its test expectation under canonicalClassRow. This is the "
+        "actual embedded limit identified as centered Gaussian hats plus the aspect-ratio-scaled "
         "Gram-Schmidt adjoint regression, including singular input Grams. The hats have the "
         "kernel in cdc_gaussian_kernel; cdc_zdot_identification proves the correction. The "
         "representation characterizes the embedded law, not an independently constructed "
@@ -458,25 +457,29 @@ Blocks.blockLimit Blocks.CDC.fourExpansion.blocks 1
 
 CDC_MASTER_REAL_RATIOS = Claim(
     name="cdc_master_real_ratios",
-    used_by=("tp/gaussian.py GaussianMatrix's VarDim limit (rho = n_out / n_in, so t_B and gamma_B), checked at one "
-             "three-instruction program at rho = (sqrt 2, 1) (float 1/sqrt 2) against the claim's evaluator, both "
-             "classes (tests/test_claims_vardim_real.py). No rule consumes this claim."),
+    used_by=("tp/program.py LimitModel's VarDim limit from base sizes (GaussianMatrix rho = n_out / n_in, so t_B "
+             "and gamma_B): its hat variances t_B E[X^2], Gram entries E[x x'] and the energies tp/series.py "
+             "reads as RMS, checked at one three-instruction program at rho = (sqrt 2, 1) (float 1/sqrt 2) and "
+             "(1, 1) against the claim's evaluator on the tanh, energy and cross-moment tests, with a wrong-ratio "
+             "control (tests/test_claims_vardim_real.py). No rule consumes this claim."),
     statement=(
         "For an engine CDC program (VardimReal.execute) whose first T inputs ignore the moments, with "
-        "sigma_k*phi_k(0,.) and the test psi l1-Lipschitz, every width sequence with n_c(m)/m -> rho_c > 0 has its "
+        "sigma_k*phi_k(0,.) l1-Lipschitz and the test psi pseudo-Lipschitz of degree 1 (|psi u - psi v| <= "
+        "L (1 + |u|_inf + |v|_inf) |u - v|_inf, e.g. the energy x^2 and cross moments x_j x_l), every width sequence "
+        "with n_c(m)/m -> rho_c > 0 has its "
         "class-c average of psi converge in probability to E psi(Z_rho) (VardimReal.Spec.realLimit): the real-ratio "
         "Z_VarDim recursion in which instruction k is a MatMul with hat covariance t_B E[X X'] within its oriented "
         "matrix class (t_B = rho_in / rho_source, where source is the original matrix's column class) and "
         "correction coefficients gamma_B^-1 C^+ b (gamma_B = rho_out / rho_in); initial vectors are constants "
         "(sigma_0 phi_0 of the empty history). NOT covered: products of history entries (gating, attention scores) "
-        "and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz maps or tests (e.g. the energy test "
-        "x^2), moment-dependent inputs."
+        "and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz phi of degree >= 1 and tests of "
+        "degree above 1 (netsor_master_vardim_real_pl), moment-dependent inputs (cdc_plus_master_real_ratios)."
     ),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) (ρ : C → ℝ), (∀ c, 0 < ρ c) →
-  ∀ {T : ℕ} {L Lψ : ℝ} (P : VardimReal.LipschitzProgram S T L), 0 ≤ Lψ →
-  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), (∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) →
+  ∀ {T : ℕ} {L Lψ : ℝ} (P : VardimReal.LipschitzProgram S T L),
+  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Limits.PseudoLipschitz ψ Lψ 1 →
   ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
     Programs.CvP (fun m => VardimReal.law S (n m))
       (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ)
@@ -484,12 +487,54 @@ CDC_MASTER_REAL_RATIOS = Claim(
     evaluator=real_ratio_limit,
 )
 
+CDC_PLUS_MASTER_REAL_RATIOS = Claim(
+    name="cdc_plus_master_real_ratios",
+    used_by="No rule consumes this claim; it extends cdc_master_real_ratios to scalar moment feedback.",
+    statement=(
+        "For an engine CDC program (VardimReal.execute) with no external inputs (initial vectors are constants), "
+        "causal scalar moments (moment b averages psi_b(moments < b, history < b) over its class; input k reads "
+        "moments < k), pseudo-Lipschitz moment feedback (VardimReal.FeedbackProgram, no rank hypothesis: each input "
+        "sigma_k*phi_k is VardimReal.InputFeedback, l1-Lipschitz in the history with constant L (1 + |mu|_1 + "
+        "|mu'|_1) and in the moments with weight L (1 + |mu|_1 + |mu'|_1 + |v|_1); each moment map psi_b is "
+        "VardimReal.MomentFeedback, jointly pseudo-Lipschitz of degree 1 in (moments, history)), a test psi "
+        "pseudo-Lipschitz of degree 1 (e.g. the energy x^2) and widths n_c(m)/m -> rho_c > 0: the class average of "
+        "psi converges in probability to E psi(Z_rho) of the program frozen at deterministic scalars alpha "
+        "(VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program "
+        "frozen below b), and every moment b < T converges in probability to alpha_b. Proved members: (1 + mu_a) u_j "
+        "(inputFeedback_one_add_mul), RMSNorm u_j g(mu_b) and LayerNorm (u_j - mu_a) g(mu_b) for g bounded and "
+        "Lipschitz (inputFeedback_scale, inputFeedback_centre_scale; g = 1 / sqrt(max x 0 + eps), eps > 0, by "
+        "invSqrt_abs_le, invSqrt_lipschitz), moments u_j^2, (u_j - mu_a)^2 and sum_j u_j^2 (momentFeedback_coord_sq, "
+        "momentFeedback_centred_sq, momentFeedback_sum_sq), assembled with InputFeedback.const_mul and the .mono "
+        "lemmas. Witness: VardimReal.moment_feedback_real_ratio_instance (VardimReal.feedbackSpec at "
+        "(rho_false, rho_true) = (sqrt 2, 1): moment 1 is the class mean square of Z_0 with limit "
+        "alpha_1 = tanh^2 1, input 2 is moment 1 "
+        "alone, fed through a fresh transposed matrix; the class energy of Z_2 converges in probability to "
+        "(rho_true / rho_false) alpha_1^2 = tanh^4 1 / sqrt 2 > 0). NOT covered: inputs pseudo-Lipschitz in the "
+        "history (e.g. u^2) with feedback (the moment-free case is netsor_master_vardim_real_pl; feedback needs a "
+        "uniform-moment bound for the finite executions), normalisation without eps. The "
+        "feedback of cdc_moment_feedback_witness ((1 + mu) u, mu a mean square) is in the class; that commensurate "
+        "witness is stated on Blocks programs and not re-derived here."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) (ρ : C → ℝ), (∀ c, 0 < ρ c) →
+  ∀ {T : ℕ} {L Lψ : ℝ} (J : VardimReal.FeedbackProgram S T L),
+  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Limits.PseudoLipschitz ψ Lψ 1 →
+  ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
+    Programs.CvP (fun m => VardimReal.law S (n m))
+      (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ)
+      ((S.freeze (S.alpha ρ)).realLimit ρ c ψ) ∧
+    ∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m))
+      (fun m W => VardimReal.moments S (n m) (VardimReal.execute S (n m) W T) b) (S.alpha ρ b)
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
           CDC_CHANNEL_WITNESS, CDC_MASTER_COMMENSURATE, CDC_ZDOT_IDENTIFICATION,
           CDC_PLUS_MASTER_COMMENSURATE, CDC_MOMENT_FEEDBACK_WITNESS, CDC_SILU_UNIVERSALITY_WITNESS,
-          CDC_MASTER_REAL_RATIOS)
+          CDC_MASTER_REAL_RATIOS, CDC_PLUS_MASTER_REAL_RATIOS)
 EXTRA_THEOREMS = (
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",
     "Blocks.RectangularTranspose.deviation_le",
@@ -529,8 +574,16 @@ EXTRA_THEOREMS = (
     "VardimReal.execute_normalize", "VardimReal.execute_eq_natView", "VardimReal.classRows_eq_history",
     "VardimReal.rationalProfile_cvp", "VardimReal.rational_profiles_cvp_cauchy",
     "VardimReal.tanh_real_ratio_instance", "VardimReal.real_ratio_limit_exists",
+    "VardimReal.netsor_master_vardim_real_energy", "VardimReal.netsor_master_vardim_real_cross",
+    "VardimReal.pseudoLipschitz_mul_coord", "VardimReal.moment_feedback_real_ratio_instance",
+    "VardimReal.InputFeedback.mono", "VardimReal.MomentFeedback.mono", "VardimReal.InputFeedback.const_mul",
+    "VardimReal.inputFeedback_one_add_mul", "VardimReal.inputFeedback_mul_bounded", "VardimReal.inputFeedback_scale",
+    "VardimReal.inputFeedback_centre_scale", "VardimReal.invSqrt_abs_le", "VardimReal.invSqrt_lipschitz",
+    "VardimReal.momentFeedback_sq", "VardimReal.momentFeedback_coord_sq", "VardimReal.momentFeedback_centred_sq",
+    "VardimReal.momentFeedback_sum_sq",
+    "VardimReal.L2Tendsto.comp_pl",
     "VardimReal.Spec.profileLimit_eq_realLimit", "VardimReal.integral_canonicalClassRow_eq_realLimit",
-    "VardimReal.Spec.realLimit_continuousAt", "VardimReal.Spec.realLimit_smul", "VardimReal.Spec.stage_posSemidef",
+    "VardimReal.Spec.realLimit_pl_continuousAt", "VardimReal.Spec.realLimit_smul", "VardimReal.Spec.stage_posSemidef",
     "VardimReal.Spec.coef_normal",
     "VardimReal.Identify.gaussian_covariance_solution", "VardimReal.Identify.normalEquations_L2",
     "VardimReal.Identify.psd_sqrt_coupling", "VardimReal.Identify.singular_gaussian_witness",

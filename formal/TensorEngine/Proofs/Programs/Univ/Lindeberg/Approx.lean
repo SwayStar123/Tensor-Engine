@@ -3,7 +3,7 @@
    |ψ u - g u| ≤ δ |L| 2^p (1 + ‖u‖)^p + (|ψ 0| + |L| + |L| 2^p) R⁻¹ (1 + ‖u‖)^(p+2). Mollification (Mathlib's
    `Continuous.exists_contDiff_dist_le_of_forall_mem_ball_dist_le`) followed by a smooth cutoff. -/
 import Mathlib.Analysis.Calculus.BumpFunction.SmoothApprox
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.PseudoLipschitz
 
 open Metric
 

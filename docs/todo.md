@@ -251,9 +251,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Task 56: proved fixed natural CDC sizes, rank-stable class averages, literal iid channel law, every-degree
      smooth iid universality, scalar Gaussian/adjoint-regression representation (rank-stable Gaussian NETSOR+ too), executed rectangular
      ReLU MLP/broadcast-stack forward and transpose-cotangent limits, genuine moment feedback, and nonlinear SiLU
-     universality (`claims/vardim.py`). Real ratios `n_c(m)/m → ρ_c > 0`: limit E ψ(Z_ρ) for Lipschitz moment-free
-     programs and Lipschitz tests (`cdc_master_real_ratios`). Open there: pseudo-Lipschitz φ and tests (needs uniform
-     all-order moment tightness), moment-dependent inputs.
+     universality (`claims/vardim.py`). Real ratios `n_c(m)/m → ρ_c > 0`: limit E ψ(Z_ρ) for Lipschitz programs and
+     degree-1 pseudo-Lipschitz tests (energy x²), with pseudo-Lipschitz moment feedback by freezing (`cdc_master_real_ratios`,
+     `cdc_plus_master_real_ratios`). Done (p7c round D, `claims/vardim_pl.py`):
+     moment-free programs with pseudo-Lipschitz φ of any degree and tests of any degree at real ratios, with
+     convergence in probability and every Lʳ (r ∈ ℕ≥1), continuity in ρ (`netsor_master_vardim_real_pl`;
+     SwiGLU/GEGLU witnesses at (√2, 1)). Open: uniform moments with
+     moment feedback (RMSNorm without ε, degree > 1 tests combined with feedback): `Energy`'s estimates,
+     `continuous_execute` and `Clip`'s defect must carry the moment channel (|μ| bounded on the operator event,
+     W-Lipschitz moments, clipped moment arguments); freezing gives only the frozen program's moments. Inputs with
+     initial arrays. Lʳ for real r (Lyapunov from the natural case; not stated).
      Layered Stiefel: rectangular Gaussian–Stiefel coupling;
      transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

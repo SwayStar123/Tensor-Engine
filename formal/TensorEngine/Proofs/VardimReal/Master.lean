@@ -68,15 +68,15 @@ def Spec.profileLimit [Fintype C] {T : ℕ} {L : ℝ} (P : LipschitzProgram S T 
 
 /-- The large program at the chosen rational profile j converges to its commensurate limit. -/
 theorem rationalProfile_cvp [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) {T : ℕ} {L Lψ : ℝ}
-    (P : LipschitzProgram S T L) (hLψ : 0 ≤ Lψ) (c : C) (ψ : (Fin T → ℝ) → ℝ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) (j : ℕ) :
+    (P : LipschitzProgram S T L) (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ 1)
+    (j : ℕ) :
     CvP (fun m => law S (rationalProfile ρ profileGap j m))
       (fun m W => empiricalAverage S (rationalProfile ρ profileGap j m)
         (execute S (rationalProfile ρ profileGap j m) W T) c ψ) (S.profileLimit P ρ c ψ j) := by
   set S' := S.profileCDC T ρ j
   have hPL : BlockPL S'.blocks := blockPL_of_jointPL (S.normalize_jointPL_φ P) (S.normalize_jointPL_ψ T)
   have hm := netsor_master_vardim_commensurate S' (S.normalize_jointPL_φ P) (S.normalize_jointPL_ψ T)
-    (S.normalize_momentFree T) T c ψ (plx_of_lipschitz hLψ hψ)
+    (S.normalize_momentFree T) T c ψ ⟨Lψ, 1, hψ⟩
   have hdense : CvP (fun m => denseLaw S'.blocks m)
       (fun m W => (∑ q : Fin (m * S'.size c), ψ (classRows S' m T c W q)) / (m * S'.size c : ℕ))
       (S.profileLimit P ρ c ψ j) := by
@@ -97,22 +97,22 @@ theorem rationalProfile_cvp [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
   simp only [hrow] at hdense
   exact cvp_reindex hdense (rationalApproximant_spec ρ hρ (profileGap_pos j)).2.2.2.1
 
-/-- For a program whose first T inputs ignore the moments with σ_k φ_k(0, ·) ℓ¹-Lipschitz, an ℓ¹-Lipschitz test ψ
-    and widths n_c(m) / m → ρ_c > 0, the class average of ψ converges in probability to the limit F of the
-    commensurate limits at the chosen rational profiles of ρ, for every width sequence with these ratios
-    (`Identified` shows F = E ψ(Z_ρ)). -/
+/-- For a program whose first T inputs ignore the moments with σ_k φ_k(0, ·) ℓ¹-Lipschitz, a degree-1
+    pseudo-Lipschitz test ψ and widths n_c(m) / m → ρ_c > 0, the class average of ψ converges in probability to the
+    limit F of the commensurate limits at the chosen rational profiles of ρ, for every width sequence with these
+    ratios (`Identified` shows F = E ψ(Z_ρ)). -/
 theorem real_ratio_limit_exists [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
-    {T : ℕ} {L Lψ : ℝ} (P : LipschitzProgram S T L) (hLψ : 0 ≤ Lψ) (c : C) (ψ : (Fin T → ℝ) → ℝ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) :
+    {T : ℕ} {L Lψ : ℝ} (P : LipschitzProgram S T L) (c : C) (ψ : (Fin T → ℝ) → ℝ)
+    (hψ : Limits.PseudoLipschitz ψ Lψ 1) :
     ∃ F, Tendsto (S.profileLimit P ρ c ψ) atTop (𝓝 F) ∧
       ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
         CvP (fun m => law S (n m)) (fun m W => empiricalAverage S (n m) (execute S (n m) W T) c ψ) F := by
   have hn : ∀ c, Tendsto (fun m : ℕ => ((⌈ρ c * m⌉₊ : ℕ) : ℝ) / m) atTop (𝓝 (ρ c)) := fun c => by
     simpa only [Function.comp_def] using
       (tendsto_nat_ceil_mul_div_atTop (hρ c).le).comp tendsto_natCast_atTop_atTop
-  obtain ⟨F, hF, -, -, hall⟩ := rational_profiles_cvp_cauchy S ρ (fun m c => ⌈ρ c * m⌉₊) hρ hn P hLψ
+  obtain ⟨F, hF, -, -, hall⟩ := rational_profiles_cvp_cauchy S ρ (fun m c => ⌈ρ c * m⌉₊) hρ hn P
     profileGap profileGap_pos profileGap_le_half profileGap_tendsto c ψ hψ _
-    (rationalProfile_cvp S ρ hρ P hLψ c ψ hψ)
+    (rationalProfile_cvp S ρ hρ P c ψ hψ)
   exact ⟨F, hF, hall⟩
 
 #print axioms rationalProfile_cvp
