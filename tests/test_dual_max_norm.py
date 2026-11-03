@@ -35,8 +35,8 @@ def _packed(parts) -> Graph:
     d, packed = g.dim("d", width=1), g.dim("packed", width=1)
     x = g.input("x", d, encoding="dense")
     total = None
-    for i, part in enumerate(parts):
-        y = g.bias(g.linear(x, d, f"W{i}"), f"b{i}", param_name="bias", param_dims=(packed,), param_slice=part)
+    for i, span in enumerate(parts):
+        y = g.bias(g.linear(x, d, f"W{i}"), f"b{i}", param_name="bias", param_dims=(packed,), param_slice=span)
         total = y if total is None else g.add(total, y, f"sum{i}")
     g.loss(g.linear(total, g.dim("out"), "W_out"))
     return g

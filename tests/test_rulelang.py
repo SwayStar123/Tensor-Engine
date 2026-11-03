@@ -75,7 +75,8 @@ def test_docs_state_the_single_source_count():
     root = TARGET.parents[3]
     ported = len(set().union(*(set(kinds) for kinds in dispatch().values())))
     count = rf"{ported} of (?:the )?{len(PRIMITIVES)}"
-    for path in (root / "README.md", root / "docs/formalization.md", root / "docs/todo.md"):     # done.md: history
+    # not done.md: its dated entries keep the counts of their day
+    for path in (root / "README.md", root / "docs/formalization.md", root / "docs/todo.md"):
         assert re.search(count, path.read_text(encoding="utf-8")), f"stale single-source count in {path}"
 
 # ----- the evaluator --------------------------------------------------------------------------------------------------

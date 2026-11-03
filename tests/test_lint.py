@@ -322,7 +322,7 @@ def test_depth_push_share_is_one_entrys_at_every_depth(branch_scale):
 def _expected_share(op, derivation, how):
     """(each, each_change, init, change) of a stream update's blocks from its claims, with the shared channel's depth sum
     read as ``how``, independently of the rules' evaluation: one block's write and its change, then summed over depth."""
-    forward, delta, assumptions = derivation.forward, derivation.delta, derivation.assumptions
+    forward, delta = derivation.forward, derivation.delta
     stream, depth = forward[op.inputs[0].name], Mono.of(depth=1)
     gain = aligned_gain(depth, how)
     factor = None if not op.has_factor else derivation.factors[op.output.name] if op.factor is None else op.factor

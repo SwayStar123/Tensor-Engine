@@ -361,7 +361,7 @@ def test_sym_size_on_physical_layout_is_metadata_only():
 
 BATCH_NORMS = {"1d_features": (nn.BatchNorm1d, (), "BF"), "1d_positions": (nn.BatchNorm1d, (5,), "BCT"),
                "1d_transposed": (nn.BatchNorm1d, (5,), "BTF"), "2d": (nn.BatchNorm2d, (3, 3), "BCHW"),
-               "3d": (nn.BatchNorm3d, (2, 3, 3), "BCTHW")}     # norm, position sizes, input layout
+               "3d": (nn.BatchNorm3d, (2, 3, 3), "BCDHW")}     # norm, position sizes, input layout
 
 
 @pytest.mark.parametrize("case", BATCH_NORMS)

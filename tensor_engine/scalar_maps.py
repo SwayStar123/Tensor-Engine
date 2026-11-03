@@ -13,6 +13,7 @@ moments: first-step constants still reject (`step_constants`).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -20,6 +21,9 @@ from .assumptions import Stated
 from .graph import Graph, Op, Tensor
 from .primitives import of
 from .provenance import InitProvenance
+
+if TYPE_CHECKING:
+    import torch
 
 GAUSSIAN_SOURCE = Stated(
     "Gaussian scalar-map sources",

@@ -6,6 +6,7 @@ import operator
 import random
 from fractions import Fraction
 
+import numpy
 import pytest
 import torch
 import torch.nn.functional as F
@@ -1658,7 +1659,6 @@ def test_random_control_flow_rejects_in_training_and_traces_in_eval(probability,
 def test_python_and_numpy_random_control_flow_rejects_in_training(draw):
     """FX would bake the draw (a seed-dependent trace with the layer dropped): the guard sees the global Python and
     numpy generators too, and Dynamo rejects the draw."""
-    numpy = pytest.importorskip("numpy")
     uniform = {"python": random.random, "numpy": numpy.random.random}[draw]
 
     class Drop(_RandomBranch):

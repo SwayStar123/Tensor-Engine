@@ -164,7 +164,7 @@ def test_rms_matching_uses_each_stacked_members_shape():
     gradient = torch.randn(members, rows, cols, generator=gen)
     weight = torch.nn.Parameter(torch.zeros_like(gradient))
     weight.grad = gradient.clone()
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), 
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99),
         "params": [weight], "lr": 1.0, "transform": UnitRMS(gamma=gamma),
         "group_ndim": 1, "out_ndim": 1,
     }])

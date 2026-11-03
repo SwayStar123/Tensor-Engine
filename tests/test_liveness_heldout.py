@@ -176,6 +176,7 @@ def test_vit_cls_readout_demands_only_the_cls_position_after_attention(seed):
     queries) only at the CLS position; the CLS token and every weight are live."""
     live, confirm = analyse(ViT, vit_example, {"x": "BTF"}, seed)
     assert live.dead == []
+    # the generated CLS ids input executes at its own extent (1 position), not the default SEQ: SEQ + 1 positions
     for name in ("blocks.1.k.weight", "blocks.1.v.weight", "blocks.0.q.weight", "blocks.0.f2.weight"):
         assert every(live, name, SEQ + 1), name
     for name in ("blocks.1.q.weight", "blocks.1.f1.weight", "gelu_1", "blocks.1.f2.weight", "add_2", "add_3"):
@@ -187,6 +188,7 @@ def test_vit_cls_readout_demands_only_the_cls_position_after_attention(seed):
 def test_vit_mean_pool_readout_demands_every_position(seed):
     live, confirm = analyse(lambda w: ViT(w, "mean"), vit_example, {"x": "BTF"}, seed)
     assert live.dead == []
+    # one CLS position joins the SEQ input positions
     for name in ("blocks.1.q.weight", "blocks.1.k.weight", "blocks.1.f1.weight", "add_3"):
         assert every(live, name, SEQ + 1), name
     confirm()
@@ -247,6 +249,7 @@ def test_registers_are_read_as_keys_but_not_read_out(seed):
     tensors are undemanded, while keys and values cover every position."""
     live, confirm = analyse(RegisterViT, lambda m: (torch.randn(2, SEQ, m.registers.shape[-1]),), {"x": "BTF"}, seed)
     assert live.dead == [] and live.params["registers__0"].all()
+    # the 4 registers join the SEQ input positions
     for name in ("blocks.1.k.weight", "blocks.1.v.weight", "blocks.0.f2.weight", "blocks.0.q.weight"):
         assert every(live, name, SEQ + 4), name
     for name in ("blocks.1.q.weight", "blocks.1.f1.weight", "gelu_1", "blocks.1.f2.weight", "add_2", "add_3"):
