@@ -46,6 +46,7 @@ DROPOUT_FORWARD = Claim(
                "a constant)."),
     terms=((("x", F(1)),), (("x", F(1)), ("ratio", F(1)))),
     counts=(),                          # ratio r^2 = (1 - q) / q is not a count
+    terms_kind="identity",
     lean_identity=PROBABILITY + """
   (q : ℝ) (m x : Ω → ℝ),
   0 < q → q ≤ 1 →

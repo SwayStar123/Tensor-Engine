@@ -138,6 +138,7 @@ def growing(count: Mono | None) -> bool:
 
 # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
 PROBABILITY_WEIGHTS = "probability_weights"
+TERMS_KINDS = ("identity", "bound", "alternatives", "lower")     # `Claim.terms_kind`
 
 
 @dataclass(frozen=True)
@@ -163,10 +164,13 @@ class Claim:
     ``counts``: the exponent arguments that are counts (sizes, numbers of terms), not scales; required, possibly empty,
     of a claim with several terms (None: undeclared, refused). A count fixed along an axis with a base value other than
     1 sets where a dropped term crosses the leading one (`crossover`); the other arguments are read at 1 there.
+    ``terms_kind``: required of a claim with several terms (`TERMS_KINDS`): "identity" (the output's ``power``-th
+    power is a sum of the terms' nonnegative ``power``-th powers, so a dropped term only lowers the local slope),
+    "bound" (a term is only an upper bound, e.g. Cauchy-Schwarz), "alternatives" (a max or min of the terms) or "lower"
+    (a lower bound); only an identity's crossovers are conservative (`crossover`).
     ``power`` and ``term_constants``: how the terms add, read by `crossover` only: the output's ``power``-th power is
     the sum of the terms' ``power``-th powers times ``term_constants`` (power 2: the terms add in squared RMS; None: the
-    constants are fixed only within the identity's bounds, not derived). A claim whose terms are alternatives (a max or
-    min, not a sum) is read as power 2, a smoother crossing than its sharp switch.
+    constants are fixed only within the identity's bounds, not derived).
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -183,6 +187,7 @@ class Claim:
     evaluator: Callable[..., Any] | None = None
     term_indices: tuple[int, ...] = ()
     counts: tuple[str, ...] | None = None
+    terms_kind: str | None = None
     power: int = 2
     term_constants: tuple[float, ...] | None = None
 
@@ -192,6 +197,9 @@ class Claim:
             raise ValueError(f"claim {self.name}: over={self.over!r} is not one of its exponent arguments")
         if self.counts is None and len(self.terms) > 1:
             raise ValueError(f"claim {self.name}: a claim with several terms declares its counts (possibly none)")
+        if len(self.terms) > 1 and self.terms_kind not in TERMS_KINDS:
+            raise ValueError(f"claim {self.name}: a claim with several terms declares its terms_kind, one of "
+                             f"{TERMS_KINDS} (not {self.terms_kind!r})")
         if set(self.counts or ()) - arguments:
             raise ValueError(f"claim {self.name}: counts {sorted(set(self.counts) - arguments)} are not exponent arguments")
         if self.term_constants is not None and len(self.term_constants) != len(self.terms):

@@ -108,6 +108,7 @@ CONVEX_MEAN_PLUS_NOISE = Claim(
                "part does not; sharp weights (sum w^2 ~ 1) would keep the noise (an assumption of the rule)."),
     terms=((("mean", F(1)),), (("noise", F(1)), ("size", F(-1, 2)))),
     counts=("size",),                   # spread weights: sum w^2 ~ 1/n, no constants
+    terms_kind="identity",
     lean_identity="(" + PROBABILITY + """
   (n : ℕ) (w : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ),
   (∀ j, MemLp (ξ j) 2) →

@@ -165,6 +165,7 @@ PROPAGATION_SPLIT = Claim(
             ("share", F(1))),                       # term 1: linear_init_forward's CLT term, x renamed dx
            tuple(("dx" if n == "x" else n, c) for n, c in _linear.LINEAR_INIT_FORWARD.terms[0])),
     counts=("fan_in", "fan_out"),
+    terms_kind="identity",
     # `transpose_reuse_mixed`: k^2 s^2 ((m^2 / p) ms(b) + m ms(e)), the built part b of relative size share (read at 1)
     term_constants=(1.0, 1.0),
     lean_identity=PROBABILITY.replace("Type*", "Type") + """

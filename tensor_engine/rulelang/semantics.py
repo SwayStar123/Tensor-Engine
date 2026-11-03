@@ -31,17 +31,6 @@ def record_branches():
         _recording.pop()
 
 
-@contextlib.contextmanager
-def unrecorded():
-    """Rules evaluated inside record their branches in no enclosing `record_branches` (an analysis, not a use)."""
-    saved = _recording[:]
-    _recording.clear()
-    try:
-        yield
-    finally:
-        _recording[:] = saved
-
-
 def record_taken(taken) -> None:
     """Record arms taken elsewhere (a recorded rule call's, `rule_memo`) in every active `record_branches`."""
     for found in _recording:

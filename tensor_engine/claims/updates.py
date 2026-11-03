@@ -94,6 +94,7 @@ SIGN_UPDATE_COHERENCE = Claim(
                "P_eff (positions over time) is a hypothesis, not proved."),
     terms=((("fan_in", F(1)), ("positions", F(-1, 2))), (("fan_in", F(1, 2)),)),
     counts=("fan_in", "positions"),
+    terms_kind="identity",
     # n^2 mu^2 = (2/pi) n^2 / P_eff exactly; n (1 - mu^2) read as n, an over- not an under-estimate of that term
     term_constants=(2 / math.pi, 1.0),
     lean_identity="(" + PROBABILITY + """
@@ -149,6 +150,7 @@ FLAT_UPDATE_ACTION = Claim(
     terms=((("update", F(1)), ("fan_in", F(1)), ("rank", F(-1, 2)), ("x", F(1))),
            (("update", F(1)), ("fan_in", F(1)), ("cap", F(-1, 2)), ("x", F(1)))),
     counts=("fan_in", "rank", "cap"),   # the rank is min(rank, cap): alternatives, not a sum
+    terms_kind="alternatives",
     lean_identity="""
 ∀ (m n : ℕ) (k : ℝ) (Q : Fin m → Fin n → ℝ) (x : Fin n → ℝ),
   ((∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0) →

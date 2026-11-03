@@ -54,6 +54,7 @@ DEPTHMIX_MEAN = Claim(
                "be as large as the sources (`depthmix_convex_bound`)."),
     terms=((("x", F(1)), ("sources", F(-1, 2))), (("p", F(1)), ("sources", F(-1)))),
     counts=("sources",),                # each part an upper bound: no constants
+    terms_kind="bound",
     lean_identity=PROBABILITY + """
   (m : ℕ) (v : Fin m → Ω → ℝ),
   (∀ s, MemLp (v s) 2) →

@@ -88,6 +88,7 @@ TRANSPOSE_REUSE_ACTION = Claim(
     terms=((("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 2)), ("dx", F(1)), ("factor", F(1))),
            (("sigma", F(1)), ("fan_in", F(1, 2)), ("dx", F(1)), ("factor", F(1)))),
     counts=("fan_in", "fan_out"),
+    terms_kind="identity",
     term_constants=(1.0, 1.0),          # m^2 / p + m (Gaussian W, up to the lower-order m / p)
     lean_identity=PROBABILITY + """
   (m p : ℕ) (k s μ4 : ℝ) (W : Fin p → Fin m → Ω → ℝ) (dy : Fin p → ℝ),

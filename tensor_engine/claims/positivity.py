@@ -52,6 +52,7 @@ NONCANCEL_CORRELATED = Claim(
                "cancellation case this does not cover (see `noncancel_strict_dominance`)."),
     terms=ADD_FORWARD.terms,
     counts=(),
+    terms_kind="lower",
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ) (ρ : ℝ),
   MemLp X 2 → MemLp Y 2 → 0 ≤ ρ →
@@ -411,6 +412,7 @@ LERP_LOWER = Claim(
                "never the attained one (ATTAINS: upper_only)."),
     terms=LERP_FORWARD.terms[:2],
     counts=(),
+    terms_kind="lower",
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ) (w : ℝ),
   MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
@@ -435,6 +437,7 @@ OFFSET_LOWER = Claim(
                "and a mean-dominated X (c = -E[X], Var X small): then only the fluctuation term remains."),
     terms=ADD_FORWARD.terms,
     counts=(),
+    terms_kind="lower",
     lean_identity=PROBABILITY + """
   (X : Ω → ℝ) (c : ℝ),
   MemLp X 2 →

@@ -236,6 +236,7 @@ GRADIENT_NOISE_SCALE = Claim(
                "(eps* ~ B^0: the stability limit), with the boundary at B = B_noise."),
     terms=((), (("noise_scale", F(1)), ("batch", F(-1)))),
     counts=("noise_scale", "batch"),    # B_noise and B count examples
+    terms_kind="identity",
     power=1,
     term_constants=(1.0, 1.0),          # 1 + B_noise / B, exactly
     lean_identity="(" + PROBABILITY + """

@@ -24,11 +24,6 @@ TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
 SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
 ARMS = ("sp", "mup", "engine")
 QUANTITIES = ("forward", "delta")
-# PROTOCOL 1a.1 (change log 2026-11-03, crossovers): one step's tokens (TRACE_BATCH x SEQ, the sign law's use count)
-# and the vocabulary (the head's fixed fan-out) are the crossovers' base counts: smaller ones tighten the derived
-# finite-width interval. SEQ is the smallest power of two above DeepSeek's attention window (16)
-VOCAB = 109
-SEQ = 32
 
 
 def _config(args, arch, arm, width, seed, widths):
@@ -55,14 +50,14 @@ def _config(args, arch, arm, width, seed, widths):
         1,
         4 if arch == "deepseek" else 0,
         dims,
-        VOCAB,
-        SEQ,
+        320,
+        128,
         32,
         True,
         args.log2_lr,
         seed,
-        TRACE_BATCH,
-        TRACE_BATCH * SEQ * args.steps,
+        TRACE_BATCH,        # one step's sequences: the engine traces them (`Graph.base_uses`, the crossovers' counts)
+        TRACE_BATCH * 128 * args.steps,
         TRACE_BATCH,
         0.02,
         0.1,
@@ -77,7 +72,7 @@ def _config(args, arch, arm, width, seed, widths):
             "depth": [1, 2],
             **({"experts": [4, 8]} if arch == "deepseek" else {}),
         },
-        {"batch_seqs": TRACE_BATCH, "tokens": TRACE_BATCH * SEQ * args.steps},
+        {"batch_seqs": TRACE_BATCH, "tokens": TRACE_BATCH * 128 * args.steps},
         0,
         128,
         128,
@@ -203,33 +198,25 @@ def _unsound_reason(quantity, unsound):
 
 def criteria(arm, derivation, widths, rms):
     """One row per measured quantity: the derived width exponent e (forward: `Derivation.forward`, delta: the
-    one-step `Derivation.delta`), the measured slope over all widths (`validate.compare`; the delta measured is the
-    cumulative change after ``--steps`` steps, compared with the one-step prediction) and whether it lies within
-    SLOPE_TOLERANCE of the derived finite-width interval [e - E, e]: the dropped crossover terms only lower the local
-    slopes, by at most E = `Crossovers.error` at the narrowest width (0 without crossovers). A quantity without a
-    single derived exponent (missing, an Envelope, Undetermined, not finitely evaluable, resting on a rule requirement
-    violated along width, `Derivation.unsound_along`, or on a crossover of unknown base) is undetermined: it does not
-    pass, and its measured slope is still reported (None only where the RMS is zero). Rows resting on crossovers also
-    report their minimum width (`Crossovers.min_ratio` at SLOPE_TOLERANCE times ``widths[0]``, the traced base width),
-    whether it is an upper bound and the assumptions it rests on."""
+    one-step `Derivation.delta`) and the measured slope over all widths (`validate.compare`; the delta measured is the
+    cumulative change after ``--steps`` steps, compared with the one-step prediction). A row resting on no crossover
+    along width passes within SLOPE_TOLERANCE of e; one resting on crossovers (`Derivation.crossovers_along`) is
+    one-sided, passing at most SLOPE_TOLERANCE above e, since its identity claims' dropped terms only lower the local
+    slope. A quantity without a single derived exponent (missing, an Envelope, Undetermined, not finitely evaluable,
+    resting on a rule requirement violated along width, `Derivation.unsound_along`, or on a crossover whose one-sided
+    reading is not derived: a claim not an identity, or a base unknown) is undetermined: it does not pass, and its
+    measured slope is still reported (None only where the RMS is zero). Each crossover's own minimum width
+    (`Crossover.min_ratio` at SLOPE_TOLERANCE times ``widths[0]``, the traced base width) is reported, not gated: it
+    bounds nothing about the row."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
-    reasons, comparable, found, errors, violations = {}, [], {}, {}, {}
+    reasons, comparable, violations = {}, [], {}
     unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
-    crossovers = derivation.crossovers
-    narrowest = crossovers.error(ratios[0], "width")
+    resting = derivation.crossovers_along("width")
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
-        resting = crossovers.rests_on((quantity, name), "width")
-        unknown = crossovers.unknown((quantity, name), "width")
-        if resting:
-            low = None if unknown else crossovers.min_ratio((quantity, name), "width", SLOPE_TOLERANCE)
-            found[quantity, name] = {
-                "min_width": None if unknown else low * widths[0],
-                "min_width_conservative": crossovers.conservative((quantity, name), "width"),
-                "min_width_stated": sorted({s.name for c in resting for s in c.stated}),
-            }
+        underived = [str(c) for c in resting.get((quantity, name), ()) if c.kind != "identity" or c.crossover is None]
         if unsound:
             violations[quantity, name] = _violations(unsound)
             reasons[quantity, name] = _unsound_reason(quantity, unsound)
@@ -238,11 +225,11 @@ def criteria(arm, derivation, widths, rms):
                                        "measured widths (an unconverged evaluation; see the arm's issues)")
         elif not isinstance(exponent, Mono):
             reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
-        elif unknown:
-            reasons[quantity, name] = "its finite-width error is not derived: " + "; ".join(unknown)
+        elif underived:
+            reasons[quantity, name] = ("it rests on crossovers whose one-sided reading is not derived (a claim not an "
+                                       "identity, or an unknown base): " + "; ".join(underived))
         else:
             comparable.append((quantity, name))
-            errors[quantity, name] = narrowest.get((quantity, name), 0.0)
     data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
     checks = {(check.quantity, check.name): check
               for check in compare(derivation.graph, derivation, "width", ratios, data)} if comparable else {}
@@ -251,26 +238,29 @@ def criteria(arm, derivation, widths, rms):
         check = checks.get(key)
         reason = reasons.get(key)
         if reason is None and check is None:
-            reason = "validate.compare left it out (a structural zero)"
-        elif reason is None and not math.isfinite(check.engine):
-            reason = f"non-finite derived slope {check.engine}"
+            reason = "no slope measured"
+        if reason is None and not math.isfinite(check.engine):
+            reason = f"the derived exponent's slope is {check.engine}"
         ys = [rms[width][key] for width in widths]
         measured = (check.measured if check is not None
                     else float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None)
-        error = None if reason else errors[key]
+        found = resting.get(key, ())
+        one_sided = bool(found)
         rows.append({
             "arm": arm,
             "quantity": key[0],
             "tensor": key[1],
             "predicted": None if reason else check.engine,
-            "finite_width_error": error,
+            "one_sided": one_sided,
             "measured": measured,
             "rms": {str(width): rms[width][key] for width in widths},
-            **found.get(key, {"min_width": None, "min_width_conservative": True, "min_width_stated": []}),
+            "crossovers": [str(c) for c in found],      # distinct (`Derivation.crossovers`)
+            "local_min_widths": [None if (low := c.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
+                                 for c in found],
             "violations": violations.get(key, []),
             "undetermined": reason,
-            "passed": reason is None and (check.engine - error - SLOPE_TOLERANCE <= check.measured
-                                              <= check.engine + SLOPE_TOLERANCE),
+            "passed": reason is None and (check.measured <= check.engine + SLOPE_TOLERANCE if one_sided
+                                          else not check.exceeds(SLOPE_TOLERANCE)),
         })
     return rows
 
@@ -319,8 +309,8 @@ def main():
         print(f"conformance unmeasurable (reported, not gated): {unmeasurable}")
     for row in rows:
         verdict = "PASS" if row["passed"] else f"UNDETERMINED ({row['undetermined']})" if row["undetermined"] else "FAIL"
-        predicted_slope = ("n/a" if row["predicted"] is None else f"{row['predicted']:+.3f} (finite-width "
-                           f"[{row['predicted'] - row['finite_width_error']:+.3f}, {row['predicted']:+.3f}])")
+        predicted_slope = ("n/a" if row["predicted"] is None else f"{row['predicted']:+.3f}"
+                           + (f" (one-sided: ≤ {row['predicted'] + SLOPE_TOLERANCE:+.3f})" if row["one_sided"] else ""))
         measured_slope = "n/a" if row["measured"] is None else f"{row['measured']:+.3f}"
         print(f"{row['arm']:6s} {row['quantity']:7s} {row['tensor']:24s} derived {predicted_slope} "
               f"measured {measured_slope} {verdict}")

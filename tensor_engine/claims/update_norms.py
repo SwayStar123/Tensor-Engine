@@ -209,6 +209,7 @@ QK_CLIP = Claim(
                "the step it fires) is a stated assumption (`update_norms.CLIP_AS_MULTIPLIER`)."),
     terms=((("score", F(0)),), (("score", F(1)),)),
     counts=(),                          # min(1, tau / M): alternatives, not a sum
+    terms_kind="alternatives",
     lean_identity="""
 (∀ (d : ℕ) (u v : Fin d → ℝ) (c η α : ℝ), 0 < η →
   c * dotProduct (η ^ α • u) (η ^ (1 - α) • v) = η * (c * dotProduct u v)) ∧

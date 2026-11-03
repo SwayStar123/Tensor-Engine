@@ -23,6 +23,7 @@ SUM_OF_MEAN_PLUS_NOISE = Claim(
                "(K = N^k, m = N^mean, s = N^noise) the sum's scale is max(k + mean, k/2 + noise)."),
     terms=((("size", F(1)), ("mean", F(1))), (("size", F(1, 2)), ("noise", F(1)))),
     counts=("size",),
+    terms_kind="identity",
     term_constants=(1.0, 1.0),          # K^2 m^2 + K s^2, exactly
     lean_identity=PROBABILITY + """
   (K : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ),
@@ -64,6 +65,7 @@ EQUICORRELATED_SUM = Claim(
     terms=((("size", F(1)), ("effective", F(-1, 2))), (("size", F(1, 2)),)),
     constants=(("aligned_fraction", F(0)), ("independent_fraction", F(1))),
     counts=("size",),                   # effective = 1/c: the rule's correlation, not a traced count
+    terms_kind="identity",
     lean_identity=PROBABILITY + """
   (K : ℕ) (v c : ℝ) (X : Fin K → Ω → ℝ),
   (∀ j, MemLp (X j) 2) →

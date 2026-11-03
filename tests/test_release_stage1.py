@@ -15,7 +15,6 @@ from experiments.release import arms, check_env, collect, coord, sweep
 from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, SGD, Mono
-from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT
 from tensor_engine.validate import Check
 
 
@@ -207,10 +206,10 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
             assert row["undetermined"] and row["predicted"] is None and row["passed"] is False
             continue
         assert row["undetermined"] is None and math.isfinite(row["predicted"])
-        error = derivations[row["arm"]].crossovers.error(1.0, "width").get((row["quantity"], row["tensor"]), 0.0)
-        assert row["finite_width_error"] == error
-        assert row["passed"] is (row["predicted"] - error - coord.SLOPE_TOLERANCE <= row["measured"]
-                                 <= row["predicted"] + coord.SLOPE_TOLERANCE)
+        found = derivations[row["arm"]].crossovers_along("width").get((row["quantity"], row["tensor"]), ())
+        assert row["one_sided"] is bool(found) and row["crossovers"] == [str(c) for c in found]
+        assert row["passed"] is (row["measured"] <= row["predicted"] + coord.SLOPE_TOLERANCE if found
+                                 else abs(row["measured"] - row["predicted"]) <= coord.SLOPE_TOLERANCE)
     for arm in ("engine", "mup"):    # the logits' init scale and one-step change derived for the μP family
         assert _row(result, arm, "forward", "out.weight")["predicted"] == pytest.approx(-0.5)
         assert _derivation(arm)[1].delta["out.weight"] == Mono()
@@ -264,7 +263,6 @@ def test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermine
             assert rows[key]["measured"] == pytest.approx(1.0)
             assert rows[key]["violations"] == [{"tensor": v.tensor, "quantity": v.quantity, "issue": v.issue}
                                                for v in violations]
-            assert rows[key]["finite_width_error"] is None
             for tensor in {v.tensor for v in violations}:
                 assert rows[key]["undetermined"].count(f"{tensor} (") == 1
             assert violations[0].issue in rows[key]["undetermined"]
@@ -289,43 +287,52 @@ def _slope_criteria(arm, derivation, key, slope, widths=(128, 256, 512)):
     return {(row["quantity"], row["tensor"]): row for row in coord.criteria(arm, derivation, list(widths), rms)}[key]
 
 
-def test_coord_predicts_a_crossover_row_an_interval_below_its_derived_exponent():
-    """The logits' and stream's changes rest on Adam's sign law (crossing at (pi/2) x the uses per step, TRACE_BATCH x
-    SEQ) and the head's propagation split (crossing at the vocabulary): the dropped terms lower the local slopes by at
-    most E (`Crossovers.error` at the narrowest width), so a slope passes within SLOPE_TOLERANCE of [e - E, e]. The
-    minimum width is reported, not used; the init scales rest on none (E = 0)."""
-    derivation = _derivation("mup")[1]
-    crossovers = derivation.crossovers
-    claims = {(c.claim, c.base[0].base) for c in crossovers.rests_on(("delta", "out.weight"), "width")
-              if c.tensor == "out.weight"}
-    assert claims == {("sign_update_coherence", arms.TRACE_BATCH * coord.SEQ), ("propagation_split", coord.VOCAB)}
+def test_coord_compares_a_row_resting_on_crossovers_one_sided():
+    """The logits' change rests on Adam's sign law (its uses per step: the run's batch x sequence length, traced) and
+    the head's propagation split (its fan-out: the vocabulary), identity claims whose dropped terms only lower the
+    local slope: it passes up to SLOPE_TOLERANCE above the derived exponent, however far below. Each crossover's own
+    minimum width is reported, not gated."""
+    cfg = coord._config(_coord_args(log2_lr=-10), "llama", "mup", 128, 1, [128, 256, 512])
+    derivation = predicted(cfg)[1]
+    key = ("delta", "out.weight")
+    found = derivation.crossovers_along("width")[key]
+    assert {(c.claim, c.base[0].base) for c in found if c.tensor == "out.weight"} == {
+        ("sign_update_coherence", arms.TRACE_BATCH * cfg.seq), ("propagation_split", cfg.vocab)}
+    assert all(c.kind == "identity" and c.crossover is not None for c in found)
+    exponent = _slope_criteria("mup", derivation, key, 1.0)["predicted"]
     tolerance = coord.SLOPE_TOLERANCE
-    for name in ("blocks.stream", "out.weight"):
-        key = ("delta", name)
-        row = _slope_criteria("mup", derivation, key, 1.0)
-        exponent, error = row["predicted"], crossovers.error(1.0, "width")[key]
-        assert error > 0 and row["finite_width_error"] == error and row["undetermined"] is None
-        assert row["min_width"] == pytest.approx(128 * crossovers.min_ratio(key, "width", tolerance))
-        # the logits rest on the head's propagation split, whose share is read at 1; the stream on sign laws only
-        assert row["min_width_conservative"] is (name == "blocks.stream")
-        assert row["min_width_stated"] == ([] if name == "blocks.stream" else [UNIT_CROSSOVER_CONSTANT.name])
-        for slope, passes in ((exponent - error - tolerance + 0.01, True), (exponent - error - tolerance - 0.01, False),
-                              (exponent + tolerance - 0.01, True), (exponent + tolerance + 0.01, False)):
-            row = _slope_criteria("mup", derivation, key, slope)
-            assert row["measured"] == pytest.approx(slope) and row["passed"] is passes
-    forward = _slope_criteria("mup", derivation, ("forward", "out.weight"), 1.0)
-    assert forward["finite_width_error"] == 0.0 and forward["min_width"] is None
+    for slope, passes in ((exponent + tolerance - 0.01, True), (exponent + tolerance + 0.01, False),
+                          (exponent - tolerance - 1.0, True)):
+        row = _slope_criteria("mup", derivation, key, slope)
+        assert row["measured"] == pytest.approx(slope) and row["undetermined"] is None
+        assert row["one_sided"] is True and row["passed"] is passes
+        assert row["crossovers"] == [str(c) for c in found]
+        assert row["local_min_widths"] == [c.min_ratio(tolerance) * 128 for c in found]
 
 
-def test_coord_keeps_the_symmetric_check_for_a_row_without_crossovers():
+def test_coord_keeps_the_two_sided_check_for_a_row_without_crossovers():
     derivation = _derivation("mup")[1]
     key = ("forward", "out.weight")
     exponent = _slope_criteria("mup", derivation, key, 1.0)["predicted"]
-    assert derivation.crossovers.rests_on(key, "width") == ()
+    assert key not in derivation.crossovers_along("width")
     for slope, passes in ((exponent - coord.SLOPE_TOLERANCE + 0.01, True), (exponent - coord.SLOPE_TOLERANCE - 0.01, False),
                           (exponent + coord.SLOPE_TOLERANCE - 0.01, True), (exponent + coord.SLOPE_TOLERANCE + 0.01, False)):
         row = _slope_criteria("mup", derivation, key, slope)
-        assert row["finite_width_error"] == 0.0 and row["passed"] is passes
+        assert row["one_sided"] is False and row["crossovers"] == [] and row["passed"] is passes
+
+
+@pytest.mark.parametrize("change", [{"kind": "bound"}, {"kind": "alternatives"}, {"kind": "lower"},
+                                    {"crossover": None}])
+def test_coord_reads_a_row_resting_on_a_crossover_not_read_one_sided_as_undetermined(change):
+    """One of the logits' change crossovers from a claim that is not an identity, or of unknown base: the one-sided
+    reading is not derived, so the row is undetermined, naming it."""
+    derivation = _derivation("mup")[1]
+    key = ("delta", "out.weight")
+    first, *rest = derivation.crossovers[key]
+    changed = replace(first, **change)
+    derivation.crossovers[key] = (changed, *rest)
+    row = _slope_criteria("mup", derivation, key, 1.0)
+    assert row["passed"] is False and row["predicted"] is None and str(changed) in row["undetermined"]
 
 
 GATE_WIDTHS = (128, 256, 512, 1024)
@@ -333,20 +340,19 @@ GATE_WIDTHS = (128, 256, 512, 1024)
 
 @pytest.mark.slow
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
-def test_coord_config_derives_a_finite_width_interval_for_every_change(arch):
-    """With the committed batch, sequence length and vocabulary, the engine and mu-P arms' derivations leave every gated
-    init scale free of crossovers (E = 0) and every gated change resting on crossovers that are all known, so its E is
-    finite (the minimum widths are far past the gate's widths: PROTOCOL 1a.1, change log 2026-11-03)."""
+def test_coord_config_reads_every_gated_change_one_sided(arch):
+    """At the registered config the engine and mu-P arms' gated init scales rest on no crossover along width (two-sided)
+    and every gated change rests on some, all from identity claims of known base (one-sided; PROTOCOL 1a.1)."""
     for arm in ("engine", "mup"):
         args = _coord_args(log2_lr=-8 if arm == "engine" else -10)
         cfg = coord._config(args, arch, arm, GATE_WIDTHS[0], 1, list(GATE_WIDTHS))
         traced, derivation = predicted(cfg)
-        assert coord.SEQ > cfg.dims.get("window", 0)
-        error = derivation.crossovers.error(1.0, "width")
+        along = derivation.crossovers_along("width")
         for name in coord.gated_positions(cfg, traced):
-            assert not derivation.crossovers.unknown(("delta", name), "width"), (arm, name)
-            assert error.get(("forward", name), 0.0) == 0.0, (arm, name)
-            assert math.isfinite(error[("delta", name)]), (arm, name)
+            assert ("forward", name) not in along, (arm, name)
+            assert along[("delta", name)], (arm, name)
+            for c in along[("delta", name)]:
+                assert c.kind == "identity" and c.crossover is not None, (arm, name, str(c))
 
 
 def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():

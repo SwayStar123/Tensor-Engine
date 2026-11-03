@@ -133,8 +133,8 @@ def deviation_terms(op: Op, xs: list, devs: list, p: ParamScales | None, update,
              (rules.noise_assumptions(ctx.assumptions, Channel.NOISE), none,
               p.sigma if per_copy and flow.per_copy[op.param.name] else None)]
     saved, terms = (ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted), []
-    # the change rule run on the deviations: its requirements are op's change rule's, its claim readings op's deviation
-    # row (`solve._crossovers`), which the changes reading the deviation (`Context.deviation`) rest on
+    # the change rule run on the deviations: its requirements are op's change rule's, its claim readings kept apart and
+    # counted as that rule's (`solve._crossovers`)
     try:
         with ctx.rule(op, "delta", kept_as=deviation_row(flow.axis)):
             for assumptions, ins, deviation in parts:
@@ -153,7 +153,7 @@ DEVIATION_ROW = "deviation@"
 
 
 def deviation_row(axis: str) -> str:
-    """The quantity of a tensor's deviation row along copy axis ``axis`` (`solve._crossovers`)."""
+    """The quantity a deviation run along copy axis ``axis`` keeps its claim readings under (`solve._crossovers`)."""
     return DEVIATION_ROW + axis
 
 

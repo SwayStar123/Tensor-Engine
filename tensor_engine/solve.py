@@ -51,7 +51,6 @@ from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
-from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -64,8 +63,7 @@ import highspy
 import numpy as np
 
 from . import copies, crossover, primitives, rule_memo, rules
-from .rulelang import semantics
-from .crossover import Contribution, Crossovers
+from .crossover import Crossover
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          violates as _violates)
@@ -291,10 +289,12 @@ class Derivation(DesiderataReport):
     # the part of it resting on attained claims and updates only (`_propagate`); a missing tensor has none
     attained_delta: dict[str, Mono | None] = field(default_factory=dict)
     issues: list[str] = field(default_factory=list)       # violated checks after solving
-    # (quantity, name) -> the violations its exponent rests on (`_unsound`); quantity: forward, delta, grad, param
+    # (quantity, name) -> the violations of forward and change rules (`_EvalContext.rule`) its exponent rests on
+    # (`_unsound`); quantity: forward, delta, grad, param. The noise sweep's, gradient rules' and the checks after the
+    # sweep (O(1) changes, `_own_component_issues`) reach `issues` only
     unsound: dict[tuple[str, str], tuple[Violation, ...]] = field(default_factory=dict)
-    # the crossovers each forward and change row's evaluated exponent rests on, and how they combine (`_crossovers`)
-    crossovers: Crossovers = field(default_factory=lambda: Crossovers({}))
+    # (quantity, name) -> the crossovers its forward or change exponent rests on (`_crossovers`)
+    crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
     # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
     assumed: list[str] = field(default_factory=list)
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
@@ -345,6 +345,11 @@ class Derivation(DesiderataReport):
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
         along = {key: tuple(v for v in rests if v.excess.at(rates) > 0) for key, rests in self.unsound.items()}
         return {key: rests for key, rests in along.items() if rests}
+
+    def crossovers_along(self, axis: str) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+        """`crossovers` along ``axis`` only."""
+        along = {key: tuple(c for c in found if c.axis == axis) for key, found in self.crossovers.items()}
+        return {key: found for key, found in along.items() if found}
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -2044,7 +2049,8 @@ def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
     for name in ("params", "forward", "delta", "own", "grad", "noise", "issues", "unsound", "crossovers", "scales",
                  "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
-    d.stated += tuple(s for s in returned.crossovers.stated if s not in d.stated)
+    d.stated += tuple(s for s in crossover.stated(c for cs in returned.crossovers.values() for c in cs)
+                      if s not in d.stated)
     return d
 
 
@@ -2733,11 +2739,7 @@ class _EvalContext(_Channels):
         self.issues: list[str] = []
         self.violations: list[Violation] = []      # failed requirements of the rules `_propagate` runs (`rule`)
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
-        # (quantity, output) -> its rule's last claim readings (`rule`); its delta rule's last terms; the copy
-        # deviations each rule read, by (output, quantity), as `_crossovers` rows
-        self.claim_reads: dict[tuple[str, str], list] = {}
-        self.delta_terms: dict[str, dict] = {}
-        self.deviation_reads: dict[tuple[str, str], set] = {}
+        self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
         self.settled = True     # every residual stream's fixed point (changes, noise, gradients) was reached
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
@@ -2752,7 +2754,7 @@ class _EvalContext(_Channels):
     @contextmanager
     def rule(self, op: Op, quantity: str, kept_as: str | None = None):
         """Attribute the requirements failing meanwhile to op's ``quantity`` rule, and keep its claim readings
-        (`claim_reads`) as the row ``kept_as`` (default: ``quantity``)."""
+        (`claim_reads`) under ``kept_as`` (default: ``quantity``)."""
         outer, self.reading = self.reading, (op.output.name, quantity)
         try:
             with claim_reads() as reads:
@@ -2760,11 +2762,6 @@ class _EvalContext(_Channels):
             self.claim_reads[kept_as or quantity, op.output.name] = reads
         finally:
             self.reading = outer
-
-    def deviation(self, t: Tensor, axis: str):
-        if self.reading is not None:
-            self.deviation_reads.setdefault(self.reading, set()).add((copies.deviation_row(axis), t.name))
-        return super().deviation(t, axis)
 
     def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
         """Checked on the evaluated scales (`Derivation.regimes`, from `_build`'s reads)."""
@@ -3001,7 +2998,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
               factors: dict[str, Mono]) -> Derivation:
     """`evaluate` with every assumption resolved."""
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
-    crossovers = _crossovers(graph, ctx, scales, fwd, change)     # before the gradients' deviation runs (`copies`)
+    crossovers = _crossovers(graph, ctx, assumptions)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():
         if t.producer is None or _in_stream(t.producer):
             continue
@@ -3052,7 +3049,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       factors=factors,
                       numeric_scales=ctx.numeric_records,
                       stated=_stated(graph, assumptions, change) + _tied_stated(graph, assumptions)
-                      + _copy_stated(assumptions) + crossovers.stated,
+                      + _copy_stated(assumptions) + crossover.stated(c for cs in crossovers.values() for c in cs),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
@@ -3308,139 +3305,23 @@ def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions
     return _rests_on(graph, own, assumptions)
 
 
-# raises an input's exponent along an axis by less than any difference of the rules' rational exponents (`_crossovers`)
-_NUDGE = Fraction(1, 2 ** 40)
-
-
-def _crossovers(graph: Graph, ctx: _EvalContext, scales: dict[str, ParamScales], fwd: dict, change: dict) -> Crossovers:
-    """The crossovers (`crossover.crossovers` of each rule's claim readings, with its primitive's `base_counts`) each
-    forward, change and copy-deviation row rests on along each axis, through its co-leading contributions only
-    (`crossover.Crossovers`; a contribution is co-leading where its exponent's rate along the axis is the row's):
-    * a forward row: per co-leading term of its rule, the rule's crossovers (all of them: its readings are not split by
-      term) and the forward rows of the inputs the term reads (`_forward_parts`);
-    * a change row: the parameter's own update (its rule re-run with the inputs' changes off) and each input's change
-      (re-run with only it, the parameter frozen), each with its re-run's crossovers, and every input's forward row and
-      every copy deviation the rule read (not split); the terms of the whole rule neither gives (a product of two
-      changes) rest on its crossovers and every input's change and forward row. A residual stream's members share one
-      row, the union of their co-leading contributions;
-    * a copy deviation row (`copies`): its runs' crossovers and its inputs' forward, change and deviation rows.
-    Gradient rules' readings are not recorded, so no gradient or parameter row is given. Every rule must have run
+def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions) -> dict:
+    """By (quantity, name), forward and change rows only, the crossovers (`crossover.crossovers` of each rule's claim
+    readings, with its primitive's `base_counts`) its exponent rests on: `_rests_on`'s closure, which over-includes (a
+    rule's crossovers reach every row reading it, whether or not the term they lower leads there). A copy deviation run
+    (`copies`) counts as its op's change rule. Gradient rules' readings are not recorded. Every rule must have run
     (`_propagate` reads given init scales without running their rules)."""
     missing = [op.output.name for op in graph.ops for q in ("forward", "delta")
                if (q, op.output.name) not in ctx.claim_reads]
     if missing:
         raise RuntimeError(f"no claim readings of the rules of {missing[:3]}: their crossovers would be dropped")
     counts = {op.output.name: primitives.of(op).base_counts(op, graph) for op in graph.ops}
-
-    def found(quantity: str, name: str, reads) -> tuple:
-        return tuple(crossover.crossovers(name, quantity, reads, counts[name]))
-
-    whole = {key: found(*key, reads) for key, reads in ctx.claim_reads.items()}
-    axes = sorted({c.axis for cs in whole.values() for c in cs})
-    if not axes:
-        return Crossovers({})
-    frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
-    parts: dict[tuple[str, str], list] = {}         # row -> [(its terms, crossovers, rows it rests on)]
-    carrying: set[str] = set()                      # tensors whose forward row may rest on a crossover
-    with _analysis():
-        for op in graph.ops:
-            out, name = op.output.name, op.param.name if op.param else None
-            xs = [fwd[t] for t in op.inputs]
-            ins = list(dict.fromkeys(op.inputs))
-            raised = [i for i, t in enumerate(op.inputs) if t.name in carrying]
-            if whole["forward", out] or raised:
-                carrying.add(out)
-                parts["forward", out] = _forward_parts(op, xs, scales.get(name), ctx, whole["forward", out], raised,
-                                                       axes)
-            forward_rows = tuple(("forward", t.name) for t in ins)
-            devs = tuple(sorted(ctx.deviation_reads.get((out, "delta"), ())))
-            none = {t: NO_CHANGE for t in ins}
-            runs = [(t, {**none, t: change[t]}, frozen.get(name)) for t in ins
-                    if any(v is not None for v in change[t].values())]
-            live = scales.get(name)
-            if live is not None and live.mu is not None:
-                runs.append((None, none, live))
-            separated, delta = Counter(), []
-            for t, inputs, p in runs:
-                scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
-                scratch.deviations, scratch.weak_params = ctx.deviations, ctx.weak_params
-                with claim_reads() as reads:
-                    terms = rule_memo.delta_terms(_delta_terms, op, xs, inputs, p, frozen.get(name), scratch)
-                values = [v for c in CHANNELS for v in terms[c]]
-                separated.update(exact_key(v) for v in values)
-                rests = () if t is None else (("delta", t.name),)
-                delta.append((values, found("delta", out, reads), rests + forward_rows + devs))
-            values = [v for c in CHANNELS for v in ctx.delta_terms[out][c]]
-            joint = Counter(exact_key(v) for v in values) - separated
-            if joint:
-                delta.append(([v for v in values if exact_key(v) in joint], whole["delta", out],
-                              tuple(("delta", t.name) for t in ins) + forward_rows + devs))
-            parts.setdefault(("stream", graph.stream_of(op.output).name) if _in_stream(op) else ("delta", out),
-                             []).extend(delta)
-    for (quantity, out), cs in whole.items():
-        if quantity.startswith(copies.DEVIATION_ROW):
-            ins = dict.fromkeys(graph.tensors[out].producer.inputs)
-            parts[quantity, out] = [(None, cs, tuple((q, t.name) for t in ins for q in ("forward", "delta", quantity)))]
-    for op in graph.ops:
-        if _in_stream(op):
-            parts["delta", op.output.name] = parts["stream", graph.stream_of(op.output).name]
-    rows = {}
-    for axis in axes:
-        ray = {axis: Fraction(1)}
-        rates = {}
-        for t, value in fwd.items():
-            rates["forward", t.name] = value.at(ray)
-            values = [v for v in change[t].values() if v is not None]
-            rates["delta", t.name] = mono_max(values).at(ray) if values else None
-        rows[axis] = {key: tuple(dict.fromkeys(
-            Contribution(tuple(c for c in cs if c.axis == axis), rests) for terms, cs, rests in listed
-            if terms is None or (terms and max(v.at(ray) for v in terms) == rates[key])))
-            for key, listed in parts.items() if key[0] != "stream"}
-    streams = {}
-    for op in graph.ops:
-        if _in_stream(op):
-            start = graph.stream_of(op.output).name
-            depth, members = streams.get(start, (graph.base_depths.get(start), ()))
-            streams[start] = (depth, members + (("delta", op.output.name),))
-    return Crossovers({axis: _carrying(by_key) for axis, by_key in rows.items()}, streams)
-
-
-@contextmanager
-def _analysis():
-    """Rule runs that analyse an evaluation, not part of it: their claim and branch logs reach no enclosing record."""
-    with claims_used(), claim_terms_used(), semantics.unrecorded():
-        yield
-
-
-def _forward_parts(op: Op, xs: list, p, ctx: _EvalContext, own: tuple, raised: list[int], axes: list[str]) -> list:
-    """`_crossovers`' parts of op's forward row: per term of its rule, ``own`` and the forward rows of the inputs at
-    ``raised`` (those resting on a crossover) the term reads: whose raise by `_NUDGE` along one of ``axes`` changes it
-    (terms aligned by position; where a raise changes their number, every term reads that input)."""
-    scratch = _EvalContext(ctx.graph, ctx.assumptions, ctx.factors, like=ctx)
-    scratch.deviations = ctx.deviations
-    terms = rules.forward(op, xs, p, scratch)
-    reads = [set() for _ in terms]
-    for i in raised:
-        for axis in axes:
-            nudged = rules.forward(op, [x + Mono.from_dict({axis: _NUDGE}) if j == i else x for j, x in enumerate(xs)],
-                                   p, scratch)
-            for k, term in enumerate(terms):
-                if len(nudged) != len(terms) or exact_key(nudged[k]) != exact_key(term):
-                    reads[k].add(("forward", op.inputs[i].name))
-    return [([term], own, tuple(sorted(rows))) for term, rows in zip(terms, reads)]
-
-
-def _carrying(rows: dict[tuple[str, str], tuple[Contribution, ...]]) -> dict:
-    """``rows`` restricted to those resting on a crossover, each contribution to the rows it rests on that do."""
-    carrying = {key for key, contributions in rows.items() if any(c.crossovers for c in contributions)}
-    while True:
-        more = {key for key, contributions in rows.items() if key not in carrying
-                and any(k in carrying for c in contributions for k in c.rests_on)}
-        if not more:
-            break
-        carrying |= more
-    return {key: tuple(dict.fromkeys(Contribution(c.crossovers, tuple(k for k in c.rests_on if k in carrying))
-                                     for c in rows[key])) for key in rows if key in carrying}
+    own: dict[tuple[str, str], tuple] = {}
+    for (quantity, name), reads in ctx.claim_reads.items():
+        if found := tuple(crossover.crossovers(name, quantity, reads, counts[name])):
+            row = "delta" if quantity.startswith(copies.DEVIATION_ROW) else quantity
+            own[row, name] = _union(own.get((row, name), ()), found)
+    return {key: found for key, found in _rests_on(graph, own, assumptions).items() if key[0] in ("forward", "delta")}
 
 
 def _rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions) -> dict:
@@ -3573,7 +3454,6 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         with claims_used() as used, ctx.rule(op, "delta"):
             terms = rule_memo.delta_terms(_delta_terms, op, xs, change, scales.get(name), frozen.get(name), ctx)
-        ctx.delta_terms[out.name] = terms
         claims_ok = not _unattained_inputs(graph, op, used)
         update_ok = name not in ctx.weak_params
         whole = claims_ok and update_ok and not any(t in partial for t in op.inputs)

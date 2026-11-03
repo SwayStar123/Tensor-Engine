@@ -51,6 +51,7 @@ ATTEND_MEAN_PLUS_NOISE = Claim(
     terms=((("size", F(1)), ("weight", F(1)), ("mean", F(1))),
            (("size", F(1, 2)), ("weight", F(1)), ("noise", F(1)))),
     counts=("size",),
+    terms_kind="identity",
     term_constants=(1.0, 1.0),          # uniform weights: K^2 w^2 m^2 + K w^2 s^2
     lean_identity=PROBABILITY + """
   (T : ℕ) (p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
@@ -234,6 +235,7 @@ CONTRACT_BACKWARD_KEYS = Claim(
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     counts=("count",),                  # the coherent term is a Cauchy-Schwarz bound: no constants
+    terms_kind="bound",
     lean_identity=PROBABILITY + """
   (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tk → Fin d → ℝ)
   (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (c : Fin d),
@@ -274,6 +276,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     counts=("count",),
+    terms_kind="bound",
     lean_identity=PROBABILITY + """
   (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
   (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
@@ -460,6 +463,7 @@ ATTEND_BACKWARD_VALUES = Claim(
     terms=((("weight", F(1)), ("count", F(1)), ("mean", F(1))),
            (("weight", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     counts=("count",),
+    terms_kind="bound",
     lean_identity=PROBABILITY + """
   (Tq Tk d : ℕ) (s : ℝ) (p : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
   (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
@@ -497,6 +501,7 @@ ATTEND_BACKWARD_PROBS = Claim(
     terms=((("grad", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     counts=("count",),
+    terms_kind="bound",
     lean_identity=PROBABILITY + """
   (Tq Tk d : ℕ) (s : ℝ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
   (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (k : Fin Tk),

@@ -340,6 +340,7 @@ MUL_DELTA = Claim(
                "is the change's scale up to a constant, with equality of the exponent unless the terms cancel."),
     terms=((("da", F(1)), ("b", F(1))), (("a", F(1)), ("db", F(1))), (("da", F(1)), ("db", F(1)))),
     counts=(),
+    terms_kind="bound",
     lean_identity="""
 (∀ a b da db : ℝ,
   Ops.mulElem (a + da) (b + db) - Ops.mulElem a b
@@ -375,6 +376,7 @@ ADD_FORWARD = Claim(
                "`add_bound`."),
     terms=((("a", F(1)),), (("b", F(1)),)),
     counts=(),
+    terms_kind="identity",
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ) (c : ℝ),
   (MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
@@ -398,6 +400,7 @@ ADD_BOUND = Claim(
                "zero (an absent change) the sum is the other, exactly."),
     terms=((("a", F(1)),), (("b", F(1)),)),
     counts=(),
+    terms_kind="bound",
     lean_identity="""
 (∀ x y : ℝ, (Ops.biasAdd x y) ^ 2 ≤ 2 * (x ^ 2 + y ^ 2)) ∧
   (∀ x : ℝ, Ops.biasAdd x 0 = x) ∧
@@ -497,6 +500,7 @@ GAIN_DELTA = Claim(
                "Theta(1), e.g. muP logits (x = n^-1/2, dx = 1) under a learned logit scale."),
     terms=((("sigma", F(1)), ("dx", F(1))), (("mu", F(1)), ("x", F(1))), (("grown", F(1)), ("dx", F(1)))),
     counts=(),
+    terms_kind="bound",
     lean_identity="""
 (∀ x w dx dw : ℝ,
   Ops.gainMul (x + dx) (w + dw) - Ops.gainMul x w
@@ -561,6 +565,7 @@ BROADCAST_BACKWARD_SUM = Claim(
                "that see the same data)."),
     terms=((("copies", F(1)), ("mean", F(1))), (("copies", F(1, 2)), ("noise", F(1)))),
     counts=("copies",),
+    terms_kind="identity",
     term_constants=(1.0, 1.0),          # K^2 m^2 + K s^2 at equal moments
     lean_identity=PROBABILITY + """
   (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (j : Fin n),
@@ -594,6 +599,7 @@ GAIN_PARAM_GRADIENT = Claim(
                "(sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate."),
     terms=((("copies", F(1)), ("x", F(1)), ("mean", F(1))), (("copies", F(1, 2)), ("x", F(1)), ("noise", F(1)))),
     counts=("copies",),                 # (sum_c x_c)^2 <= K^2 x^2 only where x does not cancel
+    terms_kind="bound",
     lean_identity=PROBABILITY + """
   (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ) (j : Fin n),
   (∀ c, MemLp (ξ c) 2) →
@@ -643,6 +649,7 @@ RESIDUAL_FORWARD = Claim(
                "`sum_of_mean_plus_noise` (the rule's `sum_gains`)."),
     terms=((("stream", F(1)),), (("factor", F(1)), ("depth", F(1, 2)), ("branch", F(1)))),
     counts=("depth",),
+    terms_kind="identity",
     term_constants=(1.0, 1.0),          # x0^2 + L factor^2 s^2 at equal moments
     lean_identity=PROBABILITY + """
   (L : ℕ) (a x0 : ℝ) (b : Fin L → Ω → ℝ),
@@ -766,6 +773,7 @@ LERP_FORWARD = Claim(
                "bounded below by 1/4 for |w| <= 1/2, the learned O(1) weight of the HDiT skips)."),
     terms=((("a", F(1)),), (("sigma", F(1)), ("b", F(1))), (("sigma", F(1)), ("a", F(1)))),
     counts=(),
+    terms_kind="bound",
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ) (w : ℝ),
   (∀ a b : ℝ, Ops.lerpMix a b w = a + w * (b - a)) ∧
@@ -829,6 +837,7 @@ LERP_DELTA = Claim(
            (("mu", F(1)), ("a", F(1))), (("mu", F(1)), ("b", F(1))),
            (("grown", F(1)), ("db", F(1))), (("grown", F(1)), ("da", F(1)))),
     counts=(),
+    terms_kind="bound",
     lean_identity="""
 (∀ a b w da db dw : ℝ,
   Ops.lerpMix (a + da) (b + db) (w + dw) - Ops.lerpMix a b w
@@ -915,6 +924,7 @@ CONCAT_FORWARD = Claim(
     terms=((("a", F(1)), ("size_a", F(1, 2)), ("total", F(-1, 2))),
            (("b", F(1)), ("size_b", F(1, 2)), ("total", F(-1, 2)))),
     counts=("size_a", "size_b", "total"),
+    terms_kind="identity",
     term_constants=(1.0, 1.0),          # (m ms(a) + n ms(b)) / (m + n), exactly
     lean_identity="""
 ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),

@@ -164,6 +164,7 @@ DELTA_RULE_READOUT_MOMENT = Claim(
     terms=((("size", F(1)), ("weight", F(1)), ("value", F(1))),
            (("size", F(1, 2)), ("weight", F(1)), ("value", F(1)))),
     counts=("size",),                   # (1) is a Cauchy-Schwarz bound: no constants
+    terms_kind="bound",
     lean_identity=PROBABILITY + """
   (T : ℕ) (a : Fin T → Ω → ℝ) (v : Fin T → ℝ),
   (∀ s, MemLp (a s) 2) →
@@ -245,6 +246,7 @@ DELTA_RULE_BACKWARD_KEY = Claim(
            (("beta", F(2)), ("q", F(1)), ("k", F(2)), ("v", F(1)), ("g", F(1)), ("value_sum", F(1)),
             ("key_sum", F(1)), ("memory_sum", F(2)))),
     counts=(),                          # the *_sum arguments are sum gains, not counts
+    terms_kind="bound",
     lean_identity="""
 ∀ (n m : ℕ) (e β : ℝ) (α k u : Fin n → ℝ) (v : Fin m → ℝ) (S G : Fin n → Fin m → ℝ),
   HasDerivAt (fun τ : ℝ => ∑ i, ∑ j, G i j *
@@ -281,6 +283,7 @@ DELTA_RULE_BACKWARD_BETA = Claim(
            (("beta", F(1)), ("q", F(1)), ("k", F(3)), ("v", F(1)), ("g", F(1)), ("key_sum", F(2)),
             ("value_sum", F(1)), ("memory_sum", F(2)))),
     counts=(),                          # the *_sum arguments are sum gains, not counts
+    terms_kind="bound",
     lean_identity="""
 ∀ (n m : ℕ) (e β : ℝ) (α k : Fin n → ℝ) (v : Fin m → ℝ) (S G : Fin n → Fin m → ℝ),
   HasDerivAt (fun τ : ℝ => ∑ i, ∑ j, G i j *
@@ -316,6 +319,7 @@ DELTA_RULE_BACKWARD_DECAY = Claim(
            (("q", F(1)), ("g", F(1)), ("beta", F(2)), ("k", F(3)), ("v", F(1)), ("value_sum", F(1)),
             ("key_sum", F(1)), ("memory_sum", F(2)), ("channel_sum", F(1)))),
     counts=(),                          # the *_sum arguments are sum gains, not counts
+    terms_kind="bound",
     lean_identity="""
 ∀ (n m : ℕ) (e β : ℝ) (α k u : Fin n → ℝ) (v : Fin m → ℝ) (S G : Fin n → Fin m → ℝ),
   HasDerivAt (fun τ : ℝ => ∑ i, ∑ j, G i j *
@@ -353,6 +357,7 @@ SHORTCONV_WINDOW = Claim(
                "input's scale times its taps'."),
     terms=((("sigma", F(1)), ("taps", F(1)), ("x", F(1))), (("sigma", F(1)), ("taps", F(1, 2)), ("x", F(1)))),
     counts=("taps",),                   # (2) is a Cauchy-Schwarz bound: no constants
+    terms_kind="bound",
     lean_identity=PROBABILITY + """
   (K : ℕ) (s : ℝ) (w u : Fin K → Ω → ℝ),
   (∀ j, MemLp (w j) 2) → (∀ j, MemLp (u j) 2) →
