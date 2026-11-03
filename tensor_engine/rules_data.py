@@ -17,9 +17,9 @@ from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .provenance import averages, memoized
-from .solve import Derivation, derive, resolve_assumptions
+from .solve import Derivation, Violation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -33,6 +33,7 @@ class LoadedRules:
     derivation_rests_on: tuple[Stated, ...]
     derivation_assumed: tuple[str, ...]
     diagnostics: tuple[str, ...]          # the derivation's violated checks and unmet desiderata
+    unsound: dict[tuple[str, str], tuple[Violation, ...]]    # `Derivation.unsound`
     provenance: dict[str, dict[str, tuple[str, ...]]]
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
@@ -230,6 +231,19 @@ def _ablations(derivation: Derivation):
                 assumptions, desiderata=assumptions.desiderata + (desideratum,))
 
 
+def _unsound(derivation: Derivation) -> list[dict]:
+    return [{"quantity": quantity, "name": name,
+             "violations": [{"tensor": v.tensor, "quantity": v.quantity, "issue": v.issue,
+                             "excess": _mono_data(v.excess)} for v in violations]}
+            for (quantity, name), violations in derivation.unsound.items()]
+
+
+def _load_unsound(data) -> dict[tuple[str, str], tuple[Violation, ...]]:
+    return {(entry["quantity"], entry["name"]): tuple(
+        Violation(v["tensor"], v["quantity"], v["issue"], _decode_monomial_expression(v["excess"], "unsound.excess"))
+        for v in entry["violations"]) for entry in data}
+
+
 def _diagnostics(derivation: Derivation) -> list[str]:
     diagnostics = list(derivation.issues)
     diagnostics.extend(f"unmet {family}: {bad}" for family, bad in derivation.unmet().items())
@@ -339,7 +353,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
             "derivation_rests_on": rests_on, "derivation_assumed": list(derivation.assumed),
-            "diagnostics": _diagnostics(derivation), "numeric_scales": numeric_scales, "parameters": parameters}
+            "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
+            "numeric_scales": numeric_scales, "parameters": parameters}
 
 
 def _capture(c: Capture) -> dict:
@@ -501,5 +516,6 @@ def load_rules(data: Mapping) -> LoadedRules:
         notes[key] = tuple(raw)
     metadata = data["provenance"]
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
-    return LoadedRules(result, sizes, assumptions, notes["derivation_assumed"], notes["diagnostics"], provenance,
+    return LoadedRules(result, sizes, assumptions, notes["derivation_assumed"], notes["diagnostics"],
+                       _load_unsound(data["unsound"]), provenance,
                        metadata["computed"], requires, numeric_scales)

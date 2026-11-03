@@ -140,7 +140,8 @@ def deviation_terms(op: Op, xs: list, devs: list, p: ParamScales | None, update,
             ctx.assumptions, ctx.channel, ctx.deviation_axis = assumptions, Channel.DEVIATION, flow.axis
             ctx.emitted = {c: [] for c in Channel}
             q = None if p is None else ParamScales(p.sigma, deviation, p.grown)
-            terms += rules.delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
+            with ctx.rule(op, "delta"):     # a trained deviation is read by the changes downstream
+                terms += rules.delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
     finally:
         ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted = saved
     return terms

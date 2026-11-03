@@ -267,13 +267,13 @@ class ParamResult:
 
 @dataclass(frozen=True)
 class Violation:
-    """A failed requirement of the ``quantity`` rule ("forward" or "delta") of the op producing ``tensor``: that rule's
-    value is no bound past it (Violated.lean, `residual_violated_not_bound`) on the rays where ``excess`` (the checked
-    scale over its bound) grows. ``issue``: its text in `Derivation.issues`."""
+    """A failed requirement of the ``quantity`` rule ("forward" or "delta") of the op producing ``tensor``, on the rays
+    where ``excess`` (the checked scale over its bound) grows; no bound is claimed past it. ``issue``: its text in
+    `Derivation.issues`."""
     tensor: str
     quantity: str
     issue: str
-    excess: Mono | Envelope
+    excess: Mono
 
 
 @dataclass
@@ -288,7 +288,7 @@ class Derivation(DesiderataReport):
     # the part of it resting on attained claims and updates only (`_propagate`); a missing tensor has none
     attained_delta: dict[str, Mono | None] = field(default_factory=dict)
     issues: list[str] = field(default_factory=list)       # violated checks after solving
-    # (quantity, tensor) -> the violated rule requirements its evaluated exponent rests on, so is no bound (`_unsound`)
+    # (quantity, name) -> the violations its exponent rests on (`_unsound`); quantity: forward, delta, grad, param
     unsound: dict[tuple[str, str], tuple[Violation, ...]] = field(default_factory=dict)
     # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
     assumed: list[str] = field(default_factory=list)
@@ -397,6 +397,11 @@ class _Channels:
 
     def emit(self, channel: Channel, term) -> None:
         self.emitted[channel].append(term)
+
+    @contextmanager
+    def rule(self, op: Op, quantity: str):
+        """Attribution of failing requirements to op's rule: only evaluation records it (`_EvalContext`)."""
+        yield
 
     def deviation(self, t: Tensor, axis: str):
         """Terms of t's trained deviation from its copies' symmetric point along ``axis`` ([] for exact copies), or None
@@ -2736,11 +2741,11 @@ class _EvalContext(_Channels):
     @contextmanager
     def rule(self, op: Op, quantity: str):
         """Attribute the requirements failing meanwhile to op's ``quantity`` rule."""
-        self.reading = (op.output.name, quantity)
+        outer, self.reading = self.reading, (op.output.name, quantity)
         try:
             yield
         finally:
-            self.reading = None
+            self.reading = outer
 
     def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
         """Checked on the evaluated scales (`Derivation.regimes`, from `_build`'s reads)."""
@@ -3021,7 +3026,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       attained_delta=ctx.attained_change,
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, unsound=_unsound(graph, ctx.violations),
+                      issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
                       assumed=_eps_notes(graph, fwd) + _own_row_notes(graph, fwd, assumptions, overestimated.keys()),
                       factors=factors,
                       numeric_scales=ctx.numeric_records,
@@ -3274,35 +3279,51 @@ class OwnExponents:
         return None if gain is None or by is None else gain - by
 
 
-def _unsound(graph: Graph, violations: list[Violation]) -> dict[tuple[str, str], tuple[Violation, ...]]:
-    """By (quantity, tensor) the violations its evaluated exponent rests on. Evaluation is sound on a set of tensors
-    closed under inputs and stream membership whose rules' requirements hold (Violated.lean, `evaluate_lax_sound_upto`;
-    a stream op's scales are its stream's at a typical layer). Two refinements: a forward scale rests on no change, so
-    not on a change rule's violation, nor on an input it is invariant to (`_scale_free`); a change reads every input's
-    forward scale."""
-    own: dict[tuple[str, str], dict[Violation, None]] = {}
+def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions) -> dict:
+    """By (quantity, name) the violations an exponent rests on, closed under stream membership (a stream op's scales
+    are its stream's) and these reads: a change reads its inputs' forward scales and changes, a forward its inputs'
+    forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers' gradients and its
+    consumers' inputs' scales (and outputs' forward), a ``param`` row its uses' gradients and inputs' scales (the
+    trained scales under `GradientScale.TRAINING`). `evaluate_lax_sound_upto` (Violated.lean) proves only the
+    input and stream closure for changes; the other reads are read off the code, not proved."""
+    if not violations:
+        return {}
+    own: dict[tuple[str, str], tuple] = {}
     for v in violations:
-        own.setdefault((v.quantity, v.tensor), {})[v] = None
+        own[v.quantity, v.tensor] = _union(own.get((v.quantity, v.tensor), ()), (v,))
     members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if _in_stream(op)]
-    fwd: dict[str, dict[Violation, None]] = {}
-    change: dict[str, dict[Violation, None]] = {}
+    trained = assumptions.gradient_scale == GradientScale.TRAINING
+    fwd, change, grad, param = {}, {}, {}, {}
     while True:
-        before = (dict(fwd), dict(change))
+        before = tuple(dict(rests) for rests in (fwd, change, grad, param))
         for op in graph.ops:
             out, free = op.output.name, _scale_free(op)
-            fwd[out] = _joined([fwd.get(out, {}), own.get(("forward", out), {})]
-                               + [fwd.get(t.name, {}) for i, t in enumerate(op.inputs) if i not in free])
-            change[out] = _joined([change.get(out, {}), fwd[out], own.get(("delta", out), {})]
-                                  + [by.get(t.name, {}) for t in op.inputs for by in (fwd, change)])
-        for rests in (fwd, change):
-            streams: dict[str, dict[Violation, None]] = {}
+            fwd[out] = _union(fwd.get(out, ()), own.get(("forward", out), ()),
+                              *(fwd.get(t.name, ()) for i, t in enumerate(op.inputs) if i not in free))
+            change[out] = _union(change.get(out, ()), fwd[out], own.get(("delta", out), ()),
+                                 *(by.get(t.name, ()) for t in op.inputs for by in (fwd, change)))
+        for op in graph.ops:
+            out = op.output.name
+            scales = (fwd, change) if trained else (fwd,)
+            acts = [by.get(t.name, ()) for t in op.inputs for by in scales]
+            if op.param is not None:
+                param[op.param.name] = _union(param.get(op.param.name, ()), grad.get(out, ()), *acts)
+            for t in op.inputs:
+                grad[t.name] = _union(grad.get(t.name, ()), grad.get(out, ()), fwd.get(out, ()), *acts)
+        for rests in (fwd, change, grad):
+            streams: dict[str, tuple] = {}
             for out, stream in members:
-                streams[stream] = _joined([streams.get(stream, {}), rests[out]])
+                streams[stream] = _union(streams.get(stream, ()), rests.get(out, ()))
             rests.update({out: streams[stream] for out, stream in members})
-        if (fwd, change) == before:
+        if (fwd, change, grad, param) == before:
             break
-    return {(quantity, name): tuple(rests) for quantity, by in (("forward", fwd), ("delta", change))
-            for name, rests in by.items() if rests}
+    return {(quantity, name): rests for quantity, by in (("forward", fwd), ("delta", change), ("grad", grad),
+                                                         ("param", param)) for name, rests in by.items() if rests}
+
+
+def _union(*parts: tuple) -> tuple:
+    """The ordered union of tuples."""
+    return tuple(dict.fromkeys(item for part in parts for item in part))
 
 
 def _scale_free(op: Op) -> set[int]:
@@ -3310,11 +3331,6 @@ def _scale_free(op: Op) -> set[int]:
     its stated eps dominance), so its forward scale reads none of theirs."""
     r = primitives.of(op).rescaling(op)
     return {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
-
-
-def _joined(parts: list[dict]) -> dict:
-    """The union of ordered sets (dicts to None), in order."""
-    return {k: None for part in parts for k in part}
 
 
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
