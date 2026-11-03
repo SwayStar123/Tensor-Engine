@@ -5,7 +5,7 @@ tensor product on a rectangle (`simpson_rule₂`), the flat rule on a rectangle 
 integrands with quadratic envelopes in one and two dimensions (`gaussian_tail_poly`, `gaussian_tail_poly₂`). -/
 
 open MeasureTheory ProbabilityTheory Set
-open TensorEngine.Ops
+open TensorEngine.Ops TensorEngine.Gelu
 
 noncomputable section
 
@@ -235,4 +235,271 @@ theorem flat_rule₂ {f : ℝ → ℝ → ℝ} {a b c d v ρ : ℝ} (hab : a ≤
   rw [Real.norm_eq_abs, hreal] at this
   linarith
 
+/-! ### Gaussian tails with quadratic envelopes -/
+
+/-- The tail constant 2 (R + 2/R) φ(R), an upper bound on E[(1 + Z²) 1{|Z| > R}]. -/
+def tailC (R : ℝ) : ℝ := 2 * (R + 2 / R) * normPdf R
+
+lemma tailC_eight_le : tailC 8 ≤ 2 ^ (-38 : ℤ) := by
+  have h := normPdf_eight_le
+  have e : tailC 8 = 33 / 16 * (8 * normPdf 8) := by
+    unfold tailC
+    ring
+  rw [e]
+  calc 33 / 16 * (8 * normPdf 8) ≤ 33 / 16 * 2 ^ (-40 : ℤ) := by gcongr
+    _ ≤ 2 ^ (-38 : ℤ) := by norm_num
+
+/-- (x + 2/x) φ(x) → 0 at +∞, squeezed by 4/x. -/
+lemma tendsto_mills_two : Filter.Tendsto (fun x => (x + 2 / x) * normPdf x) Filter.atTop (nhds 0) := by
+  have hc : (Real.sqrt (2 * Real.pi))⁻¹ ≤ 1 := inv_le_one_of_one_le₀ (by linarith [sqrt_two_pi_ge])
+  have hle : ∀ x : ℝ, 1 ≤ x → (x + 2 / x) * normPdf x ≤ 4 / x := fun x hx => by
+    have hx0 : 0 < x := by linarith
+    have he := Real.add_one_le_exp (x ^ 2 / 2)
+    have hpos := Real.exp_pos (-x ^ 2 / 2)
+    have hmul : Real.exp (-x ^ 2 / 2) * Real.exp (x ^ 2 / 2) = 1 := by
+      rw [← Real.exp_add, show -x ^ 2 / 2 + x ^ 2 / 2 = 0 by ring, Real.exp_zero]
+    have hsq : x ^ 2 * Real.exp (-x ^ 2 / 2) ≤ 2 := by nlinarith
+    have hle1 : Real.exp (-x ^ 2 / 2) ≤ 1 := Real.exp_le_one_iff.mpr (by nlinarith)
+    have hval : (x + 2 / x) * Real.exp (-x ^ 2 / 2) ≤ 4 / x := by
+      rw [le_div_iff₀ hx0]
+      have : (x + 2 / x) * Real.exp (-x ^ 2 / 2) * x = x ^ 2 * Real.exp (-x ^ 2 / 2) + 2 * Real.exp (-x ^ 2 / 2) := by
+        field_simp
+      rw [this]
+      linarith
+    unfold normPdf
+    calc (x + 2 / x) * ((Real.sqrt (2 * Real.pi))⁻¹ * Real.exp (-x ^ 2 / 2))
+        = (Real.sqrt (2 * Real.pi))⁻¹ * ((x + 2 / x) * Real.exp (-x ^ 2 / 2)) := by ring
+      _ ≤ 1 * (4 / x) := mul_le_mul hc hval (by positivity) zero_le_one
+      _ = 4 / x := one_mul _
+  have hnn : ∀ x : ℝ, 1 ≤ x → 0 ≤ (x + 2 / x) * normPdf x := fun x hx => by
+    have : 0 < x := by linarith
+    exact mul_nonneg (by positivity) (normPdf_nonneg x)
+  exact tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
+    (tendsto_const_nhds.div_atTop Filter.tendsto_id) (Filter.eventually_atTop.mpr ⟨1, hnn⟩)
+    (Filter.eventually_atTop.mpr ⟨1, hle⟩)
+
+/-- ∫_R^∞ (x² + 1 + 2/x²) φ = (R + 2/R) φ(R) for R > 0, the integrand being −((x + 2/x) φ)′. -/
+lemma integral_mills_two {R : ℝ} (hR : 0 < R) :
+    IntegrableOn (fun x => (x ^ 2 + 1 + 2 / x ^ 2) * normPdf x) (Ioi R) ∧
+      ∫ x in Ioi R, (x ^ 2 + 1 + 2 / x ^ 2) * normPdf x = (R + 2 / R) * normPdf R := by
+  have hd : ∀ x ∈ Ici R, HasDerivAt (fun y => -((y + 2 / y) * normPdf y))
+      ((x ^ 2 + 1 + 2 / x ^ 2) * normPdf x) x := fun x hx => by
+    have hx0 : x ≠ 0 := (hR.trans_le hx).ne'
+    have hφ := gaussian_density_deriv x
+    rw [gaussianPDFReal_eq_normPdf] at hφ
+    have := (((hasDerivAt_id x).add ((hasDerivAt_inv hx0).const_mul 2)).mul hφ).neg
+    refine (this.congr_deriv ?_).congr_of_eventuallyEq (Filter.Eventually.of_forall fun y => by simp [div_eq_mul_inv])
+    simp only [id, Pi.add_apply]
+    field_simp
+    ring
+  have hpos : ∀ x ∈ Ioi R, 0 ≤ (x ^ 2 + 1 + 2 / x ^ 2) * normPdf x := fun x _ =>
+    mul_nonneg (by positivity) (normPdf_nonneg x)
+  have ht : Filter.Tendsto (fun y => -((y + 2 / y) * normPdf y)) Filter.atTop (nhds 0) := by
+    simpa using tendsto_mills_two.neg
+  refine ⟨integrableOn_Ioi_deriv_of_nonneg' hd hpos ht, ?_⟩
+  rw [integral_Ioi_of_hasDerivAt_of_nonneg' hd hpos ht]
+  simp
+
+/-- A set integral against γ as a Lebesgue integral against its density. -/
+lemma setIntegral_gamma (f : ℝ → ℝ) {s : Set ℝ} (hs : MeasurableSet s) :
+    ∫ x in s, f x ∂γ = ∫ x in s, gaussianPDFReal 0 1 x * f x := by
+  rw [← integral_indicator hs, ← integral_indicator hs, integral_gaussianReal_eq_integral_smul one_ne_zero]
+  congr 1
+  funext x
+  by_cases hx : x ∈ s <;> simp [indicator, hx]
+
+/-- The envelope 1 + x². -/
+private def env (x : ℝ) : ℝ := 1 + x ^ 2
+
+private lemma env_pos (x : ℝ) : 0 < env x := by
+  unfold env
+  positivity
+
+private lemma continuous_env : Continuous env := by
+  unfold env
+  fun_prop
+
+private lemma env_neg (x : ℝ) : env (-x) = env x := by
+  simp [env]
+
+private lemma integrable_env : Integrable env γ :=
+  (integrable_const 1).add (by simpa using (memLp_id_gaussianReal' (μ := 0) (v := 1) 2 (by norm_num)).integrable_sq)
+
+private lemma integral_env : ∫ x, env x ∂γ = 2 := by
+  have h := variance_eq_integral (μ := γ) (X := id) measurable_id.aemeasurable
+  simp only [variance_id_gaussianReal, id, integral_id_gaussianReal, sub_zero] at h
+  unfold env
+  rw [integral_add (integrable_const 1) (by simpa using (memLp_id_gaussianReal' (μ := 0) (v := 1) 2
+    (by norm_num)).integrable_sq), ← h]
+  simp
+  norm_num
+
+/-- E[(1 + Z²) 1{|Z| > R}] ≤ tailC R. -/
+private lemma tail_env_le {R : ℝ} (hR : 0 < R) : ∫ x in (Icc (-R) R)ᶜ, env x ∂γ ≤ tailC R := by
+  have hc : (Icc (-R) R)ᶜ = Iio (-R) ∪ Ioi R := by
+    ext x
+    simp only [mem_compl_iff, mem_Icc, mem_union, mem_Iio, mem_Ioi, not_and_or, not_le]
+  have hdisj : Disjoint (Iio (-R)) (Ioi R) :=
+    Set.disjoint_left.mpr fun x h1 h2 => by linarith [mem_Iio.mp h1, mem_Ioi.mp h2]
+  have hpre : (fun x : ℝ => -x) ⁻¹' Iio (-R) = Ioi R := by
+    ext x
+    simp
+  have hrefl : ∫ x in Iio (-R), env x ∂γ = ∫ x in Ioi R, env x ∂γ := by
+    rw [← gamma_reflection.setIntegral_preimage_emb measurableEmbedding_neg env (Iio (-R)), hpre]
+    simp_rw [env_neg]
+  have hm := integral_mills_two hR
+  have hright : ∫ x in Ioi R, env x ∂γ ≤ (R + 2 / R) * normPdf R := by
+    have hpt : ∀ x ∈ Ioi R, gaussianPDFReal 0 1 x * env x ≤ (x ^ 2 + 1 + 2 / x ^ 2) * normPdf x := fun x _ => by
+      rw [← normPdf_eq_gaussianPDFReal, mul_comm]
+      unfold env
+      have : 0 ≤ 2 / x ^ 2 := by positivity
+      exact mul_le_mul_of_nonneg_right (by linarith) (normPdf_nonneg x)
+    have hint : IntegrableOn (fun x => gaussianPDFReal 0 1 x * env x) (Ioi R) :=
+      hm.1.mono' ((measurable_gaussianPDFReal 0 1).mul continuous_env.measurable).aestronglyMeasurable
+        (ae_restrict_of_forall_mem measurableSet_Ioi fun x hx => by
+          rw [Real.norm_eq_abs, abs_of_nonneg (mul_nonneg (gaussianPDFReal_nonneg 0 1 x) (env_pos x).le)]
+          exact hpt x hx)
+    rw [setIntegral_gamma _ measurableSet_Ioi, ← hm.2]
+    exact setIntegral_mono_on hint hm.1 measurableSet_Ioi hpt
+  rw [hc, setIntegral_union hdisj measurableSet_Ioi integrable_env.integrableOn integrable_env.integrableOn, hrefl]
+  unfold tailC
+  linarith
+
+/-- ∫ over [−R, R] of an even integrand against γ is twice ∫ over [0, R]. -/
+private lemma setIntegral_Icc_even {g : ℝ → ℝ} (he : ∀ x, g (-x) = g x) (hg : Integrable g γ) {R : ℝ}
+    (hR : 0 ≤ R) : ∫ x in Icc (-R) R, g x ∂γ = 2 * ∫ x in Icc 0 R, g x ∂γ := by
+  have := nullSingletonClass_gaussianReal (μ := 0) (v := 1) one_ne_zero
+  have hpre : (fun x : ℝ => -x) ⁻¹' Ico (-R) 0 = Ioc 0 R := by
+    ext x
+    simp only [mem_preimage, mem_Ico, mem_Ioc]
+    constructor <;> rintro ⟨h1, h2⟩ <;> constructor <;> linarith
+  have hneg : ∫ x in Ico (-R) 0, g x ∂γ = ∫ x in Icc 0 R, g x ∂γ := by
+    rw [← gamma_reflection.setIntegral_preimage_emb measurableEmbedding_neg g, hpre]
+    simp_rw [he]
+    exact setIntegral_congr_set Ioc_ae_eq_Icc
+  have hdisj : Disjoint (Ico (-R) 0) (Icc 0 R) :=
+    Set.disjoint_left.mpr fun x h1 h2 => by linarith [h1.2, h2.1]
+  rw [← Ico_union_Icc_eq_Icc (by linarith) hR,
+    setIntegral_union hdisj measurableSet_Icc hg.integrableOn hg.integrableOn, hneg]
+  ring
+
+/-- The one-dimensional tail: an even continuous g with |g| ≤ A (1 + x²) loses at most A · tailC R outside
+    [−R, R]. -/
+theorem gaussian_tail_poly {g : ℝ → ℝ} {A R : ℝ} (hc : Continuous g) (he : ∀ x, g (-x) = g x)
+    (hb : ∀ x, |g x| ≤ A * (1 + x ^ 2)) (hR : 0 < R) :
+    |(∫ x, g x ∂γ) - 2 * ∫ x in (0 : ℝ)..R, g x * gaussianPDFReal 0 1 x| ≤ A * tailC R := by
+  have hA : 0 ≤ A := by simpa using (abs_nonneg _).trans (hb 0)
+  have hg : Integrable g γ := (integrable_env.const_mul A).mono' hc.aestronglyMeasurable
+    (Filter.Eventually.of_forall fun x => by simpa [env, Real.norm_eq_abs] using hb x)
+  have hI : ∫ x in (0 : ℝ)..R, g x * gaussianPDFReal 0 1 x = ∫ x in Icc 0 R, g x ∂γ := by
+    rw [setIntegral_gamma _ measurableSet_Icc, integral_Icc_eq_integral_Ioc,
+      ← intervalIntegral.integral_of_le hR.le]
+    simp_rw [mul_comm (g _)]
+  have htail : |∫ x in (Icc (-R) R)ᶜ, g x ∂γ| ≤ A * tailC R :=
+    calc |∫ x in (Icc (-R) R)ᶜ, g x ∂γ| ≤ ∫ x in (Icc (-R) R)ᶜ, |g x| ∂γ := abs_integral_le_integral_abs
+      _ ≤ ∫ x in (Icc (-R) R)ᶜ, A * env x ∂γ :=
+        setIntegral_mono_on hg.abs.integrableOn (integrable_env.const_mul A).integrableOn
+          measurableSet_Icc.compl fun x _ => hb x
+      _ = A * ∫ x in (Icc (-R) R)ᶜ, env x ∂γ := integral_const_mul _ _
+      _ ≤ A * tailC R := mul_le_mul_of_nonneg_left (tail_env_le hR) hA
+  rw [hI, ← setIntegral_Icc_even he hg hR.le, ← integral_add_compl measurableSet_Icc hg, add_sub_cancel_left]
+  exact htail
+
+/-- An integral against γ ⊗ γ as a Lebesgue integral against φ ⊗ φ. -/
+lemma integral_gamma_prod (h : ℝ × ℝ → ℝ) :
+    ∫ w, h w ∂(γ.prod γ) = ∫ w, h w * (gaussianPDFReal 0 1 w.1 * gaussianPDFReal 0 1 w.2) := by
+  have hm := measurable_gaussianPDF 0 1
+  rw [show γ = volume.withDensity (gaussianPDF 0 1) from gaussianReal_of_var_ne_zero 0 one_ne_zero,
+    prod_withDensity hm hm, integral_withDensity_eq_integral_toReal_smul
+      (show Measurable fun z : ℝ × ℝ => gaussianPDF 0 1 z.1 * gaussianPDF 0 1 z.2 from
+        (hm.comp measurable_fst).mul (hm.comp measurable_snd))
+      (ae_of_all _ fun w => ENNReal.mul_lt_top gaussianPDF_lt_top gaussianPDF_lt_top),
+    ← Measure.volume_eq_prod]
+  congr 1
+  funext w
+  rw [ENNReal.toReal_mul, smul_eq_mul, mul_comm]
+  simp [gaussianPDF, ENNReal.toReal_ofReal (gaussianPDFReal_nonneg 0 1 _)]
+
+lemma setIntegral_gamma_prod (h : ℝ × ℝ → ℝ) {s : Set (ℝ × ℝ)} (hs : MeasurableSet s) :
+    ∫ w in s, h w ∂(γ.prod γ) = ∫ w in s, h w * (gaussianPDFReal 0 1 w.1 * gaussianPDFReal 0 1 w.2) := by
+  rw [← integral_indicator hs, ← integral_indicator hs, integral_gamma_prod]
+  congr 1
+  funext w
+  by_cases hw : w ∈ s <;> simp [indicator, hw]
+
+/-- ∫ over [−R, R]² of an integrand even under w ↦ −w is twice ∫ over [0, R] × [−R, R]. -/
+private lemma setIntegral_square_even {g : ℝ × ℝ → ℝ} (he : ∀ w, g (-w) = g w) (hg : Integrable g (γ.prod γ))
+    {R : ℝ} (hR : 0 ≤ R) :
+    ∫ w in Icc (-R) R ×ˢ Icc (-R) R, g w ∂(γ.prod γ) = 2 * ∫ w in Icc 0 R ×ˢ Icc (-R) R, g w ∂(γ.prod γ) := by
+  have := nullSingletonClass_gaussianReal (μ := 0) (v := 1) one_ne_zero
+  have hP := gamma_reflection.prod gamma_reflection
+  have hpre : Prod.map (fun z : ℝ => -z) (fun z : ℝ => -z) ⁻¹' (Ico (-R) 0 ×ˢ Icc (-R) R) =
+      Ioc 0 R ×ˢ Icc (-R) R := by
+    ext ⟨x, y⟩
+    simp only [mem_preimage, Prod.map_apply, mem_prod, mem_Ico, mem_Ioc, mem_Icc]
+    constructor <;> rintro ⟨⟨h1, h2⟩, h3, h4⟩ <;> refine ⟨⟨?_, ?_⟩, ?_, ?_⟩ <;> linarith
+  have hneg : ∫ w in Ico (-R) 0 ×ˢ Icc (-R) R, g w ∂(γ.prod γ) =
+      ∫ w in Icc 0 R ×ˢ Icc (-R) R, g w ∂(γ.prod γ) := by
+    rw [← hP.setIntegral_preimage_emb (measurableEmbedding_neg.prodMap measurableEmbedding_neg) g, hpre]
+    have hg' : ∀ w : ℝ × ℝ, g (Prod.map (fun z : ℝ => -z) (fun z : ℝ => -z) w) = g w := fun w => he w
+    simp_rw [hg']
+    exact setIntegral_congr_set (Measure.set_prod_ae_eq Ioc_ae_eq_Icc (ae_eq_refl _))
+  have hdisj : Disjoint (Ico (-R) 0) (Icc 0 R) :=
+    Set.disjoint_left.mpr fun x h1 h2 => by linarith [h1.2, h2.1]
+  have hsplit : Icc (-R) R ×ˢ Icc (-R) R = Ico (-R) 0 ×ˢ Icc (-R) R ∪ Icc 0 R ×ˢ Icc (-R) R := by
+    rw [← union_prod, Ico_union_Icc_eq_Icc (by linarith) hR]
+  rw [hsplit, setIntegral_union (hdisj.set_prod_left _ _) (measurableSet_Icc.prod measurableSet_Icc) hg.integrableOn
+      hg.integrableOn, hneg]
+  ring
+
+/-- The two-dimensional tail: a continuous g on ℝ² with g(−w) = g(w) and |g(x, y)| ≤ A (1 + x² + y²) loses at most
+    A · 4 tailC R outside [−R, R]², via 1 + x² + y² ≤ (1 + x²)(1 + y²) and a union bound over the two coordinates. -/
+theorem gaussian_tail_poly₂ {g : ℝ × ℝ → ℝ} {A R : ℝ} (hc : Continuous g) (he : ∀ w, g (-w) = g w)
+    (hb : ∀ w, |g w| ≤ A * (1 + w.1 ^ 2 + w.2 ^ 2)) (hR : 0 < R) :
+    |(∫ w, g w ∂(γ.prod γ)) -
+        2 * ∫ w in Icc 0 R ×ˢ Icc (-R) R, g w * (gaussianPDFReal 0 1 w.1 * gaussianPDFReal 0 1 w.2)| ≤
+      A * (4 * tailC R) := by
+  have hA : 0 ≤ A := by simpa using (abs_nonneg _).trans (hb 0)
+  set I := Icc (-R) R
+  set k := Iᶜ.indicator env
+  have hk : Integrable k γ := integrable_env.indicator measurableSet_Icc.compl
+  have hk0 : ∀ x, 0 ≤ k x := fun x => indicator_nonneg (fun y _ => (env_pos y).le) x
+  have hkk : ∀ w : ℝ × ℝ, A * (1 + w.1 ^ 2 + w.2 ^ 2) ≤ A * (env w.1 * env w.2) := fun w => by
+    refine mul_le_mul_of_nonneg_left ?_ hA
+    unfold env
+    nlinarith [mul_nonneg (sq_nonneg w.1) (sq_nonneg w.2)]
+  have hg : Integrable g (γ.prod γ) :=
+    ((integrable_env.mul_prod integrable_env).const_mul A).mono' hc.aestronglyMeasurable
+      (Filter.Eventually.of_forall fun w => by simpa [Real.norm_eq_abs] using (hb w).trans (hkk w))
+  set B := fun w : ℝ × ℝ => A * (k w.1 * env w.2 + env w.1 * k w.2)
+  have hB0 : ∀ w, 0 ≤ B w := fun w =>
+    mul_nonneg hA (add_nonneg (mul_nonneg (hk0 _) (env_pos _).le) (mul_nonneg (env_pos _).le (hk0 _)))
+  have hB : Integrable B (γ.prod γ) := ((hk.mul_prod integrable_env).add (integrable_env.mul_prod hk)).const_mul A
+  have hBint : ∫ w, B w ∂(γ.prod γ) = A * (4 * ∫ x in Iᶜ, env x ∂γ) := by
+    simp only [B]
+    rw [integral_const_mul, integral_add (hk.mul_prod integrable_env) (integrable_env.mul_prod hk),
+      integral_prod_mul, integral_prod_mul, integral_env, integral_indicator measurableSet_Icc.compl]
+    ring
+  have hpt : ∀ w ∈ (I ×ˢ I)ᶜ, |g w| ≤ B w := fun w hw => by
+    refine (hb w).trans ((hkk w).trans (mul_le_mul_of_nonneg_left ?_ hA))
+    rw [mem_compl_iff, mem_prod, not_and_or] at hw
+    rcases hw with hx | hy
+    · rw [show k w.1 = env w.1 from indicator_of_mem (mem_compl hx) env]
+      nlinarith [mul_nonneg (env_pos w.1).le (hk0 w.2)]
+    · rw [show k w.2 = env w.2 from indicator_of_mem (mem_compl hy) env]
+      nlinarith [mul_nonneg (hk0 w.1) (env_pos w.2).le]
+  have hQ : MeasurableSet (I ×ˢ I) := measurableSet_Icc.prod measurableSet_Icc
+  have htail : |∫ w in (I ×ˢ I)ᶜ, g w ∂(γ.prod γ)| ≤ A * (4 * tailC R) :=
+    calc |∫ w in (I ×ˢ I)ᶜ, g w ∂(γ.prod γ)| ≤ ∫ w in (I ×ˢ I)ᶜ, |g w| ∂(γ.prod γ) :=
+          abs_integral_le_integral_abs
+      _ ≤ ∫ w in (I ×ˢ I)ᶜ, B w ∂(γ.prod γ) :=
+          setIntegral_mono_on hg.abs.integrableOn hB.integrableOn hQ.compl hpt
+      _ ≤ ∫ w, B w ∂(γ.prod γ) := setIntegral_le_integral hB (ae_of_all _ hB0)
+      _ = A * (4 * ∫ x in Iᶜ, env x ∂γ) := hBint
+      _ ≤ A * (4 * tailC R) := mul_le_mul_of_nonneg_left (by linarith [tail_env_le hR]) hA
+  rw [← setIntegral_gamma_prod g (measurableSet_Icc.prod measurableSet_Icc), ← setIntegral_square_even he hg hR.le,
+    ← integral_add_compl hQ hg, add_sub_cancel_left]
+  exact htail
+
 end TensorEngine.LearningRateTransfer.Instance.TwoStep
+
