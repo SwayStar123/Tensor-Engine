@@ -9,5 +9,9 @@ namespace TensorEngine
 #print axioms uniform_in_time_identity_holds
 #print axioms uniform_in_time_order_one_identity_holds
 #print axioms feature_learning_identity_holds
+#print axioms adam_uniform_in_time_identity_holds
+#print axioms UniformInTime.Adam.deterministic
+#print axioms UniformInTime.Adam.adam_limit_tail
+#print axioms UniformInTime.Adam.event_bad_le
 
 end TensorEngine

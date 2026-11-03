@@ -28,18 +28,54 @@
   ratios), #83, #92 with its base `cl-astra-53` (lr transfer) landed together: stacks adapted to train 6's Programs API,
   one copy of the helpers they shared or re-proved, astra-53's dead code and dominated headlines removed, the SP
   selection contrast states its selectors are the least / greatest measurable argmins (finding vs `thm:std-noHP`).
+- **LR transfer: order-one transfer at every horizon (2026-11-02).** `tanh_lr_transfer_order_one_every_horizon`: η*
+  is the unique T = 1 optimum and persists as a zero-loss optimum at every T ≥ 1, set transfer on [1/4, 5],
+  S_T ≠ {1/K} (`frozen_kernel_optimum`); measurable selector at every horizon. The one-step window widened from [1, 5]
+  to [1/4, 5] (three certificate slabs on [1/4, 1], +124 cells).
 - **LR transfer: argmin sets, crossings, non-collapse (2026-11-02).** Claims `tanh_argmin_set_transfer` (no
   uniqueness, every T, t ≤ T), `tanh_crossing_zero_stability` (endpoint convergence suffices),
   `tanh_horizon_noncollapse` (slope tyK at η = 0 at every horizon, from a finite-width η^{3/2} expansion on an init
   event of probability ≥ 1/2 plus prefix consistency of the limit), `tanh_one_step_noncollapse` (optimum 1/K ± O(|y|)).
+- **LR transfer: order-one instance (2026-11-02).** `tanh_one_step_lr_transfer_order_one` (LrTransfer): one-step transfer at
+  y = 1 on [1, 5] ∋ 1/K, η* ∈ (3, 5), selectors O_P(n^(−1/3)), from p4b's monotonicity criterion and an exact dyadic
+  certificate (`Instance/Window/`, `tools/order_one_cert/`).
+- **SP tanh smallest-argmin rate (2026-11-02).** `sp_tanh_min_argmin_rate`, `sp_tanh_no_uniform_transfer` (area
+  LrTransfer, `LearningRateTransfer/SPTanh/`): p6 §3/§11 at every fixed T by high-probability events;
+  `test_learning_rate_transfer_sp_tanh.py` ties GenX's SP step to the engine's `mlp` graph and hidden init.
 - **Task 53 instance (2026-11-01).** `tanh_one_step_lr_transfer` (area LrTransfer): unconditional one-step lr
   transfer for the executed Gaussian tanh MLP at y = 1/512, instantiating `tanh_argmin_transfer`;
   `test_learning_rate_transfer_instance.py` checks the engine's μP SGD rules execute that network.
 - **TP limit at real base sizes (2026-11-02).** A growing dim's base size may be any positive real, so `LimitModel` runs
   irrational ratios; transposed-then-forward reuse (`shared=`) already worked (`tests/test_tp_transpose_reuse.py`).
+- **p7c round D: real-ratio master theorem for pseudo-Lipschitz programs and tests (2026-11-03).**
+  `netsor_master_vardim_real_pl` (`claims/vardim_pl.py`): moment-free programs, pseudo-Lipschitz φ and tests of any
+  degree, real ratios, in probability and every Lʳ (r ∈ ℕ≥1), continuity in ρ; by truncation (`truncation_l1`) and law
+  stability (`vardim_pl_law_stability`). SwiGLU/GEGLU witnesses with Wᵀ reuse at (√2, 1), non-degenerate
+  (`pl_master_witnesses`). `LimitModel` from base sizes on these graphs matches the claim's evaluator; wrong ratios are
+  rejected. Open: moment feedback with uniform moments, initial arrays.
+- **Task 56 real ratios, degree-1 tests and moment feedback (2026-11-02).** `netsor_master_vardim_real_deg1_test`:
+  degree-1 pseudo-Lipschitz tests (energy x², cross moments) at real ratios, continuity in ρ included;
+  `netsor_plus_master_vardim_real_pl`: pseudo-Lipschitz moment feedback by freezing, no rank hypothesis, with a
+  mean-square witness; class members proved (mean square, centred square, RMSNorm/LayerNorm with ε > 0, (1+μ)u:
+  `inputFeedback_*`, `momentFeedback_*`). `LimitModel` energies and a cross moment match the claim at
+  ρ = (√2, 1) and (1, 1); wrong ratios are rejected.
+- **p7c round A: Gaussian Lipschitz moment lemmas (2026-11-02).** Under Mathlib's `stdGaussian E` (any
+  finite-dimensional real inner product space, dimension-free constants): Var f ≤ K² for K-Lipschitz f, ‖f − Ef‖_q ≤
+  (q/2)K for even q, the restricted-event bound ‖1_S(f − E[f|S])‖_q ≤ (q/2 + P(S)^(-1/2))K for f Lipschitz on S
+  only (round C's form), and the attaining witness K⟨e, x⟩ (`claims/vardim_poincare.py`). No engine rule reads them.
+- **p7c round C: width-uniform moments for pseudo-Lipschitz programs (2026-11-02).** `uniform_moments_pl`
+  (`claims/vardim_pl.py`): for moment-free programs on the shipped evaluator with f_k pseudo-Lipschitz of degree p
+  (products such as SiLU(a)·b), arbitrary reuse and transposes, every instruction's empirical q-th moment is bounded
+  uniformly over class sizes in [ν, Rν], every q. Clipping induction: Lipschitz stage (Poincaré on the operator event
+  + complement), defect from earlier instructions' moments only, layer cake at K = t^(1/2a). Witnesses: a SwiGLU-type
+  program with Wᵀ reuse and AᵀReLU(A·1). #96's deterministic hypotheses are discharged for the evaluator.
+- **Pseudo-Lipschitz uniform-moment building blocks (2026-11-02).** Claim area `VardimUniform`: operator-event constants
+  K_* and Gaussian tail moments for the shipped `operatorEvent`, the complement-of-event moment bound, energy
+  polynomials, and the swap mean bound (equivariance + ξ-Lipschitz) with a hand-built AᵀAξ instance and the executed
+  evaluator's ξ-free case. Research infrastructure; no rule consumes it.
 - **Task 56 real-ratio limit (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: for Lipschitz
   moment-free programs and Lipschitz tests the class average converges to E ψ(Z_ρ) under the real-ratio Z_VarDim
-  recursion (`netsor_master_vardim_real_lipschitz`, claim `cdc_master_real_ratios`): the limit exists via the exact
+  recursion (`netsor_master_vardim_real_deg1_test`, claim `cdc_master_real_ratios`): the limit exists via the exact
   `VardimReal.execute` ↔ `Blocks.bvars` bridge, commensurate limits equal the recursion at their profiles, and
   ρ ↦ E ψ(Z_ρ) is continuous through rank changes. The Lean witness limit (`tanh_real_ratio_limit`) is proved positive
   and ratio-dependent. The engine test runs the three-instruction program as an engine graph through `LimitModel` at
@@ -56,6 +92,10 @@
 - **Task 55 round 4 (2026-11-01).** One depth-l joint energy/next-statistic CLT (`layered_joint_energy_statistic_clt`;
   the two-layer theorem is its l = 1 instance) replaces the TwoStage / TwoLayer* stacks. Claim evaluators for the
   layered recursions, checked against the executed `GraphModel`'s seed variances and cross covariance.
+- **Adam uniform in time (2026-11-02, p8).** The executed μP tanh net under the engine's Adam (bias correction, μP ε)
+  converges to its fixed-time width limit uniformly over all steps for |y| ≤ Y, 0 < η ≤ η₀(ε, β₁, Y)
+  (`adam_uniform_in_time`, `Proofs/UniformInTime/Adam/`). Qualitative: η₀ ≈ 2⁻⁵³¹³ at ε = Y = 1, β₁ = 0.9, init
+  event bound below 1 only for n ≳ 2⁷³.
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;

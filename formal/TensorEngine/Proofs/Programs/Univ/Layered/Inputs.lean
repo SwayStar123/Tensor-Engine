@@ -91,7 +91,7 @@ lemma pow_sum_le (hB : IsBlock mat φ K0 B m) {G : ℝ} {q : ℕ} (hG : 0 ≤ G)
     intro j
     set R := gvarsR mat σ φ n K0 Ws j
     have h1 : ‖inpX mat σ φ K0 B n Ws j‖ ≤ s * (B * G) * (1 + ‖R‖) ^ q := by
-      refine (norm_le_sum_abs _).trans ?_
+      refine (Limits.pi_norm_le_sum_abs _).trans ?_
       calc ∑ b, |inpX mat σ φ K0 B n Ws j b| ≤ ∑ _b : Fin B, s * (G * (1 + ‖R‖) ^ q) :=
             Finset.sum_le_sum fun b _ => by
               rw [inpX_eq_inpFn hB, abs_mul, abs_of_nonneg hs0]

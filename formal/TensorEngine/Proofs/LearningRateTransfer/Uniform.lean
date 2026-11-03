@@ -1,6 +1,7 @@
-/- From uniform output convergence to uniform squared-loss convergence and argmin convergence. -/
+/- A deterministic probability limit inherits a Lipschitz bound that holds with probability tending to one; from
+   uniform output convergence to uniform squared-loss convergence and argmin convergence. -/
 import Mathlib.Analysis.Normed.Order.Lattice
-import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.MeasureTheory.Measure.Typeclasses.Probability
 import Mathlib.Topology.MetricSpace.HausdorffDistance
 import TensorEngine.Proofs.LearningRateTransfer
 
@@ -9,6 +10,67 @@ open MeasureTheory Set Filter Topology
 noncomputable section
 
 namespace TensorEngine.LearningRateTransfer
+
+section Probability
+
+variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
+    (F : ∀ n, Ω n → ℝ → ℝ) (f : ℝ → ℝ) (I : Set ℝ)
+    (E : ∀ n, Set (Ω n)) (C : ℝ)
+    (hF : ∀ n, ∀ ω ∈ E n, ∀ η ∈ I, ∀ ζ ∈ I,
+      |F n ω η - F n ω ζ| ≤ C * |η - ζ|)
+    (hE : Tendsto (fun n => μ n (E n)ᶜ) atTop (𝓝 0))
+    (hpt : ∀ η ∈ I, ∀ ε > 0,
+      Tendsto (fun n => μ n {ω | ε ≤ |F n ω η - f η|}) atTop (𝓝 0))
+
+include hF hE hpt
+
+/-- A deterministic probability limit inherits a common Lipschitz constant. -/
+theorem limit_lipschitz_of_high_probability :
+    ∀ η ∈ I, ∀ ζ ∈ I, |f η - f ζ| ≤ C * |η - ζ| := by
+  intro η hη ζ hζ
+  by_contra h
+  have hgap : 0 < |f η - f ζ| - C * |η - ζ| := sub_pos.mpr (lt_of_not_ge h)
+  let ε := (|f η - f ζ| - C * |η - ζ|) / 3
+  have hε : 0 < ε := div_pos hgap (by norm_num)
+  have hsum : Tendsto (fun n => μ n (E n)ᶜ +
+      μ n {ω | ε ≤ |F n ω η - f η|} + μ n {ω | ε ≤ |F n ω ζ - f ζ|}) atTop (𝓝 0) := by
+    simpa using (hE.add (hpt η hη ε hε)).add (hpt ζ hζ ε hε)
+  have hone : (1 : ENNReal) ≤ 0 := ge_of_tendsto hsum (Eventually.of_forall fun n => by
+    have hcover : (univ : Set (Ω n)) ⊆ (E n)ᶜ ∪
+        ({ω | ε ≤ |F n ω η - f η|} ∪ {ω | ε ≤ |F n ω ζ - f ζ|}) := by
+      intro ω _
+      by_cases he : ω ∈ E n
+      · right
+        by_contra hbad
+        simp only [mem_union, mem_ofPred_eq, not_or, not_le] at hbad
+        have htri : |f η - f ζ| ≤ |F n ω η - f η| +
+            |F n ω η - F n ω ζ| + |F n ω ζ - f ζ| := by
+          calc
+            |f η - f ζ| = |-(F n ω η - f η) + (F n ω η - F n ω ζ) +
+                (F n ω ζ - f ζ)| := by
+              congr 1
+              ring
+            _ ≤ |-(F n ω η - f η) + (F n ω η - F n ω ζ)| +
+                |F n ω ζ - f ζ| := abs_add_le _ _
+            _ ≤ (|-(F n ω η - f η)| + |F n ω η - F n ω ζ|) +
+                |F n ω ζ - f ζ| := add_le_add (abs_add_le _ _) le_rfl
+            _ = _ := by rw [abs_neg]
+        have hlip := hF n ω he η hη ζ hζ
+        dsimp [ε] at hbad
+        linarith
+      · exact Or.inl he
+    calc
+      (1 : ENNReal) = μ n univ := (measure_univ).symm
+      _ ≤ μ n ((E n)ᶜ ∪ ({ω | ε ≤ |F n ω η - f η|} ∪
+          {ω | ε ≤ |F n ω ζ - f ζ|})) := measure_mono hcover
+      _ ≤ μ n (E n)ᶜ + (μ n {ω | ε ≤ |F n ω η - f η|} +
+          μ n {ω | ε ≤ |F n ω ζ - f ζ|}) :=
+        (measure_union_le _ _).trans (add_le_add le_rfl (measure_union_le _ _))
+      _ = _ := (add_assoc _ _ _).symm)
+  exact (by norm_num : ¬ (1 : ENNReal) ≤ 0) hone
+
+end Probability
 
 lemma square_loss_error_le {x z y d B : ℝ} (hd : 0 ≤ d)
     (hx : |x - z| ≤ d) (hz : |z - y| ≤ B) :
