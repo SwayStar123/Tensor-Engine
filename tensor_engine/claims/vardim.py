@@ -457,8 +457,8 @@ Blocks.blockLimit Blocks.CDC.fourExpansion.blocks 1
 
 CDC_MASTER_REAL_RATIOS = Claim(
     name="cdc_master_real_ratios",
-    used_by=("tp/gaussian.py GaussianMatrix's VarDim limit (rho = n_out / n_in, so t_B and gamma_B): its hat variances "
-             "t_B E[X^2], Gram entries E[x x'] and the energies tp/series.py reads as RMS, checked at one "
+    used_by=("tp/program.py LimitModel's VarDim limit from base sizes (GaussianMatrix rho = n_out / n_in, so t_B "
+             "and gamma_B): its hat variances t_B E[X^2], Gram entries E[x x'] and the energies tp/series.py reads as RMS, checked at one "
              "three-instruction program at rho = (sqrt 2, 1) (float 1/sqrt 2) against the claim's evaluator on the "
              "tanh, energy and cross-moment tests, with a wrong-ratio control "
              "(tests/test_claims_vardim_real.py). No rule consumes this claim."),

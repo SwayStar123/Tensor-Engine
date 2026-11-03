@@ -1,5 +1,5 @@
 """The pseudo-Lipschitz real-ratio VarDim limit certified by `netsor_master_vardim_real_pl` against the TP calculator's
-GaussianMatrix, on the SwiGLU-type program of the Lean witness `VardimPL.swigluSpec` at rho = (sqrt 2, 1).
+`LimitModel`, on the SwiGLU-type program of the Lean witness `VardimPL.swigluSpec` at rho = (sqrt 2, 1).
 
 Class false is the model width, class true the hidden width, rho_false / rho_true = sqrt 2 (irrational). Matrices W, V
 (false -> true) and the transposed reuse of W, with the product gate G(a, b) (not Lipschitz, pseudo-Lipschitz of
@@ -16,9 +16,9 @@ Lean `VardimPL.gegluSpec`); the last gate act(Z_2) Z_2 uses the same activation 
 The Lean gates are odd in b, so Z_2 is symmetric and the Z-dot coefficients of the
 transposed reuse vanish; the biased gates break the symmetry and exercise them.
 
-`LimitModel` cannot express this program (see `test_claims_vardim_real.py`: a transposed forward reuse of a weight on
-its own output is not a graph), so the engine is `GaussianMatrix`, whose ratio convention is `rho = n_out / n_in`
-(the float of 1 / sqrt 2 for W and V).
+The engine is `LimitModel` on the engine graph of this program (`_graph`: W reused transposed and then forward
+through `shared="W"`) with base sizes rho, so W's ratio comes from the shipped shape-to-ratio code (`GrownMatrix`:
+base_out / base_in, the float of 1 / sqrt 2); the claim's recursion is evaluated at exactly rho.
 
 The evaluator is the real-ratio recursion `real_ratio_limit`, of `netsor_master_vardim_real_pl`
 (shared with `cdc_master_real_ratios`).
@@ -34,7 +34,7 @@ Tolerances, fixed from theory before the comparison, as in `test_claims_vardim_r
     deterministic and outside the Bonferroni budget).
 
 Statistics (psi on the four rows, off-class rows zeroed): `gate` E G(Z_2) and `energy_false` E Z_2^2 on class false;
-`energy_true` E Z_3^2, the class energy of the gated output, and `cross` E Z_0 Z_3 (`GaussianMatrix`'s E[x x'], the same
+`energy_true` E Z_3^2, the class energy of the gated output, and `cross` E Z_0 Z_3 (the engine's E[x x'], the same
 oriented class as W's first use) on class true.
 """
 import functools
@@ -171,7 +171,8 @@ def _engine_means(gate):
 def _delta_variance(gate, statistic):
     """Per class average of `statistic`, (grad_T' Sigma_T grad_T, grad_F' Sigma_F grad_F) to divide by N_T and N_F.
 
-    Engine (`LimitModel`'s GaussianMatrix for W, V) on this program: class true coordinates (u, v, xi) iid N(0, 1), Z_0 = u, Z_1 = v and
+    Engine (`LimitModel`'s GaussianMatrix for W, V) on this program: class true coordinates (u, v, xi) iid N(0, 1),
+    Z_0 = u, Z_1 = v and
     g = G(u, v); class false Z_2 = h + kappa with h iid N(0, rho M2) (M2 = mean g^2) and
     kappa = rho mean(u g) / mean(u^2)
     (Z-dot on the unit leaf u of the first use of W), X_2 = act(Z_2) Z_2; Z_3 = u p + s xi + beta g with p = mean X_2,

@@ -172,9 +172,9 @@ PROGRAM_ESTIMATES = Claim(
 
 NETSOR_MASTER_VARDIM_REAL_PL = Claim(
     name="netsor_master_vardim_real_pl",
-    used_by=("the TP calculator's VarDim limit for SwiGLU/GELU at non-commensurate shapes: tp/gaussian.py "
-             "GaussianMatrix at rho = (sqrt 2, 1) on a SwiGLU-type program with W^T reuse, checked against this "
-             "claim's evaluator with wrong-ratio controls (tests/test_claims_vardim_pl.py). No rule consumes it."),
+    used_by=("the TP calculator's VarDim limit for SwiGLU/GELU at non-commensurate shapes: tp/program.py "
+             "LimitModel from base sizes rho = (sqrt 2, 1) on SwiGLU/GEGLU-type graphs with W^T reuse, checked against "
+             "this claim's evaluator with wrong-ratio controls (tests/test_claims_vardim_pl.py). No rule consumes it."),
     statement=(
         "p7c Theorem 9.1-9.2 on the shipped evaluator: for a moment-free engine program (VardimReal.execute) whose "
         "nonlinearities are pseudo-Lipschitz, |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such "

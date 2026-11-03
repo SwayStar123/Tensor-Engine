@@ -163,7 +163,8 @@ def _delta_variance(statistic, rho_a: float, nodes: int = NODES):
     """Per class average of the engine, (grad_T' Sigma_T grad_T, grad_F' Sigma_F grad_F) to divide by N_T and N_F.
 
     Engine (`LimitModel`'s GaussianMatrix for A, rho_a = n_out / n_in) on this program: Z_0 = t u exactly (u iid N(0,1)
-    over class true); Z_1 = g + kappa with g iid N(0, rho M2) (M2 = mean X_1^2) and kappa = rho mean(u X_1) / mean(u^2), constant; Z_2 = u p + s xi + beta X_1
+    over class true); Z_1 = g + kappa with g iid N(0, rho M2) (M2 = mean X_1^2) and kappa = rho mean(u X_1) / mean(u^2),
+    constant; Z_2 = u p + s xi + beta X_1
     with p = mean X_2, s^2 = mean X_2^2 - p^2 (Z-hat conditioned on the vector A applied before), beta the slope of the
     regression of X_2 on g with an intercept (Z-dot), X_2 = tanh Z_1. Each mean is perturbed by an offset `lam`; the
     gradient at 0 is the influence of that mean, its covariance (quadrature) the summands' covariance.
@@ -214,7 +215,8 @@ def _compared(statistic, values):
 @pytest.mark.parametrize("statistic", STATISTICS)
 def test_engine_limit_model_reproduces_the_certified_values(statistic, ratio):
     rho = ENGINE_RATIOS[ratio]
-    difference = np.abs(_compared(statistic, _engine_means(ratio)[statistic].mean(0) - np.array(_certified(statistic, rho=rho))))
+    engine = _engine_means(ratio)[statistic].mean(0)
+    difference = np.abs(_compared(statistic, engine - np.array(_certified(statistic, rho=rho))))
     tolerance = _tolerance(statistic, rho)
     assert (difference <= tolerance).all(), (difference, tolerance)
 
