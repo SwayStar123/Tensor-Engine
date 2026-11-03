@@ -37,7 +37,7 @@ from .primitives import of
 from .primitives.keymask import objective, topk_chooser
 from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
-from .torch_optim import EngineOptimizer
+from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
 
 
@@ -257,7 +257,8 @@ def _mean_loss(graph, logits, targets, batch: int):
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
-            base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, assumptions=None,
+            base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
+            seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
             rules: dict | None = None, step: int = 1, seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """Per ratio along ``axis``: RMS of every quantity, averaged over seeds. Returns
@@ -273,7 +274,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     one's (`_mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
     selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
-    docstring's."""
+    docstring's; ``base_betas``: the optimizer's (`param_groups`)."""
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     from .parameterize import parameterize
@@ -289,7 +290,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer))
+            opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
+                                               base_betas=base_betas))
 
             def batch_and_targets():
                 inputs = _inputs(graph, shape, batch, T)
@@ -528,7 +530,8 @@ def _recorded_values(recorder, name, position):
 
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
-                    ratios, *, base_lr: float, base_eps: float, seeds: int, steps: int, device,
+                    ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
+                    steps: int, device,
                     init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """Measure one scaling axis on fresh instances of the user's module."""
     base = {name: traced.bases[name] for name in traced.build_axes}
@@ -584,7 +587,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
                             acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
-                    groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer)
+                    groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                 base_betas=base_betas)
                     opt = EngineOptimizer(groups)
                     for step in range(steps):
                         opt.zero_grad()
@@ -621,7 +625,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios=(1, 2, 4), *, base_lr: float = 1e-3, base_eps: float = BASE_EPS,
-                       seeds: int = 3, steps: int = 1, device="cpu",
+                       base_betas: tuple[float, float] = DEFAULT_BETAS, seeds: int = 3, steps: int = 1, device="cpu",
                        gradient_scale: GradientScale | str = GradientScale.TRAINING,
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN) -> ModuleConformance:
@@ -632,7 +636,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     (`keymask.SELECTION_FIXED`). Quantities no FX node observes (``Traced.unobservable``: a fused op's internals, e.g.
     ``F.scaled_dot_product_attention``'s scores) fail explicitly, or with ``allow_unobservable`` are listed in the
     result's ``unobservable``; any other missing quantity always fails. ``init_law``: how `Traced.init_` draws the
-    random parameters.
+    random parameters. ``base_betas``: the executed steps' (`Traced.param_groups`).
     """
     if len(ratios) < 3:
         raise ValueError("module conformance requires at least three size ratios")
@@ -654,8 +658,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             raise ValueError(f"{axis}: ratios produce fractional dimensions {sizes}")
         executed = tuple(size / base_size for size in rounded)
         data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
-                               base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device,
-                               init_law=init_law)
+                               base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds, steps=steps,
+                               device=device, init_law=init_law)
         result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, executed, data, gradient_scale,
                                init_independent_of=("depth",), positions=ONE, seq=16)
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
@@ -874,14 +878,16 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
 
 def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                        base_depth: dict | None = None, groups: Mapping[str, Sequence[str]] | None = None,
-                       eta: float = 1e-6, data=None, derivation: Derivation | None = None,
+                       eta: float = 1e-6, base_eps: float = DEFAULT_EPS,
+                       base_betas: tuple[float, float] = DEFAULT_BETAS, data=None, derivation: Derivation | None = None,
                        init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`,
     `EngineOptimizer`), in float64 on the mean loss (as `measure`'s step). ``data``: the data's laws
     (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name ->
     engine parameter names, whose function-space steps are measured (one group stepped at a time). ``eta``: the base
     lr of the measured steps, small enough that the loss is linear in it (the gains are then its first-order
-    coefficients). ``init_law``: as `measure`'s."""
+    coefficients). ``base_eps``: the optimizer's damping (times each rule's eps exponent); ``base_betas``: its betas
+    (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s."""
     model, inputs, logits, rec, t_out = _backward_pass(
         graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed, base_depth=base_depth, data=data,
         derivation=derivation, init_independent_of=init_independent_of, init_law=init_law)
@@ -891,7 +897,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
 
     def step(active):
         saved = {key: p.detach().clone() for key, p in keys.items()}
-        pgroups = param_groups(model, eta, None, optimizer=optimizer)
+        pgroups = param_groups(model, eta, base_eps, optimizer=optimizer, base_betas=base_betas)
         for g in pgroups:
             if g["name"] not in active:
                 g["lr"] = 0.0

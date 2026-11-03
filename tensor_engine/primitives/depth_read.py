@@ -37,13 +37,13 @@ from ..assumptions import NORM_EPS_DOMINANCE, Stated
 from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, normaliser
-from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If, Item, Let, MaxOf,
-                        Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains, Var, broadcast_pick,
-                        claim, param_part, present, present_)
+from ..lipschitz import OpBound, extent, normaliser
+from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If,
+                        Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains,
+                        Var, broadcast_pick, claim, param_part, present, present_)
 from . import linear
-from .base import Primitive
-from .depth_stack import DepthStack, _count_key, stack_start
+from .base import Dependence, Primitive
+from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 UNCORRELATED = Stated(
     "uncorrelated depth sources",
@@ -69,15 +69,16 @@ WEIGHT = claim("DEPTHMIX_UNIFORM_WEIGHTS", sources=SOURCES)    # each source's w
 PARTIAL = Each(Item("input"), first=1)        # the in-block partial sum, if any (the builder gives a read one or two inputs)
 SOURCE_GAIN = Term(SumGains(SOURCES, Str("activation_alignment")), 0, 1)       # the sources' sum, aligned as learned
 CHANGED = present_(Each(Item("change")))
+CONVEX = Each(claim("DEPTHMIX_CONVEX_BOUND", x=Item("input")))      # bounded by its sources
 FORWARD = If(
     Absent(RANDOM),
-    # a zero query: exactly uniform weights (claims.DEPTHMIX_UNIFORM_WEIGHTS), the mean of uncorrelated sources
-    present("DEPTHMIX_MEAN", x=X, sources=SOURCES, p=PARTIAL),
+    # a zero query: exactly uniform weights (claims.DEPTHMIX_UNIFORM_WEIGHTS), the mean of uncorrelated sources; of
+    # sources that meet (`rules.average_coherence`), bounded by them (claims.DEPTHMIX_CONVEX_BOUND)
+    If(COHERENT_AVERAGE, CONVEX, present("DEPTHMIX_MEAN", x=X, sources=SOURCES, p=PARTIAL)),
     # a random query: its logits sum over the features (CLT) and must be O(1); the weights then depend on the sources,
     # so the read is bounded by its sources (claims.DEPTHMIX_CONVEX_BOUND)
     Do(Require(Sum(RANDOM, Term(claim("SUM_OF_MEAN_PLUS_NOISE", size=Var("output_size"), mean=ONE_, noise=ONE_), 1, 2)),
-               "{name}: the mixture's logits are O(1) at init"),
-       Each(claim("DEPTHMIX_CONVEX_BOUND", x=Item("input")))))
+               "{name}: the mixture's logits are O(1) at init"), CONVEX))
 
 
 def logit_read(dls: Expr) -> Expr:
@@ -174,6 +175,13 @@ class DepthRead(Primitive):
     def carried(self, op):
         return op.inputs                    # mixes the sources' coordinates
 
+    def dependence(self, op):
+        # claims.depthmix_mean's uncorrelated sources (UNCORRELATED states a hypothesis, not a structural dependence):
+        # the stack's entries over the layers and the partial sum, averaged at a zero query (a random one reads the
+        # convex bound)
+        return Dependence(((0, 1),) if _partial(op) else (), layers=(0,), averaged=stack_depth(op.inputs[0]),
+                          weights=op.param.name)
+
     # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
     def forward_zero(self, op, z, pz):
         return all(z)
@@ -185,7 +193,7 @@ class DepthRead(Primitive):
         return any(d) or (dp and not all(z1))
 
     def init_parity(self, op, xs, sweep):
-        if op.param.zero_init:              # uniform weights: a fixed linear combination of the sources
+        if op.param.name in sweep.out.zero:     # uniform weights: a fixed linear combination of the sources
             out = xs[0]
             for x in xs[1:]:
                 out = provenance.par_merge(out, x)
@@ -218,7 +226,7 @@ class DepthRead(Primitive):
         # fixed, h moves by at most each source's RMS change; a logit change moves it by Cov_a(dz, v), at most
         # max |dz| max_s RMS(v_s) (Popoviciu); a convex mixture's RMS is at most its sources' largest. w is measured
         # as a row (sqrt(numel) |w|, `param_geometry.ParamNorm`)
-        n = math.sqrt(ctx.numel(op.output.dims) / ctx.numel(op.param.shape))
+        n = (extent(ctx, op.output.dims) / extent(ctx, op.param.shape)) ** 0.5
         size = sum((x.size_in("rms") for x in xs[1:]), xs[0].size_in("rms"))
         lip = 1 + size * weight * n * normaliser(op, KEY_EPS)
         return OpBound(("rms",) * len(xs), (lip,) * len(xs), size, weight=size * n,
@@ -273,7 +281,8 @@ class DepthRead(Primitive):
         return (depth_read,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         stack, query, partial = (list(args) + [None])[:3]
         if not (isinstance(query, Value) and query.kind == "param"):
             raise FrontendError(f"{node.name}: depth_read's query must be a parameter used directly")
@@ -322,12 +331,14 @@ def depth_read(stack, query, partial=None, eps: float = KEY_EPS):
 
 # ----- the conformance case (shared by depth_stack, depth_push and depth_read) ------------------------------------------
 
-def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono | None = ONE) -> Graph:
+def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono | None = ONE,
+                  zero_init: bool = True) -> Graph:
     """A small Block AttnRes decoder: a depth stack started by the token embedding, blocks of ``layers`` layers (each
     an attention and an MLP sublayer, each sublayer reading the stack and the block's partial sum through its own
     depth_read, pre-norm), the block's sum pushed, a final read before the output norm (as Kimi K3). Width grows
     d_model, heads and d_ff; ``depth`` (default ``Mono.of(depth=1)``) the number of blocks. ``branch_scale``: a fixed
-    multiplier on every sublayer's output (ONE: none, as K3), or None for an engine-derived one."""
+    multiplier on every sublayer's output (ONE: none, as K3), or None for an engine-derived one. ``zero_init``: the
+    reads' queries start at zero (uniform weights, as AttnRes; False: random, a convex bound)."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim, d_ff = g.dim("heads", width=1), g.dim("head_dim"), g.dim("d_ff", width=1)
@@ -339,7 +350,7 @@ def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono
 
     partial = None
     for i in range(layers):
-        a = g.norm(g.depth_read(stack, f"read_attn{i}", partial=partial), f"ln_attn{i}")
+        a = g.norm(g.depth_read(stack, f"read_attn{i}", partial=partial, zero_init=zero_init), f"ln_attn{i}")
         q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}{i}") for c in "qkv")
         q = g.norm(q, f"q_norm{i}", over=(head_dim,), gain_dims=(head_dim,))
         k = g.norm(k, f"k_norm{i}", over=(head_dim,), gain_dims=(head_dim,))
@@ -347,11 +358,11 @@ def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono
         o = g.attend(g.softmax(scores, f"probs{i}"), v, f"attn{i}")
         y = branch(g.linear(g.reshape(o, (d,), f"merge{i}"), d, f"W_o{i}"), f"scale_attn{i}")
         partial = y if partial is None else g.add(partial, y, f"sum_attn{i}")
-        m = g.norm(g.depth_read(stack, f"read_mlp{i}", partial=partial), f"ln_mlp{i}")
+        m = g.norm(g.depth_read(stack, f"read_mlp{i}", partial=partial, zero_init=zero_init), f"ln_mlp{i}")
         u = g.act(g.linear(m, d_ff, f"W_up{i}"), "gelu", name=f"act{i}")
         partial = g.add(partial, branch(g.linear(u, d, f"W_down{i}"), f"scale_mlp{i}"), f"sum_mlp{i}")
     stack = g.depth_push(stack, partial, "push")
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=zero_init), "ln_f"), vocab, "unembed"))
     return g
 
 

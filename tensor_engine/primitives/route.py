@@ -37,11 +37,11 @@ from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEP
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
-from ..lipschitz import OpBound, no_rule
-from ..rulelang import (DX, G, K, X, Attr, Change, Flag, If, Input, Need, Str, Sub, Sum, SumGains, Term, Under, Var,
-                        claim, present)
+from ..lipschitz import OpBound, extent, factor, no_rule
+from ..rulelang import (COHERENT_AVERAGE, DX, G, K, X, Attr, Change, Flag, If, Input, Need, Str, Sub, Sum, SumGains,
+                        Term, Under, Var, claim, present)
 from ..sde import Exposure
-from .base import Primitive
+from .base import SCALE, Dependence, Primitive, passes, rescaled
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -105,7 +105,10 @@ class Route(Primitive):
     assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, FIXED_SELECTION, BALANCED_EXPOSURE)
 
     rule_set = rulelang.RuleSet(
-        "route", forward=claim("ROUTE_FORWARD", scale=K, weight=WEIGHT, top=TOP, value=VALUES),
+        "route",
+        # weights meeting the members' outputs: the Cauchy-Schwarz bound over the top k (`rules.average_coherence`)
+        forward=If(COHERENT_AVERAGE, claim("WEIGHTED_SUM_COHERENT", size=TOP, weight=WEIGHT, x=VALUES, factor=K),
+                   claim("ROUTE_FORWARD", scale=K, weight=WEIGHT, top=TOP, value=VALUES)),
         delta=Sum(present("MUL_DELTA", a=WEIGHT, da=DWEIGHT, b=VALUES, db=Change(1)), GAIN, K),
         backward=(D_SCORES, D_VALUES))
     claims = rule_set.claims()
@@ -174,8 +177,21 @@ class Route(Primitive):
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
+    def rescaling(self, op):
+        return rescaled(op, {1: 1})        # linear in the values; the scores pinned (a balancing bias may select)
+
+    def invariance(self, op, out, copies):
+        # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
+        # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output
+        return [passes(out, {SCALE}) | ({SCALE} if op.attrs["normalize"] else set()), passes(out, {SCALE})]
+
     def carried(self, op):
         return op.inputs[1:]                # a weighted sum of the members' output coordinates
+
+    def dependence(self, op):
+        # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
+        # attend's), averaged over the top k
+        return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
 
     # ----- structural zeros: c sum w v; positive weights (normalised: never zero) ----------------------------------
     def forward_zero(self, op, z, pz):
@@ -192,14 +208,14 @@ class Route(Primitive):
         return provenance.par_mul(provenance.par_generic(xs[0]), xs[1])
 
     def lipschitz(self, op, xs, weight, ctx):
-        members = ctx.size(op.inputs[1].dims[0])
-        if executed_k(op, ctx) < members:
+        members = extent(ctx, op.inputs[1].dims[:1])
+        if executed_k(op, ctx) < members.value:
             return no_rule(op, "no finite bound: the top-k selection jumps where the biased scores tie")
         if op.attrs["normalize"]:
             return no_rule(op, "no finite bound: s / sum(s) is unbounded where the scores sum to 0")
         # every member selected: out = c sum_e s_e v_e, and ||sum_e s_e v_e|| <= ||s|| ||v||_F (Cauchy-Schwarz over the
         # N members): RMS at most |c| N RMS(s) RMS(v); bilinear, so each factor's change times the other's bound
-        c = abs(executed_scale(op, ctx)) * members
+        c = abs(op.attrs["base_scale"]) * factor(ctx, op) * members          # |`executed_scale`| N
         s, v = (x.size_in("rms") for x in xs)
         return OpBound(("rms", "rms"), (c * v, c * s), c * s * v)
 
@@ -269,7 +285,8 @@ class Route(Primitive):
         return (route,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         configurations = builder.literal(node, 6, "configuration")
         if any(configuration is not None for configuration in configurations):
             names = sorted({type(configuration).__name__ for configuration in configurations
@@ -340,15 +357,18 @@ def support_stated(op: Op) -> tuple[Stated, ...]:
 def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
     """For each tensor whose gradient is reached, the route over ``over`` whose selection that gradient is supported on,
     or DENSE (by tensor id). A route gives its scores and values its selection (whatever reaches its output); an op
-    local along the group (`Primitive.local_along`) passes on its output's; a loss, a tensor without the group, or a
-    member- or position-mixing op makes it dense; dense joined with a selection is dense, two routes' selections (a
-    union) are rejected; an op that passes no gradient (`Primitive.backward_zero`) contributes nothing."""
+    local along the group (`Primitive.local_along`), or mixing it only through a change of its output the loss is
+    invariant to (`onset.invariances`), passes on its output's; a loss, a tensor without the group, or a member- or
+    position-mixing op makes it dense; dense joined with a selection is dense, two routes' selections (a union) are
+    rejected; an op that passes no gradient (`Primitive.backward_zero`) contributes nothing."""
     from . import of
+    from ..onset import invariances
     consumers: dict[int, dict] = {}
     for op in graph.ops:
         for t in op.inputs:
             consumers.setdefault(id(t), {})[op] = None
     losses = {id(t) for t in graph.loss_inputs}
+    unseen = invariances(graph)[0]              # per tensor name: the kinds of its changes the loss is invariant to
     carried: dict[int, Op | str] = {}
     for op in reversed(graph.ops):
         t = op.output
@@ -365,6 +385,8 @@ def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
                 if out is None:
                     continue
                 local = out is not DENSE and of(user).local_along(user, over, index)
+                if isinstance(local, str):
+                    local = local in unseen[user.output.name]
                 if local is None:
                     raise ValueError(f"{user.output.name}: {user.kind} does not determine whether its input {index} "
                                      f"keeps route {out.output.name}'s selection along {over} (`Primitive.local_along`)")
@@ -455,11 +477,11 @@ MOE_EXPECTED: tuple = (
 
 
 def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, positions: Mono = ONE):
-    """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation -> top-k route over SwiGLU
-    experts (`grouped`: gate and up broadcast, down batched), plus a shared expert (``shared_act``), into a residual add
-    and an unembedding. Axes: width (d_model, expert hidden), experts (N grows, k fixed), granularity (N and k grow,
-    the expert hidden width shrinks: fine-grained experts at a fixed active parameter count); ``positions``: the graph's
-    P_eff."""
+    """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation (or "softmax" over the experts,
+    `Graph.feature_softmax`) -> top-k route over SwiGLU experts (`grouped`: gate and up broadcast, down batched), plus a
+    shared expert (``shared_act``), into a residual add and an unembedding. Axes: width (d_model, expert hidden),
+    experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts at a
+    fixed active parameter count); ``positions``: the graph's P_eff."""
     g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
@@ -469,7 +491,8 @@ def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool
     shared_ff = g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
-    scores = g.act(g.linear(x, experts, "W_router"), router, "scores")
+    logits = g.linear(x, experts, "W_router")
+    scores = g.feature_softmax(logits, experts, "scores") if router == "softmax" else g.act(logits, router, "scores")
     gate = g.act(g.grouped(x, experts, ff, "W_gate"), "silu", "gate")
     up = g.grouped(x, experts, ff, "W_up")
     y = g.grouped(g.mul(gate, up, "glu"), experts, d, "W_down")

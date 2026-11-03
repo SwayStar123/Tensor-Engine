@@ -45,12 +45,12 @@ lemma adam_lipT {t D : ℕ} (U : (Fin t → ℝ) → ℝ) {BU LU : ℝ} (hLU : 0
         add_le_add (mul_le_mul h1 hwc (abs_nonneg _) (by positivity)) (mul_le_mul (hUB _) hdc (abs_nonneg _) hBU)
     _ = _ := by ring
 
-lemma QF_lipT (hc : Reg c) (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT (QF c t) L B := by
+lemma QF_lipT (hc : RegA c) (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT (QF c t) L B := by
   obtain ⟨B, hB0, hB⟩ := Uf_bound hc t
   obtain ⟨L, hL0, hL⟩ := Uf_lip hc t
   exact ⟨L, B, hL0, hB0, adam_lipT (Uf c t) hL0 hB0 hB hL (iA t) (iB t) (iC t)⟩
 
-lemma QG_lipT (hc : Reg c) (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT (QG c t) L B := by
+lemma QG_lipT (hc : RegA c) (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT (QG c t) L B := by
   obtain ⟨B, hB0, hB⟩ := Uf_bound hc t
   obtain ⟨L, hL0, hL⟩ := Uf_lip hc t
   have h := adam_lipT (Uf c t) hL0 hB0 hB hL (iB t) (iA t) (iC t)

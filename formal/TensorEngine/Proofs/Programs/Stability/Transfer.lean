@@ -13,7 +13,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.Stab
 
-variable {M : ℕ}
+variable {M : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)}
 
 /-- ‖·‖² is pseudo-Lipschitz of degree 1 with constant 1 (sup norm). -/
 lemma pseudoLipschitz_normSq {K : ℕ} : Limits.PseudoLipschitz (fun u : Fin K → ℝ => ‖u‖ ^ 2) 1 1 := by
@@ -30,8 +30,8 @@ lemma pseudoLipschitz_normSq {K : ℕ} : Limits.PseudoLipschitz (fun u : Fin K �
 
 /-- Convergence in probability to a constant implies boundedness in probability. -/
 lemma bddInProb_of_tendsto {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (c : ℝ)
-    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |Y n Ws - c|}) atTop (nhds 0)) :
-    BddInProb Y := by
+    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => P n {Ws | ε ≤ |Y n Ws - c|}) atTop (nhds 0)) :
+    BddInProb Y P := by
   intro δ hδ
   refine ⟨c + 1, ?_⟩
   filter_upwards [ENNReal.tendsto_nhds_zero.1 (h 1 one_pos) δ hδ] with n hn
@@ -41,16 +41,22 @@ lemma bddInProb_of_tendsto {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (c : �
   left
   linarith
 
+/-- The m-th power of the sup norm is at most the sum of the m-th powers of the coordinates. -/
+lemma norm_pow_le_sum {K : ℕ} (v : Fin K → ℝ) {m : ℕ} (hm : m ≠ 0) : ‖v‖ ^ m ≤ ∑ s, |v s| ^ m := by
+  rcases isEmpty_or_nonempty (Fin K) with h | h
+  · have : v = 0 := Subsingleton.elim _ _
+    subst this
+    simp [hm]
+  obtain ⟨s0, -, hs0⟩ := exists_max_image univ (fun s => |v s|) univ_nonempty
+  have h1 : ‖v‖ ≤ |v s0| := (pi_norm_le_iff_of_nonneg (abs_nonneg _)).2 fun s => by
+    rw [Real.norm_eq_abs]
+    exact hs0 s (mem_univ s)
+  exact (pow_le_pow_left₀ (norm_nonneg _) h1 m).trans
+    (single_le_sum (f := fun s => |v s| ^ m) (fun s _ => by positivity) (mem_univ s0))
+
 /-- The squared sup norm is at most the sum of squares. -/
 lemma norm_sq_le_sum_sq {K : ℕ} (v : Fin K → ℝ) : ‖v‖ ^ 2 ≤ ∑ s, v s ^ 2 := by
-  have h0 : 0 ≤ ∑ s, v s ^ 2 := sum_nonneg fun _ _ => sq_nonneg _
-  have hn : ‖v‖ ≤ Real.sqrt (∑ s, v s ^ 2) := by
-    rw [pi_norm_le_iff_of_nonneg (Real.sqrt_nonneg _)]
-    intro s
-    rw [Real.norm_eq_abs]
-    exact Real.abs_le_sqrt (single_le_sum (f := fun s => v s ^ 2) (fun _ _ => sq_nonneg _) (mem_univ s))
-  calc ‖v‖ ^ 2 ≤ Real.sqrt (∑ s, v s ^ 2) ^ 2 := pow_le_pow_left₀ (norm_nonneg _) hn 2
-    _ = ∑ s, v s ^ 2 := Real.sq_sqrt h0
+  simpa only [sq_abs] using norm_pow_le_sum v two_ne_zero
 
 /-- The deterministic estimate behind `avg_transfer`: with S = (1/n) Σ ‖g_i‖² and Δ = Σ_s ms(g_s − g'_s),
     ((1/n) Σ f(g'_i) − (1/n) Σ f(g_i))² ≤ L² · 3 (1 + 4 S + Δ) · Δ. -/
@@ -134,12 +140,12 @@ lemma avg_diff_sq_le {n K : ℕ} (g g' : Fin n → Fin K → ℝ) {f : (Fin K �
     _ ≤ L ^ 2 * ((A / N) * (B / N)) := mul_le_mul_of_nonneg_left hPN (sq_nonneg L)
     _ ≤ L ^ 2 * (3 * (1 + 4 * (T / N) + Δ) * Δ) := by
         refine mul_le_mul_of_nonneg_left ?_ (sq_nonneg L)
-        exact mul_le_mul hAN hBΔ (div_nonneg hB0 hN0.le) (by positivity)
+        exact mul_le_mul hAN hBΔ (div_nonneg hB0 hN0.le) (by linarith)
     _ = _ := by ring
 
 /-- A finite sum of mean squares that each → 0 in probability → 0 in probability. -/
-lemma sum_msToZero {K : ℕ} {V : Fin K → (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} (h : ∀ s, MsToZero (V s)) :
-    ∀ τ : ℝ, 0 < τ → Tendsto (fun n => matsLaw M n {Ws | τ ≤ ∑ s, ms (V s n Ws)}) atTop (nhds 0) := by
+lemma sum_msToZero {K : ℕ} {V : Fin K → (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} (h : ∀ s, MsToZero (V s) P) :
+    ∀ τ : ℝ, 0 < τ → Tendsto (fun n => P n {Ws | τ ≤ ∑ s, ms (V s n Ws)}) atTop (nhds 0) := by
   intro τ hτ
   rcases Nat.eq_zero_or_pos K with hK | hK
   · subst hK
@@ -156,7 +162,7 @@ lemma sum_msToZero {K : ℕ} {V : Fin K → (n : ℕ) → (Idx M n → ℝ) → 
     have hKr : (K : ℝ) ≠ 0 := by positivity
     rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_div_cancel₀ _ hKr] at hlt
     linarith
-  have hsum : Tendsto (fun n => ∑ s : Fin K, matsLaw M n {Ws | τ / K ≤ ms (V s n Ws)}) atTop (nhds 0) := by
+  have hsum : Tendsto (fun n => ∑ s : Fin K, P n {Ws | τ / K ≤ ms (V s n Ws)}) atTop (nhds 0) := by
     simpa using tendsto_finsetSum univ fun s _ => h s (τ / K) (by positivity)
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum (fun _ => zero_le)
     fun n => (measure_mono (hsub n)).trans (measure_iUnion_fintype_le _ _)
@@ -164,10 +170,10 @@ lemma sum_msToZero {K : ℕ} {V : Fin K → (n : ℕ) → (Idx M n → ℝ) → 
 /-- Averages of a pseudo-Lipschitz (degree 1) test function transfer between two arrays whose columns are
     close in mean square, when the first array's mean squared norm is bounded in probability. -/
 theorem avg_transfer {K : ℕ} (G G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin K → ℝ)
-    (hd : ∀ s : Fin K, MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s))
-    (hb : BddInProb (fun n Ws => (∑ i, ‖G n Ws i‖ ^ 2) / n))
+    (hd : ∀ s : Fin K, MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s) P)
+    (hb : BddInProb (fun n Ws => (∑ i, ‖G n Ws i‖ ^ 2) / n) P)
     {f : (Fin K → ℝ) → ℝ} {L : ℝ} (hf : Limits.PseudoLipschitz f L 1) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => P n
       {Ws | ε ≤ |(∑ i, f (G' n Ws i)) / n - (∑ i, f (G n Ws i)) / n|}) atTop (nhds 0) := by
   intro ε hε
   rw [ENNReal.tendsto_nhds_zero]
@@ -215,13 +221,13 @@ theorem avg_transfer {K : ℕ} (G G' : (n : ℕ) → (Idx M n → ℝ) → Fin n
 /-- The limit in probability of the first array's averages transfers to the second array (the first array's
     mean squared norm converging in probability to some c2 makes it bounded in probability). -/
 theorem avg_limit_transfer {K : ℕ} (G G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin K → ℝ)
-    (hd : ∀ s : Fin K, MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s)) (c2 : ℝ)
-    (h2 : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n
+    (hd : ∀ s : Fin K, MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s) P) (c2 : ℝ)
+    (h2 : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => P n
       {Ws | ε ≤ |(∑ i, ‖G n Ws i‖ ^ 2) / n - c2|}) atTop (nhds 0))
     {f : (Fin K → ℝ) → ℝ} {L : ℝ} (hf : Limits.PseudoLipschitz f L 1) (c : ℝ)
-    (hc : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n
+    (hc : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => P n
       {Ws | ε ≤ |(∑ i, f (G n Ws i)) / n - c|}) atTop (nhds 0)) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => P n
       {Ws | ε ≤ |(∑ i, f (G' n Ws i)) / n - c|}) atTop (nhds 0) := by
   intro ε hε
   have ht := avg_transfer G G' hd (bddInProb_of_tendsto c2 h2) hf (ε / 2) (by linarith)

@@ -1,15 +1,15 @@
 /- The causal GenX programs of the RMS-normalised MLP's Adam run: the executed one (`Xexec`, exact finite-width
-   events) and the ideal one (`idealPhi`, `idealPsi`, outer averages replaced by limit outer functions).
+   events) and the ideal one (`idealPhi`, `idealPsi`, outer averages replaced by limit outer functions). The network
+   itself (`Cfg.ofNet`, `init`, `run`) is `Network.lean`.
 
    Layout (`K T = 5T + 5`): 0 = h1_0, 1 = v_0, then per step t: `muI t` (host of μ_t = ms(act(h1_t))), `fI t`
    (W forward on x1_t), `oI t` (host of f_t), and for t < T `bI t` (W transposed on δh2_t), `tauI t` (host of
    τ_t = ⟨g_t δx1_t, act(h1_t)⟩_n). Events: 5t = μ_t, 5t + 1 = forward outer term, 5t + 2 = f_t, 5t + 3 = transposed
    outer term, 5t + 4 = τ_t. A program reads the norm through its scale s(μ_t) (`Cfg.scale`); the network's is
-   `NormNet.sN ε μ` = 1/sqrt(max μ 0 + ε) (`Cfg.ofNet`, the coercion), Lipschitz for ε > 0 and equal to the executed
+   `NormNet.sN ε μ` = 1/sqrt(max μ 0 + ε) (`Cfg.ofNet`, Network.lean), Lipschitz for ε > 0 and equal to the executed
    1/sqrt(μ + ε) at every μ = ms(·) ≥ 0. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.NormAdam.Run
-import TensorEngine.Proofs.NormLimit.Scale
+import TensorEngine.Proofs.NormAdam.Cfg
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -22,14 +22,6 @@ open GenX
 /-- A program: the network's configuration and the norm scale s(μ) of the RMS moment μ. -/
 structure Cfg extends TensorEngine.Programs.NormAdam.Cfg where
   scale : ℝ → ℝ
-
-/-- The network's program: s = `NormNet.sN ε_norm`. -/
-@[coe] def Cfg.ofNet (c : NormAdam.Cfg) : Cfg := ⟨c, NormNet.sN c.εNorm⟩
-
-instance : Coe NormAdam.Cfg Cfg := ⟨Cfg.ofNet⟩
-
-@[simp] lemma Cfg.ofNet_toCfg (c : NormAdam.Cfg) : (c : Cfg).toCfg = c := rfl
-@[simp] lemma Cfg.ofNet_scale (c : NormAdam.Cfg) : (c : Cfg).scale = NormNet.sN c.εNorm := rfl
 
 variable (c : Cfg)
 
@@ -139,19 +131,5 @@ def idealPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun 
   phiRow c k (eg u) (idealZ c Fs Gs (eg u) (eg m))
 def idealPsi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>
   psiRow c k (eg u) (idealZ c Fs Gs (eg u) (eg m))
-
-/-! ### The executed network and its Adam run -/
-
-abbrev Net := TensorEngine.Programs.NormAdam.Net
-abbrev x0 := TensorEngine.Programs.NormAdam.x0
-abbrev run := TensorEngine.Programs.NormAdam.run
-
-variable (T : ℕ) {n : ℕ}
-
-abbrev aG (Ws : Idx (K T + 1) n → ℝ) : Fin n → Fin (K T) → ℝ := GenX.gvarsT (aMat T) aTr (Xexec c) n (K T) Ws
-abbrev aA (Ws : Idx (K T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i => eg (aG c T Ws i)
-abbrev aZ (Ws : Idx (K T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i e => execZ c (aA c T Ws) e i
-def init (Ws : Idx (K T + 1) n → ℝ) : Net n :=
-  NormAdam.netState c.toCfg (fun i => ![aA c T Ws i 0, 0], blk Ws 0, fun i => aA c T Ws i 1)
 
 end TensorEngine.Programs.NormAdamExec

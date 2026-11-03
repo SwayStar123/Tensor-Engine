@@ -20,10 +20,10 @@ from ..assumptions import BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
-from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, Ref, Str, Sum, Term, Under, Var, claim, present_,
-                        str_eq)
+from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, Ref, Str, Sum, Term, Under, Var, claim,
+                        present_, str_eq)
 from . import linear
-from .base import Primitive, weight_std
+from .base import PARAM, Dependence, OwnGains, Primitive, rescaled, weight_std
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -94,12 +94,19 @@ class ShortConv(Primitive):
     def param_roles(self, op):
         return ("diag",) * (len(op.param.shape) - 1) + ("in",)      # per channel, its taps summed over the window
 
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, PARAM: 1})  # a convolution: bilinear in x and the taps
+
     def carried(self, op):
         return op.inputs           # per channel
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        sigma = scales[op.param.name].sigma
-        return None if sigma is None else ins[0] + sigma     # the current position's tap carries its own component
+    def dependence(self, op):
+        # random taps over a window: independent of it by TAP_INDEPENDENCE, whatever the window's dependence
+        return Dependence()
+
+    def own_gains(self, op):
+        # the current position's tap carries its own component
+        return OwnGains(lambda xs, y, a: (a.param(op),), "its other taps mix positions, which hold other tokens' rows")
 
     # ----- structural zeros: sum_j w_j x_{t-j} ---------------------------------------------------------------------
     def forward_zero(self, op, z, pz):
@@ -112,7 +119,7 @@ class ShortConv(Primitive):
         return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
 
     def init_parity(self, op, xs, sweep):
-        if op.param.zero_init:
+        if op.param.name in sweep.out.zero:
             return xs[0]
         return provenance.par_mul(xs[0], provenance.source(op.param.name))   # odd in x and in the random taps
 
@@ -195,7 +202,8 @@ class ShortConv(Primitive):
         return (short_conv,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         x, w = args[0], args[1]
         if not isinstance(w, Value) or w.kind != "param":
             raise FrontendError(f"{node.name}: short_conv's weight must be a parameter used directly")

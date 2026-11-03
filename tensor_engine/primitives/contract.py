@@ -11,11 +11,11 @@ from ..assumptions import Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
-from ..lipschitz import OpBound, least
+from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..rulelang import (DX, G, K, ONE_, X, Attr, Change, Else, Expr, Flag, If, Input, Or, Str, Sum, Var, aligned_gain,
                         claim, present, trained_common)
-from .base import (KEYS, POSITION, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
-                   passes)
+from .base import (KEYS, POSITION, Dependence, Primitive, UnsupportedFirstStepError, count_attrs, first_step_keys,
+                   passes, rescaled)
 from .softmax import ScoreClasses
 
 
@@ -94,14 +94,21 @@ class Contract(Primitive):
         backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", Input(1)), _score_gradient("CONTRACT_BACKWARD_QUERIES", X)))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null
 
-    def homogeneous(self, op):
-        return (0, 1)  # bilinear
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
 
     def linear_inputs(self, op):
         return (0, 1)
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)
+
+    def dependence(self, op):
+        # `predict`'s CLT sum of products of independent operands, E[a_i^2 b_i^2] = E[a^2] E[b^2] (a coherent sum over a
+        # growing dim is its own record, `init_parity`), given the block's input as claims.CONTRACT_INIT_FORWARD reads
+        # it; each operand's coordinates along a fixed ``over`` dim as uncorrelated
+        fixed = [dim for dim in op.attrs["over"] if not provenance.grows((dim,))]
+        return Dependence(((0, 1),), given_input=True, uncorrelated=tuple((i, dim) for i in (0, 1) for dim in fixed))
 
     # ----- structural zeros: a . b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
@@ -124,20 +131,22 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        coherent = not provenance.odd_product(xs[0], xs[1])
+        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
+        apart = provenance.apart(a, b, xs[1], sweep.out)
+        pa, pb = (provenance.without_sources(p, sweep.out.pretrained) for p in (xs[0], apart))
+        coherent = not provenance.odd_product(pa, pb)
         if a is b:
             reason = "an operand with itself"
         elif coherent:
-            shared = [k for k in provenance.shared_sources(xs[0], xs[1]) if not k.endswith(provenance.OWN)]
-            reason = "operands share " + (", ".join(shared) if shared else "no random source (deterministic)")
+            reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
         else:
             reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
-                                              for k in provenance.odd_sources(xs[0], xs[1]))
+                                              for k in provenance.odd_sources(pa, pb))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent or a is b,
-                                                             reason, a is b))
+                                                             reason, a is b, lineage=True))
         return {}                           # an LLN limit is deterministic
 
-    def change_coherence(self, op, trained, assumptions):
+    def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):
             return None
         q, k = op.inputs
@@ -148,12 +157,17 @@ class Contract(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         # per score entry |c a_h . b_h| <= |c| ||a_h|| ||b_h|| (Cauchy-Schwarz over the n contracted features; a head's
-        # l2 norm is at most the slot's, sqrt(N) RMS, or sqrt(n) max); a_h . b_h - a'_h . b'_h = da_h . b_h + a'_h db_h
-        c, n = abs(ctx.factor(op)), math.sqrt(ctx.numel(op.attrs["over"]))
-        n_slot = math.sqrt(ctx.numel(op.inputs[0].dims))
-        a, b =(least(n_slot * x.size_in("rms"), n * x.size_in("max")) for x in xs)
-        return OpBound(("rms", "rms"), (c * n_slot * b, c * n_slot * a), c * a * b, "max",
-                       keys=finite_keys(op, ctx))
+        # l2 norm is at most the slot's, sqrt(N) RMS, s sqrt(n) RMS under the spread premise, or sqrt(n) max);
+        # a_h . b_h - a'_h . b'_h = da_h . b_h + a'_h db_h
+        c, n = factor(ctx, op), extent(ctx, op.attrs["over"]) ** 0.5
+        head = least(extent(ctx, op.inputs[0].dims) ** 0.5, spread(op) * n) if self.spread_heads(op) else n
+        a, b = (least(head * x.size_in("rms"), n * x.size_in("max")) for x in xs)
+        return OpBound(("rms", "rms"), (c * head * b, c * head * a), c * a * b, "max", keys=key_count(op, ctx))
+
+    def spread_heads(self, op):
+        over = op.attrs["over"]
+        heads = {i: tuple(d for d in t.dims if d not in over) for i, t in enumerate(op.inputs)}
+        return heads if any(heads.values()) else {}
 
     def constants(self, op, step):
         import torch

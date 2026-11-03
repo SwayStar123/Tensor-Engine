@@ -72,7 +72,7 @@ def _engine(depth: int, width: int, seed: int, cfg: SearchConfig, *, tied: bool 
     with torch.random.fork_rng():
         torch.manual_seed(seed)
         model = GraphModel(graph, derivation, rules, shape).to(dtype=DTYPE)
-    groups = [group for group in param_groups(model, cfg.train_lr, cfg.adam_eps, ADAM)
+    groups = [group for group in param_groups(model, cfg.train_lr, cfg.adam_eps, ADAM, base_betas=(0.9, 0.99))
               if not group["name"].startswith("head")]
     weights = tuple((model.params[GraphModel.key("Wa", layer)], model.params[GraphModel.key("Wb", layer)])
                     for layer in range(depth))
@@ -83,7 +83,7 @@ def _engine(depth: int, width: int, seed: int, cfg: SearchConfig, *, tied: bool 
         weights = (weights[0],) * depth
         shared = {id(parameter) for parameter in weights[0]}
         groups = [group for group in groups if id(group["params"][0]) in shared]
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99), eps=cfg.adam_eps)
+    optimizer = EngineOptimizer(groups, eps=cfg.adam_eps)
     return model, optimizer, weights, model.factor(residual)
 
 

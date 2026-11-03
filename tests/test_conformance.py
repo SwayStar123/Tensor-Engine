@@ -15,7 +15,8 @@ from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine import validate
-from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
+from tensor_engine.calculus import ADAM, MUON, SGD, Assignment, Chain, Manifold, Stiefel, executed_transforms
+from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
@@ -117,13 +118,14 @@ FIRST_STEP_EXPECTED = {"sign_muon_entry_moment_rms": {("delta", n) for n in ("W_
 
 
 @pytest.mark.parametrize("opt, init_law", [(Chain(t), "gaussian") for t in executed_transforms()]
-                         + [(DUAL, "gaussian"), (ADAM, "orthogonal"), (MUON, "orthogonal")],
+                         + [(DUAL, "gaussian"), (ADAM, "orthogonal"), (MUON, "orthogonal"), (ADAM, "uniform"),
+                            (SGD, "uniform")],
                          ids=lambda v: getattr(v, "name", v))
 def test_mlp_width(opt, init_law):
     """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
     DUAL's step is resolved per parameter (no bare executed instance).
     The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
-    noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). Orthogonal init changes no exponent
+    noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). No init law changes an exponent
     (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
     checks it is undetermined), so its biases start at unit scale."""
     graph = mlp(zero_bias=not opt.transform.weight_relative)
@@ -133,6 +135,26 @@ def test_mlp_width(opt, init_law):
     deviating = [c for c in checks if c.exceeds(0.15)]
     assert {(c.quantity, c.name) for c in deviating} == FIRST_STEP_EXPECTED.get(opt.name, set())
     assert all(c.measured > c.engine for c in deviating)
+
+
+def _tangent(opt, manifold):
+    return Assignment([(is_vector, opt, None), (is_matrix, opt, manifold)], f"{opt.name}+{manifold.description}")
+
+
+@pytest.mark.parametrize("opt", [_tangent(Chain(t), Manifold(step="tangent")) for t in executed_transforms()
+                                 if t.unit_ball() is not None]
+                         + [_tangent(MUON, Stiefel(step="tangent")), _tangent(DUAL, Stiefel(step="tangent"))],
+                         ids=lambda v: v.name)
+@pytest.mark.usefixtures("one_thread")
+def test_mlp_width_tangent_step(opt):
+    """Every transform with a unit ball (`Transform.unit_ball`) taking the tangent step on the Frobenius sphere, and
+    Muon's and DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured
+    slopes, the per-step change included, are the engine's (`calculus.TANGENT_STEP`: the tangent step keeps the
+    transform's step size)."""
+    checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+                         batch=1, seq=1, seeds=4)
+    assert measured(checks) == expected_quantities(mlp())
+    assert off(checks, 0.15) == []
 
 
 @pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish"])
@@ -145,10 +167,10 @@ def test_mlp_width_bounded_activation(activation):
     assert off(checks, 0.15) == []
 
 
-ORTHOGONAL_SLOW = ["gaussian", pytest.param("orthogonal", marks=pytest.mark.slow)]
+SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow), pytest.param("orthogonal", marks=pytest.mark.slow)]
 
 
-@pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
+@pytest.mark.parametrize("init_law", SLOW_LAWS)
 @pytest.mark.parametrize("opt", [ADAM, MUON, DUAL, NORMUON, ADAMUON], ids=lambda o: o.name)
 def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
@@ -159,7 +181,7 @@ def test_transformer_width(opt, init_law):
     assert off(checks, 0.3, expected={("delta", "unembed")}) == []
 
 
-@pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
+@pytest.mark.parametrize("init_law", SLOW_LAWS)
 def test_transformer_depth(init_law):
     checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=2, seq=8, seeds=4, init_law=init_law)
@@ -169,26 +191,57 @@ def test_transformer_depth(init_law):
     assert off(checks, 0.25, expected={("delta", "res_mlp"), ("delta", "res_attn")}) == []
 
 
+@pytest.mark.parametrize("rank", [1, 2])
 @pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
-def test_frontend_conv2d_padding_mode_conformance(padding_mode):
+def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
     """Fixed padding only repeats a bounded number of input coordinates, so it changes constants but not the
-    channel fan-in, fan-out, gradient or update exponents.  Vary both channel dimensions read by those rules."""
+    channel fan-in, fan-out, gradient or update exponents, whatever the spatial rank.  Vary both channel dimensions
+    read by those rules."""
     class Convolution(nn.Module):
         def __init__(self, fan_in, fan_out):
             super().__init__()
-            self.conv = nn.Conv2d(fan_in, fan_out, 3, padding=1, padding_mode=padding_mode, bias=False)
+            self.conv = (nn.Conv1d, nn.Conv2d)[rank - 1](fan_in, fan_out, 3, padding=1, padding_mode=padding_mode,
+                                                         bias=False)
 
         def forward(self, x):
             return self.conv(x)
 
     def example(model):
-        return (torch.randn(2, model.conv.in_channels, 6, 6),)
+        return (torch.randn(2, model.conv.in_channels, *[6] * rank),)
 
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
-    traced = trace(Convolution, example, None, {"x": "BCHW"}, axes=axes, check=True)
+    traced = trace(Convolution, example, None, {"x": ("BCT", "BCHW")[rank - 1]}, axes=axes, check=True)
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
         Convolution, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+        ratios=(1, 2, 4), seeds=3, device="cpu")
+    for axis in axes:
+        assert expected_quantities(traced.graph) <= measured(checks[axis])
+        assert off(checks[axis], 0.3) == []
+
+
+@pytest.mark.parametrize("rank", [1, 3])
+def test_frontend_strided_convolution_conformance(rank):
+    """A zero-padded strided convolution over one and three spatial axes (Whisper's front end; volumes) has the
+    channel exponents of the dense map, with its kernel taps as a constant fan factor."""
+    convolution, layout = {1: (nn.Conv1d, "BCT"), 3: (nn.Conv3d, "BCDHW")}[rank]
+
+    class Strided(nn.Module):
+        def __init__(self, fan_in, fan_out):
+            super().__init__()
+            self.conv = convolution(fan_in, fan_out, 3, stride=2, padding=1, bias=False)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    def example(model):
+        return (torch.randn(2, model.conv.in_channels, *[6] * rank),)
+
+    axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
+    traced = trace(Strided, example, None, {"x": layout}, axes=axes, check=True)
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(
+        Strided, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
         ratios=(1, 2, 4), seeds=3, device="cpu")
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])

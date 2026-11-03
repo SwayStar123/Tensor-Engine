@@ -56,7 +56,7 @@ import numpy as np
 
 from . import constants
 from .assumptions import DataLaw, SpectralProbe, Stated
-from .init_law import InitLaw
+from . import init_law
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
@@ -1013,7 +1013,7 @@ class StepConstants:
     validation_probe: bool = False
     theory: StepConstants | None = field(default=None, repr=False)
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
-    init_law: InitLaw = InitLaw.GAUSSIAN
+    init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
 
     @property
@@ -1041,11 +1041,7 @@ class StepConstants:
                           f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
-        orthogonal = (Stated("orthogonal init maps", "the init matrices are orthogonal (`init_law`): their Jacobians' "
-                             "anisotropy follows `haar_inv_width` (Haar moments, tested, not proved); their outputs "
-                             "are read as Gaussian, their marginal as max(fan-in, fan-out) grows"),) \
-            if self.init_law == InitLaw.ORTHOGONAL else ()
-        return self.data.statements() + self.rules_stated + inputs + probes + orthogonal
+        return self.data.statements() + self.rules_stated + inputs + probes + self.init_stated
 
     @property
     def uses(self) -> float:
@@ -1128,6 +1124,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .primitives import of
     from .torch_model import param_groups
+    from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS
     from .torch_ops import ENCODINGS
 
     graph = model.graph
@@ -1162,6 +1159,16 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
+        row = model.own_rows.get(op.output.name)
+        if row is not None:
+            p = op.param.name
+            moment = "derived" if row.missing is None else f"not derived ({row.missing})"
+            raise NotImplementedError(
+                f"first-step constants of {op.output.name}: it reads {p}'s own rows (`own_rows`); its init moment is "
+                f"{moment}, and neither the first step's joint gradient law of {p}'s two uses (whose sum this use's "
+                f"input correlates with the rows) nor its backward through them is: untie {p} for first-step constants")
+        for c in model.correlated.get(op.output.name, ()):   # the rules' kurtosis and use mixing read independence
+            c.reject("first-step constant")
         y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
         y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
         rule = of(op).first_step(op, xs, y, sc)
@@ -1221,7 +1228,9 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
-    groups = {g["name"]: g for g in param_groups(model, base_lr, None, optimizer=optimizer)}
+    # eps unused: only transform / lr / sphere / step are read
+    groups = {g["name"]: g for g in param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer,
+                                                 base_betas=DEFAULT_BETAS)}
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
         g = totals[iid]
@@ -1238,6 +1247,9 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                 continue
             law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
                                         spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
+            if group["step"] == "tangent":
+                raise NotImplementedError(f"{op.param.name}: a tangent step's first step is not its transform's "
+                                          "(`Transform.first_step`)")
             transform = group["transform"]
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
             betas = group["betas"]
@@ -1253,7 +1265,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                                                        base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
                          probe is not None, theory, overridden_inputs=frozenset(input_stats),
-                         init_law=model.ctx.init_law, rules_stated=tuple(sc.stated))
+                         init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated))
 
 
 def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_probs: Sequence[float] | None = None,

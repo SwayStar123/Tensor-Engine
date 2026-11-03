@@ -232,16 +232,18 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
 def _keymasked_attention(mode, **keymask):
     """Attention whose scores a keymask restricts (``mode`` and its ``keymask`` keywords) before a plain softmax."""
     g = Graph()
-    positions = g.dim("positions")
     width = g.dim("width", width=1)
     head_dim = g.dim("head_dim")
     classes = g.dim("classes")
-    h = g.linear(g.input("x", positions, encoding="dense"), width, "W_in")
+    # top-k: a dense input over a growing dim, so score and selector share no fixed-size input norm (refused first)
+    features = g.dim("feats", width=1) if mode == "topk" else g.dim("positions")
+    h = g.linear(g.input("x", features, encoding="dense"), width, "W_in")
     query = g.linear(h, head_dim, "W_q")
     key = g.linear(h, head_dim, "W_k")
     score = g.contract(query, key, over=head_dim, name="score")
     if mode == "topk":
-        keymask["selector"] = g.contract(h, h, over=width, name="selector")
+        keymask["selector"] = g.contract(h, g.linear(h, width, "W_s"), over=width, name="selector")  # a CLT sum, not h . h
+        g.freeze("W_s")                                             # the top-k selection passes it no gradient
     if mode == "blocks":
         keymask["block"] = g.dim("block")
     masked = g.keymask(score, "masked", mode, **keymask)
@@ -251,7 +253,7 @@ def _keymasked_attention(mode, **keymask):
     return g
 
 
-KEYMASK_BASE = {"positions": 4, "width": 8, "head_dim": 4, "classes": 3}
+KEYMASK_BASE = {"positions": 4, "feats": 8, "width": 8, "head_dim": 4, "classes": 3}
 
 
 def test_topk_rejects_and_a_fixed_window_has_first_step_constants():
@@ -399,6 +401,52 @@ def test_attention_transports_a_query_covariance_as_p_t_lambda_p(name):
     np.testing.assert_allclose(kernel.across_matrix, p.T @ across @ p / scale, rtol=0.0, atol=1e-12)
     unseen = ~visible.any(axis=0)
     assert (kernel.within[unseen] == 0).all() and (kernel.within[:, unseen] == 0).all()
+
+
+@pytest.mark.parametrize("mask", ["causal", "none"])
+def test_attention_output_correlation_is_a_correlation_in_floating_point(mask):
+    """A ratio bounded by Cauchy-Schwarz stays in [-1, 1] after rounding (act's Mehler map rejects 1 + 1 ulp)."""
+    from tensor_engine.primitives.attend import ATTEND_DEGREE, attend_output_correlation
+    from tensor_engine.primitives.softmax import row_law
+
+    visible = np.tril(np.ones((2, 2), dtype=bool)) if mask == "causal" else np.ones((2, 2), dtype=bool)
+    for rho in (0.0, 0.18518131602307322, 0.5, 0.9, 1.0):
+        value = np.full((2, 2), rho) + (1.0 - rho) * np.eye(2)
+        for score_rms in (0.0, 0.5, 1.0):
+            correlation, _ = attend_output_correlation(row_law(visible, score_rms, ATTEND_DEGREE), value)
+            assert correlation.max() <= 1.0 and correlation.min() >= -1.0, (rho, score_rms, correlation)
+
+
+def test_attention_output_correlation_of_a_non_correlation_raises():
+    """Only rounding is absorbed: a value "correlation" of 1.5 is not one, and is refused rather than clipped."""
+    from tensor_engine.primitives.attend import ATTEND_DEGREE, attend_output_correlation
+    from tensor_engine.primitives.softmax import row_law
+
+    law = row_law(np.tril(np.ones((2, 2), dtype=bool)), 0.0, ATTEND_DEGREE)
+    with pytest.raises(ValueError, match="value_cov is not a covariance"):
+        attend_output_correlation(law, np.array([[1.0, 1.5], [1.5, 1.0]]))
+
+
+def test_first_step_runs_through_attention_layer_norm_and_an_activation():
+    """The (sequence 4) correlation attention hands to the next activation's quadrature rounded to 1 + 1 ulp."""
+    graph = Graph()
+    vocab, d = graph.dim("vocab"), graph.dim("d_model", width=1)
+    heads, head_dim, d_ff = graph.dim("heads", width=1), graph.dim("head_dim"), graph.dim("d_ff", width=1)
+    h = graph.stream(graph.linear(graph.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    a = graph.norm(h, "ln_attn", kind="layer")
+    q, k, v = (graph.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = graph.contract(q, k, over=head_dim, name="scores", scale=Mono.of(width=-1))
+    o = graph.attend(graph.softmax(scores, "probs"), v, "attn")
+    h = graph.residual(h, graph.linear(graph.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
+    u = graph.act(graph.linear(graph.norm(h, "ln_mlp", kind="layer"), d_ff, "W_up"), "relu", name="act")
+    h = graph.residual(h, graph.linear(u, d, "W_down"), "res_mlp")
+    graph.loss(graph.linear(graph.norm(h, "ln_f", kind="layer"), vocab, "unembed"))
+    base = {"vocab": 64, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
+    derivation = derive_for(graph, ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), Shape(base, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
+    constants = step_constants(model, ADAM, batch=2, seq_len=4)
+    assert all(math.isfinite(p.gain) and p.gain > 0 for p in constants.params.values())
 
 
 def _centring(visible):
@@ -879,13 +927,13 @@ def test_each_depth_instance_carries_its_own_score_classes():
     classes of that layer's operands (layer 0: independent positions, none; layer 1: keys correlated through the first
     attention's write) and its softmax weights the same object, so no layer reads another's."""
     g = Graph()
-    width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+    width, head, classes = g.dim("width", width=1), g.dim("head"), g.dim("classes")
     x = g.stream(g.input("x", width, encoding="dense"), "stream", depth=Mono.of(depth=1))
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
     attended = g.attend(g.softmax(scores, "probs", mask="none"), g.linear(x, head, "W_v"), "attended")
     g.loss(g.linear(g.residual(x, g.linear(attended, width, "W_o"), "write", scale=Mono()), classes, "W_out"))
     d = derive_for(g, ADAM)
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {"depth": 1}, {"stream": 2}))
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {"depth": 1, "width": 1}, {"stream": 2}))
     result = step_constants(model, ADAM, batch=4, seq_len=4)
     first, second = (stat.score_classes for stat in result.forward["scores"])
     assert first is None and second is not None and not np.allclose(second.keys, np.diag(np.diag(second.keys)))
@@ -895,25 +943,26 @@ def test_each_depth_instance_carries_its_own_score_classes():
 
 def test_scores_read_by_two_softmaxes_merge_without_row_moments():
     """Two softmaxes reading one score tensor: their merged gradient carries no row moments, so dense operands take the
-    stated independent rows and a zero slot's classes reject, naming the merge."""
+    stated independent rows and a zero slot's classes reject, naming the merge. (Growing widths and a projection per
+    read: the two reads share their scores and values, so summed directly they are correlated operands.)"""
     from tensor_engine.primitives.contract import INDEPENDENT_ROWS
 
     def graph(slot):
         g = Graph()
-        width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+        width, head, classes = g.dim("width", width=1), g.dim("head", width=1), g.dim("classes")
         x = g.input("x", width, encoding="dense")
         count = ("add", None, 1) if slot else None
         k, v = (g.linear(x, head, f"W_{label}") for label in "kv")
         if slot:
             k, v = (_with_zero_slot(g, t, label, "", count) for t, label in ((k, "k"), (v, "v")))
         scores = g.contract(g.linear(x, head, "W_q"), k, over=head, name="scores", key_count=count)
-        read = [g.attend(g.softmax(scores, f"p{i}", mask="none", key_count=count), v, f"a{i}", key_count=count)
-                for i in range(2)]
-        g.loss(g.linear(g.add(*read, "summed"), classes, "W_out"))
+        read = [g.linear(g.attend(g.softmax(scores, f"p{i}", mask="none", key_count=count), v, f"a{i}",
+                                  key_count=count), classes, f"W_out{i}") for i in range(2)]
+        g.loss(g.add(*read, "summed"))
         return g
-    assert INDEPENDENT_ROWS in predict(graph(False), ADAM, ATTENTION_BASE, {}, 4, 4).stated
+    assert INDEPENDENT_ROWS in predict(graph(False), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4).stated
     with pytest.raises(NotImplementedError, match=r"no softmax row moments \(.*several readers' gradients merged\)"):
-        predict(graph(True), ADAM, ATTENTION_BASE, {}, 4, 4)
+        predict(graph(True), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4)
 
 
 def test_attention_first_step_states_its_score_row_law():
@@ -1040,10 +1089,13 @@ def test_weights_read_by_two_attends_merge_the_values_key_covariances(monkeypatc
         q, k, v = (g.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
         probs = g.softmax(g.contract(q, k, over=head, name="scores"), "probs", mask="causal")
         out = g.attend(probs, v, "attended")
-        if second:
-            dense = g.linear(g.input("y", width, encoding="dense"), head, "W_v2")
-            out = g.add(out, g.attend(probs, dense, "attended2"), "sum")
-        g.loss(g.linear(out, classes, "W_out"))
+        logits = g.linear(out, classes, "W_out")
+        if second:            # read out apart (a sum of the two attends, sharing their weights, has no first-step rule),
+            # by a readout over a growing side, whose output reads none of its input's sources (`Linear.lineage`)
+            values = g.dim("values", width=1)
+            dense = g.linear(g.input("y", width, encoding="dense"), values, "W_v2")
+            logits = g.add(logits, g.linear(g.attend(probs, dense, "attended2"), classes, "W_out2"), "sum")
+        g.loss(logits)
         return g
     seen = []
 
@@ -1052,7 +1104,7 @@ def test_weights_read_by_two_attends_merge_the_values_key_covariances(monkeypatc
         return SCORE_ROWS_SOURCE(rows, weights)
     monkeypatch.setattr(ScoreRows, "source", spy)
     for second in (False, True):
-        predict(graph(second), ADAM, {**ATTENTION_BASE, "vocab": 4}, {}, 4, 4)
+        predict(graph(second), ADAM, {**ATTENTION_BASE, "vocab": 4, "values": 8}, {}, 4, 4)
     alone, merged = seen[0][0, 1], seen[-1][0, 1]
     assert alone == pytest.approx(0.25) and 0 < merged < alone, (alone, merged)
 
@@ -1515,6 +1567,73 @@ def test_one_use_mis_declarations_fail_the_check(monkeypatch, owner, value):
         _check_one_use_directions()
 
 
+def _sign_cases():
+    """The one-use cases, the positive diagonal or block rescalings of G or Sign(G) that declare no one-use direction
+    (row-block Adam under AdEMAMix, each executed steepest-descent kind, Sinkhorn with too few normalisations for the
+    sign outer product), and a graft, a scalar wrapper and a post-step moment over Sinkhorn at a tau that zeroes rows."""
+    from tensor_engine.calculus import Elementwise, Grafted, Identity
+    from tensor_engine.dual import Dual
+    from tensor_engine.filter_transforms import AdEMAMix
+    from tensor_engine.update_norms import Balanced, PostSecondMoment, UnitRMS
+    zeroing = Balanced(tau=0.9)
+    return (*_one_use_cases(), AdEMAMix(Elementwise(moment="rows")),
+            *(Dual(kind=kind) for kind in ("spectral", "columns", "rows", "sign")), Balanced(tau=0.0, iterations=1),
+            Grafted(Identity(memory_class="fixed"), zeroing), UnitRMS(zeroing, by="actual"),
+            PostSecondMoment(zeroing, "rows"))
+
+
+def _keeps_sign(transform):
+    """Whether the executed first step on a rank-one G with a zero row and a zero column has G's sign at every nonzero
+    entry (above 1e-4 of its largest, the eps -> 0 reading of `_one_use_direction`) and is zero where G is."""
+    rng = np.random.default_rng(7)
+    delta, x = (rng.choice((-0.1, 0.1), n) * rng.uniform(0.5, 1.5, n) for n in (12, 20))
+    delta[3] = x[5] = 0.0
+    g = torch.from_numpy(np.outer(delta, x))
+    q = transform.execute(g, {}, 1, BETAS, 1e-10, weight=torch.from_numpy(rng.standard_normal((12, 20))))
+    tol = 1e-4 * float(q.abs().max())
+    zero = g == 0
+    return bool((q[zero].abs() <= tol).all() and (q[~zero] * g[~zero].sign() > tol).all())
+
+
+def _check_keeps_sign():
+    from tensor_engine.calculus import Elementwise, Kronecker, Rotated
+    for transform in _sign_cases():
+        assert transform.keeps_sign == _keeps_sign(transform), transform
+    # unexecuted: one-sided and blocked SOAP declare none (conservative); blocked Shampoo rescales each block of G by
+    # its own (lambda + eps)^-(e_left + e_right), Adam-mini's unresolved block is a rows or columns block
+    unexecuted = {t: not isinstance(t, Rotated) for t in _unexecuted_cases()}
+    assert all(isinstance(t, (Rotated, Kronecker, Elementwise)) for t in unexecuted)
+    assert {t: t.keeps_sign for t in unexecuted} == unexecuted
+
+
+def test_keeps_sign_is_what_the_executed_step_does():
+    """`Transform.keeps_sign` declares the executed first step on a rank-one G: every positive multiple of G or Sign(G)
+    keeps its sign, and so do the row and column blocks (Adam-mini, a post-step moment, the steepest-descent kinds);
+    Sinkhorn at a tau that zeroes rows does not."""
+    _check_keeps_sign()
+    assert {t.keeps_sign for t in _sign_cases()} == {True, False}
+
+
+def _keeps_sign_mutations():
+    """Every class declaring `keeps_sign`, each replaced by a constant it does not always take."""
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Transform, Wrapper
+    from tensor_engine.dual import Dual
+    from tensor_engine.filter_transforms import AdEMAMix
+    from tensor_engine.update_norms import Balanced, PostSecondMoment
+    mutations = [(Transform, True), (Transform, False), (Elementwise, False), (Kronecker, False), (Dual, False),
+                 (AdEMAMix, False),
+                 *((owner, value) for owner in (Grafted, Wrapper, PostSecondMoment, Balanced) for value in (True, False))]
+    return [pytest.param(owner, value, id=f"{owner.__name__}-{value}") for owner, value in mutations]
+
+
+@pytest.mark.parametrize("owner, value", _keeps_sign_mutations())
+def test_keeps_sign_mis_declarations_fail_the_check(monkeypatch, owner, value):
+    """Each declaration mutated alone makes the check fail."""
+    monkeypatch.setattr(owner, "keeps_sign", value)
+    with pytest.raises(AssertionError):
+        _check_keeps_sign()
+
+
 def _mixture(rng, n, p=0.2, wide=0.2071, narrow=0.04224):
     """Draws of a heavy-tailed signal: N(0, wide^2) with probability p, else N(0, narrow^2) (RMS 0.1, E|.| 0.06)."""
     return rng.standard_normal(n) * np.where(rng.random(n) < p, wide, narrow)
@@ -1649,16 +1768,16 @@ def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
 
 @pytest.mark.parametrize("optimizer,tol", [(ADAM, 0.15), (SGD, 0.30), (MUON, 0.15)])
 @pytest.mark.parametrize("batch", [1, 8])
-@pytest.mark.parametrize("init_law", ["gaussian", "orthogonal"])
+@pytest.mark.parametrize("init_law", ["gaussian", "orthogonal", "uniform"])
 def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law):
-    """Also under orthogonal init, where the constants state it (the gains read no Jacobian anisotropy; that is
-    `tests/test_init_law.py`'s)."""
+    """Also under orthogonal and uniform init, where the constants state it (the gains read no Jacobian anisotropy;
+    that is `tests/test_init_law.py`'s)."""
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1, init_law=init_law)
     ms = measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=6, init_law=init_law)
     check(sc, ms, {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, tol)
-    assert ("orthogonal init maps" in {s.name for s in sc.stated}) == (init_law == "orthogonal")
+    assert (f"{init_law} init law" in {s.name for s in sc.stated}) == (init_law != "gaussian")
 
 
 @pytest.mark.parametrize("optimizer", [ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON,
@@ -1689,6 +1808,26 @@ def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():
     for optimizer in (LAMB, LARS):
         with pytest.raises(ValueError, match="weight-relative step from a zero init"):
             predict(graph, optimizer, base, {"width": 1.0}, 2, 8)
+
+
+def test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics():
+    """y = relu(h) + b, b an independent Gaussian vector shared by every position: E y^4 adds E b^4 and 6 E x^2 E b^2, and the
+    uses of y share b, so its correlation across positions is the stat's."""
+    graph = Graph()
+    feats, d, out = graph.dim("feats"), graph.dim("d", width=1), graph.dim("out")
+    h = graph.act(graph.linear(graph.input("f", feats, encoding="dense"), d, "W"), "relu", name="a")
+    graph.loss(graph.linear(graph.bias(h, "b", zero_init=False), out, "head"))
+    d_ = derive_for(graph, ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(graph, d_, parameterize(d_, ADAM), Shape({"feats": 64, "d": 4096, "out": 8}, {"width": 1.0}, {}))
+    stat = step_constants(model, ADAM, batch=64, seq_len=4).forward["b"][0]
+    with torch.no_grad():
+        _, rec = model(torch.zeros(64, 4, dtype=torch.long), record=True, inputs={"f": torch.randn(64, 4, 64)})
+    y = rec["b"][0]
+    assert stat.kurt == pytest.approx(y.pow(4).mean().item() / y.pow(2).mean().item() ** 2, rel=0.05)
+    assert stat.kurt == pytest.approx(7.5 / 2.25)
+    offdiagonal = ~np.eye(4, dtype=bool)
+    assert stat.uses.within[offdiagonal] == pytest.approx(stat.rho)
 
 
 def test_gains_are_positive_and_finite_at_two_widths():

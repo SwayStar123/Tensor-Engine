@@ -142,8 +142,10 @@ def _noise_run(seed, steps=1200):
     gen = torch.Generator().manual_seed(seed)
     params = [torch.nn.Parameter(torch.randn(32, 32, generator=gen) / 6) for _ in range(4)]
     head = torch.nn.Parameter(torch.randn(48, 32, generator=gen) / 6)
-    groups = [{"params": [p], "lr": 1.0, "transform": transform_named("muon"), "sphere": True} for p in params]
-    groups.append({"params": [head], "lr": 0.5, "transform": transform_named("adam"), "sphere": True})
+    groups = [{"betas": (0.9, 0.99), "params": [p], "lr": 1.0, "transform": transform_named("muon"),
+               "sphere": True} for p in params]
+    groups.append({"betas": (0.9, 0.99), "params": [head], "lr": 0.5, "transform": transform_named("adam"),
+                   "sphere": True})
     opt = EngineOptimizer(groups, lr_free=True, anytime=True, window=50, check_every=10)
     fired = 0
     for _ in range(steps):

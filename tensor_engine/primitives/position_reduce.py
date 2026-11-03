@@ -3,7 +3,7 @@ from ..assumptions import Stated
 from ..capture import averaged
 from ..exponents import Mono, ONE
 from ..lipschitz import OpBound, const, no_rule
-from .base import POSITION, Primitive, passes
+from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
 
 
@@ -33,6 +33,14 @@ class PositionReduce(Primitive):
 
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient
+
+    def hidden_after(self, op, hidden):
+        # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left
+        x = op.inputs[0]
+        layout = x.physical_layout
+        over_keys = layout is not None and len(layout) == 3 + len(x.dims) and \
+            2 in {axis % len(layout) for axis in op.attrs["reduce_axes"]}
+        return RELEASED if hidden == ZERO and over_keys else None
 
     def output_layout(self, op):
         layout = list(op.inputs[0].physical_layout)
@@ -81,14 +89,17 @@ class PositionReduce(Primitive):
 
     rule_set = linear_reduction("position_reduce", Need(Attr("size"), "attrs[size]"))      # over the reduced positions
 
-    def homogeneous(self, op):
-        return (0,)
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # a sum or a mean
 
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def dependence(self, op):
+        return Dependence()     # positions read as orthogonal: covered by INDEPENDENT_POSITIONS
+
+    def own_gains(self, op):
+        return own_first("it mixes positions, which hold other tokens' rows")
 
     def invariance(self, op, out, copies):
         return [passes(out, {POSITION})]

@@ -17,7 +17,7 @@ from .core import Claim, claim_exports
 
 AREA = "AdamBatch"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamBatch.Weighted", "TensorEngine.Proofs.AdamBatch.Cancel",
-                                 "TensorEngine.Proofs.AdamBatch.Grad")
+                                 "TensorEngine.Proofs.AdamBatch.Grad", "TensorEngine.Proofs.AdamBatch.ReluLimit")
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.AdamBatch.gram_witness_det", "Programs.AdamBatch.signDistinct_of_gram",
                                    "Programs.AdamBatch.DiagInputs.signDistinct")
 
@@ -27,17 +27,15 @@ def lean_ns(text: str) -> str:
     return text.replace("§", "Programs.AdamBatch.")
 
 
-_NET = ("Network (`Programs.AdamBatch`, configuration `Cfg d` = (B > 0, act, act', per-sample loss derivatives ℓ'_b, "
-        "inputs x_b ∈ ℝ^d (b ∈ ℕ, only b < B are used), η, β₁, β₂, ε)): x ↦ f = ⟨v, act(W act(U x)/√n)⟩_n (`BatchLimit.netOut`, "
-        "readout multiplier 1/n, U : n × d, W : n × n, v : n; the executed ops `Ops.linear` / `Ops.linearT`), trained "
-        "on the fixed batch x_0, ..., x_(B−1) by T steps of the shipped Adam (`calculus.Elementwise.execute`: m ← β₁ m + (1 − β₁) g, "
-        "w ← β₂ w + (1 − β₂) g·g, update (m/(1 − β₁^t))/(√(w/(1 − β₂^t)) + ε_p) = `Training.adamUpd`) on the batch-mean "
-        "loss L = (1/B) Σ_(b<B) ℓ_b(f(x_b)), with the μP learning rates and epsilons of this gauge: lr η, eps ε/n on U and "
-        "v; lr η/√n, eps ε/(n√n) on W (`AdamBatch.step`, `AdamBatch.run`); the gradients are the batch means "
-        "`gradU/W/V` of the per-sample backward maps (δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = Wᵀ δh2_b/√n), which are the "
-        "coordinate derivatives of L through the executed ops when act' and ℓ'_b are the derivatives "
-        "(`adam_batch_gradient`). The Lean update reads x/0 as 0, so it is torch's update only when 1 − β₁^t ≠ 0 and "
-        "1 − β₂^t ≠ 0 for the step counts t used (e.g. 0 ≤ β₁ < 1, 0 < β₂ < 1; at β₁ = 1 torch gives nan).")
+_NET = ("Network (`Programs.AdamBatch`, `Cfg d` = (B > 0, act, act', per-sample loss derivatives ℓ'_b, inputs x_b ∈ ℝ^d "
+        "(only b < B used), η, β₁, β₂, ε)): f = ⟨v, act(W act(U x)/√n)⟩_n (`BatchLimit.netOut`, readout multiplier 1/n, "
+        "U : n × d, W : n × n, v : n; executed `Ops.linear` / `Ops.linearT`), trained on the fixed batch "
+        "x_0, ..., x_(B−1) by T steps of the shipped Adam (`calculus.Elementwise.execute`, update `Training.adamUpd`) "
+        "on the batch-mean loss L = (1/B) Σ_(b<B) ℓ_b(f(x_b)) with the μP lr / eps of this gauge: lr η, eps ε/n on U "
+        "and v; lr η/√n, eps ε/(n√n) on W (`AdamBatch.step`, `run`). The gradients are the batch means `gradU/W/V` of "
+        "the per-sample backward maps (δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = Wᵀ δh2_b/√n), the derivatives of L when "
+        "act', ℓ'_b are derivatives (`adam_batch_gradient`). Lean reads x/0 as 0: it is torch's update only when "
+        "1 − β₁^t ≠ 0 ≠ 1 − β₂^t (e.g. 0 ≤ β₁ < 1, 0 < β₂ < 1).")
 
 ADAM_BATCH_GRADIENT = Claim(
     name="adam_batch_gradient",
@@ -70,26 +68,19 @@ ADAM_BATCH_EXECUTED = Claim(
     used_by=("makes `adam_batch_limit` a statement about T executed Adam steps of the network computed with `Ops.linear` "
              "/ `Ops.linearT` on a batch of B > 1 inputs"),
     statement=("Exact, every width n, every weight value. " + _NET + " The executed program (`AdamBatch.Xexec`, a `GenX` "
-               "program with an abstract input map, `K B d T = d + 1 + 3 (T + 1) B` instructions, layout `aMat`, `aTr`): "
-               "instructions 0..d−1 are the columns of U_0 and d is v_0 (own matrices, input 1), then per slot p = tB + b "
-               "(t ≤ T, b < B) the instructions `fI t b = d + 1 + 3p` (W forward), `oI t b` (a placeholder hosting the "
-               "moment f_(t,b)) and `bI t b` (W transposed); every G-var is the executed op on its input, g^k = "
-               "`Ops.linear (1/√n)` (or `Ops.linearT` for the transposed uses) of the instruction's matrix applied to "
-               "phiRow_k of the rows: x1_(t,b) = act(h1_(t,b)) at `fI t b` (W forward), δh2_(t,b) at `bI t b` (W "
-               "transposed), 1 otherwise; its events are the exact finite-n OUTER averages: yF_(t,b),i = (1/n) Σ_j "
-               "(Σ_(s<t) qW_ij(s)) x1_(t,b),j with qW_ij(s) = adS(((1/B) Σ_b' δh2_(r,b'),i x1_(r,b'),j)_(r≤s)) (an entrywise "
-               "nonlinearity of the BATCH-MEAN gradient history, not a function of row i alone), f_(t,b) = (1/n) Σ_l v_t,l "
-               "act(h2_(t,b),l), yB_(t,b),j = (1/n) Σ_l (Σ_(s<t) qW_lj(s)) δh2_(t,b),l. Starting from the program's arrays as "
-               "weights (`AdamBatch.init`: U = [g_0, ..., g_(d−1)], W = W_0, v = g_d, moments 0), after t ≤ T executed Adam "
-               "steps (`run_identity`): the first layer is U_t = `hh t` (Adam on U_ij with the history of (1/B) Σ_b δx1_(r,b),i "
-               "act'(h1_(r,b),i) x_b,j), the readout weights are v_t, and for every sample b < B the output on x_b is "
-               "(1/n) Σ_l v_t,l act(h2_(t,b),l), the first layer h1_(t,b), the second layer h2_(t,b) = g^(fI t b) − η yF_(t,b), "
-               "the backprop signals δh2_(t,b) = ℓ'_b(f_(t,b)) v_t act'(h2_(t,b)) and δx1_(t,b) = g^(bI t b) − η yB_(t,b), all "
-               "row functions of the program's rows and events. The proof's invariant: W_t x/√n = W_0 x/√n − η (1/n) Σ_j "
-               "(Σ_(s<t) qW_ij(s)) x_j and its transpose, and every Adam moment of U_ij, W_ij, v_i is the EMA of its gradient "
-               "history scaled by 1/n, 1/(n√n), 1/n. Each step uses W forward B times and transposed B times. The layout is "
-               "uniform: it includes the transposed uses at step T, which the trained quantities do not read. The "
-               "iid N(0, 1) network initialization: `adam_batch_network_law`."),
+               "program with an abstract input map, `K B d T = d + 1 + 3 (T + 1) B` instructions, layout `aMat`, "
+               "`aTr`): instructions 0..d−1 are the columns of U_0, d is v_0, then per slot p = tB + b (t ≤ T, b < B) "
+               "`fI t b` (W forward on act(h1_(t,b))), `oI t b` (a placeholder hosting the moment f_(t,b)) and `bI t b` "
+               "(W transposed on δh2_(t,b)); every G-var is the executed op (`Ops.linear (1/√n)`, `Ops.linearT` for "
+               "transposed uses) on phiRow_k of the rows, and its events are the exact finite-n OUTER averages "
+               "yF_(t,b),i = (1/n) Σ_j (Σ_(s<t) qW_ij(s)) x1_(t,b),j with qW_ij(s) = adS(((1/B) Σ_b' δh2_(r,b'),i "
+               "x1_(r,b'),j)_(r≤s)) (an entrywise nonlinearity of the BATCH-MEAN gradient history), f_(t,b) and "
+               "yB_(t,b),j. From the program's arrays as weights (`AdamBatch.init`: U = [g_0, ..., g_(d−1)], W = W_0, "
+               "v = g_d, moments 0), after t ≤ T executed Adam steps (`run_identity`): U_t = `hh t`, v_t, and for every "
+               "b < B the output on x_b, h1_(t,b), h2_(t,b) = g^(fI t b) − η yF_(t,b), δh2_(t,b) = ℓ'_b(f_(t,b)) v_t "
+               "act'(h2_(t,b)) and δx1_(t,b) = g^(bI t b) − η yB_(t,b) are row functions of the program's rows and "
+               "events. The layout is uniform: it includes the transposed uses at step T, which the trained quantities "
+               "do not read. Not covered: the iid N(0, 1) initialization (`adam_batch_network_law`)."),
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ) {n : ℕ} (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ),
@@ -124,23 +115,24 @@ ADAM_BATCH_EXECUTED = Claim(
 
 ADAM_BATCH_OUTER_CONSISTENT = Claim(
     name="adam_batch_outer_consistent",
-    used_by="the limit outer functions of `adam_batch_limit` exist (the ideal program is well defined)",
-    statement=("For every configuration with act, act', ℓ'_b (b < B) Lipschitz, act and act' bounded, 0 < β₂ < 1, ε > 0 "
-               "(`AdamBatch.Reg`; B > 0 is part of `Cfg`), and every T, the limit outer functions (`Fstar`, `Gstar`, "
-               "indexed by the slot (t, b), defined by recursion over the events, `EventRec.star`) are Lipschitz "
-               "(`OuterPL`, "
-               "sup norm on the flat history) and CONSISTENT (`Consistent`): for b < B, Fs_(t,b)(a) = E[Uf_t(P(a, X1_(<t))) "
-               "X1_(t,b)] and Gs_(t,b)(a) = E[Uf_t(P(Δ_(<t), a)) Δ_(t,b)] (`Outer.outerLim` of the Adam outer forms QF, QG, "
+    used_by=("the limit outer functions of `adam_batch_limit` and `adam_batch_pw_limit` exist (the ideal program is "
+             "well defined); non-vacuity of their hypotheses on Fs, Gs"),
+    statement=("For every configuration with act and ℓ'_b (b < B) Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamBatch.RegA`; B > 0 "
+               "is part of `Cfg`) and act' a well-formed piecewise expression e (`NonSmooth.PExpr`: pseudo-Lipschitz "
+               "functions and unit steps, so act' may jump, e.g. relu' = step(var 0); a Lipschitz act' is "
+               "`fnE act' (var 0)`), and every T, the limit outer functions (`Fstar`, `Gstar`, indexed by the slot "
+               "(t, b), by recursion over the events, `EventRec.star`) are Lipschitz (`OuterPL`, sup norm on the flat "
+               "history) and CONSISTENT (`Consistent`): for b < B, Fs_(t,b)(a) = E[Uf_t(P(a, X1_(<t))) X1_(t,b)] and "
+               "Gs_(t,b)(a) = E[Uf_t(P(Δ_(<t), a)) Δ_(t,b)] (`Outer.outerLim` of the Adam outer forms QF, QG, "
                "Uf_t(p) = Σ_(s<t) adS(p_0..p_s), P(a, w)_s = (1/B) Σ_b' a_(s,b') w_(s,b') the batch-mean gradient "
-               "history), where (X1_(r,b'), Δ_(r,b')) = (x1_(r,b'), δh2_(r,b')) of the limit row (`uStar`, `zStar`) of the "
-               "ideal program built from the same pair: the NETSOR⊤+ program (`idealPhi`, `idealPsi`, `GenX.xM`) in which "
-               "every outer average of `adam_batch_executed` is replaced by Fs / Gs of the row, and whose limit is the "
-               "master theorem's row map (`GenX.zG … thetaStarG`). Well-founded because the limit law of the instructions "
-               "an event reads depends only on the earlier outer functions (`GenX.thetaStarG_congr`, "
-               "`GenX.zG_lt_congr`)."),
+               "history), where (X1_(r,b'), Δ_(r,b')) = (x1_(r,b'), δh2_(r,b')) of the limit row (`uStar`, `zStar`) of "
+               "the ideal NETSOR⊤+ program built from the same pair (`idealPhi`, `idealPsi`: every outer average of "
+               "`adam_batch_executed` replaced by Fs / Gs of the row). act and act' need not be bounded or continuous "
+               "(no atom condition: the rows are piecewise expressions of the limit row map, square integrable)."),
     terms=(),
     lean_identity=lean_ns("""
-∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c →
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), §RegA c → e.WF →
+  (∀ x, e.eval ![x] = c.dact x) →
   §OuterPL (§Fstar c T) ∧ §OuterPL (§Gstar c T) ∧ §Consistent c T (§Fstar c T) (§Gstar c T)
 """),
 )
@@ -171,38 +163,141 @@ _LIMIT = lean_ns("""
             (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ))
           ∂(Programs.stdPi (§K c.B d T))|}) Filter.atTop (nhds 0))""")
 
+_CONCL = ("Then (1) the executed output on every training input x_b after t ≤ T steps converges in probability to "
+          "E[v*_t act(h2*_(t,b))] over the limit rows (`uStar`, `zStar` of the ideal program; ξ ~ N(0, I_K)); (2) every "
+          "degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of the executed network's trained quantities q ∈ "
+          "{h1_(t,b) = BatchLimit.netH1, act(h1_(t,b)), h2_(t,b) = BatchLimit.netH2, v_t, δh2_(t,b) = "
+          "BatchLimit.netDelta2 : t ≤ T, b < B} (`netQ`, the rows of `Xexec`) converges in probability to "
+          "E f(q(limit row)) (`trainQ`). ")
+
+_TAIL = ("No hypothesis on β₁; ε → 0 (pure sign) is excluded (ε > 0 makes Adam's update Lipschitz in the gradient "
+         "history). Not covered: test functions of degree > 1; the first-layer weights U_t themselves are not among the "
+         "selectable quantities (their products with the inputs h1_(t,b) are). From iid N(0, 1) weights: "
+         "`adam_batch_network_law`.")
+
+ADAM_BATCH_PW_LIMIT = Claim(
+    name="adam_batch_pw_limit",
+    used_by=("the act-generic batch Adam limit: under the engine's μP Adam rules T executed batch-mean Adam steps of an "
+             "MLP with an n x n hidden matrix have a width-independent limit; `adam_batch_limit` (Lipschitz act') is its "
+             "instance with e = `fnE act' (var 0)`, and `adam_batch_relu_limit` (act' = relu' = step(var 0), `NullTop` for `KinkFree`) "
+             "is its relu instance"),
+    statement=("Network, optimizer and gauge of `adam_batch_executed`. Hypotheses: act and ℓ'_b (b < B) Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamBatch.RegA`); act' bounded "
+               "and equal to e, a piecewise expression whose function nodes are Lipschitz (`NonSmooth.PExpr.LipWF`: "
+               "Lipschitz maps and unit steps 1[κ > 0], relu'(0) = 0 as torch); no atom of e along the limit "
+               "pre-activations (`AdamBatch.KinkFree`: every step of e has P(κ(h1*_(r,b)) = 0) = 0 for r < T and "
+               "P(κ(h2*_(t,b)) = 0) = 0 for t ≤ T, b < B, under the limit law), a SUFFICIENT proof device (the claim "
+               "does not say the limit fails at an atom). act need not be bounded. No pivot or rank condition. For the "
+               "step-free e = `fnE act' (var 0)` (`adam_batch_limit`) repeated, dependent, zero and antipodal inputs "
+               "and cancelling classes are covered; for a step e (relu') `KinkFree` can fail (a zero input gives "
+               "h1*_(0,b) = 0, an atom; the limit there is not proved): see `adam_batch_relu_limit` and "
+               "`adam_batch_relu_limit_disjoint`. " + _CONCL + _TAIL),
+    terms=(),
+    lean_identity=lean_ns("""
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), §RegA c →
+  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) →
+  §KinkFree c T e (§Fstar c T) (§Gstar c T) →""") + _LIMIT + "\n",
+)
+
 ADAM_BATCH_LIMIT = Claim(
     name="adam_batch_limit",
     used_by=("validation (tests/test_claims_adam_batch.py): the infinite-width limit of T executed μP Adam steps "
              "(entrywise, with ε, batch-mean gradient) of an MLP with an n x n hidden matrix on a batch of B > 1 "
              "inputs exists and is the ideal NETSOR⊤+ program's limit (Tensor Programs IVb): under the engine's μP Adam "
              "rules the training dynamics of a hidden matrix trained by Adam on a batch have a finite, width-independent "
-             "limit (O(1)); that the limit moves (Θ(1) feature learning) is checked numerically, not proved"),
-    statement=(_NET + " Hypotheses: act, act', ℓ'_b (b < B) Lipschitz; act and act' bounded (tanh with the logistic "
-               "loss); 0 < β₂ < 1; ε > 0 (`AdamBatch.Reg`). NO pivot, rank or input condition: repeated, dependent, "
-               "zero and antipodal inputs and classes whose signed labels cancel (zero limit pivots, "
-               "`adam_batch_cancel_pivot_zero`) are all covered. Then (1) the executed output on every training input "
-               "x_b after t ≤ T steps converges in probability to E[v*_t act(h2*_(t,b))] over the limit rows (`uStar`, "
-               "`zStar` of the ideal program; ξ ~ N(0, I_K)); (2) every degree-1 pseudo-Lipschitz average "
-               "(1/n) Σ_i f(q_i) of the executed "
-               "NETWORK's trained quantities q ∈ {h1_(t,b) = BatchLimit.netH1, act(h1_(t,b)), h2_(t,b) = BatchLimit.netH2, v_t, δh2_(t,b) = BatchLimit.netDelta2 : "
-               "t ≤ T, b < B} after t executed steps (`netQ`, equal to the rows of `Xexec` by `adam_batch_executed`) "
-               "converges in probability to E f(q(limit row)) (`trainQ` on the limit rows), e.g. the first-layer feature "
-               "change ms(h1_(t,b) − h1_(0,b)) and the hidden one. Proved against the FROZEN ideal program (inputs "
-               "reading the limit moments, `GenX.phiFrozen`), which is moment-free and so needs no rank hypothesis "
-               "(proof sketch: `Proofs/AdamBatch/Limit.lean`). No hypothesis on β₁; ε → 0 (pure sign) is "
-               "excluded (ε > 0 makes Adam's update Lipschitz in the gradient history). Not covered: test functions of "
-               "degree > 1; the first-layer weights U_t themselves are not among the selectable quantities "
-               "(their products with the inputs h1_(t,b) are). From iid N(0, 1) weights: `adam_batch_network_law`."),
+             "limit (O(1)); that the limit moves (Θ(1) feature learning) is checked numerically, not proved; it is the instance of "
+             "`adam_batch_pw_limit` with e = `fnE act' (var 0)`"),
+    statement=(_NET + " Hypotheses: act, act', ℓ'_b (b < B) Lipschitz; act' bounded; 0 < β₂ < 1; ε > 0 "
+               "(`AdamBatch.RegA`). act need not be bounded (e.g. act' bounded and Lipschitz, as for SiLU or GELU). "
+               "NO pivot, rank or input condition: repeated, dependent, zero and antipodal inputs and classes whose "
+               "signed labels cancel (zero limit pivots, `adam_batch_cancel_pivot_zero`) are all covered. The instance "
+               "of `adam_batch_pw_limit` with the step-free expression e = `fnE act' (var 0)`, which has no kink; "
+               "conclusion, proof and scope as there. From iid N(0, 1) weights: `adam_batch_network_law`."),
     terms=(),
     lean_identity=lean_ns("""
-∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c →""") + _LIMIT + "\n",
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §RegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → Programs.GenX.Lip c.dact →""") + _LIMIT + "\n",
 )
 
 _OUT_STAR = lean_ns("""∫ ξ, §vv c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t
       * c.act (§h2 c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t b)
       ∂(Programs.stdPi (§K c.B d T))""")
 _DL_STAR = "(∀ t : ℕ, t ≤ T → ∀ b < c.B, c.dl b (" + _OUT_STAR + ") ≠ 0)"
+_DL_STAR_RELU = _DL_STAR.replace("t ≤ T", "t < T")  # relu: no transposed use at step T is needed
+RELU_HYP = lean_ns("""c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
+  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → """) + _DL_STAR_RELU + lean_ns(""" → c.η ≠ 0 → 0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ →
+  c.β₂ < 1 → 0 < c.ε → (∀ b < c.B, c.xs b ≠ 0) →
+  (∀ b < c.B, ∀ b' < c.B, b ≠ b' → ∀ j, c.xs b j * c.xs b' j = 0) →""")
+
+_RELU_NET = ("Network and conclusion of `adam_batch_pw_limit` with act = `Ops.relu` and act' = relu' = 1[· > 0] = "
+             "`NonSmooth.heav` = step(var 0) (relu'(0) = 0 as torch), so `KinkFree` is `NullTop`: "
+             "P(h1*_(r,b) = 0) = 0 for r < T and P(h2*_(t,b) = 0) = 0 for t ≤ T, b < B, under the limit law. `NullTop` "
+             "is a SUFFICIENT device of the proof (it makes relu' of a close pre-activation close); the claim does not "
+             "say that the limit fails without it.")
+
+ADAM_BATCH_RELU_LIMIT = Claim(
+    name="adam_batch_relu_limit",
+    used_by=("the relu batch Adam limit under the engine's μP Adam rules (the instance of `adam_batch_pw_limit` with "
+             "e = step(var 0)), the form that keeps the no-atom condition `NullTop` as a hypothesis: for the batches (repeated, overlapping, "
+             "cancelling) outside `adam_batch_relu_limit_disjoint` it is conditional on `NullTop`, open there"),
+    statement=(_RELU_NET + " Hypotheses: ℓ'_b Lipschitz (b < B), 0 < β₂ < 1, ε > 0, `NullTop`. No condition on η, β₁, "
+               "the inputs or the labels. Conclusion and scope as `adam_batch_pw_limit`. From iid N(0, 1) weights: "
+               "`adam_batch_relu_limit_network_law`."),
+    terms=(),
+    lean_identity=lean_ns("""
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
+  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε → §NullTop c T →""") + _LIMIT + "\n",
+)
+
+_RELU_DISJ = ("Hypotheses: act = relu, act' = relu' = `NonSmooth.heav`, ℓ'_b Lipschitz (b < B) and nonzero at the "
+              "limit outputs f*_(t,b) = E[v*_t relu(h2*_(t,b))] (t < T, b < B; implied by ℓ'_b never 0; a proof "
+              "device), η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, every input nonzero (x_b ≠ 0, b < B) and the inputs have "
+              "pairwise DISJOINT supports (x_(b,j) x_(b',j) = 0 for b ≠ b'), a PROOF DEVICE of unknown necessity that "
+              "together with x_b ≠ 0 forces B ≤ d. The witness `adam_batch_relu_witness` is one-hot (x_b = e_b). "
+              "Repeated, overlapping or cancelling batches: `adam_batch_relu_limit` with `NullTop` as a hypothesis; "
+              "`NullTop` for overlapping supports is open.")
+
+ADAM_BATCH_RELU_NULL_TOP = Claim(
+    name="adam_batch_relu_null_top",
+    used_by=("the no-atom hypothesis `NullTop` of `adam_batch_relu_limit` discharged for disjoint supports "
+             "(`adam_batch_relu_limit_disjoint`)"),
+    statement=(_RELU_NET + " " + _RELU_DISJ + " Then `NullTop` holds for every T (`AdamBatch.relu_piv_all`: nonzero "
+               "pivots make h2*_(t,b) affine and the level sets of h1*_(r,b) null along a Gaussian coordinate)."),
+    terms=(),
+    lean_identity=lean_ns("""
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ), """) + RELU_HYP + lean_ns(" §NullTop c T\n"),
+)
+
+ADAM_BATCH_RELU_LIMIT_DISJOINT = Claim(
+    name="adam_batch_relu_limit_disjoint",
+    used_by=("executed batch Adam on relu MLPs under the engine's μP rules has a finite, width-independent limit "
+             "equal to the frozen ideal program's (Tensor Programs IVb) for nonzero inputs with disjoint supports "
+             "(validation: tests/test_claims_adam_batch.py checks that the executed outputs concentrate and approach "
+             "the frozen program's Monte Carlo limit)"),
+    statement=(_RELU_NET + " " + _RELU_DISJ + " Conclusion and scope as `adam_batch_pw_limit`; proof: "
+               "`adam_batch_relu_null_top` and `adam_batch_relu_limit`. From iid N(0, 1) weights: "
+               "`adam_batch_relu_network_law`."),
+    terms=(),
+    lean_identity=lean_ns("""
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ), """) + RELU_HYP + _LIMIT + "\n",
+)
+
+ADAM_BATCH_RELU_WITNESS = Claim(
+    name="adam_batch_relu_witness",
+    used_by="the hypotheses of `adam_batch_relu_null_top` and `adam_batch_relu_limit_disjoint` are satisfiable",
+    statement=("The hypotheses of `adam_batch_relu_limit_disjoint` hold for some configuration with d = B = 2 and "
+               "ONE-HOT inputs (x_(b,j) ∈ {0, 1}; the only disjoint-support batches it exhibits are coordinate "
+               "vectors). The witness `reluBatchCfg` takes ℓ'_b = `ylogistic (±1)` (never 0, so every limit output qualifies); the identity asserts the listed "
+               "properties, not its hyperparameter values."),
+    terms=(),
+    lean_identity=lean_ns("""
+∃ c : §Cfg 2, c.B = 2 ∧ (∀ b < c.B, ∀ j, c.xs b j = 0 ∨ c.xs b j = 1) ∧
+  (c.act = Ops.relu ∧ c.dact = Programs.GenX.NonSmooth.heav ∧
+  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) ∧ (∀ T : ℕ, """) + _DL_STAR_RELU.replace("K c.B d T", "K c.B 2 T") + lean_ns(""") ∧
+  c.η ≠ 0 ∧ 0 ≤ c.β₁ ∧ c.β₁ < 1 ∧
+  0 < c.β₂ ∧ c.β₂ < 1 ∧ 0 < c.ε ∧ (∀ b < c.B, c.xs b ≠ 0) ∧
+  (∀ b < c.B, ∀ b' < c.B, b ≠ b' → ∀ j, c.xs b j * c.xs b' j = 0))
+"""),
+)
+
 _FPIV = _pivot("§fI c.B d t b")
 
 ADAM_BATCH_PIVOTS = Claim(
@@ -254,20 +349,12 @@ ADAM_BATCH_DIAG_PIVOTS = Claim(
              "and any act meeting its hypotheses (no differentiability), so that program is rank stable there; for tanh, "
              "diagonal inputs are sign-distinct (`DiagInputs.signDistinct`, `adam_batch_tanh_dependent`)"),
     statement=("For DIAGONAL inputs (`DiagInputs`: every x_b, b < B, is a nonzero multiple of one standard basis vector, "
-               "distinct inputs use distinct basis vectors: x_b = λ_b e_(σ b), σ injective, so d ≥ B), the limit pivots of ALL uses of "
-               "W in the ideal batch Adam program of the consistent pair (the forward uses fI t b and the transposed uses "
-               "bI t b, t ≤ T, b < B) are nonzero, under: `Reg c`; η ≠ 0; act injective; act' never 0 and not constant; "
-               "ℓ'_b nonzero at the limit outputs E[v*_t act(h2*_(t,b))] (implied by ℓ'_b never 0); 0 ≤ β₁ < 1 "
-               "(`AdamBatch.diag_pivots`). Proof, by induction over the slots in order: "
-               "transposed uses as in `adam_batch_pivots` (`pivot_bI_step`); the forward use of slot (t, b): its limit input "
-               "x1_(t,b) = act(λ_b hh_t(σ b)) depends on the Gaussian row coordinate of the transposed use bI (t−1) b of "
-               "the same sample (through the newest entry of Adam's gradient history for the single column σ b, which "
-               "separates g from −g when 0 ≤ β₁ < 1; its slope is the transposed pivot of that slot) or, at t = 0, on the "
-               "coordinate σ b of U_0, and the limit inputs of the earlier forward uses do not (each reads the coordinates "
-               "of its own sample only: the other samples enter the single column σ b' with coefficient 0). That coordinate "
-               "is not after the earlier forward uses of the same step in the program's index order, so the later-use pivot "
-               "lemma is used in its input-independence form (`pivot_ne_of_dep'`). Any inputs act' separates, of any "
-               "rank: `adam_batch_sep_pivots` (a first-order argument)."),
+               "distinct inputs use distinct basis vectors: x_b = λ_b e_(σ b), σ injective, so d ≥ B), the limit pivots "
+               "of ALL uses of W in the ideal batch Adam program of the consistent pair (the forward uses fI t b and the "
+               "transposed uses bI t b, t ≤ T, b < B) are nonzero, under: `Reg c`; η ≠ 0; act injective; act' never 0 and "
+               "not constant; ℓ'_b nonzero at the limit outputs E[v*_t act(h2*_(t,b))] (implied by ℓ'_b never 0); "
+               "0 ≤ β₁ < 1 (`AdamBatch.diag_pivots`). Inputs that act' separates, of any rank: "
+               "`adam_batch_sep_pivots`."),
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → """) + _DIAG + lean_ns(""" → c.η ≠ 0 → Function.Injective c.act →
@@ -303,22 +390,14 @@ ADAM_BATCH_SEP_PIVOTS = Claim(
     used_by=("the pivot structure of the moment-reading ideal program: every limit pivot is nonzero for inputs act' "
              "separates, of any rank (B > d allowed); for tanh: `adam_batch_tanh_dependent`"),
     statement=("For a batch whose inputs act' separates (`RidgeSep act' xs B`: for no b < B, coefficients β and radius R "
-               "does every Z ∈ ℝ^d have a point u with |u_j − Z_j| ≤ R and act'(⟨u, x_b⟩) x_b = Σ_(i<b) β_i act'(⟨u, x_i⟩) "
-               "x_i; no rank condition on the inputs), the limit pivots of ALL uses of W in the ideal batch Adam program "
-               "of the consistent pair (forward uses fI t b and transposed uses bI t b, t ≤ T, b < B) are nonzero, under: "
-               "`Reg c`; act differentiable with derivative act' never 0 and not constant; ℓ'_b nonzero at the limit outputs "
-               "E[v*_t act(h2*_(t,b))] (implied by ℓ'_b never 0); η ≠ 0; "
-               "0 ≤ β₁ < 1 (`AdamBatch.sep_pivots`). Proof, by induction over the slots in order: transposed uses as in "
-               "`adam_batch_pivots`. The forward use of slot (t, b) (`fwd_rel`): if its pivot were 0, its limit input "
-               "would be, at every row, a fixed combination (β) of the earlier forward uses' limit inputs "
-               "(`GenX.limit_span_of_pivot_zero`). Fix any Z as the U_0 column coordinates of the row and move, one sample "
-               "a0 at a time, the Gaussian coordinates of the previous step's transposed uses (at t = 0 the U_0 "
-               "coordinates) so that the newest Adam gradient entry of first-layer column j shifts by τ act'(h1_(t−1,a0)) "
-               "x_(a0,j)/B; differentiating at τ = 0 gives Σ_j λ_j x_(a0,j) (Σ_b' y_b' x_(b',j)) = 0 for every a0 "
-               "(λ_j > 0, `adS_newest_deriv`), hence Σ_b' y_b' x_b' = 0 (`lam_finish`): the RidgeSep relation at the "
-               "first-layer row u of the base row, and |u − Z| ≤ R uniformly because Adam's update is bounded "
-               "(`hh_dev`). A nonsingular Gram matrix implies RidgeSep (`ridgeSep_of_gram`); for tanh every batch of "
-               "nonzero inputs pairwise distinct up to sign satisfies it (`adam_batch_tanh_dependent`)."),
+               "does every Z ∈ ℝ^d have a point u with |u_j − Z_j| ≤ R and act'(⟨u, x_b⟩) x_b = Σ_(i<b) β_i "
+               "act'(⟨u, x_i⟩) x_i; no rank condition on the inputs), the limit pivots of ALL uses of W in the ideal "
+               "batch Adam program of the consistent pair (forward uses fI t b and transposed uses bI t b, t ≤ T, "
+               "b < B) are nonzero, under: `Reg c`; act differentiable with derivative act' never 0 and not constant; "
+               "ℓ'_b nonzero at the limit outputs E[v*_t act(h2*_(t,b))] (implied by ℓ'_b never 0); η ≠ 0; "
+               "0 ≤ β₁ < 1 (`AdamBatch.sep_pivots`). A nonsingular Gram matrix implies RidgeSep (`ridgeSep_of_gram`); "
+               "for tanh every batch of nonzero inputs pairwise distinct up to sign satisfies it "
+               "(`adam_batch_tanh_dependent`)."),
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → """) + _SEP + lean_ns(""" → (∀ x, HasDerivAt c.act (c.dact x) x) →
@@ -329,15 +408,14 @@ ADAM_BATCH_SEP_PIVOTS = Claim(
 ADAM_BATCH_TANH_DEPENDENT = Claim(
     name="adam_batch_tanh_dependent",
     used_by=("the pivot structure of the moment-reading ideal program for tanh: nonzero limit pivots for every batch of "
-             "nonzero inputs pairwise distinct up to sign, with no rank condition (B > d allowed); the input condition "
-             "is necessary"),
+             "nonzero inputs pairwise distinct up to sign, with no rank condition (B > d allowed)"),
     statement=("Configuration c = (B > 0, tanh, 1 − tanh², ℓ'_b = y_b · dlogistic(y_b ·) with labels y_b ≠ 0, inputs x_b, "
                "η, β₁, β₂, ε) with η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0 (`AdamBatch.tanhCfg`), and inputs that are nonzero "
                "with x_a ≠ x_b and x_a ≠ −x_b for a ≠ b < B (`SignDistinct`; any rank: linearly dependent inputs and "
                "B > d are allowed): every limit pivot of the forward and transposed uses is nonzero "
-               "(`adam_batch_sep_pivots` with `ridgeSep_tanh`). The input condition is necessary: a "
-               "zero input has act(h1) = 0, and x_a = ±x_b gives act(h1_a) = ±act(h1_b) exactly at every width and step "
-               "(tanh is odd), so a forward pivot is 0. It contains the nonsingular-Gram and the diagonal tanh batches "
+               "(`adam_batch_sep_pivots` with `ridgeSep_tanh`). The condition cannot be dropped by this "
+               "argument (not proved here): a zero input has act(h1) = 0, and x_a = ±x_b gives act(h1_a) = ±act(h1_b) "
+               "exactly at every width and step (tanh is odd), so a forward pivot is 0. It contains the nonsingular-Gram and the diagonal tanh batches "
                "(`signDistinct_of_gram`, `DiagInputs.signDistinct`). Non-vacuity (second conjunct): x_b = (b + 1) ∈ ℝ¹ "
                "satisfies the input condition for every B (B > d = 1 on the whole ray), and its Gram matrix is singular "
                "at B = 2."),
@@ -483,26 +561,23 @@ ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
              "pivots, (4)); inconsistent classes that do not cancel have nonzero pivots when the aggregated derivative "
              "avoids 0 at the limit outputs (witnessed for small η)"),
     statement=("(1) For every configuration with `Reg c`, every T and every class b < B, the step-0 limit output "
-               "f*_(0,b) = E[v_0 act(h2*_(0,b))] is 0 (`mom_out0`: the Ż coefficients of the forward use fI 0 b on the "
-               "earlier transposed uses vanish, since its input reads the first-layer coordinates only, `cxU_fI0`, so "
-               "the integrand is odd in v_0); hence if ℓ'_b(0) = 0 the limit input ℓ'_b(f*_(0,b)) v_0 act'(h2) of the "
-               "step-0 transposed use bI 0 b is identically 0 and its limit pivot is 0 (`bI0_pivot_zero`). "
-               "(2) Every signed "
-               "expanded tanh / logistic batch (input s_b x_(σ b), s_b ∈ {1, −1, 0}, label y_b; labels not required "
-               "consistent) deduplicates exactly to `aggTanhCfg`, class u with the loss derivative "
-               "(B' / B) Σ_(σ b = u) ℓ'_(s_b y_b)(f), regular for 0 < β₂ < 1, ε > 0. If class u cancels "
-               "(Σ_(σ b = u) s_b y_b = 0), the bI 0 u pivot of `aggTanhCfg` is 0, in the given class order. "
-               "(3) Non-vacuity at a class u ≠ 0 after a non-cancelling class: (x_0, 1), (x_1, 1), (−x_1, 1), "
+               "f*_(0,b) = E[v_0 act(h2*_(0,b))] is 0 (`mom_out0`: the integrand is odd in v_0); hence if ℓ'_b(0) = 0 "
+               "the limit input of the step-0 transposed use bI 0 b is identically 0 and its limit pivot is 0 "
+               "(`bI0_pivot_zero`). (2) Every signed expanded tanh / logistic batch (input s_b x_(σ b), "
+               "s_b ∈ {1, −1, 0}, label y_b; labels not required consistent) deduplicates exactly to `aggTanhCfg`, class "
+               "u with the loss derivative (B' / B) Σ_(σ b = u) ℓ'_(s_b y_b)(f), regular for 0 < β₂ < 1, ε > 0. If "
+               "class u cancels (Σ_(σ b = u) s_b y_b = 0), the bI 0 u pivot of `aggTanhCfg` is 0, in the given class "
+               "order. (3) Non-vacuity at a class u ≠ 0 after a non-cancelling class: (x_0, 1), (x_1, 1), (−x_1, 1), "
                "x_u = u + 1 ∈ ℝ¹: class 1 cancels and its bI 0 1 pivot is 0, while class 0 has ℓ̃'_0(0) ≠ 0 and a "
                "nonzero bI 0 0 pivot (`bI00_pivot_ne`). (4) Every signed expanded batch, cancelling classes included, "
                "has a limit: its executed output on sample b after t ≤ T steps converges in probability to s_b times "
                "the aggregated limit E[v*_t tanh(h2*_(t,σ b))] (B' ≤ B; `adam_batch_limit` needs no pivots). (5) If "
                "every aggregated class derivative is nonzero at the limit outputs E[v*_t tanh(h2*_(t,u))] (t ≤ T), all "
                "pivots of `aggTanhCfg` are nonzero (nonzero inputs pairwise distinct up to sign, any rank, η ≠ 0, "
-               "0 ≤ β₁ < 1). (6) Non-vacuity of (5) for every T, with a non-cancelling inconsistent "
-               "class: eight copies of (x, 1) and one (−x, 1) (`wS`), whose derivative (e^f − 8) / (9 (1 + e^f)) "
-               "changes sign at log 8; for |η| ≤ η₀(T, β₂, ε) every limit output is at most 1 + |η| B_t ≤ 2 "
-               "(`abs_outLim_le`), so the derivative avoids 0 there."),
+               "0 ≤ β₁ < 1). (6) Non-vacuity of (5) for every T, with a non-cancelling inconsistent class: eight "
+               "copies of (x, 1) and one (−x, 1) (`wS`), whose derivative (e^f − 8) / (9 (1 + e^f)) changes sign at "
+               "log 8; for |η| ≤ η₀(T, β₂, ε) every limit output is at most 2 (`abs_outLim_le`), so the derivative "
+               "avoids 0 there."),
     terms=(),
     lean_identity=lean_ns("""
 (∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → ∀ b < c.B,
@@ -545,7 +620,9 @@ ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
 """),
 )
 
-CLAIMS: tuple[Claim, ...] = (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
+CLAIMS: tuple[Claim, ...] = (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT,
+                             ADAM_BATCH_PW_LIMIT, ADAM_BATCH_LIMIT, ADAM_BATCH_RELU_LIMIT,
+                             ADAM_BATCH_RELU_NULL_TOP, ADAM_BATCH_RELU_LIMIT_DISJOINT, ADAM_BATCH_RELU_WITNESS,
                              ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DIAG_PIVOTS,
                              ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT,
                              ADAM_BATCH_DEDUP,

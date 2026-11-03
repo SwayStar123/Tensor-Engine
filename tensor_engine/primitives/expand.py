@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from .. import rulelang
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const
+from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import Primitive
+from .base import KEPT, MOVES_COORDINATES, Dependence, Primitive, own_first, rescaled
 from .dependence import Gather
 
 
@@ -55,11 +55,20 @@ class Expand(Gather, Primitive):
                                   mean=G, noise=G), Flag("copy_common")),))
     claims = rule_set.claims()
 
+    def hidden_after(self, op, hidden):
+        return KEPT                         # copies feature entries only: each (query, key) keeps its entries
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # copies
+
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def dependence(self, op):
+        return Dependence()     # its input's entries copied
+
+    def own_gains(self, op):
+        return own_first(MOVES_COORDINATES)
 
     def forward_zero(self, op, z, pz):
         return z[0]
@@ -89,9 +98,9 @@ class Expand(Gather, Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         # every feature copied equally often: a slot's RMS, largest entry and key sums are kept, its l1 norm multiplied
         x = xs[0]
-        copies = ctx.numel(op.output.dims) / ctx.numel(op.inputs[0].dims)
-        k = {n: copies if n == "l1" else 1.0 for n in (x.norm, *x.also)}
-        return OpBound((x.norm,), (const(k[x.norm]),), k[x.norm] * x.size, x.norm, keys=x.keys,
+        copies = extent(ctx, op.output.dims) / extent(ctx, op.inputs[0].dims)
+        k = {n: copies if n == "l1" else UNIT_BOUND for n in (x.norm, *x.also)}
+        return OpBound((x.norm,), (k[x.norm],), k[x.norm] * x.size, x.norm, keys=x.keys,
                        also={n: k[n] * b for n, b in x.also.items()})
 
     def run(self, op, xs, w, ctx):

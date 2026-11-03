@@ -120,7 +120,7 @@ def test_engine_optimizer_adam_metric_is_bias_corrected():
     torch.manual_seed(0)
     model = nn.Linear(4, 3, bias=False).double()
     weight = model.weight
-    optimizer = EngineOptimizer([{"params": [weight], "lr": 0.1, "direction": "adam"}], betas=(0.9, 0.99))
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [weight], "lr": 0.1, "direction": "adam"}])
     for _ in range(5):
         weight.grad = torch.randn_like(weight)
         optimizer.step()
@@ -158,7 +158,7 @@ def test_non_diagonal_or_nonlinear_transforms_are_refused(direction):
 
 def test_engine_optimizer_muon_is_refused():
     model = nn.Linear(2, 2, bias=False)
-    optimizer = EngineOptimizer([{"params": [model.weight], "lr": 0.1, "direction": "muon"}])
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [model.weight], "lr": 0.1, "direction": "muon"}])
     gradients = [{model.weight: torch.eye(2)}, {model.weight: torch.ones(2, 2)}]
     with pytest.raises(ValueError, match="muon update is not a fixed diagonal quadratic metric"):
         gradient_noise_scale(model, gradients, optimizer)

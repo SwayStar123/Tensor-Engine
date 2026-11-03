@@ -43,7 +43,7 @@ def main():
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     torch.manual_seed(args.seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": args.width, "depth": args.depth}, BASE_DEPTH)).cuda()
-    groups = param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer)
+    groups = param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
     opt = EngineOptimizer(groups, lr_free=True, anytime=True)
     opt.window = 10 ** 9                      # DoG phase only: the confinement check never runs
     hidden = [g for g in opt.param_groups if g["sphere"] and g["direction"] == "muon"]

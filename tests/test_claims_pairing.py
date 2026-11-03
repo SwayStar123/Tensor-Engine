@@ -330,9 +330,10 @@ def _sphere_dL(direction, per, step, W0, G, lr=1e-6):
     """The real EngineOptimizer (sphere=True) on the linear loss <G, W>: (observed change, -lr <P_T G, u>)."""
     from tensor_engine.torch_optim import EngineOptimizer
     W = torch.nn.Parameter(W0.clone())
-    opt = EngineOptimizer([{"params": [W], "lr": lr, "direction": direction, "sphere": True, "per": per,
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [W], "lr": lr, "direction": direction, "sphere": True,
+                            "per": per,
                             "step": step, "out_ndim": 1}], eps=1e-12)
-    u = chain_direction(direction, G, {}, 1, opt.defaults["betas"], 1e-12, momentum=opt.defaults["momentum"])
+    u = chain_direction(direction, G, {}, 1, opt.param_groups[0]["betas"], 1e-12, momentum=opt.defaults["momentum"])
     if step == "normalized":
         norms = W0.norm(dim=1, keepdim=True) if per == "row" else W0.norm()
         u = u * norms / (u.norm(dim=1, keepdim=True) if per == "row" else u.norm())

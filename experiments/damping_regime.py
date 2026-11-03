@@ -103,7 +103,8 @@ def run(case, d, rules, opt, r, seed, steps, lr, eps):
     params, tensors = case.params, case.tensors
     torch.manual_seed(seed)
     model = GraphModel(case.graph, d, rules, Shape(case.base, _Ones({**case.ratios, "width": float(r)}), case.depth))
-    opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt), betas=(0.9, 0.99), momentum=0.95)
+    opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt,
+                                         base_betas=(0.9, 0.99)), momentum=0.95)
     keys = {p: [k for k in model.params if k.rsplit("__", 1)[0] == p] for p in params}
     group = {id(q): g for g in opt_t.param_groups for q in g["params"]}
     tokens, targets = data(*case.data)

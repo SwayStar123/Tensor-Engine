@@ -102,6 +102,7 @@ BRIDGE_TEXT = {
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
+    "score_bias": "runs bias's rule set and claims (`rule_set` is Bias's); its own module adds only the index table",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
@@ -112,7 +113,6 @@ INTENTIONAL_RULE_GAPS = {
     "Wrapper": "the forwarding base: it computes no exponent of its own",
     "Clipped": "forwards its inner's exponents; the clip is an O(1) rescale (stated, `UPDATE_CLIPPING`)",
     "Corrected": "forwards its inner's exponents; the prefilter's taps are O(1) (stated, `MARS_APPROXIMATE`)",
-    "AdEMAMix": "Adam's exponents by degree-0 homogeneity; its per-step bound is a Lean candidate (todo P0.13)",
     "Relative": "the inner's exponents shifted by the weight scale over the update's (a ratio of two derived scales); "
                 "its trust-ratio norm identity is a Lean candidate (todo P0.13)",
     "PostSecondMoment": "its degree-0 bound |u| <= sqrt(V / (1 - beta)) is a Lean candidate (todo P0.13)",
@@ -140,7 +140,23 @@ ASSUMPTION_DISPOSITIONS = {
     "uncertified input capture": "conditional modelling assumption, not proved: a step no certified capture describes (a graft's norm part, a manifold's retraction) captures a Theta(1) input share",
     "unit_row_moment": "exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
+    "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
+    "depth bound of one-vector writes": "open soundness gap, stated — the hyper-residual's depth bound "
+                                        "(claims.HYPER_DEPTH_BOUND) reads depth-tied one-vector writes as orthogonal "
+                                        "across blocks; their coherent sum needs a transported-sum claim (docs/todo.md)",
+    "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
+                         "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
+                         "exponent 0; its entry law is not derived",
+    "per-layer buffers differ": "optimistic reading, stated — a per-layer fixed buffer whose values the graph does "
+                                "not hold is read as differing across blocks (CLT, sqrt L); coinciding values add "
+                                "coherently (L), which this under-estimates",
+    "shifted zero weights": "conservative reading — a shift added to attention weights that are zero at hidden keys "
+                            "counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits "
+                            "at its zero init",
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
+    "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
+                            "as Theta(1) when its RMS drifts by at most the two builds' sampling noise (a slow drift of "
+                            "a small table passes); two builds do not determine its entry law",
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": ("conditional transfer regime — the degree-q fixed-memory response and "
                                           "matching laws are stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, "
@@ -151,7 +167,7 @@ ASSUMPTION_DISPOSITIONS = {
     "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
-    "feature-reduction coordinate independence": "conditional modelling assumption, not proved: init forward assumes independent coordinates (sqrt count), the update rule assumes trained changes add fully coherently (count); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
+    "feature-reduction trained-change coherence": "conditional modelling assumption, not proved: the update rule assumes trained changes add fully coherently (count); the init sum's coherence is derived (`primitives.feature_reduce.FeatureReduce.init_parity`); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
     "position-reduction initialization independence and trained-change coherence":
         "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
@@ -194,6 +210,14 @@ ASSUMPTION_DISPOSITIONS = {
                                "alpha = 1/2 weight decay"),
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
+    "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands; a property of the data law",
+    "correlated operands do not cancel": "conditional modelling assumption — ops reading operands that share a source as independent keep the exponents of a non-cancelling sum or product; their constants reject (an init moment of a scalar function of one tensor is computed under the activations' Gaussian law) and averages over a growing count are read coherent",
+    "coherent averages": "conditional modelling assumption — an average over a growing count whose operands meet at init is read as its Cauchy-Schwarz (coherent) bound, attained while their cross moment is Theta(1); the cross moment's size is not derived and its constants refuse",
+    "pretrained weights as sources": "conditional modelling assumption — a pretrained weight's grown part is read as adding no correlation with the operands it is combined with; the engine's pretrained model fixes only its size and alignment",
+    "own-row readout": "approximation, leading order in the width limit — the input's coefficient on the own rows is read as deterministic and the rest as uncorrelated with them (a norm's spread and LayerNorm's centring are O(1/n)); given that, the mean square is `claims.LINEAR_INIT_COHERENT`'s exact identity",
+    "Gaussian scalar-map sources": "conditional modelling assumption — a scalar map's source is read as Gaussian per entry with one variance at every position (its width limit) and jointly Gaussian across positions, which a lookup's rows are not",
+    "operands read given their shared input": "conditional modelling assumption — a contraction's or an attention's operands are read given the fixed-size input both read through its norm; the marginal moments' spread through that norm is not derived",
+    "operand coordinates uncorrelated": "conditional modelling assumption — an operand's coordinates along a fixed contracted dim are read as uncorrelated where lineage repeats a source (a rotation keeps them so, a copy does not)",
     "independent score rows": "conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only",
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
@@ -252,6 +276,14 @@ ASSUMPTION_DISPOSITIONS = {
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
     "post-filter normalisation memory class": "conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived",
+    "readout coherence": ("conditional modelling assumption — a readout's coherent init gain is attained only while "
+                          "its coherence coefficient stays away from zero; for one sample, one use per matrix and "
+                          "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "
+                          "`calculus.Transform.keeps_sign`) at every base constant, checked numerically on a grid; "
+                          "batches, reused matrices and later steps are not covered"),
+    "readout coherence, generic constants": ("conditional modelling assumption — no sign argument covers every base "
+                                             "constant: the coherence coefficient is assumed nonzero for generic base "
+                                             "constants only; where it vanishes a larger init is stable"),
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
     "routed sign coherence": "conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law",
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`)",
@@ -261,6 +293,8 @@ ASSUMPTION_DISPOSITIONS = {
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
     "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys)",
+    "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
+                              "the largest weights; sharp logits violate the 1/N weights",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
@@ -300,18 +334,35 @@ ASSUMPTION_DISPOSITIONS = {
                                         "iteration count"),
     "fixed Sinkhorn iteration count": ("conditional modelling assumption — the copy defect eps C rho^(K-1) is read "
                                        "fixed along every axis (an upper bound); C and rho < 1 are unproved"),
+    "Gaussian response not derived": ("conditional transfer regime — a fixed-memory transform's response claims "
+                                      "under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests "
+                                      "on the stated response law it names"),
+    "iid Gaussian innovations, frozen parameter": ("conditional transfer regime — the response claims are proved in Lean "
+                                                   "for the executed step under iid Gaussian innovations and a frozen "
+                                                   "parameter (`sde._gaussian_response_assumption`); other innovation "
+                                                   "laws and a moving parameter are assumed"),
+    "independent sign-symmetric innovations": ("conditional transfer regime — with `sde.TrainingScale.innovations` "
+                                               "declared, the fixed-memory offset is exactly zero (the centring claims, "
+                                               "proved in Lean) for innovations independent across steps and pooled "
+                                               "entries, sign-symmetric, E|xi| finite; skewed or step-correlated "
+                                               "gradient noise is not covered"),
     "fixed-memory offset condition": ("conditional transfer regime — the centred limit needs b_B = o(sqrt(h)); a "
                                       "sufficient scalar condition is checked over stated ranges when its inputs are "
                                       "given, else left unchecked"),
     "input law override": "user input — overridden input moments for the first-step constants",
-    "integer-input feature map": "frontend representation — a feature map of integer inputs and fixed tables is read as a dense O(1) input, not derived",
     "norm ball clips at most O(1)": ("derived from the exponents (the column norm is Theta(1) along some axis), so the "
                                      "exponents are unchanged; whether it clips at the base sizes is not determined"),
     "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "
                            "zero); whether it clips at the base sizes is not determined"),
     "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
-    "orthogonal init maps": ("conditional modelling assumption — orthogonal init Jacobians' anisotropy follows Haar "
-                             "moments (`step_constants.haar_inv_width`; tested, not proved), outputs read as Gaussian"),
+    "orthogonal init law": ("conditional modelling assumption — the Gaussian init's limits are proved for orthogonal "
+                            "init only on square layered forward passes (`init_law.stated`); Jacobians' anisotropy "
+                            "follows Haar moments (`step_constants.haar_inv_width`; tested, not proved), outputs read "
+                            "as Gaussian; no derived exponent depends on the law"),
+    "uniform init law": ("conditional modelling assumption — the Gaussian init's limits are proved for an iid "
+                         "non-Gaussian law only for square hidden matrices in NETSOR⊤-form programs (`init_law.stated`); "
+                         "vector-like parameters, rectangular matrices, softmax / norm ops and Adam / Muon training are "
+                         "not covered; no derived exponent depends on the law"),
     "probed effective positions": ("diagnostic — finite-size joint-gradient P_eff for the supplied examples, stored "
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
@@ -330,10 +381,13 @@ OUTSIDE_THE_DERIVATION = frozenset({
 
 RESEARCH_AREA_REASONS = {
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
+    "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
-    "Limits": "limit-theorem infrastructure, not a shipped rule",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
+    "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
+    "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
+    "TransformerAdam": "the pre-norm transformer's limit and feature learning at the engine's exponents, not a shipped rule",
     "Positivity": "nondegeneracy research, not an exponent computation",
     "ActLower": "activation lower-bound research, not an exponent computation",
     "PositionPairing": "first-step pairing research for gradients summed over positions; not yet consumed by the certificates (P0.3)",
@@ -341,19 +395,19 @@ RESEARCH_AREA_REASONS = {
     "Pairing": "update-pairing research, not a shipped rule",
     "Coefficients": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "Stability": "program-stability research, not a shipped rule",
+    "NoRank": "NETSOR⊤+ master-theorem research without rank stability, not a shipped rule",
     "AdamLimit": "optimizer limit research, not a shipped rule",
     "NetLaw": "initial-weight-law transport research, not a shipped rule",
     "NormAdam": "optimizer limit research, not a shipped rule",
     "LoraOnset": "fixed-rank onset research, not a shipped rule",
+    "Soundness": "engine-soundness theorem for depth-k MLPs, not a shipped rule",
     "AttentionAdam": "optimizer limit research, not a shipped rule",
     "MuonLimit": "optimizer limit research, not a shipped rule",
     "NonSmooth": "nonsmooth limit research, not a shipped rule",
-    "Rates": "finite-width rate research, not a shipped rule",
     "BatchLimit": "batch-limit research, not a shipped rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
     "AdamRelu": "Adam/ReLU limit research, not a shipped rule",
     "NormLimit": "normalization limit research, not a shipped rule",
-    "ResidualLimit": "residual-network limit research, not a shipped rule",
     "AttentionLimit": "attention limit research, not a shipped rule",
     "StableDegree": "degree-control metatheory, not a shipped rule",
     "TrainingNoAtom": "training regularity research, not a shipped rule",
@@ -362,6 +416,7 @@ RESEARCH_AREA_REASONS = {
     "PreNormLimit": "pre-norm limit research, not a shipped rule",
     "AttentionHeads": "growing-head limit research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
+    "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
     "UniformInTime": "one-network long-training theorems cited for derive's horizon reading and non-laziness",
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
@@ -849,6 +904,8 @@ def _literal_names(node, constants: dict[str, str]) -> list[str]:
     f-string's literal prefix (module-level string constants count as literal) marked by `PREFIX_MARK`."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return [node.value]
+    if isinstance(node, ast.Name) and node.id in constants:
+        return [constants[node.id]]
     if isinstance(node, ast.IfExp):
         return _literal_names(node.body, constants) + _literal_names(node.orelse, constants)
     if isinstance(node, ast.JoinedStr):

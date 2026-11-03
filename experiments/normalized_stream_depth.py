@@ -70,7 +70,7 @@ def build_case(n: int, depth: int, seed: int, arm: str, base_lr: float = BASE_LR
                   {"width": float(n), "depth": float(depth)}, {"stream": 1})
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, shape).to(D)
-    groups = param_groups(model, base_lr, BASE_EPS, optimizer=ADAM)
+    groups = param_groups(model, base_lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
     for group in groups:
         base = group["name"].rsplit("__", 1)[0]
         if base in {"W_e", "W_out"}:
@@ -102,7 +102,7 @@ def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, ba
     model, x, groups, _ = build_case(n, depth, seed, arm, base_lr)
     for group in groups:
         group["lr"] *= lr_factor
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    optimizer = EngineOptimizer(groups)
     (*_, initial), (*_, after_one), own_change, coherence = _one_step(model, x, optimizer)
     _, (*_, after_two), _, _ = _one_step(model, x, optimizer)
     return {
@@ -137,7 +137,7 @@ def width_limit_movement(depth: int, base_lr: float, seed: int = 0,
 def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarray:
     """Shipped alpha-half path: RMS change of every stream state h_0..h_L after one step, per unit base lr."""
     model, x, groups, _ = build_case(n, depth, seed, "alpha_half", base_lr)
-    old, new, _, _ = _one_step(model, x, EngineOptimizer(groups, betas=(0.9, 0.99)))
+    old, new, _, _ = _one_step(model, x, EngineOptimizer(groups))
     return np.array([mean_square(after - before) ** 0.5 / base_lr for before, after in zip(old, new, strict=True)])
 
 

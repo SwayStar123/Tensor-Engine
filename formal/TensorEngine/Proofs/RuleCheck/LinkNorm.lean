@@ -9,8 +9,8 @@ import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 import TensorEngine.Proofs.RuleCheck.LinkNormBasic
-import TensorEngine.Proofs.RuleCheck.LinkNormClaims
 import TensorEngine.Proofs.RuleCheck.NormLip
+import TensorEngine.Proofs.TrainedDeep.Basic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -74,8 +74,8 @@ theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps
   · -- saturated reading: ms(rel) ≤ 2 (g² + g²)
     have hpt : ∀ ω, Ops.meanSquare (n N) (normRel n eps gv X DX c N ω) ≤ 4 * gv N ^ 2 := by
       intro ω
-      have h1 := ms_rmsnorm_le_one (n N) (eps N) (heps N) (fun j => X N ω j + DX c N ω j)
-      have h2 := ms_rmsnorm_le_one (n N) (eps N) (heps N) (X N ω)
+      have h1 := TrainedDeep.ms_rmsnorm_le (n N) (eps N) (heps N) (fun j => X N ω j + DX c N ω j)
+      have h2 := TrainedDeep.ms_rmsnorm_le (n N) (eps N) (heps N) (X N ω)
       have hsub : ∀ a b : Fin (n N) → ℝ, Ops.meanSquare (n N) (fun i => a i - b i)
           ≤ 2 * (Ops.meanSquare (n N) a + Ops.meanSquare (n N) b) := by
         intro a b
@@ -100,7 +100,7 @@ theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps
       rw [e]
       have h := add_bound_identity_holds.2.2 (n N) (normRel n eps gv X DX c N ω)
         (fun i => Ops.rmsnorm (eps N) (fun j => X N ω j + DX c N ω j) i * gstep dg c N)
-      have h1 := ms_rmsnorm_le_one (n N) (eps N) (heps N) (fun j => X N ω j + DX c N ω j)
+      have h1 := TrainedDeep.ms_rmsnorm_le (n N) (eps N) (heps N) (fun j => X N ω j + DX c N ω j)
       have h2 : Ops.meanSquare (n N) (fun i => Ops.rmsnorm (eps N) (fun j => X N ω j + DX c N ω j) i * gstep dg c N)
           ≤ muQ (fun N => dg N ^ 2) c N := by
         rw [ms_mul_const]

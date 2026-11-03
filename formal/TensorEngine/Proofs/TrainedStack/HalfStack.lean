@@ -5,7 +5,6 @@
    sublayers (`PNTf.initProp_eq`, `tf_trained_half_of`). The Gram certificate λ_max(B) ≤ K/L instead forces
    L ≤ K T n / tr B (`certificate_depth_le`). -/
 import TensorEngine.Proofs.TrainedStack.TfNet
-import TensorEngine.Proofs.TrainedDeep.ThmHalf
 
 open Finset
 
@@ -15,15 +14,6 @@ variable {T n : ℕ}
 
 section
 variable (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ)
-
-/-- Sublayer l's base map on the moved input: b_l(x_l + s_l) − b_l(x_l). -/
-noncomputable def initProp (l : ℕ) : Fin T → Fin n → ℝ := fun i a =>
-  (S l).b (fun j c => subx S k x0 s0 l j c + subs S k x0 s0 l j c) i a - (S l).b (subx S k x0 s0 l) i a
-
-/-- The rest of sublayer l's prop channel: its change minus γ times the base map's (γ = 1 without decay; a decay that
-    scales the sublayer's output by γ leaves the rest small). -/
-noncomputable def remProp (γ : ℝ) (l : ℕ) : Fin T → Fin n → ℝ := fun i a =>
-  (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2 i a - γ * initProp S k x0 s0 l i a
 
 /-- **Prefix incoherence** of the sublayers' changes v_l over L sublayers with constant K:
     k² mxs(Σ_{l<j} v_l) ≤ (K/L) Σ_{l<j} mxs s_l for every j ≤ L. -/
@@ -109,11 +99,6 @@ theorem ms_add_eq {m : ℕ} (x y : Fin m → ℝ) : ms m (fun c => x c + y c) = 
     exact Finset.sum_congr rfl fun c _ => by ring
   rw [e]
   ring
-
-theorem mxs_smul (X : Fin T → Fin n → ℝ) : mxs T n (fun i a => k * X i a) = k ^ 2 * mxs T n X := by
-  simp only [mxs]
-  rw [Real.mul_iSup_of_nonneg (sq_nonneg k)]
-  exact iSup_congr fun i => ms_smul n k (X i)
 
 /-- **Closure**: if X_0 = 0, X_(j+1) = X_j + 2 c_j + m_j with m_j ≤ (a/L) d_j² and the cumulative cross bound
     Σ_{j<J} c_j ≤ (b/L) Σ_{j<J} d_j √X_j, then X_J ≤ (K/L) Σ_{j<J} d_j² for J ≤ L, with √K = b + √(b² + a), the root of

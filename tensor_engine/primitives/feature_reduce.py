@@ -4,18 +4,19 @@ from __future__ import annotations
 from collections import Counter
 import math
 
+from .. import lineage, provenance
 from ..assumptions import Stated
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..lipschitz import OpBound, const
-from ..rulelang import Var, linear_reduction
-from .base import Primitive, passes
+from ..lipschitz import OpBound, extent
+from ..rulelang import Flag, Var, linear_reduction
+from .base import Dependence, Primitive, passes, rescaled
 
 
-INDEPENDENT_COORDINATES = Stated(
-    "feature-reduction coordinate independence",
-    "the coordinates entering a fixed feature reduction are pairwise uncorrelated at initialization; trained "
-    "changes may align and therefore add coherently",
+ALIGNED_CHANGES = Stated(
+    "feature-reduction trained-change coherence",
+    "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
+    "bound, not derived; its init sum's coherence is derived, `FeatureReduce.init_parity`)",
     consequence=("equicorrelated_sum",))
 
 
@@ -26,8 +27,9 @@ class FeatureReduce(Primitive):
     equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest
     builders = ("feature_reduce",)
     output_factor = True
-    assumes = (INDEPENDENT_COORDINATES,)
-    rule_set = linear_reduction("feature_reduce", Var("over_size"))
+    assumes = (ALIGNED_CHANGES,)
+    # a sum of entries that may share a mean or a source (`init_parity`) is a law-of-large-numbers sum
+    rule_set = linear_reduction("feature_reduce", Var("over_size"), Flag("init_coherent"))
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]
@@ -104,11 +106,14 @@ class FeatureReduce(Primitive):
         # a keepdim's new singleton dim is no copy axis
         return super().copy_flow(op, copies) & {dim.name for dim in op.inputs[0].dims}
 
-    def homogeneous(self, op):
-        return (0,)
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # a sum or a mean
 
     def carried(self, op):
         return ()
+
+    def dependence(self, op):
+        return Dependence(along=tuple((0, dim) for dim in op.attrs["over"]))     # `predict`'s CLT sum
 
     def invariance(self, op, out, copies):
         return [passes(out)]
@@ -123,15 +128,31 @@ class FeatureReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
+        # over a growing dim: coherent (an LLN sum) if the entries may share a nonzero mean (no flip of a random source
+        # makes them odd; a graph input's entries rest on the data law) or read one source entry at several coordinates
+        x, over = op.inputs[0], op.attrs["over"]
+        if provenance.grows(over):
+            read = sweep.out.lineage[x.name]
+            random = read.keys() - sweep.out.inputs
+            repeated = sorted({k for dim in over if provenance.grows((dim,))
+                               for k in lineage.repeated_along(read, x.dims.index(dim), dim.base_size)})
+            even = random and not provenance.zero_mean(x.name, sweep.out)
+            odd = ", ".join(k for k, v in xs[0].items() if v == -1)
+            reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
+                      f"no flip of {', '.join(sorted(random))} makes its entries odd" if even else
+                      f"odd under {odd}" if odd else "the data law's entries (independent data coordinates)")
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, bool(repeated or even),
+                                                                 bool(repeated or even), reason, lineage=True,
+                                                                 operands=(0,)))
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):
         # |c sum_j x_j| <= c sqrt(m) ||x||_2 over the m reduced features (Cauchy-Schwarz; c = 1 / m for a mean), so
         # ms(y) <= c^2 m ms(x) n_in / n_out; an entry is at most c m max |x|
-        x, m = xs[0], ctx.numel(op.attrs["over"])
+        x, m = xs[0], extent(ctx, op.attrs["over"])
         c = 1 / m if op.attrs["operation"] == "mean" else 1.0
-        k = c * math.sqrt(m * ctx.numel(op.inputs[0].dims) / ctx.numel(op.output.dims))
-        return OpBound(("rms",), (const(k),), k * x.size_in("rms"), also={"max": c * m * x.size_in("max")})
+        k = c * (m * extent(ctx, op.inputs[0].dims) / extent(ctx, op.output.dims)) ** 0.5
+        return OpBound(("rms",), (k,), k * x.size_in("rms"), also={"max": c * m * x.size_in("max")})
 
     def constants(self, op, step):
         from .dependence import reduced_constants

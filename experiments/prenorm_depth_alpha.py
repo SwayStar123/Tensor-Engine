@@ -84,7 +84,7 @@ def _gain_parameters(model: GraphModel) -> set[str]:
 
 
 def _groups(model: GraphModel, depth: int, alpha: float, arm: str) -> list[dict]:
-    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM)
+    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
     gains = _gain_parameters(model)
     for group in groups:
         if group["name"] in gains:
@@ -131,7 +131,7 @@ def run_case(n: int, depth: int, alpha: float, arm: str, seed: int, steps: int =
     if arm not in {"engine", "scaled", "frozen"}:
         raise ValueError(f"unknown gain arm {arm!r}")
     model, x = build_case(alpha, n, depth, seed)
-    optimizer = EngineOptimizer(_groups(model, depth, alpha, arm), betas=(0.9, 0.99))
+    optimizer = EngineOptimizer(_groups(model, depth, alpha, arm))
     result = None
     for _ in range(steps):
         old_model = copy.deepcopy(model)
@@ -249,13 +249,13 @@ def _external_setup(
             "ln_f": 0.0,
             "W_out": 1 / (2 * n),
         }
-        groups = param_groups(model, 1.0, c * c / n, optimizer=ADAM)
+        groups = param_groups(model, 1.0, c * c / n, optimizer=ADAM, base_betas=(0.9, 0.99))
         for group in groups:
             base_name = group["name"].rsplit("__", 1)[0]
             group["lr"] = base_rates[base_name]
             group["eps"] = c * c / n if adam_eps is None else adam_eps
     else:
-        groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM)
+        groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
         if adam_eps is not None:
             for group in groups:
                 group["eps"] = adam_eps
@@ -292,7 +292,7 @@ def run_external_case(
         adam_beta2=adam_beta2, rates=rates,
     )
     model, x = setup.model, setup.x
-    optimizer = EngineOptimizer(setup.groups, betas=setup.betas)
+    optimizer = EngineOptimizer(setup.groups)
     old_model = copy.deepcopy(model)
     logits, old_recorded = model(None, inputs={"x": x}, record=True)
     old_states = [value.detach().clone() for value in _states(old_recorded)]

@@ -32,10 +32,10 @@ from .. import provenance, rulelang, rules
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import Law, averaged
 from ..graph import Dim, Graph, Tensor, as_dims
-from ..lipschitz import OpBound, const, least
-from ..rulelang import (DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime, Require, Str, Sum,
-                        Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from .base import Primitive
+from ..lipschitz import OpBound, extent, least
+from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
+                        Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
+from .base import Dependence, Primitive, rescaled, weight_std
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -107,11 +107,14 @@ class Pool(Primitive):
     # ----- theory ----------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "pool",
-        # a convex combination of the block's values: their common part (relative size n^-beta/2, value_independence)
-        # is kept, the rest averages down by n^-1/2 (claims.CONVEX_MEAN_PLUS_NOISE)
+        # a convex combination of the block's values: their common part (relative size n^-beta/2, value_independence;
+        # the whole scale where the logits meet the values, `rules.average_coherence`, the bound of
+        # claims.ATTEND_COHERENT_BOUND per channel) is kept, the rest averages down by n^-1/2
+        # (claims.CONVEX_MEAN_PLUS_NOISE)
         forward=Do(Regime(1, "logits"), Do(If(Flag("owns_param"), Regime(None, "positional bias"), NOTHING), Prune(
             claim("CONVEX_MEAN_PLUS_NOISE", size=SIZE, noise=X,
-                  mean=Sum(X, common_part(SIZE, Str("value_independence"))))))),
+                  mean=Sum(X, If(COHERENT_AVERAGE, common_part(SIZE, "aligned"),
+                                 common_part(SIZE, Str("value_independence")))))))),
         # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
         # change of the average as attention's (`averaged_product_delta`)
         delta=Do(Require(Change(1), "logits' change of {kind} {name} must be O(1)"),
@@ -127,11 +130,20 @@ class Pool(Primitive):
     def param_roles(self, op):
         return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
 
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # linear in the values; the logits and the bias pinned
+
     def linear_inputs(self, op):
         return (0,)  # softmax(logits)-weighted sums of the values
 
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
+
+    def dependence(self, op):
+        # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values (and, over a fixed block, the input
+        # they share, as attend's), averaged over the block (2r entries with overlap: the same exponent)
+        size = op.attrs["block"].size
+        return Dependence(((0, 1),), averaged=size, given_input=not provenance.count_grows(size))
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
     def forward_zero(self, op, z, pz):
@@ -151,13 +163,13 @@ class Pool(Primitive):
         # Cov_p(dz, v) <= max_j |dz_j| max_j |v_j| (Popoviciu); sum_c max_j u_j[c]^2 over the m pooled positions is at
         # most min(m, D_out) times a position's sum of squares: RMS factor sqrt(min(m, D_out) D_in / D_out). The bias
         # is measured as columns (its largest per-channel RMS over its S slots), so max |db| <= sqrt(S) times it
-        d_in, d_out = ctx.numel(op.inputs[0].dims), ctx.numel(op.output.dims)
-        m = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
-        spread = math.sqrt(min(m, d_out) * d_in / d_out)
+        d_in, d_out = extent(ctx, op.inputs[0].dims), extent(ctx, op.output.dims)
+        m = extent(ctx, (op.attrs["block"],)) * (2 if op.attrs["overlap"] else 1)
+        spread = (least(m, d_out) * d_in / d_out) ** 0.5
         v = xs[0]
         top = v.size_in("max")
-        slots = None if weight is None else math.sqrt(ctx.size(op.param.shape[0]))
-        return OpBound(("rms", "rms"), (const(spread), spread * top), least(top, spread * v.size_in("rms")),
+        slots = None if weight is None else extent(ctx, op.param.shape[:1]) ** 0.5
+        return OpBound(("rms", "rms"), (spread, spread * top), least(top, spread * v.size_in("rms")),
                        weight=None if weight is None else slots * top, also={"max": top})
 
     def constants(self, op, step):
@@ -191,8 +203,10 @@ class Pool(Primitive):
         from .softmax import mean_sum_p2
         (x, rho), (z_rms, _) = xs
         n = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
-        # E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho); different blocks share no (position, channel) entry
-        share = (1 - rho) * mean_sum_p2(n, round(z_rms, 3)) + rho
+        bias = 0.0 if op.param is None else weight_std(op, ctx)
+        # a random bias differs between the slots an output pools (with overlap the two blocks read its two channel halves)
+        # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
+        share = (1 - rho) * mean_sum_p2(n, round(math.hypot(z_rms, bias), 3)) + rho
         return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
 
     def limit(self, op, model, xs, layer, name):
@@ -225,8 +239,8 @@ class Pool(Primitive):
         return (pool,)
 
     def trace(self, builder, node, args):
-        from ..frontend import Axis, FrontendError, Value
-        from .keymask import _argument
+        from ..errors import FrontendError
+        from ..frontend import Axis, Value
         values, logits = args[0], args[1]
         if values.axes[1].role != "pos" or values.axes[-1].role != "feat":
             raise FrontendError(f"{node.name}: pool needs (batch, positions, ..., channels)")
@@ -238,7 +252,7 @@ class Pool(Primitive):
             axes[1] = Axis("pos", runtime_position=("floordiv", source, block))
         if overlap:
             axes[-1] = Axis("feat", builder.dim(*builder.sizes(node, -1)))
-        bias = _argument(builder, node, args, 3, "bias")
+        bias = builder.argument(node, "bias", 3)
         name = False
         if bias is not None:
             if bias.kind != "param":

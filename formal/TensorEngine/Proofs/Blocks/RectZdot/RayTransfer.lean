@@ -1,7 +1,7 @@
 /- Transfer from exact class sizes d_c m to class sizes n_c = d_c m + o(m) (`class_ray_transfer`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.RayExact
 import TensorEngine.Proofs.Programs.Stability.Inputs
-import TensorEngine.Proofs.Programs.Stability.Program
+import TensorEngine.Proofs.Programs.Stability.OpNorm
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -593,7 +593,7 @@ lemma gvar_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWi
     (H : RaySetup P d μ n1 ρ) (K : ℕ) (s : Fin K) :
     Stab.MsToZero (fun w Ws i => gvarsT P.mat P.tr (cX P n1) w K Ws i s
       - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws i s) :=
-  Stab.gvars_msClose' P.mat P.tr (cX P n1) (cX P (blkSize P d μ)) K
+  Stab.gvars_msClose (Stab.opNormBound_holds _) P.mat P.tr (cX P n1) (cX P (blkSize P d μ)) K
     (fun k hk hs => input_close P d hD hdD hd hφ H k (Stab.cols_restrict P.mat P.tr _ _ hk.le hs)) s
 
 /-- The array of the first n rows of a class-c masked array (other classes and rows read as 0). -/

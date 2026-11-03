@@ -3,6 +3,173 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-03 — A tied head's own-row term is derived; its coherent exponent holds only once d ≳ V
+
+A linear use whose input carries its weight's own rows from the weight's other-orientation use (a tied head on a stream
+holding its token's embedding) adds, per output, `claims.LINEAR_INIT_COHERENT`'s own term c² (n m4 + n(n−1)s⁴) to the
+CLT sum: d / V of the mean square over a one-hot vocab (`own_rows`, stated `own-row readout`); `predicted_rms` and unit
+scaling derive it (#61 refused both). `deep_transformer(tied=True)`, Adam, base d = 16, 16 seeds:
+- μP gauge, (V, d) = (512, 32) / (32, 64) / (16, 128) / (64, 256): predicted 2.86 / 2.67 / 2.84 / 1.60, executed
+  2.86 / 2.69 / 2.87 / 1.61, the CLT term alone 2.83 / 2.00 / 1.41 / 1.00;
+- unit gauge: the head's constant is 1 / its predicted RMS at the base shape (width-independent; the derived n⁻¹
+  multiplier carries the width): (V, d) = (512, 16) / (512, 128) / (16, 16) / (16, 128) predicted 1.0 / 0.361 / 1.0 /
+  0.519, executed 1.0 / 0.362 / 0.979 / 0.526. Recomputed at every shape it would grow like √n below d ~ V and run the
+  effective multiplier at n^-½.
+A vocabulary growing with width (an n × n embedding, Z-dot path) was silently predicted CLT: V = d = 64 / 256 predicted
+9.82 / 4.90 against 9.63 / 4.89 executed (CLT 8.0 / 4.0). A dense fixed-size code read back through its weight,
+W (Wᵀc), derives: n = 512 predicted 16.08, executed 16.12, CLT 1.41 (`tied_roundtrip` holds one and refuses at its
+`logits` sum).
+Exponents unchanged: coherent is right along width at a fixed V, CLT on the joint ray (own part a fixed fraction). At
+V ≫ d it holds only past d ~ V: fixed V = 256, d = 16 / 256 / 1024 executes 4.04 / 1.22 / 0.87 (predicted
+4.07 / 1.23 / 0.87, CLT 4.0 / 1.0 / 0.5), so below the crossover the init logits fall as n^-½ (a derivation note,
+`Derivation.assumed`). First-step constants of a tied head still refuse (its weight's two-use gradient law is not
+derived). One own-component rule per primitive (`Primitive.own_gains`) serves exponent and coefficient; exponent-only
+rules (an activation's slope at 0, a normalised residual, a norm over a fixed count) refuse the coefficient.
+
+## 2026-11-03 — An average over a growing count whose operands meet is a coherent sum
+
+Refines the entry below. For o = Σ_s w_s v_s over T positions whose weights (softmax weights, a delta rule's q·k_s) and
+values read one source at the same coordinates, the cross moment E[w_s v_s | weights] at one position is generically
+nonzero and does not shrink with T (E[o²] ⊃ T² |E[w v | W]|²): a law-of-large-numbers sum. A normalised average keeps
+the values' scale (count^0, not count^-½), an unnormalised one gains the count (T, not T^½). The engine reads every
+such average coherent (`Assumptions.coherent_averages`, from `provenance.correlated_operands`; `COHERENT_AVERAGE`
+stated): the Cauchy–Schwarz / convexity bound (claims ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT,
+DELTA_RULE_READOUT_MOMENT (1), DEPTHMIX_CONVEX_BOUND), which holds on every draw. In expectation it needs weights
+O(1/T), i.e. logits within O(1) on every draw (attention, pool, route, a depth read with a non-zero (pseudo-)query;
+weights ≤ 1 alone give only T² ms(P) ≤ T; the link `fwdHyp_attend_coherent_of_claim` proves it for a causal softmax of
+scores within 2M, the row condition T ≤ c (q + 1) (the first ~T/c rows excluded) and any joint law with the values; pool
+has no link); a fourth-moment reading for the delta rule's scores; nothing for a zero-query depth read. The derived
+multipliers and lrs are on the stable side. Attained while the cross moment is Θ(1) and the effective count is the
+declared one (a decayed memory averages O(1) positions: the read executes T^-1 below the engine's). Its size is a data /
+init statistic: `predicted_rms`, first-step constants and unit scaling refuse. At the init gradient scale the backward's
+sums through such an average are still read CLT (executed flatter: attention's W_q / W_k / W_v gradients about
+−0.05 ± 0.05 (re-run −0.07 / −0.04 / −0.05) against −½ along T); the default training scale reads them aligned.
+Executed under the derived parameterization (float64, 4 seeds, 4 input features, d = 64; `validate.conformance` in
+tests):
+- attention, T = 16 / 64 / 256 / 1024: 0.376 / 0.355 / 0.381 / 0.351 (engine T^0); values of their own input
+  0.274 / 0.166 / 0.086 / 0.040 (engine T^-½);
+- MLA, a fixed latent of 8: 0.794 / 0.766 / 0.746 / 0.717 (T^0); values of a latent of their own: slope −0.47 over the
+  last two (T^-½);
+- pool, r = 4 / 16 / 64 / 256: 0.652 / 0.493 / 0.455 / 0.444 (r^0); logits of their own input 0.605 / 0.327 / 0.164 /
+  0.083 (r^-½);
+- delta rule without decay, T = 16 / 64 / 256: the raw read 75 / 294 / 1137 (∝ T), flat (−0.02) under the derived
+  parameterization; values of their own input slope −0.45 (engine T^-½);
+- a zero-query depth read of a stack written through depth-tied weights, L = 2 / 8 / 32: 0.611 / 0.542 / 0.559 (engine
+  L^0); untied slope −0.34 (engine L^-½; the layer average is shallower, as before).
+The CLT part fades as the count grows (E[o²] = a n + b n²): the delta rule's slope is −0.18 off the engine's over
+T = 8..128 at 16 features, −0.08 over T = 32..512 at 4.
+Open (todo): over a growing d of distinct inputs, or a fixed-size input behind a growing map, lineage drops the
+input (each entry's dependence is O(n^-½)) though the conditional cross moment is relatively n^-½ (distinct inputs:
+T / d against (T / d)^½) or Θ(1) (a rank-r input: the delta rule executes 89 / 341 / 1112 at T = 16 / 64 / 256 against
+the engine's T^½). A rule needs the meeting's relative size through growing maps (the shared source's rank):
+max(n^-½, T^-½) for a normalised average. Until then the user can list such an average in `coherent_averages` (the
+upper bound).
+
+## 2026-11-02 — Weighted reads of one input's maps over a growing count do not average down
+
+Review of train 5b. A read o = Σ_s w_s v_s whose weights (delta rule q·k_s, a softmax of scores in attention or pool)
+and values v_s = W_v h_s are maps of one input at T positions keeps, given the input, the cross terms
+Σ_(s≠s') w_s w_s' h_s·h_s'; weights correlated with h_s add a part that does not average down. Executed in float64
+(`predicted_rms` against the executed RMS, one fixed-size input of 4 features, d = 64):
+- delta rule without decay, T = 16 / 64 / 256: predicted 23.3 / 45.6 / 90.7 (T^½), executed 81.8 / 312.5 / 1171.9 (T);
+  values of an independent input 24.2 / 48.9 / 106.4;
+- unmasked softmax attention (head 1, scores' std ≈ 1), T = 16 / 64 / 256 / 1024: predicted 0.36 / 0.20 / 0.10 / 0.05,
+  executed 0.36 / 0.47 / 0.39 / 0.42 (T^0);
+- pool over a growing block, r = 4 / 16 / 64 / 256: predicted 0.63 / 0.36 / 0.20 / 0.10, executed 0.62 / 0.57 / 0.37 /
+  0.43; logits of an independent input 0.56 / 0.37 / 0.17 / 0.09.
+`Dependence.given_input` had stated these (lineage reads such maps as meeting only through the input's norm). Delta
+rule, attend and pool now read the shared input only over a fixed count (a T-dependent constant). A deterministic
+operand (a zero-init map, the uniform weights of zero-init queries) meets nothing at init, where every consumer of
+these records reads it; its training change goes through `activation_alignment` (aligned by default). A route keeps
+it: its members map one position's input through independent weights.
+Consequence: MLA with a fixed-size kv latent (k, v maps of c = norm(W_a h): DeepSeek-V2 / V3, Kimi K2) refuses a
+growing seq (probs and W_vb both read W_a): given c the coherent part is ~ T / r over the fixed latent r, dominant at
+real context lengths, so the refusal is the theory's verdict; zero-init queries or values derive.
+Not caught, pre-existing: q, k, v projections over a growing d (Linear's lineage over a growing side drops its input)
+find nothing and state only UNCORRELATED_SCORES, yet the delta rule executes 53.7 / 207.2 / 790.5 on i.i.d. inputs over
+a growing dim (63.7 / 203.9 / 812.8 on a fixed-size one) against 23.3 / 45.6 / 90.7: E[h hᵀ] ∝ I / d makes the coherent
+part T / d against the CLT part (T / d)^½, dominant once T ≫ d. Attention likewise: 0.23 / 0.14 / 0.12 / 0.14 against
+0.36 / 0.20 / 0.10 / 0.05. Along seq at T ≫ d both exponents are off by ½; open (todo).
+
+## 2026-11-02 — A softmax router's gradient is dense under unnormalised top-k weights
+
+#59's lint, on #57's top-k MoE lowering, found Qwen3-MoE's and OLMoE's router starved along the experts (exposure k/N),
+though their default weights (`norm_topk_prob=False`) read a softmax over all N members: dx_j = p_j (g_j - <p, g>) gives
+every unselected logit -p_j <p, g> at every position. `feature_softmax` claimed locality along its members up to a leak
+bounded by the supported part, a magnitude reading, not a support. <p, g> is the loss's derivative along a common scale
+of the row's weights, so it vanishes exactly where the consumer is invariant to that scale: normalised weights
+s_e / sum_selected s (Mixtral, `norm_topk_prob=True`). `route.carried_selections` now passes a selection through an op
+mixing the group only through one kind of output change (`Primitive.local_along`; feature_softmax: `SCALE`, when the
+members are its one feature dim) where the loss is invariant to it (`Primitive.invariance` swept from the losses; a
+normalised route's scores).
+Executed in float64 at 8 experts: unselected logits get 1-33 % of the selected ones' gradient on raw Qwen3-MoE / OLMoE,
+at most 5e-7 (their float32 softmax's rounding) when normalised. Lint on the real models: raw, the router is dense, the
+experts starve and the routed write (~k/N of an expert's output) fades as experts^-1; normalised, the router starves
+with the experts. The router's exponents in the feature_softmax conformance case are unchanged.
+
+## 2026-11-01 — A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm
+
+Review of the lineage sweep (task 28). `feature_reduce` read every sum as CLT: `relu(z).mean(-1)` over the width
+derived n^-½ where it tends to E[relu(z)] (Θ(1), executed ratio 1.00 from n = 64 to 1024). It now records a coherence
+verdict (a possible shared mean, or one source entry at several coordinates) and derives the LLN sum; over a fixed dim
+its CLT constant rejects for copies (4 r executed, 2 r read), a layer-normed group (0 executed, 2 read) or a shared
+mean. A mix of copies over a growing count with positive weights is likewise LLN (×16 from n = 64 to 1024). Two maps of
+one fixed-size input are uncorrelated but share its norm: E[u²v²] / E[u²] E[v²] = 1 + 2/k (1.40 at k = 5, executed), so
+their product's constant rejects; a one-hot input is exempt. On DeepSeek V4.1 the indexer's top-k selector and the
+scores it masks now share the compressor's norm: the keymask constants reject (rules unchanged). A scalar map's Gaussian
+law holds only for a random matrix's product over a growing side: a group RMS norm (n·n executed √2, read √3), an
+attention output (1.11 vs 0.78) and a fixed fan-in projection now reject. The norm survives growing maps: a(h) · b(h)
+with h = inp(x) over 5 features executes 1.31× the independent moment, relu(a(h))² 1.30×, and after causal attention
+(each position averaging a different count) relu(b(·))² 1.145×; all now reject. Stated rather than derived: a
+contraction's or attention's operands read given their shared fixed-size input (self-scores 1.40× at k = 5), operand
+coordinates along a fixed contracted dim (2 copies: 2× the second moment; lineage reads RoPE's rotation alike), and a
+lookup's cross-position law (emb(4) → relu → r·r: ρ predicted 0.295, executed 0.36–0.40, exact 0.375; todo 10.1).
+
+## 2026-11-01 — KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does
+
+`KinksOK` (no atom at the kink) gives limits but no rate: with g0 = W·1, m1 = avg(g0² − 1) and a moment
+heav((g0 − 1)² + m1), every pivot is ≥ 1 and `KinksOK` holds, yet the error is ~0.46 n^-1/4 (numerical, n = 1e3–1e6).
+A margin condition E[w·1{|κ*| ≤ s}] ≤ c s restores n^-1/2 and follows from the pivots for the relu MLP; not formalized.
+
+## 2026-11-01 — Usable proved widths come from coupling the executed program to its limit, not from the general master theorem
+
+Refines 2026-10-31. The general constant explodes in the parameter-perturbation term of the rate LLN: each stage's
+tail is the integrand's Lipschitz constant squared times the previous tail, and that constant compounds through
+products (×10^25, 10^47, 10^68 per stage of a 4-layer MLP); Cholesky, pivots, union bounds and Chebyshev add only
+~10^2 per stage. Coupling the executed program to the limit-scale one on the same Gaussian columns (RMS scale) gives a
+linear recursion with the limit's own variances (`used_once_init_rate`, `residual_init_window`), and homogeneous φ an
+exact one (`mlp_init_rate_homogeneous`): relu chain widths 15, 52, 89, 127 (was 29, 1398, 6898, 28787), residual MLP
+(branch L^-½) relu 624 at L = 4 and 874 at L = 12, tanh 157 and 202 (F = 2, δ = 0.25; true widths ~10–200).
+
+## 2026-11-01 — At α = 1 one trained step forgets the hidden init weights on joint width–depth rays
+
+Task 45. After one SGD step at the engine's α = 1 rates (residual L^-1, hidden lr L), the executed single-matrix
+pre-norm stack is within O(L^-1/2) in RMS of the same step taken from zero-initialised branches, uniformly in width on
+the event that every block has bounded operator norm (ε > 0, one input; exponents only, the constant is
+double-exponential) (`trained_limit_one_step_alpha_one`); that network is an exact Euler scheme (1−ω)u + β_l v whose
+scalar β follows an ODE (`zero_branch_ode_alpha_one`); at Gaussian init the output converges in probability along
+every ray with log L = O(n) (`trained_limit_joint_ray_alpha_one`). So at α = 1 the hidden init weights enter the trained
+stream only through the embedding and readout, and they drop out at most like the engine's `prop` entry L^-1/2. The
+key lemma is a backward leave-one-out bound in L² (`backward_leave_one_out`); the pathwise version appears to fail
+uniformly in n (a sketch, unproved), and the Tensor-Program moment route gives no rate uniform in program length. At α
+= ½ the analogous coherence statement is proved only for linear blocks at one step, first order in the rates
+(`prefix_linear_one_step_alpha_half`, constant uniform in n and L).
+
+## 2026-11-01 — The lexicographic maximum does not transfer to the shipped lr
+
+`Stage1` is proved at every depth for the normalised step (one step of normalised SGD or Adam). With the engine's
+deterministic lr and ε (`shipped_xstar`) the facts at x* transfer: every probe is O_P(1) and every local action Θ_P(1).
+The lexicographic claim does not: k = 1, tanh, σ_in = 0, input lr exponent λ_in = 2 > 1, σ_out = -2 has every probe
+O(1) and is not lazy (executed numerically, not in Lean), so x* is not the maximum there. The shipped lr differs from
+the normalised step by random factors of order one (Θ_P(1)), so the normalised step's argument is not uniform in the
+constants.
+Activations: what was measured is the readout coherence coefficient at the derived exponents (the K of 2026-10-31, the
+sign `Coherence k` needs), on the Lean model's step, n = 2048, seed 0, a 48-setting grid of constants like
+2026-10-31's. It is positive in every setting for relu, softplus, sigmoid, gelu and silu at k = 1, 2 with SGD and Adam
+(k = 3 with SGD for relu, softplus, sigmoid). The proof covers strictly increasing C¹ φ, odd or one-signed (softplus,
+sigmoid; relu needs a kink / no-atom route, gelu / silu new integral sign proofs). Monotone non-odd sign-indefinite φ
+(1 + logsigmoid) makes it false at one constant (2026-10-31).
+
 ## 2026-11-01 — The width limit holds for all time on a basin, not at a duration-scaled lr
 
 For the executed μP two-hidden-layer tanh MLP (one input, squared loss, SGD at fixed lr), the width limit holds
@@ -11,6 +178,94 @@ and the first step moves the hidden features order one in width (Lean, claims ar
 exponents read at any step count at fixed lr on that basin. Unverified (`docs/research/uniform_in_time.md` §5–6): off a
 basin the reading fails at log n steps; with lr η/√T the trajectory collapses on s = t/T, so the result does not back
 `sde`'s duration factors.
+
+## 2026-10-31 — Writes identical in every block add coherently
+
+The residual's init rule read the L blocks' writes as a CLT sum (√L) unless every weight of the block is shared across
+depth. A write built from nothing that differs across blocks at init (not the stream; no per-block random or pretrained
+parameter, buffer or noise draw; a gain's ones and zero biases are the same in every block), e.g. the same input
+normalised and added by every block, or projected by one depth-tied matrix, is one vector L times: a coherent sum, L
+(claims.RESIDUAL_DEPTH_SUMS (2), attained). `roles.identical_writes` derives this per stream update, and
+`Assumptions.depth_tied` includes those updates: at a residual factor L^-1/2 such a stack has no stable parameterization
+(writes grow as L^½ against the stream), which the CLT reading accepted. Each block's own projection of the same input
+stays a CLT sum. The same test (`primitives.differs_at_init`) drives `copies.flows`, which read a pretrained parameter
+along a copy axis as identical across copies. No zoo model has such a write (the derivation golden is unchanged).
+Open, a soundness gap: `hyper_residual`'s forward bound (claims.HYPER_DEPTH_BOUND) reads the writes orthogonal across
+blocks even when they are one vector (tied blocks or identical writes), so it accepts unstable stacks (the fully tied
+conformance graph at fixed L^-1/2 derives with no issue, now stated as "depth bound of one-vector writes"); the coherent
+bound through the mixings needs a new claim (todo, "Architecture lint").
+
+## 2026-10-31 — Proved finite-width rates certify the n^-1/2 exponent, not a usable width beyond the first layers
+
+The Tensor Programs limit holds at rate n^-1/2 with constants computable from the program (`netsor_master_rate`, task
+46): reused-use pivots bounded below, last uses may be exactly degenerate (the n^-1/4 of a √ of the Schur complement
+is an artefact of working through Gram entries; the residual-norm route avoids it). The proved constants are ~1e14 for
+one instruction, ~1e115 for a 3-instruction program and 10^(6.4e7) for one SGD step of a 2-hidden-layer MLP:
+Lipschitz chaining with uniform constants plus Chebyshev compounds at least ~1e5 per instruction, so no proved width is
+informative beyond toy programs. The init-chain bound (`mlp_init_rate`) is usable: n_min ≈ 30 at the first matrix's
+output to ~3e4 at the fourth (relu, F = 2, δ = 0.25), about 4–5× per layer after the first, and the executed failure
+rate at the reported width is below δ (`tests/test_min_width.py`). The engine reports widths only for init scales; training coefficients stay undetermined.
+
+## 2026-10-31 — In the width limit at fixed ε₀, W_Q and W_K get no first Adam update; every other group does (small lr)
+
+At init the n-scaled backward of the pre-norm transformer is odd and the forward even under the readout flip R → −R
+(the frozen program reads ℓ'(f*) as a constant), so dP₀ → 0 in every layer and head; a second flip W_Q → −W_Q gives
+step-1 scores 0 and causal-uniform attention (`transformer_adam_qk_step1_law`; engine finding 9 was SGD, one block).
+The step-1 W_Q / W_K gradient is at the init (incoherent) scale, n^-1/2 below the training scale that the engine's ε
+rule tracks (`gradient_scale = TRAINING`, `ATTEND_BACKWARD_PROBS`), so Adam damps it: the normalised update is
+~ C/(ε₀√n), C = O(1) (heuristic estimate, not proved), so the limit binds only for n ≳ (C/ε₀)², astronomical at the default ε₀ = 1e-12; at practical widths the
+step-1 update is plausibly sign-like (not proved). At the witness and below a non-constructive η₀(T, config), every
+group but W_Q / W_K (γ_A when H ≥ 1) has Θ(1) own updates at every step 1..T (`transformer_adam_feature_learning`; steps
+≥ 2 follow from step 1 by continuity in η). The trained embedding alone moves the stream by Θ(1), so stream movement is
+not evidence of block feature learning. Fixed L. Open: W_Q / W_K at t ≥ 2 (expected O(η²) at small η).
+
+## 2026-10-31 — Without rank stability the NETSOR⊤+ gap is bounded moments; TP3's NoRS proof does not close it
+
+For jointly pseudo-Lipschitz programs the master theorem at every test degree holds iff the executed G-vars have bounded
+empirical moments of every order (`netsor_moment_master_moments`); rank stability enters only through those moments.
+They hold when every rank-unstable use is unread by later opposite uses (`RankStableOpp`, so every program in one
+orientation per matrix). Outside that class the term-wise route fails: a normalised vanishing Gram-Schmidt residual can
+have unbounded higher moments (a tent of width |m − m*|: fourth moment ∝ n^(1/2)), while the G-vars' moments stay at
+their limits in numerics (the tent program of `tests/test_claims_no_rank.py`: the spiky direction's Ż coefficient is
+O(n^(−1/2)), so the Ż term ⟨a_t, x̃^k⟩_n q_t stays bounded; the remaining sufficient condition is `ZdotMom`, not shown
+necessary). TP3's `thm:PLNetsorT+MasterTheoremNoRS` proof (proofs.tex 3869-3968) asserts lemma ADeltah without proof,
+conditioning on a vanishing set whose limit Gram is degenerate (coefficients E ∂Z^Δh/∂Z^v̄ with Z^v̄ = 0 are undefined),
+and cases 1-2 condition on the core set though θ reads the vanishing set; line 3932's h¹ should be ĥ⁰/(‖ĥ⁰‖/√n). Belief:
+the theorem is true; status: open (todo item 4: `ZdotMom`, with (M1)+(M2) sufficient for it).
+
+## 2026-10-31 — Adam's batch / duration exponents under Gaussian innovations; fixed-memory Muon's susceptibility changes sign
+
+Task 47; paper proofs in `docs/research/adam_sde_theorem.md`, Lean status in `docs/formalization.md`; numerics (shipped
+step, float64, 2·10⁵ paths) are within 2 SE of every exact formula. Evidence, not inputs.
+- **Exponents.** At a frozen parameter with iid Gaussian innovations, the weak force f/s = φ/√K, eps = e s co-scaled
+  with the noise and β2(K) ≥ β_min > 0, the executed Adam step's horizon increment has, eventually in K, mean Θ(φ√K) and
+  standard deviation Θ(√K) (Lean, `adam_sde_limit_classes`; Θ only, explicit for K ≥ φ²: at β_min = 0.999 the drift lower bound is positive
+  from K ≈ 2.4·10⁴ at φ = 1 (1.4·10⁵ at φ = 0.1), the diffusion's from K ≈ 1.7·10⁵ at φ = 0.1 and 1.4·10⁷ at φ = 1, every K at φ = 0; numerics at
+  K = 2000 put the true constants within 16% of 1), so the batch / duration exponents in all three memory classes equal
+  `sde.schedule`'s: lr and coupled decay √(B/D), decoupled decay B/D, ε ∝ B^-½ (the "if" direction:
+  `adam_sde_scale_invariance`; strict dependence on e is paper-only). No rule changes. Not derived: the β-clock
+  exponents (the frozen model ignores the clocks), the moving-parameter limit, the sharp C5 / C6 regime, non-Gaussian
+  innovations. `sde.schedule` cites the claims for every memory class under default Gaussian innovations and calls a
+  response derived only when the schedule is determined. The stationary offset is exactly zero for independent
+  sign-symmetric laws (`adam_sde_centring`); the ρ3 = E|z|³ certificate is only sufficient and, unless innovations are
+  stated, stays unchecked although the offset vanishes.
+- **β regime.** Denominator concentration uniformly on a window of N steps holds iff (1−β2)·log N → 0 (paper; Lean has the
+  sufficient fourth-moment union bound, `adam_sde_denominator_window`). β1² < β2 is not needed for the response (a proof
+  artefact of |m| ≤ Λ√V); it only keeps Λ_t bounded (`adam_sde_ema_lambda`).
+- **Bias correction.** Var M_K = K + (π²/6 + o(1))/(1−β1) for the shipped step, not K − O(1/(1−β1)) (that is the uncorrected
+  filter). The slow class's diffusion constant is the bias-corrected v(κ) ≥ 1 (v(2) = 1.607), not the integrated-OU
+  value 0.381 at κ = 2. `adam_clock_rule.md`'s ninth follow-up note gives the latter for a stationary momentum, not the shipped
+  (zero-initialised, bias-corrected) step, and now says so; its exponents are unaffected.
+- **Muon.** The executed map's susceptibility J (λ_min of its symmetric part; also the real eigenvalue where one is
+  forced) is positive for isotropic noise, any shape and ε ≥ 0 (paper: J = jI, σj ≥ (17/25)/√(mn+1) at ε = 0;
+  Lean: tr J > 0, `post_filter_muon_susceptibility_trace`), and, near-isotropic, for ‖Σ/λ_min(Σ) − I‖_F < τ_{m,n} =
+  1.36/(√6·1.21·√min(m,n)·√(mn+1)) (paper; τ = 0.145 at 2x2, 0.056 at 4x4, ≈ 0.46 n^-3/2; smaller for ε₀ > 0);
+  numerically positive for independent-entry / Kronecker noise. Counterexample: 2x2, Σ = ½vec(I)vec(I)ᵀ + δI. At δ = 0
+  the traceless-symmetric eigenvalue L(ε₀) has rigorous enclosures (`python -m experiments.muon_susceptibility cert`,
+  mpmath interval arithmetic, ~5 min) [0.7998, 0.8143] at ε₀ = 1e-3, [−2.6273, −2.6153] at 1e-4, [−6.0865, −6.0606] at
+  1e-5, [−13.854, −12.343] at 1e-7, so it is negative for small δ > 0 (continuity); Monte Carlo puts the sign change at
+  condition number ≈ 1e4. Fixed-memory Muon's √(B/D) rule cannot be derived without a spectral premise; the engine's
+  refusal stands.
 
 ## 2026-10-31 — The score-row law is exact under its tables, key-centred, and covers zero positions
 
@@ -78,6 +333,186 @@ where fan_out grows strictly slower than fan_in and R. NorMuon's classifier head
 undecided: at rank 1 of 12 outputs (12 x 96) the executed row norms^2 spread 0.0013-0.18, at rank >= 12 they stay in
 the band (`tests/test_attained_step.py::test_newton_schulz_rows_are_unit_exactly_at_full_row_rank`).
 
+## 2026-10-31 — HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies
+
+`experiments/hf_transfer.py`, pre-registered (`experiments/hf_transfer_preregistration.md`), public API only:
+`transformers` `LlamaForCausalLM` (TinyStories bytes) and `timm` `VisionTransformer` (CIFAR-10), from configs; arms SP,
+μP (TP5 Table 3, base-width form) and Engine (`trace` → `derive` → `parameterize` → `init_` / `apply_multipliers` /
+`param_groups` → AdamW); 400 steps, half-octave grids, val selects, test reports; widths 64-512 at L 2, depths 2-8 at
+d 128, proxy d 128 L 2. Far below TP5.tex:626's minimum scale; ViT sees a quarter epoch.
+
+Pre-registered drift of the optimum lr (octaves per doubling / range in octaves; Engine and SP 3 seeds, μP 1):
+
+| | SP | μP | Engine (seed slopes) | gate |
+|---|---|---|---|---|
+| Llama W | -0.76 / 2.22 | +0.11 / 0.59 | -0.00 / 0.19 (-0.13..0.15) | pass |
+| Llama L | -0.08 / 0.57 | = SP | +0.21 / 0.57 (0.17..0.24) | pass, noise-limited |
+| ViT W | -0.51 / 1.64 | +0.03 / 0.23 | +0.19 / 0.74 (0.07..0.23) | pass, noise-limited |
+| ViT L | -0.50 / 0.99 | = SP | +0.08 / 0.24 (-0.10..0.33) | pass, noise-limited |
+
+Test loss at the targets, proxy lr transferred (3-seed mean ± range; † 1 seed):
+
+| | Engine | tuned SP | SP-transfer | μP-transfer | pre-registered claim |
+|---|---|---|---|---|---|
+| Llama d 512 | 1.233 ± 0.016 | 1.207 ± 0.007 | 1.375† | 1.226† | no match (+0.026) |
+| Llama L 8 | 1.281 ± 0.010 | 1.364 ± 0.041 | 1.386† | = SP | no match (-0.083) |
+| ViT d 512 | 1.740 ± 0.045 | 1.625 ± 0.043 | 1.649† | 1.740† | no match (+0.115) |
+| ViT L 8 | 1.752 ± 0.014 | 1.824 ± 0.020 | 1.797† | = SP | no match (-0.072) |
+
+Confounded: SP and μP clip at norm 1 (binding on a median 48% / 72% of Llama SP / μP steps, 98-100% on ViT; at the
+d 512 tuned-SP and μP points 84-92% on Llama, 100% on ViT, Llama SP-transfer 12%; pooled over every run) and the engine
+does not; the engine decays norm gains and biases and SP / μP do not; μP has one seed. Along depth the engine beats
+tuned SP at L 8 under these policies only. A follow-up registered before its runs (designed after seeing the d 512
+results, so post hoc against them) removes all three at d 512 (no arm clips or decays 1-D parameters; 3 seeds
+everywhere; d 128 and d 512, L 2):
+
+| d 512, matched | Engine | μP-transfer | SP-transfer | tuned SP | tuned μP | tuned Engine |
+|---|---|---|---|---|---|---|
+| Llama | 1.230 ± 0.008 | 1.275 ± 0.061 | 1.347 ± 0.047 | 1.214 ± 0.022 | 1.269 ± 0.042 | = Engine |
+| ViT | 1.720 ± 0.064 | 1.751 ± 0.048 | 1.661 ± 0.008 | 1.632 ± 0.035 | 1.742 ± 0.090 | = Engine |
+
+- The optimum transfers along width and depth on both models, at CPU scale only, and close to the limits (ViT W range
+  0.74 of 0.75; slopes +0.19 and +0.21 of 0.25); SP's drifts along width as TP5 predicts. The depth gates have 3
+  points; Llama's does not separate the arms (SP passes). Matched shifts d 128 → d 512, seed-averaged (signed per-seed
+  min..max), Llama / ViT: Engine +0.08 (-0.09..+0.24) / +0.26 (+0.07..+1.00), μP -0.14 (-0.30..+0.09) / +0.45
+  (-0.50..+0.67), SP -1.33 (-1.49..-1.28) / -0.88 (-1.47..-0.84); single seeds disagree in sign for Llama's engine and
+  both μPs.
+- Matched, the transferred engine is within the registered tolerance of tuned SP on Llama (+0.016 < 0.022), but worse in
+  3 of 3 paired seeds (+0.002 to +0.023); without clipping tuned SP's range widened (0.007 → 0.022) and its best lr
+  moved (2^-11 → 2^-10.5). On ViT it trails tuned SP (+0.089 > 0.064; 3 of 3 seeds). Against μP-transfer it is within
+  tolerance on both models yet better in 3 of 3 paired seeds (by 0.001-0.078); tuned engine vs tuned μP: -0.039 vs
+  0.042 and -0.022 vs 0.090. Both μP-family arms trail tuned SP on ViT.
+- Diagnostic (registered before its runs): the engine at ViT d 512 with SP's ε and SP's ≥2-D decay, all else the
+  engine's, 3 seeds: 1.722 ± 0.072, matching the engine (+0.002) and trailing tuned SP (+0.091; 3 of 3 seeds). ε and
+  matrix decay do not account for the ViT gap; the engine's init and per-group lr remain. Not tested: which of those,
+  and whether the gap closes with training length.
+- Every number is printed by `python -m experiments.hf_transfer analyze` (with `--diagnostic`) from the run JSONs. The
+  release μP arm's init was corrected to Table 3 (PROTOCOL.md change log, 2026-10-31). Open items: todo 10.7.
+
+## 2026-10-31 — The Master Theorem holds almost surely; in-probability rank stability is strictly weaker than Yang's
+
+Complete convergence (bad-event probabilities summable; for moment-free programs O(n⁻²), from a fourth-moment LLN)
+gives a.s. convergence under every coupling of the widths, and under Yang's product coupling it is equivalent to a.s.
+convergence (`as_coupling`). So `netsor_general_master_theorem` holds a.s. with no new hypothesis
+(`netsor_general_master_as`), and NETSOR⊤+ holds a.s. when the zero-pivot events are summable (`RankStableI
+SummableRate`, the zero-pivot part of Yang's a.s. rank stability; `netsor_moment_master_rate`). The in-probability
+`RankStableG` is strictly weaker: x_3 = relu(relu(m1)² − |m2|)·𝟏 (m1, m2 averages of two iid N(0, 1) G-vars) has
+P(empirical pivot ≠ 0) ≥ c/√n, not summable, yet → 0 (`rank_stability_witness`). For nonlinearities Lipschitz-stable at
+the limit moments (`StableLipAt`) no rank hypothesis is needed: the frozen program is moment-free and the executed one
+stays within O(n⁻²) bad events of it (`netsor_moment_master_stable_as`, degree-1 tests). Even `RankStableG` can fail
+there: x_3 = 𝟏 + relu(m1)·g0 has P(empirical pivot ≠ 0) bounded below (same claim). In general some rank condition is
+needed (TP2 [F:395-402]). n⁻² is this proof's rate, not the sharp one.
+
+## 2026-10-31 — Hidden matrices are universal; vector-like parameters are not
+
+The exponents never depend on the init law. The limits do not either for square hidden matrices (fan-in = fan-out, one
+width): any i.i.d. standardised entry law (PyTorch's uniform, truncated normal, Rademacher, any bounded mean-0 law
+rescaled) has the Gaussian init's limit for NETSOR⊤-form programs (linear maps and pointwise nonlinearities, with
+transposes and reuse): smooth φ (proved from `PolySmooth`, which Lean has for tanh; GELU / SiLU / sigmoid / softplus
+satisfy it on paper) under every finite moment, Lipschitz φ incl. relu under sub-Gaussian tails, every test degree; the
+init forward pass of any pseudo-Lipschitz φ (relu², every finite moment suffices); the
+executed SGD MLP's output and network law (a limit after training that is nonzero is not proved; the t = 0 one is 0)
+(`claims/universality.py`, area Universality; matrix-by-matrix mixtures too). Rectangular hidden matrices (d → 4d) and
+softmax / attention / norm ops are not covered. The constants of vector-like parameters (fan not growing: embeddings,
+first layer, readout, biases) depend on the entry law (Golikov–Yang Principle 2), so quantities read through them,
+first-step laws, unit-scaling quadratures, are the Gaussian init's: `init_law.stated` lists them (`vector_like`). Open:
+relu² outside layered programs, relu SGD, Adam / Muon / norm / attention training under non-Gaussian init.
+
+Refines "Orthogonal init changes constants, not exponents" (2026-10-23): for square Haar-orthogonal matrices the forward
+pass with each matrix used once has the Gaussian limit, any pseudo-Lipschitz φ and test degree
+(`netsor_layered_haar`); used transposed after a forward use it can differ (ms of Wᵀ W 1/n: 1 under Haar, 2 under
+Gaussian; `haar_transposed_witness`). Training-time limits under orthogonal init stay tested, not proved.
+
+## 2026-10-31 — Depth coherence on the joint ray: α = 1 upper-bound exponents hold for every history; α = ½ coherence stays bounded (κ ≤ 1.6) but untheorised
+
+Task 45 (`docs/formalization.md` "task 45"). At α = 1 the upper-bound exponents need no coherence policy: T SGD steps
+(decay included, single-matrix stack, no width–depth relation) and AdamW (two-matrix stack, power-law rays with log L
+= o(n)) keep the stream displacement, each block's own update × L and the depth sum bounded uniformly in n and L, and
+the init stream tends to the embedding as L → ∞ for every n; lower bounds are proved at step 1 only, under an
+alignment hypothesis. These certify exponents only: the constants and the SGD lr threshold are not numerically useful.
+At α = ½ the init stream's mean square has a joint limit (any order of n, L; two-matrix relu block) and the backward
+signal is O(1) when log L = O(n), but the policy `DEPTH_COHERENCE` (the Lean predicate `PrefixSlack`) stays unproved
+for gradient histories.
+
+Measured on the shipped path (`experiments.prop_prefix`; α = ½, SGD and Adam with ε = 1e-4, P ∈ {1, 4}, T ≤ 8, rays n
+= L (L ≤ 256), n = 4L and n = 512 (L ≤ 128), n = 32 (L ≤ 512), n = 256 (L ≤ 512), ≥ 3 seeds): seed means κ ≤ 1.6 and
+prefix constant ≤ 1.2 everywhere (the prefix constant reaches 1.9 on single seeds). κ is not flat: on n = L with P = 1
+it rises from 0.56–0.66 at L = 8 toward 1 (all-L slopes up to +0.18 ± 0.07, L ≥ 16 slopes ≤ +0.09 ± 0.06), and with a
+frozen embedding it rises to 1.48–1.56 at L = 128 (all-L slopes +0.08 to +0.12 ± 0.03) and then flattens (n = 256, L =
+32–512: 1.46 → 1.53, +0.02 ± 0.02). Positive control: κ ≈ 0.22 L. The coupling that could break the policy is the
+backward-probe part of the Gaussian conditioning of B_l⁰ on the history. At n = 256 (P = 1, T = 8) the depth-averaged
+|cos(ζ_l, Δx_l)| between block l's init backward sensitivity and its stream change exceeds its random-direction null
+at every L, and √L × the excess falls from 0.16–0.30 at L = 16 to 0.06–0.14 at L = 128: the alignment decays at least
+like L^-½ (O(c) per block), which keeps the sum O(1). On n = L rays the statistic sits at its null and cannot resolve
+this. The missing lemma is that drift budget for T ≥ 1. Conjecture (no theorem or experiment): breaking it needs a
+Θ(1)-lr group reading block Jacobians without a factor c, tied weights, T growing with L, or an atom of Adam's leading
+gradient at 0 as ε → 0. Evidence is ReLU, one loss family, n ≤ 512.
+
+## 2026-10-31 — The readout's coherent term can vanish for a monotone non-odd activation
+
+`derive_for(mlp(k, act, biases=False))` gives the readout init n^-1 for every activation: the readout's coherent term
+n^(1+σ_out)·(1/n)Σ_j Z_out,j Δφ(h_(k-1))_j must have a nonzero limit K. For φ = 1 + logsigmoid (strictly
+increasing, not odd), k = 2, one step of normalised SGD, K is affine in the hidden step constant and vanishes at one
+value (c(h,μ) ≈ 3.11 with c(in,σ) = 0.3, c(in,μ) = 5): W_h's own update, read on its moved input, has the sign of
+E[φ(h⁰)φ(h¹)] < 0 there and cancels the propagated term. At that constant σ_out = -1/2 is stable (Monte Carlo to
+n = 16384), so x* is not the lexicographic maximum of the executed feasible set. For odd strictly increasing φ, sign
+K = -sign ℓ'(0) at every constant, for SGD and Adam and every k ≥ 2, is proved (`sigma_cohL_neg`: the induction
+ρ_m = E[a_(m-1) a'_(m-1)]/E[a_(m-1)²] > 0 closes by pairing); the generic-constants-only case for non-odd monotone φ
+stands. A one-signed monotone φ makes ρ_m ≥ 0 trivially (proved for strictly increasing C¹ φ, `Hyp.oddOrOneSigned`);
+softplus, sigmoid and relu show no sign change over a grid of 48 constant settings (W_in init 0.3, 1, 3 × W_in step
+0.3, 1, 5, 20 × hidden step 0.1, 1, 3, 10; n = 2048, seed 0) at k = 2 and 3 with SGD and k = 2 with Adam. Generic
+constants still give K ≠ 0.
+
+## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
+
+At T = 1 and ε = 0 Adam's step is the sign update, and sign(δh2_i x1_j) = sign δh2_i · sign x1_j factorises the W
+term, so the executed network is a piecewise program with sign nonlinearities and three moments. If ℓ'(0) ≠ 0 (so
+ℓ'(f*_0) ≠ 0, since f*_0 = 0) and act, act' vanish only on null sets, no kink has an atom and the limit exists
+(`adam_eps0_one_step_limit`, network law included): tanh with the logistic loss has one, tanh with ℓ' = id
+(ℓ'(0) = 0) has none (`adam_eps0_degenerate_no_limit`). The vanishing of ℓ'(f*_0), not ε's width
+scaling, separates these two tanh cases (T = 1). T ≥ 2 is open (an a.e. `Outer.outer_lln`).
+
+## 2026-10-30 — Act-generic Adam limits need no bounded act; relu Adam needs a no-atom device, disjoint supports give it for batches
+
+The act-generic Adam limits (batch, NormAdam) need act' bounded and Lipschitz (or a piecewise expression with no atom
+along the limit rows, `KinkFree`), not act bounded. For relu, `KinkFree` is `NullTop` (no atom of h1*, h2* at 0): proved
+for the single-input MLP, for NormAdam with a trained or gain-only gain at every program scale, and for batches with
+nonzero inputs of pairwise disjoint supports (`adam_batch_relu_null_top`), with ℓ' ≠ 0 needed only at the limit
+outputs (squared loss, nonzero target, T = 1: `adam_relu_squared`). Disjointness is a proof device (overlap fails the
+same-coordinate separation), so `NullTop` for overlapping supports is open (todo P0.4). Shipped-optimizer relu outputs
+fall with width and approach the frozen-program Monte Carlo limit.
+
+## 2026-10-30 — A zero input breaks batch ReLU's syntactic KinksOK; at one step it is the only obstruction
+
+A zero input puts the atom of h1_s at 0 under the coefficient ⟨x_b, x_s⟩ = 0, so `KinksOK` is false for T ≥ 1 there
+(the syntactic hypothesis; the limit itself is expected to exist, not proved). At T = 1 `KinksOK` holds iff every
+input is nonzero (`batch_relu_kinks_ok_one_step`); for T ≥ 2 nonzero inputs plus FwdFresh and BwdFresh, pivot-like
+conditions on the limit Cholesky factor, suffice and are not claimed necessary (`batch_relu_kinks_ok`). Freshness is
+witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`); non-orthogonal
+B ≥ 2 with T ≥ 2 and a freshness-free T ≥ 2 statement are open (todo P0.4).
+
+## 2026-10-30 — Limits at zero ε can fail at a degenerate limit gradient: a Muon and an Adam witness
+
+Refines 2026-10-29 'Muon limits need no pivot condition'. Witness: one step, μ = 0, act = id, η = 0, ε0 = 0, squared
+loss with target 0, so f*_0 = 0 and τ*_0 = 0. The executed Muon output is f_0 − λ s_ks sign(f_0) √(VH)
+(`muon_eps0_one_step`), odd under v ↦ −v, so it has no limit in probability while every ε0 > 0 gives 0
+(`muon_eps0_degenerate_no_limit`); the limit program does not determine the executed limit, ℓ' = |·| and −|·| give
+∓λ s_ks with the same rows and moments (`muon_eps0_degenerate_undetermined`). Adam, tanh, same loss, T = 1: at ε = 0
+the average of (v_0 − v_1) tanh(h2_0) is η sign(f_0)·L0 with L0 > 0 and has no limit, though every ε > 0 gives 0 and at
+each width the average is continuous as ε → 0⁺ (`adam_eps0_degenerate_no_limit`, `adam_eps0_network_law`,
+`eps0Avg_tendsto`): ε → 0 and n → ∞ do not commute there. Single witnesses; the boundary is not characterised (ℓ' ≡ 0
+converges, τ*_w > 0 is sufficient and not necessary).
+
+## 2026-10-30 — Adam degree-p tests: only h2_t needs structure; δh2_t is dominated
+
+Degree-p limits of the executed Adam network are equivalent to empirical uniform integrability of the (p+1)-th powers
+(`adam_net_avg_degree`). Under `Reg` it holds at every degree with no pivot hypothesis for h1_t, act(h1_t), v_t, δh2_t
+and h2_0; h2_t (t ≥ 1) needs the transposed pivots, which the class of `adam_transposed_pivots` (injective act,
+act' ≠ 0 and not constant, ℓ' ≠ 0 at the limit outputs) meets (`adam_net_avg_all_degrees`, network law). `Reg` bounds act, so relu, SiLU
+and GELU are outside regardless; a pivot-free h2_t would add only bounded non-injective act or act' with zeros, and
+needs the proposed lemma `adam_fwd_gvar_mom` (todo P0.4). This narrows the parked TailUI item from h2_t and δh2_t to
+h2_t.
+
 ## 2026-10-30 — The backward reading rests on independence wherever W0^T g is read; the trained theorems bound the evaluation
 
 - **Backward assumptions belong to the parameters upstream.** The linear backward reads W0^T g at its CLT size
@@ -118,6 +553,76 @@ capture rules (proved for Newton-Schulz of the linearly filtered gradient) certi
 space (`Transform.keeps_row_space`): NorMuon's rows block (D Q) does; Newton-Schulz of Sign(M) (AdaMuon), an entry or
 columns post-moment (Q D) and a graft onto a direction without it state `uncertified input capture`, which does not
 entail attainment.
+
+## 2026-10-30 — A tied matrix under DUAL steps in its head's norm, with lr n
+
+The head's norm bounds the lookup's by sqrt(vocab) / d (claim `max_norm_step`), so with vocab fixed the head governs
+(`max_norm`). On `deep_transformer(tied=True)` the tied lr is n (eps n^-1/2), every other lr n^0: the head use gets a
+derived n^-1 multiplier, which use norms do not carry. Neither use is lazy.
+CPU slopes per doubling (d 32-128, vocab 512, 3 seeds):
+- Head, -1/2 for its init forward and its change. The engine reads the head coherent at init (its input shares source
+  `embed`): the input token's own logit is Θ(1), the other vocab - 1 are CLT, n^-1/2; in a step the batch's tokens'
+  columns move Θ(1), the rest n^-1/2. The RMS over vocab scales like sqrt(a k / vocab + b / n) for k aligned classes
+  (O(1) a, b): -1/2 while the CLT classes dominate (they do at these sizes, so the whole-vocab slope does not test the
+  engine), 0 once n >> vocab / k. Measured apart: own logit -0.03, others -0.51; batch columns' change about 0, the rest
+  -0.54; the same under MUON and ADAM. A finite-size crossover, not an engine error.
+- Lookup at 128 positions per step, +0.47 under DUAL and MUON alike (+0.04 at 4 positions), inside DUAL's hard bound.
+  Hypothesis, not measured: the gradient has rank r ~ min(d, P), P about twice the positions, so a batch column of the
+  rescaled head step moves like lr sqrt(r) / d = n^(1/2) while d < P and is flat once d > P; `rank="full"` reads only
+  the flat regime.
+
+## 2026-10-30 — Certificate growth: which constants stay Theta(1), derived
+
+`lipschitz_growth.exponents` (upper exponents; bound log-slopes at growing shapes agree within 0.2):
+- MLP under the Adam rules: every constant Theta(1) in width. Pre-norm MLP stack at the derived alpha = 1: stream
+  constants Theta(1) in depth, block parameters Theta(1/L); at alpha = 1/2 faster than every power (exp(L^(1/2))).
+- gpt, heads growing at fixed head size: worst case Theta(width^(3/2)) per attention layer (first-layer sources
+  width^3); all Theta(1) under the head-spread premise (stated, measured at one shape, not derived; it must also cover
+  the points' difference, and training can concentrate a head).
+- Deep transformer at alpha = 1: Theta(1) in depth, but about exp(K), K = L (J - 1) = 69 worst case, 17 under the spread
+  premise at the base shape (2.6 for the MLP stack): depth slopes stay pre-asymptotic at L = 32.
+
+## 2026-10-30 — Selection switching dominates the routed change at small logit scale
+
+A renormalised softmax router (MoE block, N = 4..16, k = 2, Adam, 32 positions, 3 seeds) at logit RMS 0.25 conforms on
+every score-side quantity, but its routed change measures +0.51 for 0 along width (+0.66 along experts; Muon +1.37),
+and the residual stream, final norm and readout downstream follow (+0.4 to +1.2); at RMS 0.5, +0.68 and +0.53.
+Positions whose k-th and (k+1)-th scores cross jump by w (v_e' - v_e), a fraction proportional to the step over the
+score spacing, so their share of the change's RMS scales like sqrt(lr) against the smooth part's lr (derived; lr not
+varied here): `route.FIXED_SELECTION` fails as the step or the logit scale shrinks. This refines the route's theory and
+also concerns the sigmoid router (`route.MOE_EXPECTED`, delta routed). The same router: its parameter gradient measures
+0.13 above its Gaussian-law slope (the logit gradient conforms; the position sum adds it), Muon's change of its logits
+along experts about +0.27 for 0 (`feature_softmax.MUON_RANK`), its weights' change along experts Muon -0.16; none is
+derived.
+
+## 2026-10-30 — A raw top-k of softmax router weights carries an order-statistic factor
+
+`feature_softmax` reads each of N weights as ~1/N. Renormalised over the k selected (Mixtral) the 1/N cancels and the
+derived coefficients equal the sigmoid router's. Read raw (Qwen3-MoE with transformers' default norm_topk_prob=False, as
+the corpus traces it), the selected weights carry e^{sigma E max_N} at logit RMS sigma, below any power of N: at sigma =
+1.0, N = 4..16, the routed output measures -0.52 (256 positions, 3 seeds) for the engine's -1, matching fixed-seed draws
+of the top-2 weights (-0.49), and the experts' gradients shift alike (W_down -0.97 for -1.5). Open items are in
+`docs/todo.md` (frontend reach).
+Other conformance deviations (`feature_softmax.SWITCHING` and neighbours; not derived): the router's logit gradient
+summed over positions measures 0.13 above its law; the routed change along experts -0.16 (Adam) and -0.28 (Muon) for the
+engine's -1, the order-statistic factor (about +0.5, as on the routed output) and selection switching making up the
+rest, not separated; Muon's router change grows with N although the orthogonalised step's RMS is flat, the gradient's
+rank being N - 1 (+0.29 at 32 positions, +0.26 at 256, so not the positions); the weights' change measures Adam -0.52
+for -1, matching -1 + sigma / sqrt(2 ln N) = -0.51, Muon -0.16.
+
+## 2026-10-30 — CompleteP's squared ReLU and Kimi's SiTU-GLU are correlated products: exponents right, constants were wrong
+
+The lineage sweep (task 28) finds ops whose rules read operands as independent although they share a source entry, in
+shipped graphs: the CompleteP zoo graph's ReLU² (`mul(u, u)`), Kimi K3's SiTU-GLU (`tanh(a/b) * sigmoid(a)`), DeepSeek
+V4's K = V attention and indexer, mHC's copied streams, depth-tied stacks, and tied heads (corpus GPT-2, Gemma, Gemma3:
+coherent readouts). A product's or non-cancelling sum's exponent does not depend on the correlation, so exponents stand
+(stated); constants did not: `Mul.predict` gave RMS(u)² = 0.5 for ReLU of a unit Gaussian where √E[relu⁴] = √1.5
+(×2.45); a depth-tied residual stack at L = 16 measures 10.3 against a predicted 3.0; a tied q/k score over head_dim 4
+measures 3.0 against 1.0. A scalar function of one tensor (ReLU², SiTU) now gets its init moment under its Gaussian
+law; the other constants reject. Two exponents were wrong too, and now derive or refuse: packed q/k (one matrix's
+distinct rows) is a CLT score (n^-½, measured slope -0.42), not coherent; an average over a growing count of entries
+from one source (keys = values over a growing length, tied AttnRes reads over depth) keeps Θ(1) where the rule gave
+count^-½ (refused).
 
 ## 2026-10-30 — Averaged value changes keep the values' common part (typical reading)
 
@@ -377,17 +882,17 @@ is necessary; ReLU's cumulative iff holds for every β₂. The shipped hardsigmo
 ## 2026-10-29 — Muon limits need no pivot condition when ε0 > 0; with a vanishing gradient Gram, ε0 concentrates the output only slowly
 
 The frozen route carries over to Muon: its Newton–Schulz core is continuous in the moments where the normaliser is
-(`Muon/Cont.lean`), so the batch and B = 1 Muon programs are mean-square stable at their limit moments and their
-outputs and trained averages converge for any inputs (rank, B > d, repeats, non-injective act such as silu) under
-act, act', ℓ' Lipschitz, act' bounded and ε0 > 0 or τ*_w > 0 (at ε0 = 0, τ*_w > 0 is proved only under `muon_batch_pivots` /
-`muon_mlp_t_steps_pivots`) (`muon_batch_limit`, `muon_mlp_t_steps_limit`,
-`muon_mlp_trained_averages`). The alternative is needed: with squared loss and target 0, τ*_0 = 0 and at ε0 = 0 the
-shipped run's f_1 keeps a random sign across seeds (|f_1| > 0.1, rms not shrinking from n = 256 to 1024). ε0 > 0 is
-a limit statement only: Newton–Schulz amplifies small singular values up to a^ks ≈ 485× before ε0/√n dominates, so
-f_1 ≈ ±0.16 at ε0 = 0.05 and ±0.2 at ε0 = 1 still at n = 4096; only ε0 = 30 concentrates at these widths
-(`test_tau_condition_is_needed_at_eps0_zero`). Heuristic reading: concentration needs ε0/√n above the scale of the
-gradient's fluctuation, so at a degenerate limit gradient the shipped ε0 does not make finite-width Muon
-deterministic.
+(`Muon/Cont.lean`), so the batch and B = 1 Muon programs are mean-square stable at their limit moments and their outputs
+and trained averages converge for any inputs (rank, B > d, repeats, non-injective act such as silu) under act, act', ℓ'
+Lipschitz, act' bounded and ε0 > 0 or τ*_w > 0 (at ε0 = 0, τ*_w > 0 is proved only under `muon_batch_pivots` /
+`muon_mlp_t_steps_pivots`) (`muon_batch_limit`, `muon_mlp_t_steps_limit`, `muon_mlp_trained_averages`). The alternative cannot be dropped in general: with squared loss and target 0, τ*_0 = 0 and
+at ε0 = 0 the shipped run's f_1 keeps a random sign across seeds (|f_1| > 0.1, rms 0.28 → 0.31 from n = 128 to 1024 at
+the proved witness μ = 0, act = id, η = 0). ε0 > 0 is a limit statement only: Newton–Schulz amplifies small singular
+values up to a^ks ≈ 485× before ε0/√n dominates, so f_1 ≈ ±0.16 at ε0 = 0.05 and ±0.2 at ε0 = 1 still at n = 4096; only
+ε0 = 1000 concentrates at these widths (rms f_1 0.063 → 0.029 from n = 128 to 1024; ε0 = 30 and 100 are partly
+saturated, 300 sits at a cancellation; `test_tau_condition_is_needed_at_eps0_zero`). Heuristic reading: concentration
+needs ε0/√n above the scale of the gradient's fluctuation, so at a degenerate limit gradient the shipped ε0 does not
+make finite-width Muon deterministic.
 
 ## 2026-10-29 — Adam limits need no rank stability: compare with the frozen ideal program
 

@@ -489,7 +489,7 @@ def _readout_change(name, ratios, seeds, base, vocab_in, positions, loss_at_last
         torch.manual_seed(seed)
         tokens = torch.randint(0, vocab_in, (1, positions))
         model = GraphModel(d.graph, d, parameterize(d, optimizer), Shape(base, ratios, {"stream": 2} if positions > 1 else {}))
-        opt = EngineOptimizer(param_groups(model, 1e-2, 1e-12, optimizer=optimizer))
+        opt = EngineOptimizer(param_groups(model, 1e-2, 1e-12, optimizer=optimizer, base_betas=(0.9, 0.99)))
         (logits,), rec = model(tokens, record=True)
         y = torch.randint(0, logits.shape[-1], (1,))
         loss = F.cross_entropy(logits[:, -1] if loss_at_last else logits[0], y)

@@ -9,12 +9,13 @@ from tools.lean_import_graph import import_graph, reverse_dependents
 
 FORMAL = Path(__file__).parents[1] / "formal"
 # Rebuild sizes (the module and its transitive importers), rounded up to the next ten. After the 2026-10-14 split;
-# before it: 347 (Generated.Norm), 228 (Rules.Model), 229 (the claim table), 432 (Ops.Norm). Ops.Norm is 173 with every
-# claim about the executed norm (attention-ball VJP bounds, NormAdam, certificates, the four-channel stream);
-# Rules.Model / Rules.Forward are 74 / 92 since the trained-claim statements read the model's evaluation (`EvaluatesTo`).
+# before it: 347 (Generated.Norm), 228 (Rules.Model), 229 (the claim table), 432 (Ops.Norm). Ops.Norm is 202 with
+# every claim about the executed norm (attention-ball VJP bounds, NormAdam, certificates, the four-channel stream, the
+# pre-norm transformer, DepthRay); Rules.Model / Rules.Forward are 74 / 92 since the trained-claim statements read the
+# model's evaluation (`EvaluatesTo`).
 BUDGETS = {"TensorEngine.Rules.Model": 80, "TensorEngine.Rules.Forward": 100, "TensorEngine.Rules.Delta": 90,
-           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 180}
-GENERATED_BUDGET = 120
+           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
+GENERATED_BUDGET = 130
 
 
 def test_transitive_reverse_dependents(tmp_path: Path):

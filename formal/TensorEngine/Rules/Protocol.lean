@@ -74,7 +74,8 @@
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
      vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), uru (the names whose update rank cap is
      the sentinel `USES_RANK`, `name|name`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
-     `_` None), bm (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty).
+     `_` None), ca (coherent_averages: the output names of the averages read coherent, `name|name`, `-` empty), bm
+     (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
 import TensorEngine.Rules.AttnHeadDim
@@ -177,6 +178,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let usesRank := if uru == "-" then [] else uru.splitOn "|"
   let ic := str f "ic" "_"
   let initCoherent := if ic == "_" then none else if ic == "-" then some [] else some (ic.splitOn "|")
+  let ca := str f "ca" "-"
+  let coherentAverages := if ca == "-" then [] else ca.splitOn "|"
   let dt := str f "dt" "-"
   let depthTied := if dt == "-" then [] else dt.splitOn "|"
   let cc := str f "cc" "_"
@@ -190,7 +193,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, depthTied, copyCommon,
+           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, coherentAverages, depthTied, copyCommon,
            broadcastMeans }
 
 def opInfo (f : Fields) : Except String OpInfo := do

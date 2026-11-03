@@ -91,16 +91,16 @@ def act_gaussian_moments_identity : Prop :=
     1 / 4 ≤ ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
     ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ 1
 
-/-- The activations as executed (`Ops.relu`, `Ops.tanhAct`, `Ops.sigmoid`, `Ops.silu`, `Ops.gelu`) are Lipschitz: |act(a) - act(b)| <= c |a - b| with c = 1, 1, 1/4, 3/2, 5/4 (the same constants as the derivative bounds of `act_backward`; the true Lipschitz constants of silu and gelu are about 1.1 and 1.13). Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries (for sigmoid the constant 1/4 is the maximum of act', at x = 0).
-    Used by: rules.delta (act: the change of the output is bounded by the change of the input).
+/-- The activations as executed (`Ops.relu`, `Ops.tanhAct`, `Ops.sigmoid`, `Ops.silu`, `Ops.gelu`) are Lipschitz: |act(a) - act(b)| <= c |a - b| with c = 1, 1, 1/4, 3/2, 5/4 (the claim's constants, one per activation; the same as the derivative bounds of `act_backward`; the true Lipschitz constants of silu and gelu are about 1.1 and 1.13). Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries (for sigmoid the constant 1/4 is the maximum of act', at x = 0).
+    Used by: rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the Lipschitz constant L that min_width gives mlp_init_rate).
     Read by (generated): primitives.act.Act.rule_set.delta. -/
 def act_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (x d : Fin n → ℝ),
-    Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ Ops.meanSquare n d ∧
-    Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) ≤ Ops.meanSquare n d ∧
-    Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) ≤ (1 / 4) ^ 2 * Ops.meanSquare n d ∧
-    Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ (3 / 2) ^ 2 * Ops.meanSquare n d ∧
-    Ops.meanSquare n (fun i => Ops.gelu (x i + d i) - Ops.gelu (x i)) ≤ (5 / 4) ^ 2 * Ops.meanSquare n d
+    Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
+    Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
+    Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) ≤ ((1 : ℝ) / 4) ^ 2 * Ops.meanSquare n d ∧
+    Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ ((3 : ℝ) / 2) ^ 2 * Ops.meanSquare n d ∧
+    Ops.meanSquare n (fun i => Ops.gelu (x i + d i) - Ops.gelu (x i)) ≤ ((5 : ℝ) / 4) ^ 2 * Ops.meanSquare n d
 
 /-- Exponent reading of `act_lipschitz_identity` (coefficients generated from the engine). -/
 def act_lipschitz_scaling : Prop :=

@@ -384,6 +384,7 @@ class Or(Cond):
 
 
 TRAINING = str_eq(Str("gradient_scale"), "training")     # the gradients are read at their trained scale
+COHERENT_AVERAGE = Flag("coherent_average")     # the op's average adds aligned at init (`rules.average_coherence`)
 
 
 def param_part(name: str) -> Expr:
@@ -482,10 +483,11 @@ def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:
     return RuleSet(name, forward=X, delta=DX, backward=(G,), forward_homogeneity=forward_homogeneity)
 
 
-def linear_reduction(name: str, size) -> RuleSet:
+def linear_reduction(name: str, size, coherent: Cond | None = None) -> RuleSet:
     """The rules of a fixed sum over ``size`` coordinates times the multiplier (claims.EQUICORRELATED_SUM): independent at
-    init, aligned in a change."""
-    return RuleSet(name, forward=Sum(X, SumGains(size, "independent"), K),
+    init (aligned where ``coherent`` holds), aligned in a change."""
+    init = Sum(X, SumGains(size, "independent"), K)
+    return RuleSet(name, forward=init if coherent is None else If(coherent, Sum(X, SumGains(size, "aligned"), K), init),
                    delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
 
 

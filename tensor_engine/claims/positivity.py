@@ -1071,6 +1071,14 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('feature_reduce', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain'):
         'upper_only: the coherent count n rests on trained changes aligning across the reduced coordinates',
     ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
+    # ----- feature softmax -----
+    ('feature_softmax', 'forward', 'block_softmax_weights', 0, '1'): 'lower: block_softmax_weights',
+    ('feature_softmax', 'delta', 'block_softmax_derivative', 0, 'dx0'):
+        ('upper_only: attained at constant logits for a change not concentrated on its mean, and for spread weights, '
+         'but a sharp softmax gives dp -> 0 (and a change constant along the dim cancels)'),
+    ('feature_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'):
+        ('upper_only: attained at constant logits for a gradient not concentrated on its mean, and for spread '
+         'weights, but a sharp softmax gives a vanishing logit gradient'),
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): 'lower: normalized_residual_forward_lower',
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
@@ -1141,6 +1149,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: the output is exactly zero, so the source's exponent is a finite upper bound that is never "
          "attained (exponents hold no additive zero)"),
 }
+# a score bias runs the bias's rules (`primitives.score_bias`): its terms attain alike
+ATTAINS.update({("score_bias", *key[1:]): how for key, how in list(ATTAINS.items()) if key[0] == "bias"})
 
 ATTAIN_KINDS = ("exact", "lower", "upper_only")
 

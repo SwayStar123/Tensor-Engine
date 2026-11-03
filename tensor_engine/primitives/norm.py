@@ -5,16 +5,16 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import rulelang, rules
+from .. import lineage, provenance, rulelang, rules
 from ..assumptions import LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
-from ..exponents import mono_max
+from ..exponents import ONE, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
-from ..lipschitz import OpBound, const, feature_axes, no_rule, normaliser, trailing
-from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str,
-                        Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
-from .base import SCALE, Primitive, mapped_parameter, passes
+from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
+from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
+                        Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
+from .base import PARAM, SCALE, Dependence, OwnGains, Primitive, mapped_parameter, passes, rescaled
 
 
 def _per_statistic(op, t, reduce):
@@ -154,8 +154,9 @@ class Norm(Primitive):
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
 
-    def homogeneous(self, op):
-        return ("param",) if op.param is not None else ()  # degree 0 in x; its gain scales it
+    def rescaling(self, op):
+        # degree 0 in x while the normalising moment dominates eps; its gain scales it
+        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE,)})
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the gain multiplies the normalised entries
@@ -163,8 +164,34 @@ class Norm(Primitive):
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0] - fwd[op.inputs[0]] + fwd[op.output]          # divides by its input's scale
+    def dependence(self, op):
+        # the gain's RMS by construction, eps's attenuation reading the centred moment as of uncorrelated entries; a
+        # layer norm passes its input's cross-position correlation, which centring changes
+        # (LAYER_NORM_UNCORRELATED, stated)
+        return Dependence()
+
+    def lineage(self, op, ins, sweep):
+        # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
+        # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them
+        if _feature_group(op) == "fixed":
+            return lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
+        read = super().lineage(op, ins, sweep)
+        return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
+
+    def law(self, op, ins, sweep):
+        # its mean square over a feature group is fixed at every position; over a growing one a Gaussian stays one (its
+        # statistic a law-of-large-numbers constant)
+        group = _feature_group(op)
+        return None if group is None else "gaussian" if group == "growing" and ins[0] == "gaussian" else "steady"
+
+    def own_gains(self, op):
+        # divides by its input's scale, times its gain's sign; a statistic over a growing count of trailing features
+        # concentrates, so the coefficient is deterministic
+        over = op.attrs["over"]
+        exact = _feature_group(op) == "growing" and over.axes is None and over.groups == 1
+        return OwnGains(lambda xs, y, a: (a.mul(a.div(y, xs[0]), a.sign(a.param(op)) if op.param else a.one),),
+                        None if exact else "its statistic does not concentrate (not one over a growing count of "
+                                           "its trailing features)")
 
     # ----- structural zeros: eps > 0, so a zero input gives a zero output and a finite Jacobian -------------------
     def forward_zero(self, op, z, pz):
@@ -235,10 +262,10 @@ class Norm(Primitive):
         # (its groups are feature entries of one slot: the reduction holds no count); an l2 norm's output has unit l2
         # norm per group, so RMS sqrt(groups / n) over the slot's n features
         over = op.attrs["over"]
-        unit = math.sqrt(over.groups / ctx.numel(over.extents)) if op.attrs["norm_kind"] == "l2" else 1.0
+        unit = (over.groups / extent(ctx, over.extents)) ** 0.5 if op.attrs["norm_kind"] == "l2" else UNIT_BOUND
         g = const(1.0) if weight is None else weight
         return OpBound(("rms",), (c * g * normaliser(op, _eps(op, ctx)),), c * g * unit,
-                       weight=None if weight is None else const(c * unit))
+                       weight=None if weight is None else c * unit)
 
     def normalised_rms(self, op, xs, w, ctx):
         def mean(t, axes):
@@ -383,3 +410,11 @@ def reduction_count(op, ctx) -> int:
     over = op.attrs["over"]
     return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups \
         * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))
+
+
+def _feature_group(op) -> str | None:
+    """Whether the norm's statistic is over a "fixed" or "growing" group of feature coordinates (None: other axes)."""
+    over = op.attrs["over"]
+    if not all(isinstance(extent, Dim) for extent in over.extents):
+        return None
+    return "fixed" if over.size == ONE else "growing" if provenance.grows(over.extents) else None

@@ -13,8 +13,6 @@ import TensorEngine.Proofs.Programs.InProb.Outer
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamBatch
@@ -186,7 +184,7 @@ lemma pairP_sub_right (hB : 0 < c.B) (t : ℕ) (a b : Fin t → Fin c.B → Fin 
 
 section RegSec
 
-variable (hc : Reg c)
+variable (hc : RegA c)
 include hc
 
 lemma regular_QF (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QF c t) B L := by
@@ -232,14 +230,14 @@ variable {t b : ℕ} (u z : ℕ → ℝ) (s : Fin t) (b' : Fin c.B)
 lemma rowF_iA : rowF c t b u z (iA c.B t s b') = dd c u z s b' := by
   have := slot_lt (B := c.B) (r := s) (t := t) (b := b') s.isLt b'.isLt
   unfold rowF iA
-  simp only [this, if_true, slot_div b'.isLt, slot_mod b'.isLt]
+  simp only [this, ite_true, slot_div b'.isLt, slot_mod b'.isLt]
 
 lemma rowF_iB : rowF c t b u z (iB c.B t s b') = x1 c u z s b' := by
   have := slot_lt (B := c.B) (r := s) (t := t) (b := b') s.isLt b'.isLt
   unfold rowF iB
   have h1 : ¬ (t * c.B + (s * c.B + b') < t * c.B) := by omega
   have h2 : t * c.B + (s * c.B + b') < t * c.B + t * c.B := by omega
-  simp only [h1, h2, if_false, if_true, show t * c.B + (s * c.B + b') - t * c.B = s * c.B + b' by omega,
+  simp only [h1, h2, ite_false, ite_true, show t * c.B + (s * c.B + b') - t * c.B = s * c.B + b' by omega,
     slot_div b'.isLt, slot_mod b'.isLt]
 
 lemma rowF_iC : rowF c t b u z (iC c.B t) = x1 c u z t b := by
@@ -249,14 +247,14 @@ lemma rowF_iC : rowF c t b u z (iC c.B t) = x1 c u z t b := by
 lemma rowG_iA : rowG c t b u z (iA c.B t s b') = dd c u z s b' := by
   have := slot_lt (B := c.B) (r := s) (t := t) (b := b') s.isLt b'.isLt
   unfold rowG iA
-  simp only [this, if_true, slot_div b'.isLt, slot_mod b'.isLt]
+  simp only [this, ite_true, slot_div b'.isLt, slot_mod b'.isLt]
 
 lemma rowG_iB : rowG c t b u z (iB c.B t s b') = x1 c u z s b' := by
   have := slot_lt (B := c.B) (r := s) (t := t) (b := b') s.isLt b'.isLt
   unfold rowG iB
   have h1 : ¬ (t * c.B + (s * c.B + b') < t * c.B) := by omega
   have h2 : t * c.B + (s * c.B + b') < t * c.B + t * c.B := by omega
-  simp only [h1, h2, if_false, if_true, show t * c.B + (s * c.B + b') - t * c.B = s * c.B + b' by omega,
+  simp only [h1, h2, ite_false, ite_true, show t * c.B + (s * c.B + b') - t * c.B = s * c.B + b' by omega,
     slot_div b'.isLt, slot_mod b'.isLt]
 
 lemma rowG_iC : rowG c t b u z (iC c.B t) = dd c u z t b := by
@@ -300,40 +298,5 @@ lemma pairP_swap (t : ℕ) (a b : Fin t → Fin c.B → Fin (t * c.B + t * c.B +
   funext s
   congr 1
   exact sum_congr rfl fun b' _ => mul_comm _ _
-
-/-! ### Rows with pseudo-Lipschitz coordinates -/
-
-section PlRow
-
-variable (hc : Reg c) {m : ℕ} {U Zs : (Fin m → ℝ) → ℕ → ℝ} (hU : ∀ b, Plx fun v => U v b)
-  (hZ : ∀ e, Plx fun v => Zs v e)
-include hc hU hZ
-
-lemma plx_rowF (t b : ℕ) (e : Fin (t * c.B + t * c.B + 1)) : Plx fun v => rowF c t b (U v) (Zs v) e := by
-  unfold rowF
-  have hbB := bOf_lt c.Bpos (e : ℕ)
-  by_cases h1 : (e : ℕ) < t * c.B
-  · simp only [if_pos h1]
-    exact plx_dd hc hU (E := eO c.B ((e : ℕ) / c.B) ((e : ℕ) % c.B) + 1) (fun e' _ => hZ e') (Nat.mod_lt _ c.Bpos) (by omega)
-  simp only [if_neg h1]
-  by_cases h2 : (e : ℕ) < t * c.B + t * c.B
-  · simp only [if_pos h2]
-    exact plx_x1 hc hU (E := 3 * ((((e : ℕ) - t * c.B) / c.B) * c.B)) (fun e' _ => hZ e') _ le_rfl
-  simp only [if_neg h2]
-  exact plx_x1 hc hU (E := 3 * (t * c.B)) (fun e' _ => hZ e') _ le_rfl
-
-lemma plx_rowG (t b : ℕ) (hb : b < c.B) (e : Fin (t * c.B + t * c.B + 1)) : Plx fun v => rowG c t b (U v) (Zs v) e := by
-  unfold rowG
-  by_cases h1 : (e : ℕ) < t * c.B
-  · simp only [if_pos h1]
-    exact plx_dd hc hU (E := eO c.B ((e : ℕ) / c.B) ((e : ℕ) % c.B) + 1) (fun e' _ => hZ e') (Nat.mod_lt _ c.Bpos) (by omega)
-  simp only [if_neg h1]
-  by_cases h2 : (e : ℕ) < t * c.B + t * c.B
-  · simp only [if_pos h2]
-    exact plx_x1 hc hU (E := 3 * ((((e : ℕ) - t * c.B) / c.B) * c.B)) (fun e' _ => hZ e') _ le_rfl
-  simp only [if_neg h2]
-  exact plx_dd hc hU (E := eO c.B t b + 1) (fun e' _ => hZ e') hb (by omega)
-
-end PlRow
 
 end TensorEngine.Programs.AdamBatch

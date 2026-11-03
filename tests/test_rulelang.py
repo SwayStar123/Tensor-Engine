@@ -54,8 +54,8 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
 
 
 # every kind's primitive runs a generated rule, per direction (param_activation: the kinds with a parameter)
-_PARAMS = {"bias", "depth_read", "gain", "grouped", "lerp", "linear", "norm", "pool", "residual", "shortconv",
-           "sink_softmax"}
+_PARAMS = {"bias", "depth_read", "gain", "grouped", "lerp", "linear", "norm", "pool", "residual", "score_bias",
+           "shortconv", "sink_softmax"}
 PORTED = {d: _PARAMS if d == "param_activation" else set(PRIMITIVES) for d in LEAN_RULES}
 
 
@@ -77,7 +77,8 @@ def test_docs_state_the_single_source_count():
     root = TARGET.parents[3]
     ported = len(set().union(*(set(kinds) for kinds in dispatch().values())))
     count = rf"{ported} of (?:the )?{len(PRIMITIVES)}"
-    for path in (root / "README.md", root / "docs/formalization.md", root / "docs/done.md", root / "docs/todo.md"):
+    # not done.md: its dated entries keep the counts of their day
+    for path in (root / "README.md", root / "docs/formalization.md", root / "docs/todo.md"):
         assert re.search(count, path.read_text(encoding="utf-8")), f"stale single-source count in {path}"
 
 # ----- the evaluator --------------------------------------------------------------------------------------------------

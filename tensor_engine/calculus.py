@@ -5,7 +5,9 @@ O(1) examples produces; Qiu et al. 2025, "Hyperparameter transfer enables consis
 matrix-preconditioned optimizers"), each primitive says
   * ``entry``: the entry scale of Q(G) (one unit of lr), from which lr = (stored update size) - entry;
   * ``eps``: the scale of the quantity its damping is added to (damping must track it);
-  * ``structure``: how Q(G) acts on inputs (`rules.update_gains`), which the derivation uses.
+  * ``structure``: how Q(G) acts on inputs (`rules.update_gains`), which the derivation uses;
+  * ``keeps_sign``: whether the first step on one sample's rank-one gradient has the sign of -G entry by entry (the
+    readout-coherence sign argument, `provenance.coherent_readouts`).
 Exponents throughout; ||G||_F = g + (fan_in + fan_out)/2, and Shampoo's eigenvalue lambda = ||G||_F^2.
 Momentum and EMAs change no exponents.
 
@@ -29,16 +31,24 @@ from typing import TYPE_CHECKING, Callable
 
 from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
                           Stated, Structure)
-from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
-                     KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, NEWTON_SCHULZ_BAND,
-                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING,
-                     ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE, WEIGHT_DECAY_EQUILIBRIUM)
+from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
+                     ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_EMA_LINEAR_RESPONSE,
+                     ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EXECUTED_TIE,
+                     ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_COLUMN_SUMS,
+                     ADAM_SDE_LIMIT_DECAY, ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_LINEAR_RESPONSE_UNIFORM,
+                     ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
+                     ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE,
+                     GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
+                     NEWTON_SCHULZ_BAND, ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
+                     ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
+                     WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
+from .unit_ball import UnitBall
 
 if TYPE_CHECKING:
     import numpy as np
@@ -64,7 +74,7 @@ class Optimizer:
         """The transform this parameter's updates run."""
         raise NotImplementedError
 
-    def manifold_for(self, param, geometry: ParamGeometry) -> Manifold | None:
+    def manifold_for(self, param, geometry: ParamGeometry) -> Constraint | None:
         """The manifold this parameter is kept on (None: unconstrained)."""
         return None
 
@@ -139,7 +149,12 @@ class Optimizer:
 
     def capture_kept(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's executed step is its transform's, which a certified capture describes (not where a
-        manifold adds to it, `Manifold.keeps_row_space`)."""
+        constraint changes it, `Constraint.keeps_row_space`)."""
+        return True
+
+    def keeps_damping(self, param, geometry: ParamGeometry) -> bool:
+        """Whether this parameter's executed step keeps its transform's damping (not where a constraint drops it,
+        `Constraint.undamped`)."""
         return True
 
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
@@ -149,7 +164,7 @@ class Optimizer:
         assumptions = transform.assumptions_for(first_update)
         if not kept:
             assumptions = uncertified_capture(assumptions)
-        if transform.needs_attained_step(kept):
+        if transform.needs_attained_step(kept) and self.keeps_damping(param, geometry):
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
         degree, damping = self.noise_powers(param, geometry)
         if degree > 0:      # the gradient peak sizes a step growing with it (`lr`)
@@ -196,7 +211,7 @@ class DecayRadius(Choice):
 
 class StepForm(Choice):
     """A closed form of the executed step that first-step readings take (`Transform.step_form`): the coefficient
-    certificates' first update, the noise probe's fixed diagonal metric (`probes`)."""
+    certificates' first update, the noise probe's fixed diagonal metric (`probes`). The innovation claims key on ADAM."""
     SGD = "sgd"         # the filtered gradient itself (a Euclidean metric)
     ADAM = "adam"       # per entry m / (sqrt(v) + eps): sign(G) at step 1 at small eps (a diagonal metric)
     MUON = "muon"       # Newton-Schulz of the filtered gradient
@@ -266,6 +281,16 @@ _TRANSFORMS: list[type] = []      # every Transform subclass, in definition orde
 
 
 @dataclasses.dataclass(frozen=True)
+class ResponseScope:
+    """What a transform's ``response_claims`` prove and leave open, in the words `sde.schedule` states them in."""
+    proved: str     # what the claims prove, with the hypotheses it holds under
+    gaps: str       # what only papers prove, and what stays assumed
+    window: str     # the condition on the betas under which they hold uniformly over the window
+    window_why: str  # what the condition is for: the claim constant that needs it, and what does not
+    window_holds: Callable[[tuple[float, float]], bool]
+
+
+@dataclasses.dataclass(frozen=True)
 class TransformRuleData:
     """The fully resolved transform and manifold data used by the duration rule."""
     transform: "Transform"
@@ -276,6 +301,9 @@ class TransformRuleData:
     stationary_response_degree: int | None
     entrywise: bool
     memory_clocks: MemoryClocks | None = None
+    centring_claims: tuple = ()
+    response_claims: tuple = ()
+    response_scope: ResponseScope | None = None
 
     def momentum_filter(self, betas):
         return self.transform.momentum_filter(betas)
@@ -300,6 +328,9 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output_hom
         stationary_response_degree=(None if normalised_after_filter else transform.stationary_response_degree),
         entrywise=transform.entrywise and not normalised_after_filter,
         memory_clocks=memory_clocks,
+        centring_claims=() if normalised_after_filter else transform.centring_claims,
+        response_claims=() if normalised_after_filter else transform.response_claims,
+        response_scope=None if normalised_after_filter else transform.response_scope,
     )
 
 
@@ -309,6 +340,7 @@ class Transform:
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
+    uses = ()               # (ParamNorm, ...): the uses' norms a step in their max is taken in (`dual.Dual`)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
     # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
@@ -325,6 +357,13 @@ class Transform:
     damping_homogeneity = None
     # Declared gradient degree used by the stated centred fixed-memory response law; None means undeclared.
     stationary_response_degree = None
+    # Claims proving the executed step has zero mean under independent sign-symmetric gradient innovations (centring),
+    # and the pieces of its fixed-memory response under iid Gaussian ones with a frozen parameter: derivative,
+    # remainder, covariance bounds and the tie to the executed op; `response_scope` says what they leave open. Empty:
+    # not proved.
+    centring_claims: tuple = ()
+    response_claims: tuple = ()
+    response_scope: ResponseScope | None = None
     # the executed update's rows stay in the row space of its filtered gradient (`capture.py`'s rules A and B need it)
     keeps_row_space = False
     step_form: StepForm | None = None    # its step's closed form, if it is one of `StepForm`'s
@@ -336,6 +375,12 @@ class Transform:
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         _TRANSFORMS.append(cls)
+
+    @property
+    def keeps_sign(self) -> bool:
+        """Its first step on one sample's (rank-one) gradient has, entry by entry, the sign of -G (zero where G is):
+        a positive multiple of G or Sign(G) has; a positive diagonal or block rescaling of one also has (overrides)."""
+        return self.one_use_direction is not None
 
     def needs_attained_step(self, capture_kept: bool = True) -> bool:
         """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) and none of its
@@ -389,6 +434,15 @@ class Transform:
         ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's; ``weight``: the stored (rows, cols)
         matrix the step updates (read by a weight-relative step, `relative.Relative`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
+
+    def unit_ball(self) -> UnitBall | None:
+        """The ball whose maximiser of <u, A> (its LMO) this direction is, applied to the filtered gradient u
+        (`filtered`): what a tangent step (`ManifoldStep.TANGENT`) maximises over. None: the direction is no LMO."""
+        return None
+
+    def filtered(self, g, state: dict, betas):
+        """The momentum-filtered gradient its LMO acts on (a transform with a `unit_ball`), updating ``state``."""
+        raise NotImplementedError(f"transform {self}: no filtered gradient (no unit ball)")
 
     def limit_rule(self):
         """Its update in the infinite-width limit (`tp.limits.LimitRule`)."""
@@ -496,8 +550,8 @@ class Wrapper(Transform):
     # its executed step is the inner's map on the inner's own input (the gradient, or Corrected's linear filter of it)
     # times a positive scalar that is fixed wherever the inner's rows are (a shape constant, the inner step's own RMS,
     # RMS(W) under `RELATIVE_WEIGHT_SCALE`): the inner's rows in the row space of that input, which is this step's
-    # filtered gradient, its unit rows and its one-use direction carry over (`keeps_row_space`, `unit_rows`,
-    # `one_use_direction`)
+    # filtered gradient, its unit rows, its one-use direction and its signs carry over (`keeps_row_space`, `unit_rows`,
+    # `one_use_direction`, `keeps_sign`)
     scalar_multiple = False
 
     executable = _inner("executable")
@@ -547,6 +601,11 @@ class Wrapper(Transform):
     def one_use_direction(self):
         return self.inner.one_use_direction if self.scalar_multiple else None
 
+    @property
+    def keeps_sign(self):
+        # a weight-relative scale vanishes with RMS(W), but a step from a zero init is undetermined (`_weight_scale`)
+        return self.scalar_multiple and self.inner.keeps_sign
+
     def needs_attained_step(self, capture_kept=True):
         """The inner's need, discharged only by its own assumptions (an inner's entailing assumption is about the
         inner's step: a graft part's covers that part only)."""
@@ -570,6 +629,10 @@ class Wrapper(Transform):
     def _inner_step(self, g, state, t, betas, eps, weight):
         self._executed()
         return self.inner.execute(g, state.setdefault("inner", {}), t, betas, eps, weight=weight)
+
+    def filtered(self, g, state, betas):
+        """The inner's, on the inner's state (`_inner_step`)."""
+        return self.inner.filtered(g, state.setdefault("inner", {}), betas)
 
 
 SGD_PEAK = Stated(
@@ -707,6 +770,12 @@ class SecondMoment(Choice):
         return self is not SecondMoment.BLOCK
 
     @property
+    def squares_mean(self) -> bool:
+        """Whether V is the EMA of a mean of squared gradients (one entry's, a row's or a column's), so one entry's step
+        is Σ a g / (√(Σ c g²) + eps) over its block's window (the AdamSde claims' form; not the factored ratio)."""
+        return self in (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)
+
+    @property
     def published_power(self) -> int:
         """Where its paper puts eps: on g^2 (2, Adafactor's eps1) or on sqrt(V) (1)."""
         return 2 if self is SecondMoment.FACTORED else 1
@@ -776,6 +845,29 @@ class SecondMoment(Choice):
         return self is SecondMoment.ROWS and not law.matrix
 
 
+def _second_moment_memory_positive(betas) -> bool:
+    return 0 < betas[1] < 1
+
+
+ADAM_RESPONSE_SCOPE = ResponseScope(
+    proved="centring, R'(0) = J with two-sided bounds, the r^2 remainder and the integrated covariance at r = 0 "
+           "within two-sided bounds, and, for every memory class (any beta clocks with beta2 >= bmin > 0), the "
+           "horizon increment's drift and diffusion of order sqrt(K) and K, so lr ~ (B/D)^(1/2), and decay ~ B/D for a "
+           "fixed retention over the horizon (the trajectory-matching convention), with explicit bounds for K >= phi^2 "
+           "(thresholds in docs/formalization.md; Theta only, no limit constants), all at a frozen parameter with "
+           "the weak force f/s = phi/sqrt(K) of K executed steps and eps = e s co-scaled with the noise s",
+    gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the sharp (1 - beta2) log N regime (C5, and its "
+         "block converse C6), the Var M_K asymptotics beyond Theta(K) (D3). Not derived: the beta-clock exponents (no "
+         "claim derives 1 - beta ~ B/D; the frozen model is indifferent to the clocks, they come from the memory "
+         "class), the moving-parameter SDE limit (Lean proves the frozen-parameter horizon increment, so the joint "
+         "limit stays assumed), non-Gaussian innovations.",
+    window="beta2 > 0",
+    window_why="the horizon result uses adam_sde_ema_linear_response_efree from step 7 (steps 1-6 bounded "
+               "pathwise, |u_t| <= sqrt(Lambda_t), Lambda^2 <= 6/bmin^5), uniform in t and K when beta2(K) >= bmin "
+               "across scales (constant betas: automatic), with no condition on beta1",
+    window_holds=_second_moment_memory_positive)
+
+
 @dataclass(frozen=True)
 class Elementwise(Transform):
     """The Adam family: Q(G) = m_hat / (sqrt(V_hat) + eps), every entry normalised by a running second moment, so
@@ -793,6 +885,7 @@ class Elementwise(Transform):
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
     structure = Structure.SIGN
+    keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
     def __post_init__(self):
         memory = MemoryClass.SLOW if self.memory_class is None and self.damped else self.memory_class
@@ -837,6 +930,33 @@ class Elementwise(Transform):
     @property
     def damping_homogeneity(self):
         return (0, self.power) if self.damped else None
+
+    @property
+    def centring_claims(self):
+        # one coordinate's step Σ a g / (√(Σ c g²) + ε) over its window (whatever eps > 0): per entry, reaching the
+        # executed op through the tie; a row or column block is the same form at zero mean, its other entries'
+        # innovations in V with a = 0 and their own sign-symmetric laws (the centring claim takes independent,
+        # not identical, laws; tests/test_adam_sde_variants.py ties the executed step); not factored, not eps on g²
+        if self.step_form is StepForm.ADAM:
+            return ADAM_SDE_EXECUTED_TIE, ADAM_SDE_CENTRING
+        return (ADAM_SDE_CENTRING,) if self.damped and self.power == 1 and self.moment.squares_mean else ()
+
+    @property
+    def response_claims(self):
+        # per entry only: a block's response to its entry's own mean shifts part of V (no directional claim yet)
+        if self.step_form is not StepForm.ADAM:
+            return ()
+        return self.centring_claims + (
+            ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SUSCEPTIBILITY_BOUNDS,
+            ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_NEG_MOMENT, ADAM_SDE_LINEAR_RESPONSE_UNIFORM,
+            ADAM_SDE_EMA_LINEAR_RESPONSE, ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_CROSS_COVARIANCE,
+            ADAM_SDE_VAR_M_LOWER, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE,
+            ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_LIMIT_COLUMN_SUMS, ADAM_SDE_LIMIT_CLASSES,
+            ADAM_SDE_LIMIT_DECAY)
+
+    @property
+    def response_scope(self):
+        return ADAM_RESPONSE_SCOPE if self.response_claims else None
 
     @property
     def normalises_after_filter(self):
@@ -944,14 +1064,24 @@ class Elementwise(Transform):
         if self.damped:
             numerator, divisor = self.moments(g, state, betas, eps)
             return numerator / divisor
-        self._resolved()
+        return torch.sign(self.filtered(g, state, betas))
+
+    def unit_ball(self):
+        """Lion's sign is the ℓ∞ ball's LMO; the Adam family (per entry, factored, per block) divides by a running
+        second moment: a preconditioner, not a norm."""
+        return None if self.damped else UnitBall("entries")
+
+    def filtered(self, g, state, betas):
+        """Lion's sign argument, b1 m + (1 - b1) g, then m <- b2 m + (1 - b2) g."""
+        if self.damped:
+            return super().filtered(g, state, betas)
         b1, b2 = betas
         if "m" not in state:
             self._new_state(g, state)
-        update = torch.sign(state["m"] * b1 + g * (1 - b1))
+        argument = state["m"] * b1 + g * (1 - b1)
         state["m"].mul_(b2).add_(g, alpha=1 - b2)
         _bias_correction(state, "m", b2)
-        return update
+        return argument
 
     def limit_rule(self):
         if not (self.damped and self.plain_step):
@@ -1197,7 +1327,14 @@ class Orthogonal(Transform):
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         from .newton_schulz import orthogonalise
-        return orthogonalise(self.form.step(g, state, self.momentum), eps=eps)
+        return orthogonalise(self.filtered(g, state, betas), eps=eps)
+
+    def unit_ball(self):
+        """U V^T is the spectral ball's LMO (exactly; Newton-Schulz approximates it)."""
+        return UnitBall("matrix")
+
+    def filtered(self, g, state, betas):
+        return self.form.step(g, state, self.momentum)
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
@@ -1297,6 +1434,7 @@ class Kronecker(Transform):
     spectral = True
     second_moment_normalised = True
     damping_homogeneity = (0, 2)
+    keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
 
     def __post_init__(self):
         try:
@@ -1683,6 +1821,10 @@ class Grafted(Transform):
         return self.direction.structure
 
     @property
+    def keeps_sign(self):
+        return self.direction.keeps_sign      # times the norm's positive scale
+
+    @property
     def cap(self):
         return self.direction.cap
 
@@ -1923,27 +2065,77 @@ class ManifoldPer(StrEnum):
 class ManifoldStep(StrEnum):
     NORMALIZED = "normalized"
     RAW = "raw"
+    TANGENT = "tangent"
 
 
-@dataclass(frozen=True)
-class Manifold:
-    """A matrix kept at a fixed radius (its init norm) and retracted after every step: the hypersphere.
+TANGENT_STEP = Stated(
+    "tangent step: undamped, unit norm, the transform's step size",
+    "The tangent step (`tangent`) is undamped by choice (eps None, noise powers (0, None)), so the gradient's tangent "
+    "part is assumed to stay above two floors: the projection's rounding (`tangent.Normal.rounding`, modelled, not "
+    "derived; below it the step is zero) and the gradient's own dtype rounding (not covered: below it the step is a "
+    "unit step in its rounding's direction). It has norm <= 1 in the governing ball after `within_uses` and is optimal to the relative gap `tangent_gap` (in a "
+    "max of uses' norms the governing use's, within max(1, C) / (1 - gap), `max_norm.within_uses`). The rules read its "
+    "entry scale and per-use output change as the transform's LMO step's: the normal space removes a bounded fraction "
+    "of its directions.")
 
-    ``per``: "matrix" (Frobenius sphere, HyperP) or "row" (every row a sphere, engine nGPT interpretation). Same exponents; it only
-    changes how the retraction is done (`torch_optim.EngineOptimizer`).
-    ``step``: "normalized" (the step is rescaled to lr * ||W||, so lr is a relative step, an angle:
-    lr = mu - sigma, HyperP) or "raw" (the transform's own step, then retraction: lr keeps its semantics, nGPT).
-    A sphere needs a radius: a zero-initialised matrix (e.g. LoRA's B) is not kept on it. Weight decay is redundant
-    on a sphere (it only reparameterises the lr). The damping inside the direction (Adam's sqrt(v) + eps, Muon's
-    ||G|| + eps) still tracks the stored gradient, so eps is the transform's."""
-    per: ManifoldPer = ManifoldPer.MATRIX
-    step: ManifoldStep = ManifoldStep.NORMALIZED
+
+def no_unit_ball(transform: Transform) -> str:
+    """Why a tangent step refuses ``transform`` (`Assignment`, `torch_optim.EngineOptimizer`)."""
+    return (f"a tangent step maximises over a norm ball, and {transform}'s direction is the LMO of no `UnitBall` "
+            "(`Transform.unit_ball` says why)")
+
+
+class Constraint:
+    """What a constraint set changes in its inner optimizer's rules: by default nothing (each hook returns
+    ``inner``)."""
+    per = ManifoldPer.MATRIX
+    step = ManifoldStep.RAW
     constraint = None           # `EngineOptimizer`'s group key: how the retraction goes beyond the sphere's
     fixed_radius = True         # the radius replaces weight decay and the second-moment normalisation
     caps_spectral_norm = False  # `Assignment.lr` checks the derived step fits under the init's spectral norm
-    # the retraction adds -(<W, U> / r^2) W to first order (Stiefel: -W sym(W^T U) / s^2), outside U's row space by a
-    # share no bound controls (docs/todo.md item 13)
+    # the step leaves the transform's row space by a share no bound controls (docs/todo.md item 13): a retraction adds
+    # -(<W, U> / r^2) W to first order (Stiefel: -W sym(W^T U) / s^2), a binding clip changes the singular values
     keeps_row_space = False
+    undamped = False            # its step drops the transform's damping (eps None): nothing to attain
+    assumes: tuple = ()
+
+    @staticmethod
+    def holds(param) -> bool:
+        """Whether the parameter can be kept on it: a matrix with a nonzero init."""
+        return param.is_matrix and not param.zero_init
+
+    def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
+        return inner_lr()
+
+    def eps(self, inner: Callable[[], Mono | None]) -> Mono | None:
+        return inner()
+
+    def noise_powers(self, e, p) -> tuple:
+        return e, p
+
+    def normalises_after_filter(self, inner: bool) -> bool:
+        return inner
+
+    def below_damping_degree(self, inner: int | None) -> int | None:
+        return inner
+
+    def damping_homogeneity(self, inner):
+        return inner
+
+
+@dataclass(frozen=True)
+class Manifold(Constraint):
+    """A matrix kept at a fixed radius (its init norm) and retracted after every step: the hypersphere.
+
+    ``per``: "matrix" (Frobenius sphere, HyperP) or "row" (every row a sphere, engine nGPT interpretation); same
+    exponents, only the retraction differs (`torch_optim.EngineOptimizer`). ``step``: "normalized" (rescaled to
+    lr * ||W||: lr is an angle, lr = mu - sigma, HyperP), "raw" (the transform's step: lr keeps its semantics, nGPT) or
+    "tangent" (steepest descent on the tangent space in the transform's norm, `tangent`: raw's lr, undamped, stated
+    `TANGENT_STEP`; only for a transform with a `Transform.unit_ball`; orders of magnitude over a raw step's cost, see
+    `tangent`). A zero-initialised matrix has no radius and is not kept on it; weight decay only reparameterises
+    the lr there; eps is the transform's (its damping tracks the stored gradient), none for a tangent step."""
+    per: ManifoldPer = ManifoldPer.MATRIX
+    step: ManifoldStep = ManifoldStep.NORMALIZED
 
     def __post_init__(self):
         try:
@@ -1956,28 +2148,35 @@ class Manifold:
     def description(self) -> str:
         return f"{self.per} sphere with {self.step} steps"
 
-    @staticmethod
-    def holds(param) -> bool:
-        """Whether the parameter can be kept on the sphere: a matrix with a nonzero init."""
-        return param.is_matrix and not param.zero_init
+    @property
+    def assumes(self) -> tuple:
+        return (TANGENT_STEP,) if self.step == "tangent" else ()
+
+    @property
+    def undamped(self) -> bool:
+        return self.step == "tangent"
 
     def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
-        """The lr on the sphere (``inner_lr``: the transform's own, for raw steps)."""
+        """The lr on the sphere (``inner_lr``: the transform's own, for raw and tangent steps)."""
         if r.sigma is None:
             raise ValueError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
         return r.mu - r.sigma if self.step == "normalized" else inner_lr()
 
+    def eps(self, inner):
+        return None if self.undamped else inner()
+
     def noise_powers(self, e, p) -> tuple:
-        """A normalised step is rescaled to lr * radius: its size no longer depends on the gradient."""
-        return (0 if self.step == "normalized" else e), p
+        """A normalised step's size no longer depends on the gradient; a tangent step is degree 0 and undamped."""
+        return {"normalized": (0, p), "raw": (e, p), "tangent": (0, None)}[self.step]
 
     def normalises_after_filter(self, inner: bool) -> bool:
-        """A normalised manifold rescales the filtered direction; a raw one preserves its transform."""
-        return self.step == "normalized" or inner
+        return self.step != "raw" or inner
 
     def below_damping_degree(self, inner: int | None) -> int | None:
-        """A normalised step is rescaled to lr * radius whatever its damping."""
-        return None if self.step == "normalized" else inner
+        return inner if self.step == "raw" else None
+
+    def damping_homogeneity(self, inner):
+        return None if self.undamped else inner
 
 
 def _check_spectral_cap(r, rank: Mono | None) -> None:
@@ -2003,7 +2202,9 @@ def _check_spectral_cap(r, rank: Mono | None) -> None:
 class Stiefel(Manifold):
     """A matrix whose singular values all equal s = ||W0||_F / sqrt(min(rows, cols)) from its init, retracted to
     s * polar(W) (U V^T of the SVD) after every step. A fixed-Frobenius-radius sphere further restricted, so rules
-    are the per-matrix sphere's; the init is projected onto it when `EngineOptimizer` adds the group."""
+    are the per-matrix sphere's; the init is projected onto it when `EngineOptimizer` adds the group. A "tangent" step
+    maximises over {A : W^T A + A^T W = 0} (wide: W A^T + A W^T = 0) in the transform's norm: Muon's is the spectral
+    one (steepest descent on the manifold, then the polar retraction)."""
     per: ManifoldPer = field(init=False, default=ManifoldPer.MATRIX)
     constraint = "stiefel"
     caps_spectral_norm = True
@@ -2014,45 +2215,35 @@ class Stiefel(Manifold):
 
 
 @dataclass(frozen=True)
-class SpectralBall:
+class SpectralBall(Constraint):
     """The ball ||W||_2 <= r of the matrix's init spectral norm, projected onto (singular values clipped at r) after
     every raw step. An inequality, not a radius: lr, noise powers, damping and weight decay are the inner optimizer's."""
-    per = ManifoldPer.MATRIX
-    step = ManifoldStep.RAW
     constraint = "spectral_ball"
     fixed_radius = False
     caps_spectral_norm = True
-    keeps_row_space = False     # a binding clip changes the singular values the step's rows add to
     description = "spectral-norm ball with raw steps"
-    holds = staticmethod(Manifold.holds)
-
-    def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
-        return inner_lr()
-
-    def noise_powers(self, e, p) -> tuple:
-        return e, p
-
-    def normalises_after_filter(self, inner: bool) -> bool:
-        return inner
-
-    def below_damping_degree(self, inner: int | None) -> int | None:
-        return inner
 
 
 class Assignment(Optimizer):
     """Which update each parameter gets, as data: an ordered list of (predicate on its `Param` and `ParamGeometry`, optimizer,
     manifold or None); the first match wins. The optimizer is an unconstrained descriptor (a `Chain`; its vector
-    rule applies to vectors); a manifold keeps the parameter on a sphere where it can (`Manifold.holds`: a matrix
+    rule applies to vectors); a manifold keeps the parameter on a sphere where it can (`Constraint.holds`: a matrix
     with a nonzero init), and is ignored elsewhere. On the manifold the lr and noise powers are the manifold's, there
     is no weight decay, and eps is the optimizer's."""
 
-    def __init__(self, rules: list[tuple[Callable[[object, ParamGeometry], bool], Optimizer, Manifold | None]], name: str):
+    def __init__(self, rules: list[tuple[Callable[[object, ParamGeometry], bool], Optimizer, Constraint | None]],
+                 name: str):
         self.rules, self.name = list(rules), name
 
-    def _update(self, param, geometry: ParamGeometry) -> tuple[Optimizer, Manifold | None]:
+    def _update(self, param, geometry: ParamGeometry) -> tuple[Optimizer, Constraint | None]:
         for applies, optimizer, manifold in self.rules:
             if applies(param, geometry):
-                return optimizer, (manifold if manifold is not None and manifold.holds(param) else None)
+                manifold = manifold if manifold is not None and manifold.holds(param) else None
+                if manifold is not None and manifold.step == "tangent":
+                    transform = optimizer.transform_for(param, geometry)
+                    if transform.unit_ball() is None:
+                        raise DerivationError(f"{param.name}: {no_unit_ball(transform)}")
+                return optimizer, manifold
         raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
 
     def transform_for(self, param, geometry):
@@ -2064,6 +2255,10 @@ class Assignment(Optimizer):
     def capture_kept(self, param, geometry):
         manifold = self._update(param, geometry)[1]
         return manifold is None or manifold.keeps_row_space
+
+    def keeps_damping(self, param, geometry):
+        manifold = self._update(param, geometry)[1]
+        return manifold is None or not manifold.undamped
 
     def structure_for(self, param, geometry):
         return self._update(param, geometry)[0].structure_for(param, geometry)
@@ -2080,7 +2275,20 @@ class Assignment(Optimizer):
         return manifold.lr(r, lambda: optimizer.lr(r, alpha))
 
     def eps(self, r, alpha):
-        return self._update(r.param, r.geometry)[0].eps(r, alpha)
+        optimizer, manifold = self._update(r.param, r.geometry)
+        if manifold is None:
+            return optimizer.eps(r, alpha)
+        return manifold.eps(lambda: optimizer.eps(r, alpha))
+
+    def damping_homogeneity_for(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        inner = optimizer.damping_homogeneity_for(param, geometry)
+        return inner if manifold is None else manifold.damping_homogeneity(inner)
+
+    def assumptions_for(self, param, geometry, first_update):
+        manifold = self._update(param, geometry)[1]
+        own = super().assumptions_for(param, geometry, first_update)
+        return own if manifold is None else tuple(dict.fromkeys(own + manifold.assumes))
 
     def noise_powers(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
@@ -2121,7 +2329,8 @@ class Assignment(Optimizer):
         data = super().rule_data_for(param, geometry)
         optimizer, manifold = self._update(param, geometry)
         if manifold is not None and manifold.normalises_after_filter(False):
-            return dataclasses.replace(data, stationary_response_degree=None, entrywise=False)
+            return dataclasses.replace(data, stationary_response_degree=None, entrywise=False,
+                                       centring_claims=(), response_claims=(), response_scope=None)
         return data
 
     def below_damping_degree(self, param, geometry):
@@ -2149,7 +2358,7 @@ class Sphere(Assignment):
         sphere = Manifold(per, step)
         name = f"sphere({direction.name}" + (f", edge {edge.name}" if edge else "") + \
             (", rows" if sphere.per is ManifoldPer.ROW else "") + \
-            (", raw" if sphere.step is ManifoldStep.RAW else "") + \
+            (f", {sphere.step}" if sphere.step is not ManifoldStep.NORMALIZED else "") + \
             (", input free" if exclude_input else "") + ")"
         edge = edge or direction
         rules = [(is_vector, direction, None)]

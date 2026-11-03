@@ -31,7 +31,7 @@ def run(batch: int, seq: int, depth: float, width: float = 4.0, steps: int = 5, 
     grads = {w: [y.grad.flatten() for y in before[w]] for w in LAYERS}
     model.zero_grad()
     weights = {k: p.detach().clone() for k, p in model.params.items()}
-    opt = torch.optim.Adam(param_groups(model, lr, 1e-12))
+    opt = torch.optim.Adam(param_groups(model, lr, 1e-12, base_betas=(0.9, 0.99)))
     for _ in range(steps):
         logits, _ = model(tokens)
         opt.zero_grad()

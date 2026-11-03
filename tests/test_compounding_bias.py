@@ -80,7 +80,7 @@ def test_optimizer_states_follow_the_model(dtype, shipped):
     gen = torch.Generator().manual_seed(2)
     p = torch.zeros(320, dtype=dtype, requires_grad=True)
     opt = (torch.optim.Adam([p], lr=1e-3, betas=betas, foreach=False) if shipped == "torch"
-           else EngineOptimizer([dict(params=[p], direction="adam", lr=1e-3)], betas=betas))
+           else EngineOptimizer([dict(params=[p], direction="adam", lr=1e-3, betas=betas)]))
     m = v = [Fraction(0)] * 320
     m_gain = f32(0.1) if shipped == "torch" else Fraction(float(torch.tensor(0.1, dtype=dtype)))
     m_execution = Execution.LERP if shipped == "torch" else Execution.TWO_STEP

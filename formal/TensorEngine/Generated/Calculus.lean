@@ -76,6 +76,152 @@ def dual_step_scaling : Prop :=
   ∀ (N fo fi : ℝ), 0 < N →
     Real.sqrt (N ^ fo / N ^ fi) = N ^ (((1 : ℝ) / 2) * fo + ((-1 : ℝ) / 2) * fi)
 
+/-- On a real m x n matrix (columns of length m, rows of length n): (a) a column's and a row's l2 norm are at most any c with ||M x|| <= c ||x|| for all x; (b) if every column (row) has norm <= b, ||M x|| <= sqrt(n) b ||x|| (sqrt(m) b ||x||); (c) if every |M_ij| <= a, every column has norm <= sqrt(m) a; if every row has norm <= b, every column has norm <= sqrt(m) b; an entry is at most its column's norm (rows: on the transpose, as are the row versions of (e)'s witnesses). So between scaled operator, largest-line and largest-entry norms, n_j <= C n_k with C the scales' ratio times 1, the square root of one count (a line's length or the number of lines) or of the product of both (operator norm against entry: sqrt(mn)). (d) Restricting to injectively chosen columns (a use's part) does not raise the operator norm, the largest row norm, column norm or entry. (e) The bounds are attained, so every `max_norm.bound` case is exact: for b, a > 0, equal columns of norm b (op = sqrt(n) b), the row b e_0^T repeated (op = column = sqrt(m) b at row norm b), the constant matrix a (column sqrt(m) a, row sqrt(n) a, op sqrt(mn) a) and a single entry a (entry = column = row = op = a). (f) Weak duality over parts, the bound `certified` computes: G = sum_k G_k with G_k zero off the columns e_k of use k; d_k with <G_k restricted, Z> <= d_k for every Z of use-norm n_k <= 1; then <G, X> <= sum_k d_k for every X with every n_k(X restricted) <= 1. The d_k are, for n_k = a ||.||_op the nuclear norm / a (G_k restricted = U diag(s) V^T: sum s / a, orthonormal U, V, s >= 0), for a times the largest column (row) norm the sum of the columns' (rows') norms / a, for the largest entry the sum of |entries|. Not formalised: that `certified`'s multipliers and residual parts add up to g with each zero off its part (its arithmetic), and that the code's scaled operator, line and entry values are the n_k of these statements (the definitions). (g) Over any nonnegative positively homogeneous n_j and any set P of matrices closed under nonnegative scaling (the plain step: all matrices; the tangent step: a tangent space), with D in P, n_k(D) <= 1, D a (1 - gamma)-maximiser ((1 - gamma) <G, X> <= <G, D> for every X in P with n_k(X) <= 1), n_j <= C n_k on P, s = max(1, max_j n_j(D)) (`rescaled`, and the tangent step through `max_norm.within_uses`): D / s is in P and every n_j(D / s) <= 1, and every X in P and all balls has (1 - gamma) <G, X> / max(1, C) <= <G, D / s>; if C <= 1, s = 1 and (1 - gamma) <G, X> <= <G, D> there. gamma is the tangent step's certified gap (`tangent.steepest`: <G, D> >= (1 - gap) ||G + N||_* >= (1 - gap) <G, A> for tangent A in its ball, `tangent_duality` (i); its zero step below the rounding floor is gamma = 1, the gap it records). (h) The own step of a line use damped by eps (`UnitBall.lmo`), by rows and by columns, L_i = r x_i / (N_i + eps) with N_i = |x_i|, is in the ball, has <X, L> = (1 - gamma) r Sum_i N_i exactly with gamma = eps Sum_i N_i / (N_i + eps) / Sum_i N_i, and is a (1 - gamma)-maximiser over the ball; gamma <= k eps / Sum_i N_i (k nonzero lines: small where the mass is) and gamma <= eps / (mu + eps), mu > 0 at most every nonzero line's norm, with the maximiser at that gamma too. The sign's step is exact (gamma = 0, `tangent_duality` (h)); an operator use's Newton-Schulz step is not covered (its band, `spectral_entry_scale`). Exponent reading: sqrt(N^size) = N^(size / 2).
+    Used by: max_norm.bound (an upper bound on the ratio of two use norms of a parameter: the use governing their max, `max_norm.governing` along the scaling axes and `max_norm.plan` at the executed sizes), max_norm.rescaled (the own step rescaled into every use's ball, which `max_norm.step` takes per group), max_norm.certified (the duality gap of the ADMM solve), unit_ball.UnitBall.lmo with eps (a line use's damped own step, which `dual.Dual.direction` and `max_norm.step` take: (h)).
+    Read by (generated): max_norm.bound, max_norm.within_uses, max_norm.rescaled, max_norm.certified. -/
+def max_norm_step_identity : Prop :=
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (c : ℝ),
+    (∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) →
+      (∀ j, ∑ i, M i j ^ 2 ≤ c ^ 2) ∧ ∀ i, ∑ j, M i j ^ 2 ≤ c ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (b : ℝ), (∀ j, ∑ i, M i j ^ 2 ≤ b ^ 2) →
+    ∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ (Real.sqrt n * b) ^ 2 * ∑ j, x j ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (b : ℝ), (∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) →
+    ∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ (Real.sqrt m * b) ^ 2 * ∑ j, x j ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (a : ℝ), (∀ i j, M i j ^ 2 ≤ a ^ 2) →
+    ∀ j, ∑ i, M i j ^ 2 ≤ (Real.sqrt m * a) ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (b : ℝ), (∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) →
+    ∀ j, ∑ i, M i j ^ 2 ≤ (Real.sqrt m * b) ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (i : Fin m) (j : Fin n), M i j ^ 2 ≤ ∑ i', M i' j ^ 2) ∧
+  (∀ (m n w : ℕ) (e : Fin w → Fin n), Function.Injective e → ∀ M : Matrix (Fin m) (Fin n) ℝ,
+    (∀ c : ℝ, (∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) →
+      ∀ x : Fin w → ℝ, ∑ i, ((M.submatrix id e).mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) ∧
+    (∀ b : ℝ, (∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) → ∀ i, ∑ j, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) ∧
+    (∀ b : ℝ, (∀ j, ∑ i, M i j ^ 2 ≤ b ^ 2) → ∀ j, ∑ i, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) ∧
+    (∀ a : ℝ, (∀ i j, M i j ^ 2 ≤ a ^ 2) → ∀ i j, (M.submatrix id e) i j ^ 2 ≤ a ^ 2)) ∧
+  (∀ (m n : ℕ) (b : ℝ), 0 < m → 0 < n → 0 < b →
+    ∃ (M : Matrix (Fin m) (Fin n) ℝ) (x : Fin n → ℝ), (∀ j, ∑ i, M i j ^ 2 = b ^ 2) ∧ x ≠ 0 ∧
+      ∑ i, (M.mulVec x i) ^ 2 = (Real.sqrt n * b) ^ 2 * ∑ j, x j ^ 2) ∧
+  (∀ (m n : ℕ) (b : ℝ), 0 < n → 0 < b →
+    ∃ (M : Matrix (Fin m) (Fin n) ℝ) (x : Fin n → ℝ), (∀ i, ∑ j, M i j ^ 2 = b ^ 2) ∧ x ≠ 0 ∧
+      ∑ i, (M.mulVec x i) ^ 2 = (Real.sqrt m * b) ^ 2 * ∑ j, x j ^ 2 ∧ ∃ j, ∑ i, M i j ^ 2 = (Real.sqrt m * b) ^ 2) ∧
+  (∀ (m n : ℕ) (a : ℝ), 0 < m → 0 < n → 0 < a →
+    ∃ (M : Matrix (Fin m) (Fin n) ℝ) (x : Fin n → ℝ), (∀ i j, M i j = a) ∧ x ≠ 0 ∧
+      (∀ j, ∑ i, M i j ^ 2 = (Real.sqrt m * a) ^ 2) ∧ (∀ i, ∑ j, M i j ^ 2 = (Real.sqrt n * a) ^ 2) ∧
+      ∑ i, (M.mulVec x i) ^ 2 = (Real.sqrt ((m : ℝ) * n) * a) ^ 2 * ∑ j, x j ^ 2) ∧
+  (∀ (m n : ℕ) (i : Fin m) (j : Fin n) (a : ℝ), 0 < a →
+    ∃ (M : Matrix (Fin m) (Fin n) ℝ) (x : Fin n → ℝ), M i j = a ∧ (∀ i' j', M i' j' ^ 2 ≤ a ^ 2) ∧
+      ∑ i', M i' j ^ 2 = a ^ 2 ∧ ∑ j', M i j' ^ 2 = a ^ 2 ∧ x ≠ 0 ∧
+      ∑ i', (M.mulVec x i') ^ 2 = a ^ 2 * ∑ j', x j' ^ 2) ∧
+  (∀ (K m n : ℕ) (w : Fin K → ℕ) (e : ∀ k, Fin (w k) → Fin n), (∀ k, Function.Injective (e k)) →
+    ∀ (G : Fin K → Matrix (Fin m) (Fin n) ℝ) (nrm : ∀ k, Matrix (Fin m) (Fin (w k)) ℝ → ℝ) (d : Fin K → ℝ)
+      (X : Matrix (Fin m) (Fin n) ℝ),
+    (∀ k i j, j ∉ Set.range (e k) → G k i j = 0) →
+    (∀ k (Z : Matrix (Fin m) (Fin (w k)) ℝ), nrm k Z ≤ 1 → ∑ i, ∑ j, ((G k).submatrix id (e k)) i j * Z i j ≤ d k) →
+    (∀ k, nrm k (X.submatrix id (e k)) ≤ 1) →
+    ∑ i, ∑ j, (∑ k, G k i j) * X i j ≤ ∑ k, d k) ∧
+  (∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : Fin r → ℝ) (a : ℝ)
+      (D : Matrix (Fin m) (Fin n) ℝ),
+    0 < a → Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → (∀ k, 0 ≤ s k) →
+    (∀ x : Fin n → ℝ, a ^ 2 * ∑ i, (D.mulVec x i) ^ 2 ≤ ∑ j, x j ^ 2) →
+    ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j ≤ (∑ k, s k) / a) ∧
+  (∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ) (a : ℝ), 0 < a → (∀ j, a ^ 2 * ∑ i, D i j ^ 2 ≤ 1) →
+    ∑ i, ∑ j, H i j * D i j ≤ (∑ j, Real.sqrt (∑ i, H i j ^ 2)) / a) ∧
+  (∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ) (a : ℝ), 0 < a → (∀ i, a ^ 2 * ∑ j, D i j ^ 2 ≤ 1) →
+    ∑ i, ∑ j, H i j * D i j ≤ (∑ i, Real.sqrt (∑ j, H i j ^ 2)) / a) ∧
+  (∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ), (∀ i j, |D i j| ≤ 1) →
+    ∑ i, ∑ j, H i j * D i j ≤ ∑ i, ∑ j, |H i j|) ∧
+  (∀ (K m n : ℕ) (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : Fin K) (C γ : ℝ)
+      (G D : Matrix (Fin m) (Fin n) ℝ) (P : Matrix (Fin m) (Fin n) ℝ → Prop),
+    (∀ (t : ℝ) X, P X → 0 ≤ t → P (t • X)) → (∀ j (t : ℝ) X, 0 ≤ t → nrm j (t • X) = t * nrm j X) →
+    (∀ j X, 0 ≤ nrm j X) → P D → nrm k D ≤ 1 →
+    (∀ X, P X → nrm k X ≤ 1 → (1 - γ) * (∑ i, ∑ j, G i j * X i j) ≤ ∑ i, ∑ j, G i j * D i j) →
+    (∀ j X, P X → nrm j X ≤ C * nrm k X) →
+    ∀ s, s = max 1 (Finset.univ.sup' ⟨k, Finset.mem_univ k⟩ fun j => nrm j D) →
+      P (s⁻¹ • D) ∧ (∀ j, nrm j (s⁻¹ • D) ≤ 1) ∧
+      (∀ X, P X → (∀ j, nrm j X ≤ 1) → (1 - γ) * (∑ i, ∑ j, G i j * X i j) / max 1 C ≤ ∑ i, ∑ j, G i j * (s⁻¹ • D) i j) ∧
+      (C ≤ 1 → s = 1 ∧ (∀ j, nrm j D ≤ 1) ∧
+        ∀ X, P X → (∀ j, nrm j X ≤ 1) → (1 - γ) * (∑ i, ∑ j, G i j * X i j) ≤ ∑ i, ∑ j, G i j * D i j)) ∧
+  (∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r eps γ : ℝ), 0 ≤ r → 0 ≤ eps →
+    (∀ i j, L i j = r * (X i j / (Real.sqrt (∑ j', X i j' ^ 2) + eps))) →
+    γ = eps * (∑ i, Real.sqrt (∑ j, X i j ^ 2) / (Real.sqrt (∑ j, X i j ^ 2) + eps)) / (∑ i, Real.sqrt (∑ j, X i j ^ 2)) →
+    (∀ i, ∑ j, L i j ^ 2 ≤ r ^ 2) ∧ ∑ i, ∑ j, X i j * L i j = (1 - γ) * (r * (∑ i, Real.sqrt (∑ j, X i j ^ 2))) ∧
+    (∀ B : Matrix (Fin m) (Fin n) ℝ, (∀ i, ∑ j, B i j ^ 2 ≤ r ^ 2) → (1 - γ) * (∑ i, ∑ j, X i j * B i j) ≤ ∑ i, ∑ j, X i j * L i j) ∧
+    γ ≤ eps * ((Finset.univ.filter (fun i => ∑ j, X i j ^ 2 ≠ 0)).card : ℝ) / (∑ i, Real.sqrt (∑ j, X i j ^ 2)) ∧
+    ∀ μ : ℝ, 0 < μ → (∀ i, ∑ j, X i j ^ 2 = 0 ∨ μ ≤ Real.sqrt (∑ j, X i j ^ 2)) → γ ≤ eps / (μ + eps) ∧
+      ∀ B : Matrix (Fin m) (Fin n) ℝ, (∀ i, ∑ j, B i j ^ 2 ≤ r ^ 2) → (1 - eps / (μ + eps)) * (∑ i, ∑ j, X i j * B i j) ≤ ∑ i, ∑ j, X i j * L i j) ∧
+  (∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r eps γ : ℝ), 0 ≤ r → 0 ≤ eps →
+    (∀ i j, L i j = r * (X i j / (Real.sqrt (∑ i', X i' j ^ 2) + eps))) →
+    γ = eps * (∑ j, Real.sqrt (∑ i, X i j ^ 2) / (Real.sqrt (∑ i, X i j ^ 2) + eps)) / (∑ j, Real.sqrt (∑ i, X i j ^ 2)) →
+    (∀ j, ∑ i, L i j ^ 2 ≤ r ^ 2) ∧ ∑ i, ∑ j, X i j * L i j = (1 - γ) * (r * (∑ j, Real.sqrt (∑ i, X i j ^ 2))) ∧
+    (∀ B : Matrix (Fin m) (Fin n) ℝ, (∀ j, ∑ i, B i j ^ 2 ≤ r ^ 2) → (1 - γ) * (∑ i, ∑ j, X i j * B i j) ≤ ∑ i, ∑ j, X i j * L i j) ∧
+    γ ≤ eps * ((Finset.univ.filter (fun j => ∑ i, X i j ^ 2 ≠ 0)).card : ℝ) / (∑ j, Real.sqrt (∑ i, X i j ^ 2)) ∧
+    ∀ μ : ℝ, 0 < μ → (∀ j, ∑ i, X i j ^ 2 = 0 ∨ μ ≤ Real.sqrt (∑ i, X i j ^ 2)) → γ ≤ eps / (μ + eps) ∧
+      ∀ B : Matrix (Fin m) (Fin n) ℝ, (∀ j, ∑ i, B i j ^ 2 ≤ r ^ 2) → (1 - eps / (μ + eps)) * (∑ i, ∑ j, X i j * B i j) ≤ ∑ i, ∑ j, X i j * L i j)
+
+/-- Exponent reading of `max_norm_step_identity` (coefficients generated from the engine). -/
+def max_norm_step_scaling : Prop :=
+  ∀ (N s : ℝ), 0 < N → Real.sqrt (N ^ s) = N ^ (((1 : ℝ) / 2) * s)
+
+/-- Steepest descent over a constraint's tangent space: max <G, A>_F over tangent A with ||A|| <= 1. Exact: (a) Stiefel (tall W, tangent W^T A + A^T W = 0): <W S, A> = 0 for every symmetric S; (b) if S is symmetric and W^T W S + S W^T W = W^T A + A^T W, then A - W S is tangent; (c), (d): the same for a per-row sphere (tangent <w_i, a_i> = 0 for each row; normal diag(c) W; projection a_i - (<w_i, a_i> / |w_i|^2) w_i); (e) the normals `tangent.normal` reaches through a transpose or a flattening: wide Stiefel (tangent W A^T + A W^T = 0) S W, a per-column sphere W diag(c), the Frobenius sphere (tangent <W, A> = 0) c W, all orthogonal to tangent A, and the Frobenius projection A - (<W, A> / |W|^2) W is tangent (wide Stiefel's and the per-column projections are (b), (d) for W^T, A^T). (f) The solve `tangent.normal` executes: for V orthonormal, W^T W = V diag(d) V^T and every d_i + d_j != 0 (full column rank, which the execution checks), S = V ((V^T M V)_ij / (d_i + d_j)) V^T, M = W^T A + A^T W, is symmetric, the unique solution of W^T W S + S W^T W = M, and A - W S is tangent (exact arithmetic; the float64 execution is tangent to rounding, amplified by cond(W^T W)). The unit balls {||A|| <= r} of `unit_ball.UnitBall`, r = rows^a cols^b >= 0 (rows: every row's l2 norm; columns; entries; spectral: the operator norm), their dual values and LMOs: (g) <X, B> <= r Sum_i |x_i| when every row of B has norm <= r, the same for columns, <X, B> <= r Sum |X_ij| when every |B_ij| <= r; (h) the executed LMOs attain them, inside the ball: L = r x_i / |x_i| row by row (0 for a zero row, as the code's division by 1), by column, r sign(X), and for X = U diag(s) V^T (orthonormal U, V, s >= 0) L = r U V^T, with <X, L> = r Sum |x_i| (resp. Sum |X_ij|, Sum s) and <X, D> <= r Sum s for every D of operator norm <= r (`dual_step` (c) is r = sqrt(m / n)). So ||X||_* = <X, L> is the dual norm, whose formula `tangent.steepest` computes (`UnitBall.dual`; the executed spectral LMO drops singular values below `unit_ball.RANK_TOLERANCE` of the top, so <X, L> can fall short of it), and (i), the certificate: for A in the ball, N with <N, A> = 0 (every normal of (a), (c), (e) at a tangent A), X = G + N and L the LMO of X, <G, A> <= <X, L>; so ||X||_* - <G, A> bounds the step's suboptimality for every such X and every tangent A in the ball. About the mathematical step; the execution is in float64.
+    Used by: tangent.steepest (the step made tangent, to float64 rounding, by `tangent.normal`'s projection, and its certified gap), executed by `torch_optim.EngineOptimizer` for step='tangent'.
+    Read by (generated): tangent.steepest. -/
+def tangent_duality_identity : Prop :=
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin n) (Fin n) ℝ),
+    Matrix.transpose S = S → Matrix.transpose W * A + Matrix.transpose A * W = 0 → ∑ i, ∑ j, (W * S) i j * A i j = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin n) (Fin n) ℝ),
+    Matrix.transpose S = S →
+    Matrix.transpose W * W * S + S * (Matrix.transpose W * W) = Matrix.transpose W * A + Matrix.transpose A * W →
+    Matrix.transpose W * (A - W * S) + Matrix.transpose (A - W * S) * W = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (c : Fin m → ℝ),
+    (∀ i, ∑ j, W i j * A i j = 0) → ∑ i, ∑ j, (Matrix.diagonal c * W) i j * A i j = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ), (∀ i, ∑ j, W i j ^ 2 ≠ 0) →
+    ∀ i, ∑ j, W i j * (A i j - (∑ j', W i j' * A i j') / (∑ j', W i j' ^ 2) * W i j) = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin m) (Fin m) ℝ),
+    Matrix.transpose S = S → W * Matrix.transpose A + A * Matrix.transpose W = 0 → ∑ i, ∑ j, (S * W) i j * A i j = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (c : Fin n → ℝ),
+    (∀ j, ∑ i, W i j * A i j = 0) → ∑ i, ∑ j, (W * Matrix.diagonal c) i j * A i j = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (c : ℝ), ∑ i, ∑ j, W i j * A i j = 0 → ∑ i, ∑ j, (c • W) i j * A i j = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ), ∑ i, ∑ j, W i j ^ 2 ≠ 0 →
+    ∑ i, ∑ j, W i j * (A i j - (∑ i', ∑ j', W i' j' * A i' j') / (∑ i', ∑ j', W i' j' ^ 2) * W i j) = 0) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ)
+      (S : Matrix (Fin n) (Fin n) ℝ),
+    Matrix.transpose V * V = 1 → Matrix.transpose W * W = V * Matrix.diagonal d * Matrix.transpose V →
+    (∀ i j, d i + d j ≠ 0) →
+    S = V * Matrix.of (fun i j => (Matrix.transpose V * (Matrix.transpose W * A + Matrix.transpose A * W) * V) i j
+      / (d i + d j)) * Matrix.transpose V →
+    Matrix.transpose S = S ∧
+    Matrix.transpose W * W * S + S * (Matrix.transpose W * W) = Matrix.transpose W * A + Matrix.transpose A * W ∧
+    Matrix.transpose W * (A - W * S) + Matrix.transpose (A - W * S) * W = 0 ∧
+    ∀ S' : Matrix (Fin n) (Fin n) ℝ,
+      Matrix.transpose W * W * S' + S' * (Matrix.transpose W * W) = Matrix.transpose W * A + Matrix.transpose A * W →
+      S' = S) ∧
+  (∀ (m n : ℕ) (X B : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → (∀ i, ∑ j, B i j ^ 2 ≤ r ^ 2) →
+    ∑ i, ∑ j, X i j * B i j ≤ r * ∑ i, Real.sqrt (∑ j, X i j ^ 2)) ∧
+  (∀ (m n : ℕ) (X B : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → (∀ j, ∑ i, B i j ^ 2 ≤ r ^ 2) →
+    ∑ i, ∑ j, X i j * B i j ≤ r * ∑ j, Real.sqrt (∑ i, X i j ^ 2)) ∧
+  (∀ (m n : ℕ) (X B : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), (∀ i j, |B i j| ≤ r) →
+    ∑ i, ∑ j, X i j * B i j ≤ r * ∑ i, ∑ j, |X i j|) ∧
+  (∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), (∀ i j, L i j = r * (X i j / Real.sqrt (∑ j', X i j' ^ 2))) →
+    ∑ i, ∑ j, X i j * L i j = r * ∑ i, Real.sqrt (∑ j, X i j ^ 2) ∧ ∀ i, ∑ j, L i j ^ 2 ≤ r ^ 2) ∧
+  (∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), (∀ i j, L i j = r * (X i j / Real.sqrt (∑ i', X i' j ^ 2))) →
+    ∑ i, ∑ j, X i j * L i j = r * ∑ j, Real.sqrt (∑ i, X i j ^ 2) ∧ ∀ j, ∑ i, L i j ^ 2 ≤ r ^ 2) ∧
+  (∀ (m n : ℕ) (X L : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → (∀ i j, L i j = r * ((SignType.sign (X i j) : SignType) : ℝ)) →
+    ∑ i, ∑ j, X i j * L i j = r * ∑ i, ∑ j, |X i j| ∧ ∀ i j, |L i j| ≤ r) ∧
+  (∀ (m n q : ℕ) (U : Matrix (Fin m) (Fin q) ℝ) (V : Matrix (Fin n) (Fin q) ℝ) (s : Fin q → ℝ) (r : ℝ), 0 ≤ r →
+    Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → (∀ k, 0 ≤ s k) →
+    ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * (r • (U * Matrix.transpose V)) i j = r * ∑ k, s k ∧
+    (∀ x : Fin n → ℝ, ∑ i, ((r • (U * Matrix.transpose V)).mulVec x i) ^ 2 ≤ r ^ 2 * ∑ j, x j ^ 2) ∧
+    ∀ D : Matrix (Fin m) (Fin n) ℝ, (∀ x : Fin n → ℝ, ∑ i, (D.mulVec x i) ^ 2 ≤ r ^ 2 * ∑ j, x j ^ 2) →
+      ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j ≤ r * ∑ k, s k) ∧
+  (∀ (m n : ℕ) (A G N X : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → X = G + N → ∑ i, ∑ j, N i j * A i j = 0 →
+    (∀ i, ∑ j, A i j ^ 2 ≤ r ^ 2) → ∀ L : Matrix (Fin m) (Fin n) ℝ, (∀ i j, L i j = r * (X i j / Real.sqrt (∑ j', X i j' ^ 2))) → ∑ i, ∑ j, G i j * A i j ≤ ∑ i, ∑ j, X i j * L i j) ∧
+  (∀ (m n : ℕ) (A G N X : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → X = G + N → ∑ i, ∑ j, N i j * A i j = 0 →
+    (∀ j, ∑ i, A i j ^ 2 ≤ r ^ 2) → ∀ L : Matrix (Fin m) (Fin n) ℝ, (∀ i j, L i j = r * (X i j / Real.sqrt (∑ i', X i' j ^ 2))) → ∑ i, ∑ j, G i j * A i j ≤ ∑ i, ∑ j, X i j * L i j) ∧
+  (∀ (m n : ℕ) (A G N X : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → X = G + N → ∑ i, ∑ j, N i j * A i j = 0 →
+    (∀ i j, |A i j| ≤ r) → ∀ L : Matrix (Fin m) (Fin n) ℝ, (∀ i j, L i j = r * ((SignType.sign (X i j) : SignType) : ℝ)) → ∑ i, ∑ j, G i j * A i j ≤ ∑ i, ∑ j, X i j * L i j) ∧
+  (∀ (m n : ℕ) (A G N X : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → X = G + N → ∑ i, ∑ j, N i j * A i j = 0 →
+    (∀ x : Fin n → ℝ, ∑ i, (A.mulVec x i) ^ 2 ≤ r ^ 2 * ∑ j, x j ^ 2) → ∀ (q : ℕ) (U : Matrix (Fin m) (Fin q) ℝ) (V : Matrix (Fin n) (Fin q) ℝ) (s : Fin q → ℝ), Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → (∀ k, 0 ≤ s k) → X = U * Matrix.diagonal s * Matrix.transpose V → ∑ i, ∑ j, G i j * A i j ≤ ∑ i, ∑ j, X i j * (r • (U * Matrix.transpose V)) i j)
+
 /-- If G = U diag(s, ..., s) V^T with r orthonormal columns in U and V (all r singular values equal, the 'comparable singular values' assumption), then s = ||G||_F / sqrt(r) (exact; this is `spectral_entry_scale` read the other way). Exponent: sing = frob - rank/2. The equal-singular-value hypothesis is an assumption of the rule: the identity says nothing about a general spectrum. About the mathematical matrix, not an executable op.
     Used by: calculus._singular (full-rank block: ||G||_F spread over r = min(b_in, b_out) comparable singular values).
     Read by (generated): calculus._singular, calculus._check_spectral_cap. -/

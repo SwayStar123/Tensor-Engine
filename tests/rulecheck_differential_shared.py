@@ -70,6 +70,7 @@ from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPT
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
+from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start
@@ -281,13 +282,15 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
     return g
 
 
-def route_graph(*, normalize: bool = True) -> Graph:
+def route_graph(*, normalize: bool = True, softmax: bool = False) -> Graph:
     g = Graph()
     members = g.dim("members", base_size=1, experts=1)
     top = Mono.of(experts=Fraction(1, 2))
     hidden = g.dim("hidden", width=1)
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     scores = g.linear(source, members, "W_scores")
+    if softmax:         # router probabilities over the members
+        scores = g.feature_softmax(scores, members, "probs")
     values = g.linear(source, (members, hidden), "W_values")
     routed = g.route(scores, values, members, top, "routed", normalize=normalize, top_base_size=1,
                      scale=Mono.of(experts=Fraction(-1, 3)))
@@ -355,6 +358,8 @@ GRAPHS = {
     "frontier_gated_broadcast": lambda: M.gated_residual(broadcast=True),
     "frontier_route": route_graph,
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
+    "frontier_feature_softmax": lambda: route_graph(normalize=False, softmax=True),
+    "frontier_score_bias": score_bias_graph,
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
     "frontier_hyper_residual": hyper_residual_graph,
@@ -494,6 +499,7 @@ def _assumption_fields(a: Assumptions) -> dict:
             # a name's cap is the last entry of the dict; the sentinel `USES_RANK` goes in its own list
             "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in dict(a.update_ranks).items() if m != USES_RANK) or "-",
             "uru": "|".join(_name(n) for n, m in dict(a.update_ranks).items() if m == USES_RANK) or "-", "ic": ic,
+            "ca": "|".join(_name(n) for n in a.coherent_averages or ()) or "-",
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
             "bm": "|".join(f"{_name(n)}>{_o(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
@@ -1232,6 +1238,8 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
             assumptions=Assumptions(activation_alignment="independent")))
     if graphs is None or {"frontier_delta_rule", "frontier_hyper_residual", "frontier_mix_fixed_sums"} & set(graphs):
         queries.update(_frontier_variant_queries())
+    if graphs is None:
+        queries.update(_coherent_average_queries())
     if not builtin:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
@@ -1449,6 +1457,11 @@ def test_lean_rule_model_equals_rules_py():
     # weight reuse (init-coherent ops) and capped Muon ranks occur among the queries
     assert any(" ic=" in q and " ic=_ " not in q and " ic=- " not in q for q in lines)
     assert any(" ur=" in q and " ur=- " not in q for q in lines)
+    # coherent averages: read by the op they name, and named for another op (each kind both ways)
+    for kind in ("attend", "pool", "delta_rule", "route", "depth_read"):
+        assert any(q.startswith("forward ") and f" kind={kind} " in q and " ca=- " not in q and " ca=other " not in q
+                   for q in lines), kind
+        assert any(q.startswith("forward ") and f" kind={kind} " in q and " ca=other " in q for q in lines), kind
     # the whole propagation: every derivation's sweep, residual streams iterated to their fixed point
     sweeps = [queries[q][1] for q in lines if q.startswith("sweep ")]
     assert len(sweeps) == len({q.split(" ops=", 1)[1] for q in lines if q.startswith("sweep ")})
@@ -1606,6 +1619,8 @@ NEW_KIND_GRAPHS = {
     "shortconv": shortconv_graph,
     "sink_softmax": sink_softmax_graph,
     "route": route_graph,
+    "feature_softmax": lambda: route_graph(normalize=False, softmax=True),
+    "score_bias": score_bias_graph,
     "sinkhorn": sinkhorn_graph,
     "delta_rule": delta_rule_graph,
     "hyper_residual": hyper_residual_graph,
@@ -1629,7 +1644,7 @@ class _EmitShifted:
     (kind, direction)
     for kind in NEW_KIND_GRAPHS
     for direction in (("forward", "delta", "backward", "param_activation") if kind in
-                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax"}
+                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax", "score_bias"}
                       else ("forward", "delta", "backward"))
 ])
 @requires_lean
@@ -1761,6 +1776,23 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
                         Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
     assert (expected == ERROR) == expected_error
     return {q: expected}
+
+
+def _coherent_average_queries() -> dict:
+    """Each averaging primitive's forward with its average read coherent (`Assumptions.coherent_averages`), and with
+    another op's average read coherent (its own read as before)."""
+    queries = {}
+    for graph, kind, p in ((GRAPHS["attn_plain"](), "attend", None),
+                           (random_bias_pool_graph(), "pool", rules.ParamScales(Mono(), None, None)),
+                           (delta_rule_variant(decay="absent", erase=False), "delta_rule", None),
+                           (route_graph(), "route", None),
+                           (attnres_graph(), "depth_read", rules.ParamScales(None, None, None))):
+        op = next(op for op in graph.ops if op.kind == kind)
+        xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(len(op.inputs))]
+        for named in (op.output.name, "other"):
+            queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+                                         assumptions=Assumptions(coherent_averages=(named,))))
+    return queries
 
 
 def _frontier_variant_queries() -> dict:
@@ -2455,8 +2487,9 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
                 else:
                     pair = values.get(attr, (Mono(), Mono.of(width=1)))
-                if attr in {"over", "targets"}:
-                    pair = tuple(Reduction((value,)) if owner.kind == "norm" else (value,) for value in pair)
+                if attr in {"over", "targets"}:          # mutated in the representation the op stores (a dim, or dims)
+                    pair = tuple(Reduction((value,)) if owner.kind == "norm" else
+                                 (value,) if isinstance(saved.get(attr), tuple) else value for value in pair)
                 calls = []
                 try:
                     for value in pair:

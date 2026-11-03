@@ -128,7 +128,7 @@ def train(graph, derivation, depth: int, seed: int, steps: int, base_weight_deca
     inputs = {k: v.double() if v.is_floating_point() else v for k, v in _inputs(graph, shape, 1, T).items()}
     targets = torch.randint(0, BASE["vocab"], (1, T))
     optimizer = EngineOptimizer(param_groups(model, LR, BASE_EPS / T, optimizer=ADAM,     # base_eps / seq
-                                             base_weight_decay=base_weight_decay))
+                                             base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay))
     start = {key: p.detach().clone() for key, p in model.params.items()}
     for step in range(steps + 1):
         if observe is not None:

@@ -17,10 +17,10 @@ def _trajectory(direction, scale, *, lr=0.037, eps=0.013, decay=0.021, steps=7):
         mapped_lr, mapped_eps, mapped_decay = lr / magnitude, eps * magnitude, decay * magnitude
     else:
         mapped_lr, mapped_eps, mapped_decay = lr / scale**2, eps, decay * scale**2
-    ow = EngineOptimizer([dict(params=[w], direction=direction, lr=lr, eps=eps, weight_decay=decay)],
-                         betas=(0.73, 0.81), momentum=0.64)
+    ow = EngineOptimizer([dict(params=[w], direction=direction, lr=lr, eps=eps, weight_decay=decay,
+                               betas=(0.73, 0.81))], momentum=0.64)
     ov = EngineOptimizer([dict(params=[v], direction=direction, lr=mapped_lr, eps=mapped_eps,
-                               weight_decay=mapped_decay)], betas=(0.73, 0.81), momentum=0.64)
+                               weight_decay=mapped_decay, betas=(0.73, 0.81))], momentum=0.64)
     for step in range(steps):
         # This varying linear loss gives exactly related gradients: dL/dV = scale dL/dW.
         gradient = torch.tensor([[1 + step / 7, (-1) ** step * 0.4],
@@ -47,8 +47,8 @@ def test_dense_rotation_is_not_an_adam_storage_symmetry():
     rotation = torch.tensor([[2**-0.5, -2**-0.5], [2**-0.5, 2**-0.5]], dtype=D)
     w = torch.tensor([[0.8, -0.2], [0.3, 1.1]], dtype=D, requires_grad=True)
     v = (rotation.T @ w.detach()).requires_grad_()
-    ow = EngineOptimizer([dict(params=[w], direction="adam", lr=0.04, eps=0.01)], betas=(0.7, 0.8))
-    ov = EngineOptimizer([dict(params=[v], direction="adam", lr=0.04, eps=0.01)], betas=(0.7, 0.8))
+    ow = EngineOptimizer([dict(params=[w], direction="adam", lr=0.04, eps=0.01, betas=(0.7, 0.8))])
+    ov = EngineOptimizer([dict(params=[v], direction="adam", lr=0.04, eps=0.01, betas=(0.7, 0.8))])
     for step in range(5):
         gradient = torch.tensor([[1 + step, -0.3], [0.2, 0.7 - step / 9]], dtype=D)
         w.grad = gradient

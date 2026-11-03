@@ -48,7 +48,8 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
-                  "spatial_pool", "spatial_transform", "position_reduce", "feature_reduce", "unfold", "zero"}
+                  "spatial_pool", "spatial_transform", "position_reduce", "feature_reduce", "unfold", "zero",
+                  "score_bias", "feature_softmax"}
 NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 # Claims a modelled kind reads outside its exponent rules, which the model does not evaluate.
 NOT_EXPONENT_READS = {

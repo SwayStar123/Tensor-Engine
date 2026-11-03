@@ -1,7 +1,6 @@
 """Finite DeepSeek Sinkhorn ending in an epsilon-regularised column normalization."""
 from __future__ import annotations
 
-import math
 
 from .. import provenance, rulelang, rules
 from ..capture import Law
@@ -10,9 +9,9 @@ from ..claims import SINKHORN_EXECUTED
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const
+from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
-from .base import MixingBound, Primitive
+from .base import Dependence, MixingBound, Primitive
 
 ROWS = Var("rows_size")
 
@@ -199,6 +198,9 @@ class Sinkhorn(Primitive):
     def carried(self, op):
         return ()                           # weights over streams, not the logits' coordinates
 
+    def dependence(self, op):
+        return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
+
     def forward_zero(self, op, z, pz):
         return False                        # positive entries
 
@@ -223,10 +225,10 @@ class Sinkhorn(Primitive):
         # 2 iters - 1 normalisations x / (sum + eps), eps >= 0, at most doubles that: |d log y| <= 4^iters max |dz|.
         # y >= 0 with column sums below 1, so entries are at most 1 and a column's l2 norm at most 1: |dy| <=
         # y |d log y| integrates to an RMS change of at most 4^iters max |dz| / sqrt(rows)
-        rows = ctx.size(op.attrs["rows"])
-        unit = 1 / math.sqrt(rows)
-        return OpBound(("max",), (const(4.0 ** op.attrs["iters"] * unit),), const(unit),
-                       also={"max": const(1.0), "l1": const(ctx.numel(op.output.dims) / rows)})
+        rows = extent(ctx, (op.attrs["rows"],))
+        unit = rows ** -0.5
+        return OpBound(("max",), (4.0 ** op.attrs["iters"] * unit,), unit,
+                       also={"max": const(1.0), "l1": extent(ctx, op.output.dims) / rows})
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
@@ -245,7 +247,8 @@ class Sinkhorn(Primitive):
         return (torch_ops.sinkhorn,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         x = args[0]
         if len(x.axes) < 2 or x.axes[-1].role != "feat" or x.axes[-2].role != "feat":
             raise FrontendError(f"{node.name}: sinkhorn over the last two axes, which must be feature axes")

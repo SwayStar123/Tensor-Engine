@@ -33,7 +33,7 @@ inductive StrVar
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
   | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize | erase | batched
-  | copyCommon | insertsConstant | ownsParam | sameInputs
+  | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -252,6 +252,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .insertsConstant => env.op.insertsConstant
   | .ownsParam => env.op.paramName.isSome
   | .sameInputs => env.op.sameInputs
+  | .coherentAverage => averageCoherence env.op env.ctx.assumptions "independent" == "aligned"
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))
