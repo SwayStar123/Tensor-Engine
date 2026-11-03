@@ -77,7 +77,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - completeness claims without coverage.
   An honest "open, here is why" in `docs/todo.md` beats a fake "done".
 - **Fully general.** Knowledge lives only in per-primitive and per-transform rules. Roles are derived from graph
-  structure, never from names. A growing set of hooks for one family is the warning sign.
+  structure, never from names. A growing set of hooks for one family is the warning sign. Derive what the engine can
+  derive: expected values in tests, gates and experiments come from the derivation, never hand-written cases.
 - **Engine first.** The engine's job ends at coefficients plus the assumptions they rest on. No tuning helpers, no
   per-group constant estimation, nothing fitted.
 - **No backwards compatibility.** There are no users. Update callers in the same change, and never keep shims or
