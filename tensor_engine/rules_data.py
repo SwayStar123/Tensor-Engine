@@ -16,7 +16,7 @@ from .parameterize import Gauge, MultiplierFree, Rule, parameterize
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
-from .provenance import memoized
+from .provenance import averages, memoized
 from .solve import Derivation, derive, resolve_assumptions
 
 SCHEMA_VERSION = 14
@@ -157,7 +157,7 @@ def _ablations(derivation: Derivation):
     from .primitives import of
     structural_items = {
         "init_coherent": tuple(graph.tensors.values()),
-        "coherent_averages": tuple(op.output.name for op in graph.ops if of(op).dependence(op).averaged is not None),
+        "coherent_averages": averages(graph),
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
     }
@@ -242,11 +242,11 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     requires = {}
     independent, init = derivation.derived_with
     for label, assumptions in _ablations(derivation):
-        with memoized(dict(init)):              # the derivation's zero set
-            resolved = resolve_assumptions(derivation.graph, assumptions)
-        if resolved == derivation.assumptions:
-            continue
         try:
+            with memoized(dict(init)):              # the derivation's zero set
+                resolved = resolve_assumptions(derivation.graph, assumptions)
+            if resolved == derivation.assumptions:
+                continue
             ablated = derive(derivation.graph, assumptions, independent, init)
         except CertificateValidationError:
             raise

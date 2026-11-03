@@ -104,7 +104,8 @@ class Pool(Primitive):
         x, z = xs
         size = _size(op)
         # a convex combination of the block's values: their common part (relative size n^-beta/2,
-        # value_independence; the whole scale where the logits meet the values, `rules.average_coherence`) is kept,
+        # value_independence; the whole scale where the logits meet the values, `rules.average_coherence`, the bound of
+        # claims.ATTEND_COHERENT_BOUND per channel) is kept,
         # the rest averages down by n^-1/2 (claims.CONVEX_MEAN_PLUS_NOISE)
         a = ctx.assumptions
         common = -rules._effective_count(size, rules.average_coherence(op, a, a.value_independence)) / 2

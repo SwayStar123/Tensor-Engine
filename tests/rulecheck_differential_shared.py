@@ -1460,6 +1460,11 @@ def test_lean_rule_model_equals_rules_py():
     # weight reuse (init-coherent ops) and capped Muon ranks occur among the queries
     assert any(" ic=" in q and " ic=_ " not in q and " ic=- " not in q for q in lines)
     assert any(" ur=" in q and " ur=- " not in q for q in lines)
+    # coherent averages: read by the op they name, and named for another op (each kind both ways)
+    for kind in ("attend", "pool", "delta_rule", "route", "depth_read"):
+        assert any(q.startswith("forward ") and f" kind={kind} " in q and " ca=- " not in q and " ca=other " not in q
+                   for q in lines), kind
+        assert any(q.startswith("forward ") and f" kind={kind} " in q and " ca=other " in q for q in lines), kind
     # the whole propagation: every derivation's sweep, residual streams iterated to their fixed point
     sweeps = [queries[q][1] for q in lines if q.startswith("sweep ")]
     assert len(sweeps) == len({q.split(" ops=", 1)[1] for q in lines if q.startswith("sweep ")})
@@ -1774,7 +1779,8 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
 
 
 def _coherent_average_queries() -> dict:
-    """Each averaging primitive's forward with its average read coherent (`Assumptions.coherent_averages`)."""
+    """Each averaging primitive's forward with its average read coherent (`Assumptions.coherent_averages`), and with
+    another op's average read coherent (its own read as before)."""
     queries = {}
     for graph, kind, p in ((GRAPHS["attn_plain"](), "attend", None),
                            (random_bias_pool_graph(), "pool", rules.ParamScales(Mono(), None, None)),
@@ -1783,8 +1789,9 @@ def _coherent_average_queries() -> dict:
                            (attnres_graph(), "depth_read", rules.ParamScales(None, None, None))):
         op = next(op for op in graph.ops if op.kind == kind)
         xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(len(op.inputs))]
-        queries.update(_direct_query(graph, kind, "forward", xs, p=p,
-                                     assumptions=Assumptions(coherent_averages=(op.output.name,))))
+        for named in (op.output.name, "other"):
+            queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+                                         assumptions=Assumptions(coherent_averages=(named,))))
     return queries
 
 

@@ -69,7 +69,7 @@ theorem fwdHyp_softmax_of_claim {op : OpInfo} (hk : op.kind = "softmax") {kx : E
     weights p FIXED (not random: the claim's hypothesis; a softmax of random scores is not covered). The output's
     expected mean square is at most T² ms(p) m² + T ms(p) (m² + s²) over the T keys, T of order N^keys (`SizeTheta`); the
     values' common part is read with the effective count `eff` (`hcommon`: m² N^eff ≤ Km (m² + s²), the value-independence
-    assumption; eff = 0 for an average read coherent, `averageCoherence`).
+    assumption). An average read coherent, whose weights may depend on the values: `fwdHyp_attend_coherent_of_claim`.
     The inputs' quantities: ms(p) and the values' second moment m² + s². -/
 theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff : Exp} (hkeys : op.keys = some kx)
     {p : Option ParamScales} {ctx : Ctx}

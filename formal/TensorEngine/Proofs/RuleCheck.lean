@@ -50,6 +50,7 @@ import TensorEngine.Proofs.RuleCheck.Link2
 import TensorEngine.Proofs.RuleCheck.Link8
 import TensorEngine.Proofs.RuleCheck.Link9
 import TensorEngine.Proofs.RuleCheck.LinkActions
+import TensorEngine.Proofs.RuleCheck.LinkAttendCoherent
 import TensorEngine.Proofs.RuleCheck.LinkBundles
 import TensorEngine.Proofs.RuleCheck.LinkBundlesRuleClaims
 import TensorEngine.Proofs.RuleCheck.LinkContract

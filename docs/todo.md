@@ -765,6 +765,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       growing d, or a fixed-size input behind a growing map, where Linear's lineage drops the input though the
       conditional cross moment is relatively n^-½ (Θ(1) at a fixed input rank): needs the meeting's size through
       growing maps (the shared source's rank) as a coherence rule, max(n^-½, T^-½) for a normalised average;
+      at the init gradient scale the backward's sums through a coherent average are still read CLT (executed ~T^0);
+      `provenance.grows` keys on the "width" axis, so lineage on the solver's projections (`Graph.along`, axis "t")
+      reads every dim as fixed (the averages' check runs on the derivation's own graph only);
+      only attend's coherent forward has a RuleCheck soundness link (`fwdHyp_attend_coherent_of_claim`): pool, route,
+      depth_read and delta_rule forwards have none;
     - the delta rule's output gradient has a heavy tail: not an engine quantity (P0.5, SGD_PEAK bullet).
   - **Open, compression:**
     - the indexer's auxiliary objective is an O(1)-sensitivity loss input (stated). V4 does not publish its loss;

@@ -67,7 +67,8 @@ _SEMANTICS = ("Semantics: for every N, a probability space Omega N; a tensor's q
 ATTEND_COHERENT_BOUND = Claim(
     name="attend_coherent_bound",
     used_by=("rules.delta (attend: the aligned gain T^2 of the sum over the keys) and rules.forward (attend: the "
-             "weights' scale ms(P) >= 1/T^2; and pool: an average read coherent, `Assumptions.coherent_averages`); "
+             "weights' scale ms(P) >= 1/T^2); the attend and pool forwards of an average read coherent "
+             "(`Assumptions.coherent_averages`, the mean term at K_eff = 1; `fwdHyp_attend_coherent_of_claim`); "
              "`AttendClaims` (its change channels)"),
     statement=("Attention as executed (`Ops.attend`: z_j = sum_k a_k b_kj), deterministic, EVERY draw, no hypothesis "
                "on the weights or the values beyond T, d >= 1: ms_j(z) <= T^2 ms(a) avgMs(b), where ms(a) is the "

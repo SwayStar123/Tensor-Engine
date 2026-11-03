@@ -1519,15 +1519,20 @@ def test_a_weighted_read_over_maps_of_one_fixed_size_input_is_coherent_over_a_gr
 
 
 def test_coherent_averages_overrides_the_derived_reading():
-    """Leaving out a meeting average refuses (its independent reading has no rule); listing one lineage sees no meeting
-    in reads it coherent and states it; a name that is no average refuses."""
+    """Leaving out a meeting average refuses, in a derivation and an evaluation alike (its independent reading has no
+    rule); listing one lineage sees no meeting in reads it coherent and states it; a name that is no average refuses."""
     from tensor_engine import Assumptions
     from tensor_engine.errors import DerivationError
     from tensor_engine.provenance import COHERENT_AVERAGE
-    with pytest.raises(DerivationError, match=r"^coherent_averages leaves out \['read'\], averages over a growing count "
-                                              r"whose operands meet at init: their independent reading has no exponent "
-                                              r"rule \(leave coherent_averages None to derive the coherent one\)$"):
-        derive_for(_weighted_read("attend"), ADAM, Assumptions(coherent_averages=()))
+    from tensor_engine.solve import evaluate
+    meeting = _weighted_read("attend")
+    refusal = (r"^coherent_averages leaves out \['read'\], averages over a growing count whose operands meet at init: "
+               r"their independent reading has no exponent rule \(leave coherent_averages None to derive the coherent "
+               r"one\)$")
+    with pytest.raises(DerivationError, match=refusal):
+        derive_for(meeting, ADAM, Assumptions(coherent_averages=()))
+    with pytest.raises(DerivationError, match=refusal):
+        evaluate(meeting, derive_for(meeting, ADAM).scales, Assumptions(coherent_averages=()))
     independent = _weighted_read("attend", shared=False)
     assert derive_for(independent, ADAM).forward["read"] == Mono.of(seq="-1/2")
     listed = derive_for(independent, ADAM, Assumptions(coherent_averages=("read",)))
@@ -1543,10 +1548,10 @@ def test_a_pool_with_zero_init_logits_meets_nothing_at_init():
     assert correlated_operands(_weighted_read("pool", zero_logits=True)) == ([], ())
 
 
-def _mla(*zero: str):
+def _mla(*zero: str, own_values: bool = False):
     """Multi-head latent attention: keys and values maps of one latent c = norm(W_a h) of fixed size (DeepSeek-V2 / V3,
     Kimi K2), queries of h, causal over a sequence growing along seq (``zero``: the maps among W_q, W_vb that start at
-    zero)."""
+    zero; ``own_values``: the values map a latent of an independent dense input instead, unmasked)."""
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
     g = Graph(seq=Mono.of(seq=1))
@@ -1554,22 +1559,27 @@ def _mla(*zero: str):
     x = g.linear(g.input("idx", g.dim("vocab")), width, "E")
     h = g.norm(x, "h")
     c = g.norm(g.linear(h, latent, "W_a"), "c")
-    k, v = (g.linear(c, (heads, hd), name, zero_init=name in zero) for name in ("W_kb", "W_vb"))
+    cv = g.norm(g.linear(g.norm(g.input("y", width, encoding="dense"), "hy"), latent, "W_ay"), "cv") if own_values else c
+    k = g.linear(c, (heads, hd), "W_kb", zero_init="W_kb" in zero)
+    v = g.linear(cv, (heads, hd), "W_vb", zero_init="W_vb" in zero)
     q = g.linear(h, (heads, hd), "W_q", zero_init="W_q" in zero)
-    probs = g.softmax(g.contract(q, k, over=hd, name="scores"), "probs", mask="causal")
+    probs = g.softmax(g.contract(q, k, over=hd, name="scores"), "probs", mask="none" if own_values else "causal")
     g.loss(g.linear(g.add(x, g.linear(g.attend(probs, v, "o"), width, "W_o"), "res"), g.dim("out"), "R"))
     return g
 
 
 def test_mla_with_a_fixed_size_latent_reads_a_growing_sequence_coherently():
     """Weights and values both map the fixed-size latent: they meet at each key (E[p_s v_s] does not vanish with T),
-    so the average over the keys is a coherent sum, Theta(1) in T as executed (the CLT reading's T^-1/2 is off)."""
+    so the average over the keys is a coherent sum, Theta(1) in T as executed (the CLT reading's T^-1/2 is off); values
+    of a latent of an independent input average down by T^-1/2, as executed."""
     found = correlated_operands(_mla())[0]
     assert [str(c) for c in found] == [_correlated("o", "attend", "probs", "W_vb", "W_a") + _coherent("seq")]
     assert derive_for(_mla(), ADAM).assumptions.coherent_averages == ("o",)
-    check = _conformance(_mla(), "seq", {"width": 16, "latent": 4, "heads": 1, "hd": 8, "vocab": 64, "out": 3}, "o",
-                         seq=16, positions=Mono.of(seq=1))
-    assert check.engine == pytest.approx(0) and abs(check.error) < 0.15, str(check)
+    assert derive_for(_mla(own_values=True), ADAM).assumptions.coherent_averages == ()
+    base = {"width": 16, "latent": 4, "heads": 1, "hd": 8, "vocab": 64, "out": 3}
+    for graph, engine in ((_mla(), 0), (_mla(own_values=True), -0.5)):
+        check = _conformance(graph, "seq", base, "o", seq=16, positions=Mono.of(seq=1))
+        assert check.engine == pytest.approx(engine) and abs(check.error) < 0.15, str(check)
 
 
 @pytest.mark.parametrize("zero", [("W_q",), ("W_vb",), ("W_q", "W_vb")])
