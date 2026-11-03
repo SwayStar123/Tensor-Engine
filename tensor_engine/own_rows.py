@@ -44,9 +44,6 @@ class OwnNumbers:
     def param(self, op: Op) -> float:
         return init_value(op, self.ctx)
 
-    def size(self, dims) -> float:
-        return self.ctx.numel(dims)
-
     def sign(self, gain: float) -> float:
         return math.copysign(1.0, gain)
 

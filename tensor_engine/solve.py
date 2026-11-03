@@ -2324,7 +2324,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     if not couplings:
         return derivation
     evaluators = _gradient_evaluators.get()
-    for certificate in (_solve_certificates.get() or ())[certificates_before:]:     # this solve's: earlier ones had other variables
+    # this solve's own certificates: earlier solves' had other variables
+    for certificate in (_solve_certificates.get() or ())[certificates_before:]:
         if id(certificate) in evaluators or not certificate.point:
             continue
         solution = {variable: certificate.point[i] for i, variable in enumerate(variables)}
@@ -2977,7 +2978,8 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       attained_delta=ctx.attained_change,
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, assumed=_eps_notes(graph, fwd) + _own_row_notes(graph, fwd, assumptions, overestimated.keys()),
+                      issues=ctx.issues,
+                      assumed=_eps_notes(graph, fwd) + _own_row_notes(graph, fwd, assumptions, overestimated.keys()),
                       factors=factors,
                       numeric_scales=ctx.numeric_records,
                       stated=_stated(graph, assumptions, change) + _tied_stated(graph, assumptions)
@@ -3188,15 +3190,16 @@ def _own_row_notes(graph: Graph, fwd: dict[Tensor, Mono], assumptions: Assumptio
     rows = own_rows(graph, init_provenance(graph))
     notes = []
     for op in graph.ops:
-        if op.output.name not in rows or op.output.name in overestimated or not rules.init_coherent(op, assumptions):
+        if (op.output.name not in rows or rows[op.output.name].missing is not None or op.output.name in overestimated
+                or not rules.init_coherent(op, assumptions)):
             continue
         if any(d.size.axes for d in op.output.dims):
             continue
         fan = sum((d.size for d in summed_side(op)), ONE)
         notes.append(f"{op.output.name} reads its own rows over a fixed count V of outputs: its coherent init scale "
                      f"{fwd[op.output]} is the own row's output's, so over all outputs it exceeds the CLT sum "
-                     f"({fwd[op.output] - fan * Fraction(1, 2)}) only once the fan-in outgrows V (a crossover set by V, "
-                     "a base size), below which the CLT exponent holds")
+                     f"({fwd[op.output] - fan * Fraction(1, 2)}) only once the fan-in outgrows V (a crossover set by "
+                     "V, a base size), below which the CLT exponent holds")
     return notes
 
 

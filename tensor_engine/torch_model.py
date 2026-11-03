@@ -366,7 +366,7 @@ class GraphModel(torch.nn.Module):
 
     @contextmanager
     def _base_shape(self, axes: set[str]):
-        """The model with the ratios of ``axes`` at 1 (the base) and every derived factor re-evaluated, for the duration."""
+        """For the duration, the ratios of ``axes`` at 1 (the base) and every derived factor re-evaluated."""
         shape, factors = self.shape, self.factors
         self.shape = replace(shape, ratios={a: 1.0 if a in axes else r for a, r in shape.ratios.items()})
         self.factors = {name: m.value(self.shape.ratios) for name, m in self.factor_scales.items()}

@@ -385,6 +385,40 @@ def test_a_tied_head_s_unit_constant_is_its_base_shape_s_and_its_multiplier_carr
     assert wide_constant == constant and wide / base == pytest.approx(derived, rel=1e-12), (effective, derived)
 
 
+def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_carry():
+    """The base-shape pass holds only the axes the head's derived multiplier carries (here the width): at depth 4 the
+    constant differs from the base's, so the logits still start at RMS 1 where the stream is deeper."""
+    from tensor_engine import UnitInit
+    from tensor_engine.model_zoo.models import deep_transformer
+    graph = deep_transformer(tied=True)
+    deriv = derive_for(graph, ADAM)
+    rules = parameterize(deriv, ADAM, UnitInit())
+    head = graph.tensors["unembed"].producer
+    constants = []
+    for depth in (1.0, 4.0):
+        shape = Shape({**_TIED_BASE, "vocab": 16, "d_model": 16}, {"width": 1.0, "depth": depth}, {"stream": 2})
+        measured, model = _tied_logits_rms(graph, deriv, rules, shape, unit=True)
+        assert model._multiplier_scale(head).axes == {"width"}
+        assert abs(measured - 1) < 0.05, (depth, measured)
+        constants.append(model.op_scale[(head, 0)])
+    assert constants[1] < 0.95 * constants[0], constants
+
+
+@pytest.mark.parametrize("tied, passes", [(False, 1), (True, 2)], ids=["untied", "tied"])
+def test_unit_op_scales_reads_the_base_shape_only_for_a_derived_own_row(monkeypatch, tied, passes):
+    from tensor_engine import UnitInit
+    from tensor_engine.model_zoo.models import deep_transformer
+    graph = deep_transformer(tied=tied)
+    deriv = derive_for(graph, ADAM)
+    shape = Shape({**_TIED_BASE, "vocab": 16, "d_model": 16}, {"width": 2.0, "depth": 1.0}, {"stream": 2})
+    model = GraphModel(graph, deriv, parameterize(deriv, ADAM, UnitInit()), shape, unit=True, seq_len=16)
+    calls = []
+    predicted_rms = model.predicted_rms
+    monkeypatch.setattr(model, "predicted_rms", lambda *a, **kw: calls.append(1) or predicted_rms(*a, **kw))
+    model.unit_op_scales(16)
+    assert bool(model.own_rows) is tied and len(calls) == passes
+
+
 def test_a_weight_read_on_its_own_transpose_of_a_dense_code_adds_its_own_rows():
     """W (W^T c) with c a dense fixed-size code: no coherent mean (c has mean zero), but the own rows dominate the RMS
     (`own_rows`, the source's input dense: E[c_i^2] = ms(c))."""
@@ -483,11 +517,49 @@ def test_a_tied_head_with_two_sources_has_no_own_row_rule():
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
-    """The second lookup changes the solves' variables (the sum's norm reads it): a solve's certificates are sampled
-    only against its own variables, not an earlier solve's."""
+    """The share variable `M[ln:shared]` is built in some solves of a derive and not others, so the solves' variables
+    differ: a solve's certificates are sampled only against its own variables. The rules and issues are those of one
+    lookup (the norm's input is named `sum`, not `embed`)."""
     two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
     one = derive_for(_tied_head(_normed), optimizer)
-    assert (two.params["embed"].sigma, two.params["embed"].mu) == (one.params["embed"].sigma, one.params["embed"].mu)
+    two_rules, one_rules = parameterize(two, optimizer), parameterize(one, optimizer)
+    assert two_rules.keys() == one_rules.keys() == {"embed"}
+    for name in one_rules:
+        assert two_rules[name] == one_rules[name], name
+    assert [i.replace("input sum", "input embed") for i in two.issues] == one.issues
+
+
+def _own_row_notes_of(graph, *args):
+    return [n for n in derive_for(graph, ADAM, *args).assumed if "reads its own rows over a fixed count" in n]
+
+
+def test_a_tied_head_notes_its_crossover_only_where_its_own_row_is_derived():
+    from tensor_engine.own_rows import own_rows
+    from tensor_engine.provenance import init_provenance
+    for graph, derived in ((_tied_head(_normed), True), (_tied_head(_normed, extra=_second_lookup), False)):
+        (row,) = own_rows(graph, init_provenance(graph)).values()
+        assert (row.missing is None) is derived
+        assert len(_own_row_notes_of(graph)) == derived
+
+
+def test_a_tied_head_notes_no_crossover_where_the_reading_is_overestimated_or_not_coherent():
+    """No note for an own row the check against the propagated own component finds overestimated (the embedding scaled
+    by n^-1/2 before a stream of unit scale), nor for a derived own row the user reads as a CLT sum."""
+    from tensor_engine import Assumptions
+    from tensor_engine.own_rows import own_rows
+    from tensor_engine.provenance import init_provenance
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d_model", width=1), g.dim("feat")
+    e = g.scale(g.linear(g.input("tokens", vocab), d, "embed"), Mono.of(width=Fraction(-1, 2)), name="small")
+    h = g.add(e, g.linear(g.input("x", feat), d, "W_x"), "h")
+    g.loss(g.linear(g.norm(h, "ln"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
+    (row,) = own_rows(g, init_provenance(g)).values()
+    assert row.missing is None
+    assert any("the coherent init reading overestimates" in i for i in derive_for(g, ADAM).issues)
+    assert _own_row_notes_of(g) == []
+    tied = _tied_head(_normed)
+    assert len(_own_row_notes_of(tied)) == 1
+    assert _own_row_notes_of(tied, Assumptions(init_coherent=())) == []
 
 
 def test_a_tied_head_s_moment_needs_its_input_s_history():
