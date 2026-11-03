@@ -45,6 +45,7 @@ DROPOUT_FORWARD = Claim(
                "which matters exactly when ratio >= 0 (a fixed keep probability has ratio = 0 and changes only "
                "a constant)."),
     terms=((("x", F(1)),), (("x", F(1)), ("ratio", F(1)))),
+    counts=(),                          # ratio r^2 = (1 - q) / q is not a count
     lean_identity=PROBABILITY + """
   (q : ℝ) (m x : Ω → ℝ),
   0 < q → q ≤ 1 →

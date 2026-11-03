@@ -280,7 +280,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference | on failure |
 |---|---|---|---|
-| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models, every arm. The per-width-doubling log₂ slope of the RMS of every residual stream (over its blocks) and every loss input (the logits), at init and of its change since init, lies within ±0.15 of the exponent the engine derives for that arm and quantity (Engine: its derivation; SP, μP: `solve.evaluate` of the arm's init and lr width exponents); a quantity without a derived exponent fails (change log 2026-11-03). Each quantity is compared over the widths at or above the minimum width its derivation's crossovers give (`Derivation.crossovers`); fewer than 2 there is undetermined. Random batches of 2 sequences × 16 tokens, vocabulary 109, so that every quantity has at least 2 (change log 2026-11-03, crossovers). The engine arm also passes `validate.module_conformance` at tolerance 0.4 where the engine can measure the model; a model it cannot measure is reported with the reason, not gated (change log 2026-10-23). | the engine's derived exponents per arm | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
+| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models, every arm. The per-width-doubling log₂ slope of the RMS of every residual stream (over its blocks) and every loss input (the logits), at init and of its change since init, lies within ±0.15 of the exponent the engine derives for that arm and quantity (Engine: its derivation; SP, μP: `solve.evaluate` of the arm's init and lr width exponents); a quantity without a derived exponent fails (change log 2026-11-03). Each quantity is compared over the widths at or above the minimum width its derivation gives (`Derivation.crossovers`: the dropped claim terms its exponent rests on through co-leading contributions, their slope errors added along each chain of rules, the largest chain taken); fewer than 2 widths there, or a minimum width not derived, is undetermined. Every row reports its minimum width, whether it is an upper bound and what it assumes (`unit crossover constant`: the head's propagation split reads its built share at 1, so its n* = V / share² ≥ V and a minimum width resting on it is a lower bound). Random batches of 2 sequences × 32 tokens (above DeepSeek's attention window, 16), vocabulary 109: the init scales keep every width, every change's minimum width lies past 1024, so the changes are undetermined (change log 2026-11-03, crossovers). The engine arm also passes `validate.module_conformance` at tolerance 0.4 where the engine can measure the model; a model it cannot measure is reported with the reason, not gated (change log 2026-10-23). | the engine's derived exponents per arm | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
 | 1a.2 tiny landscape | both models, widths 128 / 256 / 512, depth 2 (Llama 4), 7 lrs, all arms, 2000 steps × B 64 on FineWeb-Edu; `analyze.py` produces every plot and gate table | — (a dry run of the analysis; the numbers are not a claim) | fix the pipeline |
 | 1a.3 GPU resume | on one GPU, deterministic mode: STOP after step 30 and resume gives bit-identical records to the uninterrupted 60-step run (both models); in non-deterministic bf16 mode, the per-step losses agree within 1e-3 relative | the uninterrupted run | fix checkpoint / RNG / data position |
 
@@ -541,13 +541,17 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   construction; the engine predicts −½ there and 0 for the change since init. Arms unchanged.
 - 2026-11-03, before any stage ran (user decision): gate 2.3 reads FAIL (stop and diagnose) when tuned SP diverged at
   every seed-1 target grid point; MISSING while some have not reported. No baseline must not pass vacuously.
-- 2026-11-03, before any stage ran (crossovers): gate 1a.1 compares a quantity only at widths above the minimum width
-  its derivation gives. Reason: the logits' change measured −0.2…−0.3 against a derived 0 because two dropped terms
-  still dominate there: Adam's CLT term below n* = (π/2) × the uses per step (8 × 128 tokens) and the head's CLT
-  propagation term below n* ~ the vocabulary (320). The engine now records these crossovers; coord's batch goes from
-  8 × 128 tokens of a 320-token vocabulary to the traced 2 × 16 tokens of a 109-token one, the largest (a power-of-two
-  sequence length) that leave every gated quantity of both models at least 2 widths at or above its minimum width
-  (DeepSeek's changes 235, the logits' change 254; Llama's stream change 117). Arms unchanged.
+- 2026-11-03, before any stage ran (crossovers): gate 1a.1 compares a quantity only at widths at or above the minimum
+  width its derivation gives. Reason: the logits' change measured −0.2…−0.3 against a derived 0 because dropped terms
+  still dominate there: Adam's CLT term below n* = (π/2) × the uses per step and the head's CLT propagation term below
+  n* ≥ the vocabulary. The engine records every claim's crossovers (`Derivation.crossovers`) and bounds a row's slope
+  error by adding them along each chain of rules. coord's batch goes from 8 × 128 tokens of a 320-token vocabulary to
+  2 × 32 tokens of a 109-token one (32: above DeepSeek's attention window, which 16 tokens equalled). Even so every
+  change's minimum width exceeds 1024 (Llama's stream 6602, logits 7300; DeepSeek's streams 2.3·10⁵ and 6.8·10⁵,
+  logits 1.4·10⁶, from its fixed-size projections' propagation splits too): the sign laws chain through the changes'
+  products (a product of two changes is co-leading in exponent, so its factors' errors add), and no sequence length
+  above the window lowers the use count enough. Gate 1a.1 thus gates the init scales and reports every change
+  undetermined. Arms unchanged.
 - 2026-11-03, before any stage ran (user decision): gate 2.5's interior-minimum check covers every curve, exploratory
   X curves included (the literal reading; the code already did). It now holds for the seed-averaged minimum as well
   as the seed-1 best: anchoring on the seed-1 best alone (2026-10-30) had loosened it.

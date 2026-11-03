@@ -160,10 +160,13 @@ class Claim:
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
     Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.
-    ``counts``: the exponent arguments that are counts (sizes, numbers of terms), not scales: a count fixed along an
-    axis with a base value other than 1 sets where a dropped term crosses the leading one (`crossover`).
-    ``squared_constants``: each term's exact constant in the identity's squared RMS (None: fixed only within its
-    bounds, so the crossover's constant is not derived).
+    ``counts``: the exponent arguments that are counts (sizes, numbers of terms), not scales; required, possibly empty,
+    of a claim with several terms (None: undeclared, refused). A count fixed along an axis with a base value other than
+    1 sets where a dropped term crosses the leading one (`crossover`); the other arguments are read at 1 there.
+    ``power`` and ``term_constants``: how the terms add, read by `crossover` only: the output's ``power``-th power is
+    the sum of the terms' ``power``-th powers times ``term_constants`` (power 2: the terms add in squared RMS; None: the
+    constants are fixed only within the identity's bounds, not derived). A claim whose terms are alternatives (a max or
+    min, not a sum) is read as power 2, a smoother crossing than its sharp switch.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -179,17 +182,20 @@ class Claim:
     facts: Mapping[str, str] = field(default_factory=dict, hash=False)
     evaluator: Callable[..., Any] | None = None
     term_indices: tuple[int, ...] = ()
-    counts: tuple[str, ...] = ()
-    squared_constants: tuple[float, ...] | None = None
+    counts: tuple[str, ...] | None = None
+    power: int = 2
+    term_constants: tuple[float, ...] | None = None
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
         if self.over is not None and self.over not in arguments:
             raise ValueError(f"claim {self.name}: over={self.over!r} is not one of its exponent arguments")
-        if set(self.counts) - arguments:
+        if self.counts is None and len(self.terms) > 1:
+            raise ValueError(f"claim {self.name}: a claim with several terms declares its counts (possibly none)")
+        if set(self.counts or ()) - arguments:
             raise ValueError(f"claim {self.name}: counts {sorted(set(self.counts) - arguments)} are not exponent arguments")
-        if self.squared_constants is not None and len(self.squared_constants) != len(self.terms):
-            raise ValueError(f"claim {self.name}: one squared constant per term")
+        if self.term_constants is not None and len(self.term_constants) != len(self.terms):
+            raise ValueError(f"claim {self.name}: one term constant per term")
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
@@ -303,9 +309,11 @@ class _ById:
 @lru_cache(maxsize=1 << 12)
 def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
     claim = by_id.claim
-    constants = None if claim.squared_constants is None else tuple(claim.squared_constants[i] for i in indices)
-    return replace(claim, terms=tuple(claim.terms[i] for i in indices), term_indices=indices,
-                   squared_constants=constants)
+    terms = tuple(claim.terms[i] for i in indices)
+    kept = {name for term in terms for name, _ in term}
+    counts = None if claim.counts is None else tuple(name for name in claim.counts if name in kept)
+    constants = None if claim.term_constants is None else tuple(claim.term_constants[i] for i in indices)
+    return replace(claim, terms=terms, term_indices=indices, counts=counts, term_constants=constants)
 
 
 # A frozen claim and equal input monomials (compared structurally) determine the terms, so they are shared.

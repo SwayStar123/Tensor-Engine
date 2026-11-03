@@ -50,6 +50,8 @@ ATTEND_MEAN_PLUS_NOISE = Claim(
                "sets the common part's relative size K^-beta/2 (an assumption, not part of this identity)."),
     terms=((("size", F(1)), ("weight", F(1)), ("mean", F(1))),
            (("size", F(1, 2)), ("weight", F(1)), ("noise", F(1)))),
+    counts=("size",),
+    term_constants=(1.0, 1.0),          # uniform weights: K^2 w^2 m^2 + K w^2 s^2
     lean_identity=PROBABILITY + """
   (T : ℕ) (p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
   (∀ k, MemLp (ξ k) 2) →
@@ -231,6 +233,7 @@ CONTRACT_BACKWARD_KEYS = Claim(
                "reading bounds all three."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
+    counts=("count",),                  # the coherent term is a Cauchy-Schwarz bound: no constants
     lean_identity=PROBABILITY + """
   (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tk → Fin d → ℝ)
   (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (c : Fin d),
@@ -270,6 +273,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
                "(docs/findings.md, round-2 rule findings; not a test)."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
+    counts=("count",),
     lean_identity=PROBABILITY + """
   (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
   (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
@@ -455,6 +459,7 @@ ATTEND_BACKWARD_VALUES = Claim(
                "approximation, not part of this identity."),
     terms=((("weight", F(1)), ("count", F(1)), ("mean", F(1))),
            (("weight", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
+    counts=("count",),
     lean_identity=PROBABILITY + """
   (Tq Tk d : ℕ) (s : ℝ) (p : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
   (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
@@ -491,6 +496,7 @@ ATTEND_BACKWARD_PROBS = Claim(
                "identity."),
     terms=((("grad", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
+    counts=("count",),
     lean_identity=PROBABILITY + """
   (Tq Tk d : ℕ) (s : ℝ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
   (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (k : Fin Tk),

@@ -53,6 +53,7 @@ DEPTHMIX_MEAN = Claim(
                "are not uncorrelated (e.g. a shared component, or weights correlated with the sources) the mean can "
                "be as large as the sources (`depthmix_convex_bound`)."),
     terms=((("x", F(1)), ("sources", F(-1, 2))), (("p", F(1)), ("sources", F(-1)))),
+    counts=("sources",),                # each part an upper bound: no constants
     lean_identity=PROBABILITY + """
   (m : ℕ) (v : Fin m → Ω → ℝ),
   (∀ s, MemLp (v s) 2) →

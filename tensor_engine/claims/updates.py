@@ -95,7 +95,7 @@ SIGN_UPDATE_COHERENCE = Claim(
     terms=((("fan_in", F(1)), ("positions", F(-1, 2))), (("fan_in", F(1, 2)),)),
     counts=("fan_in", "positions"),
     # n^2 mu^2 = (2/pi) n^2 / P_eff exactly; n (1 - mu^2) read as n, an over- not an under-estimate of that term
-    squared_constants=(2 / math.pi, 1.0),
+    term_constants=(2 / math.pi, 1.0),
     lean_identity="(" + PROBABILITY + """
   (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
   (i : Fin m),
@@ -148,6 +148,7 @@ FLAT_UPDATE_ACTION = Claim(
                "An input outside the row space acts more weakly (the rule's gain is the maximum)."),
     terms=((("update", F(1)), ("fan_in", F(1)), ("rank", F(-1, 2)), ("x", F(1))),
            (("update", F(1)), ("fan_in", F(1)), ("cap", F(-1, 2)), ("x", F(1)))),
+    counts=("fan_in", "rank", "cap"),   # the rank is min(rank, cap): alternatives, not a sum
     lean_identity="""
 ∀ (m n : ℕ) (k : ℝ) (Q : Fin m → Fin n → ℝ) (x : Fin n → ℝ),
   ((∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0) →

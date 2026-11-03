@@ -20,6 +20,7 @@ from ..assumptions import BACKWARD_ALIGNMENT, Coherence, GradientScale, Stated
 from ..capture import averaged
 from ..claims import SHORTCONV_WINDOW
 from ..claims.core import read_under
+from ..crossover import BaseCount
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
@@ -55,6 +56,10 @@ class ShortConv(Primitive):
         return averaged(laws[0])
 
     # ----- theory --------------------------------------------------------------------------------------------------
+    def base_counts(self, op, graph):
+        kernel = op.attrs["kernel"]
+        return (BaseCount("taps", f"taps {kernel.name}", kernel.size, kernel.base_size),)
+
     def forward(self, op, xs, p, ctx):
         taps = op.attrs["kernel"].size
         if p.sigma is None:     # zero init: the grown taps are built from past windows, aligned with the current one

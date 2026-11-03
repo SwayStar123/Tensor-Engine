@@ -331,8 +331,10 @@ class Graph:
         self.stated: list[Stated] = []
         # (graph input, axis) -> its traced base extent and how that extent scales (`torch_ops.Context.position_count`)
         self.position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = {}
-        # parameter use (its output's name) -> its hard use count (`_parameter_uses`) at the traced base build
+        # parameter use (its output's name) -> its hard use count (`_parameter_uses`) at the traced base build; residual
+        # stream (its start tensor's name) -> its blocks there
         self.base_uses: dict[str, int] = {}
+        self.base_depths: dict[str, int] = {}
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, **axes: Number) -> Dim:
@@ -506,21 +508,18 @@ class Graph:
         return tuple(sorted(parameters))
 
     def _parameter_uses(self, x: Tensor, dims: tuple[Dim, ...], uses: Mono | None = None,
-                        name: str | None = None) -> Mono:
-        """Hard uses: external axes times feature axes on which the parameter is broadcast."""
+                        name: str | None = None, base: int | None = None) -> Mono:
+        """Hard uses: external axes times feature axes on which the parameter is broadcast. ``base``: the external
+        part's traced value at the base build, recorded with the broadcast axes' as use ``name``'s (`base_uses`)."""
         count = self.uses if uses is None else uses
         indexed = set(parameter_axes(x.dims, dims, name or x.name))
-        for axis, dim in enumerate(x.dims):
-            if axis not in indexed:
-                count += dim.size
-        return count
-
-    def _record_base_uses(self, use: str, x: Tensor, dims: tuple[Dim, ...], base: int | None, name: str) -> None:
-        """Record `_parameter_uses`' count at the base build from the traced ``base`` (None: not traced)."""
-        indexed = set(parameter_axes(x.dims, dims, name))
-        sizes = [dim.base_size for axis, dim in enumerate(x.dims) if axis not in indexed]
+        broadcast = [dim for axis, dim in enumerate(x.dims) if axis not in indexed]
+        for dim in broadcast:
+            count += dim.size
+        sizes = [dim.base_size for dim in broadcast]
         if base is not None and None not in sizes:
-            self.base_uses[use] = base * math.prod(sizes)
+            self.base_uses[name] = base * math.prod(sizes)
+        return count
 
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to

@@ -15,6 +15,7 @@ from experiments.release import arms, check_env, collect, coord, sweep
 from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, SGD, Mono
+from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT
 from tensor_engine.validate import Check
 
 
@@ -204,11 +205,15 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
         if row["arm"] == "sp" and (row["quantity"], row["tensor"]) in unsound:    # see the next test
             assert row["undetermined"] and row["predicted"] is None and row["passed"] is False
             continue
+        if row["quantity"] == "delta":     # below its minimum width (`test_coord_config_gates_every_init_scale...`)
+            assert row["undetermined"].startswith("0 measured widths reach its minimum width")
+            assert row["min_width"] > max(int(w) for w in row["rms"]) and row["passed"] is False
+            continue
         assert row["undetermined"] is None and math.isfinite(row["predicted"])
         assert row["passed"] is (abs(row["measured"] - row["predicted"]) <= coord.SLOPE_TOLERANCE)
     for arm in ("engine", "mup"):    # the logits' init scale and one-step change derived for the μP family
         assert _row(result, arm, "forward", "out.weight")["predicted"] == pytest.approx(-0.5)
-        assert _row(result, arm, "delta", "out.weight")["predicted"] == pytest.approx(0.0)
+        assert _derivation(arm)[1].delta["out.weight"] == Mono()
     assert _row(result, "sp", "forward", "out.weight")["predicted"] != pytest.approx(-0.5)
     assert result["issues"]["sp"] and not result["issues"]["engine"]
     assert result["conformance_failures"] == []
@@ -237,11 +242,11 @@ def _derivation(arm):
     return predicted(coord._config(_coord_args(log2_lr=-10), "llama", arm, 128, 1, [128, 256, 512]))
 
 
-def _criteria(arm, derivation):
+def _criteria(arm, derivation, widths=(128, 256, 512)):
     """coord.criteria on llama's gated quantities, every RMS growing like the width."""
     keys = [(quantity, name) for quantity in ("forward", "delta") for name in ("blocks.stream", "out.weight")]
-    rms = {width: {key: float(width) for key in keys} for width in (128, 256, 512)}
-    return {(row["quantity"], row["tensor"]): row for row in coord.criteria(arm, derivation, [128, 256, 512], rms)}
+    rms = {width: {key: float(width) for key in keys} for width in widths}
+    return {(row["quantity"], row["tensor"]): row for row in coord.criteria(arm, derivation, list(widths), rms)}
 
 
 def test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermined():
@@ -263,43 +268,81 @@ def test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermine
 
 
 def test_coord_compares_a_quantity_whose_violations_hold_along_width():
-    """μP's residual multiplier 1 outgrows the stream over depth only (L^1/2): a width slope rests on nothing violated."""
+    """μP's residual multiplier 1 outgrows the stream over depth only (L^1/2): a width slope rests on nothing violated,
+    so the init scales are compared, and the changes are undetermined only below their minimum widths."""
     derivation = _derivation("mup")[1]
     assert derivation.unsound and not derivation.unsound_along({"width": Fraction(1)})
-    assert all(row["undetermined"] is None for row in _criteria("mup", derivation).values())
+    for (quantity, _), row in _criteria("mup", derivation).items():
+        assert (row["undetermined"] is None if quantity == "forward"
+                else row["undetermined"].startswith("0 measured widths reach its minimum width"))
 
 
 def test_coord_compares_a_crossover_row_over_the_widths_above_its_derived_minimum_width():
     """The logits' and stream's changes rest on Adam's sign law (crossing at (pi/2) x the uses per step, TRACE_BATCH x
-    SEQ) and the head's propagation split (crossing at the vocabulary): each row is compared over the widths at or above
-    its largest `Crossover.min_ratio`; the init scales rest on none and use every width."""
+    SEQ) and the head's propagation split (crossing at the vocabulary), combined along their chains
+    (`Crossovers.min_ratio`): each row is compared over the widths at or above its minimum width, reported with whether
+    it is an upper bound and what it assumes; the init scales rest on none and use every width."""
     derivation = _derivation("mup")[1]
-    crossing = derivation.crossovers_along("width")
-    claims = {(c.claim, c.base[0].base) for c in crossing["delta", "out.weight"] if c.tensor == "out.weight"}
+    crossovers = derivation.crossovers
+    claims = {(c.claim, c.base[0].base) for c in crossovers.rests_on(("delta", "out.weight"), "width")
+              if c.tensor == "out.weight"}
     assert claims == {("sign_update_coherence", arms.TRACE_BATCH * coord.SEQ), ("propagation_split", coord.VOCAB)}
-    for key, row in _criteria("mup", derivation).items():
-        lows = [c.min_ratio(coord.SLOPE_TOLERANCE) for c in crossing.get(key, ())]
+    widths = (128, 2 ** 13, 2 ** 14, 2 ** 15, 2 ** 16)
+    for key, row in _criteria("mup", derivation, widths).items():
+        low = crossovers.min_ratio(key, "width", coord.SLOPE_TOLERANCE)
         if key[0] == "forward":
-            assert not lows and row["min_width"] is None and row["compared_widths"] == [128, 256, 512]
+            assert low == 0.0 and row["min_width"] is None and row["compared_widths"] == list(widths)
         else:
-            assert row["min_width"] == pytest.approx(128 * max(lows))
-            assert row["compared_widths"] == [w for w in (128, 256, 512) if w >= 128 * max(lows)]
-            # the head's propagation split (7/3 x 109) binds the logits; the hidden sign laws (7/3 x (pi/2) x 32) the stream
-            assert row["compared_widths"] == ([256, 512] if key[1] == "out.weight" else [128, 256, 512])
+            assert row["min_width"] == pytest.approx(128 * low)
+            assert row["compared_widths"] == [w for w in widths if w >= 128 * low] and len(row["compared_widths"]) >= 2
+            # the logits rest on the head's propagation split, whose share is read at 1; the stream on sign laws only
+            assert row["min_width_conservative"] is (key[1] == "blocks.stream")
+            assert row["min_width_stated"] == ([] if key[1] == "blocks.stream" else [UNIT_CROSSOVER_CONSTANT.name])
         assert row["undetermined"] is None and row["measured"] == pytest.approx(1.0) and row["passed"] is False
 
 
-def test_coord_reads_a_row_below_its_minimum_width_as_undetermined(monkeypatch):
-    """At 128 positions per sequence the sign law's minimum width (7/3 x (pi/2) x 256 uses at the base width 128, 938)
-    exceeds every measured width: the changes are undetermined, the init scales still compared."""
-    monkeypatch.setattr(coord, "SEQ", 128)
-    rows = _criteria("mup", _derivation("mup")[1])
+def test_coord_reads_a_row_below_its_minimum_width_as_undetermined():
+    """The changes' minimum widths exceed every measured width: they are undetermined, reported with that minimum width;
+    the init scales are still compared."""
+    derivation = _derivation("mup")[1]
+    rows = _criteria("mup", derivation)
     for name in ("blocks.stream", "out.weight"):
         row = rows["delta", name]
-        assert row["undetermined"].startswith("0 measured widths reach its minimum width 938 (fewer than 2)")
-        assert "sign_update_coherence" in row["undetermined"] and row["predicted"] is None and row["passed"] is False
+        low = 128 * derivation.crossovers.min_ratio(("delta", name), "width", coord.SLOPE_TOLERANCE)
+        assert low > 512 and row["min_width"] == pytest.approx(low)
+        assert row["undetermined"].startswith(f"0 measured widths reach its minimum width {low:.0f} (fewer than 2)")
+        latest = max(derivation.crossovers.rests_on(("delta", name), "width"),
+                     key=lambda c: c.min_ratio(coord.SLOPE_TOLERANCE))
+        assert row["undetermined"].endswith(f"the latest alone {latest}")
+        assert row["predicted"] is None and row["passed"] is False
         assert row["measured"] == pytest.approx(1.0)
         assert rows["forward", name]["undetermined"] is None
+
+
+GATE_WIDTHS = (128, 256, 512, 1024)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+def test_coord_config_gates_every_init_scale_and_no_change(arch):
+    """With the committed batch, sequence length and vocabulary, the engine and μP arms' derivations
+    (`Derivation.crossovers`) leave every gated init scale all the gate's widths and every gated change fewer than
+    MIN_WIDTHS: the sign laws and propagation splits chained through the changes' products put the changes' minimum
+    widths past 1024, and no sequence length above DeepSeek's attention window lowers the sign law's use count below
+    32 tokens (PROTOCOL 1a.1, change log 2026-11-03)."""
+    for arm in ("engine", "mup"):
+        args = _coord_args(log2_lr=-8 if arm == "engine" else -10)
+        cfg = coord._config(args, arch, arm, GATE_WIDTHS[0], 1, list(GATE_WIDTHS))
+        traced, derivation = predicted(cfg)
+        assert coord.SEQ > cfg.dims.get("window", 0)
+        for name in coord.gated_positions(cfg, traced):
+            for quantity in coord.QUANTITIES:
+                low = derivation.crossovers.min_ratio((quantity, name), "width", coord.SLOPE_TOLERANCE)
+                kept = [w for w in GATE_WIDTHS if low is not None and w >= GATE_WIDTHS[0] * low]
+                if quantity == "forward":
+                    assert kept == list(GATE_WIDTHS), (arm, quantity, name)
+                else:
+                    assert len(kept) < coord.MIN_WIDTHS, (arm, quantity, name, low)
 
 
 def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():

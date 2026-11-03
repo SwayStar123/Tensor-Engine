@@ -52,11 +52,10 @@ class Grouped(Linear):
         if not in_dims:
             raise ValueError(f"grouped {name}: the input has no feature dims to contract")
         p = graph._param(name, out, in_dims, zero_init=zero_init, group_dims=(group,))
-        graph._record_base_uses(name, x, x.dims, base_uses, name)
         return graph._op(Grouped.kind, (x,), (group,) + out, name, param=p, transpose=False, factor=ONE,
                          batched=batched,
                          positions=graph.positions if positions is None else positions,
-                         uses=graph._parameter_uses(x, x.dims, uses, name))
+                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     @staticmethod
     def grouped_conv(graph: Graph, x: Tensor, group: Dim, out: Dim, inp: Dim, kernel: Dim, name: str,
@@ -64,11 +63,10 @@ class Grouped(Linear):
                      base_uses: int | None = None) -> Tensor:
         """Independent maps with member fan-in ``inp * kernel``; spatial positions are implicit."""
         p = graph._param(name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,))
-        graph._record_base_uses(name, x, x.dims, base_uses, name)
         return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,
                          batched=True, kernel=kernel,
                          positions=graph.positions if positions is None else positions,
-                         uses=graph._parameter_uses(x, x.dims, uses, name))
+                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     def capture_law(self, op, laws, scales):
         return laws[0]
@@ -159,9 +157,9 @@ class Grouped(Linear):
         lead = (group, inp) if batched else (inp,)
         if feats != lead:
             raise FrontendError(f"{node.name}: grouped_linear's input must have feature axes {lead}, not {feats}")
-        uses = builder.parameter_uses(node.name, feature_axis=(-2, -1))
-        y = builder.g.grouped(x_tensor, group, out, name, zero_init=builder.is_zero(name), uses=uses,
-                              base_uses=builder.use_counts(node.name, feature_axis=(-2, -1))[0])
+        counts = builder.use_counts(node.name, feature_axis=(-2, -1))
+        y = builder.g.grouped(x_tensor, group, out, name, zero_init=builder.is_zero(name), uses=builder.factor(*counts),
+                              base_uses=counts[0])
         axes = x.axes[:-1] + [Axis("feat", out)] if batched else x.axes[:-1] + [Axis("feat", group), Axis("feat", out)]
         return Value(y, axes)
 

@@ -22,16 +22,16 @@ from .train import training_loss
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
 SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
-# a slope needs two widths, and between two widths above the minimum width the secant slope averages local slopes each
-# within SLOPE_TOLERANCE of the leading exponent (`crossover.Crossover.min_ratio`), so two suffice
+# a slope needs two widths, and between two widths at or above the minimum width the secant slope's error is at most
+# SLOPE_TOLERANCE, since every local slope's there is (`crossover.Crossovers.min_ratio`): two suffice
 MIN_WIDTHS = 2
 ARMS = ("sp", "mup", "engine")
 QUANTITIES = ("forward", "delta")
 # PROTOCOL 1a.1 (change log 2026-11-03, crossovers): one step's tokens (TRACE_BATCH x SEQ, the sign law's use count)
-# and the vocabulary (the head's fixed fan-out) set the changes' minimum widths; the largest (SEQ a power of two) that
-# leave every gated quantity of both models MIN_WIDTHS widths at or above them
+# and the vocabulary (the head's fixed fan-out) set the changes' minimum widths, which no SEQ above DeepSeek's attention
+# window (16) brings within the gate's widths (tests/test_release_stage1.py): the smallest power of two above it
 VOCAB = 109
-SEQ = 16
+SEQ = 32
 
 
 def _config(args, arch, arm, width, seed, widths):
@@ -198,19 +198,27 @@ def criteria(arm, derivation, widths, rms):
     without a single derived exponent (missing, an Envelope, Undetermined, not finitely evaluable, or resting on a rule
     requirement violated along width, `Derivation.unsound_along`) is undetermined: it does not pass, and its measured
     slope is still reported (None only where the RMS is zero). A quantity resting on crossovers along width
-    (`Derivation.crossovers_along`) is compared over the widths at or above its minimum width (the largest
-    `Crossover.min_ratio` at SLOPE_TOLERANCE, times ``widths[0]``, the traced base width); fewer than MIN_WIDTHS there,
-    or a crossover of unknown base, is undetermined."""
+    (`Derivation.crossovers`) is compared over the widths at or above its minimum width (`Crossovers.min_ratio` at
+    SLOPE_TOLERANCE times ``widths[0]``, the traced base width, reported on every row resting on one, with whether it
+    is an upper bound and the assumptions it rests on); fewer than MIN_WIDTHS there, or a minimum width not derived,
+    is undetermined."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
-    reasons, compared, lowest = {}, {}, {}
+    reasons, compared, found = {}, {}, {}
     unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
-    crossing = derivation.crossovers_along("width")
+    crossovers = derivation.crossovers
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
-        crossovers = crossing.get((quantity, name), ())
-        lows = [c.min_ratio(SLOPE_TOLERANCE) for c in crossovers]
+        resting = crossovers.rests_on((quantity, name), "width")
+        unknown = crossovers.unknown((quantity, name), "width")
+        low = 0.0 if unknown else crossovers.min_ratio((quantity, name), "width", SLOPE_TOLERANCE)
+        if resting:
+            found[quantity, name] = {
+                "min_width": None if unknown else low * widths[0],
+                "min_width_conservative": crossovers.conservative((quantity, name), "width"),
+                "min_width_stated": sorted({s.name for c in resting for s in c.stated}),
+            }
         if unsound:
             reasons[quantity, name] = (f"the derivation's {quantity} exponent rests on violated rule requirements: "
                                        + "; ".join(f"{v.tensor} {v.quantity}: {v.issue}" for v in unsound))
@@ -219,17 +227,15 @@ def criteria(arm, derivation, widths, rms):
                                        "measured widths (an unconverged evaluation; see the arm's issues)")
         elif not isinstance(exponent, Mono):
             reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
-        elif None in lows:
-            reasons[quantity, name] = ("it rests on a crossover of unknown base: "
-                                       + "; ".join(str(c) for c, low in zip(crossovers, lows) if low is None))
+        elif unknown:
+            reasons[quantity, name] = "its minimum width is not derived: " + "; ".join(unknown)
         else:
-            low = max(lows, default=0.0)
-            lowest[quantity, name] = low * widths[0] if crossovers else None
             kept = tuple(ratio for ratio in ratios if ratio >= low)
             if len(kept) < MIN_WIDTHS:
-                binding = max(zip(lows, crossovers), key=lambda pair: pair[0])[1]
-                reasons[quantity, name] = (f"{len(kept)} measured widths reach its minimum width "
-                                           f"{low * widths[0]:.0f} (fewer than {MIN_WIDTHS}): {binding}")
+                latest = max(resting, key=lambda c: c.min_ratio(SLOPE_TOLERANCE))
+                reasons[quantity, name] = (f"{len(kept)} measured widths reach its minimum width {low * widths[0]:.0f} "
+                                           f"(fewer than {MIN_WIDTHS}), from the {len(resting)} crossovers along width "
+                                           f"it rests on, the latest alone {latest}")
             else:
                 compared[quantity, name] = kept
     checks = {}
@@ -257,7 +263,7 @@ def criteria(arm, derivation, widths, rms):
             "predicted": None if reason else check.engine,
             "measured": measured,
             "rms": {str(width): rms[width][key] for width in widths},
-            "min_width": lowest.get(key),
+            **found.get(key, {"min_width": None, "min_width_conservative": True, "min_width_stated": []}),
             "compared_widths": [widths[ratios.index(ratio)] for ratio in kept],
             "undetermined": reason,
             "passed": reason is None and not check.exceeds(SLOPE_TOLERANCE),

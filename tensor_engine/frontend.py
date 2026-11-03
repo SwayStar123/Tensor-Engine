@@ -2735,6 +2735,7 @@ class _Builder:
             self.streams[prefix] = x
         else:
             self.streams[prefix] = replace(x, tensor=self.g.stream(x.tensor, f"{prefix}.stream", depth=depth))
+        self.g.base_depths[self.streams[prefix].tensor.name] = 1     # the base build has one block per stack
 
     def _updated(self, start: Tensor) -> bool:
         """Whether some stream op already updates the stream ``start`` starts."""
@@ -3623,11 +3624,11 @@ class _Builder:
             kernel = self.dim(*([k] * len(self.records)))
             name = f"{path}.weight"
             self.record_param(name, mod.weight)
+            counts = self.use_counts(n.name, feature_axis=1)
             if mod.groups == 1:
                 self.traced.parameter_layouts[name] = "conv"
                 y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name),
-                                uses=self.parameter_uses(n.name, feature_axis=1),
-                                base_uses=self.use_counts(n.name, feature_axis=1)[0])
+                                uses=self.factor(*counts), base_uses=counts[0])
             else:
                 self.traced.parameter_layouts[name] = "broadcast"
                 groups = self.dim(*(m[n.target].groups for m in self.modules))
@@ -3635,8 +3636,7 @@ class _Builder:
                 out_per_group = self.dim(*(m[n.target].out_channels // m[n.target].groups for m in self.modules))
                 grouped = self.g.grouped_conv(x.tensor, groups, out_per_group, inp, kernel, name,
                                               zero_init=self.is_zero(name),
-                                              uses=self.parameter_uses(n.name, feature_axis=1),
-                                              base_uses=self.use_counts(n.name, feature_axis=1)[0])
+                                              uses=self.factor(*counts), base_uses=counts[0])
                 self.traced.storage_member_dims[name] = (groups, out_per_group)
                 # The module exposes the merged channel layout, but both engine tensors are the same FX value:
                 # RMS measurements are invariant to this reshape and must cover the parameter-producing tensor too.
@@ -4067,8 +4067,8 @@ class _Builder:
         out_dims = (out,) if isinstance(out, Dim) else out
         if feature_axes is None:
             feature_axes = tuple(range(-len(out_dims), 0))
-        uses = self.parameter_uses(trace_node or node, feature_axis=feature_axes)
-        base_uses = self.use_counts(trace_node or node, feature_axis=feature_axes)[0]
+        counts = self.use_counts(trace_node or node, feature_axis=feature_axes)
+        uses, base_uses = self.factor(*counts), counts[0]
         owner = self.param_owner.get(weight.data_ptr())
         orientation = self.parameter_orientation(name, parameter_map)
         module = use_module or name.rsplit(".", 1)[0]
@@ -4687,8 +4687,8 @@ class _Builder:
             math.prod(s[k] for k in dimensions if like.axes[k].role == "pos") for s in self.shapes(source)))
         feats = self.feat_dims(like.axes)
         feature_axes = tuple(i for i, axis in enumerate(like.axes) if axis.role == "feat")
-        uses = self.parameter_uses(n.name, feature_axis=feature_axes)
-        base_uses = self.use_counts(n.name, feature_axis=feature_axes)[0]
+        counts = self.use_counts(n.name, feature_axis=feature_axes)
+        uses, base_uses = self.factor(*counts), counts[0]
         raw_feature_axes = [k for k, (axis, varies) in enumerate(variation)
                             if axis.role == "feat" and varies]
         raw_position_axes = [k for k, (axis, varies) in enumerate(variation)
