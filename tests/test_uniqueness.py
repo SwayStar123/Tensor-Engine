@@ -15,13 +15,14 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, solve
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
 from tensor_engine import primitives
 from tensor_engine.primitives.base import RegimeRead
 from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tests.cached import cache
 from tools.solver_certificates import CERTIFIED, analyses, certificates, derivations, uniqueness
 
 F = Fraction
@@ -424,14 +425,18 @@ def test_every_certified_point_is_the_lexicographic_maximum_over_S(name):
 
 # ----- exactness: S relaxes the exact requirements ---------------------------------------------------------------
 
+@cache
+def _pure_order_transformer(stream="prenorm"):
+    """The deep transformer derived without desiderata (the pure upstream-first order), once per stream."""
+    return derive_for(deep_transformer(stream=stream), ADAM, Assumptions(desiderata=()), init_independent_of=("depth",))
+
+
 def test_every_witness_is_exact():
     """A choice's witness is a point of S; it is also an exact solution (`solve.evaluate`: stable, and no desideratum
     violated that the engine's point meets): on the pure order's choices of the models the anomalies study, and on the choice
     that remains with the desiderata (a dropout MLP with a pinned SP init: mu[W_h1] against sigma[W_in])."""
     from tensor_engine.model_zoo.models import dropout_mlp
-    off = Assumptions(desiderata=())
-    reports = [derive_for(deep_transformer(), ADAM, off, init_independent_of=("depth",)),
-               derive_for(deep_transformer(stream="normalized"), ADAM, off, init_independent_of=("depth",)),
+    reports = [_pure_order_transformer(), _pure_order_transformer("normalized"),
                derive_for(dropout_mlp(p=0.2), ADAM,
                           init={"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))})]
     found = [t for d in reports for t in d.uniqueness().undetermined()]
@@ -704,5 +709,15 @@ def test_the_derivation_reports_its_uniqueness():
     assert d.undetermined() == [] and [str(g.pivot) for _, g in d.gauge()] == ["sigma[W_in]", "sigma[W_h1]"]
     assert d.uniqueness() is d.uniqueness()                     # computed once
     assert "2 gauge directions" in d.uniqueness().summary()[0]
-    d = derive_for(deep_transformer(), ADAM, Assumptions(desiderata=()), init_independent_of=("depth",))
+    d = _pure_order_transformer()
     assert {(str(t.objective), str(t.partner)) for t in d.undetermined()} >= {("mu[ln_attn]", "alpha[res_attn]")}
+
+
+def test_the_cached_pure_order_transformer_equals_a_fresh_derivation():
+    for stream in ("prenorm", "normalized"):
+        cached, fresh = _pure_order_transformer(stream), _pure_order_transformer.__wrapped__(stream)
+        assert parameterize(cached, ADAM) == parameterize(fresh, ADAM)      # graphs compare by identity
+        assert [str(t) for t in cached.undetermined()] == [str(t) for t in fresh.undetermined()]
+        assert ([(str(t), t.exact) for t in cached.uniqueness().undetermined()]
+                == [(str(t), t.exact) for t in fresh.uniqueness().undetermined()])
+        assert cached.uniqueness().summary() == fresh.uniqueness().summary()

@@ -236,6 +236,53 @@ Statement review (what each says; what it does not):
 - `muon_rank_cap`: a bracket of +-40% on the op, not a point estimate.
 - `step_constants` itself is tests, not a theorem: validated against `measure_first_step` and the TP limit.
 
+## Learning-rate transfer (`Proofs/LearningRateTransfer*`)
+- [x] **Proved in Lean:** `tanh_uniform_squared_loss` gives compact-uniform convergence in probability
+  for the executed Gaussian-initialized tanh MLP after every fixed number of squared-loss SGD steps.
+  `tanh_argmin_transfer` transfers every compact argmin under a unique limiting minimizer; it is
+  instantiated by `tanh_one_step_lr_transfer` (below).
+  `executed_uniform_output` also covers bounded Lipschitz activations and bounded Lipschitz derivative
+  functions, with a Lipschitz output-loss derivative. `TrainEquicont.tState_regular` proves a global
+  stochastic modulus from the actual recursion: fixed-rate backward square-tail integrability upgrades
+  to compact-uniform integrability after each step's mean-square equicontinuity proof. No pivot,
+  random modulus, or uniform-error hypothesis remains in these network-level theorems.
+- [x] **Proved in Lean (claim `tanh_one_step_lr_transfer`, `LearningRateTransfer/Instance/`):** unconditional
+  one-step lr transfer for the executed Gaussian tanh MLP at target 1/512 on [1/2, 2]. The repo's T = 1 limit equals
+  the closed law F(ηy) (transpose correction included), which has a unique root η* ∈ (1/2, 2) with |F − y| ≥ (y/2)|η − η*|,
+  hence quadratic loss growth; a measurable argmin selector exists and every selector → η* in probability.
+  `test_learning_rate_transfer_instance.py` checks the engine's μP rules execute this network (not a Lean theorem
+  about `derive_for`). Open (`docs/research/lr_transfer_instance.md`): order-one targets (§2 interval certificate),
+  T ≥ 2 argmin-set transfer (§3; uniqueness reported to fail at t = 2, unverified), the rate.
+- [x] **Proved in Lean:** `tanh_executed_random_lr_limit` covers arbitrary T and sample-dependent η_n converging in probability to a
+  deterministic η₀, without independence or pivot assumptions; this does not imply compact-uniform convergence.
+- [x] **Proved in Lean:** Gaussian hidden weights with zero readout (`mlpG`, one step, not the T-step `tState`
+  network) reduce the executed first-step loss to (η qₙ − 1)²/2:
+  `ZeroReadout.gaussianLoss_uniform_limit`, `gaussian_any_argmin_limit`, and `limitMoment_pos` prove uniform
+  loss convergence and every global argmin → 1/q > 0. At a zero readout both hidden gradients vanish, so the
+  hidden learning rates do not enter this first step (a step-1 fact, not a statement about later steps).
+  `gaussianLoss_uniform_rate` proves root-n uniform loss tails; `gaussian_any_argmin_rate`
+  and `gaussian_compact_argmin_rate` prove root-n argmin tails (compact intervals must contain 1/q).
+  Constants are derived but not practical width certificates.
+  The shipped engine supports this initialization and emits exponents (+1, 0, −1);
+  `test_learning_rate_transfer_zero_readout.py` checks that bridge, not a Lean theorem about `derive_for`.
+- [x] **Proved in Lean:** on the Gaussian linear SP witness after one step training all three groups (target −1, interval [0,2]),
+  `SP.gaussian_sp_argmin_selection_contrast` proves the smallest measurable minimizer →P 0 while the largest does
+  not →P 0 (`IsLeast` / `IsGreatest` of the minimizer set) (it is ≥ 1/100 with probability ≥ about 0.02). `gaussianMinArgmin_reciprocal_bound`
+  gives P(minimizer > 1/n) → 0. The coefficient bounds behind both need n ≥ 10⁶ (`coefficient_bounds`).
+  Collapse to zero therefore depends on the selection, against Hayou's `thm:std-noHP` (every argmin →P 0) with its
+  footnote's trainable-endpoint extension (read as the common SP η on W_0 and V)
+  (findings 2026-11-02 "SP's one-step argmin collapse depends on the selection").
+- [ ] **Open, original Gaussian rate:** first missing lemma is a root-n quantitative bound for the
+  **centered** learning-rate sensitivity or increments of executed output minus its limit, with uniform
+  pivot control or rates through degenerate pivots. A common raw Lipschitz bound plus pointwise Chebyshev
+  tails and an ε-net yields ε⁻³/n, not a root-n uniform error. The qualitative stochastic modulus supplies
+  no shrinking-ε rate. Adam and growing T also remain open; first extend the executed recursion's
+  continuity/tail bounds to the optimizer state, or control these bounds uniformly in T, respectively.
+- [ ] **Open, original Gaussian exponent necessity:** first prove the limiting response after slowing a single
+  group. At a zero readout the hidden gradients vanish at step 1, so the first-step loss cannot detect the hidden
+  learning rates; this says nothing about later steps or the nonzero-Gaussian readout. Task 53's engine tie (a changed
+  exponent sends η_n to 0 or ∞) is not done.
+
 ## L2 — input capture (`claims/capture.py`, `capture.py`; `Proofs/Capture.lean`)
 - [x] Rule A (`capture_frame`): for every g, eps ≥ 0 and step count, the executed `Ops.orthogonalise` has
   (17/25)² ‖g u‖²/(‖g‖_F + eps)² ≤ ‖U u‖² ≤ (121/100)² ‖u‖², hence Σ_j ‖U x_j‖² ≥ (17/25)² γ ‖g‖_F²/(‖g‖_F + eps)²
@@ -917,7 +964,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 Entries i.i.d. from a standardised law μ (mean 0, variance 1; the init rule fixes the variance); only the n×n hidden
 matrices are drawn from μ, input maps, readouts and biases keep the Gaussian law. Limit = the Gaussian init's, in
 probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
-- [x] General NETSOR⊤ (any transposes and reuse) for PolySmooth φ (Lean: tanh; GELU, SiLU on paper; not relu), entries with
+- [x] General NETSOR⊤ (any transposes and reuse) for PolySmooth φ (Lean: tanh, SiLU; GELU on paper; not relu), entries with
   every moment (`netsor_general_master_univ`) or sub-Gaussian (`_subg`; bounded laws: uniform, Rademacher): every
   pseudo-Lipschitz test function of every degree. Route: Golikov–Yang J.3 moment bounds + entry Lindeberg swap, the
   Gaussian theorem as a black box for the limit, then mollification
@@ -952,8 +999,10 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   non-layered reuse); first missing lemma: uniform single-coordinate moments of such programs under non-Gaussian
   entries (the cavity bound `moment_gvarsT` for degree > 0: ‖φ(a) − φ(b)‖₂ then needs ‖a‖∞ = O(1), which the
   cavity induction does not give); with it, mollification + `Haar.msToZero_rowwise_pl` would close the degree-1 step
-- [ ] Open: rectangular hidden matrices (iid and Haar); first missing lemma: the Gaussian master theorem for variable
-  dimensions n_k = ρ_k n (TP3's NETSOR⊤ VarDim), not in the repo
+- [x] Rectangular iid class (a), fixed integer class sizes: `Blocks.block_master_univ` and
+  `Blocks.CDC.classRows_master_univ`; moment-free, smooth polynomial-growth scalar maps, standardized entries with
+  every absolute moment finite, pseudo-Lipschitz tests of every degree. See the VarDim scope below.
+- [ ] Open: arbitrary asymptotic dimension ratios and rectangular Haar; first missing lemmas below.
 - [ ] Open: Lipschitz φ under finite moments instead of sub-Gaussian; first missing lemma: ‖W/√n‖ = O(1) in probability
   under finite fourth moments (Bai–Yin / Latała; not in Mathlib)
 - [ ] Open: relu SGD / backprop; first missing lemma: the rowwise closeness for relu' (a step function), a no-atom
@@ -1169,6 +1218,60 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   first hidden activations by ‖x₁ − x₀‖ₙ² ≥ c η²y² with probability → 1, c ≥ 2⁻³⁸ width-independent (non-lazy SGD).
 - [ ] Several inputs, all-time rates, Adam (`docs/research/uniform_in_time.md` §7–8); lr scaled with duration collapses
   (§6), so this backs the horizon reading at fixed lr only, not `sde`'s duration factors.
+
+## L4 — fluctuations (Task 55, `claims/clt.py`)
+- Proved in Lean: first layer, iid rows (`CLT.netsor_first_layer_joint_clt`, joint pseudo-Lipschitz tests at fixed inputs);
+  actual homogeneous MLP energy CLT at every fixed depth (`CLT.homogeneous_energy_clt`).
+  Its covariance recursion is `V_(l+1) = (σ² m)² V_l + σ⁴ κ P_l²`, with `m = E φ(G)²`, `κ = Var(φ(G)²)`.
+  The nonlinear He–ReLU witness has unit limiting energy and fluctuation variance `5l` at every fixed depth `l`.
+- Proved in Lean as the k = 1 case of the Gram theorems below (`GramSingle.lean`): the hidden energy
+  `√n(ms(post_l) − P_l) ⇒ N(0, V_l)`, `V_(l+1) = Var φ(Y_l)² + d_(φ²)² V_l` (`CLT.layered_energy_clt`), finite
+  pseudo-Lipschitz test families (`CLT.layered_finite_pseudoLipschitz_clt`) and energy jointly with the next statistic
+  (`CLT.layered_joint_energy_statistic_clt`; l = 1: `CLT.two_layer_joint_statistic_clt`). Validated against the
+  executed `GraphModel` (2+tanh and linear, depths 1–3, cross covariance `dV_l`; the zero-covariance and no-`d²V`
+  controls fail).
+- Proved in Lean: multi-input Gram fluctuations of layered programs (k vectors per layer, one fresh Gaussian matrix
+  per layer, continuous polynomial-growth layer maps φ_(l,a) of the k preactivation coordinates). With
+  `K_(l+1) = E φ_l(U)φ_l(U)ᵀ`, `U ~ N(0, σ²K_l)`: `√n(Gram_l − K_l) ⇒ N(0, V_l)`, `V_(l+1) = C_l + J_l V_l J_lᵀ`
+  (`CLT.layered_gram_clt`), and jointly with tests ψ_t of the layer-(l+1) rows the covariance is
+  `[[V_l, V_l Jᵀ], [J V_l, C + J V_l Jᵀ]]` (`CLT.layered_gram_statistic_joint_clt`). `J` is the covariance gradient
+  `∂E ψ(N(0,S))/∂S_ab = ½ Cov(ψ(X), (S⁻¹X)_a (S⁻¹X)_b)`, proved for measurable polynomial-growth ψ at positive
+  definite S from the density (`CLT.gaussMean_hasGradientAt`, `CLT.multivariateGaussian_eq_withDensity`). Needs σ ≠ 0
+  and `K_0..K_l` positive definite; for the MLP (`CLT.mlp_gram_statistic_joint_clt`) this is discharged by linearly
+  independent inputs and a nonconstant φ. Singular kernels (more inputs than d0, collinear or repeated inputs, σ = 0)
+  are covered for C² layer maps and tests with polynomially bounded derivatives: the slope is then ½ E ∂_a∂_bψ
+  (heat equation along the PSD cone, `CLT.gaussMean_hasGradientWithinAt_smooth`; it equals the covariance form at
+  positive definite S), giving `CLT.layered_gram_statistic_joint_clt_smooth` / `CLT.mlp_gram_statistic_joint_clt_smooth`
+  with no kernel or σ hypothesis. Witnesses: the linear MLP on two orthonormal inputs has off-diagonal Gram variance 2
+  at depth 2, 1 of it propagated (`CLT.linear_mlp_gram_clt_witness`); on two identical inputs (singular kernels) 4,
+  2 of it propagated (`CLT.duplicated_mlp_gram_clt_witness`). The single-input stack above is the k = 1 case
+  (`GramSingle.lean`). Validated against the executed `GraphModel` (2+tanh, l = 1, 2; independent, collinear and
+  repeated inputs, the last two with the Hessian slope): Gram entries, a propagation-dominated test (the fresh-only
+  control fails) and the cross covariance `V Jᵀ` (zero control fails).
+- Proved in Lean: history statistics. For used-once NETSOR programs whose instruction m multiplies a fresh matrix by
+  φ_m of all previous G-vars (`Limits.gvars`; residual stacks), pseudo-Lipschitz φ_m and tests and positive limit
+  variances, test averages converge jointly with covariance `netsorCov_(m+1)(ψ, χ) = E Cov(ψ, χ | G_<m+1) +
+  netsorCov_m(Lψ, Lχ)`, Lψ the conditional mean plus its variance slope times σ_m² φ_m² (`CLT.netsor_clt`). The fresh
+  part uses a conditional Lyapunov CLT for independent, non-identically distributed summands jointly with the past
+  (`CLT.conditional_lyapunov_clt`). Witness: a linear program with history term 2 on fresh 2
+  (`CLT.linear_netsor_clt_witness`). Validated against the executed two-block tanh residual stack (`cos(t h_2)`:
+  history term 2/3 of the variance; the fresh-only and zero-covariance controls fail).
+- Proved in Lean: fresh scalar/vector readouts of executed `GenX` programs (`CLT.network_joint_readout_clt_free`,
+  `CLT.network_layer_clt_free`), including hidden reuse/transposes, singular kernels, and all moment-free programs;
+  moment-dependent inputs require `RankStableG`. Covariance is `1[o=p] E[F_a(Z) F_b(Z)]` from `thetaStarG`/`zG`.
+  `CLT.native_mlp_readout_clt` gives two-hidden-layer `netOut` under its native Gaussian law (proved initializer
+  pushforward), with explicit Gaussian moment recursion and a positive-variance shifted-tanh witness.
+  A correlated joint witness has covariance `[[1,1],[1,2]]`.
+  No conclusion's convergence is assumed.
+- Proved in Lean: Lipschitz fresh-readout approximation (`CLT.mlp_readout_test_bound`), squared error
+  `≤ L_H² postConst(...,1,l+1)/(n P_(l+1))` for `P_(l+1)>0`; concrete linear witness `≤ 2 L_H²/n`.
+  This is not a Kolmogorov/Berry–Esseen bound. Reusable finite-product joint CLT and polynomial delta method added.
+- Engine bridge (numerical evidence): contraction/covariance tests and claim-quadrature comparison with the seed-averaged
+  shifted-tanh Gram. The engine's sampled fluctuation is conditionally Gaussian with empirical Gram; Monte Carlo error
+  vanishes as particle count V grows (linear witness excess kurtosis `6/V`).
+- **Open:** `sgd_fluctuation_expansion` (one μP SGD step, keeping shared-weight correlations);
+  `resampling_fluctuation_expansion` (reused / transposed weights, Ż); `conditional_be_step` (Berry–Esseen for the
+  propagated innovations).
 
 ## L4 — round 4: Tensor Program instances beyond the MLP
 All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in
@@ -1419,6 +1522,36 @@ T2 (attention):
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
 - [ ] Fixed-rank LoRA (`LoraOnset`): the assumed-gradient two-step recurrence, its onset steps and the Gaussian squared-norm pushforward are proved; the rest is in `docs/todo.md` (P0.4).
 
+## L4 — task 54: two-matrix identity residual blocks (`claims/block_depth_two.py`)
+- Initialization decorrelation (`gauss_corr_mean`, `gauss_corr_sq`) gives E[corr]=0 and
+  E[corr²]=ms(u)ms(v)(1+c²)^(L−1)/n for every residual coefficient. Under c²L≤c₀² it is O(1/n);
+  learning-rate prefactors remain explicit. T = 1 does not select α. `firstBlock_lazy_joint_ray` and
+  `linear_loss_first_block_lazy` give vanishing first-block initialization `def:lazy` ratios for every α∈[½,1]
+  at engine rates under their bounded-χ and joint-ray hypotheses. Nonvanishing χ is required only with
+  probability →1. Thus `def:lazy` at initialization fails for every engine α, not just α=1.
+- Proved in Lean: `secondSGD_depth_scale_separation` compares the SAME Gaussian n=L⁴ model, unit data, linear loss,
+  c₀=2⁻³⁶ and base learning rate 2³⁶. After two actual coordinate-gradient steps, gap/|true global first-order
+  term| →0 in probability at α=½ (|denominator| ≥2⁻¹⁴c₀²η₀ w.h.p., `half_secondSGD_linear_quartic_ray`),
+  and lies in [1/13107200, 2²⁴/3] w.h.p. at α=1 (|denominator| ≥(3/2⁷)c₀²η₀); no finite-depth rate.
+  The α=½ absolute-gap theorem also covers general bounded-slope differentiable losses and joint rays
+  (`half_secondSGD_probability_joint`); trained bounds follow from initialization, without fresh independence.
+- At α=1, `one_secondSGD_local_gaussian_nonvanishing` proves every block pair's actual local derivative nonzero and
+  Taylor ratio≥1/204800 with probability →1 on n=L² at the same constants. These are asymptotic existence results
+  with conservative small residual/large learning-rate bases and width bounds, not practical finite-size guarantees.
+- `gauss_sgd_corr_mean`, for fixed linear loss χz and a=ηc, gives the actual learned mean as
+  −2aχ ms(u)ms(v)(1+c²)^(L−1) plus the expected three changed-prefix/adjoint correction terms.
+  `gauss_sgd_corr_mean_negative_quartic_ray` bounds the recomputed mean by −1/128 uniformly over layers
+  eventually on n=L⁴; its magnitude is eventually ≤6401. Explicit polynomial moments and Gaussian
+  tails control rare large matrices. No posttraining independence or integrability rate is assumed.
+- `gaussian_firstBlock_relative_witness`: n=L=1024, c₀=1/128, base rate1, linear loss and unit data; with ≥99%
+  probability, the first-block-only |derivative|≥2⁻³⁰ and |remainder|<10% of it. Other blocks stay fixed. The old
+  absolute 0.1 bounds are not relative-error witnesses. `actualSGD_eq_trained` and GenX bridges identify execution;
+  the blockwise comparator retains cross-block interactions, unlike the global Taylor expansion.
+- Open: broader α=1 base constants/losses and efficient finite-width bounds; the sharp α=½ learned-mean rate;
+  T≥3, trained Θ stability, nonlinear activation remainders, and uniform loss-surface/optimum control for transfer.
+  Initialization energy stability remains an expectation statement. Attribution: `papers/completep.md` §§5–6;
+  `papers/tp6.md` §5.4 is an informal block-depth argument.
+
 ## L4 — task 45 (2026-10-31): the joint width–depth ray (`claims/depth_ray.py`; `Proofs/DepthRay/*.lean`)
 End goal: for the pre-norm stack under SGD and Adam at the engine's exponents, n, L → ∞ jointly, the T-step trajectory
 has a limit, each block's update moves the stream by Θ(1/L) and the depth sum is Θ(1), at α = 1 and ½. Each item is
@@ -1518,12 +1651,68 @@ New area `Blocks` (44 claims with task 33; `Generated` / `Axioms/Blocks.lean`; t
 - [x] MoE softmax gates over a fixed number of experts per block and moment-normalised gates (`block_moe_group_softmax`, `block_moe_normalised_gate`; `MoeGroup.lean`).
 - [x] Piecewise block nonlinearities and top-k MoE: the piecewise master theorem lifted through the block embedding with a block-level no-atom hypothesis (`block_master_piecewise`, `PwBlock.lean`); single-use programs (rank stable, diagonal limit row map, no ties; `block_single_use`, `SingleUse.lean`); top-k selection and gates as piecewise expressions (`block_topk_gates`, `TopK.lean`); the top-k MoE layer with every hypothesis discharged and its witness (`block_moe_topk`, `block_moe_topk_witness`, `MoeTopK.lean`); the shared router (`block_moe_shared_router`, `MoeShared.lean`); the growing-expert witness (`block_moe_expert_witness`, `MoeWit.lean`); piecewise statistics with moment-dependent kinks (`block_master_stat_piecewise`, `StatPw.lean`).
 - [x] One SGD step of the top-k MoE layer: block-local limit with the step-1 no-tie lemma proved (`block_moe_train_step`, `TopKExpr.lean`, `MoeTrain.lean`, `MoeTrainTie.lean`), executed-run equality and executed limits (`block_moe_train_exec`, `MoeTrainExec.lean`), gradient correctness at tie-free weights and almost surely (`block_moe_train_grad`, `MoeTrainGrad.lean`, `MoeTrainAE.lean`).
-- [ ] Next (todo P0.7.2): T >= 2 steps with a trained stream / readout (rank stability of the training program, or a hypercontractive L^p bound for W delta), MoE training beyond one step and a trained MoE witness, top-k over a growing number of experts, unbounded random-stream statistics, class programs at real ratios with unbounded nonlinearities.
+- [ ] Next (todo P0.7.2): T >= 2 steps with a trained stream / readout (rank stability of the training program, or a hypercontractive L^p bound for W delta), MoE training beyond one step and a trained MoE witness, top-k over a growing number of experts, a class-level recursion for general block nonlinearities (scalar CDC case below), unbounded random-stream statistics, class programs at real ratios with unbounded nonlinearities.
 Statement review (executed = the dense network run with `Ops.linear` / `Ops.linearT` / `Ops.contract` / `Ops.causalSoftmax` / ..., Gaussian weights at init; embedded = the square program of `Programs.GenX`):
 - Identities (`block_embedding_exact`, `block_train_exec`, `block_train_grad`, `block_class_zdot`, `block_moe_train_exec`): hold at every width and weight value; they are not limit statements. `block_train_exec`: the executed network is a frozen-stream, readout r = 1, SGD lr eta n run on Q, K, V, O (muP gauge). `block_moe_train_exec` is the step with the selection held fixed in the backward, as torch's autograd; `block_moe_train_grad` is a directional (Gateaux) derivative at tie-free weights with act differentiable at the pre-activations, almost surely, at the initial weights only.
 - Limit statements (`block_master_theorem`, `block_master_free`, `block_moments`, `block_attention_heads`, `block_attention_backward`, `block_train_limit`, `block_train_all_one`, the random-stream and MoE theorems): convergence in probability for Gaussian weights, no rate (the block master theorem and moments also a.s. with bad events in any rate ideal: `block_master_rate`). Hypotheses that can fail: BlockPL (division by a moment, top-k and discontinuities need the piecewise route); rank stability of the embedded program with moments (vacuous without zero pivots, implied without moment-dependent inputs); `block_master_free` needs inputs that do not read moments; the limit is defined through the embedded row map, not a class-level recursion; the init theorems say nothing about the weights after training. `block_train_all_one` needs distinct tokens and exactly one step; `block_train_limit` freezes the stream and readout.
 - Witnesses (`block_zdot_ratio`, `block_attention_witness`, `block_mqa_conditional_limit`, `block_gqa_*`, `block_train_witness`, `block_moe_*_witness`): the Z-dot witness has a nonzero limit d with Chebyshev bound 2d/(eps^2 m), nontrivial from m ~ 2d/eps^2; the attention witnesses use deterministic orthogonal inputs and two positions (the stream is not random there), tau != 0 (exactly 0 at tau = 0), and rows exactly iid at every m; the MQA witness shows the limit is random (continuous conditional limit, 0 at K = 0, positive at K_0 = e_0); the trained witness has probe points with explicit nonzero values; the top-k witness shows a strict (0, 1) frequency, the exact value k/N is numerical only; no Lean witness exists for the all-trained program, for the trained MoE statistics (f1's limit is 0.17 numerically) or for the shared router's d -> infinity regime.
 - Prose limits: `block_attention_backward` has no separate computation that its own Z-dot contribution is nonzero (nondegeneracy by the general theorem plus Monte Carlo: the gradient energy's spread shrinks like 1/sqrt(m), 0.79 -> 0.086 for m = 8 -> 512); `block_moe_experts` and `block_moe_group_softmax` have Monte Carlo evidence only for a nonzero limit; `block_moe_train_step` needs an activation with a Lebesgue-null zero set; GQA witnesses read the key matrix as a submatrix of a square W_K and cover two-head statistics; MQA is bounded statistics and contiguous equal groups, with the spread Var(h)/G tested not proved; `block_random_*` are bounded statistics with `K_o` a master-theorem moment, not a closed form; test functions of two different block positions are not block statistics.
+
+### VarDim (task 56; `claims/vardim.py`)
+- **Proved in Lean:** `Blocks.CDC.netsor_master_vardim_commensurate` for scalar `JointPL` maps and moment-free inputs:
+  the actual dense class averages converge in probability to test expectations under `canonicalClassRow`. `blockZ_eq_canonicalRow`
+  identifies the embedded law's Gaussian-plus-adjoint-regression representation. The correction lies in the earlier
+  opposite-input span and satisfies `E[X_i dot_k] = (inD/outD) E[hat_i X_k]` for source-normalized inputs;
+  proportional Grams prove compatibility at zero pivots, and the correction function is unique. This is TP3's
+  covariance/Gram–Schmidt characterization; an independent recursive evaluator and an explicit Moore–Penrose API
+  are not constructed. `_univ` gives the same law for class (a), with scalar `PolySmooth` and every entry moment finite.
+  `netsor_plus_master_vardim_commensurate` allows moment feedback under the original embedded rank-stability
+  condition: `blockZ_frozen` transports the characterization through the program's own computed limit moments.
+  `limitMoment_eq_classLimit` proves their scalar expectation recurrence. `netsor_master_square_of_vardim` and
+  `netsor_plus_master_square_of_vardim` derive the unit-size CDC case; covariance and regression factors become 1.
+- **Proved in Lean:** coordinatewise `Blocks.CDC.Spec`, dimensions `m * size(c)` with fixed positive natural sizes;
+  exact dense execution and class permutation symmetry. `classRows_master_stable` gives every pseudo-Lipschitz
+  class average under scalar `JointPL` and embedded rank stability; `classRows_master` discharges rank stability for
+  moment-free inputs. `classZ_iid_stable` is a literal product-law identity; `classLimit_factorization_all_stable`
+  covers product tests of every degree. The four squared forward channels have mean 1, second moment 3 and product
+  expectation 1 (`fourFactor_nonconstant`, `fourExpansion_factorization`).
+- **Proved in Lean:** `hasGaussianLaw_blockHat` and `integral_blockHat` give centered jointly Gaussian hats.
+  For moment-free `JointPL` programs, `blockHat_kernel_canonical` gives their input Gram `E[XY]` under the same `canonicalClassRow` law as the master,
+  with forward factor 1 and transpose factor `size(target)/size(source)`, including singular Grams and arbitrary reuse.
+  Scalar input tests include instruction scales. TP3 §2.7 keeps entry variance `σ²/m` for the original matrix and its transpose;
+  with transposed fan-in `n`, this is `σ_transpose²/n` where `σ_transpose² = (n/m)σ²`.
+- **Proved in Lean:** `Backprop.master_forward_executed` and `Backprop.master_executed` specialize the new CDC master
+  to the `m → d*m → m` ReLU MLP, then reuse the down matrix transposed on the output cotangent 1. Forward energy
+  tends to 1/2 and the cotangent at the ReLU output has energy 1/d. At d=4 the stored up/down ratios are 4 and 1/4;
+  original fan-in normalization gives backward energy 1/4. `Backprop.Stacked` transfers both limits to m broadcast
+  heads of fixed positive head dimension by exact execution identities. The derivative of loss=sum(output) with
+  respect to the ReLU output is proved; this is the down-projection backward pass at initialization.
+- **Proved in Lean:** `expansion_canonicalDot` computes the nonzero correction `Ż=d·X=d`; centered hats and the new
+  master give output mean d (`expansion_canonical_master`). `MomentWitness` uses actual empirical mean-square μ in
+  `(1+μ)*u`, proves non-`MomentFree` input and original rank stability from distinct single-use matrices, and proves
+  feedback already at width one cannot be replaced by a fixed scalar. Its NETSOR+ output energy tends to 4 (`plus_master_energy`).
+  `siluExpansion_rademacher_master` uses shipped `Ops.silu`, proved nonlinear and `PolySmooth`, in a forward–SiLU–transpose
+  program; the new universality master gives mean d/2 under Rademacher entries. All witness hypotheses are discharged.
+- **Proved in Lean:** `RectangularTranspose.mean_tendsto` covers arbitrary positive dimension sequences with
+  `m → ∞`, `n/m → ρ`, even `ρ = 0`, for the two-use network `WᵀW1/m`; its mean tends to ρ with centered MSE `2n/m²`.
+- **Numerical evidence:** `tests/test_claims_vardim.py` uses `Graph → derive_for → parameterize → GraphModel/LimitModel`,
+  checking emitted fan-in exponents, `GrownMatrix.gauss.rho`, dense/stacked forward energy 1/2 and actual tape/autograd
+  cotangent energy 1/d. It also checks shipped SiLU on the Rademacher witness.
+  These Python comparisons are not a Lean proof of the TP calculator. Initialization only; no trained-limit claim.
+- **Proved in Lean:** `VardimReal.netsor_master_vardim_real_lipschitz` (claim `cdc_master_real_ratios`): for an engine
+  program (`VardimReal.execute`, no external inputs) whose first T inputs ignore the moments, with σφ(0,·) and ψ
+  ℓ¹-Lipschitz, every width sequence with `n_c(m)/m → ρ_c > 0` has its class average of ψ converge in probability to
+  E ψ(Z_ρ) (`Spec.realLimit`, the real-ratio recursion of `RealRecursion`: hat covariance t_B E[XX'], correction
+  γ_B⁻¹C⁺b). Route: `real_ratio_limit_exists` (limit of the commensurate limits at rational profiles, via
+  `VardimReal.Bridge`); `RealBridge` (each commensurate limit is the recursion at its profile s_j/D_j, no rank
+  condition); `RealContinuity` (ρ ↦ E ψ(Z_ρ) continuous, singular covariances included, via
+  `Identify.gaussian_covariance_solution`, `normalEquations_L2`, `psd_sqrt_coupling`); shared layers `RealRecursionLaw`,
+  `RealRecursionStep`, `RealRowLip`.
+- **Open:** pseudo-Lipschitz φ and tests at real ratios; moment-dependent inputs.
+  Energy test x² not covered (ψ must be ℓ¹-Lipschitz).
+- **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
+  separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios
+  need uniform-in-ratio moment bounds; the two-use theorem and broadcast stack above are individual instances.
 
 ## Tensor Programs limit calculator (wave 2, T12)
 TP sum and Frobenius exponents read `SUM_OF_MEAN_PLUS_NOISE`; Gaussian fan-in reads

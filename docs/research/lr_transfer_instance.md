@@ -1,0 +1,28 @@
+# A provable learning-rate transfer instance: gpt-6-pro proof (2026-11-02, unverified)
+
+This is the external answer to `results/pro_prompts/P4_lr_transfer_instance.md` (full text `results/pro_answers/p4.txt`). It is
+the formalisation target for an instance of `tanh_argmin_transfer` (moonshot 53). Labels are the source's. Setting: the
+executed μP tanh MLP of `MlpDefs` (input (1, 0), squared loss, lr η·n on every weight), one step, T = t = 1.
+
+## 1. Exact one-step limit (proved)
+With φ = tanh, d = sech², q = E φ(U)², β = E d(√q Z)², B ~ N(0, β), u_s = U + s d(U)B, X_s = φ(u_s):
+C(s) = E[φ(U)X_s], Q(s) = E X_s², D(s) = E[d(U)d(u_s)], J(s) = s(C(s) + D(s)); (H, G_s) centred Gaussian with covariance
+((q, C), (C, Q)), V ~ N(0, 1) independent, H_s⁺ = G_s + J(s)V d(H). Then f₁^∞(η; y) = F(ηy) with
+F(s) = E[(V + sφ(H)) φ(H_s⁺)]. The term sC(s) is the explicit A update; sD(s) is the transpose (reuse) correction, and
+dropping it gives the wrong law. Proof: two exact Gaussian conditionings of A (on Ah = z, then on b = Aᵀp). Stein form:
+F(s) = J(s) E[d(H)d(H_s⁺)] + s E[φ(H)φ(H_s⁺)]; a 2-D outer integral form; F is odd.
+
+## 2. Instances (proved)
+- **y = 1 on [3.69, 3.71]:** unique zero-loss minimiser, by an exact-integer interval certificate (quadrature and
+  Gaussian-tail bounds; not yet checked in Lean). Numerically η* ≈ 3.7003, not the earlier 3.76.
+- **y = 1/512 on [1/2, 2] (the cheap one, no quadrature):** F(s) = sA_s with A_0 = K = χ + β(q + α₀), 2/3 ≤ K ≤ 1;
+  a Gaussian coupling gives |A_s − A_t| ≤ 20|s − t| for |s|, |t| ≤ 1/8; hence F(t) − F(s) > ½(t − s) on [0, 1/256],
+  f₁^∞(½)/y ≤ 69/128 < 1 < 113/96 ≤ f₁^∞(2)/y, a unique root η* ∈ (½, 2), and |f₁^∞ − y| ≥ (y/2)|η − η*|. All three
+  layers move Θ(1) (limits of the update norms are positive).
+
+## 3. Two steps, argmin sets, rates
+- **t = 2, y = ±1 (proved):** at least two distinct zero-loss minimisers on [0, 3.71]; uniqueness genuinely fails.
+- **Argmin-set transfer (proved):** with uniform convergence of the loss on a compact I, every executed minimiser
+  converges in probability to the limiting argmin set.
+- **Rates (proved reduction):** |F − y| ≥ c|η − η*| gives |η̂_n − η*| ≤ 2e_n/c with e_n the uniform output error, so a
+  separate e_n = O_P(n^{-1/2}) would give the optimizer rate; that fluctuation estimate is not proved.

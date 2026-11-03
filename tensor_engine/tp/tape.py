@@ -10,6 +10,10 @@ Exponent bookkeeping:
   more power of r (moments, see `bilinear(..., moment=...)`);
 * the derivative of such a sum with respect to one coordinate has no such factor;
 * a broadcast over a width-growing dim in the forward pass is such a sum in the backward pass.
+
+Fresh Gaussian readout contractions are conditionally Gaussian with the scaled empirical feature Gram as covariance.
+Under the fresh-readout theorem's assumptions, the Monte Carlo error vanishes as particle count V grows
+(the unit-variance linear witness has excess kurtosis 6/V).
 """
 from __future__ import annotations
 
@@ -35,17 +39,23 @@ CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies roun
 
 class Layout:
     """Base and virtual sizes of a graph's dims. ``virtual``: particles per unit of base size of a
-    width-growing dim (a virtual width ratio)."""
+    width-growing dim (a virtual width ratio). A growing dim's base size is any positive real (its size is base * r, so
+    two growing dims may have an irrational ratio); a fixed dim's is its integer size."""
 
     def __init__(self, graph: Graph, base: dict, virtual: int):
         self.graph, self.base, self.virtual = graph, dict(base), virtual
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         self._along_masks: dict[frozenset, int] = {}    # summed dims -> the bits of the sources `along` drops
         for d in graph.dims.values():
-            d.validate_extent(self.base[d.name])
+            b = self.base[d.name]
+            d.validate_extent(b)
             w = d.size.get("width")
             if w not in (0, 1):
                 raise NotImplementedError(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")
+            if w == 1 and not (b > 0 and round(b * virtual) >= 1):
+                raise ValueError(f"growing dim {d.name}: base size {b!r} must be positive with at least one particle")
+            if w == 0 and not (isinstance(b, int) and not isinstance(b, bool) and b > 0):
+                raise ValueError(f"fixed dim {d.name}: base size {b!r} must be a positive integer")
 
     @staticmethod
     def grows(d: Dim) -> bool:
@@ -70,7 +80,7 @@ class Layout:
         return Parity.of(parity).without(mask)
 
     def vsize(self, d: Dim) -> int:
-        return self.base[d.name] * self.virtual if self.grows(d) else self.base[d.name]
+        return round(self.base[d.name] * self.virtual) if self.grows(d) else self.base[d.name]
 
     def shape(self, axes, batch: int, positions: int) -> tuple:
         sizes = {"B": batch, "P": positions, "K": positions}
@@ -219,8 +229,8 @@ class Tape:
     def _summed(self, gs: Series, dims) -> Series:
         """``gs``, a sum over the particles of ``dims``, as the true sum over their n = base r coordinates: a growing dim
         is a law of large numbers (base * mean, one power of r) for an even order, and for an order that is odd under
-        some source (exactly zero mean in the limit) its CLT fluctuation sqrt(n) x rms, a random variable of the limit
-        (the particles' sum scaled by sqrt(base / V) is the same Gaussian in law)."""
+        some source (exactly zero mean in the limit) its particle contraction scaled by sqrt(base / V), at CLT order.
+        Fresh Gaussian readouts use the empirical Gram as a Monte Carlo covariance estimate (`series.bilinear`)."""
         coef, power = self.layout.sum_factor(dims)
         if power == 0 and coef == 1.0:
             return gs
@@ -228,7 +238,7 @@ class Tape:
         for e, t in gs.terms.items():
             odd = [(c, p, d) for c, p, d in t.parts() if odd_product(self.layout.along(p, dims), {})]
             even = [(c * coef, p, d) for c, p, d in t.parts() if not odd_product(self.layout.along(p, dims), {})]
-            if odd:       # one Gaussian: the particles' sum of every odd part (their joint sample)
+            if odd:       # shared particle sum of every odd part, preserving their cross-covariances
                 total = sum((c for c, _, _ in odd[1:]), odd[0][0])
                 dependencies = Families().union(*(d for _, _, d in odd))
                 out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {}, Origin.CLT,
@@ -319,7 +329,7 @@ class Tape:
                  weighted: int | None = None) -> Node:
         """``fn(A, B)`` bilinear. ``moment``: the growing dims fn sums over (an inner product): the true
         sum is base * mean (one power of r each); odd integrands vanish exactly in the LLN limit, and with a fixed-size
-        output their CLT fluctuation (a random variable of the limit, `series.bilinear`) is kept instead. ``weighted``: fn
+        output their scaled particle contraction (`series.bilinear`) is kept at CLT order instead. ``weighted``: fn
         is the weighted sum sum_c w_c v_c with that operand the weights, over its dims the output lacks (none: one
         weight per output entry), broadcast along the rest (`_weighted`)."""
         coef, power = self.layout.sum_factor(moment)
@@ -425,8 +435,8 @@ class Tape:
         """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum. A
         growing dim is a sum over n = base r coordinates of products: with an even integrand a law of large numbers,
         base * mean (one power of r per dim); with an odd one (exactly zero mean in the limit: independent mean-zero
-        programs) its CLT fluctuation sqrt(n) x rms, a random variable of the limit (the particles' sum scaled by
-        sqrt(base / V) is the same Gaussian in law)."""
+        programs) the particles' sum scaled by sqrt(base / V), at CLT order. Fresh Gaussian readouts use the empirical
+        Gram as a Monte Carlo covariance estimate (`series.bilinear`)."""
         coef, power = self.layout.sum_factor(summed)
         if power == 0:
             out.add_term(exponent, array, parity, origin, dependencies=dependencies)

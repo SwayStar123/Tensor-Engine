@@ -1,5 +1,7 @@
 """`tests/cached.py`: the key binds arguments with defaults applied, `copied` hands out independent copies, and a
 signature the key cannot be built from is refused."""
+import copy
+
 import pytest
 
 from tests import cached
@@ -32,3 +34,82 @@ def test_variadic_signatures_are_refused(variadic):
     exec(f"def build(a, {variadic}): pass", namespace)
     with pytest.raises(TypeError, match="named parameters"):
         cached.cache(namespace["build"])
+
+
+class _Plain:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class _Custom:
+    def __init__(self, items):
+        self.items = items
+
+    def __deepcopy__(self, memo):
+        return _Custom([*self.items, "copied"])
+
+
+def _walk_alike(original, ours, theirs, seen):
+    """``ours`` and ``theirs`` (copies of ``original``) are alike: same types and atomic values, and the same sharing
+    (each original object maps to one object of each copy, the original itself exactly where both kept it), down to
+    the objects both copy with `copy.deepcopy` itself."""
+    assert type(ours) is type(theirs)
+    if type(original) in cached._ATOMIC:
+        assert ours is original and theirs is original
+        return
+    if id(original) in seen:
+        assert seen[id(original)] == (id(ours), id(theirs))
+        return
+    seen[id(original)] = (id(ours), id(theirs))
+    assert (ours is original) == (theirs is original)
+    if isinstance(original, dict):
+        assert list(map(type, ours)) == list(map(type, theirs)) == list(map(type, original))
+        for k, a, b in zip(original, ours, theirs):
+            _walk_alike(k, a, b, seen)
+        for k, a, b in zip(original.values(), ours.values(), theirs.values()):
+            _walk_alike(k, a, b, seen)
+    elif isinstance(original, (list, tuple)):
+        assert len(ours) == len(theirs) == len(original)
+        for k, a, b in zip(original, ours, theirs):
+            _walk_alike(k, a, b, seen)
+    elif cached._plain(type(original)):
+        _walk_alike(original.__dict__, vars(ours), vars(theirs), seen)
+
+
+def _sample():
+    from fractions import Fraction
+    shared = {1: Fraction(1, 3), 2: "a"}
+    row = (shared, Fraction(2))
+    plain = _Plain(rows=[row, row], atoms=(1, "x", None, 2.5, True), nested=((1, 2), (shared,)))
+    cycle = []
+    cycle.append(cycle)
+    knot = _Plain()
+    knot.me = (knot, [knot])
+    return {"plain": plain, "again": plain, "shared": shared, "cycle": cycle, "knot": knot, "custom": _Custom([shared]),
+            "frozen": frozenset({1, 2}), ("key", 1): [row, shared], "set": {3}}
+
+
+def test_deepcopy_equals_the_standard_deepcopy_in_values_and_sharing():
+    original = _sample()
+    ours, theirs = cached.deepcopy(original), copy.deepcopy(original)
+    _walk_alike(original, ours, theirs, {})
+    assert ours["custom"].items[-1] == "copied"           # a type's own __deepcopy__ is used
+    ours["plain"].rows[0][0][3] = 0                        # independent of the original, sharing kept
+    assert 3 not in original["shared"] and ours["shared"][3] == 0
+
+
+def test_deepcopy_of_a_derivation_equals_the_standard_deepcopy():
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.model_zoo.models import deep_transformer
+    derivation = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
+    assert derivation.certificates
+    _walk_alike(derivation, cached.deepcopy(derivation), copy.deepcopy(derivation), {})
+
+
+def test_deepcopy_honours_an_instance_deepcopy_hook_as_the_standard_one_does():
+    class Plain:
+        pass
+
+    hooked = Plain()
+    hooked.__deepcopy__ = lambda memo: "copied by the hook"
+    assert cached.deepcopy(hooked) == copy.deepcopy(hooked) == "copied by the hook"

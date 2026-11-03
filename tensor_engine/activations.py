@@ -56,7 +56,8 @@ def _identity(x):
 
 
 def _erf(x):
-    return np.vectorize(math.erf)(x)
+    x = np.asarray(x)
+    return np.fromiter(map(math.erf, x.flat), dtype=float, count=x.size).reshape(x.shape)
 
 
 # Kimi K3 Eq. 5: per-step retention is at least e^-5.

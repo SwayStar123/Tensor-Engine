@@ -1,3 +1,5 @@
+import pytest
+
 from tests.step_constants_cases import (
     test_a_drawn_first_step_is_stated_where_a_transform_reads_the_draw,
     test_a_drawn_first_step_is_stated_exactly_where_a_transform_reads_the_draw,
@@ -34,3 +36,5 @@ from tests.step_constants_cases import (
     test_shipped_optimizers_take_a_first_step_on_a_multi_position_model,
 
 )
+
+pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention

@@ -3,10 +3,29 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import subprocess
 import sys
 
 import pytest
+
+# Budget on the child's own CPU seconds, so the verdict does not depend on how many xdist workers share the machine
+# (the slowest harness, a 35-45 CPU-s DeepSeek replica derivation, took 140-190 s of wall alone on the cloud VMs).
+CPU_BUDGET = 600
+# Backstop for a hang that burns no CPU.
+HANG_WALL = 3600
+WATCHDOG = (
+    "import os, runpy, sys, threading, time\n"
+    "module, budget = sys.argv[1], float(sys.argv[2])\n"
+    "sys.argv = [module, *sys.argv[3:]]\n"
+    "def watch():\n"
+    "    while time.process_time() < budget:\n"
+    "        time.sleep(1)\n"
+    "    sys.stderr.write(f'cpu budget {budget}s exceeded\\n')\n"
+    "    os._exit(124)\n"
+    "threading.Thread(target=watch, daemon=True).start()\n"
+    "runpy.run_module(module, run_name='__main__', alter_sys=True)\n"
+)
 
 
 @pytest.mark.parametrize(
@@ -22,8 +41,10 @@ import pytest
 )
 def test_gpu_harness_cpu_smoke(tmp_path, module, arguments, needle):
     out = tmp_path / (module.rsplit(".", 1)[-1] + ".json")
-    command = [sys.executable, "-m", module, *arguments, "--out", str(out)]
-    completed = subprocess.run(command, check=True, capture_output=True, text=True, timeout=240)
+    command = [sys.executable, "-c", WATCHDOG, module, str(CPU_BUDGET), *arguments, "--out", str(out)]
+    # One torch thread: each xdist worker owns one core, and tiny tensors gain nothing from more.
+    env = {**os.environ, "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+    completed = subprocess.run(command, check=True, capture_output=True, text=True, timeout=HANG_WALL, env=env)
 
     assert needle in completed.stdout
     result_path = out

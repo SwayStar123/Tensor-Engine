@@ -94,13 +94,19 @@ class Uses:
         return self._uses[c]
 
 
-def scopes(text: str) -> set[str]:
-    """The prefixes a name in this file may resolve under: its namespaces and their parents, and the namespaces it
-    opens under them (positions ignored, so a superset)."""
-    spaces = {""}
+def namespaces(text: str) -> set[str]:
+    """The file's namespaces and their parents (positions ignored)."""
+    spaces = set()
     for ns in re.findall(r"^\s*namespace\s+(\S+)", text, re.M):
         parts = ns.split(".")
         spaces |= {".".join(parts[:i]) for i in range(1, len(parts) + 1)}
+    return spaces
+
+
+def scopes(text: str) -> set[str]:
+    """The prefixes a name in this file may resolve under: its namespaces and their parents, and the namespaces it
+    opens under them (positions ignored, so a superset)."""
+    spaces = namespaces(text) | {""}
     nested = {".".join(filter(None, (a, b))) for a in spaces for b in spaces}
     opened = {name for line in re.findall(r"^\s*open\s+([^\n(]*)", text, re.M) for name in line.split()
               if name not in ("in", "scoped")}
@@ -113,7 +119,8 @@ def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], clos
     Besides recorded declaration uses, named simp/unfold arguments, applicable rfl simp lemmas, and declarations
     named by ``#print axioms`` are source-level dependencies that Lean's declaration records do not retain. The homes
     of printed names need only be reachable: a minimal set of the module's imports (and, recursively, theirs) covers
-    them. A printed name resolving to no project declaration, or to two modules, is an error.
+    them. As in Lean, a printed name resolves in the innermost enclosing namespace that declares it; otherwise the root
+    and opened names must give one module, else it is an error.
     """
     used = defaultdict(set)      # module -> project declarations its declarations use
     for c in uses.raw:
@@ -137,10 +144,11 @@ def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], clos
             if home in reach and uses.uses(lemma) & used[m]:
                 out[m].add(home)
         text = "\n".join(sources.get(m, []))
-        prefixes = scopes(text)
+        prefixes, enclosing = scopes(text), sorted(namespaces(text), key=len, reverse=True)
         homes_printed = set()
         for name in PRINT_AXIOMS.findall(text):
-            names = (f"{prefix}.{name}" if prefix else name for prefix in sorted(prefixes))
+            inner = next((f"{ns}.{name}" for ns in enclosing if f"{ns}.{name}" in decl), None)
+            names = [inner] if inner else [f"{prefix}.{name}" if prefix else name for prefix in sorted(prefixes)]
             homes = {uses.home(c) for c in names if c in decl}
             if len(homes) != 1:
                 raise ValueError(f"{m}: `#print axioms {name}` resolves to {sorted(homes) or 'no project declaration'}")
@@ -183,6 +191,7 @@ class External:
                       for pkg in (FORMAL / ".lake" / "packages").iterdir() for p in pkg.rglob("*.lean")
                       if ".lake" not in p.relative_to(pkg).parts}
         self._imports: dict[str, list[str]] = {}
+        self._closures: dict[str, frozenset[str]] = {}
 
     def imports(self, m: str) -> list[str]:
         if m not in self._imports:
@@ -193,14 +202,18 @@ class External:
                                 if command.public or not module]
         return self._imports[m]
 
+    def _closure_of(self, m: str) -> frozenset[str]:
+        if m not in self._closures:
+            seen, todo = set(), [m]
+            while todo:
+                if (x := todo.pop()) not in seen:
+                    seen.add(x)
+                    todo += self.imports(x)
+            self._closures[m] = frozenset(seen)
+        return self._closures[m]
+
     def closure(self, mods) -> set[str]:
-        seen, todo = set(), list(mods)
-        while todo:
-            m = todo.pop()
-            if m not in seen:
-                seen.add(m)
-                todo += self.imports(m)
-        return seen
+        return set().union(*(self._closure_of(m) for m in mods))
 
     def reduce(self, mods: set[str]) -> list[str]:
         """The modules of `mods` no other module of `mods` imports (transitively): importing them reaches `mods`."""

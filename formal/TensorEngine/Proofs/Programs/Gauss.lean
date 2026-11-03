@@ -53,6 +53,13 @@ instance isGaussian_stdG : IsGaussian (stdG A) := by
 lemma map_coord (a : A) : (stdG A).map (fun x : A → ℝ => x a) = gaussianReal 0 1 :=
   (measurePreserving_eval (fun _ : A => gaussianReal 0 1) a).map_eq
 
+lemma integral_stdPi_coord {k : ℕ} (j : Fin k) {f : ℝ → ℝ} (hf : Measurable f) :
+    ∫ ξ, f (ξ j) ∂(stdPi k) = ∫ x, f x ∂(gaussianReal 0 1) := by
+  have h := measurePreserving_eval (fun _ : Fin k => gaussianReal 0 1) j
+  conv_rhs => rw [← h.map_eq]
+  rw [integral_map (measurable_pi_apply j).aemeasurable hf.aestronglyMeasurable]
+  rfl
+
 lemma memLp_coord (a : A) : MemLp (fun x : A → ℝ => x a) 2 (stdG A) :=
   (memLp_id_gaussianReal (μ := 0) (v := 1) 2).comp_measurePreserving
     (measurePreserving_eval (fun _ : A => gaussianReal 0 1) a)

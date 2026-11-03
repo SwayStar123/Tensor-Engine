@@ -9,6 +9,7 @@ from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.relative import Relative
 from tensor_engine.sde import schedule
 from tests import references as ref
+from tests.cached import copied
 
 HIDDEN = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
 VECTORS = ("ln_attn", "ln_mlp", "q_norm", "k_norm", "ln_f")
@@ -18,8 +19,14 @@ SCALE = TrainingScale(Mono.of(tokens=-1), Mono(), axis_ranges=(("batch", 16, 64)
 QUANTITIES = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 
-def _rules(optimizer, graph=None, **kwargs):
-    return parameterize(derive_for(graph or deep_transformer(), optimizer, **kwargs), optimizer)
+# keyed on the optimizer's identity: a freshly built optimizer misses
+@copied
+def _default_rules(optimizer):
+    return parameterize(derive_for(deep_transformer(), optimizer), optimizer)
+
+
+def _rules(optimizer, graph, **kwargs):
+    return parameterize(derive_for(graph, optimizer, **kwargs), optimizer)
 
 
 def _one(values):
@@ -65,7 +72,7 @@ def _compare(name, engine):
 
 def test_adam_mini_derives_adamw_exponents():
     """Same hyperparameters as AdamW: every parameter's lr and eps and every schedule exponent are AdamW's."""
-    mini, adam = _rules(ADAM_MINI), _rules(ADAM)
+    mini, adam = _default_rules(ADAM_MINI), _default_rules(ADAM)
     mini_schedule, adam_schedule = _schedule(ADAM_MINI), _schedule(ADAM)
     _compare("ADAM_MINI_OVER_ADAMW", {
         "lr": _same(_one(mini[name].lr - adam[name].lr for name in adam)),
@@ -76,7 +83,7 @@ def test_adam_mini_derives_adamw_exponents():
 
 
 def test_adamuon_hidden_lr_against_the_adam_vectors():
-    adamuon, adam = _rules(ADAMUON), _rules(ADAM)
+    adamuon, adam = _default_rules(ADAMUON), _default_rules(ADAM)
     _compare("ADAMUON_LR", {
         "hidden_over_adam_vectors": _same(_one(adamuon[name].lr - adam[vector].lr
                                                for name in HIDDEN for vector in VECTORS)),
@@ -85,8 +92,8 @@ def test_adamuon_hidden_lr_against_the_adam_vectors():
 
 
 def _normuon_and_adam_hidden_lr(graph):
-    return tuple(_one(_rules(optimizer, graph, init_independent_of=("depth",))[name].lr for name in HIDDEN)
-                 for optimizer in (NORMUON, ADAM))
+    rules = [_rules(optimizer, graph, init_independent_of=("depth",)) for optimizer in (NORMUON, ADAM)]
+    return tuple(_one(rule[name].lr for name in HIDDEN) for rule in rules)
 
 
 def test_normuon_hidden_depth_lr_of_the_engine_derivation():
@@ -135,10 +142,18 @@ def test_adafactor_box_departures():
 
 def test_adafactor_box_constants():
     """eps1 is the shipped Adafactor's eps; rho is the lr of Algorithm 4's relative step (`Relative`, unnormalised)."""
-    adafactor = _rules(ADAFACTOR)
-    relative = _rules(Chain(Relative(ADAFACTOR.transform, normalised=False), "adafactor_relative"))
+    adafactor = _default_rules(ADAFACTOR)
+    relative = _default_rules(Chain(Relative(ADAFACTOR.transform, normalised=False), "adafactor_relative"))
     _compare("ADAFACTOR_HP", {
         (role, quantity): value
         for role, name in ROLES.items()
         for quantity, value in (("eps1", adafactor[name].eps), ("relative_step", relative[name].lr))
     })
+
+
+def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():
+    fresh = {optimizer.name: repr(_rules(optimizer, deep_transformer())) for optimizer in (ADAM, ADAMUON, ADAM_MINI)}
+    assert len(set(fresh.values())) == len(fresh)
+    for optimizer in (ADAM, ADAMUON, ADAM_MINI, ADAM):
+        assert repr(_default_rules(optimizer)) == fresh[optimizer.name]
+    assert _default_rules(ADAM) is not _default_rules(ADAM)

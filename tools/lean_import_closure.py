@@ -2,6 +2,7 @@
 from argparse import ArgumentParser
 from dataclasses import dataclass
 import json
+import re
 from pathlib import Path
 from statistics import median
 import tomllib
@@ -14,26 +15,34 @@ COMMANDS = {
 }
 
 
+_OPENERS = re.compile(r"/-|--")
+_BLOCK_EDGES = re.compile(r"/-|-/")
+
+
 def strip_comments(source: str) -> str:
     """Remove Lean line comments and nested block comments."""
     out: list[str] = []
     depth = 0
     i = 0
     while i < len(source):
-        if source.startswith("/-", i):
-            depth += 1
-            i += 2
-        elif depth and source.startswith("-/", i):
-            depth -= 1
-            i += 2
-        elif depth:
-            i += 1
-        elif source.startswith("--", i):
-            end = source.find("\n", i)
-            i = len(source) if end < 0 else end
+        if depth:
+            edge = _BLOCK_EDGES.search(source, i)
+            if edge is None:
+                break
+            depth += 1 if edge.group() == "/-" else -1
+            i = edge.end()
         else:
-            out.append(source[i])
-            i += 1
+            opener = _OPENERS.search(source, i)
+            if opener is None:
+                out.append(source[i:])
+                break
+            out.append(source[i:opener.start()])
+            if opener.group() == "/-":
+                depth = 1
+                i = opener.end()
+            else:
+                end = source.find("\n", opener.start())
+                i = len(source) if end < 0 else end
     return "".join(out)
 
 

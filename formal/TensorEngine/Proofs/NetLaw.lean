@@ -159,7 +159,7 @@ theorem muon_batch_network_law_identity_holds : muon_batch_network_law_identity 
 theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_law_identity := by
   refine ⟨?_, ?_⟩
   swap
-  · exact ⟨Programs.GenX.lip_tanh, Programs.GenX.lip_dtanh, Programs.GenX.lip_dlogistic, 1, BatchLimit.dtanh_bdd⟩
+  · exact ⟨Programs.GenX.lip_tanh, Programs.GenX.lip_dtanh, Programs.GenX.lip_dlogistic, 1, Programs.GenX.abs_dtanh_le_one⟩
   intro T μ ks act dact dl η lam ε0 ha hd hl ⟨Bd, hdB⟩ hε hτ t ht
   exact ⟨Programs.GenX.Muon.muon_out_limit_netLaw ha hd hdB hl hε hτ ht,
     fun k φ hφ => Programs.GenX.Muon.muon_avg_netLaw ha hd hdB hl hε hτ ht k hφ⟩

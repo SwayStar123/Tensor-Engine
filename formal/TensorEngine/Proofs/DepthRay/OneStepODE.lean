@@ -240,16 +240,6 @@ theorem lln_L2 (hn : 0 < n) {h : (Fin 2 → ℝ) → ℝ} (hh : MemLp h 2 (stdG 
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
 
-/-- Cauchy–Schwarz in L²(μ) for scalars (`integral_crossN_le` at width 1). -/
-lemma integral_mul_le_sqrt {f g : Ω → ℝ} (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
-    ∫ ω, f ω * g ω ∂μ ≤ Real.sqrt (∫ ω, f ω ^ 2 ∂μ) * Real.sqrt (∫ ω, g ω ^ 2 ∂μ) := by
-  have h0f : 0 ≤ ∫ ω, f ω ^ 2 ∂μ := integral_nonneg fun _ => sq_nonneg _
-  have h0g : 0 ≤ ∫ ω, g ω ^ 2 ∂μ := integral_nonneg fun _ => sq_nonneg _
-  have h := integral_crossN_le (n := 1) (X := fun ω _ => f ω) (Y := fun ω _ => g ω) (fun _ => hf) (fun _ => hg)
-    (Real.sqrt_nonneg (∫ ω, f ω ^ 2 ∂μ)) (Real.sqrt_nonneg (∫ ω, g ω ^ 2 ∂μ))
-    (by rw [Real.sq_sqrt h0f]; simp [Programs.Stab.ms]) (by rw [Real.sq_sqrt h0g]; simp [Programs.Stab.ms])
-  simpa [crossN] using h
-
 lemma integral_abs_le_sqrt [IsProbabilityMeasure μ] {f : Ω → ℝ} (hf : MemLp f 2 μ) :
     ∫ ω, |f ω| ∂μ ≤ Real.sqrt (∫ ω, f ω ^ 2 ∂μ) := by
   have h := integral_mul_le_sqrt (f := fun ω => |f ω|) hf.abs (memLp_const (μ := μ) (p := 2) (1 : ℝ))

@@ -168,7 +168,7 @@ HEADS_LIMIT = Claim(
              "attention weights, outputs, backward moments and the embedding Gram moments converge to Gaussian "
              "expectations; `heads_t_steps_limit`, `heads_init_uniform`"),
     statement=(_NET + " " + _PROGRAM + " " + _PER_HEAD + " Hypotheses: every loss derivative `dl p` is Lipschitz (e.g. the "
-               "squared loss f − y_p, witnessed in Lean by `Programs.AttnNet.lip_sub`; other Lipschitz derivatives, e.g. "
+               "squared loss f − y_p, witnessed in Lean by `Programs.GenX.lip_sub`; other Lipschitz derivatives, e.g. "
                "the logistic loss, are covered by the hypothesis but not witnessed in Lean); nothing else (no rank, pivot "
                "or nondegeneracy hypothesis; the softmax is 2-Lipschitz in the scores and the weights are bounded; no "
                "assumption on the inputs x, so repeated tokens and d > S are covered). Then every degree-1 "

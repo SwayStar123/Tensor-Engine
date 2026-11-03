@@ -57,6 +57,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 60 | moonshots lead (local): tasks 53–57 and the gpt-6-pro proofs, formalised with local sol |
 | 61 | integration train 7, moonshots: #76–#79, #81, #83, #86, #88, #89, #92 |
 | 62 | integration train 8, engine: #74, #82, #91, #99, #84, #70, #103, #40, #41 |
+| 63 | integration train 9, moonshots 2: #90, #93, #97, #94, #95, #96, #98, #101, #102 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -131,10 +132,11 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
     (`python -m tools.formalization_map --write`, after a full build). `test_formalization_map` fails otherwise.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
-- **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean"`) plus every touched or added test file in
-  full (slow tests included), at the final head; paste the real summary lines into the PR. The full suite
-  (`python -m pytest -n auto --dist loadfile`) runs once per integration train, at its final head; a task whose file
-  says to run it does too.
+- **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean" --replicas reduced`) plus every touched or
+  added test file in full (slow tests included, `--replicas reduced`), at the final head; paste the real summary lines,
+  with the header's `frontier replicas:` line, into the PR. The full suite (`python -m pytest -n auto --dist loadfile`,
+  default `--replicas full`) runs once per integration train, at its final head; a task whose file says to run it, or
+  that changes a frontier replica, does too.
   Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
   `tests/test_community_model_corpus.py` by design.
 - **Git.**

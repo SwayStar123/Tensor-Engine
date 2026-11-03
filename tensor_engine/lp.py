@@ -1,9 +1,11 @@
 """HiGHS linear programs with exact rational certificate reconstruction and verification."""
 from __future__ import annotations
 
+import functools
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
+from math import lcm
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -48,9 +50,10 @@ class Certificate:
 
 @dataclass
 class SearchNode:
-    """One node of an exhaustive disjunction search."""
+    """One node of an exhaustive disjunction search: a leaf, or a split on a `merged` group of disjunctions (child k
+    adds every member's k-th alternative)."""
 
-    split: int | None = None
+    split: tuple[int, ...] | None = None
     children: list["SearchNode"] = field(default_factory=list)
     leaf: Certificate | None = None
 
@@ -80,9 +83,14 @@ class SearchCertificate:
         return self.result or []
 
 
+@functools.lru_cache(maxsize=1 << 16)
+def _rationalised(value: float, denominator: int) -> Fraction:
+    return Fraction(value).limit_denominator(denominator)
+
+
 def rational(value: float) -> Fraction:
-    """A solver float as a fraction of denominator at most DENOMINATOR."""
-    return Fraction(float(value)).limit_denominator(DENOMINATOR)
+    """A solver float as a fraction of denominator at most DENOMINATOR (the solves repeat a few values)."""
+    return _rationalised(float(value), DENOMINATOR)
 
 
 def rref(rows: Sequence[Sequence[Fraction]], n: int) -> tuple[list[list[Fraction]], list[int]]:
@@ -123,18 +131,95 @@ def solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]],
     return solution
 
 
+def dot(form: dict[int, Fraction], point: Sequence[Fraction]) -> Fraction:
+    """The exact sum of ``form``'s terms at ``point``, reduced once at the end (a Fraction sum reduces at every term)."""
+    num, den = 0, 1
+    for i, c in form.items():
+        p = point[i]
+        term = c.denominator * p.denominator
+        num = num * term + c.numerator * p.numerator * den
+        den *= term
+    return Fraction(num, den)
+
+
+def violated(rows: Sequence[Row], point: Sequence[Fraction]):
+    """The indices of the rows ``point`` violates (``dot(form, point) > bound``), in order, exactly in integers over
+    the point's common denominator."""
+    common = lcm(*(p.denominator for p in point))
+    scaled = [p.numerator * (common // p.denominator) for p in point]
+    for r, (form, bound) in enumerate(rows):
+        num, den = 0, 1                  # the form's value times ``common``, as num / den
+        for i, c in form.items():
+            d = c.denominator
+            if d == 1:
+                num += c.numerator * scaled[i] * den
+            else:
+                num = num * d + c.numerator * scaled[i] * den
+                den *= d
+        if num * bound.denominator > bound.numerator * den * common:
+            yield r
+
+
+def satisfies(rows: Sequence[Row], point: Sequence[Fraction]) -> bool:
+    """Whether ``point`` satisfies every row exactly."""
+    return next(violated(rows, point), None) is None
+
+
+def _shift(row: Row, base: Row) -> Row:
+    form = dict(row[0])
+    for i, c in base[0].items():
+        form[i] = form.get(i, 0) - c
+    return {i: c for i, c in form.items() if c}, row[1] - base[1]
+
+
+def shifted(base: Sequence[Row], alternatives: Sequence[Row]) -> bool:
+    """Whether two disjunctions' k-th alternatives differ by the same row for every k (alternatives g_k + h_i): then
+    both hold exactly where one k has both k-th alternatives hold (take the k of least g_k)."""
+    shifts = [_shift(row, other) for row, other in zip(alternatives, base)]
+    return len(alternatives) == len(base) and all(shift == shifts[0] for shift in shifts)
+
+
+def _shifted_group(disjunctions: Sequence[Sequence[Row]], group: Sequence[int]) -> bool:
+    """A nonempty group of distinct existing disjunctions, each `shifted` from the first (Lean's ``Solver.shiftedOk``)."""
+    return (bool(group) and len(set(group)) == len(group) and all(0 <= d < len(disjunctions) for d in group)
+            and all(shifted(disjunctions[group[0]], disjunctions[d]) for d in group[1:]))
+
+
+def merged(disjunctions: Sequence[Sequence[Row]]) -> list[list[int]]:
+    """The disjunctions' indices in groups `shifted` from their first member, ordered by it (`shifted` is an
+    equivalence)."""
+    groups: list[list[int]] = []
+    for k, alternatives in enumerate(disjunctions):
+        group = next((group for group in groups if shifted(disjunctions[group[0]], alternatives)), None)
+        if group is None:
+            groups.append([k])
+        else:
+            group.append(k)
+    return groups
+
+
 def adjusted(row: Row, fixed: dict[int, Fraction]) -> Fraction:
-    """The row's bound less its terms in the fixed coordinates."""
+    """The row's bound less its terms in the fixed coordinates (reduced once, as `dot`)."""
     form, bound = row
-    return bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)
+    num, den = bound.numerator, bound.denominator
+    for i, c in form.items():
+        if i in fixed:
+            p = fixed[i]
+            term = c.denominator * p.denominator
+            num = num * term - c.numerator * p.numerator * den
+            den *= term
+    return Fraction(num, den)
 
 
 def combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fraction]:
-    result: dict[int, Fraction] = {}
+    """The multiplier-weighted sum of the rows' forms, reduced once per coordinate (as `dot`)."""
+    sums: dict[int, tuple[int, int]] = {}
     for r, multiplier in dual.items():
         for i, coefficient in rows[r][0].items():
-            result[i] = result.get(i, Fraction(0)) + multiplier * coefficient
-    return result
+            term = multiplier.denominator * coefficient.denominator
+            num, den = sums.get(i, (0, 1))
+            sums[i] = (num * term + multiplier.numerator * coefficient.numerator * den, den * term)
+    return {i: Fraction(num, den) for i, (num, den) in sums.items()}
 
 
 def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Fraction],
@@ -143,7 +228,8 @@ def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Frac
     the rows), from a HiGHS dual: the
     rationalised dual, else the exact solution on its support, else on the support of a basic solution over the rows
     the dual uses (a degenerate dual's support is dependent, and its exact solve can go negative)."""
-    dual = {r: rational(value) for r, value in enumerate(multipliers) if value > TOL}
+    values = np.asarray(multipliers, dtype=float)
+    dual = {int(r): rational(values[r]) for r in np.flatnonzero(values > TOL)}
 
     def residual(candidate):
         combined = combination(rows, candidate)
@@ -153,7 +239,7 @@ def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Frac
 
     if not residual(dual) and all(value >= 0 for value in dual.values()):
         return dual
-    used = [r for r, value in enumerate(multipliers) if value > 0]
+    used = [int(r) for r in np.flatnonzero(values > 0)]
     free = sorted({i for r in used for i in rows[r][0]} - set(fixed) | {i for i in form if i not in fixed})
 
     def solved_on(support):
@@ -189,7 +275,7 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
     """Rationalise a solver point and repair its free coordinates exactly when rounding breaks feasibility."""
     n = len(values)
     point = [fixed[i] if i in fixed else rational(values[i]) for i in range(n)]
-    if all(sum(c * point[i] for i, c in form.items()) <= bound for form, bound in rows):
+    if satisfies(rows, point):
         return point
     slack = [float(bound) - sum(float(c) * values[i] for i, c in form.items()) for form, bound in rows]
     free = [i for i in range(n) if i not in fixed]
@@ -200,7 +286,7 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
     if repaired is None:
         raise ValueError("could not reconstruct exact primal point")
     point = [fixed[i] if i in fixed else repaired[i] for i in range(n)]
-    if any(sum(c * point[i] for i, c in form.items()) > bound for form, bound in rows):
+    if not satisfies(rows, point):
         raise ValueError("reconstructed primal point is infeasible")
     return point
 
@@ -279,7 +365,7 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
         problems.append("certificate rows differ from the solve request")
     for k, alternatives in enumerate(certificate.disjunctions):
         why = certificate.disjunction_whys[k] if k < len(certificate.disjunction_whys) else str(k)
-        residuals = [bound - sum(coefficient * point[i] for i, coefficient in form.items())
+        residuals = [bound - dot(form, point)
                      for form, bound in alternatives]
         if not any(residual >= 0 for residual in residuals):
             problems.append(f"disjunction {why} has no satisfied alternative")
@@ -305,9 +391,8 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
     for i, value in expected_pins.items():
         if i >= len(point) or point[i] != value:
             problems.append(f"pin {i}: certificate value differs from requested {value}")
-    for r, (form, bound) in enumerate(certificate.rows):
-        if sum(c * point[i] for i, c in form.items()) > bound:
-            problems.append(f"row {r} ({certificate.whys[r]}) violated")
+    for r in violated(certificate.rows, point):
+        problems.append(f"row {r} ({certificate.whys[r]}) violated")
     fixed = set(certificate.pins)
     for target, dual in certificate.steps:
         name = certificate.names[target]
@@ -319,7 +404,7 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
         if residual:
             problems.append(f"stage {name}: dual leaves free coefficients {residual}")
         dual_value = sum(value * certificate.rows[r][1] for r, value in dual.items())
-        dual_value -= sum(value * point[i] for i, value in combined.items())
+        dual_value -= dot(combined, point)
         if dual_value != point[target]:
             problems.append(f"stage {name}: primal {point[target]} != dual {dual_value}")
         fixed.add(target)
@@ -367,15 +452,16 @@ def search_check(certificate: SearchCertificate) -> bool:
             if not leaf.infeasible:
                 feasible.append(leaf.point)
             return True
-        if node.split is None or node.split not in remaining or node.split >= len(certificate.disjunctions):
+        if node.split is None or not _shifted_group(certificate.disjunctions, node.split):
             return False
-        alternatives = certificate.disjunctions[node.split]
-        if len(node.children) != len(alternatives):
+        if not all(d in remaining for d in node.split):
             return False
-        rest = list(remaining)
-        rest.remove(node.split)
-        return all(tree_ok(child, rest, rows + [alternative], fuel - 1)
-                   for alternative, child in zip(alternatives, node.children))
+        cases = len(certificate.disjunctions[node.split[0]])
+        if len(node.children) != cases:
+            return False
+        rest = [d for d in remaining if d not in node.split]
+        return all(tree_ok(child, rest, rows + [certificate.disjunctions[d][k] for d in node.split], fuel - 1)
+                   for k, child in enumerate(node.children))
 
     if not tree_ok(certificate.tree, list(range(len(certificate.disjunctions))), certificate.rows, 1000):
         return False
@@ -406,7 +492,7 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
             leaf_problems = verify(node.leaf, rows=path_rows, objectives=expected_objectives, pins=expected_pins)
             for disjunction in remaining if certificate.result is not None and not node.leaf.infeasible else ():
                 alternatives = certificate.disjunctions[disjunction]
-                if not any(sum(c * node.leaf.point[i] for i, c in form.items()) <= bound
+                if not any(dot(form, node.leaf.point) <= bound
                            for form, bound in alternatives):
                     leaf_problems.append(
                         f"remaining disjunction {certificate.disjunction_whys[disjunction]} has no satisfied alternative")
@@ -417,15 +503,19 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
         if node.split is None:
             problems.append(f"{where}: node has neither a split nor a leaf")
             return
-        if node.split not in remaining:
-            problems.append(f"{where}: split {node.split} is absent or repeated")
+        if not node.split or not all(d in remaining for d in node.split):
+            problems.append(f"{where}: split {node.split} is empty, absent or repeated")
             return
-        alternatives = certificate.disjunctions[node.split]
-        if len(node.children) != len(alternatives):
-            problems.append(f"{where}: split {node.split} has {len(node.children)} children, expected {len(alternatives)}")
-        rest = tuple(item for item in remaining if item != node.split)
-        for alternative, child in zip(alternatives, node.children):
-            visit(child, path_rows + [alternative], rest, f"{where}/{node.split}")
+        if not _shifted_group(certificate.disjunctions, node.split):
+            problems.append(f"{where}: split {node.split} merges disjunctions that are not shifted")
+            return
+        cases = len(certificate.disjunctions[node.split[0]])
+        if len(node.children) != cases:
+            problems.append(f"{where}: split {node.split} has {len(node.children)} children, expected {cases}")
+        rest = tuple(item for item in remaining if item not in node.split)
+        for k, child in enumerate(node.children):
+            visit(child, path_rows + [certificate.disjunctions[d][k] for d in node.split], rest,
+                  f"{where}/{','.join(map(str, node.split))}")
 
     visit(certificate.tree, list(expected_rows), tuple(range(len(certificate.disjunctions))), "root")
     if certificate.result is None:
@@ -439,16 +529,15 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
             problems.append("search result has the wrong dimension")
         elif any(certificate.result[i] != value for i, value in expected_pins.items()):
             problems.append("search result differs from a requested pin")
-        elif any(sum(c * certificate.result[i] for i, c in form.items()) > bound
-                 for form, bound in expected_rows):
+        elif not satisfies(expected_rows, certificate.result):
             problems.append("search result violates a requested row")
-        elif any(not any(sum(c * certificate.result[i] for i, c in form.items()) <= bound
+        elif any(not any(dot(form, certificate.result) <= bound
                          for form, bound in alternatives)
                  for alternatives in certificate.disjunctions):
             problems.append("search result violates a disjunction")
         elif any(certificate.result[i] != winner[i] for i in expected_objectives):
             problems.append("search result differs from the certified maximum over feasible leaves")
-        residuals = [max(bound - sum(c * certificate.result[i] for i, c in form.items())
+        residuals = [max(bound - dot(form, certificate.result)
                          for form, bound in alternatives)
                      for alternatives in certificate.disjunctions]
         if certificate.levels != residuals:
@@ -475,24 +564,26 @@ class Result:
 
 
 class Polyhedron:
-    """``rows`` over ``n`` variables."""
+    """``rows`` over ``n`` variables; ``floats``: the rows as float (form, bound), when the caller has them."""
 
-    def __init__(self, rows: Sequence[Row], n: int):
+    def __init__(self, rows: Sequence[Row], n: int,
+                 floats: Sequence[tuple[dict[int, float], float]] | None = None):
         self.n = n
         self.rows = list(rows)
-        self._matrix = self._csr(self.rows, n)
-        self._upper = np.array([float(bound) for _, bound in self.rows])
+        if floats is None:
+            floats = [({i: float(c) for i, c in form.items()}, float(bound)) for form, bound in self.rows]
+        self._matrix = self._csr([form for form, _ in floats], n)
+        self._upper = np.array([bound for _, bound in floats])
 
     @staticmethod
-    def _csr(rows: Sequence[Row], n: int) -> csr_matrix:
+    def _csr(forms: Sequence[dict[int, float]], n: int) -> csr_matrix:
         sparse = _sparse()
         indptr, indices, data = [0], [], []
-        for form, _ in rows:
-            for i, c in form.items():
-                indices.append(i)
-                data.append(float(c))
+        for form in forms:
+            indices.extend(form)
+            data.extend(form.values())
             indptr.append(len(indices))
-        return sparse.csr_matrix((data, indices, indptr), shape=(len(rows), n))
+        return sparse.csr_matrix((data, indices, indptr), shape=(len(forms), n))
 
     def maximize(self, objective: dict[int, float], fixed: dict[int, Fraction | float] | None = None,
                  extra: Sequence[Row] = (), equalities: Sequence[Row] = ()) -> Result:
@@ -502,7 +593,8 @@ class Polyhedron:
         if extra or equalities:
             sparse = _sparse()
             added = list(extra) + list(equalities)
-            matrix = sparse.vstack([matrix, self._csr(added, n)], format="csr")
+            matrix = sparse.vstack([matrix, self._csr([{i: float(c) for i, c in form.items()} for form, _ in added], n)],
+                                   format="csr")
             upper = np.concatenate([upper, [float(bound) for _, bound in added]])
         inf = highspy.kHighsInf
         lower_bounds = np.full(n, -inf)
