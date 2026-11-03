@@ -270,7 +270,7 @@ Statement review (what each says; what it does not):
   not →P 0 (`IsLeast` / `IsGreatest` of the minimizer set) (it is ≥ 1/100 with probability ≥ about 0.02). `gaussianMinArgmin_reciprocal_bound`
   gives P(minimizer > 1/n) → 0. The coefficient bounds behind both need n ≥ 10⁶ (`coefficient_bounds`).
   Collapse to zero therefore depends on the selection, against Hayou's `thm:std-noHP` (every argmin →P 0) with its
-  footnote's trainable-endpoint extension
+  footnote's trainable-endpoint extension (read as the common SP η on W_0 and V)
   (findings 2026-11-02 "SP's one-step argmin collapse depends on the selection").
 - [ ] **Open, original Gaussian rate:** first missing lemma is a root-n quantitative bound for the
   **centered** learning-rate sensitivity or increments of executed output minus its limit, with uniform

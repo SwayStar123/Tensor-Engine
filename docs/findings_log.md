@@ -159,8 +159,11 @@ with the experts. The router's exponents in the feature_softmax conformance case
 ## 2026-11-02 — SP's one-step argmin collapse depends on the selection
 
 Contradicts Hayou's `thm:std-noHP` (`docs/papers/mup_lr_proof.md:96`: SP, every one-step argmin on [0, η̄] →P 0) with
-its footnote's extension to trainable W_0, V (`mup_lr_proof.md:9`); with frozen endpoints at L = 1 the output is
-linear in η and the theorem holds. On the executed linear SP network with all three groups trained at one lr (single input, target −1, [0, 2]),
+its footnote's extension to trainable W_0, V (`mup_lr_proof.md:9`, [setup.tex:8]); with frozen endpoints at L = 1 the
+output is linear in η and the theorem holds. The witness is the paper's SP network at L = 1, d = 1 (`stepOutput_eq`:
+plain GD on (A, u, v) at one η; the executed second input column stays 0), m = 1, Ky = −1, η̄ = 2. The contradiction
+rests on a reading: the footnote prescribes W_0's lr only for μP (η·n); we read SP's extension as the common η on W_0
+and V (c = 0 for every trained matrix). Checked against the source-anchored notes; the TeX itself was not re-read. On the executed linear SP network with all three groups trained at one lr (single input, target −1, [0, 2]),
 `SP.gaussian_sp_argmin_selection_contrast` (Lean) proves the smallest measurable argmin →P 0 (P(> 1/n) → 0) while
 the largest stays ≥ 1/100 with probability ≥ P(N(0,1) ∈ [1.5, 2])/2 ≈ 0.02, so it does not →P 0. Cause: training the
 endpoints makes this L = 1 output a cubic whose degree-2 coefficient is Θ(n) (proved for the witness,
