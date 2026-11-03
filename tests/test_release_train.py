@@ -1106,10 +1106,12 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
     assert {finding.kind for finding in findings} <= {"gauge", "starved"}, "\n".join(map(str, findings))
     _, groups, _ = arms.build(cfg)
-    decay = {traced.engine_name(group["name"]): group["weight_decay"] for group in groups}
+    decays = {}    # every torch group of an engine parameter: one zero-decay group would leave the gauge free
+    for group in groups:
+        decays.setdefault(traced.engine_name(group["name"]), []).append(group["weight_decay"])
     for finding in findings:
         if finding.kind == "gauge":
-            assert all(decay[name] > 0 for name in finding.params), finding
+            assert all(min(decays[name]) > 0 for name in finding.params), finding
         else:
             assert all(rules[name].exposure.scale != Mono() for name in finding.params), finding
     assert derivation.issues == []

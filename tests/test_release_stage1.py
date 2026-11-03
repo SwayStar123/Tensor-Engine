@@ -1,4 +1,6 @@
 import argparse
+import copy
+from dataclasses import replace
 from datetime import timedelta
 import json
 import math
@@ -220,7 +222,36 @@ def test_coord_fails_an_undetermined_prediction(tmp_path):
                               engine_conformance=lambda cfg, **options: {})
     row = _row(result, "mup", "delta", "out.weight")
     assert row["undetermined"] == "the derivation's delta exponent is None" and row["predicted"] is None
+    assert math.isfinite(row["measured"])    # only the comparison is impossible
     assert row["passed"] is False and result["passed"] is False and code == 1
+
+
+def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
+    criteria = coord.criteria
+
+    def without_engine_delta(arm, derivation, widths, rms):    # every row it keeps passes
+        return [{**row, "passed": True} for row in criteria(arm, derivation, widths, rms)
+                if (arm, row["quantity"]) != ("engine", "delta")]
+
+    code, result = _run_coord(tmp_path, "128,256", 1, criteria=without_engine_delta,
+                              engine_conformance=lambda cfg, **options: {})
+    assert result["criteria"] and all(row["passed"] for row in result["criteria"])
+    assert result["passed"] is False and code == 1
+
+
+def test_coord_trains_every_objective_the_graph_takes_as_a_loss_input():
+    """The DeepSeek indexer's objective is a loss input: coord steps on train.py's loss (cross entropy plus every
+    indexer KL), so the indexer is trained; a model whose loss leaves an objective out is refused."""
+    stacks = {"enc": "depth", "dec": "depth"}    # DeepSeekV41's block stacks, as traced
+    cfg = coord._config(_coord_args(arch="deepseek", log2_lr=-10), "deepseek", "sp", 128, 1, [128, 256])
+    tokens = torch.randint(0, cfg.vocab, (2, cfg.seq + 1), generator=torch.Generator().manual_seed(0))
+    model, groups, _ = arms.build(cfg, sparse_moe=False, indexer_loss=True)
+    indexer = {name: p.detach().clone() for name, p in model.named_parameters() if ".indexer." in name}
+    coord.measure(model, groups, tokens, 1, stacks, {})
+    assert indexer and all(not torch.equal(p, dict(model.named_parameters())[name]) for name, p in indexer.items())
+    model, groups, _ = arms.build(cfg, sparse_moe=False)
+    with pytest.raises(ValueError, match="0 indexer terms for the forward's [1-9][0-9]* objectives"):
+        coord.measure(model, groups, tokens, 1, stacks, {})
 
 
 def test_coord_criteria_fail_a_slope_off_the_derived_exponent():
@@ -229,8 +260,8 @@ def test_coord_criteria_fail_a_slope_off_the_derived_exponent():
     widths = [128, 256, 512]
     off = {width: {("forward", "out.weight"): float(width)} for width in widths}         # slope +1, derived -1/2
     on = {width: {("forward", "out.weight"): width ** -0.5} for width in widths}
-    (failed,) = coord.criteria("engine", traced, derivation, widths, off)
-    (passed,) = coord.criteria("engine", traced, derivation, widths, on)
+    (failed,) = coord.criteria("engine", derivation, widths, off)
+    (passed,) = coord.criteria("engine", derivation, widths, on)
     assert failed["predicted"] == pytest.approx(-0.5) and failed["measured"] == pytest.approx(1.0)
     assert failed["passed"] is False and failed["undetermined"] is None
     assert passed["measured"] == pytest.approx(-0.5) and passed["passed"] is True
@@ -251,4 +282,40 @@ def test_ordinary_scales_reject_an_unreadable_init_and_a_gradient_dependent_step
 
     monkeypatch.setattr(arms, "construct", random_gain)
     with pytest.raises(ValueError, match="norm.weight: left as constructed but not constant-valued"):
+        arms.ordinary_scales(cfg, traced, ADAM)
+
+
+def test_ordinary_prediction_honours_the_arms_init_where_the_trace_reads_a_zero(monkeypatch):
+    """The trace marks zero_init from the model as constructed; the SP arm draws every matrix, so marking the logits'
+    weight zero at construction must not change the SP prediction, nor the engine's cached graph."""
+    cfg = coord._config(_coord_args(), "llama", "sp", 128, 1, [128, 256, 512])
+    traced, derivation = predicted(cfg)
+    engine = arms._engine
+
+    def built_zero(cfg):
+        traced, derivation, rules = engine(cfg)
+        graph = copy.deepcopy(traced.graph)
+        graph.params["out.weight"].zero_init = True
+        return replace(traced, graph=graph), derivation, rules
+
+    monkeypatch.setattr(arms, "_engine", built_zero)
+    _, honoured = predicted(cfg)
+    assert honoured.graph.params["out.weight"].zero_init is False and traced.graph.params["out.weight"].zero_init is False
+    logits = traced.graph.loss_inputs[0].name
+    assert honoured.forward[logits] == derivation.forward[logits] and honoured.delta[logits] == derivation.delta[logits]
+    ordinary_init_std = arms.ordinary_init_std
+    monkeypatch.setattr(arms, "_engine", engine)
+    monkeypatch.setattr(arms, "ordinary_init_std", lambda cfg, shapes, name, parameter: (
+        0.0 if name == "out.weight" else ordinary_init_std(cfg, shapes, name, parameter)))
+    _, zeroed = predicted(cfg)
+    assert zeroed.graph.params["out.weight"].zero_init is True and zeroed.forward[logits] != derivation.forward[logits]
+
+
+def test_ordinary_scales_reject_an_init_zero_at_some_sizes_only(monkeypatch):
+    cfg = coord._config(_coord_args(), "llama", "sp", 128, 1, [128, 256, 512])
+    traced, _ = predicted(cfg)
+    ordinary_init_std = arms.ordinary_init_std
+    monkeypatch.setattr(arms, "ordinary_init_std", lambda cfg, shapes, name, parameter: (
+        0.0 if name == "out.weight" and cfg.width == 128 else ordinary_init_std(cfg, shapes, name, parameter)))
+    with pytest.raises(ValueError, match=r"out\.weight: init std \[0\.0, .*\] .* is zero at some sizes only"):
         arms.ordinary_scales(cfg, traced, ADAM)

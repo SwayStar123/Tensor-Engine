@@ -332,22 +332,35 @@ def _gate_status(stage, root, number):
     return line.split("**")[1]
 
 
+def _coord_result(arms=("sp", "mup", "engine")):
+    """A coord JSON as coord.main writes it: every arm's forward and delta rows of the stream and the logits."""
+    rows = [{"arm": arm, "quantity": quantity, "tensor": tensor, "predicted": 0.0, "measured": 0.01,
+             "rms": {"128": 1.0, "256": 1.0}, "undetermined": None, "passed": True}
+            for arm in arms for quantity in ("forward", "delta") for tensor in ("blocks.stream", "out.weight")]
+    return {"arch": "llama", "widths": [128, 256], "steps": 10, "criteria": rows, "issues": {},
+            "conformance_failures": [], "conformance_unmeasurable": None, "passed": True}
+
+
 def test_gate_1a1_pass_fail_and_missing(tmp_path):
     assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"
+    (tmp_path / "coord").mkdir()
     for arch in ("llama", "deepseek"):
-        path = tmp_path / "coord" / f"{arch}.json"
-        path.parent.mkdir(exist_ok=True)
-        path.write_text(
-            json.dumps(
-                {
-                    "passed": True,
-                    "conformance_failures": [],
-                    "criteria": [{"passed": True}],
-                }
-            )
-        )
+        (tmp_path / "coord" / f"{arch}.json").write_text(json.dumps(_coord_result()))
     assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
     (tmp_path / "coord" / "llama.json").write_text(json.dumps({"passed": False}))
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+@pytest.mark.parametrize("incomplete", ["arm", "quantity"])
+def test_gate_1a1_fails_a_coord_result_missing_an_arm_or_quantity(tmp_path, incomplete):
+    """An existing but incomplete file is a failed run (coord never reruns over its output), so FAIL, not MISSING."""
+    (tmp_path / "coord").mkdir()
+    (tmp_path / "coord" / "deepseek.json").write_text(json.dumps(_coord_result()))
+    result = _coord_result(("sp", "engine")) if incomplete == "arm" else _coord_result()
+    if incomplete == "quantity":
+        result["criteria"] = [row for row in result["criteria"] if row["quantity"] == "forward"]
+    (tmp_path / "coord" / "llama.json").write_text(json.dumps(result))
+    assert result["passed"] is True and all(row["passed"] for row in result["criteria"])
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 

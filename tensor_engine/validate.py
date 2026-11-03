@@ -529,6 +529,20 @@ def _recorded_values(recorder, name, position):
     return [recorder.values[node] for node in selected]
 
 
+def _structural_position(traced, base_positions, name):
+    """Where engine tensor ``name`` is recorded: its stack's stream, or its traced FX node's structural position
+    (``base_positions``: `_node_positions` of the base build)."""
+    prefix = name.removesuffix(".stream")
+    if prefix != name and prefix in traced.stacks and name in traced.graph.tensors:
+        return "stream", prefix
+    node = traced.tensor_nodes.get(name, traced.layout_nodes.get(name))
+    if node is None:
+        raise UnsupportedMeasurementError(f"{name}: no traced FX node records it")
+    if node not in base_positions:
+        raise ValueError(f"{name}: traced FX node {node!r} is absent from the base build")
+    return base_positions[node]
+
+
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device,
@@ -542,15 +556,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 
     base_model = build_at(base)
     base_positions = _node_positions(_symbolic_trace(base_model), traced.stacks)
-    positions = {}
-    for name, node in {**traced.layout_nodes, **traced.tensor_nodes}.items():
-        if node not in base_positions:
-            raise ValueError(f"{name}: traced FX node {node!r} is absent from the base build")
-        positions[name] = base_positions[node]
-    for prefix in traced.stacks:
-        stream = f"{prefix}.stream"
-        if stream in traced.graph.tensors:
-            positions[stream] = ("stream", prefix)
+    streams = [f"{prefix}.stream" for prefix in traced.stacks if f"{prefix}.stream" in traced.graph.tensors]
+    positions = {name: _structural_position(traced, base_positions, name)
+                 for name in [*traced.layout_nodes, *traced.tensor_nodes, *streams]}
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out = {}

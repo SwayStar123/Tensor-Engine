@@ -136,8 +136,8 @@ def _require_adamw_executes_rules(rules, model, groups):
         raise ValueError(f"engine groups missing an AdamW hyperparameter (torch would default it): {incomplete}")
 
 
-def build(cfg, *, sparse_moe=None):
-    model = construct(cfg, sparse_moe=sparse_moe)
+def build(cfg, *, sparse_moe=None, indexer_loss=False):
+    model = construct(cfg, sparse_moe=sparse_moe, indexer_loss=indexer_loss)
     info = initialize(cfg, model)
     return model, make_groups(cfg, model, info), info
 
@@ -267,11 +267,16 @@ def _builders(key):
 
 def predicted(cfg):
     """(traced, derivation) of ``cfg``'s arm on the engine's trace: the engine's derivation, or `solve.evaluate` of the
-    SP / μP arm's own scales (`ordinary_scales`) under Adam's structure."""
+    SP / μP arm's own scales (`ordinary_scales`) under Adam's structure, on a copy of the graph (`Derivation.graph`)
+    zero at init exactly where the arm's init is (the trace reads zeros off the model as constructed)."""
     traced, derivation, _ = _engine(cfg)
     if cfg.arm == "engine":
         return traced, derivation
-    return traced, evaluate(traced.graph, ordinary_scales(cfg, traced, ADAM), _for(traced.graph, ADAM, Assumptions()))
+    scales = ordinary_scales(cfg, traced, ADAM)
+    graph = copy.deepcopy(traced.graph)
+    for name, scale in scales.items():
+        graph.params[name].zero_init = scale.sigma is None
+    return traced, evaluate(graph, scales, _for(graph, ADAM, Assumptions()))
 
 
 def ordinary_scales(cfg, traced, optimizer):
@@ -283,8 +288,10 @@ def ordinary_scales(cfg, traced, optimizer):
                for axis, field in SCALE_FIELDS.items() if axis in target_scale(cfg)}
     exponents = {}
     for name, (std, lr) in base.items():
-        zero = std == 0 and not any(at[name][0] for at in doubled.values())    # zero at one size only: divides by 0
-        sigma = None if zero else Mono.from_dict(
+        stds = [std, *(at[name][0] for at in doubled.values())]
+        if 0 in stds and any(stds):
+            raise ValueError(f"{name}: init std {stds} (base, then each axis doubled) is zero at some sizes only")
+        sigma = None if std == 0 else Mono.from_dict(
             {axis: _doubling_exponent(at[name][0] / std, f"{name} init along {axis}") for axis, at in doubled.items()})
         rate = Mono.from_dict(
             {axis: _doubling_exponent(at[name][1] / lr, f"{name} lr along {axis}") for axis, at in doubled.items()})

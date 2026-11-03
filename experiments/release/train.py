@@ -122,6 +122,13 @@ def digest(values):
     return hashlib.sha256(np.asarray(values, dtype="<i8").tobytes()).hexdigest()
 
 
+def training_loss(model, logits, targets):
+    """(next-token cross entropy, the indexer KL of every attention that computed one this forward): every arm trains
+    on their sum."""
+    terms = [module.indexer_kl for module in model.modules() if getattr(module, "indexer_kl", None) is not None]
+    return F.cross_entropy(logits.flatten(0, 1), targets.flatten()), terms
+
+
 def _batch(shards, order, indices, seq, device):
     values = np.stack([shards.window(int(index), seq) for index in indices])
     tensor = torch.from_numpy(values).to(device)
@@ -510,11 +517,8 @@ def main(path):
                     ),
                 ):
                     logits = model(inputs)
-                    loss = F.cross_entropy(logits.flatten(0, 1), targets.flatten())
-                    indexer_loss = logits.new_zeros(())
-                    for module in model.modules():
-                        if hasattr(module, "indexer_kl") and module.indexer_kl is not None:
-                            indexer_loss = indexer_loss + module.indexer_kl
+                    loss, indexer_terms = training_loss(model, logits, targets)
+                    indexer_loss = sum(indexer_terms, logits.new_zeros(()))
                 ((loss + indexer_loss) / accumulation).backward()
                 losses.append(loss.detach())
                 indexer_losses.append(indexer_loss.detach())

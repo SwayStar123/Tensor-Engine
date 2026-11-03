@@ -11,6 +11,7 @@ import tarfile
 
 from . import analyze
 from . import sweep
+from .coord import ARMS, QUANTITIES
 from .data import Order
 from .train import digest, next_logged
 
@@ -435,6 +436,16 @@ def _tiny_runs(runs, root):
 STAGE_VARIANTS = {"2": "small", "3": "medium"}
 
 
+def _coord_passed(result):
+    """A coord JSON passes only with rows of both quantities for every arm, all passing: an incomplete file is a failed
+    run (coord does not rerun over an existing output), not a missing one."""
+    rows = result.get("criteria", [])
+    covered = {(row.get("arm"), row.get("quantity")) for row in rows}
+    return (result.get("passed") is True and result.get("conformance_failures") == []
+            and covered >= {(arm, quantity) for arm in ARMS for quantity in QUANTITIES}
+            and all(row.get("passed") is True for row in rows))
+
+
 def gate_rows(stage, root, runs, output):
     """The gate table for ``stage``; ``output`` holds the plots written before gating."""
     root = Path(root)
@@ -448,15 +459,7 @@ def gate_rows(stage, root, runs, output):
             "MISSING"
             if any(row is None for row in coords)
             else (
-                "PASS"
-                if all(
-                    row.get("passed") is True
-                    and row.get("conformance_failures") == []
-                    and row.get("criteria")
-                    and all(item.get("passed") is True for item in row["criteria"])
-                    for row in coords
-                )
-                else "FAIL"
+                "PASS" if all(_coord_passed(row) for row in coords) else "FAIL"
             )
         )
         tiny, planned = _tiny_runs(runs, root)

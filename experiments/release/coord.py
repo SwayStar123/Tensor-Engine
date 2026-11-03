@@ -1,25 +1,27 @@
 """Gate 1a.1: measured width slopes of every arm against the exponents derived for that arm, on random token batches."""
 
 import argparse
+from contextlib import contextmanager
 import json
 import math
 from pathlib import Path
 import numpy as np
 import torch
-import torch.nn.functional as F
 
 from tensor_engine import Mono
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (HeldSelection, UnsupportedMeasurementError, _change, _ModuleRecorder,
-                                    _node_positions, _recorded_values, _rms, compare)
+                                    _node_positions, _recorded_values, _rms, _structural_position, compare)
 
 from .arms import _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
+from .train import training_loss
 
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
 SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
 ARMS = ("sp", "mup", "engine")
+QUANTITIES = ("forward", "delta")
 
 
 def _config(args, arch, arm, width, seed, widths):
@@ -110,44 +112,59 @@ def gated_positions(cfg, traced):
     with torch.random.fork_rng():
         model = builder(**base) if traced.build_with_keywords else builder(base["width"])
     at = _node_positions(_symbolic_trace(model), traced.stacks)
-    nodes = {**traced.layout_nodes, **traced.tensor_nodes}
-    positions = {}
     for prefix in traced.stacks:
         if f"{prefix}.stream" not in traced.graph.tensors:
             raise UnsupportedMeasurementError(f"stack {prefix!r} has no stream tensor in the graph")
-        positions[f"{prefix}.stream"] = ("stream", prefix)
-    for tensor in traced.graph.loss_inputs:
-        if tensor.name not in nodes:
-            raise UnsupportedMeasurementError(f"loss input {tensor.name}: no traced FX node records it")
-        positions[tensor.name] = at[nodes[tensor.name]]
-    return positions
+    names = [*(f"{prefix}.stream" for prefix in traced.stacks), *(tensor.name for tensor in traced.graph.loss_inputs)]
+    return {name: _structural_position(traced, at, name) for name in names}
 
 
-def _record(model, tokens, stacks, positions):
-    """The values at ``positions`` of one eval-mode pass."""
+@contextmanager
+def _without_indexer_kl(model):
+    """The indexer KL off: a side term of the training loss whose data-dependent branch FX cannot trace; it changes no
+    value of the forward."""
+    computing = [module for module in model.modules() if getattr(module, "compute_indexer_loss", False)]
+    for module in computing:
+        module.compute_indexer_loss = False
+    try:
+        yield
+    finally:
+        for module in computing:
+            module.compute_indexer_loss = True
+
+
+def _record(model, inputs, stacks, positions):
+    """(the values at ``positions`` of one eval-mode pass, the number of `objective` values it executed)."""
     model.eval()
-    with torch.no_grad():
+    with torch.no_grad(), _without_indexer_kl(model):
         recorder = _ModuleRecorder(model, stacks)
-        recorder.run(tokens)
-    return {name: [x.detach().clone() for x in _recorded_values(recorder, name, position)]
-            for name, position in positions.items()}
+        recorder.run(inputs)
+    values = {name: [x.detach().clone() for x in _recorded_values(recorder, name, position)]
+              for name, position in positions.items()}
+    return values, len(recorder.objectives)
 
 
 def measure(model, groups, tokens, steps, stacks, positions):
-    """{(quantity, tensor): RMS}: forward at init, delta after ``steps`` AdamW steps; top-k selections held fixed through
-    every pass (`validate.HeldSelection`, as module_conformance holds them)."""
+    """{(quantity, tensor): RMS}: forward at init, delta after ``steps`` AdamW steps on the arms' training loss
+    (`train.training_loss`, next-token targets as train.py's batches), which must train every `objective` the forward
+    executes; top-k selections held fixed through every pass (`validate.HeldSelection`, as module_conformance holds
+    them)."""
     optimizer = torch.optim.AdamW(groups)
+    inputs, targets = tokens[:, :-1], tokens[:, 1:]
     with HeldSelection() as held:
-        before = _record(model, tokens, stacks, positions)
+        before, objectives = _record(model, inputs, stacks, positions)
         for _ in range(steps):
             held.rewind()
             model.train()
             optimizer.zero_grad(set_to_none=True)
-            logits = model(tokens)
-            F.cross_entropy(logits.flatten(0, 1), tokens.flatten()).backward()
+            loss, indexer_terms = training_loss(model, model(inputs), targets)
+            if len(indexer_terms) != objectives:
+                raise ValueError(f"the training loss has {len(indexer_terms)} indexer terms for the forward's "
+                                 f"{objectives} objectives: a loss input of the graph would go untrained")
+            (loss + sum(indexer_terms)).backward()
             optimizer.step()
         held.rewind()
-        after = _record(model, tokens, stacks, positions)
+        after, _ = _record(model, inputs, stacks, positions)
     values = {}
     for name, xs in before.items():
         if len(after[name]) != len(xs):
@@ -157,11 +174,12 @@ def measure(model, groups, tokens, steps, stacks, positions):
     return values
 
 
-def criteria(arm, traced, derivation, widths, rms):
+def criteria(arm, derivation, widths, rms):
     """One row per measured quantity: the derived width exponent (forward: `Derivation.forward`, delta: the one-step
-    `Derivation.delta`), the measured slope (`validate.compare`), and whether they agree within SLOPE_TOLERANCE. A
-    quantity without a single derived exponent (missing, an Envelope, Undetermined, non-finite) is undetermined: it
-    does not pass."""
+    `Derivation.delta`), the measured slope (`validate.compare`), and whether they agree within SLOPE_TOLERANCE. The
+    delta measured is the cumulative change after ``--steps`` steps, compared with the one-step prediction. A quantity
+    without a single derived exponent (missing, an Envelope, Undetermined, non-finite) is undetermined: it does not
+    pass, and its measured slope is still reported (None only where the RMS is zero)."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     data = {ratio: {} for ratio in ratios}
@@ -173,7 +191,8 @@ def criteria(arm, traced, derivation, widths, rms):
                 data[ratio][quantity, name] = rms[width][quantity, name]
         else:
             reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
-    checks = {(check.quantity, check.name): check for check in compare(traced.graph, derivation, "width", ratios, data)}
+    checks = {(check.quantity, check.name): check
+              for check in compare(derivation.graph, derivation, "width", ratios, data)}
     rows = []
     for key in keys:
         check = checks.get(key)
@@ -182,12 +201,15 @@ def criteria(arm, traced, derivation, widths, rms):
             reason = "validate.compare left it out (a structural zero)"
         elif reason is None and not math.isfinite(check.engine):
             reason = f"non-finite derived slope {check.engine}"
+        ys = [rms[width][key] for width in widths]
+        measured = (check.measured if check is not None
+                    else float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None)
         rows.append({
             "arm": arm,
             "quantity": key[0],
             "tensor": key[1],
             "predicted": None if reason else check.engine,
-            "measured": None if check is None else check.measured,
+            "measured": measured,
             "rms": {str(width): rms[width][key] for width in widths},
             "undetermined": reason,
             "passed": reason is None and not check.exceeds(SLOPE_TOLERANCE),
@@ -210,26 +232,28 @@ def main():
     if output.exists():
         return 0
     widths = [int(value) for value in args.widths.split(",")]
-    rows, issues = [], {}
+    rows, issues, gated = [], {}, {}
     for arm in ARMS:
         args.log2_lr = -8 if arm == "engine" else -10
         traced, derivation = predicted(_config(args, args.arch, arm, widths[0], 1, widths))
         issues[arm] = [str(issue) for issue in derivation.issues]    # reported: an arm's issues do not block its exponents
         positions = gated_positions(_config(args, args.arch, arm, widths[0], 1, widths), traced)
+        gated[arm] = list(positions)
         rms = {}
         for width in widths:
             samples = []
             for seed in range(1, args.seeds + 1):
                 cfg = _config(args, args.arch, arm, width, seed, widths)
-                model, groups, _ = build(cfg, sparse_moe=False)    # the traced dense MoE; train checks sparse equals it
+                # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
+                model, groups, _ = build(cfg, sparse_moe=False, indexer_loss=cfg.arch == "deepseek")
                 model.to(args.device)
                 generator = torch.Generator(device=args.device).manual_seed(seed)
                 tokens = torch.randint(
-                    0, cfg.vocab, (8, cfg.seq), generator=generator, device=args.device
+                    0, cfg.vocab, (8, cfg.seq + 1), generator=generator, device=args.device
                 )
                 samples.append(measure(model, groups, tokens, args.steps, traced.stacks, positions))
             rms[width] = {key: float(np.mean([sample[key] for sample in samples])) for key in samples[0]}
-        rows += criteria(arm, traced, derivation, widths, rms)
+        rows += criteria(arm, derivation, widths, rms)
     failures, unmeasurable = conformance_failures(args, widths)
     for failure in failures:
         print(f"conformance FAIL {failure}")
@@ -241,7 +265,11 @@ def main():
         measured_slope = "n/a" if row["measured"] is None else f"{row['measured']:+.3f}"
         print(f"{row['arm']:6s} {row['quantity']:7s} {row['tensor']:24s} derived {predicted_slope} "
               f"measured {measured_slope} {verdict}")
-    passed = all(row["passed"] for row in rows) and not failures
+    missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
+                     - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
+    for arm, quantity, tensor in missing:
+        print(f"{arm:6s} {quantity:7s} {tensor:24s} MISSING")
+    passed = all(gated.values()) and not missing and all(row["passed"] for row in rows) and not failures
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         json.dumps(
