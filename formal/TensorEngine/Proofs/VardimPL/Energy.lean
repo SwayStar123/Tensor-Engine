@@ -16,8 +16,8 @@ variable {C : Type} [DecidableEq C] (S : Spec C) {N : C → ℕ}
 
 /-- The executed matrix use of instruction `k`, applied to an arbitrary natural-coordinate input. -/
 def applyOp (N : C → ℕ) (W : WIdx S N → ℝ) (k : ℕ) (x : ℕ → ℝ) : ℕ → ℝ :=
-  if S.tr k then extend (Ops.linearT (factor S N (S.mat k)) (matrix S W (S.mat k)) fun i => x i)
-  else extend (Ops.linear (factor S N (S.mat k)) (matrix S W (S.mat k)) fun i => x i)
+  if S.tr k then Programs.eg (Ops.linearT (factor S N (S.mat k)) (matrix S W (S.mat k)) fun i => x i)
+  else Programs.eg (Ops.linear (factor S N (S.mat k)) (matrix S W (S.mat k)) fun i => x i)
 
 omit [DecidableEq C] in
 /-- Applying the matrix is linear in the input; changing the seed adds the seed difference's action. -/
@@ -25,7 +25,7 @@ theorem applyOp_sub (W W' : WIdx S N → ℝ) (k : ℕ) (x y : ℕ → ℝ) :
     applyOp S N W k x - applyOp S N W' k y =
       applyOp S N W k (x - y) + applyOp S N (W - W') k y := by
   funext i
-  unfold applyOp extend
+  unfold applyOp Programs.eg
   split_ifs with ht
   · by_cases hi : i < N (S.source (S.mat k))
     · simp only [Pi.sub_apply, Pi.add_apply, hi, ↓reduceDIte, Ops.linearT_apply, matrix]
@@ -212,27 +212,27 @@ theorem outVec_norm_le_opNormMax (P : LipschitzProgram S T L) (hb : ∀ k < T, |
 
 /-- The evaluator's `k`-th vector is the zero-padded `outVec`. -/
 theorem execute_eq_outVec (W : WIdx S N → ℝ) (k : Fin T) :
-    execute S N W T k = extend (outVec S N W k) := by
+    execute S N W T k = Programs.eg (outVec S N W k) := by
   rw [execute_at]
   funext i
-  unfold extend
+  unfold Programs.eg
   split_ifs with h
   · rfl
   · unfold next
     simp only [Spec.outputClass] at h
-    split_ifs at h ⊢ <;> simp [extend, h]
+    split_ifs at h ⊢ <;> simp [Programs.eg, h]
 
 /-- A coordinate of `outVec` is the evaluator's coordinate. -/
 theorem outVec_apply (W : WIdx S N → ℝ) {k : ℕ} (hk : k < T) (i : Fin (N (S.outputClass k))) :
     outVec S N W k i = execute S N W T ⟨k, hk⟩ i := by
   rw [execute_eq_outVec]
-  simp [extend]
+  simp [Programs.eg]
 
 /-- A coordinate of an executed vector is at most its Euclidean norm. -/
 theorem abs_execute_le (W : WIdx S N → ℝ) (k : Fin T) (i : ℕ) :
     |execute S N W T k i| ≤ ‖outVec S N W k‖ := by
   rw [execute_eq_outVec]
-  unfold extend
+  unfold Programs.eg
   split_ifs with h
   · simpa only [Real.norm_eq_abs] using PiLp.norm_apply_le (outVec S N W k) ⟨i, h⟩
   · simp
@@ -361,7 +361,7 @@ theorem execute_average_bound (P : LipschitzProgram S T L) (hb : ∀ k < T, |S.�
           (1 + ∑ r, rowSize N ((Fin.elim0 : Fin 0 → C) r) (ξ r)) := by
   intro W hW ξ
   have he : ∀ j : Fin (N (S.outputClass k)), executeStat S N T k W ξ j = outVec S N W k j := fun j => by
-    simp [executeStat, execute_eq_outVec, extend]
+    simp [executeStat, execute_eq_outVec, Programs.eg]
   simp only [he, univ_eq_empty, sum_empty, add_zero, mul_one]
   exact outVec_mean_abs_le S P hb hB hK0 hW k.isLt
 

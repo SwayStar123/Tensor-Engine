@@ -26,7 +26,7 @@ def gramE (N : C → ℕ) (w : Fin S.M) (W : WIdx S N → ℝ) (x : Vec (N (S.so
 
 /-- Coordinates of `AᵀAξ₀` in natural (padded) coordinates, for one initial array of class `source w`. -/
 def gramStat (N : C → ℕ) (w : Fin S.M) (W : WIdx S N → ℝ) (ξ : Fin 1 → ℕ → ℝ) : ℕ → ℝ :=
-  extend (gramE S N w W (rowVec N (S.source w) (ξ 0)))
+  Programs.eg (gramE S N w W (rowVec N (S.source w) (ξ 0)))
 
 /-- The single initial array lives in the source class of the matrix. -/
 abbrev gramClass (w : Fin S.M) : Fin 1 → C := fun _ => S.source w
@@ -52,7 +52,7 @@ theorem gram_equivariant (w : Fin S.M) : Equivariant S (gramClass S w) (S.source
       WithLp.toLp 2 fun j => rowVec N (S.source w) (ξ 0) (π (S.source w) j) := by
     ext j
     simp [rowVec, permuteInit, coordinateMap]
-  simp only [gramStat, extend, dite_eq_left i.isLt, dite_eq_left (π (S.source w) i).isLt, hx]
+  simp only [gramStat, Programs.eg, dite_eq_left i.isLt, dite_eq_left (π (S.source w) i).isLt, hx]
   exact gramE_permute S π W w _ i
 
 omit [DecidableEq C] in
@@ -76,7 +76,7 @@ omit [DecidableEq C] in
 private theorem gramStat_eq (w : Fin S.M) (W : WIdx S N → ℝ) (ξ : Fin 1 → ℕ → ℝ)
     (i : Fin (N (S.source w))) :
     gramStat S N w W ξ i = gramE S N w W (rowVec N (S.source w) (ξ 0)) i := by
-  simp [gramStat, extend, i.isLt]
+  simp [gramStat, Programs.eg, i.isLt]
 
 omit [DecidableEq C] in
 /-- The ξ-Lipschitz bound (3.9) for `AᵀAξ` with `H = K²`. -/
@@ -97,7 +97,7 @@ omit [DecidableEq C] in
 polynomial in them. -/
 theorem gram_jointMeasurable (w : Fin S.M) (i : ℕ) :
     Measurable fun p : (WIdx S N → ℝ) × (Fin 1 → ℕ → ℝ) => gramStat S N w p.1 p.2 i := by
-  unfold gramStat extend
+  unfold gramStat Programs.eg
   split_ifs with hi
   · have hW : ∀ x, Measurable fun p : (WIdx S N → ℝ) × (Fin 1 → ℕ → ℝ) => p.1 x := fun x =>
       (measurable_pi_apply x).comp measurable_fst
@@ -112,7 +112,7 @@ omit [DecidableEq C] in
 theorem gram_bounded (w : Fin S.M) {K : ℝ} (hK : 0 ≤ K) (ξ : Fin 1 → ℕ → ℝ) (i : ℕ) :
     ∀ W ∈ operatorEvent S N K, |gramStat S N w W ξ i| ≤ K ^ 2 * ‖rowVec N (S.source w) (ξ 0)‖ := by
   intro W hW
-  unfold gramStat extend
+  unfold gramStat Programs.eg
   split_ifs with hi
   · have h := (PiLp.norm_apply_le (gramE S N w W (rowVec N (S.source w) (ξ 0))) ⟨i, hi⟩).trans
       (gramE_norm_le S w hK hW _)

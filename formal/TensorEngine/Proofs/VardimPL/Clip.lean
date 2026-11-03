@@ -11,13 +11,10 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
-open TensorEngine.Limits (clip abs_clip_le abs_clip_le_abs clip_lipschitz clip_of_abs_le clip_zero abs_sub_clip_le)
+open TensorEngine.Limits (clip abs_clip_le abs_clip_le_abs clip_lipschitz clip_of_abs_le clip_zero abs_sub_clip_le
+  norm_clip_le)
 
 /-! ### Clipping -/
-
-theorem norm_clip_le {k : ℕ} {K : ℝ} (hK : 0 ≤ K) (u : Fin k → ℝ) :
-    ‖fun j => clip K (u j)‖ ≤ K :=
-  (pi_norm_le_iff_of_nonneg hK).2 fun j => by simpa [Real.norm_eq_abs] using abs_clip_le hK (u j)
 
 /-! ### The clipped program (p7c (5.2)-(5.3)) -/
 
@@ -149,7 +146,7 @@ private theorem applyOp_gap_le (W : WIdx S N → ℝ) (k : ℕ) (x y : ℕ → �
       opNormMax S N W * ‖(WithLp.toLp 2 fun i : Fin (N (S.inputClass k)) => x i - y i : Vec _)‖ := by
   have h0 : applyOp S N (W - W) k y = 0 := by
     funext i
-    unfold applyOp extend
+    unfold applyOp Programs.eg
     split_ifs <;> simp [matrix, Ops.linear_apply, Ops.linearT_apply]
   have h : rowNorm N (S.outputClass k) (applyOp S N W k (x - y)) ≤
       opNormMax S N W * rowNorm N (S.inputClass k) (x - y) :=

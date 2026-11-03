@@ -98,7 +98,7 @@ theorem Witness.reg {c : Cfg} (hw : Witness c) : Reg c := by
       exact ⟨⟨5 / 4, by norm_num, Gelu.gelu_lipschitz⟩, ⟨4 / 5, by norm_num, hl⟩, ⟨5 / 4, hb⟩⟩
     · obtain ⟨hder, hb, hl⟩ := Coefficients.tanh_sups
       rw [ha, funext hd]
-      exact ⟨⟨1, zero_le_one, Gelu.abs_sub_le_of_deriv' hder hb⟩, ⟨4 / 5, by norm_num, hl⟩, ⟨1, hb⟩⟩
+      exact ⟨⟨1, zero_le_one, abs_sub_le_of_deriv hder hb⟩, ⟨4 / 5, by norm_num, hl⟩, ⟨1, hb⟩⟩
   exact ⟨hw.loss.lip, hact.1, hact.2.1, hact.2.2, hw.εN, hw.β₁.1, hw.β₁.2, hw.β₂.1, hw.β₂.2, hw.eps⟩
 
 /-- A witness: two orthonormal tokens in d = 2, one output, gelu, squared loss with label 1, β = (0.9, 0.99), every

@@ -67,7 +67,7 @@ theorem pow_avg_le (W : WIdx S N → ℝ) (c : C) (j : Fin T) {m : ℕ} (hm : m 
   by_cases hc : S.outputClass j = c
   · subst hc
     refine le_of_eq (congrArg (· / (N (S.outputClass j) : ℝ)) (sum_congr rfl fun i _ => ?_))
-    simp [history, execute_eq_outVec, extend, outVec]
+    simp [history, execute_eq_outVec, Programs.eg, outVec]
   · simp [history, hc, hm, empMoment_nonneg]
 
 /-- The `ℓ¹` class average of a history column's clipping gap is at most `clipGap`. -/
@@ -76,8 +76,8 @@ private theorem gap_avg_le (W : WIdx S N → ℝ) (K : ℝ) (c : C) (j : Fin T) 
       history (S.clipped K) c (execute (S.clipped K) N W T) i j|) / N c ≤ clipGap S N K W j := by
   have hg : 0 ≤ clipGap S N K W j := by unfold clipGap; positivity
   have hcl : (S.clipped K).outputClass = S.outputClass := rfl
-  have e1 : execute S N W T j = extend (outVec S N W j) := execute_eq_outVec S W j
-  have e2 : execute (S.clipped K) N W T j = extend (outVec (S.clipped K) N W j) :=
+  have e1 : execute S N W T j = Programs.eg (outVec S N W j) := execute_eq_outVec S W j
+  have e2 : execute (S.clipped K) N W T j = Programs.eg (outVec (S.clipped K) N W j) :=
     execute_eq_outVec (S.clipped K) W j
   by_cases hc : S.outputClass j = c
   · subst hc
@@ -91,7 +91,7 @@ private theorem gap_avg_le (W : WIdx S N → ℝ) (K : ℝ) (c : C) (j : Fin T) 
           history (S.clipped K) (S.outputClass j) (execute (S.clipped K) N W T) i j| = ∑ i, |d i| :=
         sum_congr rfl fun i _ => by
           have hi : (i : ℕ) < N (S.outputClass j) := i.isLt
-          simp [history, d, e1, e2, extend, outVec, hcl, hi]
+          simp [history, d, e1, e2, Programs.eg, outVec, hcl, hi]
           rfl
       rw [hsum, div_le_iff₀ hn']
       calc _ ≤ Real.sqrt n * ‖d‖ := h

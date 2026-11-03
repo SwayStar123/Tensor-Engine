@@ -38,11 +38,6 @@ lemma norm_clip_le_self (R : ℝ) (hR : 0 ≤ R) (u : Fin k → ℝ) : ‖clip R
   have := norm_le_pi_norm u c
   rwa [Real.norm_eq_abs] at this
 
-lemma norm_clip_le_R (R : ℝ) (hR : 0 ≤ R) (u : Fin k → ℝ) : ‖clip R u‖ ≤ R := by
-  refine (pi_norm_le_iff_of_nonneg hR).2 fun c => ?_
-  rw [Real.norm_eq_abs]
-  exact Limits.abs_clip_le hR (u c)
-
 lemma norm_sub_clip_le (R : ℝ) (hR : 0 ≤ R) (u : Fin k → ℝ) : ‖u - clip R u‖ ≤ ‖u‖ := by
   refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun c => ?_
   rw [Real.norm_eq_abs, Pi.sub_apply]
@@ -67,8 +62,10 @@ variable {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
 lemma lipschitz_clip (hf : PseudoLipschitz f L p) {R : ℝ} (hR : 0 ≤ R) (u u' : Fin k → ℝ) :
     |f (clip R u) - f (clip R u')| ≤ |L| * (1 + 2 * R) ^ p * ‖u - u'‖ := by
   have h := Limits.PseudoLipschitz.abs_const hf (clip R u) (clip R u')
+  have hu : ‖clip R u‖ ≤ R := Limits.norm_clip_le hR u
+  have hu' : ‖clip R u'‖ ≤ R := Limits.norm_clip_le hR u'
   have h1 : (1 + ‖clip R u‖ + ‖clip R u'‖) ^ p ≤ (1 + 2 * R) ^ p :=
-    pow_le_pow_left₀ (by positivity) (by linarith [norm_clip_le_R R hR u, norm_clip_le_R R hR u']) p
+    pow_le_pow_left₀ (by positivity) (by linarith) p
   calc |f (clip R u) - f (clip R u')|
       ≤ |L| * (1 + ‖clip R u‖ + ‖clip R u'‖) ^ p * ‖clip R u - clip R u'‖ := h
     _ ≤ |L| * (1 + 2 * R) ^ p * ‖u - u'‖ := by

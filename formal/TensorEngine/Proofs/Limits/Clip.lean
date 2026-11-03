@@ -1,4 +1,6 @@
-/- The scalar clip `max (-K) (min K x)` and its elementary bounds. -/
+/- The scalar clip `max (-K) (min K x)`, its elementary bounds and the coordinatewise clip's sup norm. -/
+import Mathlib.Analysis.Normed.Group.Constructions
+import Mathlib.Analysis.Normed.Group.Real
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Linarith
 
@@ -45,5 +47,9 @@ theorem abs_sub_clip_le (K a : ℝ) (hK : 0 ≤ K) : |a - clip K a| ≤ |a| := b
     · simp only [clip]
       rw [min_eq_left h', max_eq_right (by linarith)]
       constructor <;> linarith [neg_abs_le a, le_abs_self a, abs_nonneg a]
+
+/-- Coordinatewise clipping lands in the sup-norm ball of radius `K`. -/
+theorem norm_clip_le {k : ℕ} {K : ℝ} (hK : 0 ≤ K) (u : Fin k → ℝ) : ‖fun j => clip K (u j)‖ ≤ K :=
+  (pi_norm_le_iff_of_nonneg hK).2 fun j => by simpa [Real.norm_eq_abs] using abs_clip_le hK (u j)
 
 end TensorEngine.Limits
