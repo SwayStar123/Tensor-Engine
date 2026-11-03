@@ -253,10 +253,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      ReLU MLP/broadcast-stack forward and transpose-cotangent limits, genuine moment feedback, and nonlinear SiLU
      universality (`claims/vardim.py`). Real ratios `n_c(m)/m → ρ_c > 0`: limit E ψ(Z_ρ) for Lipschitz programs and
      degree-1 pseudo-Lipschitz tests (energy x²), with pseudo-Lipschitz moment feedback by freezing (`cdc_master_real_ratios`,
-     `cdc_plus_master_real_ratios`). Open there: φ pseudo-Lipschitz in the history and tests of degree > 1 (needs a
-     uniform-moment lemma for the finite executions; done: the Gaussian Lipschitz moment lemmas,
-     `claims/vardim_poincare.py`, and building blocks, `claims/vardim_uniform.py`; open: the program induction proving
-     the energy, ξ-Lipschitz and pointwise bounds, and an evaluator with initial arrays).
+     `cdc_plus_master_real_ratios`); width-uniform all-order moments for moment-free pseudo-Lipschitz programs
+     (`uniform_moments_pl`, `claims/vardim_pl.py`; blocks in `claims/vardim_poincare.py`, `claims/vardim_uniform.py`).
+     Open there: φ pseudo-Lipschitz in the history and tests of degree > 1 (p7c round D, which needs exactly these
+     moments). Moments with feedback (RMSNorm before a PL φ) are open: `Energy`'s estimates, `continuous_execute` and
+     `Clip`'s defect must carry the moment channel; freezing gives only the frozen program's moments.
      Layered Stiefel: rectangular Gaussian–Stiefel coupling;
      transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

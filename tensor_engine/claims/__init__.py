@@ -82,6 +82,7 @@ from . import vardim
 from . import lr_transfer
 from . import vardim_poincare
 from . import vardim_uniform
+from . import vardim_pl
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -164,6 +165,7 @@ from .vardim import *  # noqa: F401,F403
 from .lr_transfer import *  # noqa: F401,F403
 from .vardim_poincare import *  # noqa: F401,F403
 from .vardim_uniform import *  # noqa: F401,F403
+from .vardim_pl import *  # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -178,7 +180,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              net_law, lora_onset, lipschitz, no_rank, programs_as, universality, adam_net,
                              transformer_adam, depth_ray, rates_general, soundness, adam_sde, adam_sde_limit,
                              adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
-                             lr_transfer, vardim_poincare, vardim_uniform)}
+                             lr_transfer, vardim_poincare, vardim_uniform, vardim_pl)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

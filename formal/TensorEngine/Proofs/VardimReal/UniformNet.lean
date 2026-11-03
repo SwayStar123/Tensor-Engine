@@ -176,6 +176,14 @@ structure Balanced (R ν : ℝ) : Prop where
   lower : ∀ c, ν ≤ N c
   upper : ∀ c, (N c : ℝ) ≤ R * ν
 
+/-- Every class has positive size. -/
+theorem Balanced.pos {C : Type} {N : C → ℕ} {R ν : ℝ} (hB : Balanced N R ν) (c : C) : 0 < N c := by
+  exact_mod_cast (show (0 : ℝ) < N c by linarith [hB.one_le, hB.lower c])
+
+/-- Equal class sizes `n ≥ 1` are balanced with ratio 1. -/
+theorem Balanced.const {C : Type} {n : ℕ} (hn : 1 ≤ n) : Balanced (fun _ : C => n) 1 n :=
+  ⟨by exact_mod_cast hn, le_rfl, fun _ => le_rfl, fun _ => (one_mul _).ge⟩
+
 /-- `log 9 < 3`, the net-cardinality constant of (2.5) against `e³`. -/
 theorem log_nine_lt_three : Real.log 9 < 3 := by
   rw [Real.log_lt_iff_lt_exp (by norm_num), show (3 : ℝ) = 3 / 2 + 3 / 2 by norm_num, Real.exp_add]
@@ -295,6 +303,7 @@ theorem opNormMax_excess_tail {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M :
 #print axioms measurable_opNormMax
 #print axioms mem_operatorEvent_iff
 #print axioms matrixNorm_tail
+#print axioms Balanced.const
 #print axioms opNormMax_tail
 #print axioms opNormMax_tail_Kstar_zero
 #print axioms operatorEvent_compl_Kstar
