@@ -174,7 +174,8 @@ def input_readers(graph: Graph) -> set[str]:
 def optimizer_for(model: GraphModel, opt: str, lr: float, frozen: bool = False) -> EngineOptimizer:
     """The shipped groups and optimizer; ``frozen`` sets the input embedding's lr to 0."""
     embedding = input_readers(model.graph)
-    groups = param_groups(model, lr, ADAM_EPS if opt == "adam" else None, optimizer=OPTIMIZERS[opt])
+    groups = param_groups(model, lr, ADAM_EPS if opt == "adam" else None, optimizer=OPTIMIZERS[opt],
+                          base_betas=(0.9, 0.99))
     for group in groups:
         if frozen and group["name"].rsplit("__", 1)[0] in embedding:
             group["lr"] = 0.0

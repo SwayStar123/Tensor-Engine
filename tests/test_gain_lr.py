@@ -56,7 +56,7 @@ def _draw(seed, widths=(64, 128, 256, 512), orthogonal_scale=1.0):
         grad_rms = gradient.square().mean().sqrt().item()
 
         # base_eps is the value at the base width; choose it so the width-independent coefficient is 1e-12.
-        groups = param_groups(model, 1.0, 1e-12 / widths[0], optimizer=ADAM)
+        groups = param_groups(model, 1.0, 1e-12 / widths[0], optimizer=ADAM, base_betas=(0.9, 0.99))
         gain_group = next(group for group in groups if group["name"] == "gain__0")
         assert gain_group["lr"] == 1.0
         assert np.isclose(gain_group["eps"], 1e-12 / width, rtol=1e-12, atol=0)
@@ -139,7 +139,7 @@ def _assert_remainders_vanish(draws, widths=(64, 128, 256, 512)):
 
 
 def _first_gain_step(model, gain, gradient, base_lr, base_eps):
-    groups = param_groups(model, base_lr, base_eps, optimizer=ADAM)
+    groups = param_groups(model, base_lr, base_eps, optimizer=ADAM, base_betas=(0.9, 0.99))
     gain_group = next(group for group in groups if group["name"] == "gain__0")
     for group in groups:
         if group is not gain_group:
@@ -168,7 +168,7 @@ def _cross_entropy_draw(seed, *, train_steps=0, gain_lr=0.1, gain_lr_power=0.0,
         shape = Shape({"hidden": widths[0], "out": 4}, {"width": width / widths[0]}, {})
         torch.manual_seed(seed * 1009 + width)
         model = GraphModel(graph, derivation, rules, shape).double()
-        groups = param_groups(model, 0.03, 1e-12 / widths[0], optimizer=ADAM)
+        groups = param_groups(model, 0.03, 1e-12 / widths[0], optimizer=ADAM, base_betas=(0.9, 0.99))
         optimizer = EngineOptimizer(groups)
         for step_index in range(train_steps):
             optimizer.zero_grad()

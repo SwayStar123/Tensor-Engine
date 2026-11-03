@@ -663,3 +663,34 @@ def test_coherence_diagnostic_accepts_resolved_and_explicit_tensors():
     assert coherence_disagreements(deepcopy(graph), resolved) == []
     foreign = deep_transformer(tied=True).tensors["unembed"]
     assert [(c.op, c.engine) for c in coherence_disagreements(graph, (foreign,))] == [("unembed", False)]
+
+
+def _readout_logits():
+    """Router-style logits W_r h, h = W_in x a fixed fan-in projection: an independent sum (W_r's flip zeroes it)."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), g.dim("d", width=1), "W_in")
+    g.loss(g.linear(h, g.dim("experts", base_size=4), "W_r"))
+    return g, "W_r"
+
+
+def _delta_rule_of_relu_values():
+    """delta_rule(q, k, v) with v = relu(q * k): its q . k scores are an independent sum, but its output ~ sum (q . k) v
+    has E >= E[relu(q_j k_j) q_j k_j] > 0."""
+    g = Graph()
+    heads, dk = g.dim("heads", base_size=2), g.dim("dk", width=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), g.dim("d", width=1), "W_in")
+    q, k = g.linear(h, (heads, dk), "W_q"), g.linear(h, (heads, dk), "W_k")
+    out = g.delta_rule(q, k, g.act(g.mul(q, k, "qk"), "relu", "v"), None, None, "dr")
+    g.loss(g.linear(out, g.dim("classes"), "W_o"))
+    return g, "dr"
+
+
+@pytest.mark.parametrize("build, expected", [(_readout_logits, True), (_delta_rule_of_relu_values, False)])
+def test_zero_mean_reads_only_the_independent_sums_that_are_the_output(build, expected):
+    """`provenance.zero_mean` reads a `Contraction` read independent as the op's output having mean zero only where
+    that sum is the output (`Contraction.of_output`), not an intermediate such as delta_rule's scores."""
+    from tensor_engine.provenance import zero_mean
+    graph, name = build()
+    prov = init_provenance(graph)
+    assert [c.coherent for c in prov.contractions if c.op == name] == [False]
+    assert zero_mean(name, prov) is expected

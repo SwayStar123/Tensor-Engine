@@ -129,17 +129,22 @@ def _init(model, table, uses, factor, delta, stated, predict) -> MinWidth | Unde
         return MinWidth(op.output.name, _names(op.param.out_dims), 0.0, factor, delta, 1, "exact: zero init", ())
     stream = model.in_block.get(op)
     layers = (None,) if stream is None else range(model.shape.blocks(model.graph, stream))
-    found = [_at_layer(model, table, op, layer, factor, delta, stated, predict) for layer in layers]
+    programs = [(layer, program(model, op.output, table, layer)) for layer in layers]  # a zero-init bias: Identity
+    outside = next((steps for _, steps in programs if isinstance(steps, Outside)), None)
+    if outside is not None:
+        return Undetermined(outside.reason)
+    if model.unpredicted:           # `predicted_rms` refuses the whole graph, not only the ops upstream of ``op``
+        first = next(iter(model.unpredicted.values()))
+        return Undetermined(f"{first} (`predicted_rms` predicts no init RMS for any parameter of a graph holding such "
+                            "an op)")
+    found = [_at_layer(model, steps, op, layer, factor, delta, stated, predict) for layer, steps in programs]
     problems = [r for r in found if isinstance(r, Undetermined)]
     return problems[0] if problems else max(found, key=lambda r: r.width)
 
 
-def _at_layer(model, table, op, layer, factor, delta, stated, predict) -> MinWidth | Undetermined:
-    """The least width over the certificates the program upstream of ``op`` (at ``layer`` of its block) meets; the
-    reason of the class it belongs to (a residual stream, else a chain) when none does."""
-    steps = program(model, op.output, table, layer)           # a zero-init bias passes its input through (Identity)
-    if isinstance(steps, Outside):
-        return Undetermined(steps.reason)
+def _at_layer(model, steps, op, layer, factor, delta, stated, predict) -> MinWidth | Undetermined:
+    """The least width over the certificates the program ``steps`` upstream of ``op`` (at ``layer`` of its block) meets;
+    the reason of the class it belongs to (a residual stream, else a chain) when none does."""
     certificates = [_analyse(model, steps, op.output, stated, predict),
                     _used_once(model, steps, op.output, stated, predict, layer or 0)]
     widths = [c.width(factor, delta) for c in certificates if not isinstance(c, Undetermined)]

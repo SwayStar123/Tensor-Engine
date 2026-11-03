@@ -7,7 +7,8 @@ from tensor_engine import Graph, Mono
 def test_frontend_rejects_growing_position_reduce_after_trainable_parameter():
     import torch
     from torch import nn
-    from tensor_engine.frontend import FrontendError, trace
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.frontend import trace
 
     class Model(nn.Module):
         def __init__(self, rows, columns):

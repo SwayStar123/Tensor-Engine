@@ -60,7 +60,7 @@ def build(width: int, depth: int, seed: int, base_lr: float, corner: str = "deri
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape).to(D)
     inputs = {k: v.to(D) if v.is_floating_point() else v for k, v in _inputs(graph, shape, 1, T).items()}
     targets = torch.randint(0, BASE["vocab"], (1, T))
-    return model, inputs, targets, param_groups(model, base_lr, BASE_EPS, optimizer=ADAM)
+    return model, inputs, targets, param_groups(model, base_lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
 
 
 def residuals(model) -> list:
@@ -205,7 +205,7 @@ def null_measure(width: int, depth: int, seed: int, kind: str, intervals: bool):
 def run_case(width: int, depth: int, seed: int, base_lr: float, steps: int, intervals: bool, corner: str):
     """``COLUMNS`` at init and after each of ``steps`` Adam steps on the shipped path."""
     model, inputs, targets, groups = build(width, depth, seed, base_lr, corner)
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    optimizer = EngineOptimizer(groups)
     rows = [measure(model, inputs, intervals)]
     for _ in range(steps):
         logits, _ = model(None, inputs=inputs)

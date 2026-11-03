@@ -13,8 +13,7 @@ def test_damping_observer_bias_corrects_each_active_moment_at_its_executed_age()
     second = torch.nn.Parameter(torch.zeros(2))
     observer = DampingObserver()
     optimizer = EngineOptimizer(
-        [{"params": [first, second], "lr": 0.1, "eps": 2.0, "direction": "adam", "name": "pair"}],
-        betas=(0.5, 0.75),
+        [{"betas": (0.5, 0.75), "params": [first, second], "lr": 0.1, "eps": 2.0, "direction": "adam", "name": "pair"}],
     )
     optimizer.register_step_post_hook(observer)
     first.grad = torch.tensor([3.0, 4.0])
@@ -44,8 +43,8 @@ def test_damping_observer_distinguishes_inactive_and_not_observable_groups():
     inactive = torch.nn.Parameter(torch.zeros(2))
     observer = DampingObserver()
     optimizer = EngineOptimizer([
-        {"params": [active], "lr": 0.1, "eps": 1.0, "direction": "muon", "name": "active"},
-        {"params": [inactive], "lr": 0.1, "eps": 1.0, "direction": "adam", "name": "inactive"},
+        {"betas": (0.9, 0.99), "params": [active], "lr": 0.1, "eps": 1.0, "direction": "muon", "name": "active"},
+        {"betas": (0.9, 0.99), "params": [inactive], "lr": 0.1, "eps": 1.0, "direction": "adam", "name": "inactive"},
     ])
     optimizer.register_step_post_hook(observer)
     active.grad = torch.ones(2)
@@ -61,8 +60,7 @@ def test_zero_epsilon_is_explicitly_not_evaluated(gradient):
     parameter = torch.nn.Parameter(torch.zeros(2))
     observer = DampingObserver()
     optimizer = EngineOptimizer(
-        [{"params": [parameter], "lr": 0.1, "eps": 0.0, "direction": "adam", "name": "weight"}],
-        betas=(0.0, 0.0),
+        [{"betas": (0.0, 0.0), "params": [parameter], "lr": 0.1, "eps": 0.0, "direction": "adam", "name": "weight"}],
     )
     optimizer.register_step_post_hook(observer)
     parameter.grad = gradient
@@ -79,8 +77,7 @@ def test_partially_active_group_uses_only_currently_active_entries():
     second = torch.nn.Parameter(torch.zeros(2))
     observer = DampingObserver()
     optimizer = EngineOptimizer(
-        [{"params": [first, second], "lr": 0.1, "eps": 2.0, "direction": "adam", "name": "pair"}],
-        betas=(0.0, 0.0),
+        [{"betas": (0.0, 0.0), "params": [first, second], "lr": 0.1, "eps": 2.0, "direction": "adam", "name": "pair"}],
     )
     optimizer.register_step_post_hook(observer)
     first.grad = torch.ones(2)
@@ -124,8 +121,7 @@ def test_history_validation_rejects_a_missing_step():
 def test_history_validation_accepts_real_observations_from_every_step():
     parameter = torch.nn.Parameter(torch.zeros(2))
     optimizer = EngineOptimizer(
-        [{"params": [parameter], "lr": 0.1, "eps": 1.0, "direction": "adam", "name": "weight"}],
-        betas=(0.0, 0.0),
+        [{"betas": (0.0, 0.0), "params": [parameter], "lr": 0.1, "eps": 1.0, "direction": "adam", "name": "weight"}],
     )
     observer = DampingObserver()
     history = []

@@ -300,7 +300,7 @@ def _interpolate(before, after, t: float):
 
 def run_case(width: int, depth: int, seed: int, base_lr: float):
     model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    optimizer = EngineOptimizer(groups)
     snapshots = [copy.deepcopy(model)]
     for _ in range(2):
         train_step(model, x, optimizer)
@@ -454,7 +454,7 @@ def _trained_paths(width: int, depth: int, seed: int, base_lr: float, steps: int
         _linear_response(groups)
     initial_model = copy.deepcopy(model)
     initial_states, initial = _path_maps(model, x)
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    optimizer = EngineOptimizer(groups)
     for step in range(1, steps + 1):
         train_step(model, x, optimizer)
         trained_states, trained = _path_maps(model, x)
@@ -594,7 +594,7 @@ def _flip_coupling(width, depth, seed, base_lr, block, steps, control):
         (loss,), recorded = model(None, inputs={"x": x}, record=True, retain_grad=True)
         cotangent, = torch.autograd.grad(-loss.squeeze(), stream_states(recorded)[block + 1])
         states = [state.detach() for state in stream_states(recorded)]
-        optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+        optimizer = EngineOptimizer(groups)
         for _ in range(steps):
             train_step(model, x, optimizer)
         with torch.no_grad():

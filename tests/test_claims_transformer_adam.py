@@ -191,7 +191,7 @@ def test_lean_gauge_is_the_shipped_engine_run():
     mult = {k: val(rules[k].multiplier) for k in SHAPES}
     assert set(mult.values()) == {1.0}
     opt = EngineOptimizer([{"params": [p_eng[k]], "lr": ETA * val(rules[k].lr), "eps": EPS0 * val(rules[k].eps),
-                            "direction": "adam"} for k in SHAPES], betas=BETAS)
+                            "direction": "adam", "betas": BETAS} for k in SHAPES])
     res_attn, res_mlp, scores = (val(d.factors[k]) for k in ("res_attn", "res_mlp", "scores"))
     assert res_attn == res_mlp
     run_eng = _run(p_eng, lambda p, tok: _forward(p, 1.0, 1.0, C0 * res_attn, scores, tok),

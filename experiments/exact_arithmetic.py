@@ -110,7 +110,7 @@ def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(
         {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 1.0}, {})).to(dtype)
-    executor = EngineOptimizer(param_groups(model, 1e-2, eps, optimizer=optimizer))
+    executor = EngineOptimizer(param_groups(model, 1e-2, eps, optimizer=optimizer, base_betas=(0.9, 0.99)))
     ids = torch.randint(0, 16, (3, 8))
     inputs = {"tokens": ENCODINGS["one_hot"].build(ids, 16).to(dtype),
               "positions": ENCODINGS["position_index"].build(torch.zeros(3, 8, dtype=torch.long), 8).to(dtype)}

@@ -281,9 +281,8 @@ def _train_adam(n, seed, eta, eps, steps, xis=XIS, ys=YS):
     U0, v0 = _draw(n, seed)
     U = U0.clone().requires_grad_(True)
     v = v0.clone().requires_grad_(True)
-    opt = EngineOptimizer([{"params": [U], "direction": "adam", "lr": eta, "eps": eps / n},
-                           {"params": [v], "direction": "adam", "lr": eta, "eps": eps / n}],
-                          betas=BETAS)
+    opt = EngineOptimizer([{"betas": BETAS, "params": [U], "direction": "adam", "lr": eta, "eps": eps / n},
+                           {"betas": BETAS, "params": [v], "direction": "adam", "lr": eta, "eps": eps / n}])
     chis = []
     for _ in range(steps):
         fs = torch.stack([_forward(U, v, xis[b]) for b in range(xis.shape[0])])

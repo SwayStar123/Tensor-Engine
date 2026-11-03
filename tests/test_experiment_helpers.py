@@ -32,8 +32,8 @@ def test_anytime_level_half_level_one_is_shipped_optimizer_bit_for_bit():
     parameters = [torch.nn.Parameter(torch.tensor([[1.0, 0.0], [0.0, float(k)]])) for k in (1, 2)]
     altered = [torch.nn.Parameter(p.detach().clone()) for p in parameters]
     group = {"lr": 1.0, "sphere": True, "per": "matrix", "side": "out", "direction": "adam"}
-    shipped = EngineOptimizer([{**group, "params": parameters}], lr_free=True, anytime=True)
-    experiment = EngineOptimizer([{**group, "params": altered}], lr_free=True, anytime=True)
+    shipped = EngineOptimizer([{"betas": (0.9, 0.99), **group, "params": parameters}], lr_free=True, anytime=True)
+    experiment = EngineOptimizer([{"betas": (0.9, 0.99), **group, "params": altered}], lr_free=True, anytime=True)
     set_alpha(experiment, 0.5)
     t0 = 2
     for opt in (shipped, experiment):

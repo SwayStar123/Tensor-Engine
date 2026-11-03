@@ -84,13 +84,24 @@ def test_derivation_assumed_notes_round_trip():
     [""],
     [1],
 ])
-def test_derivation_assumed_rejects_malformed_json(malformed):
+@pytest.mark.parametrize("key", ["derivation_assumed", "diagnostics"])
+def test_derivation_notes_reject_malformed_json(key, malformed):
     derivation = derive(_hand_graph())
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
-    data["derivation_assumed"] = malformed
-    with pytest.raises(ValueError, match="derivation_assumed: expected a list of nonempty strings"):
+    data[key] = malformed
+    with pytest.raises(ValueError, match=f"{key}: expected a list of nonempty strings"):
         load_rules(data)
+
+
+def test_derivation_diagnostics_reach_the_export():
+    graph = mlp(depth=2, biases=False)
+    graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    assert data["diagnostics"] == ["parameter W_unused does not affect the loss"]
+    assert load_rules(data).diagnostics == ("parameter W_unused does not affect the loss",)
 
 
 @pytest.mark.parametrize("optimizer,training,field,expected", [
@@ -211,7 +222,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         load_rules(data)
     with pytest.raises(ValueError, match="W_h1: lr is undetermined:.*no scalar transfer rule"):
         param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules,
-                     {"width": 1, "batch": 1, "tokens": 1}, 1.0)
+                     {"width": 1, "batch": 1, "tokens": 1}, 1.0, base_betas=(0.9, 0.99))
 
 
 @pytest.mark.parametrize("optimizer,training,reason", [
@@ -260,7 +271,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 13
+    assert data["schema_version"] == 14
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

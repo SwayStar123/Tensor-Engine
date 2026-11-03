@@ -132,7 +132,8 @@ class Grouped(Linear):
         return (grouped_linear,)
 
     def trace(self, builder, node, args):
-        from ..frontend import Axis, FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Axis, Value
         x, weight = args[0], args[1]
         if not (isinstance(weight, Value) and weight.kind == "param"):
             raise FrontendError(f"{node.name}: grouped_linear's weight must be a parameter (G, out, in)")

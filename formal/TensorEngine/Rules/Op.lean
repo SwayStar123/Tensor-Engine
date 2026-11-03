@@ -22,6 +22,7 @@ structure Assumptions where
   updateRanks : List (String × Exp) := []   -- per-parameter cap R on a "flat" update's rank
   usesRank : List String := []              -- parameters whose cap is `USES_RANK` (this use's hard count); disjoint from `updateRanks`
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
+  coherentAverages : List String := []   -- output names of the averages over a growing count whose operands meet
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
   copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
   broadcastMeans : List (String × Option Exp × Bool) := []   -- per broadcast use: the mean's exponent (none: exactly zero), and whether training alone builds it

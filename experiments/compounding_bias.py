@@ -56,7 +56,7 @@ FP32 = grid(torch.float32)
 
 def adam(p, path: str, beta2: float = BETAS[1], lr: float = 1e-3, eps: float = 1e-8):
     if path == "engine":
-        return EngineOptimizer([dict(params=[p], direction="adam", lr=lr)], betas=(BETAS[0], beta2), eps=eps)
+        return EngineOptimizer([dict(params=[p], direction="adam", lr=lr, betas=(BETAS[0], beta2))], eps=eps)
     return torch.optim.Adam([p], lr=lr, betas=(BETAS[0], beta2), eps=eps, foreach=path == "foreach",
                             fused=True if path == "fused" else None)
 
@@ -389,7 +389,7 @@ def train_run(seed: int, arm: str, width: int, steps: int, traced, rules):
     groups = traced.param_groups(model, rules, {"width": width}, 3e-3, base_eps=base_eps, base_betas=BETAS,
                                  optimizer=ADAM if path == "engine" else None)
     if path == "engine":
-        opt = EngineOptimizer(groups, betas=BETAS)
+        opt = EngineOptimizer(groups)
         for p in model.parameters() if bf16_states else ():     # no dtype option: states are allocated like the grad
             shape = (p.shape[0], p.numel() // p.shape[0]) if p.dim() > 1 else (1, p.numel())
             opt.state[p] = {"t": 0, "m": torch.zeros(shape, dtype=torch.bfloat16),

@@ -13,8 +13,9 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 WEIGHTED_SUM_COHERENT = Claim(
     name="weighted_sum_coherent",
     used_by=("the mix primitive's forward when the sum is coherent at init (the weights and values share a random "
-             "source: `provenance`, e.g. streams that start as copies), and the multi-stream residual's branch "
-             "gradient in training (sum_i c_i g_i over the streams, aligned)"),
+             "source: `provenance`, e.g. streams that start as copies), the route primitive's forward over a top k "
+             "read coherent (`Assumptions.coherent_averages`), and the multi-stream residual's branch gradient in "
+             "training (sum_i c_i g_i over the streams, aligned)"),
     statement=("A weighted sum as executed (mix: y = s sum_i w_i x_i over n terms) satisfies, deterministically, "
                "(s sum_i w_i x_i)^2 <= n s^2 sum_i (w_i x_i)^2 (Cauchy-Schwarz), with equality when every term "
                "w_i x_i equals one value u (identical copies: the coherent sum, n s u). Exponent reading with n = "

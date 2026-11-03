@@ -156,6 +156,16 @@ class Stated:
     entails: tuple = field(default=(), compare=False, repr=False)
 
 
+class NotDerived(str):
+    """A `Derivation.issues` entry for coefficients the theory does not determine, carrying the parameters they
+    concern (`lint` reports it)."""
+
+    def __new__(cls, text: str, params: tuple[str, ...]):
+        self = super().__new__(cls, text)
+        self.params = tuple(params)
+        return self
+
+
 @dataclass(frozen=True)
 class BroadcastMean:
     """Mean of one contribution to a broadcast parameter's summed gradient.
@@ -489,6 +499,30 @@ PER_TOKEN_POSITIONS = Stated(
     "the graph's `positions` (the sign-step P_eff) is per token, not grown with the tokens per step B: grown with B "
     "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)")
 
+LOADED_SAMPLING_SDS = 3     # the sampling standard deviations of an RMS ratio between builds taken as no drift
+
+# stated by the bias and add primitives
+SHIFTED_ZEROS = Stated(
+    "shifted zero weights",
+    "a bias, or a summand that is not itself restricted, added to attention weights that are zero outside their "
+    "visible keys is nonzero at the hidden keys, so every key counts as visible (a bias still at its zero init shifts "
+    "nothing: the count is then an upper bound)")
+
+# stated by the offset and scale primitives
+LOADED_TABLE_ENTRIES = Stated(
+    "loaded table entries",
+    "a fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has Theta(1) "
+    "entries: at the traced scales its RMS differs from the base build's by at most "
+    f"{LOADED_SAMPLING_SDS} sampling standard deviations of the two builds' RMS over n entries, taken as "
+    "sqrt(1 / (2 n)) each (Gaussian entries, kurtosis 3: a heavier-tailed random table is refused more often, which "
+    "is the safe side; a sparse table's own kurtosis is not used, it would hide its drift), so a drift inside that "
+    "noise is accepted: across a factor-2 step a width^-1 drift passes below 14 entries in the base build and a "
+    "width^-1/2 drift below 56 (3 hypot(1 / sqrt(2 n), 1 / sqrt(4 n)) >= e ln 2 for width^-e), about width^0.4 at "
+    "100; every table gets this band, deterministic or not; the "
+    "offset's max(x, 1) is then exact, an upper bound if the table is "
+    "smaller (a running mean is 0 at init), and a multiplied table (an inverse running deviation) is bounded away "
+    "from zero. Two builds do not determine these laws")
+
 
 # stated by the norm primitive and the normalised residual (which renormalises like a norm); on every read of its
 # claims (no `Claim.over`): it weighs epsilon against the moment, not the terms of a growing sum
@@ -664,11 +698,13 @@ class Assumptions:
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `USES_RANK`
         (R follows each use's hard per-step outer-product count; correlation does not affect this bound).
-    depth_tied: output names of the residual ops whose block has the SAME weights at every layer
-        (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal transformer). Their layers' Jacobians
-        coincide and their inputs are near-identical, so the L branch outputs, the propagated changes and the tied
-        weights' gradient contributions all add coherently (L), not as a random sum (sqrt L). None (default):
-        derived per stream from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
+    depth_tied: output names of the stream updates whose L writes are read as one vector: those whose block has the
+        SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
+        transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
+        built from nothing that differs across blocks at init (`roles.identical_writes`). Their L branch outputs and
+        propagated changes add coherently (L), not as a random sum (sqrt L); a tied weight's gradient contributions do
+        only where every update of its block is listed (`solve._tied_gradient_gains`). None (default):
+        derived from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
     copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
         summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
         updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds
@@ -697,6 +733,10 @@ class Assumptions:
         carries the other's random source (weight reuse: a tied head reading its own embedding, shared
         query / key projections). They sum like a law of large numbers instead of the CLT. None (default):
         derived from the graph's structure by `derive` (`provenance.init_coherence`); a tuple overrides it.
+    coherent_averages: output names of the averages over a growing count (`Dependence.averaged`: attention's keys, a
+        pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
+        (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`
+        (`provenance.correlated_operands`); a tuple overrides it (a meeting average it leaves out refuses).
 
     Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
     ValueError. A beta given here must lie in [0, 1].
@@ -711,6 +751,7 @@ class Assumptions:
     capture_joint_law: JointLaw = JointLaw.UNKNOWN
     update_ranks: tuple[tuple[str, Mono | str], ...] = ()
     init_coherent: tuple[Tensor, ...] | None = None
+    coherent_averages: tuple[str, ...] | None = None
     depth_tied: tuple[str, ...] | None = None
     copy_common: tuple[str, ...] | None = None
     sinkhorn_defect_decay: Mono = Mono()
@@ -734,7 +775,7 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
-        for name in ("depth_tied", "copy_common"):
+        for name in ("coherent_averages", "depth_tied", "copy_common"):
             if getattr(self, name) is not None:
                 put(name, tuple(getattr(self, name)))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):

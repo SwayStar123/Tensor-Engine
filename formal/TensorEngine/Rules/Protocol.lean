@@ -147,6 +147,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let usesRank := if uru == "-" then [] else uru.splitOn "|"
   let ic := str f "ic" "_"
   let initCoherent := if ic == "_" then none else if ic == "-" then some [] else some (ic.splitOn "|")
+  let ca := str f "ca" "-"
+  let coherentAverages := if ca == "-" then [] else ca.splitOn "|"
   let dt := str f "dt" "-"
   let depthTied := if dt == "-" then [] else dt.splitOn "|"
   let cc := str f "cc" "_"
@@ -160,7 +162,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, depthTied, copyCommon,
+           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, coherentAverages, depthTied, copyCommon,
            broadcastMeans }
 
 def opInfo (f : Fields) : Except String OpInfo := do

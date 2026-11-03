@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Callable, Iterable
 
+from . import provenance
 from .assumptions import ZERO_PRODUCTS, GradientScale, Propagation, Stated
 from .exponents import Mono, mono_max, ray_label, witness
 from .graph import Graph, Op
@@ -253,7 +254,7 @@ def zero_params(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     unknown = zero - set(graph.params)
     if unknown:
         raise ValueError(f"unknown parameters {sorted(unknown)}")
-    return frozenset(p for p, prm in graph.params.items() if (prm.zero_init or p in zero) and not prm.pretrained)
+    return provenance.zero_params(graph, dict.fromkeys(zero, "zero"))
 
 
 def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str], dict[str, bool]]:
