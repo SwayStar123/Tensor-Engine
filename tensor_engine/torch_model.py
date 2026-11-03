@@ -211,7 +211,8 @@ class GraphModel(torch.nn.Module):
     def _init_scale(self, op: Op) -> float | None:
         rule = self.rules.get(op.param.name)
         if rule is None:
-            assert not op.param.trainable, f"missing rule for trainable parameter {op.param.name!r}"
+            if op.param.trainable:
+                raise ValueError(f"missing rule for trainable parameter {op.param.name!r}")
             return 1.0
         return None if rule.init_std is None else rule.init_std.value(self.shape.ratios)
 
@@ -398,7 +399,8 @@ class GraphModel(torch.nn.Module):
         scaling (`Primitive.base_gain`)."""
         rule = self.rules.get(op.param.name)
         if rule is None:
-            assert not op.param.trainable, f"missing rule for trainable parameter {op.param.name!r}"
+            if op.param.trainable:
+                raise ValueError(f"missing rule for trainable parameter {op.param.name!r}")
             multiplier = 1.0
         else:
             multiplier = rule.multiplier.value(self.shape.ratios)
