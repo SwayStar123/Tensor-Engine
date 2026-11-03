@@ -287,7 +287,7 @@ PL_MASTER_WITNESSES = Claim(
 VardimReal.PLProgram VardimReal.gegluSpec 5 2 1 ∧ (∀ L, ¬ VardimReal.PLProgram VardimReal.gegluSpec 5 L 0) ∧
   ({_instance("swigluSpec")}) ∧
   ({_instance("gegluSpec")}) ∧
-  ({_limit("swigluSpec", "VardimReal.silu")}) ∧
+  ({_limit("swigluSpec", "Ops.silu")}) ∧
   ({_limit("gegluSpec", "Ops.gelu")})
 """,
 )

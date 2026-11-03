@@ -10,51 +10,22 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
-/-- SiLU, `x σ(x) = x / (1 + e^{-x})`. -/
-def silu (x : ℝ) : ℝ := x / (1 + Real.exp (-x))
-
-/-- `|silu x| ≤ |x|`. -/
-theorem abs_silu_le (x : ℝ) : |silu x| ≤ |x| := by
-  have hd : 1 ≤ 1 + Real.exp (-x) := le_add_of_nonneg_right (Real.exp_pos _).le
-  rw [silu, abs_div, abs_of_pos (show 0 < 1 + Real.exp (-x) by positivity)]
-  exact div_le_self (abs_nonneg x) hd
-
-/-- SiLU is 2-Lipschitz. -/
-theorem silu_lipschitz (x y : ℝ) : |silu x - silu y| ≤ 2 * |x - y| := by
-  have hd : ∀ t : ℝ, 1 + Real.exp (-t) ≠ 0 := fun t => by positivity
-  have hderiv : ∀ t : ℝ, HasDerivAt silu
-      ((1 * (1 + Real.exp (-t)) - t * (Real.exp (-t) * -1)) / (1 + Real.exp (-t)) ^ 2) t :=
-    fun t => (hasDerivAt_id t).div ((hasDerivAt_neg t).exp.const_add 1) (hd t)
-  have hb : ∀ t : ℝ,
-      ‖(1 * (1 + Real.exp (-t)) - t * (Real.exp (-t) * -1)) / (1 + Real.exp (-t)) ^ 2‖ ≤ 2 := by
-    intro t
-    have hE := Real.exp_pos (-t)
-    have h1 := Real.add_one_le_exp t
-    have h2 := Real.add_one_le_exp (-t)
-    have hEE : Real.exp t * Real.exp (-t) = 1 := by rw [← Real.exp_add, add_neg_cancel, Real.exp_zero]
-    have hxE : |t * Real.exp (-t)| ≤ (1 + Real.exp (-t)) ^ 2 := by
-      rw [abs_le]
-      constructor <;> nlinarith [mul_le_mul_of_nonneg_right h1 hE.le, mul_le_mul_of_nonneg_right h2 hE.le]
-    rw [Real.norm_eq_abs, abs_div, abs_of_pos (show (0 : ℝ) < (1 + Real.exp (-t)) ^ 2 by positivity),
-      div_le_iff₀ (by positivity)]
-    calc |1 * (1 + Real.exp (-t)) - t * (Real.exp (-t) * -1)|
-        ≤ |1 + Real.exp (-t)| + |t * Real.exp (-t)| := by
-          rw [show 1 * (1 + Real.exp (-t)) - t * (Real.exp (-t) * -1) =
-            (1 + Real.exp (-t)) + t * Real.exp (-t) by ring]
-          exact abs_add_le _ _
-      _ ≤ 2 * (1 + Real.exp (-t)) ^ 2 := by
-          rw [abs_of_pos (by positivity)]
-          nlinarith
-  simpa only [Real.norm_eq_abs] using
-    Convex.norm_image_sub_le_of_norm_hasDerivWithin_le
-      (fun t (_ : t ∈ Set.univ) => (hderiv t).hasDerivWithinAt)
-      (fun t (_ : t ∈ Set.univ) => hb t) (convex_univ : Convex ℝ (Set.univ : Set ℝ))
-      (Set.mem_univ y) (Set.mem_univ x)
+/-- `Ops.silu` is 2-Lipschitz (its derivative is at most 3/2). -/
+theorem silu_lipschitz_two (x y : ℝ) : |Ops.silu x - Ops.silu y| ≤ 2 * |x - y| := by
+  simp only [Ops.silu_real]
+  refine (abs_sub_le_of_deriv (C := 3 / 2) (f := fun z => z * Real.sigmoid z)
+    (f' := fun z => 1 * Real.sigmoid z + z * (Real.sigmoid z * (1 - Real.sigmoid z)))
+    (fun z => (hasDerivAt_id' z).mul (Real.hasDerivAt_sigmoid z)) (fun z => ?_) x y).trans
+    (mul_le_mul_of_nonneg_right (by norm_num) (abs_nonneg _))
+  rw [show 1 * Real.sigmoid z + z * (Real.sigmoid z * (1 - Real.sigmoid z)) =
+    Real.sigmoid z * (1 + z * (1 - Real.sigmoid z)) by ring]
+  exact silu_deriv_abs_le z
 
 /-- `x / 2 ≤ silu x` for `x ≥ 0`. -/
-theorem half_le_silu {x : ℝ} (hx : 0 ≤ x) : x / 2 ≤ silu x := by
+theorem half_le_silu {x : ℝ} (hx : 0 ≤ x) : x / 2 ≤ Ops.silu x := by
   have h : Real.exp (-x) ≤ 1 := Real.exp_le_one_iff.2 (by linarith)
-  rw [silu, div_le_div_iff₀ two_pos (by positivity)]
+  show x / 2 ≤ x / (1 + Real.exp (-x))
+  rw [div_le_div_iff₀ two_pos (by positivity)]
   nlinarith
 
 /-- The gated nonlinearity with activation `f`: constant input `1` for the two up-projections, `f(h⁰) h¹` for the
@@ -81,7 +52,7 @@ def gluSpec (f : ℝ → ℝ) : Spec Bool where
   momentClass := fun _ => false
 
 /-- The SwiGLU-type program: activation SiLU. -/
-abbrev swigluSpec : Spec Bool := gluSpec silu
+abbrev swigluSpec : Spec Bool := gluSpec Ops.silu
 
 /-- SwiGLU wiring: the five instructions' input and output classes; the fourth is the first matrix transposed and
     the fifth reuses it forward, reading the transpose's output. -/
@@ -139,7 +110,7 @@ theorem gluSpec_not_lipschitz {f : ℝ → ℝ} (hf : ∀ t, 0 ≤ t → t / 2 �
   linarith [le_abs_self (f (2 * L + 2))]
 
 /-- The SwiGLU program is pseudo-Lipschitz with `L = 2`, degree 1. -/
-theorem swigluSpec_pl : PLProgram swigluSpec 5 2 1 := gluSpec_pl abs_silu_le silu_lipschitz
+theorem swigluSpec_pl : PLProgram swigluSpec 5 2 1 := gluSpec_pl (fun x => (abs_silu_facts x).1) silu_lipschitz_two
 
 /-- The SwiGLU program is not Lipschitz for any constant. -/
 theorem swigluSpec_not_lipschitz (L : ℝ) : ¬ LipschitzProgram swigluSpec 5 L :=

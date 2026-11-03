@@ -69,7 +69,7 @@ def pl_master_witnesses_identity : Prop :=
           (VardimReal.execute VardimReal.gegluSpec (n m) W 5) c fun u => u j * u l)
         (VardimReal.gegluSpec.realLimit VardimReal.tanhRatio c fun u => u j * u l) ∧
         ContinuousAt (fun ρ => VardimReal.gegluSpec.realLimit ρ c fun u => u j * u l) VardimReal.tanhRatio) ∧
-    ((VardimReal.swigluSpec.realLimit (T := 5) VardimReal.tanhRatio false (fun u => u 3 * u 3)) = (∫ x, VardimReal.silu x ^ 2 ∂gaussianReal 0 1) / Real.sqrt 2 ∧ 0 < (VardimReal.swigluSpec.realLimit (T := 5) VardimReal.tanhRatio false (fun u => u 3 * u 3)) ∧
+    ((VardimReal.swigluSpec.realLimit (T := 5) VardimReal.tanhRatio false (fun u => u 3 * u 3)) = (∫ x, Ops.silu x ^ 2 ∂gaussianReal 0 1) / Real.sqrt 2 ∧ 0 < (VardimReal.swigluSpec.realLimit (T := 5) VardimReal.tanhRatio false (fun u => u 3 * u 3)) ∧
       VardimReal.swigluSpec.realLimit (T := 5) (fun _ => 1) false (fun u => u 3 * u 3) = Real.sqrt 2 * (VardimReal.swigluSpec.realLimit (T := 5) VardimReal.tanhRatio false (fun u => u 3 * u 3))) ∧
     ((VardimReal.gegluSpec.realLimit (T := 5) VardimReal.tanhRatio false (fun u => u 3 * u 3)) = (∫ x, Ops.gelu x ^ 2 ∂gaussianReal 0 1) / Real.sqrt 2 ∧ 0 < (VardimReal.gegluSpec.realLimit (T := 5) VardimReal.tanhRatio false (fun u => u 3 * u 3)) ∧
       VardimReal.gegluSpec.realLimit (T := 5) (fun _ => 1) false (fun u => u 3 * u 3) = Real.sqrt 2 * (VardimReal.gegluSpec.realLimit (T := 5) VardimReal.tanhRatio false (fun u => u 3 * u 3)))

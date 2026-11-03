@@ -111,8 +111,13 @@ def test_quadrature_converged(gate, statistic):
 
 
 @functools.cache
-def _engine_means(gate):
-    """Per seed and statistic: the statistic's mean over class false and over class true."""
+def _engine_means():
+    """Per gate, seed-averaged (statistic, class) means of one GaussianMatrix draw per seed.
+
+    The gates are the columns of one batched application of the same W and V: each column's law is its own program's
+    (the other columns only add unobserved directions), so the per-gate marginals are exact; the gates share the draw,
+    which the union bound of the Bonferroni quantile does not mind.
+    """
     out = []
     for seed in range(SEEDS):
         gen = torch.Generator().manual_seed(seed)
@@ -121,11 +126,11 @@ def _engine_means(gate):
         ones = torch.ones(PARTICLES, 1, dtype=D)
         z0, p0 = w.apply(ones, {})
         z1, p1 = v.apply(ones, {})
-        z2, p2 = w.apply_t(GATES[gate](torch, z0, z1), par_generic(p0, p1))
+        z2, p2 = w.apply_t(torch.cat([gate(torch, z0, z1) for gate in GATES.values()], 1), par_generic(p0, p1))
         z3, _ = w.apply(_silu(torch, z2) * z2, par_generic(p2))
-        out.append([(s.false(torch, z2).mean().item(), s.true(torch, z0, z3).mean().item())
-                    for s in STATISTICS.values()])
-    return np.array(out).mean(0)                    # (statistic, class)
+        out.append([[(s.false(torch, z2[:, k:k + 1]).mean().item(), s.true(torch, z0, z3[:, k:k + 1]).mean().item())
+                     for s in STATISTICS.values()] for k in range(len(GATES))])
+    return dict(zip(GATES, np.array(out).mean(0)))   # gate -> (statistic, class)
 
 
 def _delta_variance(gate, statistic):
@@ -184,7 +189,7 @@ def _tolerance(gate, statistic):
 @pytest.mark.parametrize("gate,statistic", CELLS)
 def test_engine_gaussian_matrix_reproduces_the_certified_values(gate, statistic):
     index = list(STATISTICS).index(statistic)
-    difference = np.abs(_compared(statistic, _engine_means(gate)[index] - _certified(gate, statistic)))
+    difference = np.abs(_compared(statistic, _engine_means()[gate][index] - _certified(gate, statistic)))
     tolerance = _tolerance(gate, statistic)
     assert (difference <= tolerance).all(), (difference, tolerance)
 

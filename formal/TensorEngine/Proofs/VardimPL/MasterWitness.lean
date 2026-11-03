@@ -161,7 +161,9 @@ theorem swiglu_real_pl_limit :
       0 < swigluSpec.realLimit (T := 5) tanhRatio false (fun u => u 3 * u 3) ∧
       swigluSpec.realLimit (T := 5) (fun _ => 1) false (fun u => u 3 * u 3) =
         Real.sqrt 2 * swigluSpec.realLimit (T := 5) tanhRatio false (fun u => u 3 * u 3) :=
-  gluSpec_real_ratio_limit abs_silu_le silu_lipschitz fun x hx => div_ne_zero hx (by positivity)
+  gluSpec_real_ratio_limit (fun x => (abs_silu_facts x).1) silu_lipschitz_two fun x hx => by
+    rw [silu_real]
+    exact mul_ne_zero hx (Real.sigmoid_pos x).ne'
 
 /-- The same for the GEGLU-type program. -/
 theorem geglu_real_pl_instance (c : Bool) (j l : Fin 5) (n : ℕ → Bool → ℕ)
