@@ -262,6 +262,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Parked 2026-10-22 (attempt on `w-tpmuon-attempt`): derive the resulting rule and validate it on the executed
      Newton–Schulz map and on the shipped default MUON in the MoE / grouped-stack TP tests; also open: a TP check
      against `Structure.FLAT`;
+     (e) Shampoo / SOAP `rank="auto"` reads a fixed use count as full rank (`full_rank_gradient` stated), while
+     `Orthogonal(rank="auto")` reads it as rank one: align the two. Inputs from a fixed-size set (vocab < width
+     feeding a matrix) cap the rank too, unmodelled. `Grafted(..., Kronecker())`'s norm equivalence rests on
+     rank Θ(1) (Qiu et al.), unstated;
    - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
      limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
      and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch

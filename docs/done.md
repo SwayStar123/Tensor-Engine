@@ -1,4 +1,8 @@
 # Done
+- **Generality audit GA-1, GA-2 (2026-11-03).** A traced parameter's init law is read from two seeded builds; only
+  zero-mean draws are redrawn, others keep the module's tensor rescaled to the rule's RMS (`init_law.base_law`, both
+  stated). Shampoo / SOAP read the gradient rank from `ParamGeometry.uses` (`rank="auto"`); a fixed count states
+  `full_rank_gradient`, `rank="one"` states `rank_one_gradient`; checked against the executed preconditioners.
 - **Tied heads' init moment and unit scaling (2026-11-03).** A use reading its weight's own rows (`own_rows`) gets
   `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a base-shape unit constant; one `own_gains` rule per
   primitive serves exponents and coefficients, refusing without an exact rule (findings 2026-11-03).
