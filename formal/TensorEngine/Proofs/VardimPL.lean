@@ -49,6 +49,7 @@ theorem truncation_l1_identity_holds : truncation_l1_identity :=
 theorem pl_master_witnesses_identity_holds : pl_master_witnesses_identity :=
   ⟨VardimReal.gegluSpec_pl, fun L h => VardimReal.gegluSpec_not_lipschitz L h.toLipschitz,
     fun c j l n hn => VardimReal.swiglu_real_pl_instance c j l n hn,
-    fun c j l n hn => VardimReal.geglu_real_pl_instance c j l n hn⟩
+    fun c j l n hn => VardimReal.geglu_real_pl_instance c j l n hn, VardimReal.swiglu_real_pl_limit,
+    VardimReal.geglu_real_pl_limit⟩
 
 end TensorEngine

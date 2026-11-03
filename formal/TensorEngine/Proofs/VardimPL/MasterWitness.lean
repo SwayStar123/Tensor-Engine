@@ -84,7 +84,8 @@ private theorem coefVec_three : ((gluSpec f).stage ρ 3).coefVec (gluSpec f) ρ 
   have hb : ((gluSpec f).stage ρ 3).cross (gluSpec f) 3 = 0 := funext fun i => by
     fin_cases i
     · simp only [Stage.cross, input_three, ← mul_assoc]
-      rw [expect_three hb hl hρ (F₀ := fun x => x * f x) (F₁ := fun x => x) (continuous_id.mul (continuous_of_lip hl)) continuous_id]
+      rw [expect_three hb hl hρ (F₀ := fun x => x * f x) (F₁ := fun x => x)
+        (continuous_id.mul (continuous_of_lip hl)) continuous_id]
       simp
     all_goals simp [Stage.cross, Spec.reverse, gluSpec]
   simp [Stage.coefVec, hb]
@@ -104,7 +105,8 @@ theorem gluSpec_realLimit :
     change ((gluSpec f).stage ρ (3 + 1)).cov 3 3 = _
     rw [Spec.stage_succ_cov_new _ _ 3 (Or.inl ⟨rfl, le_rfl⟩)]
     simp_rw [input_three, show ∀ x y : ℝ, f x * y * (f x * y) = f x ^ 2 * y ^ 2 from fun _ _ => by ring]
-    rw [expect_three hb hl hρ (F₀ := fun x => f x ^ 2) (F₁ := fun x => x ^ 2) ((continuous_of_lip hl).pow 2) (continuous_pow 2),
+    rw [expect_three hb hl hρ (F₀ := fun x => f x ^ 2) (F₁ := fun x => x ^ 2) ((continuous_of_lip hl).pow 2)
+      (continuous_pow 2),
       integral_sq_gaussianReal_zero]
     simp [Spec.sameClass, Spec.hatScale, Spec.inputClass, gluSpec]
   have hmp := measurePreserving_eval_multivariateGaussian (μ := 0) hS (i := 3)

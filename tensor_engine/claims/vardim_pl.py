@@ -252,6 +252,13 @@ TRUNCATION_L1 = Claim(
 """,
 )
 
+def _limit(spec, act):
+    lim = f"VardimReal.{spec}.realLimit (T := 5)"
+    e = f"({lim} VardimReal.tanhRatio false (fun u => u 3 * u 3))"
+    return f"""{e} = (∫ x, {act} x ^ 2 ∂gaussianReal 0 1) / Real.sqrt 2 ∧ 0 < {e} ∧
+    {lim} (fun _ => 1) false (fun u => u 3 * u 3) = Real.sqrt 2 * {e}"""
+
+
 def _instance(spec):
     return f"""∀ (c : Bool) (j l : Fin 5) (n : ℕ → Bool → ℕ),
     (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (VardimReal.tanhRatio c))) →
@@ -271,12 +278,17 @@ PL_MASTER_WITNESSES = Claim(
         "Lipschitz for no constant (degree 0 fails, so cdc_master_real_ratios does not apply). At the irrational "
         "ratios (sqrt 2, 1) (model class false at sqrt 2, hidden class true at 1) with product tests u_j u_l (the energy for j = l) "
         "the class averages converge in probability to the real-ratio limit, which is continuous in the ratios. "
-        "Hence the headline is satisfiable and its hypotheses are met by programs with W^T reuse."),
+        "Hence the headline is satisfiable and its hypotheses are met by programs with W^T reuse. The limits are "
+        "nondegenerate and ratio-dependent: the class-false energy of h3 = W^T(f(h0) h1) is (rho_true / rho_false) "
+        "E[f(g)^2] (the transpose's correction vanishes since E[g0 f(g0)] E[g1] = 0), i.e. E[f(g)^2] / sqrt 2 > 0 at "
+        "(sqrt 2, 1) and sqrt 2 times that at equal widths."),
     terms=(),
     lean_identity=f"""
 VardimReal.PLProgram VardimReal.gegluSpec 5 2 1 ∧ (∀ L, ¬ VardimReal.PLProgram VardimReal.gegluSpec 5 L 0) ∧
   ({_instance("swigluSpec")}) ∧
-  ({_instance("gegluSpec")})
+  ({_instance("gegluSpec")}) ∧
+  ({_limit("swigluSpec", "VardimReal.silu")}) ∧
+  ({_limit("gegluSpec", "Ops.gelu")})
 """,
 )
 
