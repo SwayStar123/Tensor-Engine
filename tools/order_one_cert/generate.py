@@ -252,9 +252,10 @@ class Ledger(NamedTuple):
     sq: Ival
 
 
-def ledger(iq: Ival) -> Ledger:
+def ledger(iq: Ival, tol0: Fraction = TOL, tol1: Fraction = TOL) -> Ledger:
+    """At tolerances tol0 (tanh) and tol1 (d): tol0·√q, tol1, tol1·(1 − q) (`LedgerValueAt`)."""
     sq = dy.sqrt(iq)
-    return Ledger(dy.mul(rat(TOL), sq), rat(TOL), dy.mul(rat(TOL), dy.sub(dy.ONE, iq)), dy.inv(iq), sq)
+    return Ledger(dy.mul(rat(tol0), sq), rat(tol1), dy.mul(rat(tol1), dy.sub(dy.ONE, iq)), dy.inv(iq), sq)
 
 
 def values(lg: Ledger, c: Ival, q: Ival, d: Ival) -> tuple[Ival, Ival, Ival]:

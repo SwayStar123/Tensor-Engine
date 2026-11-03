@@ -21,7 +21,8 @@ roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsRea
 name = "TwoStepCert"
 roots = ["TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Quadrature",
          "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Ledger",
-         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Programs"]
+         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Programs",
+         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Approx"]
 
 # Float evaluation of the executable ops (TensorEngine/Ops.lean and TensorEngine/Ops/<Area>.lean import
 # only Lean core, so these link without Mathlib's object code); used by tests/test_lean_differential*.py.

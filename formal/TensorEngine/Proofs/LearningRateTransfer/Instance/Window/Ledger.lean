@@ -212,14 +212,14 @@ lemma hasDerivAt_innerV (b s u : ℝ) : HasDerivAt (fun t => innerV b t u) (inne
 
 attribute [local fun_prop] continuous_tanh continuous_d continuous_u
 
-/-- A true activation g₁ and its approximation g₂: C¹, with bounded values and derivatives, within tol. -/
-structure ApproxPair (g₁ g₁' g₂ g₂' : ℝ → ℝ) : Prop where
+/-- A true activation g₁ and its approximation g₂: C¹, with bounded values and derivatives, within δ. -/
+structure ApproxPair (δ : ℝ) (g₁ g₁' g₂ g₂' : ℝ → ℝ) : Prop where
   deriv₁ : ∀ x, HasDerivAt g₁ (g₁' x) x
   deriv₂ : ∀ x, HasDerivAt g₂ (g₂' x) x
   cont₁ : Continuous g₁'
   cont₂ : Continuous g₂'
   bound : ∃ B, ∀ x, |g₁ x| ≤ B ∧ |g₂ x| ≤ B ∧ |g₁' x| ≤ B ∧ |g₂' x| ≤ B
-  close : ∀ x, |g₁ x - g₂ x| ≤ tol
+  close : ∀ x, |g₁ x - g₂ x| ≤ δ
 
 lemma u_apply (s x z : ℝ) : u s (x, z) = x + s * (d x * Real.sqrt beta) * z := by
   simp only [u]
@@ -272,20 +272,20 @@ lemma column_fubini_deriv {g g' : ℝ → ℝ} (hg : ∀ x, HasDerivAt g (g' x) 
   rw [u_apply]
   ring
 
-/-- The value column: replacing g₁ by g₂ under the weight ω costs tol E|ω|. -/
-lemma column_value_gap {g₁ g₁' g₂ g₂' : ℝ → ℝ} (hp : ApproxPair g₁ g₁' g₂ g₂') {ω : ℝ → ℝ}
+/-- The value column: replacing g₁ by g₂ under the weight ω costs δ E|ω|. -/
+lemma column_value_gap {δ : ℝ} {g₁ g₁' g₂ g₂' : ℝ → ℝ} (hp : ApproxPair δ g₁ g₁' g₂ g₂') {ω : ℝ → ℝ}
     (hω : Continuous ω) (hω1 : ∀ x, |ω x| ≤ 1) (s : ℝ) :
     |(∫ w, ω w.1 * g₁ (u s w) ∂columnLaw) - ∫ w, ω w.1 * g₂ (u s w) ∂columnLaw| ≤
-      tol * ∫ x, |ω x| ∂γ := by
+      δ * ∫ x, |ω x| ∂γ := by
   obtain ⟨B, hB⟩ := hp.bound
   have hc₁ : Continuous g₁ := Differentiable.continuous fun x => (hp.deriv₁ x).differentiableAt
   have hc₂ : Continuous g₂ := Differentiable.continuous fun x => (hp.deriv₂ x).differentiableAt
   rw [← integral_sub (integrable_column (by fun_prop) fun w => weight_bound hω1 (hB _).1 w.1)
     (integrable_column (by fun_prop) fun w => weight_bound hω1 (hB _).2.1 w.1)]
   calc
-    _ ≤ ∫ w, tol * |ω w.1| ∂columnLaw := norm_integral_le_of_norm_le
+    _ ≤ ∫ w, δ * |ω w.1| ∂columnLaw := norm_integral_le_of_norm_le
         (f := fun w => ω w.1 * g₁ (u s w) - ω w.1 * g₂ (u s w))
-        ((integrable_column (by fun_prop) fun w => (abs_abs _).le.trans (hω1 w.1)).const_mul tol)
+        ((integrable_column (by fun_prop) fun w => (abs_abs _).le.trans (hω1 w.1)).const_mul δ)
         (Eventually.of_forall fun w => by
           rw [Real.norm_eq_abs, ← mul_sub, abs_mul, mul_comm]
           exact mul_le_mul_of_nonneg_right (hp.close _) (abs_nonneg _))
@@ -293,12 +293,12 @@ lemma column_value_gap {g₁ g₁' g₂ g₂' : ℝ → ℝ} (hp : ApproxPair g�
       rw [integral_const_mul, integral_fun_fst (μ := γ) (ν := γ) (fun x => |ω x|)]
       simp only [probReal_univ, one_smul]
 
-/-- The derivative column: by (17)–(18), replacing g₁′ by g₂′ in the slope integrand costs tol E|ω| / s. -/
-lemma column_deriv_gap {g₁ g₁' g₂ g₂' : ℝ → ℝ} (hp : ApproxPair g₁ g₁' g₂ g₂') {ω : ℝ → ℝ}
+/-- The derivative column: by (17)–(18), replacing g₁′ by g₂′ in the slope integrand costs δ E|ω| / s. -/
+lemma column_deriv_gap {δ : ℝ} {g₁ g₁' g₂ g₂' : ℝ → ℝ} (hp : ApproxPair δ g₁ g₁' g₂ g₂') {ω : ℝ → ℝ}
     (hω : Continuous ω) (hω1 : ∀ x, |ω x| ≤ 1) {s : ℝ} (hs : 0 < s) :
     |(∫ w, ω w.1 * (d w.1 * Real.sqrt beta * w.2) * g₁' (u s w) ∂columnLaw) -
       ∫ w, ω w.1 * (d w.1 * Real.sqrt beta * w.2) * g₂' (u s w) ∂columnLaw| ≤
-      tol * (∫ x, |ω x| ∂γ) / s := by
+      δ * (∫ x, |ω x| ∂γ) / s := by
   obtain ⟨B, hB⟩ := hp.bound
   have hc₁ := hp.cont₁
   have hc₂ := hp.cont₂
@@ -331,7 +331,7 @@ lemma column_deriv_gap {g₁ g₁' g₂ g₂' : ℝ → ℝ} (hp : ApproxPair g�
         ring
   rw [he]
   calc
-    _ ≤ ∫ x, tol / s * |ω x| ∂γ := by
+    _ ≤ ∫ x, δ / s * |ω x| ∂γ := by
       refine norm_integral_le_of_norm_le (f := fun x => ω x * I x)
         ((integrable_bounded (B := 1) (by fun_prop : Continuous fun x => |ω x|).aestronglyMeasurable
           fun x => (abs_abs _).le.trans (hω1 x)).const_mul _) (Eventually.of_forall fun x => ?_)
@@ -346,25 +346,29 @@ lemma column_deriv_gap {g₁ g₁' g₂ g₂' : ℝ → ℝ} (hp : ApproxPair g�
 
 lemma tol_nonneg : 0 ≤ tol := by norm_num [tol]
 
-lemma abs_le_of_close {a b B : ℝ} (ha : |a| ≤ B) (h : |a - b| ≤ tol) : |b| ≤ B + tol := by
+lemma abs_le_of_close {a b B δ : ℝ} (ha : |a| ≤ B) (h : |a - b| ≤ δ) : |b| ≤ B + δ := by
   have := abs_sub_abs_le_abs_sub b a
   rw [abs_sub_comm] at this
   linarith
 
+lemma ApproxWithin.nonneg {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) : 0 ≤ δ₀ ∧ 0 ≤ δ₁ :=
+  ⟨(abs_nonneg _).trans (hA 0).1, (abs_nonneg _).trans (hA 0).2⟩
+
 /-- tanh against φ̃, with derivatives d and d̃. -/
-lemma tanh_pair (hA : ApproxBound) : ApproxPair Real.tanh d phiT dT where
+lemma tanh_pair {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) : ApproxPair δ₀ Real.tanh d phiT dT where
   deriv₁ := hasDerivAt_tanh
   deriv₂ := hasDerivAt_phiT
   cont₁ := continuous_d
   cont₂ := continuous_dT
-  bound := ⟨1 + tol, fun x => by
+  bound := ⟨1 + δ₀ + δ₁, fun x => by
     have ht := (Real.abs_tanh_lt_one x).le
-    refine ⟨by linarith [tol_nonneg], abs_le_of_close ht (hA x).1, by linarith [abs_d_le x, tol_nonneg],
-      abs_le_of_close (abs_d_le x) (hA x).2⟩⟩
+    obtain ⟨h0, h1⟩ := hA.nonneg
+    refine ⟨by linarith, by linarith [abs_le_of_close ht (hA x).1], by linarith [abs_d_le x],
+      by linarith [abs_le_of_close (abs_d_le x) (hA x).2]⟩⟩
   close x := (hA x).1
 
 /-- d against d̃, with derivatives d′ = −2 tanh d and d̃′. -/
-lemma d_pair (hA : ApproxBound) : ApproxPair d (fun x => -2 * Real.tanh x * d x) dT dT1 where
+lemma d_pair {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) : ApproxPair δ₁ d (fun x => -2 * Real.tanh x * d x) dT dT1 where
   deriv₁ := hasDerivAt_d
   deriv₂ := hasDerivAt_dT
   cont₁ := by fun_prop
@@ -372,11 +376,12 @@ lemma d_pair (hA : ApproxBound) : ApproxPair d (fun x => -2 * Real.tanh x * d x)
     unfold dT1
     fun_prop
   bound := by
-    refine ⟨2 + tol + 5 / 4, fun x => ⟨?_, ?_, ?_, ?_⟩⟩
-    · linarith [abs_d_le x, tol_nonneg]
+    have h1 := hA.nonneg.2
+    refine ⟨2 + δ₁ + 5 / 4, fun x => ⟨?_, ?_, ?_, ?_⟩⟩
+    · linarith [abs_d_le x]
     · linarith [abs_le_of_close (abs_d_le x) (hA x).2]
-    · linarith [abs_d1_le x, tol_nonneg]
-    · linarith [abs_dT1_le x, tol_nonneg]
+    · linarith [abs_d1_le x]
+    · linarith [abs_dT1_le x]
   close x := (hA x).2
 
 lemma integral_abs_scale (f : ℝ → ℝ) (a c : ℝ) :
@@ -436,7 +441,7 @@ lemma abs_neg_one_weight (_ : ℝ) : |(-1 : ℝ)| ≤ 1 := by norm_num
 lemma mean_abs_neg_one : (∫ _ : ℝ, |(-1 : ℝ)| ∂γ) = 1 := by simp
 
 /-- The value column of (16). -/
-theorem ledger_value (hA : ApproxBound) (hC : ConvIdentities) : LedgerValue := by
+theorem ledger_value {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (hC : ConvIdentities) : LedgerValueAt δ₀ δ₁ := by
   intro s
   obtain ⟨Bt, hBt⟩ := (tanh_pair hA).bound
   obtain ⟨Bd, hBd⟩ := (d_pair hA).bound
@@ -449,7 +454,7 @@ theorem ledger_value (hA : ApproxBound) (hC : ConvIdentities) : LedgerValue := b
       exact integral_congr_ae (Eventually.of_forall fun x => by simp only [cInt, (conv_step hC x s).1])
     rw [e]
     exact (column_value_gap (tanh_pair hA) continuous_tanh abs_tanh_le_one s).trans
-      (mul_le_mul_of_nonneg_left mean_abs_tanh_le tol_nonneg)
+      (mul_le_mul_of_nonneg_left mean_abs_tanh_le hA.nonneg.1)
   · have e1 : Q s = 1 + ∫ w, -1 * d (u s w) ∂columnLaw := by
       have hi : Integrable (fun w => X s w ^ 2) columnLaw := integrable_tanh_sq (continuous_u s).measurable
       have h : (∫ w, -1 * d (u s w) ∂columnLaw) = Q s - 1 := by
@@ -561,8 +566,8 @@ lemma integrable_outer (s : ℝ) {a b : ℝ → ℝ} (ha : Continuous a) (hb : C
   exact integrable_column (by fun_prop) fun w => (abs_add_le _ _).trans
     (add_le_add (abs_mul_mul_le (abs_d_le _) (hab _).1) (abs_mul_mul_le (abs_tanh_le_one _) (hab _).2))
 
-/-- The endpoint replacement error (19). -/
-theorem outer_bound (hA : ApproxBound) (hC : ConvIdentities) : OuterBound := by
+/-- The endpoint replacement error (19) for tolerances δ₀ (tanh) and δ₁ (d). -/
+theorem outer_bound_at {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (hC : ConvIdentities) : OuterBoundAt δ₀ δ₁ := by
   intro s
   obtain ⟨B, hB⟩ := (tanh_pair hA).bound
   have hφ := continuous_phiT
@@ -587,10 +592,10 @@ theorem outer_bound (hA : ApproxBound) (hC : ConvIdentities) : OuterBound := by
       integral_const_mul, integral_const_mul, hc.1, hc.2]
     rfl
   rw [F_eq_outer, hout, ← integral_sub hf hg]
-  have hi : Integrable (fun w : ℝ × ℝ => tol * |J s| + tol * |s| * Real.sqrt q * |w.1|) columnLaw :=
+  have hi : Integrable (fun w : ℝ × ℝ => δ₁ * |J s| + δ₀ * |s| * Real.sqrt q * |w.1|) columnLaw :=
     (integrable_const _).add ((integrable_id_gaussian.abs.const_mul _).comp_fst γ)
   calc
-    _ ≤ ∫ w : ℝ × ℝ, (tol * |J s| + tol * |s| * Real.sqrt q * |w.1|) ∂columnLaw :=
+    _ ≤ ∫ w : ℝ × ℝ, (δ₁ * |J s| + δ₀ * |s| * Real.sqrt q * |w.1|) ∂columnLaw :=
       norm_integral_le_of_norm_le (f := fun w =>
         J s * d (H w.1) * d (Y s w) + s * Real.tanh (H w.1) * Real.tanh (Y s w) -
           (J s * d (H w.1) * dT (Y s w) + s * Real.tanh (H w.1) * phiT (Y s w))) hi
@@ -600,7 +605,7 @@ theorem outer_bound (hA : ApproxBound) (hC : ConvIdentities) : OuterBound := by
           rwa [H, abs_mul, abs_of_nonneg (Real.sqrt_nonneg _)] at this
         have h1 := abs_mul_mul_le (c := J s) (abs_d_le (H w.1)) (hA (Y s w)).2
         have h2 : |s * Real.tanh (H w.1) * (Real.tanh (Y s w) - phiT (Y s w))| ≤
-            |s| * (Real.sqrt q * |w.1|) * tol := by
+            |s| * (Real.sqrt q * |w.1|) * δ₀ := by
           rw [abs_mul, abs_mul]
           exact mul_le_mul (mul_le_mul_of_nonneg_left hH (abs_nonneg _)) (hA _).1 (abs_nonneg _)
             (by positivity)
@@ -614,9 +619,13 @@ theorem outer_bound (hA : ApproxBound) (hC : ConvIdentities) : OuterBound := by
       rw [integral_add (integrable_const _) ((integrable_id_gaussian.abs.const_mul _).comp_fst γ),
         integral_const, integral_const_mul, integral_fun_fst (μ := γ) (ν := γ) (fun x => |x|)]
       simp only [probReal_univ, one_smul]
-      have h0 : 0 ≤ tol * |s| * Real.sqrt q := by
-        have := tol_nonneg
+      have h0 : 0 ≤ δ₀ * |s| * Real.sqrt q := by
+        have := hA.nonneg.1
         positivity
       nlinarith [mul_le_mul_of_nonneg_left gaussian_abs_le_one h0]
+
+/-- The endpoint replacement error (19). -/
+theorem outer_bound (hA : ApproxBound) (hC : ConvIdentities) : OuterBound := fun s => by
+  simpa only [mul_add] using outer_bound_at hA hC s
 
 end TensorEngine.LearningRateTransfer.Instance.Window

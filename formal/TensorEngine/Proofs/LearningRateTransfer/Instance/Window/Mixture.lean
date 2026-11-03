@@ -3,7 +3,8 @@ import TensorEngine.Proofs.ErfBridge.Total
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
 
 /-! The erf mixture (p4b §3.1–§3.2): from the node checks (12), φ̃ and d̃ approximate tanh and d = sech² within
-δ = 1/1024 everywhere (`approx_bound`: cell interpolation with |g″| ≤ 5 on [0, 6], Mills tails beyond, parity), and
+δ = 1/1024 everywhere (`approx_bound`, from `approx_within`: cell interpolation on a grid j/N of [0, 6] with
+|g″| ≤ 41/20 for tanh and 9/2 for d, Mills tails beyond, parity), and
 the Gaussian smoothings of φ̃ and d̃ are the closed forms M and G (`conv_identities`). -/
 
 open MeasureTheory ProbabilityTheory Set
@@ -97,49 +98,64 @@ lemma abs_dT2_le (x : ℝ) : |dT2 x| ≤ 5 / 2 := by
 
 /-! ### The uniform approximation (11) -/
 
-/-- Within [0, 6], an error function with |g''| ≤ 5 and the node checks (12) is at most δ. -/
-lemma le_tol_of_nodes {g g' g'' : ℝ → ℝ} (hg : ∀ t, HasDerivAt g (g' t) t)
-    (hg' : ∀ t, HasDerivAt g' (g'' t) t) (hM : ∀ t, |g'' t| ≤ 5)
-    (hn : ∀ j : ℕ, j ≤ 192 → |g ((j : ℝ) / 32)| < 3 / 8192) {x : ℝ} (hx0 : 0 ≤ x) (hx6 : x ≤ 6) :
-    |g x| ≤ tol := by
-  set j := ⌊32 * x⌋₊
-  have hjl : (j : ℝ) ≤ 32 * x := Nat.floor_le (by linarith)
-  have hju : 32 * x < j + 1 := Nat.lt_floor_add_one _
-  by_cases h192 : 192 ≤ j
-  · have hx : x = ((192 : ℕ) : ℝ) / 32 := by
-      have : (192 : ℝ) ≤ j := by exact_mod_cast h192
+/-- Within [0, 6], an error function with |g''| ≤ M and |g| < ε at the nodes j/N is at most ε + M/(8N²). -/
+lemma le_of_nodes {g g' g'' : ℝ → ℝ} {N : ℕ} {M ε δ : ℝ} (hN : 0 < N) (hg : ∀ t, HasDerivAt g (g' t) t)
+    (hg' : ∀ t, HasDerivAt g' (g'' t) t) (hM : ∀ t, |g'' t| ≤ M)
+    (hn : ∀ j : ℕ, j ≤ 6 * N → |g ((j : ℝ) / N)| < ε) (hδ : ε + M / (8 * N ^ 2) ≤ δ) {x : ℝ} (hx0 : 0 ≤ x)
+    (hx6 : x ≤ 6) : |g x| ≤ δ := by
+  have hN' : (0 : ℝ) < N := by exact_mod_cast hN
+  have hM0 : 0 ≤ M / (8 * N ^ 2) := div_nonneg ((abs_nonneg _).trans (hM 0)) (by positivity)
+  set j := ⌊N * x⌋₊
+  have hjl : (j : ℝ) ≤ N * x := Nat.floor_le (by positivity)
+  have hju : N * x < j + 1 := Nat.lt_floor_add_one _
+  by_cases hj : 6 * N ≤ j
+  · have hx : x = ((6 * N : ℕ) : ℝ) / N := by
+      have : (6 * N : ℝ) ≤ j := by exact_mod_cast hj
       push_cast
-      linarith
+      field_simp
+      nlinarith
     rw [hx]
-    exact (hn 192 le_rfl).le.trans (by norm_num [tol])
-  · have hj1 : j + 1 ≤ 192 := by omega
-    have hr : x ≤ ((j + 1 : ℕ) : ℝ) / 32 := by
+    linarith [hn (6 * N) le_rfl]
+  · have hr : x ≤ ((j + 1 : ℕ) : ℝ) / N := by
       push_cast
+      rw [le_div_iff₀ hN']
       linarith
-    have h := abs_le_of_deriv2 (x := x) (a := (j : ℝ) / 32) (b := ((j + 1 : ℕ) : ℝ) / 32) hg hg' hM
-      (hn j (by omega)).le (hn (j + 1) hj1).le ⟨by linarith, hr⟩
-    refine h.trans (le_of_eq ?_)
+    have h := abs_le_of_deriv2 (x := x) (a := (j : ℝ) / N) (b := ((j + 1 : ℕ) : ℝ) / N) hg hg' hM
+      (hn j (by omega)).le (hn (j + 1) (by omega)).le ⟨by rw [div_le_iff₀ hN']; linarith, hr⟩
+    refine h.trans (le_of_eq_of_le ?_ hδ)
     push_cast
-    norm_num [tol]
+    field_simp
     ring
 
-/-- |tanh − φ̃| ≤ δ on [0, 6]: (tanh − φ̃)″ = −2 tanh d − d̃′ is at most 2 + 5/4. -/
-lemma tanh_near {x : ℝ} (h : NodeBounds) (hx0 : 0 ≤ x) (hx6 : x ≤ 6) : |Real.tanh x - phiT x| ≤ tol := by
-  refine le_tol_of_nodes (g := fun x => Real.tanh x - phiT x) (g' := fun x => d x - dT x)
-    (g'' := fun x => -2 * Real.tanh x * d x - dT1 x) (fun t => (hasDerivAt_tanh t).fun_sub (hasDerivAt_phiT t))
-    (fun t => (hasDerivAt_d t).fun_sub (hasDerivAt_dT t)) (fun t => ?_) (fun j hj => (h j hj).1) hx0 hx6
-  have h1 := abs_dT1_le t
-  have h2 := abs_d1_le t
-  calc |-2 * Real.tanh t * d t - dT1 t| ≤ |-2 * Real.tanh t * d t| + |dT1 t| := abs_sub _ _
-    _ ≤ 5 := by linarith
+/-- |tanh · d| ≤ 2/5 (t(1 − t²) ≤ 2/(3√3) for t = |tanh|). -/
+lemma abs_d1_le_sharp (x : ℝ) : |-2 * Real.tanh x * d x| ≤ 4 / 5 := by
+  have ht := abs_tanh_le_one x
+  have hd : d x = 1 - |Real.tanh x| ^ 2 := by
+    simp only [d, sq_abs]
+  have h0 : 0 ≤ 1 - |Real.tanh x| ^ 2 := by nlinarith [abs_nonneg (Real.tanh x)]
+  rw [abs_mul, abs_mul, hd, abs_of_nonneg h0, abs_neg, abs_two]
+  nlinarith [mul_nonneg (sq_nonneg (|Real.tanh x| - 4 / 7)) (by positivity : (0 : ℝ) ≤ |Real.tanh x| + 8 / 7)]
 
-/-- |d − d̃| ≤ δ on [0, 6]: (d − d̃)″ = 4d − 6d² − d̃″ is at most 2 + 5/2. -/
-lemma d_near {x : ℝ} (h : NodeBounds) (hx0 : 0 ≤ x) (hx6 : x ≤ 6) : |d x - dT x| ≤ tol := by
-  refine le_tol_of_nodes (g := fun x => d x - dT x) (g' := fun x => -2 * Real.tanh x * d x - dT1 x)
-    (g'' := fun x => -2 * d x * d x + -2 * Real.tanh x * (-2 * Real.tanh x * d x) - dT2 x)
+/-- |tanh − φ̃| ≤ δ₀ on [0, 6]: (tanh − φ̃)″ = −2 tanh d − d̃′ is at most 4/5 + 5/4. -/
+lemma tanh_near {N : ℕ} {ε₀ ε₁ δ₀ : ℝ} (hN : 0 < N) (h : NodeBoundsAt N ε₀ ε₁)
+    (hδ : ε₀ + 41 / 20 / (8 * N ^ 2) ≤ δ₀) {x : ℝ} (hx0 : 0 ≤ x) (hx6 : x ≤ 6) :
+    |Real.tanh x - phiT x| ≤ δ₀ := by
+  refine le_of_nodes (g := fun x => Real.tanh x - phiT x) (g' := fun x => d x - dT x)
+    (g'' := fun x => -2 * Real.tanh x * d x - dT1 x) hN (fun t => (hasDerivAt_tanh t).fun_sub (hasDerivAt_phiT t))
+    (fun t => (hasDerivAt_d t).fun_sub (hasDerivAt_dT t)) (fun t => ?_) (fun j hj => (h j hj).1) hδ hx0 hx6
+  have h1 := abs_dT1_le t
+  have h2 := abs_d1_le_sharp t
+  calc |-2 * Real.tanh t * d t - dT1 t| ≤ |-2 * Real.tanh t * d t| + |dT1 t| := abs_sub _ _
+    _ ≤ 41 / 20 := by linarith
+
+/-- |d − d̃| ≤ δ₁ on [0, 6]: (d − d̃)″ = 4d − 6d² − d̃″ is at most 2 + 5/2. -/
+lemma d_near {N : ℕ} {ε₀ ε₁ δ₁ : ℝ} (hN : 0 < N) (h : NodeBoundsAt N ε₀ ε₁) (hδ : ε₁ + 9 / 2 / (8 * N ^ 2) ≤ δ₁)
+    {x : ℝ} (hx0 : 0 ≤ x) (hx6 : x ≤ 6) : |d x - dT x| ≤ δ₁ := by
+  refine le_of_nodes (g := fun x => d x - dT x) (g' := fun x => -2 * Real.tanh x * d x - dT1 x)
+    (g'' := fun x => -2 * d x * d x + -2 * Real.tanh x * (-2 * Real.tanh x * d x) - dT2 x) hN
     (fun t => (hasDerivAt_d t).fun_sub (hasDerivAt_dT t))
     (fun t => (((hasDerivAt_tanh t).const_mul (-2)).fun_mul (hasDerivAt_d t)).fun_sub (hasDerivAt_dT1 t))
-    (fun t => ?_) (fun j hj => (h j hj).2) hx0 hx6
+    (fun t => ?_) (fun j hj => (h j hj).2) hδ hx0 hx6
   have hd := d_bounds t
   have hdt : Real.tanh t ^ 2 = 1 - d t := by
     simp only [d]
@@ -151,7 +167,7 @@ lemma d_near {x : ℝ} (h : NodeBounds) (hx0 : 0 ≤ x) (hx6 : x ≤ 6) : |d x -
     constructor <;> nlinarith
   calc |-2 * d t * d t + -2 * Real.tanh t * (-2 * Real.tanh t * d t) - dT2 t| ≤
         |-2 * d t * d t + -2 * Real.tanh t * (-2 * Real.tanh t * d t)| + |dT2 t| := abs_sub _ _
-    _ ≤ 5 := by linarith [abs_dT2_le t]
+    _ ≤ 9 / 2 := by linarith [abs_dT2_le t]
 
 /-- 1 − tanh x ≤ 2 e^{−2x}. -/
 lemma one_sub_tanh_le (x : ℝ) : 1 - Real.tanh x ≤ 2 * Real.exp (-(2 * x)) := by
@@ -168,16 +184,21 @@ lemma one_sub_tanh_le (x : ℝ) : 1 - Real.tanh x ≤ 2 * Real.exp (-(2 * x)) :=
   rw [he, h2, div_le_iff₀ (by positivity)]
   nlinarith [mul_pos hB (mul_pos hB hB)]
 
+/-- e^{−n} ≤ 1/c from c ≤ 2.7182818283ⁿ. -/
+lemma exp_neg_le {n : ℕ} {c : ℝ} (hc : 0 < c) (h : c ≤ 2.7182818283 ^ n) : Real.exp (-n) ≤ 1 / c := by
+  have hn : c ≤ Real.exp n := by
+    rw [show Real.exp n = Real.exp 1 ^ n by rw [← Real.exp_nat_mul, mul_one]]
+    exact h.trans (pow_le_pow_left₀ (by norm_num) Real.exp_one_gt_d9.le n)
+  rw [Real.exp_neg, inv_eq_one_div]
+  exact one_div_le_one_div_of_le hc hn
+
 /-- e^{−9} ≤ 1/8000. -/
 lemma exp_neg_nine_le : Real.exp (-9) ≤ 1 / 8000 := by
-  have h9 : (8000 : ℝ) ≤ Real.exp 9 := by
-    have e9 : Real.exp 9 = Real.exp 1 ^ 9 := by
-      rw [← Real.exp_nat_mul]
-      norm_num
-    rw [e9]
-    exact le_trans (by norm_num) (pow_le_pow_left₀ (by norm_num) Real.exp_one_gt_d9.le 9)
-  rw [Real.exp_neg, inv_eq_one_div]
-  exact one_div_le_one_div_of_le (by norm_num) h9
+  simpa using exp_neg_le (n := 9) (by norm_num) (by norm_num)
+
+/-- e^{−12} ≤ 1/160000. -/
+lemma exp_neg_twelve_le : Real.exp (-12) ≤ 1 / 160000 := by
+  simpa using exp_neg_le (n := 12) (by norm_num) (by norm_num)
 
 /-- The tail x ≥ 6: |1 − φ̃(x)| ≤ e^{−9}/3 by Mills' bound, every κ_j x being at least 3. -/
 lemma one_sub_phiT_le {x : ℝ} (hx : 6 ≤ x) : |1 - phiT x| ≤ Real.exp (-9) / 3 := by
@@ -209,11 +230,13 @@ lemma abs_dT_le {x : ℝ} (hx : 6 ≤ x) : |dT x| ≤ 2 * Real.exp (-9) := by
     rw [div_le_iff₀ (Real.sqrt_pos.mpr Real.pi_pos)]
     nlinarith [sqrt_pi_gt, Real.exp_pos (-9)]
 
-/-- (11) on the half-line x ≥ 0. -/
-lemma approx_nonneg (h : NodeBounds) {x : ℝ} (hx : 0 ≤ x) :
-    |Real.tanh x - phiT x| ≤ tol ∧ |d x - dT x| ≤ tol := by
+/-- The approximation on the half-line x ≥ 0: node checks on [0, 6] with interpolation slack within δ, and the
+    tails beyond 6 (at most 1/18000 and 1/3000). -/
+lemma approx_nonneg {N : ℕ} {ε₀ ε₁ δ₀ δ₁ : ℝ} (hN : 0 < N) (h : NodeBoundsAt N ε₀ ε₁)
+    (h0 : ε₀ + 41 / 20 / (8 * N ^ 2) ≤ δ₀) (h1 : ε₁ + 9 / 2 / (8 * N ^ 2) ≤ δ₁) (t0 : 1 / 18000 ≤ δ₀)
+    (t1 : 1 / 3000 ≤ δ₁) {x : ℝ} (hx : 0 ≤ x) : |Real.tanh x - phiT x| ≤ δ₀ ∧ |d x - dT x| ≤ δ₁ := by
   by_cases h6 : x ≤ 6
-  · exact ⟨tanh_near h hx h6, d_near h hx h6⟩
+  · exact ⟨tanh_near hN h h0 hx h6, d_near hN h h1 hx h6⟩
   rw [not_le] at h6
   have ht := one_sub_tanh_le x
   have ht0 := Real.tanh_lt_one x
@@ -222,11 +245,12 @@ lemma approx_nonneg (h : NodeBounds) {x : ℝ} (hx : 0 ≤ x) :
   have hdt : d x ≤ 2 * (1 - Real.tanh x) := by
     simp only [d]
     nlinarith [abs_le.mp ht1]
-  have h12 : Real.exp (-(2 * x)) ≤ Real.exp (-9) := Real.exp_le_exp.mpr (by linarith)
+  have h12 : Real.exp (-(2 * x)) ≤ Real.exp (-12) := Real.exp_le_exp.mpr (by linarith)
+  have he12 := exp_neg_twelve_le
   have h9 := exp_neg_nine_le
   have hp := abs_le.mp (one_sub_phiT_le h6.le)
   have hq := abs_le.mp (abs_dT_le h6.le)
-  constructor <;> rw [abs_le] <;> constructor <;> norm_num [tol] <;> nlinarith
+  constructor <;> rw [abs_le] <;> constructor <;> nlinarith
 
 lemma phiT_neg (x : ℝ) : phiT (-x) = -phiT x := by
   simp only [phiT, mul_neg, ErfBridge.erf_neg, Finset.sum_neg_distrib]
@@ -234,14 +258,21 @@ lemma phiT_neg (x : ℝ) : phiT (-x) = -phiT x := by
 lemma dT_neg (x : ℝ) : dT (-x) = dT x := by
   simp only [dT, neg_sq]
 
-/-- **The uniform approximation (11)**, from the node checks (12). -/
-theorem approx_bound (h : NodeBounds) : ApproxBound := by
+/-- The uniform approximation within δ₀, δ₁ from node checks on the grid j/N, with the interpolation slacks
+    41/(160N²) (tanh) and 9/(16N²) (d). -/
+theorem approx_within {N : ℕ} {ε₀ ε₁ δ₀ δ₁ : ℝ} (hN : 0 < N) (h : NodeBoundsAt N ε₀ ε₁)
+    (h0 : ε₀ + 41 / 20 / (8 * N ^ 2) ≤ δ₀) (h1 : ε₁ + 9 / 2 / (8 * N ^ 2) ≤ δ₁) (t0 : 1 / 18000 ≤ δ₀)
+    (t1 : 1 / 3000 ≤ δ₁) : ApproxWithin δ₀ δ₁ := by
   intro x
   rcases le_total 0 x with hx | hx
-  · exact approx_nonneg h hx
-  · have hn := approx_nonneg h (neg_nonneg.mpr hx)
+  · exact approx_nonneg hN h h0 h1 t0 t1 hx
+  · have hn := approx_nonneg hN h h0 h1 t0 t1 (neg_nonneg.mpr hx)
     rw [Real.tanh_neg, phiT_neg, d_neg, dT_neg, neg_sub_neg, abs_sub_comm] at hn
     exact hn
+
+/-- **The uniform approximation (11)**, from the node checks (12). -/
+theorem approx_bound (h : NodeBounds) : ApproxBound :=
+  approx_within (by norm_num) h (by norm_num [tol]) (by norm_num [tol]) (by norm_num [tol]) (by norm_num [tol])
 
 /-! ### The convolution formulas (13) -/
 

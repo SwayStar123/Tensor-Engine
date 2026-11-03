@@ -119,8 +119,7 @@ def cases(n: int, seed: int) -> list[tuple[str, str]]:
     """Per split: its instruction lists, and on n random boxes its 4-jets (pairs for plane programs) over a random
     interval and its cell enclosures by both rules on a random cell."""
     rng = random.Random(seed)
-    prog_of = {f"{name}{d}Split": prog for prog, (name, _, wide) in SPLITS.items() for d in ("", "D")
-               if d == "" or wide is not None}
+    prog_of = {f"{name}Split": prog for prog, (name, _) in SPLITS.items()}
     out = []
     for name, (_, split) in splits().items():
         (pre, pre_outs), main = split

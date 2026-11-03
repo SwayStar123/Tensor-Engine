@@ -6,9 +6,8 @@ two-point Gauss–Legendre rule on cells of [0, 8] (the values at enclosures of 
 h⁵·sup|f⁗|/4320 from a 4-jet over the cell) and its tensor product on cells of [0, 8] × [−8, 8] (four node values and
 the error hx·hy·(hx⁴·sup|f_xxxx| + hy⁴·sup|f_yyyy|)/4320 from the x- and y-jets over the cell), the flat rule beside
 both; every program split into a parameter-only prelude, evaluated once per check, and its main part; #90's chunks
-over [0, 8], split trees with claimed subtrees over the plane, and the channels' totals, plain or in mean-value form
-(the integral at the box centre plus, per wide parameter, its offset times the integral of the derivative program over
-the box). Computable only; soundness is open. -/
+over [0, 8], split trees with claimed subtrees over the plane, and the channels' totals. Computable only; soundness is
+open. -/
 
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
@@ -177,63 +176,35 @@ def chunkOk2 (sp : Split) (box : List Ival) (c : Chunk2) : Bool :=
     | none => false
   | none => false
 
+/-! ### Channels -/
+
+/-- 2·I ± 2^−32: a Gaussian expectation from its integral over the half domain, 2^−32 bounding the tail of the
+two-step integrands (envelopes 32(1 + x²) and 32(1 + x² + y²)). -/
+def gauss2 (I : Ival) : Ival := ⟨2 * I.lo - Ival.pow2 (P - 32), 2 * I.hi + Ival.pow2 (P - 32)⟩
+
+/-- #90's chunks are contiguous over [0, 8] and their claims give `total`, with the tail 2^−32. -/
+def Channel.chain4Ok (ks : List ℕ) (ch : Channel) : Bool :=
+  match chainSum ks 0 ch.chunks with
+  | some I => boxSub (I.map gauss2) ch.total
+  | none => false
+
 /-- A #90 channel over [0, 8] certified by `chunkOk1`. -/
 def Channel.Ok4 (sp : Split) (box : List Ival) (ch : Channel) : Prop :=
-  ch.chainOk sp.outs = true ∧ ∀ c ∈ ch.chunks, chunkOk1 sp box c = true
+  Channel.chain4Ok sp.outs ch = true ∧ ∀ c ∈ ch.chunks, chunkOk1 sp box c = true
 
-/-! ### Mean-value totals -/
-
-/-- 2·I ± t·2^−P: a Gaussian expectation from its integral over the half domain, t bounding the tail. -/
-def gaussT (t : ℤ) (I : Ival) : Ival := ⟨2 * I.lo - t, 2 * I.hi + t⟩
-
-/-- The tail bound 2^−32 of the two-step integrands (envelopes 32(1 + x²) and 32(1 + x² + y²)). -/
-def tail2 : ℤ := Ival.pow2 (P - 32)
-
-/-- P_k + Σ_j δ_j S_{jn+k} for the n = |P| outputs, S listing per wide parameter j its n derivative integrals. -/
-def mvSum (P S : List Ival) : List Ival → List Ival
-  | [] => P
-  | δ :: δs => List.zipWith Ival.add (mvSum P (S.drop P.length) δs) ((S.take P.length).map δ.mul)
-
-/-- The offsets δ_j = box_j − cbox_j of the wide parameters. -/
-def offsets (box cbox : List Ival) (wide : List ℕ) : List Ival :=
-  wide.map fun j => (nth Ival.zero box j).sub (nth Ival.zero cbox j)
-
-/-- gauss(P + Σ_j δ_j S_j) lies in `total`. -/
-def mvOk (box cbox : List Ival) (wide : List ℕ) (P S total : List Ival) : Bool :=
-  boxSub ((mvSum P S (offsets box cbox wide)).map (gaussT tail2)) total
-
-/-- A mean-value channel over [0, 8]: chunks at the centre box, chunks of the derivative program over the box. -/
-structure MV1 where
-  centre : List Chunk
-  deriv : List Chunk
+/-- A channel of the plane: the chunks of a split tree and enclosures of the Gaussian expectations. -/
+structure Channel2 where
+  part : Part2
   total : List Ival
 
-/-- The chunks are contiguous over [0, 8] and their claims give `total`. -/
-def MV1.chainOk (box cbox : List Ival) (wide ks dks : List ℕ) (ch : MV1) : Bool :=
-  match chainSum ks 0 ch.centre, chainSum dks 0 ch.deriv with
-  | some P, some S => mvOk box cbox wide P S ch.total
-  | _, _ => false
+/-- The chunks tile the plane and their claims give `total`. -/
+def Channel2.chainOk (ch : Channel2) : Bool :=
+  match ch.part.sum with
+  | some I => boxSub (I.map gauss2) ch.total
+  | none => false
 
-/-- A mean-value channel of the plane. -/
-structure MV2 where
-  centre : Part2
-  deriv : Part2
-  total : List Ival
-
-/-- The chunks tile the plane in both parts and their claims give `total`. -/
-def MV2.chainOk (box cbox : List Ival) (wide : List ℕ) (ch : MV2) : Bool :=
-  match ch.centre.sum, ch.deriv.sum with
-  | some P, some S => mvOk box cbox wide P S ch.total
-  | _, _ => false
-
-/-- A mean-value channel over [0, 8] is certified for its program's split sp and its derivative program's dsp. -/
-def MV1.Ok (sp dsp : Split) (box cbox : List Ival) (wide : List ℕ) (ch : MV1) : Prop :=
-  ch.chainOk box cbox wide sp.outs dsp.outs = true ∧ (∀ c ∈ ch.centre, chunkOk1 sp cbox c = true) ∧
-    ∀ c ∈ ch.deriv, chunkOk1 dsp box c = true
-
-/-- A mean-value channel of the plane is certified. -/
-def MV2.Ok (sp dsp : Split) (box cbox : List Ival) (wide : List ℕ) (ch : MV2) : Prop :=
-  ch.chainOk box cbox wide = true ∧ (∀ c ∈ ch.centre.chunks, chunkOk2 sp cbox c = true) ∧
-    ∀ c ∈ ch.deriv.chunks, chunkOk2 dsp box c = true
+/-- A channel of the plane is certified by `chunkOk2`. -/
+def Channel2.Ok (sp : Split) (box : List Ival) (ch : Channel2) : Prop :=
+  ch.chainOk = true ∧ ∀ c ∈ ch.part.chunks, chunkOk2 sp box c = true
 
 end TensorEngine.LearningRateTransfer.Instance.TwoStep.Check

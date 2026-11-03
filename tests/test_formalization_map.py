@@ -95,7 +95,8 @@ def test_every_lean_file_has_an_area():
              "TensorEngine.Proofs.Sched3.LowerTail"}
     # the non-default TwoStepCert library (imported by no area until its certificate lands)
     known |= {f"TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.{m}"
-              for m in ("Quadrature", "Tilt", "Ledger", "Check.Jet4", "Check.Quad4", "Check.Programs")}
+              for m in ("Quadrature", "Tilt", "Ledger", "Approx", "Check.Jet4", "Check.Quad4", "Check.Programs",
+                        "Check.Nodes")}
     assert set(unattributed) <= known, unattributed
     assert areas["TensorEngine.Proofs.SchedulesNoise"] == "Schedules"
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"

@@ -1,9 +1,9 @@
 """The two-step certificate generator (tools/order_one_cert/two_step.py) encloses the true moments: every enclosure of
 the shipped run contains the float oracle's value (tools/order_one_cert/two_step_reference.py, Gauss-Hermite
 quadrature of the integrals as defined in TwoStep.lean), at both ends of each check and the midpoint of J, and every
-gate passes; the forward- and reverse-mode derivative programs compute the parameter derivatives, the 4-jets the Taylor
-coefficients, the prelude split changes no enclosure, the Lean splits are the channels', and Check/Programs.lean is
-current. The shipped run takes about 1 minute."""
+gate passes with the output margin; the node checks behind the mixture tolerances pass; the 4-jets are the Taylor
+coefficients, the prelude split changes no enclosure, the Lean splits are the channels', and Check/Programs.lean and
+Check/Nodes.lean are current. The shipped run takes about 20 seconds."""
 from fractions import Fraction
 
 import mpmath
@@ -12,8 +12,7 @@ import pytest
 from tools.order_one_cert import dyadic as dy
 from tools.order_one_cert import two_step as ts
 from tools.order_one_cert import two_step_cert as cert
-from tools.order_one_cert.program import ALL_PROGRAMS as PROGRAMS, adjoint_prog, deriv_prog, eval_ival, eval_jet4, \
-    eval_jxy, hoist
+from tools.order_one_cert.program import ALL_PROGRAMS as PROGRAMS, eval_ival, eval_jet4, eval_jxy, hoist
 from tools.order_one_cert.two_step_reference import moments
 
 ORACLE = {"v0": "sigmaSq"}
@@ -39,7 +38,18 @@ def test_every_gate_passes(run):
     bs, checks, ok = run
     assert ts.k_gates(bs.K) == {"K bracket": True, "1/K inside J": True}
     assert {ch.name: [k for k, v in ch.gates.items() if not v] for ch in checks} == {n: [] for n in ts.CHECKS}
+    assert all(ts.margin(ch.name, ch.m["f2"]) >= ts.MARGIN for ch in checks)
     assert ok
+
+
+def test_node_checks_pass():
+    """The Python mirror of `fineNodeOk` passes at every node Check/Nodes.lean checks (49 blocks of 16), and the
+    tolerances cover the node tolerances plus the interpolation slacks and the tails; looser node tolerances are
+    needed for no node (a node check that cannot fail is no check: halving the d tolerance fails some)."""
+    assert ts.node_slack_ok()
+    assert all(ts.node_ok(j) for j in range(-(-ts.NODES // 16) * 16))
+    tight = (ts.NODE_TOL[0], ts.NODE_TOL[1] / 2)
+    assert not all(ts.node_ok(j, tight) for j in range(ts.NODES))
 
 
 @pytest.mark.parametrize("name", list(ts.CHECKS))
@@ -61,42 +71,18 @@ FIN = FIRST + [F(15, 100), F(1, 10), F(1, 2), F(-5, 100), F(8, 100)]  # k₀, k_
 VAR = [F(-7, 10), F(3, 10)]
 
 
-CASES = [("rowProg", ts.ROW_WIDE, ROW), ("colProg", ts.COL_WIDE, COL + [F(3, 10)]),
-         ("finProg", ts.FIN_WIDE, FIN + [F(3, 10)])]
-mid = lambda i: (i.lo + i.hi) / 2 / (1 << dy.P)
+CASES = [("rowProg", ROW), ("colProg", COL + [F(3, 10)]), ("finProg", FIN + [F(3, 10)])]
 
 
-@pytest.mark.parametrize("prog,wide,params", CASES)
-@pytest.mark.parametrize("mode", [deriv_prog, adjoint_prog])
-@pytest.mark.parametrize("x", VAR)
-def test_derivative_programs_are_the_parameter_derivatives(prog, wide, params, mode, x):
-    """Both derivative programs agree with central differences of the program in each wide parameter. The points are
-    arbitrary (a derivative check, not moments); the tolerance covers the truncation h²·max|f‴|/6 at h = 2^-12 (|f‴| of
-    order 10)."""
-    p = PROGRAMS[prog]
-    dp = mode(p, wide)
-    box, xi = [dy.rat(c) for c in params], dy.rat(x)
-    got = [mid(v) for v in eval_ival(dp, box, xi)]
-    h = Fraction(1, 1 << 12)
-    n = len(p[1])
-    for j, i in enumerate(wide):
-        up = eval_ival(p, box[:i] + [dy.rat(params[i] + h)] + box[i + 1:], xi)
-        dn = eval_ival(p, box[:i] + [dy.rat(params[i] - h)] + box[i + 1:], xi)
-        for k in range(n):
-            fd = (mid(up[k]) - mid(dn[k])) / (2 * float(h))
-            assert abs(fd - got[j * n + k]) < 1e-6, (prog, mode.__name__, i, k, fd, got[j * n + k])
-
-
-@pytest.mark.parametrize("prog,wide,params", CASES)
-def test_prelude_split_is_exact(prog, wide, params):
+@pytest.mark.parametrize("prog,params", CASES)
+def test_prelude_split_is_exact(prog, params):
     """The prelude and main parts give bit for bit the program's interval enclosures, on a box with widths."""
     fixed = len(params) - (prog != "rowProg")
     box = [dy.Ival(dy.rat(c).lo - (1 << 50), dy.rat(c).hi + (1 << 52)) for c in params]
-    for p in (PROGRAMS[prog], deriv_prog(PROGRAMS[prog], wide)):
-        pre, main = hoist(p, fixed)
-        mbox = eval_ival(pre, box[:fixed], dy.ZERO)
-        for x in VAR:
-            assert eval_ival(main, mbox + box[fixed:], dy.rat(x)) == eval_ival(p, box, dy.rat(x))
+    pre, main = hoist(PROGRAMS[prog], fixed)
+    mbox = eval_ival(pre, box[:fixed], dy.ZERO)
+    for x in VAR:
+        assert eval_ival(main, mbox + box[fixed:], dy.rat(x)) == eval_ival(PROGRAMS[prog], box, dy.rat(x))
 
 
 def mp_outs(prog, params: list, x) -> list:
@@ -119,9 +105,9 @@ def mp_outs(prog, params: list, x) -> list:
     return [slots[k] for k in prog[1]]
 
 
-@pytest.mark.parametrize("prog,wide,params", CASES)
+@pytest.mark.parametrize("prog,params", CASES)
 @pytest.mark.parametrize("x", VAR)
-def test_jets_are_the_taylor_coefficients(prog, wide, params, x):
+def test_jets_are_the_taylor_coefficients(prog, params, x):
     """At a point, every 4-jet coefficient c₀ … c₄ encloses f⁽ᵏ⁾/k! of the program evaluated in mpmath (40 digits,
     `mpmath.taylor`) with half-width below 1e-12, so a wrong rule constant fails; and the x-jet of the jet pair is the
     4-jet with y boxed, its y-jet the 4-jet in y likewise."""
@@ -146,13 +132,14 @@ def test_jets_are_the_taylor_coefficients(prog, wide, params, x):
 
 
 def test_splits_are_the_channels(run):
-    """`two_step_cert.SPLITS` gives every shipped channel its own splits (fixed = its box length, its wide set)."""
+    """`two_step_cert.SPLITS` gives every shipped channel its own split (fixed = its box length)."""
     bs, checks, _ = run
     sp = cert.splits()
     for ch in cert.channels(bs, checks):
-        assert tuple(sp[n][1] for n in cert.split_names(ch)) == ts.splits_of(ch), ch.name
+        assert sp[cert.split_name(ch)][1] == ts.split_of(ch), ch.name
 
 
-def test_programs_file_is_current():
-    """formal/.../Instance/TwoStep/Check/Programs.lean is what `two_step_cert --programs` emits."""
-    assert (cert.ROOT / "Check/Programs.lean").read_text(encoding="utf-8") == cert.programs_file()
+@pytest.mark.parametrize("path", list(cert.COMMITTED))
+def test_committed_files_are_current(path):
+    """formal/.../Instance/TwoStep/Check/{Programs,Nodes}.lean are what `two_step_cert --programs` emits."""
+    assert (cert.ROOT / path).read_text(encoding="utf-8") == cert.COMMITTED[path]()

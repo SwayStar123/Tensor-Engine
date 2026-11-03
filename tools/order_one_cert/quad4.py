@@ -205,14 +205,6 @@ def refine(root: tuple, cell_of, limits: list) -> tuple[dict, dict]:
     return {r: (rule[r], cl.flat if rule[r] else cl.gauss) for r, cl in leaves.items()}, splits
 
 
-def project(cl: Cell, weights) -> Cell:
-    """The cell with its per-output half-widths e replaced by the constrained combinations W·e (W = None: e)."""
-    if weights is None:
-        return cl
-    w = lambda e: None if e is None else [sum(c * x for c, x in zip(row, e)) for row in weights]
-    return cl._replace(ex=w(cl.ex), ey=w(cl.ey), ef=w(cl.ef))
-
-
 def limits_of(budgets) -> list[float]:
     """Half-width limits (units 2^-P) of the half-domain sums, from the budgets of the doubled totals."""
     return [float(bg) * (1 << dy.P) / 2 for bg in budgets]
@@ -231,13 +223,12 @@ def cell1_cost(main, flat: bool) -> Fraction:
     return len(main[0]) * (PT_COST if flat else 2 * PT_COST + J4_COST)
 
 
-def part1(name: str, split, box, budgets, weights=None) -> list[Chunk]:
-    """The chunks of ∫₀⁸ (all outputs at once), split = (prelude, main), with the half-widths W·e within the
-    budgets (`project`)."""
+def part1(name: str, split, box, budgets) -> list[Chunk]:
+    """The chunks of ∫₀⁸ (all outputs at once), split = (prelude, main), with the half-widths within the budgets."""
     main, mbox = split[1], prelude(split, box)
     if mbox is None:
         raise ValueError(f"{name}: the prelude is refused")
-    leaves, _ = refine(X_ROOT, lambda r: project(eval_cell1(main, mbox, *r), weights), limits_of(budgets))
+    leaves, _ = refine(X_ROOT, lambda r: eval_cell1(main, mbox, *r), limits_of(budgets))
     if any(flat is None for flat, _ in leaves.values()):
         raise ValueError(f"{name}: a cell is refused by both rules")
     cells = sorted((a, b, leaves[(a, b)][0]) for a, b in leaves)
@@ -309,12 +300,12 @@ def chunks_of(node: Node) -> list[Node]:
     return [node] if node.claim is not None else [x for k in node.kids for x in chunks_of(k)]
 
 
-def part2(name: str, split, box, budgets, weights=None) -> Node:
-    """The split tree of ∫∫ over [0, 8] × [−8, 8] (all outputs at once), the half-widths W·e within the budgets."""
+def part2(name: str, split, box, budgets) -> Node:
+    """The split tree of ∫∫ over [0, 8] × [−8, 8] (all outputs at once), the half-widths within the budgets."""
     main, mbox = split[1], prelude(split, box)
     if mbox is None:
         raise ValueError(f"{name}: the prelude is refused")
-    leaves, splits = refine(ROOT, lambda r: project(eval_cell2(main, mbox, *r), weights), limits_of(budgets))
+    leaves, splits = refine(ROOT, lambda r: eval_cell2(main, mbox, *r), limits_of(budgets))
     if any(flat is None for flat, _ in leaves.values()):
         raise ValueError(f"{name}: a cell is refused by both rules")
     return build_tree(ROOT, splits, leaves, lambda flat: cell2_cost(main, flat))[0]
