@@ -1,5 +1,5 @@
 /- p7c §8: the Gaussian-reflection coefficient bound for pseudo-Lipschitz tests, ‖c‖ ≤ K (1 + 2τ)^e E(1 + ‖g‖)^(e+2)
-   when ‖A g‖ ≤ τ ‖g‖, and the square-root coupling bound |(√V g)_i| ≤ √(V_ii) ‖g‖. -/
+   when ‖A g‖ ≤ τ ‖g‖, and the square-root coupling bound ‖√V g‖ ≤ √(tr V) ‖g‖. -/
 import TensorEngine.Proofs.VardimReal.IdentifyLemmas
 
 noncomputable section
@@ -66,8 +66,7 @@ end TensorEngine.VardimReal.Identify
 
 namespace TensorEngine.VardimReal
 
-/-- A coordinate of the square-root coupling is at most √(V_ii) ‖g‖. -/
-theorem abs_sqrt_apply_le {m : ℕ} {V : Matrix (Fin m) (Fin m) ℝ} (hV : V.PosSemidef)
+private theorem abs_sqrt_apply_le {m : ℕ} {V : Matrix (Fin m) (Fin m) ℝ} (hV : V.PosSemidef)
     (g : EuclideanSpace ℝ (Fin m)) (i : Fin m) :
     |Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt V) g i| ≤ Real.sqrt (V i i) * ‖g‖ := by
   have hsym : (CFC.sqrt V).IsHermitian := (CFC.sqrt_nonneg V).isSelfAdjoint
@@ -84,7 +83,20 @@ theorem abs_sqrt_apply_le {m : ℕ} {V : Matrix (Fin m) (Fin m) ℝ} (hV : V.Pos
   convert h using 2
   simp [Matrix.ofLp_toEuclideanCLM, Matrix.mulVec, dotProduct, PiLp.inner_apply, mul_comm]
 
+/-- The square-root coupling is bounded by the square root of the trace. -/
+theorem norm_sqrt_apply_le {m : ℕ} {V : Matrix (Fin m) (Fin m) ℝ} (hV : V.PosSemidef)
+    (g : EuclideanSpace ℝ (Fin m)) :
+    ‖Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt V) g‖ ≤ Real.sqrt (∑ i, V i i) * ‖g‖ := by
+  rw [EuclideanSpace.norm_eq, ← Real.sqrt_sq (norm_nonneg g),
+    ← Real.sqrt_mul (sum_nonneg fun i _ => hV.diag_nonneg)]
+  refine Real.sqrt_le_sqrt ?_
+  rw [sum_mul]
+  refine sum_le_sum fun i _ => ?_
+  have h := pow_le_pow_left₀ (abs_nonneg _) (abs_sqrt_apply_le hV g i) 2
+  rw [sq_abs, mul_pow, Real.sq_sqrt hV.diag_nonneg] at h
+  rwa [Real.norm_eq_abs, sq_abs]
+
 #print axioms Identify.gaussian_covariance_solution_pl
-#print axioms abs_sqrt_apply_le
+#print axioms norm_sqrt_apply_le
 
 end TensorEngine.VardimReal

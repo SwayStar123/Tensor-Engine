@@ -893,7 +893,7 @@ private theorem feedbackSpec_energy_limit (ρ : Bool → ℝ) (hρ : ∀ c, 0 < 
     simp [Stage.expect, Stage.input, Spec.rowInput, Spec.sameClass, Spec.hatScale, Spec.inputClass, S, Spec.freeze,
       feedbackSpec, sq]
   have hmp := measurePreserving_eval_multivariateGaussian (μ := 0) (i := 2)
-    (S.stage_posSemidef ρ ((feedbackSpec_feedback 3).freeze _) hρ (k := 3) le_rfl)
+    (S.stage_posSemidef ρ ((feedbackSpec_feedback 3).freeze _).toPL hρ (k := 3) le_rfl)
   have hm := integral_map (μ := multivariateGaussian 0 ((S.stage ρ 3).hatCov 3)) hmp.measurable.aemeasurable
     (f := fun x : ℝ => x ^ 2) (continuous_pow 2).aestronglyMeasurable
   simp only [hmp.map_eq, WithLp.ofLp_zero, Pi.zero_apply] at hm

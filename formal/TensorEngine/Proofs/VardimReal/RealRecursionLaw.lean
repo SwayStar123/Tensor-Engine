@@ -73,7 +73,7 @@ lemma Spec.cov_eq {T m i j : ℕ} (hmT : m < T) (hi : i ≤ m) (hj : j ≤ m) (h
   rw [S.stage_cov_of_le ρ (k := m + 1) hmT (by omega) (by omega)]
   simp only [Spec.stage, Stage.step, Stage.input, hc, ite_true, Stage.expect, hX i hi, hX j hj]
 
-theorem Spec.stage_posSemidef {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (hρ : ∀ c, 0 < ρ c)
+theorem Spec.stage_posSemidef {T : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
     {k : ℕ} (hk : k ≤ T) : ((S.stage ρ k).hatCov k).PosSemidef := by
   induction k using Nat.strong_induction_on with
   | _ k ih =>
@@ -88,9 +88,9 @@ theorem Spec.stage_posSemidef {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (
       set X : ℕ → EuclideanSpace ℝ (Fin k) → ℝ := fun i h =>
         S.rowInput (S.row (S.stage ρ (k + 1)).coef (padHats h) i) i with hX
       have hmem : ∀ i ≤ k, Continuous (X i) ∧ MemLp (X i) 2 μ := fun i hi => by
-        obtain ⟨K, hK, hX⟩ := S.exists_prefixLip_rowInput P (S.stage ρ (k + 1)).coef (k := i) (i := i)
+        obtain ⟨K, e, hX⟩ := S.exists_prefixPL_rowInput P (S.stage ρ (k + 1)).coef (k := i) (i := i)
           (by omega) le_rfl (by omega)
-        exact ⟨hX.continuous hK k, hX.memLp_gaussian hK μ⟩
+        exact ⟨hX.continuous k, hX.memLp_gaussian μ⟩
       have hmarg : ∀ i j m, i ≤ m → j ≤ m → m ≤ k →
           (S.stage ρ m).expect m (fun h => S.rowInput (S.row (S.stage ρ (k + 1)).coef h i) i *
             S.rowInput (S.row (S.stage ρ (k + 1)).coef h j) j) = ∫ h, X i h * X j h ∂μ := by
@@ -108,9 +108,9 @@ theorem Spec.stage_posSemidef {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (
           rw [hrow i hi, hrow j hj]
         · have hc : ∀ i ≤ m, Continuous fun h : EuclideanSpace ℝ (Fin m) =>
               S.rowInput (S.row (S.stage ρ (k + 1)).coef (padHats h) i) i := fun i hi => by
-            obtain ⟨K, hK, hX⟩ := S.exists_prefixLip_rowInput P (S.stage ρ (k + 1)).coef (k := i)
+            obtain ⟨K, e, hX⟩ := S.exists_prefixPL_rowInput P (S.stage ρ (k + 1)).coef (k := i)
               (i := i) (by omega) le_rfl (by omega)
-            exact hX.continuous hK m
+            exact hX.continuous m
           exact ((hc i hi).mul (hc j hj)).aestronglyMeasurable
       have hentry : (S.stage ρ (k + 1)).hatCov (k + 1) = Matrix.of fun i j : Fin (k + 1) =>
           if (S.mat i, S.tr i) = (S.mat j, S.tr j) then
@@ -131,7 +131,7 @@ theorem Spec.stage_posSemidef {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (
         fun i j => (hmem i (by omega)).2.integrable_mul (hmem j (by omega)).2
 
 /-- The first k hats of stage T have the law of stage k's hats. -/
-theorem Spec.expect_stage_of_le {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (hρ : ∀ c, 0 < ρ c)
+theorem Spec.expect_stage_of_le {T : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
     {k : ℕ} (hk : k ≤ T) (f : (ℕ → ℝ) → ℝ) (hf : ∀ h h', (∀ i < k, h i = h' i) → f h = f h')
     (hm : AEStronglyMeasurable (fun h : EuclideanSpace ℝ (Fin k) => f (padHats h))
       (multivariateGaussian 0 ((S.stage ρ k).hatCov k))) :

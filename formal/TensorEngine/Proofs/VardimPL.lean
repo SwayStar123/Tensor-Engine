@@ -1,5 +1,6 @@
 /- Width-uniform all-order moments of pseudo-Lipschitz moment-free programs on the shipped evaluator (p7c round C). -/
 import TensorEngine.Generated.VardimPL
+import TensorEngine.Proofs.VardimPL.LawStability
 import TensorEngine.Proofs.VardimPL.Moments
 import TensorEngine.Proofs.VardimPL.Truncation
 import TensorEngine.Proofs.VardimPL.MasterWitness

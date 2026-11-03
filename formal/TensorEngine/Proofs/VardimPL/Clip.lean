@@ -75,16 +75,6 @@ theorem clipped_bias {K : ℝ} (hK : 0 ≤ K) (k : ℕ) :
   rw [clip_zero hK]
   rfl
 
-/-- A Lipschitz program is pseudo-Lipschitz of degree zero; the `ℓ¹` gap costs a factor `T` in the sup norm. -/
-theorem LipschitzProgram.toPL (P : LipschitzProgram S T L) : PLProgram S T (L * T) 0 := by
-  refine ⟨mul_nonneg P.L_nonneg T.cast_nonneg, P.momentFree, fun k hk u v => ?_⟩
-  have hs : ∑ j, |u j - v j| ≤ T * ‖u - v‖ :=
-    (Limits.sum_abs_comp_le id u v).trans (by gcongr)
-  have := P.L_nonneg
-  calc _ ≤ L * ∑ j, |u j - v j| := P.lipschitz k hk u v
-    _ ≤ L * (T * ‖u - v‖) := by gcongr
-    _ = _ := by ring
-
 /-- Degree-zero PL (sup-norm gap) is `ℓ¹`-Lipschitz with the same constant. -/
 theorem PLProgram.toLipschitz (P : PLProgram S T L 0) : LipschitzProgram S T L :=
   ⟨P.L_nonneg, P.momentFree, fun k hk u v => by
@@ -596,7 +586,6 @@ theorem prefix_clipping_error_from_predecessor_moments (P : PLProgram S T L p) {
 #print axioms PLProgram.clipped
 #print axioms PLProgram.toLipschitz
 #print axioms clipped_bias
-#print axioms LipschitzProgram.toPL
 #print axioms PLProgram.continuous
 #print axioms PLProgram.clip_defect_le
 #print axioms PLProgram.clipGap_le

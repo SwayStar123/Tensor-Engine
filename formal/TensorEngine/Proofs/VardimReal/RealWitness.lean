@@ -92,7 +92,7 @@ theorem tanh_stage_one_hatCov (hρ : ∀ c, 0 < ρ c) :
 theorem tanh_expect_one (hρ : ∀ c, 0 < ρ c) (g : ℝ → ℝ) (hg : Continuous g) :
     (tanhSpec.stage ρ 1).expect 1 (fun h => g (h 0)) =
       ∫ x, g x ∂gaussianReal 0 (Real.tanh 1 ^ 2).toNNReal := by
-  have hS := tanhSpec.stage_posSemidef ρ tanh_lipschitzProgram hρ (k := 1) (by norm_num)
+  have hS := tanhSpec.stage_posSemidef ρ tanh_lipschitzProgram.toPL hρ (k := 1) (by norm_num)
   rw [tanh_stage_one_hatCov ρ hρ] at hS
   have hmp := measurePreserving_eval_multivariateGaussian (μ := 0) hS (i := 0)
   simp only [Stage.expect, padHats, tanh_stage_one_hatCov ρ hρ, zero_lt_one, dite_true]
@@ -144,7 +144,7 @@ theorem tanh_realLimit (hρ : ∀ c, 0 < ρ c) :
     simp [Spec.outputClass, tanhSpec]
     rfl
   have hmp := measurePreserving_eval_multivariateGaussian (μ := 0) (i := 1)
-    (tanhSpec.stage_posSemidef ρ tanh_lipschitzProgram hρ (k := 2) le_rfl)
+    (tanhSpec.stage_posSemidef ρ tanh_lipschitzProgram.toPL hρ (k := 2) le_rfl)
   have hg : Continuous fun x : ℝ => x + (tanhSpec.stage ρ 1).coefVec tanhSpec ρ 1 0 * Real.tanh 1 := by fun_prop
   have hm := integral_map (μ := multivariateGaussian 0 ((tanhSpec.stage ρ 2).hatCov 2))
     hmp.measurable.aemeasurable hg.aestronglyMeasurable

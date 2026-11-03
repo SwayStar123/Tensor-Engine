@@ -1351,8 +1351,9 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   `real_ratio_limit_exists` (limit of the commensurate limits at rational profiles, via `VardimReal.Bridge`; the
   pad/crop coupling bounds the degree-1 test by deterministic energies on the operator event, and exchangeable deletion
   gives E[error·1_G] = O(√δ)); `RealBridge` (each commensurate limit is the recursion at its profile s_j/D_j, no rank
-  condition); `RealContinuity` (ρ ↦ E ψ(Z_ρ) continuous, singular covariances included, rows L²-continuous and
-  `L2Tendsto.integral_pseudoLipschitz` for the test); shared layers `RealRecursionLaw`, `RealRecursionStep`, `RealRowLip`.
+  condition); `VardimPL.LawStability` (ρ ↦ E ψ(Z_ρ) continuous for pseudo-Lipschitz programs and tests, singular
+  covariances included: rows L²-continuous under dominated couplings, `L2Tendsto.comp_pl` for the test); shared layers
+  `RealRecursionLaw`, `RealRecursionStep`, `RealRowLip`.
 - **Proved in Lean:** `VardimReal.netsor_plus_master_vardim_real_pl` (claim `cdc_plus_master_real_ratios`, `Plus`):
   causal scalar moments with `FeedbackProgram` feedback (inputs `InputFeedback`: ℓ¹-Lipschitz in the history with
   constant affine in the moments; moment maps `MomentFeedback`: jointly degree-1 pseudo-Lipschitz), degree-1 test, no

@@ -34,7 +34,7 @@ theorem Stage.input_eq (st : Stage) {k i : ℕ} (hik : i ≤ k) (h : ℕ → ℝ
   Spec.rowInput_row_of_le S _ h hik
 
 /-- The stage-k hat covariance: t_i E_k[X_i X_l] within a class, 0 across classes. -/
-theorem Spec.stage_cov_eq {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (hρ : ∀ c, 0 < ρ c) {k : ℕ}
+theorem Spec.stage_cov_eq {T : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p) (hρ : ∀ c, 0 < ρ c) {k : ℕ}
     (hk : k ≤ T) {i l : ℕ} (hi : i < k) (hl : l < k) :
     (S.stage ρ k).cov i l = if S.sameClass i l then S.hatScale ρ i * (S.stage ρ k).expect k
       (fun h => (S.stage ρ k).input S k i h * (S.stage ρ k).input S k l h) else 0 := by
@@ -45,8 +45,8 @@ theorem Spec.stage_cov_eq {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) (hρ 
   have hc : ∀ {j}, j ≤ m → j < k →
       Continuous fun v : EuclideanSpace ℝ (Fin m) => S.rowInput (S.row a (padHats v) j) j :=
     fun {j} hjm hjk => by
-      obtain ⟨K, hK, hX⟩ := S.exists_prefixLip_rowInput P a (k := j) (i := j) (by omega) le_rfl (by omega)
-      exact hX.continuous hK m
+      obtain ⟨K, e, hX⟩ := S.exists_prefixPL_rowInput P a (k := j) (i := j) (by omega) le_rfl (by omega)
+      exact hX.continuous m
   rw [S.expect_stage_of_le ρ (P.mono hk) hρ (k := m) (by omega)]
   · intro h h' hh
     have hrow : ∀ {j}, j ≤ m → S.row a h j = S.row a h' j := fun hj =>

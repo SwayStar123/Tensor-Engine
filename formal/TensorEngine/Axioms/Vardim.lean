@@ -113,10 +113,10 @@ namespace TensorEngine
 #print axioms VardimReal.momentFeedback_coord_sq
 #print axioms VardimReal.momentFeedback_centred_sq
 #print axioms VardimReal.momentFeedback_sum_sq
-#print axioms VardimReal.L2Tendsto.integral_pseudoLipschitz
+#print axioms VardimReal.L2Tendsto.comp_pl
 #print axioms VardimReal.Spec.profileLimit_eq_realLimit
 #print axioms VardimReal.integral_canonicalClassRow_eq_realLimit
-#print axioms VardimReal.Spec.realLimit_continuousAt
+#print axioms VardimReal.Spec.realLimit_pl_continuousAt
 #print axioms VardimReal.Spec.realLimit_smul
 #print axioms VardimReal.Spec.stage_posSemidef
 #print axioms VardimReal.Spec.coef_normal
