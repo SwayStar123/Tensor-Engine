@@ -55,24 +55,24 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 8%** (21168 of 255355 lines); **claim-count share: 23%** (189 of 839 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 12%** (29574 of 255355 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 20%; 20% including TP. Generated Lean is not counted in those hand-written shares: 33784 lines, of which 19822 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 8%** (21168 of 265084 lines); **claim-count share: 23%** (189 of 839 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 11%** (29574 of 265084 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 19%; 19% including TP. Generated Lean is not counted in those hand-written shares: 33779 lines, of which 19822 are verified by a certificate bridge.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 21168 | 8.3% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 21168 | 8.0% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 0 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 29574 | 11.6% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 29574 | 11.2% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 62 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 248 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
-| cited | 19321 | 7.6% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 63927 | 25.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 118528 | 46.4% | none (research) |
-| unreached | 2527 | 1.0% | none (no root uses it) |
+| cited | 19321 | 7.3% | cited in `used_by` only (no code reads it; at best a numeric test) |
+| extra | 80774 | 30.5% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 111704 | 42.1% | none (research) |
+| unreached | 2233 | 0.8% | none (no root uses it) |
 
 ### Per area
 
@@ -81,7 +81,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |
 |---|---:|---:|---|---:|---|---:|
 | Programs | 48621 | 1% | research | 0 / 35 | - | 766 (0) |
-| LrTransfer | 20658 | 0% | research | 0 / 8 | - | 158 (0) |
+| LrTransfer | 30387 | 0% | extra | 0 / 8 | - | 153 (0) |
 | Blocks | 20159 | 0% | extra | 0 / 44 | - | 623 (0) |
 | RuleCheck | 14477 | 90% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11532 | 0% | extra | 0 / 22 | - | 359 (0) |
@@ -206,7 +206,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedAttention | 6 / 13 | 0 / 66 |
 | TrainedStack | 7 / 22 | 0 / 133 |
 
-320 of 2653 theorem roots.
+320 of 2654 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 

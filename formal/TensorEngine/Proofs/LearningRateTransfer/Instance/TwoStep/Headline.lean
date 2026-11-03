@@ -1,6 +1,5 @@
 /- The two-step order-one displacement, unconditional: `tanh_two_step_order_one_displacement_of_bounds` on the
    certificate's bounds, which `two_step_bounds` checks in Lean. -/
-import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferTwoStep
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Final
 
 open MeasureTheory Set Filter Topology

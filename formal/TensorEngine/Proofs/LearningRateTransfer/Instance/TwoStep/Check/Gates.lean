@@ -1,7 +1,6 @@
+import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferTwoStep
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Bridge
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Regular
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Gates
-import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferTwoStep
 
 /-! The gates of the two-step certificate: the interval formulas of `tools/order_one_cert/two_step.py`'s `base`,
 `k_gates` and `run_check` (every moment from its channel totals and the ledgers `ledger_value`, `row_ledger`,
