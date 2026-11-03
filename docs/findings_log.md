@@ -5,13 +5,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-02 — SP's one-step argmin collapse depends on the selection
 
-Contradicts Hayou's `thm:std-noHP` (`docs/papers/mup_lr_proof.md:96`: SP, every one-step argmin on [0, η̄] →P 0).
-On the executed linear SP network with all three groups trained at one lr (single input, target −1, [0, 2]),
+Contradicts Hayou's `thm:std-noHP` (`docs/papers/mup_lr_proof.md:96`: SP, every one-step argmin on [0, η̄] →P 0) with
+its footnote's extension to trainable W_0, V (`mup_lr_proof.md:9`); with frozen endpoints at L = 1 the output is
+linear in η and the theorem holds. On the executed linear SP network with all three groups trained at one lr (single input, target −1, [0, 2]),
 `SP.gaussian_sp_argmin_selection_contrast` (Lean) proves the smallest measurable argmin →P 0 (P(> 1/n) → 0) while
-the largest stays ≥ 1/100 with probability ≥ P(N(0,1) ∈ [1.5, 2])/2 ≈ 0.02, so it does not →P 0. Likely cause: SP's
-one-step output polynomial has Θ(n) coefficients beyond degree 1 (§9a item 4 there: `lemma:sp_convergence`'s
-hypothesis (2) fails), which gives a second O(1) zero; training the endpoints is what makes this L = 1 witness a
-cubic. The same mechanism suggests the paper's own frozen-endpoint setting fails at L = 2 (heuristic, not proved).
+the largest stays ≥ 1/100 with probability ≥ P(N(0,1) ∈ [1.5, 2])/2 ≈ 0.02, so it does not →P 0. Cause: training the
+endpoints makes this L = 1 output a cubic whose degree-2 coefficient is Θ(n) (proved for the witness,
+`coefficient_bounds`: [0.9n, 4n]; `lemma:sp_convergence`'s hypothesis (2) fails, §9a item 4 there), which gives a
+second O(1) zero. The same mechanism suggests the paper's own frozen-endpoint setting fails at L = 2 (heuristic, not proved).
 Bounds hold only for n ≥ 10⁶ (`coefficient_bounds`).
 
 ## 2026-11-01 — KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does
