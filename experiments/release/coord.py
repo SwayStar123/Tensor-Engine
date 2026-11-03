@@ -11,7 +11,8 @@ import torch
 from tensor_engine import Mono
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (HeldSelection, UnsupportedMeasurementError, _change, _ModuleRecorder,
-                                    _node_positions, _recorded_values, _rms, _structural_position, compare)
+                                    _node_positions, _ratios, _recorded_values, _rms, _structural_position,
+                                    compare)
 
 from .arms import _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
@@ -174,11 +175,18 @@ def measure(model, groups, tokens, steps, stacks, positions):
     return values
 
 
+def _evaluable(exponent, ratios):
+    try:
+        return all(math.isfinite(exponent.value(_ratios("width", ratio))) for ratio in ratios)
+    except OverflowError:
+        return False
+
+
 def criteria(arm, derivation, widths, rms):
     """One row per measured quantity: the derived width exponent (forward: `Derivation.forward`, delta: the one-step
     `Derivation.delta`), the measured slope (`validate.compare`), and whether they agree within SLOPE_TOLERANCE. The
     delta measured is the cumulative change after ``--steps`` steps, compared with the one-step prediction. A quantity
-    without a single derived exponent (missing, an Envelope, Undetermined, non-finite) is undetermined: it does not
+    without a single derived exponent (missing, an Envelope, Undetermined, not finitely evaluable) is undetermined: it does not
     pass, and its measured slope is still reported (None only where the RMS is zero)."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
@@ -186,7 +194,10 @@ def criteria(arm, derivation, widths, rms):
     reasons = {}
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
-        if isinstance(exponent, Mono):
+        if isinstance(exponent, Mono) and not _evaluable(exponent, ratios):
+            reasons[quantity, name] = (f"the derivation's {quantity} exponent {exponent} has no finite value at the "
+                                       "measured widths (an unconverged evaluation; see the arm's issues)")
+        elif isinstance(exponent, Mono):
             for ratio, width in zip(ratios, widths):
                 data[ratio][quantity, name] = rms[width][quantity, name]
         else:

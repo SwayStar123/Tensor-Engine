@@ -13,7 +13,7 @@ from experiments.models.deepseek import DeepSeekV41, Dims, MoE, STREAMS
 from experiments.release import arms, check_env, collect, coord, sweep
 from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
-from tensor_engine import ADAM, SGD
+from tensor_engine import ADAM, SGD, Mono
 from tensor_engine.validate import Check
 
 
@@ -224,6 +224,20 @@ def test_coord_fails_an_undetermined_prediction(tmp_path):
     assert row["undetermined"] == "the derivation's delta exponent is None" and row["predicted"] is None
     assert math.isfinite(row["measured"])    # only the comparison is impossible
     assert row["passed"] is False and result["passed"] is False and code == 1
+
+
+def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():
+    """An unconverged evaluation (DeepSeek's SP stream sweep) leaves exponents like n^119205: undetermined, not a crash;
+    the other quantities are still compared."""
+    traced, derivation = predicted(coord._config(_coord_args(), "llama", "sp", 128, 1, [128, 256, 512]))
+    logits = traced.graph.loss_inputs[0].name
+    derivation.delta[logits] = Mono.of(width=119205)    # evaluated afresh per call: no cached state is touched
+    keys = [(quantity, name) for quantity in ("forward", "delta") for name in ("blocks.stream", logits)]
+    rms = {width: {key: float(width) for key in keys} for width in (128, 256, 512)}
+    rows = {(row["quantity"], row["tensor"]): row for row in coord.criteria("sp", derivation, [128, 256, 512], rms)}
+    row = rows["delta", logits]
+    assert "no finite value" in row["undetermined"] and row["passed"] is False and row["measured"] == pytest.approx(1.0)
+    assert rows["forward", logits]["undetermined"] is None and rows["forward", logits]["predicted"] == pytest.approx(0.5)
 
 
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
