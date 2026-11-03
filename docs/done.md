@@ -5,6 +5,20 @@
   mean-square witness; class members proved (mean square, centred square, RMSNorm/LayerNorm with ε > 0, (1+μ)u:
   `inputFeedback_*`, `momentFeedback_*`). `GaussianMatrix` energies and a cross moment match the claim at
   ρ = (√2, 1); wrong ratios are rejected.
+- **p7c round C: width-uniform moments for pseudo-Lipschitz programs (2026-11-02).** `uniform_moments_pl`
+  (`claims/vardim_pl.py`): for moment-free programs on the shipped evaluator with f_k pseudo-Lipschitz of degree p
+  (products such as SiLU(a)·b), arbitrary reuse and transposes, every instruction's empirical q-th moment is bounded
+  uniformly over class sizes in [ν, Rν], every q. Clipping induction: Lipschitz stage (Poincaré on the operator event
+  + complement), defect from earlier instructions' moments only, layer cake at K = t^(1/2a). Witnesses: a SwiGLU-type
+  program with Wᵀ reuse and AᵀReLU(A·1). #96's deterministic hypotheses are discharged for the evaluator.
+- **Pseudo-Lipschitz uniform-moment building blocks (2026-11-02).** Claim area `VardimUniform`: operator-event constants
+  K_* and Gaussian tail moments for the shipped `operatorEvent`, the complement-of-event moment bound, energy
+  polynomials, and the swap mean bound (equivariance + ξ-Lipschitz) with a hand-built AᵀAξ instance and the executed
+  evaluator's ξ-free case. Research infrastructure; no rule consumes it.
+- **p7c round A: Gaussian Lipschitz moment lemmas (2026-11-02).** Under Mathlib's `stdGaussian E` (any
+  finite-dimensional real inner product space, dimension-free constants): Var f ≤ K² for K-Lipschitz f, ‖f − Ef‖_q ≤
+  (q/2)K for even q, the restricted-event bound ‖1_S(f − E[f|S])‖_q ≤ (q/2 + P(S)^(-1/2))K for f Lipschitz on S
+  only (round C's form), and the attaining witness K⟨e, x⟩ (`claims/vardim_poincare.py`). No engine rule reads them.
 - **Task 56 real-ratio limit (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: for Lipschitz
   moment-free programs and Lipschitz tests the class average converges to E ψ(Z_ρ) under the real-ratio Z_VarDim
   recursion (`netsor_master_vardim_real_deg1_test`, claim `cdc_master_real_ratios`): the limit exists via the exact

@@ -66,6 +66,9 @@ from . import lora_onset
 from . import lipschitz
 from . import universality
 from . import vardim
+from . import vardim_uniform
+from . import vardim_poincare
+from . import vardim_pl
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -131,6 +134,9 @@ from .lora_onset import *  # noqa: F401,F403
 from .lipschitz import *  # noqa: F401,F403
 from .universality import *  # noqa: F401,F403
 from .vardim import *  # noqa: F401,F403
+from .vardim_uniform import *  # noqa: F401,F403
+from .vardim_poincare import *  # noqa: F401,F403
+from .vardim_pl import *  # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -144,6 +150,9 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              blocks, step_constants, position_pairing, capture, post_filter, attention_ball, shift_exp,
                              net_law, lora_onset, lipschitz, universality)}
 AREAS[vardim.AREA] = vardim
+AREAS[vardim_uniform.AREA] = vardim_uniform
+AREAS[vardim_poincare.AREA] = vardim_poincare
+AREAS[vardim_pl.AREA] = vardim_pl
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
