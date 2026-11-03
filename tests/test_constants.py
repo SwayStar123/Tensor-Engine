@@ -108,16 +108,17 @@ def _legacy_act_rms(fn, input_rms):
     return math.sqrt(float(np.dot(weights, ACTIVATIONS[fn](input_rms * nodes) ** 2)))
 
 
-def _mpmath_act_rms(fn, r, tail=12):
-    """RMS of fn(r Z) at 30 digits (mpmath tanh-sinh quadrature, breakpoints every min(1, 1/r) in z)."""
+def _mpmath_act_moment(fn, p, r, tail=12):
+    """E fn(r Z)^p at 30 digits (mpmath tanh-sinh quadrature, breakpoints every min(1, 1/r) in z, 0 among them)."""
     mp = pytest.importorskip("mpmath")
-    f = {"tanh": mp.tanh, "sigmoid": lambda x: 1 / (1 + mp.exp(-x)), "silu": lambda x: x / (1 + mp.exp(-x)),
-         "gelu": lambda x: x * (1 + mp.erf(x / mp.sqrt(2))) / 2, "sin": mp.sin}[fn]
+    f = {"relu": lambda x: max(x, 0), "tanh": mp.tanh, "sigmoid": lambda x: 1 / (1 + mp.exp(-x)),
+         "silu": lambda x: x / (1 + mp.exp(-x)), "gelu": lambda x: x * (1 + mp.erf(x / mp.sqrt(2))) / 2,
+         "sin": mp.sin}[fn]
     with mp.workdps(30):     # mpmath's precision is process-global: don't leave it changed for other modules
         r = mp.mpf(r)
-        n = int(mp.ceil(2 * tail * max(1, r)))
+        n = 2 * int(mp.ceil(tail * max(1, r)))
         points = [-tail + 2 * tail * mp.mpf(k) / n for k in range(n + 1)]
-        return float(mp.sqrt(mp.quad(lambda z: f(r * z) ** 2 * mp.exp(-z * z / 2) / mp.sqrt(2 * mp.pi), points)))
+        return float(mp.quad(lambda z: f(r * z) ** p * mp.exp(-z * z / 2) / mp.sqrt(2 * mp.pi), points))
 
 
 @pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
@@ -125,7 +126,16 @@ def _mpmath_act_rms(fn, r, tail=12):
 def test_act_rms_matches_a_high_precision_reference_at_every_scale(fn, r):
     """Error bound of `gaussian_mean` (relative ~1e-16 here, asserted 1e-13): against mpmath at 30 digits, from a tiny input
     scale to one where the activation is a step (r = 10: tanh(10 z) is within 1e-8 of sign(z) beyond |z| = 1.3)."""
-    assert constants.act_rms(fn, r) == pytest.approx(_mpmath_act_rms(fn, r), rel=1e-13)
+    assert constants.act_rms(fn, r) == pytest.approx(math.sqrt(_mpmath_act_moment(fn, 2, r)), rel=1e-13)
+
+
+@pytest.mark.parametrize("fn", ["relu", "tanh", "sigmoid", "silu", "gelu"])    # the activations with a Lipschitz claim
+@pytest.mark.parametrize("p", [2, 4])
+@pytest.mark.parametrize("r", [0.01, 0.3, 1.0, 4.0])
+def test_act_moment_matches_a_high_precision_reference(fn, p, r):
+    """`act_moment` (the second and fourth moments `min_width` encloses) against mpmath at 30 digits."""
+    assert constants.act_moment(fn, p, r) == pytest.approx(_mpmath_act_moment(fn, p, r), rel=1e-13)
+    assert constants.act_moment(fn, p, 0.0) == float(constants.ACTIVATIONS[fn](np.array(0.0))) ** p
 
 
 @pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])
@@ -263,7 +273,7 @@ def test_act_corr_at_zero_correlation_is_the_one_dimensional_rule(fn, r):
 
 def test_the_legacy_rule_was_wrong_beyond_a_few_and_the_new_one_is_not():
     """tanh at r = 10: Gauss-Hermite with 120 nodes was off by 1.7e-2 (relative 1.8%); the composite rule is exact."""
-    reference = _mpmath_act_rms("tanh", 10.0)
+    reference = math.sqrt(_mpmath_act_moment("tanh", 2, 10.0))
     assert abs(_legacy_act_rms("tanh", 10.0) - reference) > 1e-2
     assert abs(constants.act_rms("tanh", 10.0) - reference) < 1e-13
     # sin at r = 10: the legacy rule returned 0.757 for a quantity that is 1 / sqrt(2) = 0.7071 to 1e-9

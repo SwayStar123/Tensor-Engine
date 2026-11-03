@@ -84,22 +84,6 @@ lemma continuousWithinAt_of_seq {κ : Type*} [Fintype κ] {F : (κ → ℝ) → 
   have h2 := h (fun n => x (n + N)) (fun n => hN _ (by omega)) (hx1.comp (tendsto_add_atTop_nat N))
   exact (tendsto_add_atTop_iff_nat N).1 h2
 
-/-- A limit in probability of nonnegative variables is nonnegative. -/
-lemma CvP.nonneg {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
-    {X : ∀ n, Ω n → ℝ} {a : ℝ} (h : CvP μ X a) (hX : ∀ n ω, 0 ≤ X n ω) : 0 ≤ a := by
-  by_contra ha
-  have ha := not_le.mp ha
-  have h1 := h (-a / 2) (by linarith)
-  have e : ∀ n, {ω : Ω n | -a / 2 ≤ |X n ω - a|} = Set.univ := by
-    intro n
-    ext ω
-    simp only [Set.mem_setOf_eq, Set.mem_univ, iff_true]
-    have := hX n ω
-    rw [abs_of_nonneg (by linarith)]
-    linarith
-  simp_rw [e, measure_univ] at h1
-  exact one_ne_zero (tendsto_nhds_unique tendsto_const_nhds h1)
-
 /-! ### The conditional law of fresh rows on fixed vectors -/
 
 section Cond

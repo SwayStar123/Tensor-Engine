@@ -154,8 +154,9 @@ trace bases. Required axes (including stack, heads/groups/experts, batch, or tok
 axes raise. Pass non-architecture base values when tracing, for example `scale_bases={"batch": 8, "tokens": 1e9}`.
 
 `init_(..., init_law="orthogonal")` draws each random parameter orthogonal at the rule's entry scale instead of
-Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact norm); the derived rules are the
-same for both laws (`tests/test_init_law.py`). Pass the same `init_law` to `validate.module_conformance` and
+Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact norm); `"uniform"` draws iid uniform at
+the same std. The derived rules are the same for every law (`tests/test_init_law.py`). `init_` returns the
+assumptions the law's limits rest on (`init_law.stated`). Pass the same `init_law` to `validate.module_conformance` and
 `codegen.generate`.
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
@@ -283,6 +284,25 @@ of the weights, each measured in the norm `DUAL` steps in (`param_geometry.Param
 op without a finite bound (top-k routing) is reported unbounded with its reason. A norm's global constant is
 1/sqrt(eps); stating a floor on its input RMS (`lipschitz.measured_floors` reads one off a batch) replaces it. Under
 the derived rules with `Stiefel` weights an MLP's certified constants do not grow with width.
+
+### Minimum width
+
+`min_width.min_widths(model, factor, delta, inputs=None)` (or `min_widths_module(traced, scale, factor, delta, rules)`)
+returns, per parameter and coefficient, the width from which the predicted init RMS of the parameter's op output holds
+within `factor` with probability at least `1 - delta`, or `Undetermined` with the reason. Each primitive's `netsor`
+reads its op as an instruction; the least width over the proved certificates whose hypotheses the program meets is
+reported (`MinWidth.claim`): a plain chain by `mlp_init_rate` (any Lipschitz nonlinearity), `mlp_init_rate_homogeneous`
+(relu: linear, not geometric, growth in depth) and `first_layer_rate` (first layer, any activation); the residual MLP by
+`residual_init_window` (the executed embedding and the window included). Any other shape, a tied matrix, and every
+training coefficient are `Undetermined`. `inputs` lists a dense input's mean square per position; `min_widths_module`
+certifies the engine's Gaussian re-draw at the module's sample std. The widths are sufficient, not tight, and the
+numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
+
+| network (4 layers / blocks) | widths |
+|---|---|
+| relu chain, layers 0 to 3 | 15, 52, 89, 127 |
+| tanh chain, layers 0 to 3 | 15, 78, 7.1e3, 1.5e4 |
+| residual MLP, largest over matrices (relu / tanh) | 624 / 157 |
 
 ## What it covers
 

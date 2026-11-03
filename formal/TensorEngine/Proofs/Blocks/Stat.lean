@@ -41,18 +41,6 @@ lemma rowsFlat_unflat {K : ℕ} (v : Fin (K * D) → ℝ) :
   show v (finProdFinEquiv ((finProdFinEquiv.symm q).1, (finProdFinEquiv.symm q).2)) = v q
   rw [Prod.mk.eta, Equiv.apply_symm_apply]
 
-lemma norm_append_le {a b : ℕ} (u : Fin a → ℝ) (v : Fin b → ℝ) : ‖Fin.append u v‖ ≤ ‖u‖ + ‖v‖ := by
-  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => ?_
-  refine Fin.addCases (fun j => ?_) (fun j => ?_) i
-  · simp only [Fin.append_left, Real.norm_eq_abs]
-    have := norm_le_pi_norm u j
-    simp only [Real.norm_eq_abs] at this
-    linarith [norm_nonneg v]
-  · simp only [Fin.append_right, Real.norm_eq_abs]
-    have := norm_le_pi_norm v j
-    simp only [Real.norm_eq_abs] at this
-    linarith [norm_nonneg u]
-
 lemma norm_append_sub_le {a b : ℕ} (u u' : Fin a → ℝ) (v : Fin b → ℝ) :
     ‖Fin.append u v - Fin.append u' v‖ ≤ ‖u - u'‖ := by
   refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => ?_

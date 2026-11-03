@@ -252,6 +252,31 @@ def test_sqrt_and_inverse_cancel_in_products():
     assert cc._positive(base) and cc._positive(cc.add(n, eps)) and not cc._positive(eps)
 
 
+def test_pow_is_for_claim_constants_and_inverse_keeps_certificate_semantics():
+    """A claim's own constants use pow and Lean's x⁻¹ = 0 (`claim_enclosure`, only at the point 0); certificates'
+    `value` still divides, and every other walker handles or rejects pow explicitly."""
+    x = cc.theta("std[w]")
+    cube = ("pow", x, 3)
+    assert cc.value(cube, {"std[w]": 2.0}) == 8.0 and cc.render_lean(cube, {"std[w]": "x"}) == "x ^ 3"
+    assert cc.claim_enclosure(cube, {"std[w]": (Q(-2), Q(1))}) == (-8, 1)
+    assert cc.claim_enclosure(("pow", x, 2), {"std[w]": (Q(-2), Q(1))}) == (0, 4)
+    inv = ("inv", x)
+    assert cc.claim_enclosure(inv, {"std[w]": (Q(0), Q(0))}) == (0, 0)
+    assert cc.claim_enclosure(inv, {"std[w]": (Q(2), Q(4))}) == (Q(1, 4), Q(1, 2))
+    with pytest.raises(ValueError, match="contains 0"):
+        cc.claim_enclosure(inv, {"std[w]": (Q(-1), Q(1))})
+    with pytest.raises(ZeroDivisionError):
+        cc.value(inv, {"std[w]": 0.0})
+    with pytest.raises(ValueError, match="unsupported"):
+        cc.claim_enclosure(("pi",), {})
+    box = {"std[w]": (Q(1), Q(2))}
+    for walk in (lambda: cc.interval(cube, box), lambda: cc.annotate(cube, box), lambda: cc._lean_expr(cube, {"std[w]": 0})):
+        with pytest.raises(ValueError):
+            walk()
+    assert cc._structural_interval(cube) is None and not cc._positive(cube)
+    assert cc.upper_sqrt(Q(2)) ** 2 >= 2 and cc.upper_sqrt(Q(2)) < Q(14142136, 10 ** 7)
+
+
 def test_nested_roots_are_not_flattened_to_half_powers():
     x = cc.theta("std[w]")
     nested = cc.sqrt(cc.sqrt(x))

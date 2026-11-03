@@ -177,7 +177,9 @@ FLAT_DERIVATIVE = {"silu": ("act_backward_lower", *act_lower.gaussian_bracket("s
                    "gelu": ("act_gelu_backward_lower", *act_lower.gaussian_bracket("gelu_d", 0))}
 
 Expr = tuple   # ("lit", q) | ("theta", name) | ("add", a, b) | ("mul", a, b) | ("neg", a) | ("inv", a) | ("pi",)
-#                | ("sqrt", a, out) | ("gauss", moment, a, out) | ("cdf", m, a, out) | ("arctan", a, out):
+#                | ("pow", a, k) | ("sqrt", a, out) | ("gauss", moment, a, out) | ("cdf", m, a, out) | ("arctan", a, out):
+#                pow (k a natural number) is for the claims' own constants: `render_lean`, `value` and `claim_enclosure`;
+#                `interval`, `annotate` and `_lean_expr` reject it, `_structural_interval` gives it no range;
 #                out = (lo, hi), or None before `annotate`; a gauss atom is a Gaussian activation moment of the
 #                variance a (claims.act_lower: E phi(z)^2 / E phi'(z)^2), cdf the standard normal CDF Phi(a) (m series
 #                term pairs, `act_lower.cdf_ok`), arctan the arctangent (`atom_ok_arctan`)
@@ -391,6 +393,8 @@ def render_lean(e: Expr, variables: dict[str, str]) -> str:
         return f"({render_lean(e[1], variables)} * {render_lean(e[2], variables)})"
     if op == "neg":
         return f"(-{render_lean(e[1], variables)})"
+    if op == "pow":
+        return f"{render_lean(e[1], variables)} ^ {e[2]}"
     if op == "inv":
         return f"({render_lean(e[1], variables)})⁻¹"
     if op == "sqrt":
@@ -474,24 +478,24 @@ def interval(e: Expr, box: dict[str, tuple]) -> tuple | None:
     raise ValueError(f"unknown expression {kind!r}")
 
 
-def _sqrt_denominator(x: Fraction) -> int:
+def _sqrt_denominator(x: Fraction, digits: int = SQRT_DIGITS) -> int:
     """A power of ten d with sqrt(x) d about 10^SQRT_DIGITS: a relative resolution, so a tiny argument keeps its digits."""
     binary_exponent = x.numerator.bit_length() - x.denominator.bit_length() if x > 0 else 0
     exponent = math.floor(binary_exponent * math.log10(2) / 2)
-    return 10 ** max(SQRT_DIGITS - exponent, 0)
+    return 10 ** max(digits - exponent, 0)
 
 
-def _sqrt_lo(x: Fraction) -> Fraction:
+def _sqrt_lo(x: Fraction, digits: int = SQRT_DIGITS) -> Fraction:
     if x <= 0:
         return Fraction(0)
-    d = _sqrt_denominator(x)
+    d = _sqrt_denominator(x, digits)
     return Fraction(math.isqrt(math.floor(x * d * d)), d)
 
 
-def _sqrt_hi(x: Fraction) -> Fraction:
+def _sqrt_hi(x: Fraction, digits: int = SQRT_DIGITS) -> Fraction:
     if x <= 0:
         return Fraction(0)
-    d = _sqrt_denominator(x)
+    d = _sqrt_denominator(x, digits)
     n = math.ceil(x * d * d)
     r = math.isqrt(n)
     return Fraction(r if r * r == n else r + 1, d)
@@ -515,6 +519,8 @@ def annotate(e: Expr, box: dict[str, tuple]) -> Expr:
     kind = e[0]
     if kind in ("lit", "theta", "pi"):
         return e
+    if kind == "pow":
+        raise ValueError("a pow has no interval: it is for claims' own constants (`claim_enclosure`)")
     if kind == "gauss":
         a = annotate(e[2], box)
         arg = interval(a, box)
@@ -559,8 +565,52 @@ def value(e: Expr, point: dict[str, float]) -> float:
         return value(e[1], point) + value(e[2], point)
     if kind == "mul":
         return value(e[1], point) * value(e[2], point)
+    if kind == "pow":
+        return value(e[1], point) ** e[2]
     x = value(e[1], point)
     return {"neg": lambda: -x, "inv": lambda: 1 / x, "sqrt": lambda: math.sqrt(x)}[kind]()
+
+
+CLAIM_DIGITS = 15                   # `claim_enclosure`: significant digits kept at every node (sizes stay bounded)
+
+
+def upper_sqrt(x: Fraction) -> Fraction:
+    """A rational at least sqrt(x) (x >= 0), to CLAIM_DIGITS relative digits."""
+    return _sqrt_hi(x, CLAIM_DIGITS)
+
+
+def claim_enclosure(e: Expr, point: dict[str, tuple]) -> tuple:
+    """A rigorous interval of a claim's own constant (``point``: a (lo, hi) pair of Fractions per constant; lit, theta,
+    add, mul, neg, pow, inv, sqrt only), rounded outward to CLAIM_DIGITS digits at every node. As in Lean, x⁻¹ = 0 at the
+    point 0 (an interval straddling 0 raises): the claim's own statement, not a certificate's, so no cancellation relies
+    on it."""
+    kind = e[0]
+    if kind == "lit":
+        return e[1], e[1]
+    if kind == "theta":
+        return point[e[1]]
+    if kind not in ("add", "mul", "neg", "pow", "inv", "sqrt"):
+        raise ValueError(f"claim_enclosure: unsupported expression {kind!r}")
+    a = claim_enclosure(e[1], point)
+    if kind == "neg":
+        return -a[1], -a[0]
+    if kind in ("add", "mul"):
+        b = claim_enclosure(e[2], point)
+        lo, hi = (a[0] + b[0], a[1] + b[1]) if kind == "add" else _imul(a, b)
+    elif kind == "pow":
+        ends = a[0] ** e[2], a[1] ** e[2]
+        lo, hi = (0 if e[2] % 2 == 0 and a[0] < 0 < a[1] else min(ends)), max(ends)
+    elif kind == "inv":
+        if a == (0, 0):
+            return a
+        if not _excludes_zero(a):
+            raise ValueError(f"x⁻¹ over {a} contains 0")
+        lo, hi = 1 / a[1], 1 / a[0]
+    elif kind == "sqrt":
+        if a[0] < 0:
+            raise ValueError(f"sqrt of {a} is negative")
+        lo, hi = _sqrt_lo(a[0], CLAIM_DIGITS), _sqrt_hi(a[1], CLAIM_DIGITS)
+    return _round_out(lo, False, CLAIM_DIGITS), _round_out(hi, True, CLAIM_DIGITS)
 
 
 @lru_cache(maxsize=None)
@@ -603,11 +653,11 @@ def _decimal_exponent(q: Fraction) -> int:
     return e
 
 
-def _round_out(q: Fraction, up: bool) -> Fraction:
-    """q rounded outward (down for a lower end, up for an upper end) to SIGNIFICANT digits."""
+def _round_out(q: Fraction, up: bool, digits: int = SIGNIFICANT) -> Fraction:
+    """q rounded outward (down for a lower end, up for an upper end) to ``digits`` significant digits."""
     if q == 0:
         return q
-    e = _decimal_exponent(q) - SIGNIFICANT + 1
+    e = _decimal_exponent(q) - digits + 1
     scale = Fraction(10) ** e
     k = q / scale
     k = math.ceil(k) if up else math.floor(k)

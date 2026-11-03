@@ -2,7 +2,7 @@
 
    `GenX.pivot_sq_eq` / `pivot_ne_of_dep` (MPivot.lean) assume jointly pseudo-Lipschitz φ (continuity of the
    residual). Here:
-   * `PB`: measurable with polynomial growth; the row map is PB for piecewise nonlinearities (`pb_stG`);
+   * the row map is measurable with polynomial growth (`PB.lean`) for piecewise nonlinearities (`pb_stG`);
    * `pivot_sq_eq_pw`: Gram-Schmidt in L² (E res_u² = L*_uu² when the earlier pivots of u's class are nonzero);
    * `pivot_ne_pw`: the pivot is nonzero as soon as the residual is nonzero on a set of positive measure;
    * `stdPi_pos_of_sections`: Fubini for positivity: if on a positive-measure set A (not depending on coordinate j)
@@ -11,6 +11,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.Master
+import TensorEngine.Proofs.Programs.NonSmooth.PB
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -19,100 +20,6 @@ noncomputable section
 namespace TensorEngine.Programs.GenX.NonSmooth
 
 open Limits (PseudoLipschitz)
-
-/-! ### Measurable functions with polynomial growth -/
-
-/-- Measurable, with |f ξ| ≤ C (1 + ‖ξ‖)^p. -/
-def PB {m : ℕ} (f : (Fin m → ℝ) → ℝ) : Prop :=
-  Measurable f ∧ ∃ (C : ℝ) (p : ℕ), 0 ≤ C ∧ ∀ ξ, |f ξ| ≤ C * (1 + ‖ξ‖) ^ p
-
-section PBcalc
-
-variable {m : ℕ}
-
-lemma PB.const (c : ℝ) : PB (m := m) fun _ => c :=
-  ⟨measurable_const, |c|, 0, abs_nonneg c, fun ξ => by simp⟩
-
-lemma PB.coord (j : Fin m) : PB (m := m) fun ξ => ξ j :=
-  ⟨measurable_pi_apply j, 1, 1, zero_le_one, fun ξ => by
-    rw [one_mul, pow_one]
-    have := norm_le_pi_norm ξ j
-    rw [Real.norm_eq_abs] at this
-    linarith [norm_nonneg ξ]⟩
-
-lemma PB.comp_pl {r : ℕ} {g : (Fin r → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hg : PseudoLipschitz g L p)
-    {f : Fin r → (Fin m → ℝ) → ℝ} (hf : ∀ i, PB (f i)) : PB fun ξ => g fun i => f i ξ := by
-  choose hm C q hC hb using hf
-  set Ca := ∑ i, C i
-  set Q := ∑ i, q i
-  have hCa : 0 ≤ Ca := sum_nonneg fun i _ => hC i
-  refine ⟨hg.continuous.measurable.comp (measurable_pi_iff.2 hm), (|g 0| + |L|) * (1 + Ca) ^ (p + 1),
-    Q * (p + 1), by positivity, fun ξ => ?_⟩
-  have hv : ‖fun i => f i ξ‖ ≤ Ca * (1 + ‖ξ‖) ^ Q :=
-    (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => by
-      rw [Real.norm_eq_abs]
-      exact (hb i ξ).trans (bnd_mono ξ (hC i) (single_le_sum (f := C) (fun i _ => hC i) (mem_univ i))
-        (single_le_sum (f := q) (fun _ _ => Nat.zero_le _) (mem_univ i)))
-  have h1 : 1 + ‖fun i => f i ξ‖ ≤ (1 + Ca) * (1 + ‖ξ‖) ^ Q := by
-    have : (1 : ℝ) ≤ (1 + ‖ξ‖) ^ Q := one_le_pow₀ (one_le_one_add_norm ξ)
-    nlinarith
-  calc |g fun i => f i ξ| ≤ (|g 0| + |L|) * (1 + ‖fun i => f i ξ‖) ^ (p + 1) := hg.growth _
-    _ ≤ (|g 0| + |L|) * ((1 + Ca) * (1 + ‖ξ‖) ^ Q) ^ (p + 1) := by gcongr
-    _ = (|g 0| + |L|) * (1 + Ca) ^ (p + 1) * (1 + ‖ξ‖) ^ (Q * (p + 1)) := by rw [mul_pow, ← pow_mul]; ring
-
-lemma PB.add {f g : (Fin m → ℝ) → ℝ} (hf : PB f) (hg : PB g) : PB fun ξ => f ξ + g ξ := by
-  have h := PB.comp_pl pl_add2 (f := ![f, g]) (fun i => by fin_cases i <;> assumption)
-  simpa using h
-
-lemma PB.mul {f g : (Fin m → ℝ) → ℝ} (hf : PB f) (hg : PB g) : PB fun ξ => f ξ * g ξ := by
-  obtain ⟨L, p, hp⟩ := pl_mul2
-  have h := PB.comp_pl hp (f := ![f, g]) (fun i => by fin_cases i <;> assumption)
-  simpa using h
-
-lemma PB.sub {f g : (Fin m → ℝ) → ℝ} (hf : PB f) (hg : PB g) : PB fun ξ => f ξ - g ξ := by
-  have h := hf.add ((PB.const (-1)).mul hg)
-  refine (funext fun ξ => ?_ : (fun ξ => f ξ + -1 * g ξ) = fun ξ => f ξ - g ξ) ▸ h
-  ring
-
-lemma PB.finset_sum {ι : Type*} (S : Finset ι) {f : ι → (Fin m → ℝ) → ℝ} (hf : ∀ i ∈ S, PB (f i)) :
-    PB fun ξ => ∑ i ∈ S, f i ξ := by
-  classical
-  induction S using Finset.induction_on with
-  | empty => simpa using PB.const (m := m) 0
-  | insert j S hj ih =>
-      simp_rw [Finset.sum_insert hj]
-      exact (hf j (Finset.mem_insert_self j S)).add (ih fun i hi => hf i (Finset.mem_insert_of_mem hi))
-
-lemma PB.ite_const (P : Prop) [Decidable P] {f : (Fin m → ℝ) → ℝ} (hf : PB f) :
-    PB fun ξ => if P then f ξ else 0 := by
-  by_cases h : P
-  · simpa [h] using hf
-  · simpa [h] using PB.const (m := m) 0
-
-lemma PB.heav {f : (Fin m → ℝ) → ℝ} (hf : Measurable f) : PB fun ξ => heav (f ξ) :=
-  ⟨measurable_heav.comp hf, 1, 0, zero_le_one, fun ξ => by simpa using abs_heav_le (f ξ)⟩
-
-lemma PB.comp_lip {m' : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : PB f) {r : (Fin m' → ℝ) → (Fin m → ℝ)}
-    (hr : Measurable r) (hr0 : ∀ a, ‖r a‖ ≤ ‖a‖) : PB fun e => f (r e) := by
-  obtain ⟨hm, C, p, hC, hb⟩ := hf
-  refine ⟨hm.comp hr, C, p, hC, fun e => (hb (r e)).trans ?_⟩
-  gcongr
-  exact hr0 e
-
-lemma PB.eval {d : ℕ} {u : Fin d → (Fin m → ℝ) → ℝ} (hu : ∀ i, PB (u i)) :
-    ∀ (ex : PExpr d), ex.WF → PB fun ξ => ex.eval fun i => u i ξ
-  | .var j, _ => hu j
-  | .comp g args, h => by
-      obtain ⟨⟨L, p, hg⟩, ha⟩ := h
-      exact PB.comp_pl hg (f := fun i ξ => (args i).eval fun i' => u i' ξ) fun i => PB.eval hu (args i) (ha i)
-  | .step κ, h => PB.heav (PB.eval hu κ h).1
-
-lemma PB.integrable_mul {f g : (Fin m → ℝ) → ℝ} (hf : PB f) (hg : PB g) :
-    Integrable (fun ξ => f ξ * g ξ) (stdPi m) := by
-  obtain ⟨hm, C, p, hC, hb⟩ := hf.mul hg
-  exact integrable_of_bound hm hb
-
-end PBcalc
 
 /-! ### The row map is PB -/
 
@@ -242,26 +149,16 @@ include hφ
 
 lemma pg_star_chol_pw {K u s t : ℕ} (hs : s < u) (ht : t ≤ s) :
     pg (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K u) 0 s t
-      = cholRec (cls mat tr) (gramG mat tr σ (pwFun eφ) u (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K u)) s t := by
-  rw [pg_thetaStarGM_stage mat tr σ _ _ (Nat.succ_le_of_lt hs) 0 (Nat.lt_succ_self s) (Nat.lt_succ_of_le ht)]
-  show pg (growP (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K s) _) 0 s t = _
-  rw [pg_growP_new _ _ 0 (Nat.lt_succ_of_le ht)]
-  show cholRec (cls mat tr) (gramG mat tr σ (pwFun eφ) s (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K s)) s t = _
-  exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gramPW_stage mat tr σ hφ hs.le hc hd).symm) t
+      = cholRec (cls mat tr) (gramG mat tr σ (pwFun eφ) u (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K u)) s t :=
+  (pg_star_own_chol mat tr σ _ hs ht).trans
+    (cholRec_congr (cls mat tr) s (fun c d hc hd => (gramPW_stage mat tr σ hφ hs.le hc hd).symm) t)
 
 lemma pg_star_inv_pw {K u s : ℕ} (hs : s < u) (hu : u < K) (hm : mat u = mat s) :
     pg (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K u) 3 s s
       = (cholRec (cls mat tr) (gramG mat tr σ (pwFun eφ) u
-          (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K u)) s s)⁻¹ := by
-  rw [pg_thetaStarGM_stage mat tr σ _ _ (Nat.succ_le_of_lt hs) 3 (Nat.lt_succ_self s) (Nat.lt_succ_self s)]
-  show pg (growP (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K s) _) 3 s s = _
-  rw [pg_growP_new _ _ 3 (Nat.lt_succ_self s)]
-  show (if s = s ∧ usedLater mat K s then
-    (cholRec (cls mat tr) (gramG mat tr σ (pwFun eφ) s (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K s)) s s)⁻¹
-    else 0) = _
-  rw [if_pos ⟨rfl, ⟨u, Finset.mem_Ioo.2 ⟨hs, hu⟩, hm⟩⟩]
-  congr 1
-  exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gramPW_stage mat tr σ hφ hs.le hc hd).symm) s
+          (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K u)) s s)⁻¹ :=
+  (pg_star_own_inv mat tr σ _ hs ⟨u, Finset.mem_Ioo.2 ⟨hs, hu⟩, hm⟩).trans
+    (congrArg _ (cholRec_congr (cls mat tr) s (fun c d hc hd => (gramPW_stage mat tr σ hφ hs.le hc hd).symm) s))
 
 /-- **Gram-Schmidt in L², piecewise nonlinearities.** -/
 theorem pivot_sq_eq_pw {K u : ℕ} (hu : u < K)

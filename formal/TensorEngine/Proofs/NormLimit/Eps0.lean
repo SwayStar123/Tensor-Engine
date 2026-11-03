@@ -8,7 +8,8 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.InitScale
-import TensorEngine.Proofs.NormLimit.Scale
+import TensorEngine.Proofs.NormLimit.NetDefs
+import TensorEngine.Proofs.NormLimit.ScaleFn
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

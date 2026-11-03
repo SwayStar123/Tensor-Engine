@@ -7,7 +7,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.DedupThm
 
-set_option linter.deprecated false
 set_option linter.unusedSectionVars false
 
 open Finset MeasureTheory ProbabilityTheory Filter Topology
@@ -124,7 +123,7 @@ theorem weighted_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
   have hlim : ToConst (M := K c'.B d T + 1) (fun n Ws => F n (fun t => run c' (init c' T Ws) t))
       (∫ ξ, f (fun e => sc e * trainQ c' (qIdx (s (sel e).2.2) (sel e).1) (sel e).2.1 (σ (sel e).2.2)
         (uStar c' T (Fstar c' T) (Gstar c' T) ξ) (zStar c' T (Fstar c' T) (Gstar c' T) ξ)) ∂(stdPi (K c'.B d T))) := by
-    simpa [F, netQ, sel'] using adam_net_avg_limit hreg sel' (fun e => hsel e)
+    simpa [F, netQ, sel'] using hreg.adam_net_avg_limit sel' (fun e => hsel e)
       (fun e => hmap _ (hselB e)) hf'
   have htransfer := hD.trajectory_toConst (le_of_fibers hfiber hmult) T F hlim
   refine fun δ hδ => (htransfer δ hδ).congr' (Eventually.of_forall fun n => ?_)
@@ -140,7 +139,7 @@ theorem weighted_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
     have hb := hselB e
     exact (hD.netQState_eq _ hb _ (dl_signed hB hB' hmap hsgn hκ hmult hb)
       (sel e).1 i).symm
-  simp only [Set.mem_setOf_eq, havg]
+  simp only [Set.mem_ofPred_eq, havg]
   rfl
 
 end Expanded

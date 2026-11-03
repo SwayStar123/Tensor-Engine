@@ -1,13 +1,14 @@
-"""Init laws (`init_law`): the orthogonal draw on every stored layout and the library path. The exponents under both
-laws: `tests/test_conformance.py`; the unit-scaling constants: `tests/test_constants.py`; the first-step constants:
-`tests/step_constants_cases.py`; the generated file: `tests/test_codegen.py`."""
+"""Init laws (`init_law`): the uniform and orthogonal draws on every stored layout, what each law states, and the
+library path. The exponents under every law: `tests/test_conformance.py`; the unit-scaling constants:
+`tests/test_constants.py`; the first-step constants: `tests/step_constants_cases.py`; the generated file:
+`tests/test_codegen.py`."""
 
 import pytest
 import torch
 from torch import nn
 
 from tensor_engine import ADAM, Graph, derive, derive_for, parameterize, trace, validate
-from tensor_engine.init_law import orthogonal_
+from tensor_engine.init_law import InitLaw, orthogonal_, stated, uniform_, vector_like
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.step_constants import haar_inv_width, step_constants
 from tensor_engine.model_zoo.torch_models import GPT
@@ -200,15 +201,120 @@ class MLP(nn.Module):
         return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x)))))
 
 
-def test_traced_module_exponents_hold_under_orthogonal_init():
-    """The library path: `Traced.init_(init_law="orthogonal")` on the user's own module, checked by `module_conformance`
-    as the README checks the Gaussian init."""
+@pytest.mark.parametrize("init_law", ["uniform", "orthogonal"])
+def test_traced_module_exponents_hold_under_non_gaussian_init(init_law):
+    """The library path: `Traced.init_(init_law=...)` on the user's own module, checked by `module_conformance` as the
+    README checks the Gaussian init."""
     def example(model):
         return (torch.randn(2, 8),)
 
     traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
     d = derive(traced.graph)
     checks = validate.module_conformance(MLP, example, traced, d, parameterize(d, ADAM), ADAM, ratios=(4, 8, 16),
-                                         seeds=8, init_law="orthogonal")
+                                         seeds=8, init_law=init_law)
     assert measured(checks["width"]) - expected_quantities(traced.graph) == {("forward", "x")}   # plus the input
     assert off(checks["width"], 0.4) == []
+
+
+def test_uniform_draw_is_bounded_with_the_moments_of_the_uniform_law():
+    """U(-b, b), b = sqrt(3) std: the bound is exact; the mean, mean square and kurtosis m4 / m2^2 (9/5; a Gaussian's is
+    3) sit within 5 null standard deviations, from the moments mu_k = b^k / (k + 1) of the law (delta method for the
+    kurtosis, whose estimator depends on the sample's m2 and m4)."""
+    std, n = 0.3, 400 * 500
+    torch.manual_seed(0)
+    w = uniform_(torch.empty(400, 500, dtype=torch.float64), std)
+    assert w.abs().max().item() <= 3 ** 0.5 * std
+    assert w.abs().max().item() > 0.999 * 3 ** 0.5 * std            # the bound is attained, not a smaller support
+    mu = {k: (3 ** 0.5 * std) ** k / (k + 1) for k in (2, 4, 6, 8)}
+    assert mu[2] == pytest.approx(std ** 2)
+    assert abs(w.mean().item()) < 5 * std / n ** 0.5
+    assert abs(w.pow(2).mean().item() - mu[2]) < 5 * ((mu[4] - mu[2] ** 2) / n) ** 0.5
+    var_kurtosis = ((mu[8] - mu[4] ** 2) / mu[2] ** 4 + 4 * mu[4] ** 2 * (mu[4] - mu[2] ** 2) / mu[2] ** 6
+                    - 4 * mu[4] * (mu[6] - mu[4] * mu[2]) / mu[2] ** 5) / n
+    kurtosis = (w.pow(4).mean() / w.pow(2).mean() ** 2).item()
+    assert abs(kurtosis - 9 / 5) < 5 * var_kurtosis ** 0.5
+    assert abs(kurtosis - 3) > 100 * var_kurtosis ** 0.5            # and it separates the law from a Gaussian draw
+
+
+def test_traced_init_draws_uniform_on_every_random_parameter():
+    """Plan kind "uniform" with the rule's std; every entry within sqrt(3) std (a Gaussian would exceed it), the sample
+    RMS near std; the plan differs from the Gaussian one only in the kind."""
+    traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    model = Convolutions(32)
+    scale = {"width": 32}
+    torch.manual_seed(0)
+    traced.init_(model, rules, scale, init_law="uniform")
+    plan = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, scale, "uniform")}
+    gaussian = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, scale, "gaussian")}
+    assert {name for name, (kind, _) in plan.items() if kind == "uniform"} == {
+        name for name, (kind, _) in gaussian.items() if kind == "normal"} != set()
+    for name, p in model.named_parameters():
+        kind, std = plan[name]
+        if kind == "zero":
+            assert not p.any(), name
+            continue
+        assert p.abs().max().item() <= 3 ** 0.5 * std * (1 + 1e-6), name
+        assert p.pow(2).mean().sqrt().item() == pytest.approx(std, rel=5 * (0.8 / p.numel()) ** 0.5 / 2), name
+        assert (kind, std) == ("uniform", gaussian[name][1]), name
+
+
+@pytest.mark.parametrize("law", [law.value for law in InitLaw])
+def test_traced_init_returns_the_stated_assumptions(law):
+    traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    got = traced.init_(Convolutions(32), rules, {"width": 32}, init_law=law)
+    assert got == stated(law, traced.graph)
+    assert (got != ()) == (law != "gaussian")
+
+
+def test_graph_model_draws_uniform_with_the_gaussian_draws_std():
+    graph = mlp(depth=2, zero_bias=False)
+    d = derive(graph)
+    rules = parameterize(d, ADAM)
+    shape = Shape({"in": 32, "hidden": 128, "out": 16}, {"width": 1.0}, {})
+    torch.manual_seed(0)
+    model = GraphModel(graph, d, rules, shape, init_law="uniform")
+    assert any(p.numel() >= 200 for p in model.params.values())
+    for op in graph.ops:
+        if op.param is not None:
+            bound = 3 ** 0.5 * base_std(op, model.ctx) * model.ctx.init_scale(op)
+            w = model.params[f"{op.param.name}__0"].detach()
+            assert w.abs().max().item() <= bound * (1 + 1e-6), op.param.name
+            if w.numel() >= 200:
+                assert w.abs().max().item() > 0.9 * bound, op.param.name
+
+
+def _hidden_only():
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.norm(g.linear(g.input("x", d), d, "W1"), "ln")
+    g.loss(g.linear(g.act(h, "relu"), d, "W2"))
+    return g
+
+
+def test_vector_like_parameters_are_those_whose_fan_does_not_grow():
+    """Derived from the scaling axes of the fans: the fixed-fan input map and readout and the random biases are
+    vector-like, the hidden matrix is not, a norm's gain and zero-initialised biases are not drawn at all. A graph with
+    only hidden matrices has none."""
+    assert vector_like(mlp(depth=2, zero_bias=False)) == ["W_in", "W_out", "b_h1", "b_in", "b_out"]
+    assert vector_like(mlp(depth=2)) == ["W_in", "W_out"]
+    assert vector_like(_hidden_only()) == []
+
+
+def test_stated_names_what_each_law_covers_and_the_vector_like_set():
+    graph = mlp(depth=2, zero_bias=False)
+    assert stated(InitLaw.GAUSSIAN, graph) == ()
+    (uniform,) = stated("uniform", graph)
+    (orthogonal,) = stated(InitLaw.ORTHOGONAL, graph)
+    assert "netsor_general_master_univ" in uniform.statement and "netsor_layered_haar" in orthogonal.statement
+    for claim in ("square hidden matrices", "not covered: rectangular", "formalised for tanh only",
+                  "netsor_layered_univ", "`uniform_` draws them uniform: not covered"):
+        assert claim in uniform.statement
+    for claim in ("square matrices, any pseudo-Lipschitz nonlinearity", "not covered: rectangular members",
+                  "can differ"):
+        assert claim in orthogonal.statement
+    for statement in (uniform.statement, orthogonal.statement):
+        assert "vector-like parameters (W_in, W_out, b_h1, b_in, b_out)" in statement
+        assert "W_h1" not in statement
+    assert "vector-like" not in stated("uniform", _hidden_only())[0].statement

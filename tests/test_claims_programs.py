@@ -836,31 +836,43 @@ def test_moment_claims_statements():
     assert "Programs.GenX.tState act dact dl η T Ws t" in ex_t and "Filter.Tendsto" in ex_t
 
 
+XI, XBAR = torch.tensor([1.0, 0.0], dtype=D), torch.tensor([RHO_M, S_M], dtype=D)
+
+
+def _mlp_forward(U, W, v, x):
+    """(h1, h2, f) of f(x) = <v, tanh(W tanh(U x)/√n)>_n, by the executed op `torch_ops.linear`."""
+    h1 = U @ x
+    h2 = torch_ops.linear(torch.tanh(h1), W, 1, 1, factor=1 / math.sqrt(len(v)))
+    return h1, h2, (v * torch.tanh(h2)).sum() / len(v)
+
+
+def _mlp_sgd_step(U, W, v):
+    """f(ξ) and the weights after one μP SGD step (lr η n on U, W, v; loss log(1 + e^-f) at ξ = (1, 0)), by torch
+    autograd on the executed op."""
+    U, W, v = (a.clone().requires_grad_(True) for a in (U, W, v))
+    f = _mlp_forward(U, W, v, XI)[2]
+    gU, gW, gv = torch.autograd.grad(torch.nn.functional.softplus(-f), (U, W, v))
+    with torch.no_grad():
+        n = len(v)
+        return float(f), (U - ETA * n * gU, W - ETA * n * gW, v - ETA * n * gv)
+
+
 def test_mlp_program_is_the_sgd_step():
     """The NETSOR⊤+ program of `netsor_mlp_sgd_step_limit` IS one μP SGD step (lr η n on U, W, v; loss
     log(1 + e^-f), f = ⟨v, tanh(W tanh(U ξ)/√n)⟩_n): with the same weights, torch autograd's step gives the
     program's output after the step (m7), first-layer change on ξ̄ (−η ρ g5 act'(g0)) and second-layer
     pre-activation on ξ̄ (g6 − η m6 δh2), up to rounding."""
-    n = 300
     prog = _prog_mlp()
-    g, m, w = _run_m(prog, n, torch.Generator().manual_seed(5), keep=True)
-    W = w[3].clone().requires_grad_(True)
-    U = torch.stack([g[0], g[1]], dim=1).clone().requires_grad_(True)       # h1 = U ξ, h̄1 = U ξ̄
-    v = g[2].clone().requires_grad_(True)
-    xi, xib = torch.tensor([1.0, 0.0], dtype=D), torch.tensor([RHO_M, S_M], dtype=D)
-
-    def forward(U_, W_, v_, x):
-        h1 = U_ @ x
-        h2 = torch_ops.linear(torch.tanh(h1), W_, 1, 1, factor=1 / math.sqrt(n))
-        return h1, h2, (v_ * torch.tanh(h2)).sum() / n
-    _, _, f = forward(U, W, v, xi)
-    torch.nn.functional.softplus(-f).backward()
+    g, m, w = _run_m(prog, 300, torch.Generator().manual_seed(5), keep=True)
+    W = w[3]
+    U = torch.stack([g[0], g[1]], dim=1)                                    # h1 = U ξ, h̄1 = U ξ̄
+    v = g[2]
+    f, new = _mlp_sgd_step(U, W, v)
     with torch.no_grad():
-        U2, W2, v2 = U - ETA * n * U.grad, W - ETA * n * W.grad, v - ETA * n * v.grad
-        hb1, _, _ = forward(U, W, v, xib)
-        hb1_new, hb2_new, f_new = forward(U2, W2, v2, xib)
+        hb1, _, _ = _mlp_forward(U, W, v, XBAR)
+        hb1_new, hb2_new, f_new = _mlp_forward(*new, XBAR)
     _, dact, dl = _lib_fns(torch)
-    assert abs(float(f.detach()) - m[4]) < 1e-12
+    assert abs(f - m[4]) < 1e-12
     assert abs(float(f_new) - m[7]) < 1e-10, (float(f_new), m[7])
     assert torch.allclose(hb1_new - hb1, -ETA * RHO_M * g[5] * dact(g[0]), atol=1e-10)
     assert torch.allclose(hb2_new, g[6] - ETA * m[6] * dl(m[4]) * g[2] * dact(g[3]), atol=1e-10)
