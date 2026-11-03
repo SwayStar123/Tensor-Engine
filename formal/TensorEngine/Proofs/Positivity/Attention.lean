@@ -15,7 +15,7 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.NormNum
 import TensorEngine.Proofs.Attention
-import TensorEngine.Proofs.Positivity.NonCancel
+import TensorEngine.Proofs.Poincare.EfronStein
 
 open MeasureTheory ProbabilityTheory
 
@@ -116,7 +116,7 @@ theorem contract_self_rms {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (
   have hS : MemLp (fun ω => contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q) 2 := by
     simp only [contract_apply]
     exact (memLp_finsetSum _ fun c _ => hL2' c).mul_const factor
-  have hj := sq_integral_le _ hS
+  have hj := Poincare.sq_integral_le hS
   rw [hmean] at hj
   exact hj
 

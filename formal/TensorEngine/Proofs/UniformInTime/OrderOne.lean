@@ -20,9 +20,6 @@ private lemma normalized_add (v w : Fin n → ℝ) : normalized (v + w) = normal
   ext i
   simp [normalized]
 
-private lemma tanh_monotone : Monotone Real.tanh :=
-  monotone_of_hasDerivAt_nonneg tanh_deriv (fun t => (D_interval t).1)
-
 /-- Tanh's first-order remainder has both a quadratic and a linear envelope. -/
 theorem tanh_remainder (v d : ℝ) :
     |Real.tanh (v + d) - Real.tanh v - D v * d| ≤ d ^ 2 ∧

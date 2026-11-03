@@ -1,5 +1,6 @@
 import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.ErfBridge.Total
+import TensorEngine.Proofs.LearningRateTransfer.Expansion.Taylor
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
 
 /-! Quadrature inputs of the order-one window certificate: the midpoint rule (`midpoint_rule`), the Gaussian tail
@@ -11,6 +12,8 @@ open TensorEngine.Ops TensorEngine.Gelu
 noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window
+
+open Expansion (abs_mul_le_mul)
 
 /-! ### The midpoint rule -/
 
@@ -381,10 +384,6 @@ private lemma abs_sq_d_le (x : ℝ) : |d x ^ 2| ≤ 1 := by
   rw [abs_pow]
   exact pow_le_one₀ (abs_nonneg _) (abs_d_le x)
 
-private lemma abs_mul_le' {a b A B : ℝ} (ha : |a| ≤ A) (hb : |b| ≤ B) : |a * b| ≤ A * B := by
-  rw [abs_mul]
-  exact mul_le_mul ha hb (abs_nonneg _) ((abs_nonneg _).trans ha)
-
 private lemma continuous_innerV (b s : ℝ) : Continuous (innerV b s) := by
   unfold innerV
   have := continuous_d
@@ -406,7 +405,7 @@ private lemma abs_innerV'_le {b s : ℝ} (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (hs : |
   have h2b : |2 * b| ≤ 2 := by
     rw [abs_of_nonneg (by linarith)]
     linarith
-  have := abs_mul_le' (abs_mul_le' h2b hs) (abs_sq_d_le u)
+  have := abs_mul_le_mul (abs_mul_le_mul h2b hs) (abs_sq_d_le u)
   unfold innerV'
   linarith
 
@@ -435,19 +434,19 @@ theorem integrand_regular : IntegrandRegular := by
       ⟨(hGv.mul (continuous_innerV' b s)).neg, fun u => ?_, fun u => ?_⟩,
       ⟨(continuous_d.mul hGv).mul (continuous_innerV' b s), fun u => ?_, fun u => ?_⟩⟩
     · simp [cInt, innerV_neg, mixM_neg, Real.tanh_neg]
-    · exact (abs_mul_le' (abs_tanh_le_one u) (abs_mixM_le _ _)).trans (by norm_num)
+    · exact (abs_mul_le_mul ((abs_tanh_facts u).2.1) (abs_mixM_le _ _)).trans (by norm_num)
     · simp [qInt, innerV_neg, mixG_neg]
     · exact (abs_mixG_le (h0 u) u).trans (by norm_num)
     · simp [dInt, innerV_neg, mixG_neg, d_neg]
-    · exact (abs_mul_le' (abs_d_le u) (abs_mixG_le (h0 u) u)).trans (by norm_num)
+    · exact (abs_mul_le_mul (abs_d_le u) (abs_mixG_le (h0 u) u)).trans (by norm_num)
     · simp [cInt', innerV_neg, innerV'_neg, mixMv_neg, Real.tanh_neg]
-    · exact (abs_mul_le' (abs_mul_le' (abs_tanh_le_one u) (abs_mixMv_le (h0 u) u)) (hi u)).trans (by norm_num)
+    · exact (abs_mul_le_mul (abs_mul_le_mul ((abs_tanh_facts u).2.1) (abs_mixMv_le (h0 u) u)) (hi u)).trans (by norm_num)
     · simp [qInt', innerV_neg, innerV'_neg, mixGv_neg]
     · unfold qInt'
       rw [abs_neg]
-      exact (abs_mul_le' (abs_mixGv_le (h0 u) u) (hi u)).trans (by norm_num)
+      exact (abs_mul_le_mul (abs_mixGv_le (h0 u) u) (hi u)).trans (by norm_num)
     · simp [dInt', innerV_neg, innerV'_neg, mixGv_neg, d_neg]
-    · exact (abs_mul_le' (abs_mul_le' (abs_d_le u) (abs_mixGv_le (h0 u) u)) (hi u)).trans (by norm_num)
+    · exact (abs_mul_le_mul (abs_mul_le_mul (abs_d_le u) (abs_mixGv_le (h0 u) u)) (hi u)).trans (by norm_num)
   · intro s p c dd e hs hc hd0 hd1 he
     have hJ : |s * (c + dd)| ≤ 10 := by
       have : |c + dd| ≤ 2 := by
@@ -455,7 +454,7 @@ theorem integrand_regular : IntegrandRegular := by
           _ ≤ 2 := by
             rw [abs_of_nonneg hd0]
             linarith
-      exact (abs_mul_le' hs this).trans (by norm_num)
+      exact (abs_mul_le_mul hs this).trans (by norm_num)
     have hh : Continuous fun x : ℝ => Real.sqrt p * x := continuous_const.mul continuous_id
     have hμ : Continuous fun x : ℝ => c / p * (Real.sqrt p * x) := continuous_const.mul hh
     have hv : Continuous fun x : ℝ => e + (s * (c + dd)) ^ 2 * d (Real.sqrt p * x) ^ 2 :=
@@ -466,9 +465,9 @@ theorem integrand_regular : IntegrandRegular := by
         ((continuous_const.mul (continuous_tanh'.comp hh)).mul (continuous_mixM hμ hv h0))
     · simp [outerInt, mul_neg, d_neg, mixG_neg, mixM_neg, Real.tanh_neg]
     · unfold outerInt
-      have h1 := abs_mul_le' (abs_mul_le' hJ (abs_d_le (Real.sqrt p * x)))
+      have h1 := abs_mul_le_mul (abs_mul_le_mul hJ (abs_d_le (Real.sqrt p * x)))
         (abs_mixG_le (h0 x) (c / p * (Real.sqrt p * x)))
-      have h2 := abs_mul_le' (abs_mul_le' hs (abs_tanh_le_one (Real.sqrt p * x)))
+      have h2 := abs_mul_le_mul (abs_mul_le_mul hs ((abs_tanh_facts (Real.sqrt p * x)).2.1))
         (abs_mixM_le (c / p * (Real.sqrt p * x)) (e + (s * (c + dd)) ^ 2 * d (Real.sqrt p * x) ^ 2))
       refine (abs_add_le _ _).trans ?_
       have e1 : (10 : ℝ) * 1 * (3 / 2) = 15 := by norm_num

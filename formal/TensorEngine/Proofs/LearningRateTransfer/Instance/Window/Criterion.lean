@@ -121,7 +121,7 @@ lemma integral_value (μ v c₁ c₂ : ℝ) :
     ∫ z, c₁ * d (μ + Real.sqrt v * z) + c₂ * Real.tanh (μ + Real.sqrt v * z) ∂γ =
       c₁ * kS μ v + c₂ * mS μ v := by
   obtain ⟨hA, -⟩ := integrable_affine continuous_d abs_d_le μ v
-  obtain ⟨hT, -⟩ := integrable_affine continuous_tanh' abs_tanh_le_one μ v
+  obtain ⟨hT, -⟩ := integrable_affine continuous_tanh' (fun x => (abs_tanh_facts x).2.1) μ v
   rw [integral_add (hA.const_mul c₁) (hT.const_mul c₂), integral_const_mul, integral_const_mul]
   rfl
 
@@ -134,7 +134,7 @@ lemma integral_slope (μ v v' m c₁ c₂ c₃ c₄ : ℝ) :
       c₁ * kS μ v + c₂ / 2 * (m * kMu μ v + v' * kV μ v) + c₃ * mS μ v +
         c₄ * (m * kS μ v + v' * mV μ v) := by
   obtain ⟨hA, hAz⟩ := integrable_affine continuous_d abs_d_le μ v
-  obtain ⟨hT, -⟩ := integrable_affine continuous_tanh' abs_tanh_le_one μ v
+  obtain ⟨hT, -⟩ := integrable_affine continuous_tanh' (fun x => (abs_tanh_facts x).2.1) μ v
   obtain ⟨hP, hPz⟩ := integrable_affine (f := fun y => -2 * Real.tanh y * d y)
     ((continuous_const.mul continuous_tanh').mul continuous_d) (B := 2) abs_d1_le μ v
   set a := v' / (2 * Real.sqrt v)

@@ -5,13 +5,15 @@ import Mathlib.MeasureTheory.Function.L2Space
 import Mathlib.MeasureTheory.Integral.Prod
 import Mathlib.Probability.Moments.Variance
 import Mathlib.MeasureTheory.Constructions.Pi
-import TensorEngine.Proofs.Poincare.Defs
+import TensorEngine.Proofs.Programs.Defs
 
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
 
 namespace TensorEngine.Poincare
+
+open Programs (stdPi)
 
 section L2
 
@@ -285,9 +287,9 @@ theorem es_pi : ∀ (n : ℕ) (F : (Fin n → α) → ℝ), MemLp F 2 (Measure.p
 end Pi
 
 /-- Efron-Stein for the standard Gaussian product law: `Var F ≤ Σ_i E[Var_i F]`. -/
-theorem efron_stein {n : ℕ} {F : (Fin n → ℝ) → ℝ} (hF : MemLp F 2 (gaussPi n)) :
-    Var[F; gaussPi n] ≤ ∑ i : Fin n,
-      ∫ x, Var[fun t => F (Function.update x i t); gaussianReal 0 1] ∂gaussPi n :=
+theorem efron_stein {n : ℕ} {F : (Fin n → ℝ) → ℝ} (hF : MemLp F 2 (stdPi n)) :
+    Var[F; stdPi n] ≤ ∑ i : Fin n,
+      ∫ x, Var[fun t => F (Function.update x i t); gaussianReal 0 1] ∂stdPi n :=
   es_pi n F hF
 
 end TensorEngine.Poincare

@@ -11,7 +11,7 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.SPTanh
 
-open Instance (d d_bounds q integrable_bounded integrable_tanh_sq integrable_d_sq)
+open Instance (d d_bounds q q_pos integrable_bounded integrable_tanh_sq integrable_d_sq)
 open Rates (integral_sq_std integrable_sq_std abs_sqrt_sub_le)
 
 /-! ### The constants -/
@@ -55,8 +55,6 @@ lemma tanh_sq_integral_pos {v : NNReal} (hv : v ≠ 0) : 0 < ∫ x, Real.tanh x 
     simp [Real.tanh_eq_sinh_div_cosh, (Real.cosh_pos x).ne', Real.sinh_eq_zero]
   rw [hs, measure_compl (measurableSet_singleton 0) (measure_ne_top _ _), measure_singleton]
   simp
-
-lemma q_pos : 0 < q := tanh_sq_integral_pos one_ne_zero
 
 theorem chi_pos : 0 < chi q :=
   tanh_sq_integral_pos (Real.toNNReal_pos.2 q_pos).ne'

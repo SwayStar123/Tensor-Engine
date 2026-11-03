@@ -31,6 +31,9 @@ lemma tanh_deriv (x : ℝ) : HasDerivAt Real.tanh (D x) x := by
   rw [Real.tanh_eq_sinh_div_cosh]
   field_simp [ne_of_gt (Real.cosh_pos x)]
 
+lemma tanh_monotone : Monotone Real.tanh :=
+  monotone_of_hasDerivAt_nonneg tanh_deriv (fun t => (D_interval t).1)
+
 lemma D_sub_le (x y : ℝ) : |D x - D y| ≤ 2 * |x - y| := by
   have he : D x - D y = -(Real.tanh x - Real.tanh y) * (Real.tanh x + Real.tanh y) := by
     dsimp [D]

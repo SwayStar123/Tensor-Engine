@@ -10,10 +10,12 @@ noncomputable section
 
 namespace TensorEngine.Poincare
 
+open Programs (stdPi)
+
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
   [MeasurableSpace E] [BorelSpace E] {K : ℝ≥0} {f : E → ℝ}
 
-/-- The point of `E` with coordinates `x` in the standard orthonormal basis; `stdGaussian E` is `gaussPi` mapped
+/-- The point of `E` with coordinates `x` in the standard orthonormal basis; `stdGaussian E` is `stdPi` mapped
 by it. -/
 private def coords (x : Fin (finrank ℝ E) → ℝ) : E := ∑ i, x i • stdOrthonormalBasis ℝ E i
 
@@ -22,7 +24,7 @@ private lemma measurable_coords : Measurable (coords (E := E)) := by
   fun_prop
 
 private lemma integral_stdGaussian {g : E → ℝ} (hg : Continuous g) :
-    ∫ x, g x ∂stdGaussian E = ∫ x, g (coords x) ∂gaussPi (finrank ℝ E) :=
+    ∫ x, g x ∂stdGaussian E = ∫ x, g (coords x) ∂stdPi (finrank ℝ E) :=
   integral_map measurable_coords.aemeasurable hg.aestronglyMeasurable
 
 omit [MeasurableSpace E] [BorelSpace E] in
@@ -41,7 +43,7 @@ private lemma euclLip_comp (hf : LipschitzWith K f) : EuclLip K (f ∘ coords) :
 theorem integral_centered_pow_le_of_lipschitzWith (hf : LipschitzWith K f) (r : ℕ) (hr : 1 ≤ r) :
     ∫ x, (f x - ∫ y, f y ∂stdGaussian E) ^ (2 * r) ∂stdGaussian E ≤ (r * K) ^ (2 * r) := by
   rw [integral_stdGaussian hf.continuous,
-    integral_stdGaussian (g := fun x => (f x - ∫ y, f (coords y) ∂gaussPi (finrank ℝ E)) ^ (2 * r))
+    integral_stdGaussian (g := fun x => (f x - ∫ y, f (coords y) ∂stdPi (finrank ℝ E)) ^ (2 * r))
       ((hf.continuous.sub continuous_const).pow _)]
   exact gaussian_lipschitz_moment (euclLip_comp hf) r hr
 

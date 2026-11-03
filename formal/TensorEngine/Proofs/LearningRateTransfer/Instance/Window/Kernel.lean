@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
+import TensorEngine.Proofs.UniformInTime.Tanh
 
 /-! `SmoothingFacts` (p4b §2.1): positivity and reflection symmetries of the Gaussian smoothings of d and tanh, the
 sign of k_μ, μ k ≤ m, and the curvature bounds k_v ≥ −k/(1 + 2v), m_v ≥ −m/(1 + 2v), all from Stein's identity
@@ -9,6 +10,8 @@ open MeasureTheory ProbabilityTheory Set
 noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window
+
+open UniformInTime.Tanh (tanh_monotone)
 
 attribute [local fun_prop] continuous_tanh' continuous_d
 
@@ -33,18 +36,14 @@ private lemma abs_d2_le (x : ℝ) : |d2 x| ≤ 6 := by
   rw [abs_le]
   constructor <;> nlinarith [mul_nonneg ht hd.1, mul_nonneg hd.1 hd.1, mul_le_mul ht1 hd.2 hd.1 zero_le_one]
 
-private lemma tanh_mono {x y : ℝ} (h : x ≤ y) : Real.tanh x ≤ Real.tanh y :=
-  monotone_of_deriv_nonneg (fun x => (hasDerivAt_tanh' x).differentiableAt)
-    (fun x => (hasDerivAt_tanh' x).deriv ▸ (d_bounds x).1) h
-
 /-- d decreases in |x|. -/
 private lemma d_anti {x y : ℝ} (h : |x| ≤ |y|) : d y ≤ d x := by
   have habs (z : ℝ) : Real.tanh z ^ 2 = Real.tanh |z| ^ 2 := by
     rcases abs_cases z with ⟨hz, _⟩ | ⟨hz, _⟩ <;> simp [hz, Real.tanh_neg]
-  have h0 : 0 ≤ Real.tanh |x| := Real.tanh_zero ▸ tanh_mono (abs_nonneg x)
+  have h0 : 0 ≤ Real.tanh |x| := Real.tanh_zero ▸ tanh_monotone (abs_nonneg x)
   unfold d
   rw [habs x, habs y]
-  nlinarith [tanh_mono h]
+  nlinarith [tanh_monotone h]
 
 private lemma integrable_poly {f : ℝ → ℝ} (hf : Continuous f) {C : ℝ}
     (hb : ∀ x, |f x| ≤ C * (1 + |x|) ^ 2) : Integrable f γ :=
@@ -227,7 +226,7 @@ theorem smoothing_facts : SmoothingFacts := by
     rw [stein_d] at h
     exact nonpos_of_mul_nonpos_right h hs
   have hm (μ : ℝ) : HasDerivAt (fun μ => mS μ v) (kS μ v) μ :=
-    hasDerivAt_smooth hasDerivAt_tanh' continuous_d abs_tanh_le_one abs_d_le _ μ
+    hasDerivAt_smooth hasDerivAt_tanh' continuous_d (fun x => (abs_tanh_facts x).2.1) abs_d_le _ μ
   have hk (μ : ℝ) : HasDerivAt (fun μ => kS μ v) (kMu μ v) μ :=
     hasDerivAt_smooth hasDerivAt_d (by fun_prop) (fun x => (abs_d_le x).trans (by norm_num)) abs_d1_le _ μ
   have hkm (μ : ℝ) : HasDerivAt (fun μ => kMu μ v) (∫ z, d2 (μ + Real.sqrt v * z) ∂γ) μ :=

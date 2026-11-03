@@ -2,7 +2,6 @@
    0 ≤ d ≤ 1, and the first-order Taylor remainder of tanh is at most h². -/
 import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
 import TensorEngine.Proofs.Programs.General.X.MlpTanh
-import TensorEngine.Proofs.Routing
 
 noncomputable section
 
@@ -11,11 +10,6 @@ namespace TensorEngine.LearningRateTransfer.SPTanh
 open Programs.GenX
 open Instance (d d_bounds)
 
-/-- A function on ℝ whose derivative is bounded by 1 is 1-Lipschitz. -/
-private lemma abs_sub_le_of_deriv_one {f f' : ℝ → ℝ} (hf : ∀ x, HasDerivAt f (f' x) x) (hb : ∀ x, |f' x| ≤ 1)
-    (x y : ℝ) : |f x - f y| ≤ |x - y| := by
-  simpa using RoutingProofs.abs_sub_le_of_deriv hf hb x y
-
 lemma sum_tanh_sq_le {n : ℕ} (x : Fin n → ℝ) : ∑ i, Real.tanh (x i) ^ 2 ≤ n :=
   (Finset.sum_le_sum fun i _ => tanh_sq_le_one (x i)).trans_eq (by simp)
 
@@ -23,7 +17,8 @@ lemma sum_tanh_sq_le_sqrt {n : ℕ} (x : Fin n → ℝ) : ∑ i, Real.tanh (x i)
   (sum_tanh_sq_le x).trans_eq (Real.sq_sqrt (Nat.cast_nonneg n)).symm
 
 lemma abs_d_sub_le (x y : ℝ) : |d x - d y| ≤ |x - y| := by
-  refine abs_sub_le_of_deriv_one hasDerivAt_dtanh (fun z => ?_) x y
+  rw [← one_mul |x - y|]
+  refine abs_sub_le_of_deriv (C := 1) hasDerivAt_dtanh (fun z => ?_) x y
   have h1 := (Real.abs_tanh_lt_one z).le
   set τ := Real.tanh z
   rw [abs_neg, abs_le]

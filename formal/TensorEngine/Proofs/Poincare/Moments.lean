@@ -11,10 +11,12 @@ noncomputable section
 
 namespace TensorEngine.Poincare
 
+open Programs (stdPi)
+
 variable {n : ℕ} {K : ℝ}
 
 private lemma integrable_even_pow {F : (Fin n → ℝ) → ℝ} (hF : EuclLip K F) (c : ℝ) (k : ℕ) :
-    Integrable (fun x => (F x - c) ^ (2 * k)) (gaussPi n) := by
+    Integrable (fun x => (F x - c) ^ (2 * k)) (stdPi n) := by
   simpa [(even_two_mul k).pow_abs] using hF.integrable_abs_pow c (2 * k)
 
 private lemma coordPartial_pow {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ 1 G) (m : ℝ) (s : ℕ)
@@ -31,21 +33,21 @@ private lemma coordPartial_pow {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ 
 
 /-- The moment recursion for smooth Lipschitz `G`, with `Y = G - E G`. -/
 private lemma moment_recursion {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ ∞ G) (hL : EuclLip K G) (s : ℕ) :
-    ∫ x, (G x - ∫ y, G y ∂gaussPi n) ^ (2 * s + 2) ∂gaussPi n ≤
-      (∫ x, |G x - ∫ y, G y ∂gaussPi n| ^ (s + 1) ∂gaussPi n) ^ 2 +
-        ((s + 1) * K) ^ 2 * ∫ x, (G x - ∫ y, G y ∂gaussPi n) ^ (2 * s) ∂gaussPi n := by
-  set m := ∫ y, G y ∂gaussPi n
+    ∫ x, (G x - ∫ y, G y ∂stdPi n) ^ (2 * s + 2) ∂stdPi n ≤
+      (∫ x, |G x - ∫ y, G y ∂stdPi n| ^ (s + 1) ∂stdPi n) ^ 2 +
+        ((s + 1) * K) ^ 2 * ∫ x, (G x - ∫ y, G y ∂stdPi n) ^ (2 * s) ∂stdPi n := by
+  set m := ∫ y, G y ∂stdPi n
   have hG1 : ContDiff ℝ 1 G := hG.of_le (by exact_mod_cast le_top)
   set P : (Fin n → ℝ) → ℝ := fun x => (G x - m) ^ (s + 1) with hP
   have hP1 : ContDiff ℝ 1 P := (hG1.sub contDiff_const).pow _
   have hgrad : ∀ x i, coordPartial G i x ^ 2 ≤ K ^ 2 := fun x i =>
     coordPartial_sq_le hL (hG1.differentiable one_ne_zero x) i
   have hY2 := integrable_even_pow hL m (s + 1)
-  have hP2 : Integrable (fun x => P x ^ 2) (gaussPi n) := by
+  have hP2 : Integrable (fun x => P x ^ 2) (stdPi n) := by
     refine hY2.congr (Filter.Eventually.of_forall fun x => ?_)
     simp only [hP]
     ring
-  have hMem : MemLp P 2 (gaussPi n) :=
+  have hMem : MemLp P 2 (stdPi n) :=
     (memLp_two_iff_integrable_sq hP1.continuous.aestronglyMeasurable).2 hP2
   have hdP : ∀ i x, coordPartial P i x ^ 2 ≤ ((s + 1) * K) ^ 2 * (G x - m) ^ (2 * s) := by
     intro i x
@@ -57,17 +59,17 @@ private lemma moment_recursion {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ 
       _ = _ := by ring
   have hbd := (integrable_even_pow hL m s).const_mul (((s + 1) * K) ^ 2)
   have hcont : ∀ i, Continuous (coordPartial P i) := fun i => continuous_coordPartial hP1 i
-  have hdMem : ∀ i, MemLp (coordPartial P i) 2 (gaussPi n) := fun i =>
+  have hdMem : ∀ i, MemLp (coordPartial P i) 2 (stdPi n) := fun i =>
     (memLp_two_iff_integrable_sq (hcont i).aestronglyMeasurable).2
       (hbd.mono' ((hcont i).pow 2).aestronglyMeasurable
         (Filter.Eventually.of_forall fun x => by
           rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
           exact hdP i x))
   have hPoin := poincare_smooth hP1 hMem hdMem
-  have hvar : Var[P; gaussPi n] = ∫ x, P x ^ 2 ∂gaussPi n - (∫ x, P x ∂gaussPi n) ^ 2 := by
+  have hvar : Var[P; stdPi n] = ∫ x, P x ^ 2 ∂stdPi n - (∫ x, P x ∂stdPi n) ^ 2 := by
     simpa using variance_eq_sub hMem
-  have hsum : ∑ i, ∫ x, coordPartial P i x ^ 2 ∂gaussPi n ≤
-      ((s + 1) * K) ^ 2 * ∫ x, (G x - m) ^ (2 * s) ∂gaussPi n := by
+  have hsum : ∑ i, ∫ x, coordPartial P i x ^ 2 ∂stdPi n ≤
+      ((s + 1) * K) ^ 2 * ∫ x, (G x - m) ^ (2 * s) ∂stdPi n := by
     rw [← integral_const_mul, ← integral_finsetSum _ fun i _ => (hdMem i).integrable_sq]
     exact integral_mono (integrable_finsetSum _ fun i _ => (hdMem i).integrable_sq) hbd
       fun x => by
@@ -82,11 +84,11 @@ private lemma moment_recursion {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ 
               gcongr
               exact euclLip_gradient_bound hL (hG1.differentiable one_ne_zero x)
           _ = _ := by ring
-  have habs : (∫ x, P x ∂gaussPi n) ^ 2 ≤ (∫ x, |G x - m| ^ (s + 1) ∂gaussPi n) ^ 2 := by
+  have habs : (∫ x, P x ∂stdPi n) ^ 2 ≤ (∫ x, |G x - m| ^ (s + 1) ∂stdPi n) ^ 2 := by
     refine sq_le_sq.2 ?_
     refine (abs_integral_le_integral_abs).trans (le_abs_self _ |>.trans' ?_)
     simp [hP, abs_pow]
-  have h2 : ∫ x, P x ^ 2 ∂gaussPi n = ∫ x, (G x - m) ^ (2 * s + 2) ∂gaussPi n := by
+  have h2 : ∫ x, P x ^ 2 ∂stdPi n = ∫ x, (G x - m) ^ (2 * s + 2) ∂stdPi n := by
     refine integral_congr_ae (Filter.Eventually.of_forall fun x => ?_)
     simp only [hP]
     ring
@@ -128,9 +130,9 @@ private lemma amgm {a b l : ℝ} (hl : 0 < l) : a * b ≤ l / 2 * a ^ 2 + 1 / (2
 /-- Moment bound for smooth Lipschitz functions, by induction on `r`. -/
 private lemma moment_smooth {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ ∞ G) (hL : EuclLip K G)
     (hK : 0 < K) (r : ℕ) (hr : 1 ≤ r) :
-    ∫ x, (G x - ∫ y, G y ∂gaussPi n) ^ (2 * r) ∂gaussPi n ≤ (r * K) ^ (2 * r) := by
-  set m := ∫ y, G y ∂gaussPi n
-  have hvar : ∫ x, (G x - m) ^ 2 ∂gaussPi n ≤ K ^ 2 :=
+    ∫ x, (G x - ∫ y, G y ∂stdPi n) ^ (2 * r) ∂stdPi n ≤ (r * K) ^ (2 * r) := by
+  set m := ∫ y, G y ∂stdPi n
+  have hvar : ∫ x, (G x - m) ^ 2 ∂stdPi n ≤ K ^ 2 :=
     variance_eq_integral hG.continuous.aemeasurable ▸ variance_le_of_smooth hG hL
   induction r, hr using Nat.le_induction with
   | base => simpa using hvar
@@ -139,12 +141,12 @@ private lemma moment_smooth {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ ∞
     set c : ℝ := (s * K) ^ s with hc
     have hcpos : 0 < c := by positivity
     have hlam : 0 < K / c := by positivity
-    have hih : ∫ x, (G x - m) ^ (2 * s) ∂gaussPi n ≤ c ^ 2 := by
+    have hih : ∫ x, (G x - m) ^ (2 * s) ∂stdPi n ≤ c ^ 2 := by
       simpa [hc, ← pow_mul, mul_comm] using ih
     have hint1 := integrable_even_pow hL m s
     have hint2 := integrable_even_pow hL m 1
-    have hmid : ∫ x, |G x - m| ^ (s + 1) ∂gaussPi n ≤ K * c := by
-      calc _ ≤ ∫ x, (K / c / 2 * (G x - m) ^ (2 * s) + 1 / (2 * (K / c)) * (G x - m) ^ 2) ∂gaussPi n := by
+    have hmid : ∫ x, |G x - m| ^ (s + 1) ∂stdPi n ≤ K * c := by
+      calc _ ≤ ∫ x, (K / c / 2 * (G x - m) ^ (2 * s) + 1 / (2 * (K / c)) * (G x - m) ^ 2) ∂stdPi n := by
             refine integral_mono (hL.integrable_abs_pow m (s + 1))
               ((hint1.const_mul _).add (by simpa using hint2.const_mul (1 / (2 * (K / c))))) fun x => ?_
             have := amgm (a := |G x - m| ^ s) (b := |G x - m|) hlam
@@ -152,8 +154,8 @@ private lemma moment_smooth {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ ∞
             rw [← pow_succ] at this
             refine this.trans_eq ?_
             rw [← pow_mul, mul_comm s 2, (even_two_mul s).pow_abs, sq_abs]
-        _ = K / c / 2 * ∫ x, (G x - m) ^ (2 * s) ∂gaussPi n +
-              1 / (2 * (K / c)) * ∫ x, (G x - m) ^ 2 ∂gaussPi n := by
+        _ = K / c / 2 * ∫ x, (G x - m) ^ (2 * s) ∂stdPi n +
+              1 / (2 * (K / c)) * ∫ x, (G x - m) ^ 2 ∂stdPi n := by
             rw [integral_add (hint1.const_mul _) (by simpa using hint2.const_mul (1 / (2 * (K / c)))),
               integral_const_mul, integral_const_mul]
         _ ≤ K / c / 2 * c ^ 2 + 1 / (2 * (K / c)) * K ^ 2 := by
@@ -162,7 +164,7 @@ private lemma moment_smooth {G : (Fin n → ℝ) → ℝ} (hG : ContDiff ℝ ∞
             field_simp
             ring
     have hrec := moment_recursion hG hL s
-    have hsq : (∫ x, |G x - m| ^ (s + 1) ∂gaussPi n) ^ 2 ≤ (K * c) ^ 2 :=
+    have hsq : (∫ x, |G x - m| ^ (s + 1) ∂stdPi n) ^ 2 ≤ (K * c) ^ 2 :=
       pow_le_pow_left₀ (integral_nonneg fun x => by positivity) hmid 2
     have hc2 : c ^ 2 = (s : ℝ) ^ (2 * s) * K ^ (2 * s) := by
       rw [hc, ← pow_mul, mul_comm s 2, mul_pow]
@@ -185,7 +187,7 @@ private lemma exists_pos_lt {f : ℝ → ℝ} (hf : Continuous f) {b : ℝ} (h :
 
 /-- **Gaussian moment bound** for Euclidean-Lipschitz functions: `‖F - E F‖_{2r} ≤ r K`. -/
 theorem gaussian_lipschitz_moment {F : (Fin n → ℝ) → ℝ} (hF : EuclLip K F) (r : ℕ) (hr : 1 ≤ r) :
-    ∫ x, (F x - ∫ y, F y ∂gaussPi n) ^ (2 * r) ∂gaussPi n ≤ (r * K) ^ (2 * r) := by
+    ∫ x, (F x - ∫ y, F y ∂stdPi n) ^ (2 * r) ∂stdPi n ≤ (r * K) ^ (2 * r) := by
   rcases le_or_gt K 0 with hK | hK
   · have hc : F = fun _ => F 0 := funext fun x => by
       have := (hF x 0).trans (mul_nonpos_of_nonpos_of_nonneg hK (Real.sqrt_nonneg _))
@@ -201,13 +203,13 @@ theorem gaussian_lipschitz_moment {F : (Fin n → ℝ) → ℝ} (hF : EuclLip K 
   obtain ⟨ε, hε, hεC⟩ := exists_pos_lt (f := fun ε => (1 + 1 / η) ^ (2 * r - 1) * (2 * ε) ^ (2 * r))
     (by fun_prop) (b := δ / 2) (by simp [hr2]; linarith)
   obtain ⟨G, hG, hL, hGF⟩ := exists_smooth_euclLip hF hε
-  set mG := ∫ y, G y ∂gaussPi n
-  set mF := ∫ y, F y ∂gaussPi n
+  set mG := ∫ y, G y ∂stdPi n
+  set mF := ∫ y, F y ∂stdPi n
   have hm : |mF - mG| ≤ ε := by
-    have h := norm_integral_le_of_norm_le_const (μ := gaussPi n) (f := fun x => F x - G x) (C := ε)
+    have h := norm_integral_le_of_norm_le_const (μ := stdPi n) (f := fun x => F x - G x) (C := ε)
       (Filter.Eventually.of_forall fun x => by simpa [Real.norm_eq_abs, abs_sub_comm] using hGF x)
-    have hFi : Integrable F (gaussPi n) := (hF.memLp 1 (by simp)).integrable le_rfl
-    have hGi : Integrable G (gaussPi n) := (hL.memLp 1 (by simp)).integrable le_rfl
+    have hFi : Integrable F (stdPi n) := (hF.memLp 1 (by simp)).integrable le_rfl
+    have hGi : Integrable G (stdPi n) := (hL.memLp 1 (by simp)).integrable le_rfl
     rw [integral_sub hFi hGi] at h
     simpa using h
   have hpt : ∀ x, (F x - mF) ^ (2 * r) ≤
@@ -229,10 +231,10 @@ theorem gaussian_lipschitz_moment {F : (Fin n → ℝ) → ℝ} (hF : EuclLip K 
           rw [← hp, (even_two_mul r).pow_abs]
   have hGm := moment_smooth hG hL hK r hr
   calc _ ≤ ∫ x, ((1 + η) ^ (2 * r - 1) * (G x - mG) ^ (2 * r) +
-        (1 + 1 / η) ^ (2 * r - 1) * (2 * ε) ^ (2 * r)) ∂gaussPi n :=
+        (1 + 1 / η) ^ (2 * r - 1) * (2 * ε) ^ (2 * r)) ∂stdPi n :=
         integral_mono (integrable_even_pow hF mF r)
           (((integrable_even_pow hL mG r).const_mul _).add (integrable_const _)) hpt
-    _ = (1 + η) ^ (2 * r - 1) * ∫ x, (G x - mG) ^ (2 * r) ∂gaussPi n +
+    _ = (1 + η) ^ (2 * r - 1) * ∫ x, (G x - mG) ^ (2 * r) ∂stdPi n +
         (1 + 1 / η) ^ (2 * r - 1) * (2 * ε) ^ (2 * r) := by
         rw [integral_add ((integrable_even_pow hL mG r).const_mul _) (integrable_const _),
           integral_const_mul]

@@ -1,4 +1,4 @@
-/- Definitions for the Gaussian Poincare inequality in Lipschitz form: the standard Gaussian product law, Euclidean
+/- Definitions for the Gaussian Poincare inequality in Lipschitz form: Euclidean
    Lipschitz continuity, coordinate partials. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 
@@ -7,13 +7,6 @@ open MeasureTheory ProbabilityTheory
 noncomputable section
 
 namespace TensorEngine.Poincare
-
-/-- The standard Gaussian product law on `Fin n → ℝ`. -/
-def gaussPi (n : ℕ) : Measure (Fin n → ℝ) := Measure.pi fun _ => gaussianReal 0 1
-
-instance (n : ℕ) : IsProbabilityMeasure (gaussPi n) := by
-  unfold gaussPi
-  infer_instance
 
 /-- `F` is `K`-Lipschitz for the Euclidean (ℓ²) norm. -/
 def EuclLip {n : ℕ} (K : ℝ) (F : (Fin n → ℝ) → ℝ) : Prop :=

@@ -441,11 +441,11 @@ theorem ledger_value (hA : ApproxBound) (hC : ConvIdentities) : LedgerValue := b
   have hdT := continuous_dT
   refine ⟨?_, ?_, ?_⟩
   · have e : Ct beta s = ∫ w, Real.tanh w.1 * phiT (u s w) ∂columnLaw := by
-      rw [column_fubini hφ (fun x => (hBt x).2.1) continuous_tanh' abs_tanh_le_one s]
+      rw [column_fubini hφ (fun x => (hBt x).2.1) continuous_tanh' (fun x => (abs_tanh_facts x).2.1) s]
       unfold Ct
       exact integral_congr_ae (Eventually.of_forall fun x => by simp only [cInt, (conv_step hC x s).1])
     rw [e]
-    exact (column_value_gap (tanh_pair hA) continuous_tanh' abs_tanh_le_one s).trans
+    exact (column_value_gap (tanh_pair hA) continuous_tanh' (fun x => (abs_tanh_facts x).2.1) s).trans
       (mul_le_mul_of_nonneg_left mean_abs_tanh_le tol_nonneg)
   · have e1 : Q s = 1 + ∫ w, -1 * d (u s w) ∂columnLaw := by
       have hi : Integrable (fun w => X s w ^ 2) columnLaw := integrable_tanh_sq (continuous_u s).measurable
@@ -492,13 +492,13 @@ theorem ledger_deriv (hA : ApproxBound) (hC : ConvIdentities) : LedgerDeriv := b
     have e2 : Ct' beta s =
         ∫ w, Real.tanh w.1 * (d w.1 * Real.sqrt beta * w.2) * dT (u s w) ∂columnLaw := by
       rw [column_fubini_deriv hasDerivAt_phiT (tanh_pair hA).cont₂ (fun x => (hBt x).2.1)
-        (fun x => (hBt x).2.2.2) continuous_tanh' abs_tanh_le_one (hasDerivAt_conv_M hC · s)]
+        (fun x => (hBt x).2.2.2) continuous_tanh' (fun x => (abs_tanh_facts x).2.1) (hasDerivAt_conv_M hC · s)]
       unfold Ct'
       exact integral_congr_ae (Eventually.of_forall fun x => by
         simp only [cInt']
         ring)
     rw [e1, e2]
-    exact (column_deriv_gap (tanh_pair hA) continuous_tanh' abs_tanh_le_one hs).trans
+    exact (column_deriv_gap (tanh_pair hA) continuous_tanh' (fun x => (abs_tanh_facts x).2.1) hs).trans
       (div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left mean_abs_tanh_le tol_nonneg) hs.le)
   · have e1 : Q' s = ∫ w, -1 * (d w.1 * Real.sqrt beta * w.2) * (-2 * Real.tanh (u s w) * d (u s w))
         ∂columnLaw := by
@@ -556,7 +556,7 @@ lemma integrable_outer (s : ℝ) {a b : ℝ → ℝ} (ha : Continuous a) (hb : C
       columnLaw := by
   have hY := continuous_Y s
   exact integrable_column (by fun_prop) fun w => (abs_add_le _ _).trans
-    (add_le_add (abs_mul_mul_le (abs_d_le _) (hab _).1) (abs_mul_mul_le (abs_tanh_le_one _) (hab _).2))
+    (add_le_add (abs_mul_mul_le (abs_d_le _) (hab _).1) (abs_mul_mul_le ((abs_tanh_facts _).2.1) (hab _).2))
 
 /-- The endpoint replacement error (19). -/
 theorem outer_bound (hA : ApproxBound) (hC : ConvIdentities) : OuterBound := by
