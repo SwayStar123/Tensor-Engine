@@ -348,26 +348,6 @@ def outerSlope (s : ℝ) (w : ℝ × ℝ) : ℝ :=
 /-- The explicit derivative expectation in equation (23). -/
 def F' (s : ℝ) : ℝ := ∫ w, outerSlope s w ∂columnLaw
 
-/-- The explicit derivative expectation agrees with the initial tangent coefficient at zero. -/
-theorem F'_zero : F' 0 = K := by
-  have hσ : sigmaSq 0 = 0 := by
-    simp only [sigmaSq, Q_zero, C_zero]
-    field_simp [q_pos.ne']
-    ring
-  have hY (w : ℝ × ℝ) : Y 0 w = H w.1 := by
-    simp [Y, R, hσ, J, C_zero, q_pos.ne']
-  have hd := (integrable_d_sq (μ := γ) continuous_H.measurable).comp_fst γ
-  have ht := (integrable_tanh_sq (μ := γ) continuous_H.measurable).comp_fst γ
-  simp only [F', outerSlope, J, J', C_zero, D_zero, zero_mul, mul_zero, add_zero, sub_zero, hY]
-  simp only [mul_assoc, ← sq]
-  rw [integral_add (hd.const_mul (q + alpha)) ht, integral_const_mul]
-  rw [integral_fun_fst (μ := γ) (ν := γ) (fun z : ℝ => d (H z) ^ 2),
-    integral_fun_fst (μ := γ) (ν := γ) (fun z : ℝ => Real.tanh (H z) ^ 2)]
-  simp only [probReal_univ, one_smul]
-  change (q + alpha) * beta + chi = K
-  unfold K
-  ring
-
 lemma hasDerivAt_J (s : ℝ) : HasDerivAt J (J' s) s := by
   simpa only [J, J', one_mul, Pi.add_apply, Pi.mul_apply, id_eq] using!
     (hasDerivAt_id s).mul ((hasDerivAt_C s).add (hasDerivAt_D s))

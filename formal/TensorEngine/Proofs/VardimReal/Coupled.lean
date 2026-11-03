@@ -706,63 +706,6 @@ theorem rational_profiles_cvp_cauchy [Fintype C] (ρ : C → ℝ) (n : ℕ → C
   · intro n' hn'
     exact rational_profiles_cvp S ρ n' hρ hn' P η hη hhalf hηlim c ψ hψ F' hcv F hF
 
-/-- The witness uses a rectangular irrational profile and the nonzero sum test. -/
-theorem tanh_coupling_witness :
-    let η := fun j : ℕ => 1 / ((j : ℝ) + 2)
-    let ρ := fun c : Bool => if c then Real.sqrt 2 else 1
-    let n := fun (m : ℕ) (c : Bool) => if c then ⌊Real.sqrt 2 * m⌋₊ else m
-    let ψ := fun u : Fin 2 → ℝ => ∑ j, u j
-    Irrational (ρ true) ∧ ψ (fun _ => 1) ≠ 0 ∧
-      (∀ t > 0, Tendsto (fun j => couplingRate tanhSpec 2
-        (8 * Real.sqrt (1 + profileRatioBudget ρ)) 1 (Real.sqrt (profileRatioBudget ρ)) 2 η j t)
-        atTop (nhds 0)) ∧
-      ∀ j t, 0 < t → ∀ᶠ m in atTop,
-        law tanhSpec (rationalProfile ρ η j m) {W | t ≤
-          |empiricalAverage tanhSpec (n m)
-            (execute tanhSpec (n m) (cropSeed tanhSpec (n m) (rationalProfile ρ η j m) W) 2) false ψ -
-          empiricalAverage tanhSpec (rationalProfile ρ η j m)
-            (execute tanhSpec (rationalProfile ρ η j m) W 2) false ψ|} ≤
-          couplingRate tanhSpec 2 (8 * Real.sqrt (1 + profileRatioBudget ρ))
-            1 (Real.sqrt (profileRatioBudget ρ)) 2 η j t := by
-  let η := fun j : ℕ => 1 / ((j : ℝ) + 2)
-  have hη : ∀ j, 0 < η j := by
-    intro j
-    dsimp [η]
-    positivity
-  have hhalf : ∀ j, η j ≤ 1 / 2 := by
-    intro j
-    dsimp [η]
-    apply (div_le_iff₀ (by positivity : (0 : ℝ) < (j : ℝ) + 2)).2
-    linarith [Nat.cast_nonneg (α := ℝ) j]
-  have hηlim : Tendsto η atTop (nhds 0) := by
-    have ht : Tendsto (fun j : ℕ => (j : ℝ) + 2) atTop atTop :=
-      tendsto_atTop_mono (fun j => by linarith : ∀ j : ℕ, (j : ℝ) ≤ (j : ℝ) + 2)
-        tendsto_natCast_atTop_atTop
-    simpa only [η, one_div, Function.comp_def] using tendsto_inv_atTop_zero.comp ht
-  let ρ := fun c : Bool => if c then Real.sqrt 2 else 1
-  let n := fun (m : ℕ) (c : Bool) => if c then ⌊Real.sqrt 2 * m⌋₊ else m
-  have hρ : ∀ c, 0 < ρ c := by
-    intro c
-    cases c <;> simp [ρ, Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)]
-  have hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (nhds (ρ c)) := by
-    intro c
-    cases c
-    · have he : (fun m : ℕ => (n m false : ℝ) / m) =ᶠ[atTop] fun _ => 1 := by
-        filter_upwards [eventually_gt_atTop 0] with m hm
-        simp [n, (by exact_mod_cast hm.ne' : (m : ℝ) ≠ 0)]
-      exact tendsto_const_nhds.congr' he.symm
-    · simpa only [n, ρ, ite_true] using irrational_ratio_witness.2.1
-  obtain ⟨_, _, _, _, _, _, P, _, _⟩ := tanh_propagation_witness
-  have hψ : ∀ u v : Fin 2 → ℝ, |(∑ j, u j) - ∑ j, v j| ≤ 1 * ∑ j, |u j - v j| := by
-    intro u v
-    rw [← sum_sub_distrib, one_mul]
-    exact abs_sum_le_sum_abs _ _
-  have hpl : Limits.PseudoLipschitz (fun u : Fin 2 → ℝ => ∑ j, u j) 2 1 := by
-    simpa using pl1_of_lipschitz (by norm_num) hψ
-  obtain ⟨_, _, _, he, hc⟩ := rational_profiles_coupling tanhSpec ρ n hρ hn
-    P.toLipschitzProgram η hη hhalf hηlim false (fun u => ∑ j, u j) hpl
-  exact ⟨irrational_sqrt_two, by norm_num, he, hc⟩
-
 #print axioms pl1_of_lipschitz
 #print axioms measurable_empiricalAverage
 #print axioms cropSeed_measurePreserving
@@ -774,6 +717,5 @@ theorem tanh_coupling_witness :
 #print axioms rational_profiles_coupling
 #print axioms rational_profiles_cvp
 #print axioms rational_profiles_cvp_cauchy
-#print axioms tanh_coupling_witness
 
 end TensorEngine.VardimReal
