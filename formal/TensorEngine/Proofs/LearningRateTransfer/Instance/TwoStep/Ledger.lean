@@ -2,8 +2,8 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Tilt
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Mixture
 
 /-! The analytic replacement-error ledger of the two-step certificate (P5e (42)–(44)): from the uniform approximation
-(11), every true moment of `TwoStep` is within a stated allowance of the integral of its erf-mixture integrand at the
-true upstream moments. The first row (`row_ledger`) rests on the tilt identities of `Tilt` and Cauchy–Schwarz with
+(11), every true moment of `TwoStep` is within a stated allowance (P5e's `mixture_error_propagation` table, with n in
+place of its bound √(1 + s²/4)) of the integral of its erf-mixture integrand at the true upstream moments. The first row (`row_ledger`) rests on the tilt identities of `Tilt` and Cauchy–Schwarz with
 n = √(E a₁²) = √(1 + s²χ); the second column (`column_ledger`) and the output (`final_ledger`) on the exact
 reductions of `Reduce` and the convolution identities (13). -/
 
@@ -131,7 +131,7 @@ lemma integral_a1_sq (s : ℝ) : ∫ w, a1 s w ^ 2 ∂rowLaw = 1 + s ^ 2 * chi :
     row_snd (fun v => v ^ 2), gaussian_sq, row_fst (fun x => Real.tanh (H x) ^ 2)]
   simp only [chi, add_zero]
 
-/-! ### The first row (P5e (42)) -/
+/-! ### The first row (P5e (42)–(43)) -/
 
 /-- n = √(E a₁²) = √(1 + s²χ). -/
 def rowN (s : ℝ) : ℝ := Real.sqrt (1 + s ^ 2 * chi)
@@ -162,7 +162,7 @@ lemma integrable_row_mul {f : (ℝ × ℝ) × ℝ → ℝ} (hf : Continuous f) (
 
 lemma abs_dT_le' (hA : ApproxBound) (y : ℝ) : |dT y| ≤ 1 + tol := abs_le_of_close (abs_d_le y) (hA y).2
 
-/-- **The first-row ledger (P5e (42))**: F against #90's outer integrand, and ϱ, S₁₁, τ, ε against `rhoInt`,
+/-- **The first-row ledger (P5e (42)–(43))**: F against #90's outer integrand, and ϱ, S₁₁, τ, ε against `rhoInt`,
     `s11Int`, `tauInt`, `epsInt`, with n = √(1 + s²χ) (the allowances of `two_step.first_row_vals`). -/
 theorem row_ledger (hA : ApproxBound) {s : ℝ} (hs : s ≠ 0) :
     |F s - ∫ x, outerInt s q (C s) (D s) (rawV0 q (C s) (Q s)) x ∂γ| ≤ tol * (|J s| + |s| * Real.sqrt q) ∧
@@ -339,7 +339,7 @@ lemma abs_jc_le (s : ℝ) (w : ℝ × ℝ) : |jc s w| ≤ |disp2 s| * Real.sqrt 
   rw [jc, abs_mul, abs_mul, abs_of_nonneg (d_bounds _).1, abs_of_nonneg (Real.sqrt_nonneg _)]
   exact mul_le_mul_of_nonneg_right (mul_le_of_le_one_right (abs_nonneg _) (d_bounds _).2) (Real.sqrt_nonneg _)
 
-/-- **The second-column ledger (P5e (43))**: k₀, k_h, m_B, m_N, Q₂ against the mixture integrands at the true upstream
+/-- **The second-column ledger**: k₀, k_h, m_B, m_N, Q₂ against the mixture integrands at the true upstream
     moments, with the allowances of `two_step.second_col_vals`. -/
 theorem column_ledger (hA : ApproxBound) (s : ℝ) :
     |k0 s - ∫ w, colK0Int s q beta (C s) (Q s) (F s) (rho s) (S11 s) (tau s) (epsE s) w.1 w.2 ∂columnLaw| ≤

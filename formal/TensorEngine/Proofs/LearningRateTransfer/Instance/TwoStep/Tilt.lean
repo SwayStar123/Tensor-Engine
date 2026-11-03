@@ -400,8 +400,7 @@ lemma abs_rowA_le (s x : ℝ) : |s * Real.tanh (H x)| ≤ |s| := by
 lemma le_lin {a K : ℝ} (x : ℝ) (h : a ≤ K) (hK : 0 ≤ K) : a ≤ K * (1 + |x|) :=
   h.trans (le_mul_of_one_le_right hK (by linarith [abs_nonneg x]))
 
-/-- The true row moments condition the same way: every first-row integrand is a quadratic in (E, V) with
-    coefficients in h = H x, a = s tanh h, d(h), times a Gaussian sum in H₁. -/
+/-- The closed forms of `row_moment` at the true moments, in the raw-parameter slots of the row integrands. -/
 lemma row_close {ι : Type*} [Fintype ι] (s x : ℝ) (c A : ι → ℝ) (p₀ p₁ p₂ p₃ p₄ : ℝ) :
     ∑ j, tiltQuad (c j) (A j) (C s / q * H x) (J s * d (H x)) (sigmaSq s) p₀ p₁ p₂ p₃ p₄ =
       ∑ j, tiltW (c j) (A j) (rowMu q (C s) x) (rowV s q (C s) (Q s) (D s) x) *
