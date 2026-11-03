@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine import Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.primitives import of
-from tensor_engine.calculus import ADAM
+from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.torch_model import GraphModel, Shape
 
 
@@ -479,6 +479,15 @@ def test_a_tied_head_with_two_sources_has_no_own_row_rule():
     graph = _tied_head(_normed, extra=_second_lookup)
     (row,) = own_rows(graph, init_provenance(graph)).values()
     assert row.source is None and row.missing == "embed has 2 earlier uses in the other orientation, not one"
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
+    """The second lookup changes the solves' variables (the sum's norm reads it): a solve's certificates are sampled
+    only against its own variables, not an earlier solve's."""
+    two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
+    one = derive_for(_tied_head(_normed), optimizer)
+    assert (two.params["embed"].sigma, two.params["embed"].mu) == (one.params["embed"].sigma, one.params["embed"].mu)
 
 
 def test_a_tied_head_s_moment_needs_its_input_s_history():

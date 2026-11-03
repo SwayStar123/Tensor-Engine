@@ -25,8 +25,7 @@ fixed fraction). At V ≫ d it holds only past d ~ V: fixed V = 256, d = 16 / 25
 derivation note, `Derivation.assumed`). First-step constants of a tied head still refuse (its weight's two-use
 gradient law is not derived). One own-component rule per primitive (`Primitive.own_gains`) serves both the exponent
 check and the coefficient; exponent-only rules (an activation's slope at 0, a normalised residual, a norm over a fixed
-count) refuse the coefficient. Not fixed: two lookups of one tied weight crash `derive` (IndexError, solve.py's
-certificate point).
+count) refuse the coefficient.
 
 ## 2026-11-02 — Weighted reads of one input's maps over a growing count do not average down
 

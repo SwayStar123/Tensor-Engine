@@ -204,7 +204,7 @@ class Mix(Primitive):
 
     def own_gains(self, op):
         # an own component present in every term (copies) adds coherently: the weights' sum times it
-        return OwnGains(lambda xs, y, a: (None, a.mul(xs[0], total_size(op.attrs["over"]), a.factor(op))),
+        return OwnGains(lambda xs, y, a: (None, a.mul(xs[0], a.size(op.attrs["over"]), a.factor(op))),
                         "its weights' sum is not derived")
 
     # ----- structural zeros: s sum_i w_i x_i -----------------------------------------------------------------------

@@ -344,21 +344,31 @@ class GraphModel(torch.nn.Module):
 
     def unit_op_scales(self, seq_len: int) -> dict[tuple[Op, int], float]:
         """Unit scaling's op constants: divide the output of each op with a unit-scaling constant (per layer) by its
-        predicted init RMS, correlations across positions included, so it starts at unit scale. An own-row use
-        (`own_rows`), whose base gain reads a CLT sum, is divided by its predicted RMS at the base shape: a
-        width-independent constant, as the other ops' are, its width dependence left to the derived multiplier."""
+        predicted init RMS, correlations across positions included, so it starts at unit scale. A derived own-row use
+        (`own_rows`), whose base gain reads a CLT sum, is divided by its predicted RMS with the axes its derived
+        multiplier carries held at the base: its constant does not repeat what that multiplier already scales (the
+        width; not a depth the multiplier does not carry, which the constant then absorbs)."""
         self.op_scale = {}
-        with self._base_shape():
-            self.predicted_rms(seq_len, make_unit=True)
-        self.op_scale = {key: value for key, value in self.op_scale.items() if key[0].output.name in self.own_rows}
+        derived = [row.target for row in self.own_rows.values() if row.missing is None]
+        if derived:
+            carried = set().union(*(self._multiplier_scale(op).axes for op in derived))
+            with self._base_shape(carried):
+                self.predicted_rms(seq_len, make_unit=True)
+            self.op_scale = {key: value for key, value in self.op_scale.items()
+                             if key[0].output.name in self.own_rows}
         self.predicted_rms(seq_len, make_unit=True)
         return self.op_scale
 
+    def _multiplier_scale(self, op: Op) -> Mono:
+        """How the derived multiplier of a use grows (its parameter's rule times its fused factor)."""
+        rule = self.rules.get(op.param.name)
+        return self.factor_scale(op) + (rule.multiplier if rule is not None else Mono())
+
     @contextmanager
-    def _base_shape(self):
-        """The model read at its base shape (every ratio 1, every derived factor its base value) for the duration."""
+    def _base_shape(self, axes: set[str]):
+        """The model with the ratios of ``axes`` at 1 (the base) and every derived factor re-evaluated, for the duration."""
         shape, factors = self.shape, self.factors
-        self.shape = replace(shape, ratios=dict.fromkeys(shape.ratios, 1.0))
+        self.shape = replace(shape, ratios={a: 1.0 if a in axes else r for a, r in shape.ratios.items()})
         self.factors = {name: m.value(self.shape.ratios) for name, m in self.factor_scales.items()}
         try:
             yield

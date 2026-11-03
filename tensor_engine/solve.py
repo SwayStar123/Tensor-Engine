@@ -51,7 +51,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 from contextvars import ContextVar
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
@@ -73,7 +73,7 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINM
                           Structure, attained_divisors, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
-from .graph import Graph, Op, Param, Tensor, along_scale
+from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import TOL, FeasibleRows, adjusted, exact_dual, farkas_support, infeasibility_witness, rational_point
@@ -2169,6 +2169,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
+    certificates_before, requests_before = len(_solve_certificates.get() or ()), len(_branch_requests.get() or ())
     structure = _init_structure(graph, zero)
     built = _built(graph, assumptions, known, zero, grown, structure=structure)
     rows, stability = built.rows, built.stability
@@ -2323,7 +2324,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     if not couplings:
         return derivation
     evaluators = _gradient_evaluators.get()
-    for certificate in _solve_certificates.get() or ():
+    for certificate in (_solve_certificates.get() or ())[certificates_before:]:     # this solve's: earlier ones had other variables
         if id(certificate) in evaluators or not certificate.point:
             continue
         solution = {variable: certificate.point[i] for i, variable in enumerate(variables)}
@@ -2331,7 +2332,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
                                 certificate.weights)
         _record_gradient_samples(certificate, *_gradient_sampler(
             graph, variables, evaluate_at, certificate.weights, solution, evaluated))
-    for request in _branch_requests.get() or ():
+    for request in (_branch_requests.get() or ())[requests_before:]:
         if len(request) != 7 or request[6] is None:
             continue
         weights = ({request[3]: Fraction(1)} if isinstance(request[3], str) else request[3])
@@ -2943,7 +2944,8 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         for value in by_channel.values():
             if value is not None:                # None: nothing changes the stream (e.g. all of it frozen)
                 ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
-    ctx.issues.extend(_own_component_issues(graph, fwd, scales, ctx))
+    overestimated = _own_component_issues(graph, fwd, scales, ctx)
+    ctx.issues.extend(overestimated.values())
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
@@ -2975,7 +2977,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       attained_delta=ctx.attained_change,
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, assumed=_eps_notes(graph, fwd) + _own_row_notes(graph, fwd, assumptions),
+                      issues=ctx.issues, assumed=_eps_notes(graph, fwd) + _own_row_notes(graph, fwd, assumptions, overestimated.keys()),
                       factors=factors,
                       numeric_scales=ctx.numeric_records,
                       stated=_stated(graph, assumptions, change) + _tied_stated(graph, assumptions)
@@ -3174,22 +3176,27 @@ def _eps_notes(graph: Graph, fwd: dict[Tensor, Mono]) -> list[str]:
     return notes
 
 
-def _own_row_notes(graph: Graph, fwd: dict[Tensor, Mono], assumptions: Assumptions) -> list[str]:
-    """Where an init-coherent linear use reads its own rows over a fixed count of outputs (a tied head, V tokens): its
-    coherent reading is one output's, so its RMS over all of them exceeds the CLT sum only past a crossover in the fan-in
-    (~ V, set by base constants), below which the CLT exponent holds."""
+def _own_row_notes(graph: Graph, fwd: dict[Tensor, Mono], assumptions: Assumptions,
+                   overestimated: Iterable[str]) -> list[str]:
+    """Where a linear use reads the own rows its structure derives (`own_rows`; not one a user forced coherent, nor one
+    `_own_component_issues` finds overestimated) over a fixed count V of outputs (a tied head on V tokens): its coherent
+    reading is one output's, so its RMS over all of them exceeds the CLT sum only past a crossover in the fan-in
+    (~ V, a base size), below which the CLT exponent holds."""
+    from .own_rows import own_rows
     from .primitives.linear import summed_side
+    from .provenance import init_provenance     # cycle: provenance imports solve
+    rows = own_rows(graph, init_provenance(graph))
     notes = []
     for op in graph.ops:
-        if not primitives.of(op).applies_matrix or not rules.init_coherent(op, assumptions):
+        if op.output.name not in rows or op.output.name in overestimated or not rules.init_coherent(op, assumptions):
             continue
         if any(d.size.axes for d in op.output.dims):
             continue
         fan = sum((d.size for d in summed_side(op)), ONE)
-        notes.append(f"{op.output.name} reads its own rows over a fixed count of outputs: its coherent init scale "
+        notes.append(f"{op.output.name} reads its own rows over a fixed count V of outputs: its coherent init scale "
                      f"{fwd[op.output]} is the own row's output's, so over all outputs it exceeds the CLT sum "
-                     f"({fwd[op.output] - fan * Fraction(1, 2)}) only once the fan-in outgrows that count (a crossover "
-                     "set by base constants), below which the CLT exponent holds")
+                     f"({fwd[op.output] - fan * Fraction(1, 2)}) only once the fan-in outgrows V (a crossover set by V, "
+                     "a base size), below which the CLT exponent holds")
     return notes
 
 
@@ -3206,6 +3213,9 @@ class OwnExponents:
     def param(self, op: Op) -> Mono | None:
         return self.scales[op.param.name].sigma
 
+    def size(self, dims) -> Mono:
+        return total_size(dims)
+
     def sign(self, gain: Mono | None) -> Mono:
         return ONE
 
@@ -3217,14 +3227,14 @@ class OwnExponents:
 
 
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
-                          ctx: _EvalContext) -> list[str]:
+                          ctx: _EvalContext) -> dict[str, str]:
     """Check the reading of `claims.LINEAR_INIT_COHERENT` for every init-coherent linear use: it takes the weights' own
     row (from an earlier use of the same parameter, e.g. the embedding a tied head reads) at the input's full scale.
     Propagate that own component's scale from the earlier use's output to the input (`Primitive.own_gains`, read on
     exponents, exact or not: an activation's slope at 0 is an approximation; ops with no rule, random matrices,
     contractions and attention, drop it) and report when it is smaller than the input's scale (the coherent reading
-    then overestimates the output)."""
-    issues = []
+    then overestimates the output), by the use's output name."""
+    issues = {}
     algebra = OwnExponents(scales, ctx)
     for target in graph.ops:
         # a use of a weight matrix (a contraction coherent at init has no own row to propagate)
@@ -3247,9 +3257,10 @@ def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[st
         x = target.inputs[0]
         got = own.get(x)
         if got is None or not fwd[x].le(got):
-            issues.append(f"assumed: {target.output.name}'s input carries {target.param.name}'s own row at the input's "
-                          f"scale {fwd[x]} (claims.LINEAR_INIT_COHERENT), but its propagated own component is "
-                          f"{'absent' if got is None else got}: the coherent init reading overestimates")
+            issues[target.output.name] = (
+                f"assumed: {target.output.name}'s input carries {target.param.name}'s own row at the input's "
+                f"scale {fwd[x]} (claims.LINEAR_INIT_COHERENT), but its propagated own component is "
+                f"{'absent' if got is None else got}: the coherent init reading overestimates")
     return issues
 
 
