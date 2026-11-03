@@ -137,10 +137,8 @@ class Row(NamedTuple):
     f: int
 
 
-def _row(b: Builder) -> Row:
-    """The slots of outerInt (params s, p, c, dd, e); f is outerInt itself."""
-    x = b.var()
-    s, p, c, dd, e = (b.param(i) for i in range(5))
+def _row(b: Builder, x: int, s: int, p: int, c: int, dd: int, e: int) -> Row:
+    """The slots of outerInt s p c dd e x; f is outerInt itself."""
     h = b.mul(b.sqrt(p), x)
     dh = _d(b, h)
     jj = b.mul(s, b.add(c, dd))
@@ -156,7 +154,8 @@ def _row(b: Builder) -> Row:
 def _outer() -> Program:
     """outerInt times the density (params s, p, c, dd, e)."""
     b = Builder()
-    r = _row(b)
+    x = b.var()
+    r = _row(b, x, *(b.param(i) for i in range(5)))
     return b.prog, [b.mul(r.f, _pdf(b, r.x))]
 
 
@@ -199,10 +198,17 @@ def _tilt(b: Builder, a, r: int, mu: int, j: int, j2: int) -> tuple[int, int, in
     return b.neg(b.mul(bb, b.mul(mu, j))), b.sub(b.rat(1), b.mul(bb, j2)), bb
 
 
+def _v0(b: Builder, p: int, c: int, qq: int) -> int:
+    """v₀ = Q − C²/q."""
+    return b.sub(qq, b.mul(b.sq(c), b.inv(p)))
+
+
 def _first_row() -> Program:
-    """outerInt, rhoInt, s11Int, tauInt, epsInt times the density (params s, p, c, dd, e)."""
+    """outerInt, rhoInt, s11Int, tauInt, epsInt times the density (params s, q, C, Q, D)."""
     b = Builder()
-    r = _row(b)
+    x = b.var()
+    s, p, c, qq, dd = (b.param(i) for i in range(5))
+    r = _row(b, x, s, p, c, dd, _v0(b, p, c, qq))
     j2 = b.mul(b.sq(r.jj), b.sq(r.dh))
     rho, tau, eps, s11 = [], [], [], []
     for i in range(3):
@@ -216,9 +222,9 @@ def _first_row() -> Program:
     for i in range(3):
         for k in range(i, 3):
             a = MIX_K[i] ** 2 + MIX_K[k] ** 2
-            c = (4 if i == k else 8) * MIX_W[i] * MIX_W[k] * MIX_K[i] * MIX_K[k]
+            c2 = (4 if i == k else 8) * MIX_W[i] * MIX_W[k] * MIX_K[i] * MIX_K[k]
             rr = b.add(b.rat(1), b.mul(b.rat(2 * a), r.v))
-            w = _gauss(b, b.mul(b.rat(c), b.inv(b.pi())), a, r.mu, rr)
+            w = _gauss(b, b.mul(b.rat(c2), b.inv(b.pi())), a, r.mu, rr)
             xi, ze, _ = _tilt(b, a, rr, r.mu, r.j, j2)
             s11.append(b.mul(w, b.add(ze, b.sq(b.add(xi, r.a)))))
     outs = [r.f, b.mul(r.dh, _sum(b, rho)), _sum(b, s11), b.mul(r.h, _sum(b, tau)), b.mul(b.sqrt(r.e), _sum(b, eps))]
@@ -230,41 +236,71 @@ def _pdf2(b: Builder, x: int, y: int) -> int:
     return b.mul(b.inv(b.mul(b.rat(2), b.pi())), b.exp(b.neg(b.mul(b.add(b.sq(x), b.sq(y)), b.rat(Fraction(1, 2))))))
 
 
+class Second(NamedTuple):
+    """The first-step coefficients from the raw moments (s, q, β, C, Q, D, F, ϱ, S₁₁): v₀, ω, α = s(1 − F)."""
+    s: int
+    p: int
+    bb: int
+    c: int
+    dd: int
+    v0: int
+    om: int
+    al: int
+    rho: int
+
+
+def _second(b: Builder) -> Second:
+    s, p, bb, c, qq, dd, f, rho, s11 = (b.param(i) for i in range(9))
+    om = b.sub(s11, b.mul(b.sq(rho), b.inv(bb)))
+    return Second(s, p, bb, c, dd, _v0(b, p, c, qq), om, b.mul(s, b.sub(b.rat(1), f)), rho)
+
+
 def _column(b: Builder, u: int, y: int) -> list[int]:
-    """colInt (params s, β, κ₀, κ₁, ϱ, ω, α; variables u, y)."""
-    s, bb, k0, k1, r, om, al = (b.param(i) for i in range(7))
-    big_b = b.mul(b.sqrt(bb), y)
-    u1 = b.add(u, b.mul(b.mul(s, _d(b, u)), big_b))
+    """colInt (params s, q, β, C, Q, D, F, ϱ, S₁₁, τ, ε; variables u, y)."""
+    c = _second(b)
+    tau, eps = b.param(9), b.param(10)
+    k1 = b.mul(eps, b.inv(b.sqrt(c.v0)))
+    k0 = b.mul(b.sub(tau, b.mul(c.c, k1)), b.inv(c.p))
+    big_b = b.mul(b.sqrt(c.bb), y)
+    u1 = b.add(u, b.mul(b.mul(c.s, _d(b, u)), big_b))
     h0, h1 = b.tanh(u), b.tanh(u1)
-    ad = b.mul(al, _d(b, u1))
-    mc = b.add(b.add(b.mul(b.add(k0, b.mul(s, r)), h0), b.mul(k1, h1)), b.mul(b.mul(r, b.inv(bb)), big_b))
+    ad = b.mul(c.al, _d(b, u1))
+    mc = b.add(b.add(b.mul(b.add(k0, b.mul(c.s, c.rho)), h0), b.mul(k1, h1)), b.mul(b.mul(c.rho, b.inv(c.bb)), big_b))
     m = b.add(u1, b.mul(ad, mc))
-    jc = b.mul(ad, b.sqrt(om))
+    jc = b.mul(ad, b.sqrt(c.om))
     v = b.sq(jc)
     mm, gm = _mix(b, m, v, "M"), _mix(b, m, v, "G")
     return [b.mul(h0, mm), b.mul(h1, mm), b.mul(big_b, mm), b.mul(jc, gm), gm]
 
 
 def _final(b: Builder, x: int, z: int) -> list[int]:
-    """finInt (params s, p, c, dd, e, k₀, k⊥, ℓ₀, ℓ₁, α, v₂; variables x, z)."""
-    s, p, c, dd, e, k0, kp, l0, l1, al, v2 = (b.param(i) for i in range(11))
-    h = b.mul(b.sqrt(p), x)
+    """finInt (params s, q, β, C, Q, D, F, ϱ, S₁₁, k₀, k_h, Q₂, m_B, m_N; variables x, z)."""
+    c = _second(b)
+    k0, kh, q2, mb, mn = (b.param(i) for i in range(9, 14))
+    ip = b.inv(c.p)
+    so = b.sqrt(c.om)
+    iso = b.inv(so)
+    kp = b.sub(kh, b.mul(b.mul(c.c, ip), k0))
+    v2 = b.sub(b.sub(q2, b.mul(b.sq(k0), ip)), b.mul(b.sq(kp), b.inv(c.v0)))
+    l0 = b.sub(b.add(b.mul(mb, b.inv(c.bb)), b.mul(c.s, k0)), b.mul(b.mul(c.rho, mn), b.mul(b.inv(c.bb), iso)))
+    l1 = b.add(b.mul(mn, iso), b.mul(c.al, kh))
+    h = b.mul(b.sqrt(c.p), x)
     eh = _d(b, h)
-    jj = b.mul(s, b.add(c, dd))
-    sig = b.sqrt(b.add(e, b.mul(b.sq(jj), b.sq(eh))))
+    jj = b.mul(c.s, b.add(c.c, c.dd))
+    sig = b.sqrt(b.add(c.v0, b.mul(b.sq(jj), b.sq(eh))))
     isg = b.inv(sig)
     t = b.mul(b.mul(jj, eh), isg)
-    se = b.sqrt(e)
+    se = b.sqrt(c.v0)
     nu = b.mul(se, isg)
-    yy = b.add(b.mul(b.mul(c, b.inv(p)), h), b.mul(sig, z))
-    ar = b.add(b.mul(t, z), b.mul(s, b.tanh(h)))
+    yy = b.add(b.mul(b.mul(c.c, ip), h), b.mul(sig, z))
+    ar = b.add(b.mul(t, z), b.mul(c.s, b.tanh(h)))
     dy_ = _d(b, yy)
     l0e = b.mul(l0, eh)
-    mu = b.add(b.add(b.add(b.mul(b.mul(k0, b.inv(p)), h), b.mul(b.mul(kp, isg), z)), b.mul(b.mul(l0e, t), z)),
-               b.mul(b.mul(l1, ar), dy_))
+    mu = b.add(b.add(b.add(b.mul(b.mul(k0, ip), h), b.mul(b.mul(kp, b.inv(se)), b.mul(nu, z))),
+                     b.mul(b.mul(l0e, t), z)), b.mul(b.mul(l1, ar), dy_))
     lam = b.add(b.add(b.neg(b.mul(b.mul(kp, b.inv(se)), t)), b.mul(l0e, nu)), b.mul(b.mul(l1, nu), dy_))
     v = b.add(v2, b.sq(lam))
-    return [b.add(b.mul(b.add(ar, b.mul(al, b.tanh(yy))), _mix(b, mu, v, "M")),
+    return [b.add(b.mul(b.add(ar, b.mul(c.al, b.tanh(yy))), _mix(b, mu, v, "M")),
                   b.mul(b.mul(nu, lam), _mix(b, mu, v, "G")))]
 
 
@@ -277,16 +313,22 @@ def _plane(f, n: int, jet_x: bool) -> Program:
     return b.prog, [b.mul(o, pdf) for o in outs]
 
 
+def swap_var(prog: Program, i: int) -> Program:
+    """The program with the variable and param i exchanged (`swapVar`): its jets in the variable are the original's
+    derivatives in param i."""
+    ins = [("param", i) if x == ("var",) else ("var",) if x == ("param", i) else x for x in prog[0]]
+    return ins, prog[1]
+
+
 TWO_STEP_DEFS = {
     "chiProg": ("tanh(√p x)² φ(x) (param p), the integrand of χ at p = q.", _chi()),
-    "rowProg": ("`outerInt`, `rhoInt`, `s11Int`, `tauInt`, `epsInt` s p c dd e x · φ(x) (params s, p, c, dd, e).",
-                _first_row()),
-    "colXProg": ("`colInt` · φ(u)φ(y) in u (params s, β, κ₀, κ₁, ϱ, ω, α, y).", _plane(_column, 7, True)),
-    "colYProg": ("`colInt` · φ(u)φ(y) in y (params s, β, κ₀, κ₁, ϱ, ω, α, u).", _plane(_column, 7, False)),
-    "finXProg": ("`finInt` · φ(x)φ(z) in x (params s, p, c, dd, e, k₀, k⊥, ℓ₀, ℓ₁, α, v₂, z).",
-                 _plane(_final, 11, True)),
-    "finYProg": ("`finInt` · φ(x)φ(z) in z (params s, p, c, dd, e, k₀, k⊥, ℓ₀, ℓ₁, α, v₂, x).",
-                 _plane(_final, 11, False)),
+    "rowProg": ("`outerInt`, `rhoInt`, `s11Int`, `tauInt`, `epsInt` · φ(x) (params s, q, C, Q, D).", _first_row()),
+    "colXProg": ("`colInt` · φ(u)φ(y) in u (params s, q, β, C, Q, D, F, ϱ, S₁₁, τ, ε, y).", _plane(_column, 11, True)),
+    "colYProg": ("`colInt` · φ(u)φ(y) in y (params s, q, β, C, Q, D, F, ϱ, S₁₁, τ, ε, u).", _plane(_column, 11, False)),
+    "finXProg": ("`finInt` · φ(x)φ(z) in x (params s, q, β, C, Q, D, F, ϱ, S₁₁, k₀, k_h, Q₂, m_B, m_N, z).",
+                 _plane(_final, 14, True)),
+    "finYProg": ("`finInt` · φ(x)φ(z) in z (params s, q, β, C, Q, D, F, ϱ, S₁₁, k₀, k_h, Q₂, m_B, m_N, x).",
+                 _plane(_final, 14, False)),
 }
 PROGRAMS = {name: prog for name, (_, prog) in {**DEFS, **TWO_STEP_DEFS}.items()}
 
