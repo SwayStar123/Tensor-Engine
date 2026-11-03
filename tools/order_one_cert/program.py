@@ -304,38 +304,52 @@ def _final(b: Builder, x: int, z: int) -> list[int]:
                   b.mul(b.mul(nu, lam), _mix(b, mu, v, "G")))]
 
 
-def _plane(f, n: int, jet_x: bool) -> Program:
-    """f(x, y) φ(x) φ(y) with x the variable and y = param n (jet_x), or the reverse."""
+def _plane(f, n: int) -> Program:
+    """f(x, y) φ(x) φ(y) with x the variable and y = param n."""
     b = Builder()
-    x, y = (b.var(), b.param(n)) if jet_x else (b.param(n), b.var())
+    x, y = b.var(), b.param(n)
     outs = f(b, x, y)
     pdf = _pdf2(b, x, y)
     return b.prog, [b.mul(o, pdf) for o in outs]
 
 
-def tangent_prog(prog: Program, wide: list[int], n: int) -> Program:
-    """The program followed by its forward-mode tangent in the direction δ = (param n + j)_j of the params `wide`
-    (params ≥ n move up by len(wide)); its outputs are Σ_j δ_j ∂_{wide_j} out_k (a zero tangent is `rat 0`)."""
-    b = Builder()
-    shift = lambda ins: ("param", ins[1] + len(wide)) if ins[0] == "param" and ins[1] >= n else ins
+def _copy(b: Builder, prog: Program) -> list[int]:
+    """Emits the instructions of prog into b; returns their slots."""
     val: list = []
     for ins in prog[0]:
-        val.append(b.emit(ins[0], *(val[a] for a in ins[1:])) if ins[0] in UNARY + BINARY else b.emit(*shift(ins)))
-    seeds = {i: b.param(n + j) for j, i in enumerate(wide)}
-    tan: list = []
-    for k, ins in enumerate(prog[0]):
-        args = ins[1:] if ins[0] in UNARY + BINARY else ()
-        tan.append(_tangent(b, ins, val[k], [val[j] for j in args], [tan[j] for j in args], seeds))
+        val.append(b.emit(ins[0], *(val[a] for a in ins[1:])) if ins[0] in UNARY + BINARY else b.emit(*ins))
+    return val
+
+
+def deriv_prog(prog: Program, wide: list[int]) -> Program:
+    """The program followed by its forward-mode tangents in each param of `wide`; its outputs are
+    ∂_i out_k for i in wide (in order), k over the outputs (a zero tangent is the slot `rat 0`)."""
+    b = Builder()
+    val = _copy(b, prog)
     zero = b.rat(0)
-    return b.prog, [zero if tan[k] is None else tan[k] for k in prog[1]]
+    outs = []
+    for i in wide:
+        tan: list = []
+        for k, ins in enumerate(prog[0]):
+            args = ins[1:] if ins[0] in UNARY + BINARY else ()
+            tan.append(_tangent(b, ins, val[k], [val[j] for j in args], [tan[j] for j in args], i))
+        outs += [zero if tan[k] is None else tan[k] for k in prog[1]]
+    return b.prog, outs
 
 
-def _tangent(b: Builder, ins: tuple, v: int, a: list, ta: list, seeds: dict) -> Optional[int]:
-    """The tangent of one instruction (None for zero) from its value slot v, its arguments' slots and the seed slots
-    of the params."""
+def _slope(b: Builder, op: str, v: int, a: int) -> int:
+    """The slot of g′(a) for the unary g = op with value slot v (op ≠ neg)."""
+    return {"sq": lambda: b.mul(b.rat(2), a), "inv": lambda: b.neg(b.sq(v)),
+            "sqrt": lambda: b.mul(b.rat(Fraction(1, 2)), b.inv(v)), "exp": lambda: v,
+            "tanh": lambda: b.sub(b.rat(1), b.sq(v)),
+            "erf": lambda: b.mul(b.mul(b.rat(2), b.inv(b.sqrt(b.pi()))), b.exp(b.neg(b.sq(a))))}[op]()
+
+
+def _tangent(b: Builder, ins: tuple, v: int, a: list, ta: list, i: int) -> Optional[int]:
+    """The tangent in param i of one instruction (None for zero) from its value slot v and its arguments' slots."""
     op = ins[0]
     if op == "param":
-        return seeds.get(ins[1])
+        return b.rat(1) if ins[1] == i else None
     if op in ("rat", "pi", "var") or all(t is None for t in ta):
         return None
     if op in ("add", "sub"):
@@ -348,23 +362,79 @@ def _tangent(b: Builder, ins: tuple, v: int, a: list, ta: list, seeds: dict) -> 
         terms = [b.mul(ta[0], a[1]) if ta[0] is not None else None, b.mul(a[0], ta[1]) if ta[1] is not None else None]
         terms = [x for x in terms if x is not None]
         return terms[0] if len(terms) == 1 else b.add(*terms)
-    t = ta[0]
-    g1 = {"neg": lambda: None, "sq": lambda: b.mul(b.rat(2), a[0]), "inv": lambda: b.neg(b.sq(v)),
-          "sqrt": lambda: b.mul(b.rat(Fraction(1, 2)), b.inv(v)), "exp": lambda: v,
-          "tanh": lambda: b.sub(b.rat(1), b.sq(v)),
-          "erf": lambda: b.mul(b.mul(b.rat(2), b.inv(b.sqrt(b.pi()))), b.exp(b.neg(b.sq(a[0]))))}[op]()
-    return b.neg(t) if op == "neg" else b.mul(g1, t)
+    return b.neg(ta[0]) if op == "neg" else b.mul(_slope(b, op, v, a[0]), ta[0])
+
+
+def adjoint_prog(prog: Program, wide: list[int]) -> Program:
+    """The program followed by one reverse-mode sweep per output; the outputs as in `deriv_prog`."""
+    b = Builder()
+    val = _copy(b, prog)
+    params = {ins[1]: k for k, ins in enumerate(prog[0]) if ins[0] == "param"}
+    grads: list = []
+    for o in prog[1]:
+        adj = {o: b.rat(1)}
+
+        def acc(k: int, t: int) -> None:
+            adj[k] = b.add(adj[k], t) if k in adj else t
+
+        for k in range(len(prog[0]) - 1, -1, -1):
+            ins = prog[0][k]
+            if k not in adj or ins[0] not in UNARY + BINARY:
+                continue
+            a = adj[k]
+            if ins[0] in ("add", "sub"):
+                acc(ins[1], a)
+                acc(ins[2], a if ins[0] == "add" else b.neg(a))
+            elif ins[0] == "mul":
+                acc(ins[1], b.mul(a, val[ins[2]]))
+                acc(ins[2], b.mul(a, val[ins[1]]))
+            else:
+                acc(ins[1], b.neg(a) if ins[0] == "neg" else b.mul(a, _slope(b, ins[0], val[k], val[ins[1]])))
+        grads.append([adj.get(params.get(i)) for i in wide])
+    zero = b.rat(0)
+    return b.prog, [zero if g[j] is None else g[j] for j in range(len(wide)) for g in grads]
+
+
+def sens_prog(prog: Program, wide: list[int]) -> Program:
+    """The shorter of the forward- and the reverse-mode derivative programs (the same outputs)."""
+    return min(deriv_prog(prog, wide), adjoint_prog(prog, wide), key=lambda p: len(p[0]))
+
+
+def hoist(prog: Program, fixed: int) -> tuple[Program, Program]:
+    """(prelude, main): the slots depending on params < `fixed` only, computed once by the prelude (whose outputs are
+    the ones main reads), and main reading them as its first params (the other params moved after them)."""
+    dep: list = []
+    for ins in prog[0]:
+        if ins[0] in UNARY + BINARY:
+            dep.append(any(dep[a] for a in ins[1:]))
+        else:
+            dep.append(ins[0] == "var" or (ins[0] == "param" and ins[1] >= fixed))
+    used = sorted({a for ins, d in zip(prog[0], dep) if d and ins[0] in UNARY + BINARY for a in ins[1:]
+                   if not dep[a]} | {k for k in prog[1] if not dep[k]})
+    pre = Builder()
+    pre_val: dict = {}
+    for k, ins in enumerate(prog[0]):
+        if not dep[k]:
+            pre_val[k] = pre.emit(ins[0], *(pre_val[a] for a in ins[1:])) if ins[0] in UNARY + BINARY else pre.emit(*ins)
+    n = len(used)
+    main = Builder()
+    slot: dict = {k: main.param(j) for j, k in enumerate(used)}
+    for k, ins in enumerate(prog[0]):
+        if not dep[k]:
+            continue
+        if ins[0] in UNARY + BINARY:
+            slot[k] = main.emit(ins[0], *(slot[a] for a in ins[1:]))
+        else:
+            slot[k] = main.emit("param", n + ins[1] - fixed) if ins[0] == "param" else main.var()
+    return (pre.prog, [pre_val[k] for k in used]), (main.prog, [slot[k] for k in prog[1]])
 
 
 TWO_STEP_DEFS = {
     "chiProg": ("tanh(√p x)² φ(x) (param p), the integrand of χ at p = q.", _chi()),
     "rowProg": ("`outerInt`, `rhoInt`, `s11Int`, `tauInt`, `epsInt` · φ(x) (params s, q, C, Q, D).", _first_row()),
-    "colXProg": ("`colInt` · φ(u)φ(y) in u (params s, q, β, C, Q, D, F, ϱ, S₁₁, τ, ε, y).", _plane(_column, 11, True)),
-    "colYProg": ("`colInt` · φ(u)φ(y) in y (params s, q, β, C, Q, D, F, ϱ, S₁₁, τ, ε, u).", _plane(_column, 11, False)),
-    "finXProg": ("`finInt` · φ(x)φ(z) in x (params s, q, β, C, Q, D, F, ϱ, S₁₁, k₀, k_h, Q₂, m_B, m_N, z).",
-                 _plane(_final, 14, True)),
-    "finYProg": ("`finInt` · φ(x)φ(z) in z (params s, q, β, C, Q, D, F, ϱ, S₁₁, k₀, k_h, Q₂, m_B, m_N, x).",
-                 _plane(_final, 14, False)),
+    "colProg": ("`colInt` · φ(u)φ(y) (params s, q, β, C, Q, D, F, ϱ, S₁₁, τ, ε, y).", _plane(_column, 11)),
+    "finProg": ("`finInt` · φ(x)φ(z) (params s, q, β, C, Q, D, F, ϱ, S₁₁, k₀, k_h, Q₂, m_B, m_N, z).",
+                _plane(_final, 14)),
 }
 PROGRAMS = {name: prog for name, (_, prog) in DEFS.items()}  # #90's programs (the Lean differential covers these)
 TWO_STEP_PROGRAMS = {name: prog for name, (_, prog) in TWO_STEP_DEFS.items()}
@@ -378,7 +448,7 @@ def show(ins: tuple) -> str:
     return " ".join(str(a) for a in ins)
 
 
-def _lean_instr(ins: tuple) -> str:
+def lean_instr(ins: tuple) -> str:
     if ins[0] != "rat":
         return "." + " ".join(str(a) for a in ins)
     q = ins[1]
@@ -409,7 +479,7 @@ def outs_name(name: str) -> str:
 def lean_def(name: str, doc: str, prog: Program) -> str:
     """The Lean definitions of a program and of its output slots, wrapped at WIDTH."""
     prog, outs = prog
-    return (f"/-- {doc} -/\n" + wrap(f"def {name} : List Instr := [", [_lean_instr(i) for i in prog], "]", "  ")
+    return (f"/-- {doc} -/\n" + wrap(f"def {name} : List Instr := [", [lean_instr(i) for i in prog], "]", "  ")
             + f"\n\n/-- The output slots of `{name}`. -/\ndef {outs_name(name)} : List ℕ := {outs}")
 
 
@@ -636,5 +706,21 @@ def eval_jet4(prog: Program, box: list[Ival], x: Ival) -> Optional[list[J4]]:
     return _run(_jet4_op, prog, box, x)
 
 
-if __name__ == "__main__":
-    print("\n\n".join(lean_def(name, doc, prog) for name, (doc, prog) in DEFS.items()))
+def _jxy_op(ins: tuple, a: list, box: list[Ival], xy: tuple) -> Optional[tuple]:
+    """`jxyOps`: the 4-jets in x and in y (y = param len(box)) of one instruction, sharing the value."""
+    x, y = xy
+    op = ins[0]
+    if op == "var":
+        return J4((x, dy.ONE) + Z4[1:]), J4((x,) + Z4)
+    if op == "param" and ins[1] == len(box):
+        return J4((y,) + Z4), J4((y, dy.ONE) + Z4[1:])
+    if op in UNARY and op not in ("neg", "sq"):
+        g = _unary4(op, a[0][0].c[0])
+        return None if g is None else (_j4_comp(a[0][0], g), _j4_comp(a[0][1], g))
+    pair = [_jet4_op(ins, [p[k] for p in a], box, x) for k in (0, 1)]
+    return tuple(pair)
+
+
+def eval_jxy(prog: Program, box: list[Ival], x: Ival, y: Ival) -> Optional[list[tuple]]:
+    """`(jxyOps box x y).outs prog outs`: per output its 4-jets in x and in y over the cell x × y."""
+    return _run(_jxy_op, prog, box, (x, y))

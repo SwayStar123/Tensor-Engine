@@ -96,4 +96,35 @@ def jet4Ops (box : List Ival) (X : Ival) : Ops J4 where
   tanh A := A.tanh A.v.tanh A.v.tanh.sq (Ival.one.sub A.v.tanh.sq) (A.v.tanh.mul (Ival.one.sub A.v.tanh.sq))
   erf A := A.erf (Ival.erfC.mul A.v.sq.neg.exp) A.v.sq (A.v.mul (Ival.erfC.mul A.v.sq.neg.exp))
 
+/-- The pair of an x-jet R and a y-jet S of one slot, S's value replaced by R's (the same enclosure, shared so that
+the next unary operation evaluates its g-coefficients once). -/
+def share (R S : J4) : J4 × J4 := (R, ⟨R.v, S.d1, S.d2, S.d3, S.d4⟩)
+
+/-- The 4-jets in x and in y of the slots over the cell X × Y, x the variable and y the parameter `box.length`. -/
+def jxyOps (box : List Ival) (X Y : Ival) : Ops (J4 × J4) where
+  rat q := (J4.const (Ival.ofRat q q), J4.const (Ival.ofRat q q))
+  pi := (J4.const Ival.pi, J4.const Ival.pi)
+  param i := bif Nat.beq i box.length then (J4.const Y, ⟨Y, Ival.one, Ival.zero, Ival.zero, Ival.zero⟩)
+    else (J4.const (nth Ival.zero box i), J4.const (nth Ival.zero box i))
+  var := (⟨X, Ival.one, Ival.zero, Ival.zero, Ival.zero⟩, J4.const X)
+  add A B := share ((jet4Ops box X).add A.1 B.1) ((jet4Ops box X).add A.2 B.2)
+  sub A B := share ((jet4Ops box X).sub A.1 B.1) ((jet4Ops box X).sub A.2 B.2)
+  mul A B := share (A.1.mul B.1) (A.2.mul B.2)
+  neg A := share ((jet4Ops box X).neg A.1) ((jet4Ops box X).neg A.2)
+  sq A := share A.1.sq A.2.sq
+  inv A := bif A.1.v.invOk then some (share (A.1.inv A.1.v.inv A.1.v.inv.sq) (A.2.inv A.1.v.inv A.1.v.inv.sq))
+    else none
+  sqrt A := bif A.1.v.pos && A.1.v.sqrt.invOk then
+      some (share (A.1.sqrt A.1.v.sqrt A.1.v.sqrt.inv A.1.v.sqrt.inv.sq (A.1.v.sqrt.inv.mul A.1.v.sqrt.inv.sq)
+          ((A.1.v.sqrt.inv.mul A.1.v.sqrt.inv.sq).mul A.1.v.sqrt.inv.sq))
+        (A.2.sqrt A.1.v.sqrt A.1.v.sqrt.inv A.1.v.sqrt.inv.sq (A.1.v.sqrt.inv.mul A.1.v.sqrt.inv.sq)
+          ((A.1.v.sqrt.inv.mul A.1.v.sqrt.inv.sq).mul A.1.v.sqrt.inv.sq)))
+    else none
+  exp A := share (A.1.exp A.1.v.exp) (A.2.exp A.1.v.exp)
+  tanh A := share (A.1.tanh A.1.v.tanh A.1.v.tanh.sq (Ival.one.sub A.1.v.tanh.sq)
+      (A.1.v.tanh.mul (Ival.one.sub A.1.v.tanh.sq)))
+    (A.2.tanh A.1.v.tanh A.1.v.tanh.sq (Ival.one.sub A.1.v.tanh.sq) (A.1.v.tanh.mul (Ival.one.sub A.1.v.tanh.sq)))
+  erf A := share (A.1.erf (Ival.erfC.mul A.1.v.sq.neg.exp) A.1.v.sq (A.1.v.mul (Ival.erfC.mul A.1.v.sq.neg.exp)))
+    (A.2.erf (Ival.erfC.mul A.1.v.sq.neg.exp) A.1.v.sq (A.1.v.mul (Ival.erfC.mul A.1.v.sq.neg.exp)))
+
 end TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
