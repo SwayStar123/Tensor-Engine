@@ -1,7 +1,7 @@
 """The two-step certificate generator (tools/order_one_cert/two_step.py) encloses the true moments: every enclosure of
 the shipped run contains the float oracle's value (tools/order_one_cert/two_step_reference.py, Gauss-Hermite
 quadrature of the integrals as defined in TwoStep.lean), at both ends of each check and the midpoint of J, and every gate passes;
-the derivative programs compute the parameter derivatives. The shipped run takes about 3 minutes."""
+the derivative programs compute the parameter derivatives. The shipped run takes about 4 minutes."""
 from fractions import Fraction
 
 import pytest
