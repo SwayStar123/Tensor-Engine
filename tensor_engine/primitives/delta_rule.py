@@ -186,8 +186,9 @@ class DeltaRule(Primitive):
         # q . Phi k_s over dk: a CLT sum at init, unless q and k are one tensor or coherent at init (shared sources)
         coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, ctx.assumptions)
         key = rules.aligned_gain(key_size, Coherence.ALIGNED if coherent else Coherence.INDEPENDENT)
-        return DELTA_RULE_UNROLL.exponent(beta=b, q=x["q"], k=x["k"], v=x["v"], key_sum=key,
-                                          memory_sum=_memory_gain(memory, Coherence.INDEPENDENT))
+        # the memory sum: CLT at init, the Cauchy-Schwarz bound where scores and values meet (`rules.average_coherence`)
+        memory_sum = _memory_gain(memory, rules.average_coherence(op, ctx.assumptions, Coherence.INDEPENDENT))
+        return DELTA_RULE_UNROLL.exponent(beta=b, q=x["q"], k=x["k"], v=x["v"], key_sum=key, memory_sum=memory_sum)
 
     def delta(self, op, xs, dxs, p, ctx):
         x, d = _parts(op, xs), _parts(op, dxs)

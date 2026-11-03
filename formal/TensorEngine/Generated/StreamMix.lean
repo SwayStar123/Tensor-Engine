@@ -10,8 +10,8 @@ open ProbabilityTheory
 namespace TensorEngine
 
 /-- A weighted sum as executed (mix: y = s sum_i w_i x_i over n terms) satisfies, deterministically, (s sum_i w_i x_i)^2 <= n s^2 sum_i (w_i x_i)^2 (Cauchy-Schwarz), with equality when every term w_i x_i equals one value u (identical copies: the coherent sum, n s u). Exponent reading with n = N^size terms of scale N^(weight + x) (the products' second moments at one scale; exact when weights and values are independent, an upper bound for bounded weights) and s = N^factor: size + weight + x + factor (a law-of-large-numbers sum). An upper bound for every joint law; attained by equal terms.
-    Used by: the mix primitive's forward when the sum is coherent at init (the weights and values share a random source: `provenance`, e.g. streams that start as copies), and the multi-stream residual's branch gradient in training (sum_i c_i g_i over the streams, aligned).
-    Read by (generated): primitives.mix.Mix.forward, primitives.hyper_residual.HyperResidual.backward. -/
+    Used by: the mix primitive's forward when the sum is coherent at init (the weights and values share a random source: `provenance`, e.g. streams that start as copies), the route primitive's forward over a top k read coherent (`Assumptions.coherent_averages`), and the multi-stream residual's branch gradient in training (sum_i c_i g_i over the streams, aligned).
+    Read by (generated): primitives.mix.Mix.forward, primitives.hyper_residual.HyperResidual.backward, primitives.route.Route.forward. -/
 def weighted_sum_coherent_identity : Prop :=
   ∀ (n : ℕ) (s : ℝ) (w x : Fin n → ℝ),
     (s * ∑ i, w i * x i) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ∑ i, (w i * x i) ^ 2) ∧

@@ -49,6 +49,11 @@ def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) := do
 /-- `op.output.name in (a.init_coherent or ())`. -/
 def initCoherent (op : OpInfo) (a : Assumptions) : Bool := (a.initCoherent.getD []).contains op.outputName
 
+/-- `rules.average_coherence`: aligned where the op's average is read coherent (`Assumptions.coherent_averages`), else
+    `otherwise`. -/
+def averageCoherence (op : OpInfo) (a : Assumptions) (otherwise : String) : String :=
+  if a.coherentAverages.contains op.outputName then "aligned" else otherwise
+
 /-- `rules.built_share`: the share of the change that op's input has built through its weight's transpose. -/
 def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
   match a.propagation.shares.find? (·.1 == op.outputName) with

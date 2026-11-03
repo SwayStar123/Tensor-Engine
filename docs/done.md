@@ -3,6 +3,10 @@
   `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a unit constant fixed at the base shape; one
   own-component rule per primitive (`own_gains`, replacing `own_through`) serves exponents and coefficients; without
   an exact rule it refuses naming the op; first-step constants refuse (findings 2026-11-03).
+- **Averages of meeting operands over a growing count are coherent (2026-11-03).** Attention (MLA's fixed kv latent
+  along seq included), pool, delta rule and a zero-query depth read whose operands meet over a growing count derive the
+  coherent (LLN) exponent (`Assumptions.coherent_averages`, `COHERENT_AVERAGE` stated) instead of refusing; their
+  constants refuse (findings 2026-11-03).
 - **Train 5b merges train 6 (2026-11-02).** Train 6's `coherence_sign` and `netsor` hooks sit beside this train's
   hooks (the new primitives keep their conservative defaults: no sign rule, outside NETSOR); its new optimizer callers
   pass betas per group. A matrix tied across depth makes `predicted_rms` refuse the stream's residual sum (correlated

@@ -486,9 +486,24 @@ NONCANCELLING = Stated(
     "correlated operands do not cancel",
     "ops reading operands that share a source as independent (`provenance.correlated_operands`): a sum's or "
     "product's exponent is read as not cancelling at leading order (a sum's the larger, a product's the sum); an "
-    "average keeps its exponent over a fixed count or under random weights (a convex bound) and refuses over a growing "
-    "count at uniform weights; every constant read from their independence rejects, but the init moment of a scalar "
-    "function of one Gaussian tensor (`scalar_maps`)")
+    "average keeps its exponent over a fixed count or under random weights (a convex bound), over a growing one it is "
+    "read coherent (`COHERENT_AVERAGE`); every constant read from their independence rejects, but the init moment of "
+    "a scalar function of one Gaussian tensor (`scalar_maps`)")
+
+COHERENT_AVERAGE = Stated(
+    "coherent averages",
+    "averages over a growing count whose operands meet at init (`Assumptions.coherent_averages`): their cross moment "
+    "at one position (E[p_s v_s], a delta rule's E[(q . k_s) v_s]) does not vanish with the count, so the sum is read "
+    "as coherent (LLN), its Cauchy-Schwarz bound (claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, "
+    "DELTA_RULE_READOUT_MOMENT (1), DEPTHMIX_CONVEX_BOUND): a normalised average keeps the values' scale, an "
+    "unnormalised sum gains the count. The bound holds on every draw; it bounds the expected square at the product "
+    "of the operands' scales where the weights are bounded on every draw (attention, pool, route: logits within O(1)), "
+    "for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2], and "
+    "unconditionally for a uniform depth read; so the derived multipliers and lrs are on the stable side. It is "
+    "attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory "
+    "averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws, "
+    "not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
+    "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned")
 
 
 GIVEN_INPUT = Stated(
@@ -508,16 +523,17 @@ UNCORRELATED_COORDINATES = Stated(
 
 def noncancelling(found: list[Correlated]) -> Stated:
     """NONCANCELLING for the ops ``found`` whose exponents it covers."""
-    ops = ", ".join(dict.fromkeys(c.op for c in found if not c.derived))
+    ops = ", ".join(dict.fromkeys(c.op for c in found if not c.derived or c.growing))
     return replace(NONCANCELLING, statement=f"{ops}: {NONCANCELLING.statement}")
 
 
 @dataclass(frozen=True)
 class Correlated:
     """An op whose rules read a dependence of its operands as absent (``reason``) through ``sources``. ``derived``: its
-    exponents account for it (a coherent contraction); ``growing``: the axes the count it averages them over grows
-    along; ``uncorrelated``: their cross moments vanish (a product odd under a source flip; an own-value flip is a
-    symmetry of the width limit only), so a sum of their second moments (`Dependence.sum`) holds."""
+    exponents account for it (a coherent contraction or average); ``growing``: the axes the count it averages them
+    over grows along (a coherent average, `COHERENT_AVERAGE`); ``uncorrelated``: their cross moments vanish (a product
+    odd under a source flip; an own-value flip is a symmetry of the width limit only), so a sum of their second moments
+    (`Dependence.sum`) holds."""
     op: str
     kind: str
     reason: str
@@ -569,7 +585,11 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
         growing = () if averaged is None else tuple(sorted(a for a in averaged.axes if averaged.get(a) > 0))
 
         def record(reason, sources, **kw):
-            found.append(Correlated(op.output.name, op.kind, reason, tuple(sources), growing=growing, **kw))
+            if growing:     # read coherent (`COHERENT_AVERAGE`): the exponent derives, its constant does not
+                reason += (f", averaged over a count growing along {', '.join(growing)}: read as a coherent (LLN) sum "
+                           "whose size, the operands' cross moment, is a statistic of the data and init laws")
+            found.append(Correlated(op.output.name, op.kind, reason, tuple(sources), derived=bool(growing),
+                                    growing=growing, **kw))
         for i, j in dependence.pairs:
             if {i, j} <= coherent:          # read as a coherent sum, not as independent operands: its own record
                 continue
@@ -624,16 +644,28 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"layer writes {_names(repeated)}", repeated)
     found += [Correlated(c.op, c.kind, f"reads its sum as a CLT sum, but it is coherent at init ({c.reason})",
                          derived=True) for c in prov.contractions if c.coherent]
-    if any(not c.derived for c in found):
+    if any(not c.derived or c.growing for c in found):     # a coherent average reads its terms' products too
         from .scalar_maps import GAUSSIAN_SOURCE, scalar_maps     # cycle: scalar_maps reads provenance
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
     from .own_rows import OWN_ROW, own_rows                         # cycle: own_rows reads provenance
     stated += [OWN_ROW] * any(row.missing is None for row in own_rows(graph, prov).values())
-    stated += [_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated)) if labels]
+    stated += [stated_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated))
+               if labels]
     return found, tuple(dict.fromkeys(stated))
 
 
-def _for(stated: Stated, labels: list[str]) -> Stated:
+def averages(graph: Graph) -> tuple[str, ...]:
+    """The output names of the ops that average over a count (`Dependence.averaged`)."""
+    from .primitives import of
+    return tuple(op.output.name for op in graph.ops if of(op).dependence(op).averaged is not None)
+
+
+def coherent_averages(graph: Graph) -> tuple[str, ...]:
+    """The output names of the averages over a growing count whose operands meet at init (`COHERENT_AVERAGE`)."""
+    return tuple(dict.fromkeys(c.op for c in correlated_operands(graph)[0] if c.growing))
+
+
+def stated_for(stated: Stated, labels) -> Stated:
     """``stated`` for the ops (and what they read) ``labels`` name, each once."""
     return replace(stated, statement=f"{', '.join(dict.fromkeys(labels))}: {stated.statement}")
 

@@ -89,9 +89,11 @@ class Attend(Primitive):
     def forward(self, op, xs, p, ctx):
         # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks
         # depends on how independent the values (scale xs[1]) are: T^beta effectively independent ones,
-        # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE).
+        # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE); weights meeting the values
+        # make it their coherent end, the values' scale (claims.ATTEND_COHERENT_BOUND, `rules.average_coherence`)
         keys = op.attrs["keys"]
-        common = -rules._effective_count(keys, ctx.assumptions.value_independence) / 2
+        a = ctx.assumptions
+        common = -rules._effective_count(keys, rules.average_coherence(op, a, a.value_independence)) / 2
         return rules._prune(ATTEND_MEAN_PLUS_NOISE.exponent(size=keys, weight=xs[0], mean=xs[1] + common,
                                                             noise=xs[1]))
 

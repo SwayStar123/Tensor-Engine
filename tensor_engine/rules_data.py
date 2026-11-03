@@ -16,7 +16,7 @@ from .parameterize import Gauge, MultiplierFree, Rule, parameterize
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
-from .provenance import memoized
+from .provenance import averages, memoized
 from .solve import Derivation, derive, resolve_assumptions
 
 SCHEMA_VERSION = 14
@@ -157,6 +157,7 @@ def _ablations(derivation: Derivation):
     from .primitives import of
     structural_items = {
         "init_coherent": tuple(graph.tensors.values()),
+        "coherent_averages": averages(graph),
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
     }
@@ -207,7 +208,7 @@ def _ablations(derivation: Derivation):
                     yield f"assumption:propagation:default:{default}", replace(
                         assumptions, propagation=Propagation(value.shares, default))
             continue
-        elif name in ("init_coherent", "depth_tied", "copy_common"):
+        elif name in ("init_coherent", "coherent_averages", "depth_tied", "copy_common"):
             # These have already been structurally resolved by derive. Toggle one selected
             # item at a time, including applicable items absent from an empty override.
             selected = value or ()
@@ -241,11 +242,11 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     requires = {}
     independent, init = derivation.derived_with
     for label, assumptions in _ablations(derivation):
-        with memoized(dict(init)):              # the derivation's zero set
-            resolved = resolve_assumptions(derivation.graph, assumptions)
-        if resolved == derivation.assumptions:
-            continue
         try:
+            with memoized(dict(init)):              # the derivation's zero set
+                resolved = resolve_assumptions(derivation.graph, assumptions)
+            if resolved == derivation.assumptions:
+                continue
             ablated = derive(derivation.graph, assumptions, independent, init)
         except CertificateValidationError:
             raise

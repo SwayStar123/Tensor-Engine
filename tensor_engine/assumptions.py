@@ -733,6 +733,10 @@ class Assumptions:
         carries the other's random source (weight reuse: a tied head reading its own embedding, shared
         query / key projections). They sum like a law of large numbers instead of the CLT. None (default):
         derived from the graph's structure by `derive` (`provenance.init_coherence`); a tuple overrides it.
+    coherent_averages: output names of the averages over a growing count (`Dependence.averaged`: attention's keys, a
+        pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
+        (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`
+        (`provenance.correlated_operands`); a tuple overrides it (a meeting average it leaves out refuses).
 
     Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
     ValueError. A beta given here must lie in [0, 1].
@@ -747,6 +751,7 @@ class Assumptions:
     capture_joint_law: JointLaw = JointLaw.UNKNOWN
     update_ranks: tuple[tuple[str, Mono | str], ...] = ()
     init_coherent: tuple[Tensor, ...] | None = None
+    coherent_averages: tuple[str, ...] | None = None
     depth_tied: tuple[str, ...] | None = None
     copy_common: tuple[str, ...] | None = None
     sinkhorn_defect_decay: Mono = Mono()
@@ -770,7 +775,7 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
-        for name in ("depth_tied", "copy_common"):
+        for name in ("coherent_averages", "depth_tied", "copy_common"):
             if getattr(self, name) is not None:
                 put(name, tuple(getattr(self, name)))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
