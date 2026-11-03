@@ -140,7 +140,7 @@ def feature_pieces(net: Net):
     """Two tensors concatenated along features, then a random feature range of the result."""
     x, g = net.pick(), net.g
     y = net.pick(lambda p: p.n == x.n)
-    wide, half = net.fresh_dim("wide", 2 * D), net.fresh_dim("half", D)
+    wide, half = net.fresh_dim("wide", 2 * D, width=1), net.fresh_dim("half", D, width=1)
     cat = g.concat([x.t, y.t], (wide,), net.fresh("cat"))
     low, high = net.rng.choice(((0.0, 0.5), (0.5, 1.0), (0.25, 0.75)))
     return Pos(net.linear(g.slice(cat, (half,), net.fresh("range"), select={0: (low, high)}), net.d), x.n)
@@ -210,7 +210,7 @@ def pooling(net: Net):
     if net.rng.random() < 0.5:
         pooled = g.pool(x.t, net.linear(x.t, net.d), net.block, name, bias=net.rng.random() < 0.5)
     else:
-        half = net.fresh_dim("half", D // 2)
+        half = net.fresh_dim("half", D // 2, width=1)
         pooled = g.pool(x.t, net.linear(x.t, net.d), net.block, name, overlap=True, out=(half,))
         pooled = g.concat([pooled, pooled], (net.d,), net.fresh("full"))
     return Pos(pooled, x.n // BLOCK)
@@ -271,6 +271,10 @@ def attention(net: Net):
     flags = {name: net.rng.random() < 0.5 for name in ("grouped", "unit", "rotary")}
     q, k, v, heads, hd = projections(net, x.t, other.t, **flags)
     scores = net.g.contract(q, k, over=hd, name=net.fresh("scores"))
+    if net.rng.random() < 0.5:                  # a learned table read at the buckets min(|key - query|, 2)
+        index = [[min(abs(key - query), 2) for key in range(other.n)] for query in range(x.n)]
+        scores = net.g.score_bias(scores, net.fresh("score_bias"), net.fresh_dim("rows", 3), index,
+                                  net.rng.choice(((), scores.dims[-1:])))
     mask = "causal" if other.n == x.n and net.rng.random() < 0.7 else "none"
     if net.rng.random() < 0.5:
         probs = net.g.softmax(scores, net.fresh("probs"), mask=mask)
@@ -337,10 +341,11 @@ def delta_rule(net: Net):
 
 
 def experts(net: Net):
-    """Top-k routing over gated experts (broadcast and batched groups) with sigmoid or softplus scores."""
+    """Top-k routing over gated experts (broadcast and batched groups) with sigmoid, softplus or softmax scores."""
     x, g = net.pick(), net.g
     members, top, ff = net.fresh_dim("experts", 4), net.fresh_dim("top", 2), net.fresh_dim("ff", D)
-    scores = net.act(net.linear(x.t, members), net.rng.choice(("sigmoid", "softplus")))
+    logits, router = net.linear(x.t, members), net.rng.choice(("sigmoid", "softplus", "softmax"))
+    scores = g.feature_softmax(logits, members, net.fresh("probs")) if router == "softmax" else net.act(logits, router)
     gate = net.act(g.grouped(x.t, members, ff, net.fresh("W_gate")), "silu")
     up = g.grouped(x.t, members, ff, net.fresh("W_up"))
     down = g.grouped(g.mul(gate, up, net.fresh("glu")), members, net.d, net.fresh("W_down"))

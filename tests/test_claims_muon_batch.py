@@ -3,16 +3,20 @@ infinite-width limit, tensor_engine/claims/muon_batch.py.
 
 No engine rule computes from these claims (no exponent reading). The tests check the proved statements numerically,
 float64 on CPU:
-  * `muon_batch_gradient`: torch autograd of the batch-mean loss equals the Lean backward maps
-    (δh2_b = ℓ'(f_b) v act'(h2_b), δx1_b = Wᵀ δh2_b/√n, batch means `bGradW`, `bGradU`, `bGradV`);
+  * `muon_batch_gradient`: torch autograd of the batch-mean loss with distinct per-sample losses (labels y_b, weights
+    w_b) equals the Lean backward maps (δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = Wᵀ δh2_b/√n, batch means `bGradW`,
+    `bGradU`, `bGradV`);
   * `muon_batch_executed`: the NETSOR⊤+ program (a transcription of `Programs.GenX.MuonBatch.muPhi` / `muPsi`, run with
     the executed op `torch_ops.linear`) gives the outputs on every training input of T training steps of the shipped
     `EngineOptimizer` (direction "muon" on W with lr λ√n, eps ε0/√n, Nesterov momentum μ; "sgd" on U and v with lr η n)
     on the batch-mean loss at every step, up to rounding;
   * `muon_batch_limit`: the outputs, the Frobenius moments τ_w of the Nesterov inputs approach the Monte Carlo limit row
-    map, errors shrinking with the width; the pivots (proved nonzero in Lean under the input condition) and τ*_w (proved
-    positive) are positive; identical inputs (singular Gram matrix) give a zero pivot (why the input condition is
-    stated); the limit update's singular values lie in the Newton-Schulz band when the input's exceed the threshold.
+    map, errors shrinking with the width; the limit update's singular values lie in the Newton-Schulz band when the
+    input's exceed the threshold;
+  * `muon_batch_pivots`: the pivots (proved nonzero in Lean under the input condition) and τ*_w (proved positive) are
+    positive; identical inputs (singular Gram matrix) give a zero pivot (why the pivot claim states an input condition,
+    which the limit does not need); B = 3 > d = 2 linearly dependent inputs (nonzero, pairwise distinct up to sign) give
+    nonzero pivots, x_1 = −x_0 a zero one.
 The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v; the update has rank ≤ T B
 (a constant), the engine's `Orthogonal(rank="one")` regime. "Shipped optimizer" means `EngineOptimizer`'s free path
@@ -27,9 +31,11 @@ import numpy as np
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims import MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS
+from tensor_engine.claims import (MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT, MUON_BATCH_PIVOTS,
+                                  MUON_BATCH_WITNESS, NEWTON_SCHULZ_BAND)
 from tensor_engine.torch_optim import EngineOptimizer
 
+from tests.conftest import torch_threads
 from .test_claims_muon_limit import _core_iter, _fns, _psd_sqrt
 from .tp_helpers import _cls_g, _limit_m, _moment
 
@@ -164,23 +170,14 @@ def _run_batch(prog, n, gen, keep=False):
 
 def _train_shipped(g, w, T=T_B, X=XS):
     """T steps of the shipped EngineOptimizer on the batch-mean loss: Muon on W (lr λ√n, eps ε0/√n, Nesterov μ), SGD on
-    U = [g_0 .. g_(d−1)] and v = g_d (lr η n). Returns f_b after t steps, t = 0..T. (One torch thread inside the call,
-    restored after: many threads on small matrices are orders of magnitude slower on a loaded machine.)"""
-    threads = torch.get_num_threads()
-    torch.set_num_threads(1)
-    try:
-        return _train_shipped_run(g, w, T, X)
-    finally:
-        torch.set_num_threads(threads)
-
-
-def _train_shipped_run(g, w, T, X):
+    U = [g_0 .. g_(d−1)] and v = g_d (lr η n). Returns f_b after t steps, t = 0..T."""
     n, d = g[0].shape[0], X.shape[1]
     U = torch.stack([g[k] for k in range(d)], dim=1).clone().requires_grad_(True)
     v, W = g[d].clone().requires_grad_(True), w.clone().requires_grad_(True)
     Xt = torch.tensor(X, dtype=D)
     opt = EngineOptimizer([
-        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=EPS0 / math.sqrt(n), momentum=MU),
+        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=EPS0 / math.sqrt(n), momentum=MU,
+             betas=(0.9, 0.99)),
         dict(params=[U, v], lr=ETA * n, direction="sgd", betas=(0.0, 0.0))])
     outs = []
     for t in range(T + 1):
@@ -208,18 +205,23 @@ def _stats(prog, fns, g, m, T=T_B, B=B_B):
 
 
 def test_claims_statements():
-    for claim in (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS):
+    for claim in (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_PIVOTS, MUON_BATCH_WITNESS):
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
     assert "Programs.GenX.MuonBatch.bGradW C act dact dl W U v i j" in MUON_BATCH_GRADIENT.lean_identity
     assert "Programs.GenX.MuonBatch.muState" in MUON_BATCH_EXECUTED.lean_identity
     ident = MUON_BATCH_LIMIT.lean_identity
-    # the nonsingular Gram matrix is an input condition; nondegeneracy, τ*_w > 0 and the clip are conclusions/internal
-    assert "(Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0" in ident
+    # the limit: no input, pivot or injectivity condition; τ*_w > 0 only as the ε0 = 0 alternative; degree-1 tests
+    assert "C.ker" not in ident and "FwdCond" not in ident and "Injective" not in ident
     assert "NonDegenerateG" not in ident and "nzClip" not in ident
-    hyps, concl = ident.split("μ ≠ -1 →")
-    assert "tauB" not in hyps and "(∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB" in concl
-    assert "Programs.GenX.Muon.nzExec ε0" in ident and "Programs.GenX.MuonBatch.nOut act" in ident
-    assert "NONSINGULAR" in MUON_BATCH_LIMIT.statement and "0.0028" in MUON_BATCH_LIMIT.statement
+    assert "(0 < ε0 ∨ ∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB" in ident
+    assert "Limits.PseudoLipschitz f L 1" in ident
+    assert "Programs.GenX.Muon.nzExec ε0" in ident and "BatchLimit.netOut act" in ident
+    assert f"≥ {NEWTON_SCHULZ_BAND.value('delta')} =" in MUON_BATCH_LIMIT.statement     # the band's own threshold
+    # the pivot structure: the input condition gives τ*_w > 0 and tests of every degree
+    piv = MUON_BATCH_PIVOTS.lean_identity
+    hyps, concl = piv.split("μ ≠ -1 →", 1)
+    assert "FwdCond C act dact" in hyps and "tauB" not in hyps
+    assert "(∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB" in concl and "Limits.PseudoLipschitz f L p" in concl
     # non-vacuity: every T and B >= 1 has a configuration with a nonsingular Gram matrix (the standard basis) and
     # tanh / logistic meet the activation hypotheses
     assert "∀ T B : ℕ, 0 < B → ∃ C" in MUON_BATCH_WITNESS.lean_identity
@@ -228,29 +230,31 @@ def test_claims_statements():
 
 
 def test_backward_maps_are_batch_mean_gradients():
-    """muon_batch_gradient: autograd of (1/B) Σ_b ℓ(f(x_b)) equals the batch means of the per-sample backward maps."""
+    """muon_batch_gradient: autograd of (1/B) Σ_b ℓ_b(f(x_b)) with distinct per-sample losses ℓ_b(f) = w_b
+    softplus(−y_b f) equals the batch means of the per-sample backward maps with ℓ'_b = `dl b`."""
     n, d, B = 9, 3, 4
     gen = torch.Generator().manual_seed(5)
     X = torch.randn(B, d, generator=gen, dtype=D)
+    ys, ws = (1.0, -1.0, 2.0, -0.5), (1.0, 0.5, 2.0, 1.5)
     U, W, v = (torch.randn(*s, generator=gen, dtype=D).requires_grad_(True) for s in ((n, d), (n, n), (n,)))
     sn = math.sqrt(n)
     fs = []
     for b in range(B):
         h2 = torch_ops.linear(torch.tanh(U @ X[b]), W, 1, 1, factor=1 / sn)
         fs.append((v * torch.tanh(h2)).sum() / n)
-    sum(torch.nn.functional.softplus(-f) for f in fs).div(B).backward()
+    sum(w * torch.nn.functional.softplus(-y * f) for w, y, f in zip(ws, ys, fs)).div(B).backward()
     gW, gU, gV = torch.zeros(n, n, dtype=D), torch.zeros(n, d, dtype=D), torch.zeros(n, dtype=D)
     with torch.no_grad():
         for b in range(B):
             h1 = U @ X[b]
             h2 = W @ torch.tanh(h1) / sn
             f = (v * torch.tanh(h2)).sum() / n
-            dl = -1 / (1 + torch.exp(f))
-            delta2 = dl * v * (1 - torch.tanh(h2) ** 2)                      # nDelta2
-            dx1 = W.T @ delta2 / sn                                           # nDx1
-            gW += torch.outer(delta2, torch.tanh(h1)) / (n * sn) / B          # nGradW
-            gU += torch.outer(dx1 * (1 - torch.tanh(h1) ** 2), X[b]) / n / B  # nGradU
-            gV += dl * torch.tanh(h2) / n / B                                 # nGradV
+            dl = -ws[b] * ys[b] / (1 + torch.exp(ys[b] * f))
+            delta2 = dl * v * (1 - torch.tanh(h2) ** 2)                      # netDelta2
+            dx1 = W.T @ delta2 / sn                                           # netDx1
+            gW += torch.outer(delta2, torch.tanh(h1)) / (n * sn) / B          # netGradW
+            gU += torch.outer(dx1 * (1 - torch.tanh(h1) ** 2), X[b]) / n / B  # netGradU
+            gV += dl * torch.tanh(h2) / n / B                                 # netGradV
     assert torch.allclose(W.grad, gW, atol=1e-14) and torch.allclose(U.grad, gU, atol=1e-14)
     assert torch.allclose(v.grad, gV, atol=1e-14)
 
@@ -263,7 +267,8 @@ def test_program_is_shipped_muon_training():
     prog, fns = _prog_batch()
     lay = fns["lay"]
     g, m, w = _run_batch(prog, n, torch.Generator().manual_seed(11), keep=True)
-    outs = _train_shipped(g, w)
+    with torch_threads(1):                           # small matrices: many threads are far slower on a loaded machine
+        outs = _train_shipped(g, w)
     for t in range(T + 1):
         for b in range(B_B):
             assert abs(outs[t][b] - m[lay["out"](t * B_B + b)]) < 1e-9, (t, b)
@@ -273,12 +278,12 @@ def test_program_is_shipped_muon_training():
 def test_muon_batch_limit_numeric():
     """muon_batch_limit (T = 2, B = 2): the outputs f_(t,b), ⟨x_0, x_1⟩, ⟨δ_0, δ_1⟩ and the Frobenius moments τ_0, τ_1
     approach the limit row map (errors shrink with the width); the pivots NonDegenerateG needs (every use of W but the
-    last) and τ*_w are positive (proved in Lean for a nonsingular Gram matrix); the limit update's singular values lie
-    in the Newton-Schulz band; with identical inputs (singular Gram matrix) the pivot of the second forward use is
+    last) and τ*_w are positive (`muon_batch_pivots`, proved for a nonsingular Gram matrix); the limit update's singular
+    values lie in the Newton-Schulz band; with identical inputs (singular Gram matrix) the pivot of the second forward use is
     zero."""
     T, B = T_B, B_B
     prog, fns = _prog_batch()
-    lay, mat, tr = fns["lay"], prog[0], prog[1]
+    lay = fns["lay"]
     c, L, z, m = _limit_m(prog, samples=40_000)
     S, nb = lay["S"], lay["nb"]
     # every use of W but the last: forward p < nb − 1, transposed p < S
@@ -296,7 +301,7 @@ def test_muon_batch_limit_numeric():
         tau = float(np.trace(C.T @ P @ C @ Q))
         s_in = np.linalg.svd(_psd_sqrt(P) @ C @ _psd_sqrt(Q), compute_uv=False) / (math.sqrt(tau) + EPS0)
         s_out = np.linalg.svd(_psd_sqrt(P) @ R @ _psd_sqrt(Q), compute_uv=False)
-        above = s_in > 7 / 2500
+        above = s_in > float(NEWTON_SCHULZ_BAND.value("delta"))
         assert np.all((0.68 <= s_out[above]) & (s_out[above] <= 1.21)), (w, s_in, s_out)
     assert abs(targets[(T) * B] - targets[0]) > 0.02                       # the output moves along training
     widths, seeds = (128, 512, 1024), 4
@@ -315,8 +320,8 @@ def test_muon_batch_limit_numeric():
 
 
 def test_singular_gram_gives_zero_pivot():
-    """Why the claim needs linearly independent inputs: with x_1 = x_0 the two forward uses of W in step 0 have the same
-    input (h1_(0,1) = h1_(0,0)), so the limit pivot of the second one is zero (the program is degenerate)."""
+    """Why `muon_batch_pivots` needs an input condition (`muon_batch_limit` does not): with x_1 = x_0 the two forward
+    uses of W in step 0 have the same input (h1_(0,1) = h1_(0,0)), so the limit pivot of the second one is zero."""
     X = np.array([[1.0, 0.3, -0.2], [1.0, 0.3, -0.2]])
     prog, fns = _prog_batch(X=X)
     lay = fns["lay"]
@@ -325,3 +330,26 @@ def test_singular_gram_gives_zero_pivot():
     assert L[lay["f"](1), lay["f"](1)] < 1e-6                                # the second is the same input
     assert [k for k in range(len(prog[0])) if _cls_g(prog[0], prog[1], k) == _cls_g(prog[0], prog[1], lay["f"](0))][:2] \
         == [lay["f"](0), lay["f"](1)]
+
+
+def _w_pivots(X, B, seed):
+    """The limit pivots the nondegeneracy reads (forward uses p < nb − 1, transposed p < S), Monte Carlo."""
+    prog, fns = _prog_batch(B=B, X=X)
+    lay = fns["lay"]
+    _, L, _, _ = _limit_m(prog, samples=20_000, seed=seed)
+    return np.array([L[lay["f"](p), lay["f"](p)] for p in range(lay["nb"] - 1)]
+                    + [L[lay["b"](p), lay["b"](p)] for p in range(lay["S"])])
+
+
+def test_dependent_inputs_give_nonzero_pivots():
+    """`muon_batch_pivots`: every pivot the nondegeneracy reads is nonzero for linearly dependent inputs, both
+    B = 3 > d = 2 ((1, 0), (0, 1), (1, 1)) and the Lean witness d = 1, x_b = b + 1. Thresholds come from two nulls: the
+    Monte Carlo noise (two seeds; each pivot must exceed 5 times their difference) and exact dependence (x_1 = −x_0:
+    tanh(h1_1) = −tanh(h1_0), whose forward pivot sits at roundoff, the witness' pivots 10^4 times above it)."""
+    null = abs(_w_pivots(np.array([[1.0, 0.3, -0.2], [-1.0, -0.3, 0.2]]), 2, 0)[1])
+    assert null < 1e-6, null
+    for X in (np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]), np.array([[1.0], [2.0]])):
+        assert abs(np.linalg.det(X @ X.T)) < 1e-12
+        p1, p2 = _w_pivots(X, len(X), 0), _w_pivots(X, len(X), 1)
+        assert np.all(np.minimum(p1, p2) > 5 * np.abs(p1 - p2)), (p1, p2)
+        assert np.all(np.minimum(p1, p2) > 1e4 * null), (p1, null)

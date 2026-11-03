@@ -84,11 +84,43 @@ U_MUP = {
     ("input", "unit_adam_lr"): n("-1/2"),  # empirical choice: 1/sqrt(fan_out)
 }
 
-# All-Spectral Scion LMO scale ~ sqrt(fan_out / fan_in), interpreted here as the
-# orthogonal-step coefficient (`docs/papers/scion.md`, §4, [Method:121-127]), not a paper LR table.
+# All-Spectral Scion LMO scale ~ sqrt(fan_out / fan_in) (`docs/papers/scion.md`, §4, [Method:121-127]): at a
+# width-independent gamma it is the coefficient of the orthogonal step U V^T, i.e. a Muon learning rate.
 MUON_SPECTRAL = {
     ("input", "muon_lr"): n("1/2"), ("hidden", "muon_lr"): ONE, ("output", "muon_lr"): n("-1/2"),
 }
+
+# Moonlight's RMS-matched Muon (`docs/papers/muon_scalable.md`, §4, [2:80]): the step is
+# eta * 0.2 * sqrt(max(A, B)) * O_t with eta shared with AdamW; recorded is that coefficient at fixed eta. Moonlight applies
+# Muon to hidden matrices only (embedding and head run AdamW, [2:73]).
+MOONLIGHT_MUON = {("hidden", "muon_lr"): n("1/2")}
+# Jordan's original Muon scales each matrix's step by sqrt(max(1, A/B)) for shape [A, B], as Moonlight reports it
+# ([2:68]); only hidden matrices (A, B both ~ width) are recorded, the matrices Muon is used for in practice ([2:73]).
+JORDAN_MUON = {("hidden", "muon_lr"): ONE}
+
+# Spectral parametrization (Yang, Simon, Bernstein; `docs/papers/spectral.md`, §4.1, [impl:13-25]): SGD init std and lr
+# from fan-out n_l and fan-in n_{l-1}; a bias is a weight from a width-1 auxiliary layer ([bias:6-7]).
+SPECTRAL_PZN = {
+    ("input", "init_std"): ONE, ("hidden", "init_std"): n("-1/2"), ("output", "init_std"): n(-1),
+    ("bias", "init_std"): ONE,
+    ("input", "sgd_lr"): n(1), ("hidden", "sgd_lr"): ONE, ("output", "sgd_lr"): n(-1), ("bias", "sgd_lr"): n(1),
+}
+
+# Modula's Linear atom (`docs/papers/modular_norm.md`, §4.1, [atomics:7]): forward multiplier sqrt(d_out / d_in) on a
+# weight whose step is normalised to unit spectral norm, so sqrt(d_out / d_in) is the spectral size of the effective
+# step (Modula normalises by the spectral norm where Muon orthogonalises; both directions have unit spectral norm).
+# Modula's input layer is Embed, a different (column-norm) atom, so it is not recorded here.
+MODULA_LINEAR = {("hidden", "muon_lr"): ONE, ("output", "muon_lr"): n("-1/2")}
+
+# nGPT's scaling vectors with an engine counterpart (`docs/papers/ngpt.md`, §4, [tex:285, 294-297]): stored at s_scale,
+# multiplied by s_init / s_scale in the forward pass, under one global Adam lr. Keys: (vector, "init" | "scale"). The MLP's
+# s_u, s_nu (init and scale 1, [tex:296]) are left out: `deep_transformer` has no such gains.
+NGPT_SCALARS = {
+    ("alpha", "init"): Mono.of(depth=-1), ("alpha", "scale"): n("-1/2"),
+    ("s_qk", "init"): ONE, ("s_qk", "scale"): n("-1/2"),
+    ("s_z", "init"): ONE, ("s_z", "scale"): n("-1/2"),
+}
+
 
 # Kimi K3 dimensions and Per-Head Muon rule (`docs/papers/kimi_k3.md:36-43`): the report gives 96 heads and width
 # 7,168; the pinned released configuration gives KDA head dimension 128. Neither states which fans the RMS multiplier reads.
@@ -106,7 +138,9 @@ KIMI_K2_MLA_QK_CLIP = {
 # targets, measured by running that recursion on `compound.GPT` (widths 64, 256; blocks 2, 8: embed and head 1/7, block
 # atoms 5/21 and 5/7) and `compound.MLP` (1/L per atom), are the per-atom step sizes the engine's DUAL lr gives (its
 # step has unit norm, `dual.Dual`). Exponents in width n and depth: the GPT's block count, the MLP's layer count (its
-# input layer is a dense Linear, spectral; the engine's `mlp` reads a one-hot input, so its W_in is columns). At a fixed architecture the masses are O(1) constants, the engine's base constants.
+# input layer is a dense Linear, spectral; the engine's `mlp` reads a one-hot input, so its W_in is columns). At a fixed
+# architecture the masses are O(1) constants, the engine's base constants. Measured from code, not stated in the TeX, so
+# they are not `PAPER_CLAIM_RECORDS`; the paper's 1/L residual block is (`DEPTH_COHERENCE_CLAIMS`).
 MODULA_GPT = {("embed", "dual_step"): ONE, ("hidden", "dual_step"): ONE, ("output", "dual_step"): ONE,
               ("branch", "multiplier"): Mono.of(depth=-1)}       # (1 - 1/2L) x + (1/2L) block
 MODULA_MLP = {(role, "dual_step"): Mono.of(depth=-1) for role in ("input", "hidden", "output")}
@@ -118,11 +152,17 @@ KNOWN_DISAGREEMENTS = {
         "stream, which should move by O(1)); muS also uses a constant. Settle empirically."
     ),
     **{("MODULA_MLP", role, "dual_step"): (
-        "a differing assumption: Modula keeps the network's total output change O(1) by splitting a fixed mass over the "
-        "atoms (each layer of a plain MLP moves the output by 1/L); the engine has no depth axis for a non-residual "
-        "stack and asks each layer for its own maximal update. On residual stacks they agree: Modula's 1/(2L) branch "
-        "and the engine's L^-1 multiplier (MODULA_GPT).") for role in ("input", "hidden", "output")},
+        "Modula's code, not a paper: it splits a fixed mass over the atoms so each layer of a plain MLP moves the "
+        "output by 1/L; the engine has no depth axis there and gives each layer its own maximal update. Residual "
+        "stacks agree (MODULA_GPT).") for role in ("input", "hidden", "output")},
 }
+
+KNOWN_DISAGREEMENTS[("MOONLIGHT_MUON", "hidden", "muon_lr")] = (
+    "A differing desideratum, not a width rule: Moonlight matches Muon's update RMS to AdamW's (~0.2) so both share one "
+    "eta, and tunes eta per model; it claims no transfer across width. At fixed eta the factor sqrt(max(A, B)) gives "
+    "hidden steps of spectral norm ~ n^1/2, above the n^0 that keeps feature updates Theta(1). Qiu et al. report this "
+    "rule fails to transfer the lr across width (`docs/papers/precond_transfer.md:209`)."
+)
 
 _COMPLETEP_OUTPUT_GAUGE = (
     "CompleteP stores a width-independent unembedding and applies an n^-1 forward multiplier. "
@@ -153,14 +193,15 @@ for _name in ("b_q", "b_k"):
     KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, "lr")] = _COMPLETEP_LITERAL_SCORE
 
 # Complete(d)P Table 1 (width part) for a pre-norm transformer with QK-norm, width grown by
-# adding heads at fixed head_dim. Keys: (param, quantity) using tensor_engine.model_zoo.models.transformer names.
+# adding heads at fixed head_dim; it has no QK-norm learning-rate row, so no q_norm0 lr is recorded. Keys: (param,
+# quantity) using tensor_engine.model_zoo.models.transformer names.
 COMPLETE_D_P_TRANSFORMER = {
     ("embed", "adam_lr"): ONE, ("embed", "adam_eps"): n(-1), ("embed", "init_std"): ONE,
     ("W_q0", "adam_lr"): n(-1), ("W_q0", "adam_eps"): n(-1), ("W_q0", "init_std"): n("-1/2"),
     ("W_o0", "adam_lr"): n(-1), ("W_o0", "adam_eps"): n(-1),
     ("W_down0", "adam_lr"): n(-1), ("W_down0", "adam_eps"): n(-1),
     ("ln_attn0", "adam_lr"): ONE, ("ln_attn0", "adam_eps"): n(-1),
-    ("q_norm0", "adam_lr"): ONE, ("q_norm0", "adam_eps"): ONE,
+    ("q_norm0", "adam_eps"): ONE,
     ("ln_f", "adam_lr"): ONE, ("ln_f", "adam_eps"): ONE,
     ("unembed", "adam_lr"): n(-1), ("unembed", "adam_eps"): ONE, ("unembed", "init_std"): n(-1),
 }
@@ -226,11 +267,23 @@ KNOWN_DISAGREEMENTS[("POWER_LINES_ADAMW", "weight_decay_at_fixed_n_b_eta")] = (
     "The engine's iso-horizon assumption instead gives eta lambda ~ B/D and hence lambda ~ D^-1."
 )
 
+_NGPT_EQUAL_RATE = (
+    "nGPT's example: s_scale = 1/sqrt(d_model) moves a vector at 'the same effective learning rate as other normalized "
+    "parameters' ([tex:285]), entry for entry at a normalised row's entry size; it applies it to alpha, s_qk and s_z "
+    "and not to s_u, s_nu (scale 1, [tex:296]). "
+    "A matrix entry's step acts on its output through a sum over fan_in aligned inputs (LLN), a vector entry's step "
+    "through one input, so Theta(1) feature change needs the vector's lr n times the matrix lr (the engine's ratio), "
+    "not n^1/2. nGPT tunes the lr at each size and claims no width transfer; the depth part (alpha ~ 1/L) agrees."
+)
+for _name in ("alpha", "s_qk", "s_z"):
+    KNOWN_DISAGREEMENTS[("NGPT_SCALARS", _name, "lr_over_matrix_lr")] = _NGPT_EQUAL_RATE
+
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
-    "Engine: eps tracks sqrt(v), set by per-step gradient noise ~ B^-1/2, independent of the "
-    "token budget, so eps ~ B^-1/2. Complete(d)P's sqrt(D/B) follows from their empirical claim "
-    "that no hyperparameter needs to change when B and D grow together at fixed steps; the SDE "
-    "model says the noise, hence sqrt(v), still halves when B doubles. Both agree at fixed D."
+    "Paper error (inconsistent with their own principle). Engine: eps tracks sqrt(v) = sigma B^-1/2, no D factor "
+    "(adaptive_sde.md [sqrt_scaling:8-10]). Complete(d)P's "
+    "sqrt(m_D/m_B) [tab:47], not derived in their text [cdp:99-104], is their lr factor inverted: it keeps Malladi's "
+    "eps*eta fixed while sigma*eta moves along D, so eps/sigma grows as sqrt(D), against their own eps-matches-gradient "
+    "principle [app:169,179,185]. Both agree at fixed D; measured in tests/test_rule_findings.py."
 )
 
 KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (
@@ -275,11 +328,11 @@ MSSP_ROUTER_REGIME_III = {
 
 # Depth: how residual blocks' per-step contributions add over the L blocks ("aligned": L, "independent": sqrt L) and the
 # branch multiplier each paper picks (depth exponent of L^-alpha). Keys: (paper, quantity); "own" = a block's own
-# update, "prop" = a stream change propagated through a block's init weights. None: the paper does not address it.
+# update, "prop" = a stream change propagated through a block's init weights. A paper with no statement has no entry.
 DEPTH_COHERENCE_CLAIMS = {
     # backward variables correlated across layers by the chain rule, so the update sum over L layers is Theta(L)
     # (`docs/papers/completep.md:40,135`); alpha = 1 from complete feature learning, D3 (`completep.md:136-140`)
-    ("COMPLETEP", "own"): "aligned", ("COMPLETEP", "prop"): None,
+    ("COMPLETEP", "own"): "aligned",
     ("COMPLETEP", "multiplier"): Mono.of(depth=-1),
     # update contributions "highly correlated" (`docs/papers/tp6.md:98`), the hat W_0 x terms independent across layers
     # (`tp6.md:160`); alpha = 1/2
@@ -291,19 +344,19 @@ DEPTH_COHERENCE_CLAIMS = {
     # (`docs/papers/depthwise.md:96,135`); 1/sqrt(L) branches (`depthwise.md:10`)
     ("BORDELON", "own"): "aligned", ("BORDELON", "prop"): "independent",
     ("BORDELON", "multiplier"): Mono.of(depth="-1/2"),
-    # own drift coherent, the propagated innovation through W^(0) independent across layers, the W^T coupling O(L^-2)
-    # per layer (`docs/papers/infinite_depth_dynamics.md:153`); alpha = 1/2 (`infinite_depth_dynamics.md:10`)
-    ("YAO_NFD", "own"): "aligned", ("YAO_NFD", "prop"): "independent",
+    # the propagated innovation through W^(0) independent across layers; alpha = 1/2 (`infinite_depth_dynamics.md:10`).
+    # The own drift's coherence is only implicit in the limit's drift term (`infinite_depth_dynamics.md` 9b item 4).
+    ("YAO_NFD", "prop"): "independent",
     ("YAO_NFD", "multiplier"): Mono.of(depth="-1/2"),
-    # no depth derivation: CompleteP's general-alpha table (LR m_L^(alpha - 1), which presupposes the coherent own sum),
-    # alpha in {1/2, 1} both transfer empirically (`docs/papers/complete_d_p.md:67,112`)
-    ("COMPLETE_D_P", "own"): None, ("COMPLETE_D_P", "prop"): None,
-    ("COMPLETE_D_P", "multiplier"): None,
+    # Modula's residual block (L-1)/L * identity + 1/L * M (`docs/papers/modular_norm.md`, [appB:209]); no coherence argument
+    ("MODULA", "multiplier"): Mono.of(depth=-1),
 }
+# Complete(d)P derives no depth rule (CompleteP's general-alpha table; alpha in {1/2, 1} both transfer empirically,
+# `docs/papers/complete_d_p.md:67,112`), so it has no entry.
 
 _DEPTH_DESIDERATUM = (
-    "Not a coherence disagreement: every paper that analyses it has own updates coherent and propagated changes "
-    "independent, matching the engine's current whole-channel reading (`rules.depth_coherence`). The multiplier follows "
+    "Not a coherence disagreement: every paper that analyses it has own updates coherent and init-map propagated "
+    "changes independent, matching the engine's stated init-map reading (`rules.depth_coherence`). The multiplier follows "
     "from the desideratum under the engine's stated coherence assumptions: the "
     "engine's non-laziness (CompleteP's D3) forces L^-1 given coherent own updates; Depth-muP / Bordelon / Yao et al. "
     "do not ask the blocks to be non-lazy (Depth-muP's alpha = 1/2 is layerwise linearised, Claim 7.6) and pick "
@@ -315,11 +368,101 @@ for _paper in ("DEPTH_MUP", "BORDELON", "YAO_NFD"):
 # u-muP's attention op (`docs/papers/u_mup.md:94,101`); Bordelon et al., Result 1: a stable feature-learning N -> infinity
 # limit requires alpha_A = 1 (`docs/papers/multihead_limits.md:13,96-107`). Unit Scaling (`docs/papers/unit_scaling.md:82`)
 # and muS (`docs/papers/munit.md:24`) use 1/sqrt(d) but state no growing head_dim, so they claim nothing here; with head_dim
-# growing, 1/sqrt(d) at muP rates blows the logits up (findings 2026-10-12).
-ATTENTION_LOGIT_SCALE = {"TP5": n(-1), "U_MUP": n(-1), "MULTIHEAD_LIMITS": n(-1)}
+# growing, 1/sqrt(d) at muP rates blows the logits up (findings 2026-10-12). Modula: q k^T / d_Q with 8 fixed heads, so
+# d_Q = d / 8 grows (`docs/papers/modular_norm.md`, [appB:290], [appD:24]).
+ATTENTION_LOGIT_SCALE = {"TP5": n(-1), "U_MUP": n(-1), "MULTIHEAD_LIMITS": n(-1), "MODULA": n(-1)}
 # With head_dim fixed and heads growing the multiplier is constant: TP5 (`docs/papers/tp5.md:129`), DiT-muP
 # (`docs/papers/dit_mup.md:32`).
 ATTENTION_LOGIT_SCALE_HEADS = {"TP5": ONE, "DIT_MUP": ONE}
+
+# Optimizers of the calculus (`tests/test_optimizer_references.py`). Width records are exponents over the zoo's roles;
+# "same" records a value the paper sets equal to its reference's (AdamW's, or its main runs').
+# Adam-mini (`docs/papers/adam_mini.md`, §4.3, [M:1013], [E:13]): the same lr, betas and eps as AdamW.
+ADAM_MINI_OVER_ADAMW = {quantity: "same" for quantity in ("lr", "eps", "one_minus_beta1", "one_minus_beta2")}
+# AdaMuon (`docs/papers/adamuon.md`, §4.1 [4:10]): one lr for the matrices' optimizer and the Adam that steps the
+# remaining parameters: the hidden lr against the vectors' Adam lr. The TeX does not state AdamW's lr against its own
+# (`adamuon.md` 9b), so that is not a record.
+ADAMUON_LR = {"hidden_over_adam_vectors": "same"}
+# NorMuon (`docs/papers/normuon.md`, §4, [L:383]): the lr scaled inversely proportional to sqrt(depth) (Depth-muP): the
+# depth part of the hidden lr. The paper's width is 128 depth [L:379], so it states no width rule on its own.
+NORMUON_LR = {"hidden_depth": Mono.of(depth="-1/2")}
+# LAMB (`docs/papers/lamb.md`, §4.4-4.5): betas (0.9, 0.999) in all experiments [exp:6], untuned across batch at fixed
+# epochs. Batch exponents at fixed tokens. Its square-root lr rule is prose only (`lamb.md` 9b), so not a record.
+LAMB_BATCH = {"one_minus_beta1": ONE, "one_minus_beta2": ONE}
+# LARS (`docs/papers/lars.md`, §4.3): momentum 0.9 at every batch, 512 to 32K, fixed epochs [L:296, L:378].
+LARS_BATCH = {"one_minus_beta1": ONE}
+# AdEMAMix (`docs/papers/ademamix.md`, §4.2-4.4): beta3 = 0.9999 in all language-model runs [L:365], whatever their
+# batch and duration, and the alpha / beta3 warmup T_{alpha,beta3} = T, the run's steps D / B [L:312].
+ADEMAMIX_CLOCKS = {"one_minus_beta3": ONE, "warmup": Mono.of(tokens=1, batch=-1)}
+# MARS (`docs/papers/mars.md`, §4.6): batch 240 / 480 / 960 at 80,000 steps with the main runs' other hyperparameters
+# [L:2106] (gamma = 0.025, (beta1, beta2) = (0.95, 0.99) [L:2175, L:2190]): the same at every batch at fixed steps.
+MARS_FIXED_STEPS = {quantity: "same" for quantity in ("lr", "weight_decay", "one_minus_beta1", "one_minus_beta2",
+                                                      "gamma")}
+# Adafactor's proposed hyperparameters (`docs/papers/adafactor.md`, §4.5, [main:484-487]): eps1 = 1e-30, eps2 = 1e-3
+# and the relative step's cap 1e-2, one value for every parameter.
+ADAFACTOR_HP = {(role, quantity): ONE for role in ("input", "hidden", "output")
+                for quantity in ("eps1", "eps2", "relative_step")}
+# Adafactor's box against the shipped one (`update_norms.ADAFACTOR`): no momentum, 1 - beta1 = 1 [main:223]; the decay
+# 1 - beta2_t = t^-0.8 [main:488], at a run's last step (D / B)^-4/5; the clip threshold d = 1 [main:486] on U_t.
+ADAFACTOR_BOX = {"one_minus_beta1": ONE, "one_minus_beta2_last_step": Mono.of(batch="4/5", tokens="-4/5"),
+                 "clip_threshold": ONE}
+
+KNOWN_DISAGREEMENTS.update({
+    ("ADAMUON_LR", "hidden_over_adam_vectors"): (
+        "The engine's AdaMuon direction, Newton-Schulz of Sign(M) divided by its entrywise second moment, is flat and "
+        "full rank with O(1) entries once M holds several terms (`SIGN_FULL_RANK`, `ENTRY_MOMENTS_SPREAD`): it acts on "
+        "a fan_in input as sqrt(fan_in), so its hidden lr is n^-1/2 against the width-free lr of the Adam on the vectors; "
+        "one shared lr fixes their ratio, which holds at one width only. The 0.2 RMS alignment matches the entries' "
+        "size, not their action. Not settled: for one rank-one term per step the lifted modes saturate at ~424 near "
+        "n ~ 1e3 (`SIGN_FULL_RANK`), so asymptotically the step is rank-capped and the flat rule holds only below that "
+        "width; relu inputs deviate from it too (`SIGN_SHARED_INPUT`)."),
+    ("NORMUON_LR", "hidden_depth"): (
+        "A differing assumption: the paper adopts Depth-muP (L^-1/2 branches), whose lr is L^-1/2; the engine's own "
+        "depth desideratum picks L^-1 branches (`_DEPTH_DESIDERATUM`), where the hidden lr has no depth factor. Given "
+        "the imposed L^-1/2 branches the engine's lr is the paper's (`test_normuon_lr_given_depth_mup_branches`). The "
+        "paper's width is 128 depth [L:379], so its rule is not separable by axis; it states no width rule."),
+    ("ADEMAMIX_CLOCKS", "one_minus_beta3"): (
+        "A differing assumption: the engine runs beta3 on the slow first-moment clock, 1 - beta3 = (1 - beta1) / "
+        "memory ~ B/D (`ADEMAMIX_CLOCK`); the paper holds beta3 = 0.9999 while B/D varies. Its own fewer-iterations "
+        "study (main.tex:1077-1118: 17B tokens, batch 64 to 512, 256k to 32k steps) finds beta3 = 0.999 better at 32k "
+        "and 64k steps and 0.9999 at 128k and 256k: B/D 8x larger moves 1 - beta3 from 1e-4 toward 8e-4, the engine's "
+        "direction and size. We believe the engine; the constant holds at fixed B/D."),
+    **{("ADAFACTOR_HP", role, "eps1"): (
+        "eps1 is added to g^2, so the engine scales it as g^2 (`claims` adam_damping, degree 2); the paper's 1e-30 is "
+        "a division-by-zero guard (its TeX comment, [main:484]) far below any g^2, so both give the same step until "
+        "g^2 entries near 1e-30, past any practical scale. We believe the engine: it keeps eps1's relative role fixed.")
+       for role in ("input", "hidden")},
+    ("ADAFACTOR_BOX", "one_minus_beta1"): (
+        "A differing choice: the box turns momentum off to save its accumulator [main:223]; the shipped Adafactor runs "
+        "the group's beta1 momentum before the normalisation, on the slow first-moment clock (1 - beta1 ~ B / D). The "
+        "paper's own momentum row (P) [main:425] is on par with (O) at one scale; neither changes a width exponent."),
+    ("ADAFACTOR_BOX", "one_minus_beta2_last_step"): (
+        "A differing assumption: the box lengthens V's memory as t^0.8 within the run [main:488], so a run's last step "
+        "averages ~(D / B)^0.8 steps, a shrinking fraction of the run; the engine holds 1 - beta2 per run on the slow "
+        "clock (memory ~ D / B) with Adam's bias correction, which is the box's form with a fixed beta2 [main:329-333]. "
+        "The paper compares t^-0.5, t^-0.8, t^-1 at one scale [main:419-421]; neither duration rule is derived there."),
+    ("ADAFACTOR_HP", "hidden", "relative_step"): (
+        "The engine's relative lr is the step's size over the weight's (`RELATIVE_WEIGHT_SCALE`): an aligned hidden "
+        "update n^-1 over a weight n^-1/2 is n^-1/2, while embedding and head steps are width-free. The box's one rho "
+        "for every parameter is a constant choice at the paper's one width, which states no width rule."),
+})
+
+# Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.
+NOT_ENGINE_COEFFICIENTS = {
+    ("ADEMAMIX_CLOCKS", "warmup"): (
+        "the engine's warmup is an absolute step count (`AdEMAMix.warmup`); that it spans a fixed fraction of the steps "
+        "is stated (`ADEMAMIX_CLOCK`), not derived"),
+    ("MARS_FIXED_STEPS", "gamma"): (
+        "the engine executes the gain gamma beta1 / (1 - beta1) as an O(1) constant (`Corrected.gain`), so gamma ~ "
+        "1 - beta1 is stated (`MARS_APPROXIMATE`), not an emitted coefficient"),
+    ("ADAFACTOR_BOX", "clip_threshold"): (
+        "the engine executes d as the constant `Clipped.d` (1.0) and emits no coefficient for it; it clips "
+        "m_hat / sqrt(V) after the group's momentum, where the box clips the unfiltered U_t = G_t / sqrt(V_t) [main:457]"),
+    **{("ADAFACTOR_HP", role, "eps2"): (
+        "the engine's clamp on RMS(W) is executed in units of RMS(W_1) (`Relative.floor`) and emits no absolute floor; "
+        "an absolute 1e-3 binds once RMS(W) falls below it as the model grows (hidden n^-1/2, head n^-1)")
+       for role in ("input", "hidden", "output")},
+}
 
 
 PAPER_CLAIM_RECORDS = {
@@ -328,9 +471,19 @@ PAPER_CLAIM_RECORDS = {
         "COMPLETEP_BRANCH_SCALE", "U_MUP", "MUON_SPECTRAL", "COMPLETE_D_P_TRANSFORMER",
         "COMPLETE_D_P_SCHEDULE", "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED",
         "COMPLETE_MUE_ROUTER", "MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III",
-        "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS", "MODULA_GPT", "MODULA_MLP",
+        "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
+        "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
+        "ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH", "ADEMAMIX_CLOCKS",
+        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX",
     )
 }
+
+
+class Number(NamedTuple):
+    """A bind value the paper states: the right-hand side of the unique `term` `lhs=rhs` in the anchored excerpt."""
+    file: str
+    lines: str
+    term: str
 
 
 class Source(NamedTuple):
@@ -339,7 +492,14 @@ class Source(NamedTuple):
     cell: int | None = None  # the `&`-separated column of the joined lines
     variance: bool = False  # the excerpt states a variance, the record a standard deviation
     term: str | None = None  # the value-bearing expression inside the cell
-    bind: tuple[tuple[str, str | Fraction | None], ...] = ()  # symbol -> axis, None (constant) or number
+    bind: tuple[tuple[str, str | Fraction | Number | Mono | None], ...] = ()  # symbol -> axis, None, number or Mono
+
+
+class Quote(NamedTuple):
+    """A categorical claim argued in prose: `text` occurs in the anchored excerpt and names the category."""
+    file: str
+    lines: str
+    text: str
 
 
 _CP = "docs/papers/completep.md"
@@ -350,6 +510,25 @@ _MOE = "docs/papers/mup_moe.md"
 _MUE = "docs/papers/complete_mue.md"
 _MSSP = "docs/papers/moe_mss.md"
 _TP6 = "docs/papers/tp6.md"
+_SCION = "docs/papers/scion.md"
+_MS = "docs/papers/muon_scalable.md"
+_SPEC = "docs/papers/spectral.md"
+_MODULA = "docs/papers/modular_norm.md"
+_NGPT = "docs/papers/ngpt.md"
+_PL = "docs/papers/power_lines.md"
+_DEPTHWISE = "docs/papers/depthwise.md"
+_YAO = "docs/papers/infinite_depth_dynamics.md"
+_MHL = "docs/papers/multihead_limits.md"
+_DIT = "docs/papers/dit_mup.md"
+_ADAM_MINI = "docs/papers/adam_mini.md"
+_ADAMUON = "docs/papers/adamuon.md"
+_NORMUON = "docs/papers/normuon.md"
+_LAMB = "docs/papers/lamb.md"
+_LARS = "docs/papers/lars.md"
+_ADEMAMIX = "docs/papers/ademamix.md"
+_MARS = "docs/papers/mars.md"
+_ADAFACTOR = "docs/papers/adafactor.md"
+_STEPS = Mono.of(tokens=1, batch=-1)  # a run's steps D / B
 
 # CompleteP Table 1 rows (three TeX lines each, first line given); cell 3 is the alpha column.
 _CP_ROWS = {
@@ -366,7 +545,7 @@ _CDP_ROWS = {
 # TP5 Table 3 rows and the column of each role in them.
 _TP5_ROWS = {"init": "tex:449-450", "sgd": "tex:451-452", "adam": "tex:453-454"}
 _TP5_COLUMNS = {
-    "init": {"output": 3, "hidden": 6},
+    "init": {"input": 1, "bias": 1, "output": 3, "hidden": 6},
     "sgd": {"input": 1, "bias": 1, "output": 4, "hidden": 7},
     "adam": {"input": 1, "bias": 1, "output": 3, "hidden": 6},
 }
@@ -435,11 +614,32 @@ def _mssp_sources(column, bind, init_term=None):
     }
 
 
-# Every record field is in exactly one of PAPER_CLAIM_EVIDENCE (a Source that states it) and UNSOURCED_PAPER_CLAIMS
-# (the reason it has none); tests/test_paper_references.py checks both against its pinned list of unsourced fields.
+_TAU_FIT = ((r"\ctepoch", None), (r"\mtepoch", Number(_PL, "app:204", r"\mtepoch=-0.527")))  # Power Lines' fit
+# Fans per role: (fan-out, fan-in) as axis or constant. A bias is a weight from a width-1 input (TP5 [tex:434], spectral
+# [bias:6]); an input weight reads a finite input dimension (TP5 [tex:438]).
+_FANS = {"input": ("width", None), "hidden": ("width", "width"), "output": (None, "width"), "bias": ("width", None)}
+
+
+def _fans(role, out, inn):
+    return tuple(zip((out, inn), _FANS[role]))
+
+
+_NGPT_SCALE = (("d_{model}", "width"),)
+_NGPT_TERMS = {
+    ("alpha", "init"): Source(_NGPT, "tex:294", term="1/n_{layers}", bind=(("n_{layers}", "depth"),)),
+    ("alpha", "scale"): Source(_NGPT, "tex:294", term=r"\bm{\alpha}_{\text{A},scale}=1/\sqrt{d_{model}}", bind=_NGPT_SCALE),
+    ("s_qk", "init"): Source(_NGPT, "tex:295", term=r"\vs_{qk,init}=1"),
+    ("s_qk", "scale"): Source(_NGPT, "tex:295", term=r"\vs_{qk,scale}=1/\sqrt{d_{model}}", bind=_NGPT_SCALE),
+    ("s_z", "init"): Source(_NGPT, "tex:297", term=r"\vs_{z,init}=1"),
+    ("s_z", "scale"): Source(_NGPT, "tex:297", term=r"\vs_{z,scale}=1/\sqrt{d_{model}}", bind=_NGPT_SCALE),
+}
+
+# Every record field has evidence: a Source whose excerpt states its exponents, or, for a categorical claim argued in
+# prose, a Quote; tests/test_paper_references.py checks both.
 PAPER_CLAIM_EVIDENCE = {
     "TP5_TABLE3": {
-        (role, quantity): Source(_TP5, _TP5_ROWS[row], column, variance=row == "init")
+        (role, quantity): Source(_TP5, _TP5_ROWS[row], column, variance=row == "init",
+                                 bind=((r"\fanin", None),) if row == "init" and role in ("input", "bias") else ())
         for row, quantity in (("init", "init_std"), ("sgd", "sgd_lr"), ("adam", "adam_lr"))
         for role, column in _TP5_COLUMNS[row].items()
     },
@@ -461,7 +661,39 @@ PAPER_CLAIM_EVIDENCE = {
         for role, column in (("input", 2), ("hidden", 3), ("output", 4))
         for quantity, row in (("multiplier", "mult"), ("unit_adam_lr", "lr"))
     },
-    "COMPLETE_D_P_TRANSFORMER": _complete_d_p_transformer_sources(),
+    # Scion's LMO row: cell 1 the image-domain first layer, 2 hidden, 3 the spectral last layer.
+    "MUON_SPECTRAL": {
+        (role, "muon_lr"): Source(_SCION, "Method:121-127", cell, term=term,
+                                  bind=_fans(role, r"d_\mathrm{out}", r"d_\mathrm{in}"))
+        for role, cell, term in (
+            ("input", 1, r"\max(1,\sqrt{\nicefrac{d_\mathrm{out}}{d_\mathrm{in}}})"),
+            ("hidden", 2, r"\sqrt{\nicefrac{d_\mathrm{out}}{d_\mathrm{in}}}"),
+            ("output", 3, r"\sqrt{\nicefrac{d_\mathrm{out}}{d_\mathrm{in}}}"))
+    },
+    "MOONLIGHT_MUON": {
+        ("hidden", "muon_lr"): Source(_MS, "2:80", term=r"\sqrt{\max(A,B)}", bind=(("A", "width"), ("B", "width"))),
+    },
+    "JORDAN_MUON": {
+        ("hidden", "muon_lr"): Source(_MS, "2:68", term=r"\sqrt{\max(1, A/B)}", bind=(("A", "width"), ("B", "width"))),
+    },
+    "SPECTRAL_PZN": {
+        (role, quantity): Source(_SPEC, lines, term=term,
+                                 bind=_fans(role, r"\width_\ell", r"\width_{\ell-1}") + ((r"\width_{\ell}", _FANS[role][0]),))
+        for role in _FANS
+        for quantity, lines, term in (("init_std", "impl:16-21", None),
+                                      ("sgd_lr", "impl:25", r"\frac{\width_{\ell}}{\width_{\ell-1}}"))
+    },
+    "MODULA_LINEAR": {
+        (role, "muon_lr"): Source(_MODULA, "atomics:7", 1, term=r"\sqrt{\frac{d_\out}{d_\inn}}",
+                                  bind=_fans(role, r"d_\out", r"d_\inn"))
+        for role in ("hidden", "output")
+    },
+    "NGPT_SCALARS": _NGPT_TERMS,
+    "COMPLETE_D_P_TRANSFORMER": {
+        **_complete_d_p_transformer_sources(),
+        # QK norms: no mu-P cell (NA); the depth-only Complete(d)P cell, read at fixed m_L (alpha then does not matter)
+        ("q_norm0", "adam_eps"): Source(_CDP, "tab:48", 3, bind=(("m_L", None), (r"\alpha", Fraction(1)))),
+    },
     "COMPLETE_D_P_SCHEDULE": {
         "lr": _cdp("emb_lr", 4),
         "weight_decay": _cdp("wd", 4),
@@ -469,6 +701,14 @@ PAPER_CLAIM_EVIDENCE = {
         "one_minus_beta2": _cdp("beta2", 3),
         "eps": _cdp("hidden_eps", 4),
         "steps": _cdp("steps", None, term=r"\frac{\mDD}{\mBB}"),
+    },
+    # tau_opt = c_tau TPP^m_tau with TPP = D / N; lambda_opt = B TPP^-m_tau / (c_tau eta D), read at fixed N, B and eta.
+    "POWER_LINES_ADAMW": {
+        "timescale_tpp": Source(_PL, "lam:130", term=r"\ctepoch \cdot \tpp^{\mtepoch}",
+                                bind=_TAU_FIT + ((r"\tpp", Mono.of(tokens=1, parameters=-1)),)),
+        "weight_decay_at_fixed_n_b_eta": Source(
+            _PL, "lam:145", term=r"\frac{B \cdot \tpp^{-\mtepoch}}{\ctepoch \cdot \eta \cdot D}",
+            bind=_TAU_FIT + ((r"\tpp", Mono.of(tokens=1)), ("B", None), (r"\eta", None), ("D", "tokens"))),
     },
     "MUP_MOE_ROUTER_FIXED": {
         "init_std": Source(_MOE, "L:204", 1, True, r"\textcolor{darkgreen}{$1.0$}"),
@@ -479,64 +719,84 @@ PAPER_CLAIM_EVIDENCE = {
         "init_std": Source(_MUE, "L:383-388", 4), "multiplier": Source(_MUE, "L:383-388", 2),
         "adam_lr": Source(_MUE, "L:383-388", 5),
     },
-    "MSSP_ROUTER_REGIME_I": _mssp_sources(1, (("M", None), ("L", None)), init_term="$N^{-1}$"),
-    "MSSP_ROUTER_REGIME_III": _mssp_sources(3, (("M", "width"), ("L", None))),
+    # The table is multiplier-free: "weight multipliers n^-a" with "a=0 for all trainable weights" ([app:403]).
+    **{regime: {**_mssp_sources(column, bind, init_term),
+                "multiplier": Source(_MSSP, "app:403", term="n^{-a}",
+                                     bind=(("n", "width"), ("a", Number(_MSSP, "app:403", "a=0"))))}
+       for regime, column, bind, init_term in (
+           ("MSSP_ROUTER_REGIME_I", 1, (("M", None), ("L", None)), "$N^{-1}$"),
+           ("MSSP_ROUTER_REGIME_III", 3, (("M", "width"), ("L", None)), None))},
     "DEPTH_COHERENCE_CLAIMS": {
+        ("COMPLETEP", "own"): Quote(_CP, "app:80", r"The $\mathbf v^\ell$ variables are strongly correlated across "
+                                    r"layers, so a sum over all $L$ layers will give a result of order $\Theta(L)$."),
         ("COMPLETEP", "multiplier"): Source(
             _CP, f"main:{_CP_ROWS['branch']}-{_CP_ROWS['branch'] + 2}", 3, term=r"{m_L}^{-\alpha}",
             bind=((r"\alpha", Fraction(1)),)),
+        ("DEPTH_MUP", "own"): Quote(_TP6, "main:157", r"The contributions of the updates are highly correlated, so they "
+                                    r"sum up to $\Theta(1)$."),
+        # hat terms of different initial matrices W_0^l (one per layer) are independent
+        ("DEPTH_MUP", "prop"): Quote(_TP6, "main:365", r"$\hatket{Wy}$ and $\hatket{W'z}$ are independent if $W\neq W'$."),
         ("DEPTH_MUP", "multiplier"): Source(_TP6, "main:131", 1, bind=(("a", None),)),
-        ("BORDELON", "multiplier"): Source("docs/papers/depthwise.md", "L:453", term=r"1/\sqrt{L}"),
-        ("YAO_NFD", "multiplier"): Source("docs/papers/infinite_depth_dynamics.md", "prelim:19", term=r"1/\sqrt{L}"),
+        ("BORDELON", "own"): Quote(_DEPTHWISE, "L:1280", r"This fact arises from the skip connections, which generate "
+                                   r"\textit{long-range correlations} across layers."),
+        ("BORDELON", "prop"): Quote(_DEPTHWISE, "L:1274", "this term will behave as integrated Brownian motion since each "
+                                    "layer's contribution is independent"),
+        ("BORDELON", "multiplier"): Source(_DEPTHWISE, "L:453", term=r"1/\sqrt{L}"),
+        ("YAO_NFD", "prop"): Quote(_YAO, "train:195-196", r"$\{(A_\ell^{(0)},A_\ell^{(1)})\}_{\ell=1}^{L}$ are "
+                                   "independent across layers."),
+        ("YAO_NFD", "multiplier"): Source(_YAO, "prelim:19", term=r"1/\sqrt{L}"),
+        ("MODULA", "multiplier"): Source(_MODULA, "appB:209", term=r"\tfrac{1}{L} * \module", bind=((r"\module", None),)),
     },
     "ATTENTION_LOGIT_SCALE": {
         "TP5": Source(_TP5, "tex:520", term="1/d"),
         "U_MUP": Source(
             _UMUP, "sB:25", term=r"\alpha_{\mathrm{attn}} \,d_{\mathrm{head}}^{-1}",
             bind=((r"\alpha_{\mathrm{attn}}", None),)),
+        # Result 1 requires alpha_A = 1
+        "MULTIHEAD_LIMITS": Source(
+            _MHL, "N:213", term=r"\frac{1}{N^{\alpha_{\mA}}}",
+            bind=((r"\alpha_{\mA}", Number(_MHL, "N:290", r"\alpha_{\mA} = 1")),)),
+        "MODULA": Source(_MODULA, "appB:290", term=r"\frac{\vq \vk^\top}{d_Q}",
+                         bind=((r"\vq", None), (r"\vk", None), ("d_Q", "width"))),
     },
-}
-
-_COHERENCE_PROSE = "per-layer update coherence is argued in prose, not stated as an exponent in a cell"
-_MODULA_CODE = "measured from Modula's code (the dualize recursion over masses and sensitivities), not a paper table cell"
-UNSOURCED_PAPER_CLAIMS = {
-    "MODULA_GPT": {field: _MODULA_CODE for field in MODULA_GPT},
-    "MODULA_MLP": {field: _MODULA_CODE for field in MODULA_MLP},
-    "TP5_TABLE3": {
-        (role, "init_std"): "Table 3 prints 1/fan_in; that an input weight's or bias's fan_in does not grow with width is "
-        "the caption's fan definition, not a cell value"
-        for role in ("input", "bias")
-    },
-    "MUON_SPECTRAL": {
-        (role, "muon_lr"): "an engine reading of Scion's LMO scale sqrt(fan_out / fan_in), not a paper learning-rate table"
-        for role in ("input", "hidden", "output")
-    },
-    "COMPLETE_D_P_TRANSFORMER": {
-        ("q_norm0", quantity): "the table has no QK-norm learning-rate row, and its QK-norm epsilon row has no mu-P cell (NA) "
-        "and a depth-only Complete(d)P cell"
-        for quantity in ("adam_lr", "adam_eps")
-    },
-    "POWER_LINES_ADAMW": {
-        "timescale_tpp": "the fitted exponent -0.527 is stated in tokens per parameter, which needs the tokens and "
-        "parameters axes",
-        "weight_decay_at_fixed_n_b_eta": "derived from the timescale law lambda = B / (eta D tau), not stated",
-    },
-    **{
-        regime: {"multiplier": "the table is multiplier-free; no router multiplier is stated and ONE is the gauge"}
-        for regime in ("MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III")
-    },
-    "DEPTH_COHERENCE_CLAIMS": {
-        **{(paper, kind): _COHERENCE_PROSE
-           for paper in ("COMPLETEP", "DEPTH_MUP", "BORDELON", "YAO_NFD") for kind in ("own", "prop")},
-        ("COMPLETE_D_P", "own"): "records that the paper makes no depth-coherence claim",
-        ("COMPLETE_D_P", "prop"): "records that the paper makes no depth-coherence claim",
-        ("COMPLETE_D_P", "multiplier"): "records that the paper derives no multiplier, only the CompleteP family m_L^-alpha",
-    },
-    "ATTENTION_LOGIT_SCALE": {
-        "MULTIHEAD_LIMITS": "Result 1 states alpha_A = 1 in the paper's attention-exponent convention, not a width exponent"
-    },
+    # Heads grow at a fixed head dimension: TP5 [tex:2523] keeps its rule, DiT-muP fixes the head dimension ([L:690]).
     "ATTENTION_LOGIT_SCALE_HEADS": {
-        paper: "a constant multiplier stated in prose (the rules 'already work', the 1/sqrt(d) logit kept), not a cell"
-        for paper in ("TP5", "DIT_MUP")
+        "TP5": Source(_TP5, "tex:520", term="1/d", bind=(("d", None),)),
+        "DIT_MUP": Source(_DIT, "L:271", term=r"/\sqrt{d}", bind=(("d", None),)),
+    },
+    "ADAM_MINI_OVER_ADAMW": {
+        quantity: Quote(_ADAM_MINI, "M:1013", r"the same hyperparameters as AdamW} (including learning rate, $\beta_1, "
+                        r"\beta_2, \epsilon$, etc.)")
+        for quantity in ADAM_MINI_OVER_ADAMW
+    },
+    "ADAMUON_LR": {
+        "hidden_over_adam_vectors": Quote(_ADAMUON, "4:10", "we set the learning rates of both optimizers to be the same"),
+    },
+    # d is the depth ("based on model depth")
+    "NORMUON_LR": {
+        "hidden_depth": Source(_NORMUON, "L:383", term=r"inversely proportional to $\sqrt{d}$", bind=(("d", "depth"),)),
+    },
+    # A beta held at one value: the sentence fixing it, its value read as a constant (1 - beta likewise).
+    "LAMB_BATCH": {"one_minus_beta1": Source(_LAMB, "exp:6", term="$0.9$"),
+                   "one_minus_beta2": Source(_LAMB, "exp:6", term="$0.999$")},
+    "LARS_BATCH": {"one_minus_beta1": Source(_LARS, "L:296", term="momentum=0.9")},
+    "ADEMAMIX_CLOCKS": {
+        "one_minus_beta3": Source(_ADEMAMIX, "L:365", term=r"\beta_3=0.9999"),
+        "warmup": Source(_ADEMAMIX, "L:312", term=r"T_{\alpha,\beta_3}=T", bind=(("T", _STEPS),)),
+    },
+    "MARS_FIXED_STEPS": {
+        quantity: Quote(_MARS, "L:2106", "We fix other hyper-parameters the same as the main experiments")
+        for quantity in MARS_FIXED_STEPS
+    },
+    "ADAFACTOR_HP": {
+        (role, quantity): Source(_ADAFACTOR, line, term=term)
+        for role in ("input", "hidden", "output")
+        for quantity, line, term in (("eps1", "main:484", "10^{-30}"), ("eps2", "main:485", "10^{-3}"),
+                                     ("relative_step", "main:487", "10^{-2}"))
+    },
+    "ADAFACTOR_BOX": {
+        "one_minus_beta1": Source(_ADAFACTOR, "main:223", term=r"\beta_1=0"),
+        "one_minus_beta2_last_step": Source(_ADAFACTOR, "main:488", term="t^{-0.8}", bind=(("t", _STEPS),)),
+        "clip_threshold": Source(_ADAFACTOR, "main:486", term="d = 1"),
     },
 }

@@ -111,11 +111,17 @@ def test_read_change_is_bounded_by_its_sources_change_whatever_the_depth_coheren
 
 
 def test_depth_push_structural_tie_selects_the_stated_prop_policy():
-    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
-    graphs = [attnres_graph(), attnres_graph()]
-    block = roles.blocks(graphs[1])["stack"]
-    graphs[1].tie_depth(*{op.param.name for op in block.ops if op.param is not None})
-    untied, tied = (derive_for(g, ADAM) for g in graphs)
+    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise. Tied
+    blocks' uniform reads average stack entries every layer writes through the tied weights: read as coherent averages
+    (stated); with random queries the reads are convex bounds and the tied graph derives."""
+    def tied_graph(random_queries):
+        g = attnres_graph(zero_init=not random_queries)
+        g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
+        return g
+    uniform = derive_for(tied_graph(False), ADAM)
+    assert uniform.assumptions.coherent_averages == ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1", "read_out")
+    assert "coherent averages" in {s.name for s in uniform.stated}
+    untied, tied = derive_for(attnres_graph(zero_init=False), ADAM), derive_for(tied_graph(True), ADAM)
     assert untied.assumptions.depth_tied == ()
     assert tied.assumptions.depth_tied == ("push",)
 
@@ -369,7 +375,8 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
         hidden = r["blocks.0.layers.0.qkv.weight"].lr
         assert r["blocks.0.layers.1.down.weight"].lr == hidden == (n(-1) if opt is ADAM else Mono())
         assert r["blocks.0.layers.0.q_attn"].init_std is None
-    groups = t.param_groups(AttnResGPT(64, 3), parameterize(derive_for(t.graph, ADAM), ADAM), {"width": 64, "depth": 3}, 1e-3)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
+    groups = t.param_groups(AttnResGPT(64, 3), rules, {"width": 64, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99))
     assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(64, 3).parameters()))
 
 

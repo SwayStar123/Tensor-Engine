@@ -9,7 +9,8 @@ import torch
 
 from tensor_engine import (ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Sphere, SpectralBall, Stiefel,
                            derive_for, parameterize)
-from tensor_engine.calculus import Assignment
+from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
+from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, Assignment
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
 from tensor_engine.torch_optim import EngineOptimizer, update_config
@@ -32,7 +33,8 @@ def _singular_values(p):
 
 def _group(p, constraint, direction="adam", lr=0.05, step="raw", **extra):
     sphere = constraint == "stiefel"
-    return {"params": [p], "lr": lr, "direction": direction, "sphere": sphere, "step": step, "constraint": constraint,
+    return {"betas": (0.9, 0.99), "params": [p], "lr": lr, "direction": direction, "sphere": sphere, "step": step,
+            "constraint": constraint,
             **extra}
 
 
@@ -162,7 +164,7 @@ def test_ball_stacked_members_are_clipped_separately():
     ({"constraint": "oblique"}, "unknown constraint 'oblique'"),
 ])
 def test_invalid_constraint_combinations_raise(config, match):
-    group = {"params": [_param(4, 3)], "lr": 0.1, "direction": "adam", **config}
+    group = {"betas": (0.9, 0.99), "params": [_param(4, 3)], "lr": 0.1, "direction": "adam", **config}
     with pytest.raises(ValueError, match=match):
         EngineOptimizer([group])
 
@@ -170,7 +172,7 @@ def test_invalid_constraint_combinations_raise(config, match):
 @pytest.mark.parametrize("constraint", ["stiefel", "spectral_ball"])
 def test_lr_free_refuses_constrained_groups(constraint):
     groups = [_group(_param(4, 3), constraint, step="normalized" if constraint == "stiefel" else "raw"),
-              {"params": [_param(5, 3, seed=1)], "lr": 1.0, "direction": "adam", "sphere": True}]
+              {"betas": (0.9, 0.99), "params": [_param(5, 3, seed=1)], "lr": 1.0, "direction": "adam", "sphere": True}]
     with pytest.raises(ValueError, match="constrained"):
         EngineOptimizer(groups, lr_free=True)
 
@@ -206,11 +208,20 @@ def test_ball_rules_are_the_unconstrained_optimizers(optimizer):
     ball = _assignment(optimizer, SpectralBall())
     _, free_rules = _rules(optimizer)
     _, ball_rules = _rules(ball)
-    matrices = {name for name, p in mlp(2).params.items() if p.is_matrix}
-    # the projection is no plain step
-    unplain = {name: replace(r, plain_step=False) if name in matrices else r for name, r in free_rules.items()}
-    assert ball_rules == unplain
     graph = mlp(2)
+    geometry = param_geometry(graph)
+    matrices = {name for name, p in graph.params.items() if p.is_matrix}
+    kept = {name for name in matrices if optimizer.transform_for(graph.params[name], geometry[name]).keeps_row_space}
+    assert ball_rules.keys() == free_rules.keys()
+    for name, free in free_rules.items():
+        expected = replace(free, plain_step=False) if name in matrices else free     # the projection is no plain step
+        if name in kept:    # its clip leaves Muon's row space: the capture is uncertified and rests on attainment
+            assert set(ball_rules[name].assumes) == (set(free.assumes) - {ORTHOGONAL_INPUT_CAPTURE}) | {
+                UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE}
+            assert free.capture is not None and ball_rules[name].capture is None
+            expected = replace(expected, assumes=ball_rules[name].assumes, capture=None)
+        assert ball_rules[name] == expected, name
+    assert bool(kept) == (optimizer is MUON)
     for name, g in param_geometry(graph).items():
         param = graph.params[name]
         assert ball.noise_powers(param, g) == optimizer.noise_powers(param, g)
@@ -292,7 +303,7 @@ def test_dual_composes_with_the_constraints(manifold):
     torch.manual_seed(0)
     graph = mlp(2)
     model = GraphModel(graph, derivation, rules, Shape({n: 8 for n in graph.dims}, {"width": 1.0}, {})).double()
-    groups = param_groups(model, 0.05, 1e-8, optimizer=assignment)
+    groups = param_groups(model, 0.05, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
     assert {g["name"]: (g["direction"], g.get("constraint")) for g in groups if g["name"][:-3] in matrices} == {
         f"{name}__0": ("dual", manifold.constraint) for name in matrices}
     init = {name: torch.linalg.svdvals(model.params[f"{name}__0"].detach()) for name in matrices}

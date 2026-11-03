@@ -80,6 +80,10 @@ class OpCheck:
             rms = min(of(self.op).normalised_rms(self.op, [x.detach() for x in p], q, self.ctx).min().item()
                       for p, q in ((xs, w), (xs2, w2)))
             values[name] = 1 / rms if rms > 0 else math.inf
+        for name in {s for c in constants for s in c.symbols() if s.startswith(L.SPREAD)}:
+            # the premise at both points and in their difference
+            values[name] = max(L.spread_ratio(self.op, [x.detach() for x in p], self.ctx)
+                               for p in (xs, xs2, [a - b for a, b in zip(xs, xs2)]))
         return bound, values
 
     def unbounded(self) -> frozenset[str]:

@@ -94,7 +94,8 @@ DEPTHMIX_SPREAD_WEIGHTS = Claim(
 DEPTHMIX_CONVEX_BOUND = Claim(
     name="depthmix_convex_bound",
     used_by=("the depth_read primitive's forward with a random (non-zero) pseudo-query, whose weights depend on the "
-             "sources: the read is no larger than its largest source"),
+             "sources, or a zero one over sources that meet (`Assumptions.coherent_averages`): the read is no larger "
+             "than its largest source"),
     statement=("For weights alpha_s >= 0 with sum_s alpha_s <= 1 and vectors x_s in R^d (pathwise, any weights and "
                "vectors): ||sum_s alpha_s x_s||^2 <= sum_s alpha_s ||x_s||^2 (Cauchy-Schwarz with the weights), so "
                "if every ||x_s||^2 <= D then ||sum_s alpha_s x_s||^2 <= D: a convex combination is no larger than "
@@ -126,6 +127,8 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 _QUERY = ("upper_only: the pseudo-query's update moves the weights coherently with the sources (its action on the unit "
           "keys as a readout's, the weights' change summed over the n sources with the activation alignment; "
           "depth_read.QUERY_UPDATE): an assumption, and a training statement (one step's update)")
+_RANDOM_QUERY = ("upper_only: a random query on a changed key, the key's change read at its unit bound; exact only when "
+                 "the change is independent of the query; " + _QUERY)
 _UPDATE_CLAIMS = ("aligned_update_action", "sign_update_coherence", "flat_update_action", "independent_update_action")
 ATTAINS_ENTRIES = {
     ('depth_stack', 'forward', 'passthrough', 0, 'x0'): 'exact',
@@ -153,9 +156,16 @@ ATTAINS_ENTRIES = {
     ('depth_read', 'delta', 'passthrough', 0, 'dx0'): 'exact',
     ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx1'): 'exact',
     **{('depth_read', 'delta', claim, 0, role): _QUERY for claim in _UPDATE_CLAIMS + ("equicorrelated_sum",)
-       for role in ('gain+gain+mu+x0', 'gain+gain+grown+x0', 'gain+mu+x1', 'gain+grown+x1')},
-    ('depth_read', 'delta', 'equicorrelated_sum', 1, 'gain+gain+mu+x0'): _QUERY,
-    ('depth_read', 'delta', 'equicorrelated_sum', 1, 'gain+gain+grown+x0'): _QUERY,
+       for role in ('gain+gain+mu+x0', 'gain+mu+x1', 'gain+gain+grown+x0', 'gain+grown+x1',
+                    'emit prop_grown: gain+gain+grown+x0', 'emit prop_grown: gain+grown+x1')},
+    **{('depth_read', 'delta', 'equicorrelated_sum', 1, role): _QUERY
+       for role in ('gain+gain+mu+x0', 'gain+gain+grown+x0', 'emit prop_grown: gain+gain+grown+x0')},
+    **{('depth_read', 'delta', claim, term, role): _RANDOM_QUERY
+       for claim, term in (('equicorrelated_sum', 0), ('equicorrelated_sum', 1),
+                           ('linear_init_forward', 0), ('propagation_split', 0))
+       for role in ('gain+gain+sigma+x0',)},
+    **{('depth_read', 'delta', claim, 0, 'gain+sigma+x1'): _RANDOM_QUERY
+       for claim in ('linear_init_forward', 'propagation_split')},
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in0: g'): 'exact',
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in1: g'): 'exact',
     ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x0'):

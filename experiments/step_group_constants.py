@@ -46,9 +46,9 @@ from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import ENCODINGS
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import DEFAULT_EPS, EngineOptimizer
 from tensor_engine.tp.finite import finite_trace
-from tensor_engine.validate import _ratios_of, measure_first_step
+from tensor_engine.validate import _mean_loss, _ratios_of, measure_first_step
 from tensor_engine.model_zoo.models import gpt, mlp
 
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON, "hyperp": HYPERP}
@@ -123,9 +123,9 @@ class Gpt:
         return self.inputs(ids), torch.stack([data[s + 1:s + self.seq + 1] for s in starts])
 
     def loss(self, model, inputs, targets, batch):
-        """Summed over positions, averaged over the batch (as `validate.measure`)."""
-        (logits,), _ = model(None, inputs=inputs)
-        return F.cross_entropy(logits.reshape(-1, self.vocab), targets.reshape(-1), reduction="sum") / batch
+        """The mean loss over the batch and positions (`validate._mean_loss`, as `validate.measure`, `step_constants`)."""
+        logits, _ = model(None, inputs=inputs)
+        return _mean_loss(self.graph, logits, targets, batch)
 
     def step_class(self, model, names, lr):
         """One optimizer step of the classes' parameters ``names`` alone at base lr ``lr`` from the current gradients (kept in
@@ -133,7 +133,7 @@ class Gpt:
         keys = {k: p for k, p in model.params.items() if p.grad is not None}
         saved = {k: p.detach().clone() for k, p in keys.items()}
         grads = {k: p.grad.clone() for k, p in keys.items()}
-        pgroups = param_groups(model, lr, None, optimizer=self.optimizer)
+        pgroups = param_groups(model, lr, DEFAULT_EPS, optimizer=self.optimizer, base_betas=(0.9, 0.99))
         for g in pgroups:
             if g["name"].rsplit("__", 1)[0] not in set(names):
                 g["lr"] = 0.0
@@ -196,9 +196,9 @@ def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=
         trace = LimitModel(graph, derivation, rules, optimizer, base, base_lr=lr, virtual=256, sample=1024,
                            seed=seed).train(tokens, targets, 1)
         change = (trace.values[1][key] - trace.values[0][key]).coef(0)
-        # width -> infinity: the logits vanish at init, so dL/df = (1/V - onehot) / batch exactly
+        # width -> infinity: the logits vanish at init, so the mean loss's dL/df = (1/V - onehot) / (batch x positions)
         dl = (torch.full(change.shape, 1.0 / classes, dtype=change.dtype)
-              - F.one_hot(targets, classes).to(change.dtype)) / batch
+              - F.one_hot(targets, classes).to(change.dtype)) / targets.numel()
         limit.append(gain_of(torch.zeros_like(change), change, dl))
     out = {"limit": float(np.mean(limit)), "limit_sd": float(np.std(limit) / math.sqrt(draws)), "widths": {}}
     for ratio in ratios:
@@ -278,7 +278,7 @@ def coherence_table(optimizer, widths, seeds, vocab, seq, batch, base_width):
             model = setup.model(seed)
             inputs, targets = setup.random_batch(batch)
             (logits,), rec = model(None, inputs=inputs, record=True, retain_grad=True)
-            F.cross_entropy(logits.reshape(-1, vocab), targets.reshape(-1), reduction="sum").div(batch).backward()
+            _mean_loss(setup.graph, [logits], targets, batch).backward()
             dl = rec[setup.graph.loss_inputs[0].name][0].grad.detach()
             before = logits.detach().clone()
             for cls, names in setup.groups.items():
@@ -406,7 +406,7 @@ def limit_table(model: str, optimizer, classes, steps, grid, seeds, batch=16, vi
             values = m.forward(tokens, step=t)
             logits = values[key].value.coef(0)
             logits = torch.zeros(batch, positions, vocab, dtype=torch.float64) if logits is None else logits
-            losses.append(float(F.cross_entropy(logits.reshape(-1, vocab), targets.reshape(-1), reduction="sum")) / batch)
+            losses.append(float(F.cross_entropy(logits.reshape(-1, vocab), targets.reshape(-1))))      # the mean loss
             if t < steps:
                 m.backward(targets)
                 m.step(t + 1)
@@ -510,10 +510,10 @@ class Horizon:
         torch.manual_seed(seed)
         shape = Shape(self.base, _ratios_of({"width": ratio}), {})
         model = GraphModel(self.graph, self.derivation, self.rules, shape).double()
-        groups = param_groups(model, 1.0, 1e-12, optimizer=self.optimizer)
+        groups = param_groups(model, 1.0, 1e-12, optimizer=self.optimizer, base_betas=(0.9, 0.99))
         cls_of = {n: c for c, names in self.groups.items() for n in names}
         peak = [g["lr"] * lr * multipliers.get(cls_of.get(g["name"].rsplit("__", 1)[0]), 1.0) for g in groups]
-        opt = EngineOptimizer(groups, betas=(0.9, 0.99))
+        opt = EngineOptimizer(groups)
         rng = torch.Generator().manual_seed(seed)
         warmup = max(1, steps // 20)
 

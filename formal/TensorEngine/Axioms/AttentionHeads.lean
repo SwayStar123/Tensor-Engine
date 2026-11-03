@@ -14,6 +14,8 @@ namespace TensorEngine
 #print axioms heads_init_uniform_identity_holds
 #print axioms heads_first_step_attention_identity_holds
 #print axioms heads_onehot_embedding_identity_holds
+#print axioms heads_step2_limit_identity_holds
+#print axioms heads_step2_tokens_identity_holds
 #print axioms Programs.Heads.attn_wellOrdered
 #print axioms Programs.Heads.attn_regular
 #print axioms Programs.Heads.inv_all
@@ -26,5 +28,10 @@ namespace TensorEngine
 #print axioms Programs.Heads.Fz.momStar_cvp_frozen
 #print axioms Programs.Heads.hdMomStar_dp_zero
 #print axioms Programs.Heads.hdMomStar_sc_one_zero
+#print axioms Programs.Heads.Step2H.score2_witness
+#print axioms Programs.Heads.Step2H.score2_rep
+#print axioms Programs.AttnNet.Gm.gs_horizon
+#print axioms Programs.AttnNet.Gm.Z_gauss
+#print axioms Programs.AttnNet.Gm.lin_gauss_cls_eq
 
 end TensorEngine

@@ -15,7 +15,7 @@ from typing import Mapping, Sequence
 import torch
 from torch import Tensor, nn
 
-from .calculus import Elementwise, Identity, Transform, group_transform
+from .calculus import StepForm, Transform, group_transform
 
 
 Gradient = Mapping[nn.Parameter, Tensor]
@@ -88,9 +88,9 @@ def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor 
         raise ValueError(f"unknown metric {metric!r}")
     if "transform" in group or "direction" in group:
         transform = group_transform(group)
-        if isinstance(transform, Identity):
+        if transform.step_form is StepForm.SGD:
             return None
-        if isinstance(transform, Elementwise) and transform.damped and transform.power == 1:
+        if transform.step_form is StepForm.ADAM:
             return _adam_metric(parameter, group, optimizer)
         raise ValueError(f"the {transform.name} update is not a fixed diagonal quadratic metric, so B_noise is "
                          "undefined for it; pass metric=<a parameter-to-diagonal mapping> to choose one")
@@ -562,6 +562,7 @@ def optimizer_response_fraction(
     histories: Sequence[Sequence[Tensor]] | None = None,
     betas: tuple[float, float] = (0.9, 0.999),
     eps: float = 0.0,
+    weight: Tensor | None = None,
 ) -> Tensor:
     """Measure conditional action of an optimizer's actual gradient transform.
 
@@ -569,7 +570,8 @@ def optimizer_response_fraction(
     summed into ``signals.T @ values`` before the calculus transform is applied.
     ``histories`` optionally supplies earlier already-aggregated gradients for each
     state.  Inputs are never centred, so an intercept remains in the response.
-    Each state's row-aggregated squared cosine is computed, then the states are averaged.
+    Each state's row-aggregated squared cosine is computed, then the states are averaged. ``weight``: the parameter
+    the transform updates (the gradient's shape), required by a weight-relative transform (`LAMB`).
     """
     if len(states) == 0:
         raise ValueError("optimizer-response probe has no conditional states")
@@ -598,7 +600,7 @@ def optimizer_response_fraction(
         state = {}
         update = None
         for step, item in enumerate(tensors, 1):
-            update = transform.execute(item, state, step, betas, eps)
+            update = transform.execute(item, state, step, betas, eps, weight=weight)
         assert update is not None
         if tested.shape != update.shape:
             raise ValueError(f"optimizer-response state {index} tested values do not match update rows")

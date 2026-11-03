@@ -613,6 +613,36 @@ def test_mup_classifies_every_parameter_from_its_shape(arch):
         assert kinds[name] == expected, name
 
 
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+@pytest.mark.parametrize("ntilde", [1, 4])
+def test_mup_init_and_lr_follow_tp5_table_3_base_width_form(arch, ntilde):
+    """Against constant-std SP: hidden std sigma/sqrt(ntilde), output sigma/ntilde, rest as SP; lr / ntilde."""
+    base = _classification_config(arch)
+    sp_cfg = replace(base, arm="sp", width=64 * ntilde)
+    mup_cfg = replace(sp_cfg, arm="mup")
+    sp_model = construct(sp_cfg)
+    initialize(sp_cfg, sp_model)
+    mup_model = construct(mup_cfg)
+    info = initialize(mup_cfg, mup_model)
+    factor = {"hidden": ntilde**-0.5, "output": 1 / ntilde}
+    lr = {group["name"]: group["lr"] for group in arms.make_groups(mup_cfg, mup_model, info)}
+    sp_parameters = dict(sp_model.named_parameters())
+    kinds_seen = set()
+    for name, parameter in mup_model.named_parameters():
+        kind = info["mup_shapes"][name]
+        kinds_seen.add(kind)
+        sp_parameter = sp_parameters[name]
+        scale = factor.get(kind, 1)
+        if ntilde == 1 or parameter.ndim < 2:
+            assert torch.equal(parameter, sp_parameter), name
+        else:
+            torch.testing.assert_close(parameter, sp_parameter * scale, rtol=1e-6, atol=0, msg=name)
+            n = parameter.numel()
+            assert abs(float(parameter.detach().std()) / (sp_cfg.sp_init_std * scale) - 1) < 6 / math.sqrt(2 * n), name
+        assert lr[name] == pytest.approx(2**mup_cfg.log2_lr * (1 / ntilde if kind in factor else 1)), name
+    assert {"hidden", "output", "input", "vector"} <= kinds_seen
+
+
 def test_checkpoint_preserves_absent_optimizer_state_and_rejects_incomplete(tmp_path):
     model = torch.nn.Sequential(torch.nn.Linear(3, 4), torch.nn.Linear(4, 2))
     optimizer = torch.optim.AdamW(model.parameters())

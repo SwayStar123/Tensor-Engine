@@ -7,8 +7,8 @@ independent mean-zero, so the sum is CLT whatever is trainable. Checked against 
 graph (`tp.program`, which the engine's reading did not enter) and (2) finite-width execution
 (`experiments/copy_gradient.py`: the gradient at the shared value's output along width, 3 seeds, Adam and SGD).
 """
+import gc
 from fractions import Fraction
-from functools import cache
 
 import numpy as np
 import pytest
@@ -18,6 +18,7 @@ from experiments.copy_gradient import mean_fractions
 from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.model_zoo import models as M
+from tests.cached import copied
 from tests.tp_checks import limit_vs_finite
 
 
@@ -53,7 +54,7 @@ def _limit(trainable, optimizer, lr, virtual):
     return cmp.rows[(1, ("grad V", 0))]
 
 
-@cache
+@copied
 def _series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
     """The limit's step-1 gradient of the shared value V (its series in r) and the run's null tests."""
     graph = M.copy_sum(trainable, grow_slot)
@@ -61,7 +62,10 @@ def _series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
     trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer, BASE, base_lr=lr, virtual=virtual, seed=seed,
                        base_eps=None).train(tokens, targets, 2)
-    return trace.grads[1][("V", 0)], trace.resolution
+    result = trace.grads[1][("V", 0)], trace.resolution
+    del graph, d, trace
+    gc.collect()                                  # the run's graphs are cyclic: ~1.1 GB per series otherwise
+    return result
 
 
 def _rms(series, e):
@@ -127,8 +131,10 @@ def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_co
     x = np.log(ratios)
     r = np.array([4 * k for k in ratios], dtype=float)         # heads at base width 32
 
+    lr = 0.1 if optimizer is ADAM else 0.8              # SGD: 0.1 on the 8-position summed loss, as the mean loss's step
+
     def run(case, steps):
-        grads, fractions = mean_fractions(case, optimizer, steps, 0.1, 32, ratios, 3)
+        grads, fractions = mean_fractions(case, optimizer, steps, lr, 32, ratios, 3)
         return np.polyfit(x, np.log(grads), 1)[0], np.array(fractions) * np.sqrt(r)
     for case in ("copy_sum", "copy_sum_frozen"):
         slope, fraction = run(case, 0)

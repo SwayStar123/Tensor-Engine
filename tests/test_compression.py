@@ -7,6 +7,8 @@ DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 from tensor_engine.primitives.attend import attend_moments
 
 import math
+import re
+from types import SimpleNamespace
 from fractions import Fraction as F
 
 import pytest
@@ -16,10 +18,13 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import KEPT, MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.keymask import SELECTION_FIXED, Visibility, keymask, objective, visible
 from tensor_engine.primitives.pool import SPREAD_POOLING, pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
+from tensor_engine.primitives.softmax import noted_visibility
 from tensor_engine.primitives.stop_gradient import stop_gradient
+from tensor_engine.provenance import correlated_operands
 from tensor_engine.solve import resolve_assumptions
 
 R = Mono.of(compression=1)
@@ -147,6 +152,20 @@ def test_pool_delta_channels():
     assert rules.delta(op, [Mono(), Mono()], [None, None], None, ctx) == []
 
 
+def test_pool_value_change_keeps_the_values_common_part():
+    """Without aligned activations the weights average the values' change like the values (beta = 1/2: r^-1/4), not
+    as a CLT sum (beta = 1: r^-1/2), and say so."""
+    g, op = _pool_graph()
+    dx = Mono.of(width=F(-1, 2))
+    clt, kept = (rules.delta(op, [Mono(), Mono()], [dx, None], None,
+                             _Ctx(Assumptions(activation_alignment="independent", value_independence=beta)))
+                 for beta in ("1", "1/2"))
+    assert clt == [dx - R / 2] and kept == [dx - R / 4]
+    assert of(op).stated(op, Assumptions(activation_alignment="independent", value_independence="1/2"))[-1].name == (
+        "value-change coherence")
+    assert of(op).stated(op, Assumptions(value_independence="1/2")) == of(op).assumes
+
+
 def test_pool_builder_checks_overlap_dims():
     g = Graph()
     d, d2, block = g.dim("d", width=1), g.dim("d2", width=1), g.dim("block")
@@ -262,6 +281,316 @@ def test_visible_keys_reach_the_contraction_softmax_and_attend():
     assert probs.producer.attrs["keys"] == T and g.attend(probs, x, "a").producer.attrs["keys"] == T
 
 
+def _window_graph(seq=T):
+    """A window key mask (4 keys) over ``seq`` positions (growing), an unrestricted score tensor and values."""
+    g = Graph(seq=seq, positions=seq)
+    d, hd, heads, feats = g.dim("d", width=1), g.dim("hd"), g.dim("heads"), g.dim("feats")
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
+    project = lambda name: g.linear(h, (heads, hd), name)         # noqa: E731
+    masked = g.keymask(g.contract(project("W_q"), project("W_k"), over=hd, name="scores"), "masked", "window", count=4)
+    other = g.contract(project("W_c"), project("W_e"), over=hd, name="other")
+    # values of their own input: weights over all T keys and values of one fixed-size input refuse (`test_lineage`)
+    values = g.linear(g.linear(g.input("y", feats, encoding="dense"), d, "W_y"), (heads, hd), "W_v")
+    return g, masked, other, values, heads
+
+
+def _shifted_window(shift):
+    """The softmax's keys behind the window key mask followed by ``shift``."""
+    g, masked, other, _, heads = _window_graph()
+    shifted = {"bias": lambda: g.bias(masked, "b"), "offset": lambda: g.offset(masked, "o", value=1.0),
+               "inf_offset": lambda: g.offset(masked, "o", value=float("inf")),
+               "scale": lambda: g.scale(masked, Mono(), "s"), "free_scale": lambda: g.scale(masked, None, "s"),
+               "add": lambda: g.add(masked, other, "a"), "add_masked": lambda: g.add(masked, masked, "a"),
+               "gain": lambda: g.gain(masked, "g", (heads,)), "mul": lambda: g.mul(masked, other, "m"),
+               "dropout": lambda: g.dropout(masked, 0.1, "drop")}[shift]()
+    return g.softmax(shifted, "probs", mask="none").producer.attrs["keys"]
+
+
+@pytest.mark.parametrize("shift", ["bias", "offset", "scale", "free_scale", "add"])
+def test_a_finite_shift_or_positive_scaling_keeps_masked_logits(shift):
+    assert _shifted_window(shift) == Mono()                # the window's 4 keys, not the growing sequence
+
+
+@pytest.mark.parametrize("shift", ["inf_offset", "gain", "mul", "dropout"])
+def test_a_softmax_refuses_masked_logits_an_op_does_not_keep(shift):
+    # -inf + inf and -inf 0 are NaN; -inf g has g's sign: neither the window's keys nor all of them
+    with pytest.raises(ValueError, match=f"the keys of .* are needed: {'offset' if shift == 'inf_offset' else shift} "
+                                         ".* does not keep masked logits at -inf"):
+        _shifted_window(shift)
+
+
+def _joined_window(join, seq=T):
+    """The window's masked logits through ``join`` (the graph and the joined logits)."""
+    g, masked, other, _, heads = _window_graph(seq)
+    rows = g.dim("rows", base_size=2)
+    table = [[min(abs(key - query), 1) for key in range(4)] for query in range(4)]
+    return g, masked, {
+        "concat": lambda: g.concat([masked, other], (heads,), "joined", along="positions"),
+        "mul": lambda: g.mul(masked, other, "joined"), "gain": lambda: g.gain(masked, "joined", (heads,)),
+        "bias": lambda: g.bias(masked, "joined"), "offset": lambda: g.offset(masked, "joined", value=1.0),
+        "scale": lambda: g.scale(masked, Mono(), "joined"),
+        "score_bias": lambda: g.score_bias(masked, "joined", rows, table, (heads,))}[join]()
+
+
+@pytest.mark.parametrize("builder", ["softmax", "sink_softmax"])
+@pytest.mark.parametrize("join", ["concat", "mul", "gain"])
+def test_given_keys_do_not_stand_in_for_an_underived_restriction(join, builder):
+    # the rows also see the joined plain keys (concat), or the -inf logits take an unknown sign (mul, gain)
+    g, _, joined = _joined_window(join)
+    with pytest.raises(ValueError, match=f"the keys of joined are needed: {join} joined "):
+        getattr(g, builder)(joined, "probs", mask="none", keys=g.seq)
+
+
+@pytest.mark.parametrize("join,kept", [("concat", False), ("mul", False), ("gain", False), ("bias", True),
+                                       ("offset", True), ("scale", True), ("score_bias", True)])
+def test_a_noted_visibility_is_read_only_through_ops_keeping_masked_logits(join, kept):
+    g, masked, joined = _joined_window(join, Mono())
+    note = Visibility("window", count=4)
+    assert noted_visibility(joined, SimpleNamespace(notes={masked: note})) == (note if kept else None)
+
+
+def test_a_score_bias_keeps_masked_logits():
+    g, masked, _, _, heads = _window_graph(Mono())
+    biased = g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[min(abs(key - query), 1) for key in range(4)]
+                                                                     for query in range(4)], (heads,))
+    assert of(biased.producer).visible_keys(biased.producer) == of(masked.producer).visible_keys(masked.producer)
+
+
+def test_a_score_bias_over_growing_positions_is_refused():
+    g, masked, _, _, heads = _window_graph()
+    with pytest.raises(ValueError, match="a fixed index table over growing positions .* needs its row-exposure law"):
+        g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
+
+
+@pytest.mark.parametrize("dims", ["shared", "suffix"])
+def test_a_score_bias_table_lands_on_its_own_dims(dims):
+    """Executed scores (batch, query, key, groups, heads): a table over the heads, or shared by every dim."""
+    g = Graph()
+    d, groups, heads, hd = g.dim("d", width=1), g.dim("groups"), g.dim("heads"), g.dim("hd")
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+    scores = g.contract(g.linear(h, (groups, heads, hd), "W_q"), g.linear(h, (groups, heads, hd), "W_k"), over=hd,
+                        name="scores")
+    index = [[min(abs(key - query), 3) for key in range(5)] for query in range(5)]
+    op = g.score_bias(scores, "sb", g.dim("rows", base_size=4), index, () if dims == "shared" else (heads,)).producer
+    table = torch.arange(4.0) if dims == "shared" else torch.arange(8.0).reshape(4, 2)
+    out = of(op).run(op, [torch.zeros(2, 5, 5, 3, 2)], table, None)
+    expected = (torch.tensor(index, dtype=torch.float)[:, :, None, None].expand(5, 5, 3, 2) if dims == "shared" else
+                torch.stack([2 * torch.tensor(index), 2 * torch.tensor(index) + 1], -1)[:, :, None].expand(5, 5, 3, 2))
+    assert torch.equal(out, expected.expand(2, 5, 5, 3, 2).to(out.dtype))
+
+
+def test_two_masked_logits_added_are_not_combined_where_a_softmax_reads_them():
+    with pytest.raises(ValueError, match="the keys of a are needed: add a combines 2 key restrictions"):
+        _shifted_window("add_masked")
+
+
+def _attended(weights):
+    """The keys an attend sums over, its weights ``weights(s)`` of ``s``: the graph ``g``, the window's softmax
+    ``window`` (zero weights), an unrestricted softmax ``full``, the masked logits ``masked``, unrestricted scores
+    ``other`` and the ``heads`` dim."""
+    g, masked, other, v, heads = _window_graph()
+    s = SimpleNamespace(g=g, masked=masked, other=other, heads=heads, window=g.softmax(masked, "window", mask="none"),
+                        full=g.softmax(other, "full", mask="none"))
+    return g.attend(weights(s), v, "att").producer.attrs["keys"]
+
+
+@pytest.mark.parametrize("weights,keys", [
+    (lambda s: s.g.add(s.window, s.full, "sum"), T),                                 # zero outside the union
+    (lambda s: s.g.add(s.window, s.g.scale(s.window, Mono(), "w2"), "sum"), Mono()),
+    (lambda s: s.g.scale(s.window, Mono(), "w2"), Mono()),                           # a positive scale keeps zeros
+    (lambda s: s.g.gain(s.window, "g", (s.heads,)), Mono()),                         # 0 g = 0
+    (lambda s: s.g.mul(s.window, s.g.offset(s.full, "o", value=1.0), "prod"), Mono()),
+    (lambda s: s.g.dropout(s.window, 0.1, "drop"), Mono()),                          # a kept or dropped 0 stays 0
+    (lambda s: s.g.act(s.window, "relu"), Mono()),                                   # phi(0) = 0
+    (lambda s: s.g.stop_gradient(s.window), Mono()),                                 # the identity forward
+    (lambda s: s.g.reshape(s.window, (s.heads,), "regrouped"), Mono()),              # moves feature entries only
+    (lambda s: s.g.mul(s.window, s.masked, "prod"), T),                              # -inf weights carry no zeros
+    (lambda s: s.g.add(s.window, s.other, "sum"), T),                                # 0 + y is not 0
+    (lambda s: s.g.offset(s.window, "o", value=1.0), T),                             # a shifted zero is not zero
+    (lambda s: s.g.bias(s.window, "b"), T),
+])
+def test_zero_weights_pass_only_through_maps_keeping_zeros(weights, keys):
+    assert _attended(weights) == keys
+
+
+@pytest.mark.parametrize("weights,op", [
+    (lambda s: s.g.act(s.window, "hardsigmoid"), "act hardsigmoid(window)"),         # phi(0) = 1/2: the zeros move
+    (lambda s: s.g.norm(s.window, "normed"), "norm normed"),                         # no rule says it keeps zeros
+])
+def test_zero_weights_through_an_op_not_known_to_keep_or_move_them_are_underived(weights, op):
+    with pytest.raises(ValueError, match=f"the keys of .* are needed: {re.escape(op)} does not keep zero weights at 0"):
+        _attended(weights)
+
+
+def test_a_restriction_is_consumed_by_the_attend_that_sums_over_its_keys():
+    """Window attention, its residual stream and norm, then a second layer gating its own window weights with a value
+    derived from the stream: the first layer's restriction ends at its attend, the second's count is its window."""
+    g = Graph(seq=T, positions=T)
+    d, hd, heads = g.dim("d", width=1), g.dim("hd"), g.dim("heads")
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+
+    def layer(x, tag):
+        scores = g.contract(g.linear(x, (heads, hd), f"Wq{tag}"), g.linear(x, (heads, hd), f"Wk{tag}"), over=hd,
+                            name=f"s{tag}")
+        window = g.softmax(g.keymask(scores, f"m{tag}", "window", count=4), f"p{tag}", mask="none")
+        return window, g.linear(x, (heads, hd), f"Wv{tag}")
+
+    window1, v1 = layer(h, 1)
+    first = g.attend(window1, v1, "att1")
+    assert first.producer.attrs["keys"] == Mono()
+    normed = g.norm(g.add(g.linear(first, d, "Wo1"), h, "stream"), "n1")
+    window2, v2 = layer(normed, 2)
+    gated = g.mul(window2, g.linear(normed, (heads,), "Wgate"), "gated")
+    assert of(first.producer).visible_keys(first.producer) is None
+    assert g.attend(gated, v2, "att2").producer.attrs["keys"] == Mono()
+
+
+def test_position_reduce_over_the_keys_releases_zero_weights_but_over_the_queries_does_not():
+    """Layer 1 returns the weights' mass over the keys; layer 2 gates its window weights by it. Summed over the
+    queries instead, the key axis stays and the restriction is underived."""
+    def gated(axis):
+        g, masked, other, v, heads = _window_graph(Mono())
+        w1 = g.softmax(masked, "w1", mask="none")
+        w1.layout = ("batch", Mono(), Mono(), heads)
+        mass = g.position_reduce(w1, "mass", axes=(axis,), operation="sum")
+        w2 = g.softmax(g.keymask(other, "m2", "window", count=4), "w2", mask="none")
+        return g, g.mul(w2, mass, "gated"), v
+    g, product, v = gated(2)
+    assert g.attend(product, v, "att").producer.attrs["keys"] == Mono()
+    g, product, v = gated(1)
+    with pytest.raises(ValueError, match="the keys of gated are needed: mul gated combines 2 key restrictions"):
+        g.attend(product, v, "att")
+
+
+def test_feature_slices_and_copies_keep_zero_weights_but_position_slices_do_not():
+    g, masked, _, _, heads = _window_graph()
+    window = g.softmax(masked, "window", mask="none")
+    restriction = of(window.producer).visible_keys(window.producer)
+    half = g.slice(window, (g.dim("half"),), "half", select={0: (F(0), F(1, 2))})
+    copies = g.expand(window, (g.dim("copies", width=1), heads), "copies")
+    first = g.slice(window, (heads,), "first_position", position_index=(1, slice(0, 1)))
+    assert [of(x.producer).visible_keys(x.producer) for x in (half, copies)] == [restriction, restriction]
+    assert of(first.producer).visible_keys(first.producer) == KeyRestriction(
+        None, ZERO, "reshape first_position does not keep zero weights at 0")
+
+
+def test_an_offset_by_zero_keeps_zero_weights_and_a_nonzero_one_shifts_them():
+    g, masked, _, _, _ = _window_graph()
+    window = g.softmax(masked, "window", mask="none")
+    keys = lambda value: of(g.offset(window, f"o{value}", value=value).producer).visible_keys(  # noqa: E731
+        g.offset(window, f"p{value}", value=value).producer)
+    assert keys(0.0) == of(window.producer).visible_keys(window.producer)
+    assert keys(1.0) is None
+
+
+def test_zero_weights_shifted_by_a_bias_or_a_summand_state_the_assumption():
+    from tensor_engine import derive
+    from tensor_engine.assumptions import SHIFTED_ZEROS
+    stated = {}
+    for shift in ("bias", "plain"):
+        g, masked, other, v, heads = _window_graph()
+        window = g.softmax(masked, "window", mask="none")
+        weights = g.bias(window, "b") if shift == "bias" else window
+        g.loss(g.linear(g.attend(weights, v, "att"), g.dim("c"), "out"))
+        stated[shift] = SHIFTED_ZEROS in derive(g).stated
+    assert stated == {"bias": True, "plain": False}
+
+
+def test_zero_weights_joined_with_an_unrestricted_part_along_positions_show_every_key():
+    g, masked, other, _, heads = _window_graph()
+    window = g.softmax(masked, "window", mask="none")
+    mixed = g.concat([window, other], (heads,), "mixed", along="positions")     # ``other``: no restriction at all
+    assert of(mixed.producer).visible_keys(mixed.producer) is None
+
+
+def test_masked_logits_through_an_activation_are_underived():
+    g, masked, _, _, _ = _window_graph()
+    activated = g.act(masked, "relu")                   # relu(-inf) = 0: the masked keys would become visible
+    assert of(activated.producer).visible_keys(activated.producer) == KeyRestriction(
+        None, MASKED, "act relu(masked) does not keep masked logits at -inf")
+
+
+def test_zero_weights_concatenated_along_features_are_not_derived():
+    g = Graph(seq=T, positions=T)
+    d, hd = g.dim("d", width=1), g.dim("hd")
+    a, b, both = g.dim("a", base_size=2), g.dim("b", base_size=3), g.dim("both", base_size=5)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+
+    def window_weights(heads, name):
+        scores = g.contract(g.linear(h, (heads, hd), f"q{name}"), g.linear(h, (heads, hd), f"k{name}"), over=hd,
+                            name=f"s{name}")
+        return g.softmax(g.keymask(scores, f"m{name}", "window", count=4), f"p{name}", mask="none")
+    joined = g.concat([window_weights(a, "a"), window_weights(b, "b")], (both,), "joined", along="features")
+    restriction = of(joined.producer).visible_keys(joined.producer)
+    assert restriction.keys is None and restriction.hidden == ZERO and "along features" in restriction.why
+
+
+def test_zero_weights_summed_with_an_underived_restriction_stay_underived():
+    with pytest.raises(ValueError, match="the keys of sum are needed: mul prod combines 2 key restrictions"):
+        _attended(lambda s: s.g.add(s.g.mul(s.window, s.full, "prod"), s.window, "sum"))
+
+
+def test_masked_logits_concatenated_with_other_parts_are_not_derived():
+    g, masked, other, _, heads = _window_graph()
+    window = g.softmax(masked, "window", mask="none")
+    mixed = g.concat([masked, window], (heads,), "mixed", along="positions")
+    restriction = of(mixed.producer).visible_keys(mixed.producer)
+    assert restriction.keys is None and restriction.hidden == MASKED
+
+
+def test_only_a_positive_recorded_scaling_keeps_a_restriction():
+    g, ops = _keymask_graph("window")
+    scale = g.scale(ops["masked"].output, Mono(), "scaled").producer
+    keeps = lambda: of(scale).hidden_after(scale, MASKED) == KEPT    # noqa: E731
+    assert keeps()
+    scale.attrs["base_factor"] = -1.0                       # -inf becomes +inf: no restriction is claimed
+    assert not keeps()
+    scale.attrs["base_factor"] = 1.0
+    scale.attrs["table_value"] = [[0.5, 2.0]]
+    assert keeps()
+    scale.attrs["table_value"] = [[0.5, 0.0]]
+    assert not keeps()
+    del scale.attrs["table_value"]
+    scale.attrs["buffer"] = "factors"                       # a buffer's entries (and signs) are not recorded
+    assert not keeps()
+
+
+def test_a_finite_recorded_scaling_keeps_zero_weights():
+    g, masked, _, _, _ = _window_graph()
+    scale = g.scale(g.softmax(masked, "window", mask="none"), Mono(), "scaled").producer
+    keeps = lambda: of(scale).hidden_after(scale, ZERO) == KEPT      # noqa: E731
+    scale.attrs["base_factor"] = -1.0                       # 0 times a finite factor of either sign stays 0
+    assert keeps()
+    scale.attrs["table_value"] = [[0.5, 0.0]]
+    assert keeps()
+    scale.attrs["base_factor"] = float("inf")               # 0 inf is NaN
+    assert not keeps()
+    scale.attrs["base_factor"] = 1.0
+    scale.attrs["table_value"] = [[0.5, float("nan")]]
+    assert not keeps()
+
+
+def test_a_score_bias_refuses_scores_in_a_physical_layout():
+    g, masked, _, _, heads = _window_graph(Mono())
+    masked.layout = ("batch", Mono(), heads)                 # a recorded executor order other than the pairwise one
+    with pytest.raises(ValueError, match="scores in the physical layout"):
+        g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
+
+
+@pytest.mark.parametrize("rows,index,message", [
+    ("fixed", [], "an empty index table"),
+    ("growing", [[0]], "its rows .* must be a fixed count, not scale"),
+    ("fixed", [[0, 1], [0]], "index must be a rectangular"),
+    ("fixed", [[0, 2]], "index must be a rectangular"),            # row 2 of 2 rows
+    ("fixed", [[0, -2]], "index must be a rectangular"),
+])
+def test_score_bias_builder_refuses_malformed_tables(rows, index, message):
+    g, masked, _, _, heads = _window_graph(Mono())
+    table = g.dim("rows", base_size=2) if rows == "fixed" else g.dim("rows", width=1)
+    with pytest.raises(ValueError, match=message):
+        g.score_bias(masked, "sb", table, index, (heads,))
+
+
 def test_a_restricted_softmax_takes_no_mask_of_its_own():
     g, ops = _keymask_graph("window")
     with pytest.raises(ValueError, match="mask='none'"):
@@ -315,7 +644,7 @@ def test_concat_along_positions_runs_on_activations_and_on_keys():
     from tensor_engine.primitives.keymask import conformance_graph
     g = conformance_graph()
     ops = {op.output.name: op for op in g.ops}
-    assert ops["scores"].kind == "concat" and of(ops["scores"]).visible_keys(ops["scores"]) == Mono()
+    assert ops["scores"].kind == "concat" and of(ops["scores"]).visible_keys(ops["scores"]).keys == Mono()
     run = of(ops["scores"]).run
     a, b = torch.randn(2, 6, 6, 4), torch.randn(2, 6, 3, 4)            # pairwise: (batch, queries, keys, heads)
     assert run(ops["scores"], [a, b], None, None).shape == (2, 6, 9, 4)
@@ -402,20 +731,83 @@ def test_stop_gradient_blocks_the_gradient_only():
 
 # ----- predictions (unit scaling) --------------------------------------------------------------------------------------
 
-def test_visibility_moments_reduce_to_the_plain_masks():
-    S0, M0 = attend_moments(6, 1.0, "causal")
-    S1, M1 = Visibility("causal").moments(6, 1.0)
-    assert abs(S0 - S1).max() < 1e-12 and abs(M0 - M1).max() < 1e-12
-    S, M = Visibility("window", count=2).moments(6, 0.0)
-    assert S[0] == 1.0 and abs(S[3] - 0.5) < 1e-12                    # 1 then 2 equal keys
+def test_visibility_moments_read_each_rows_visible_keys():
+    S, M, _ = attend_moments(6, 6, 0.0, Visibility("causal"))
+    assert all(abs(S[t] - 1 / (t + 1)) < 1e-12 for t in range(6)) and M[1, 4] == 1 / 5     # rows 1, 4 share 2 of 2 x 5
+    S, M, _ = attend_moments(6, 6, 0.0, Visibility("window", count=2))
+    assert S[0] == 1.0 and abs(S[3] - 0.5) < 1e-12 and M[0, 3] == 0      # 1 then 2 equal keys; disjoint windows
     joint = Visibility.join([Visibility("window", count=2), Visibility("blocks", block=2)])
     assert joint.keys(8) == 8 + 4 and joint.mask(8)[5].sum() == 2 + 2
 
 
-def test_predicted_rms_runs_through_the_new_primitives():
+def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
+    """Values = keys (V4's shared K = V head): the attention weights are not independent of the values, which the
+    attend's init moment reads them as (claims.ATTEND_MEAN_PLUS_NOISE). The fixed-size input's norm also couples the
+    top-k selector with the scores it masks (findings 2026-11-01), which rejects first."""
     from tensor_engine.primitives.keymask import conformance_graph
     from tensor_engine.torch_model import GraphModel, Shape
     g = conformance_graph()
+    assert [str(c) for c in correlated_operands(g)[0]] == [
+        "far: keymask reads scores_far and selector as independent at init, but both read 'x' at the same coordinates",
+        "attended: attend reads probs and values as independent at init, but both read 'W_kv', 'W_z', 'x' at the same "
+        "coordinates"]
+    d = derive_for(g, ADAM)
+    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+    with pytest.raises(NotImplementedError, match="^far: keymask .*: its init moment has no rule for correlated "
+                                                  "operands$"):
+        model.predicted_rms(8)
+
+
+def test_predicted_rms_rejects_attention_whose_values_are_its_keys_at_attend():
+    """From i.i.d. input coordinates no fixed-size norm couples the selector with its scores: the shared K = V head is
+    the only correlated read, and attend's own init moment rejects it."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = _v4_graph(True, separate_values=False)
+    assert [c.op for c in correlated_operands(g)[0]] == ["attended"]
+    d = derive_for(g, ADAM)
+    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+    with pytest.raises(NotImplementedError, match="^attended: attend .*: its init moment has no rule for correlated "
+                                                  "operands$"):
+        model.predicted_rms(8)
+
+
+def _v4_graph(growing_input: bool, separate_values: bool = True) -> Graph:
+    """`keymask.conformance_graph` from a fixed-size input or (``growing_input``) one of the width's i.i.d.
+    coordinates, with the values projected apart from the keys (their own block pooling) or (not
+    ``separate_values``) equal to them."""
+    g = Graph()
+    feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    di, block = g.dim("index_dim"), g.dim("block")
+    h = g.linear(g.input("x", d if growing_input else feats, encoding="dense"), d, "W_in")
+    q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
+    kv_pooled = g.pool(kv, g.linear(h, (heads, hd), "W_z", zero_init=True), block, "kv_pooled")
+    values = [kv, kv_pooled]
+    if separate_values:
+        v = g.linear(h, (heads, hd), "W_v")
+        values = [v, g.pool(v, g.linear(h, (heads, hd), "W_zv", zero_init=True), block, "v_pooled")]
+    near = g.keymask(g.contract(q, kv, over=hd, name="scores_near"), "near", "window", count=4)
+    detached = g.stop_gradient(h, "h_detached")
+    qi = g.norm(g.linear(detached, di, "W_qi"), "qi", gain=False)
+    ki = g.norm(g.pool(g.linear(detached, di, "W_ki"), g.linear(detached, di, "W_zi", zero_init=True), block,
+                       "ki_pooled", bias=False), "ki", gain=False)
+    selector = g.keymask(g.contract(qi, ki, over=di, name="index"), "selector", "blocks", block=block)
+    g.loss(selector)
+    far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
+    probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
+    values = g.concat(values, (heads, hd), "values", along="positions")
+    g.loss(g.linear(g.attend(probs, values, "attended"), g.dim("classes"), "W_out"))
+    return g
+
+
+def test_predicted_rms_runs_through_the_new_primitives():
+    """From i.i.d. input coordinates nothing is read through a shared fixed-size norm: the prediction runs; from a
+    fixed-size input the selector and its scores share its norm (findings 2026-11-01) and reject."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    assert [c.op for c in correlated_operands(_v4_graph(False))[0]] == ["far", "attended"]
+    g = _v4_graph(True)
+    assert correlated_operands(g)[0] == []
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
@@ -423,10 +815,45 @@ def test_predicted_rms_runs_through_the_new_primitives():
     assert all(math.isfinite(v[0]) for name, v in rms.items() if name not in ("probs",)), rms
     # the pooled values: an average of 2 independent positions at uniform weights (zero-init logits)
     torch.manual_seed(0)
-    inputs = {"x": torch.randn(64, 8, 16)}
+    inputs = {"x": torch.randn(64, 8, 32)}
     _, rec = model(None, record=True, inputs=inputs)
     measured = rec["kv_pooled"][0].pow(2).mean().sqrt().item()
     assert abs(rms["kv_pooled"][0] / measured - 1) < 0.15
+
+
+def _random_bias_pool(overlap: bool):
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    d, d2, block = g.dim("d", width=1), g.dim("d2", width=1), g.dim("block")
+    values = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d2 if overlap else d, "W")
+    pooled = g.pool(values, g.linear(g.input("y", g.dim("feats2"), encoding="dense"), values.dims, "W_z", zero_init=True),
+                    block, "pooled", overlap=overlap, out=(d,) if overlap else None, zero_init=False)
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    derivation = derive_for(g, ADAM)
+    torch.manual_seed(0)
+    base = {"feats": 16, "feats2": 16, "d": 256, "d2": 512, "block": 4, "classes": 8}
+    return GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, {"width": 1.0}, {}))
+
+
+def test_a_random_pooling_bias_widens_the_logits_of_the_prediction():
+    """The bias differs between a block's slots and is independent of the zero-init logits: i.i.d. logits of its std, so the
+    weights spread and the pooled power rises above the uniform average's (x^2 / n)."""
+    model = _random_bias_pool(overlap=False)
+    with torch.no_grad():
+        _, rec = model(None, record=True, inputs={"x": torch.randn(256, 16, 16), "y": torch.randn(256, 16, 16)})
+    predicted = model.predicted_rms(16)["pooled"][0]
+    assert predicted > 0.5 * 1.01
+    assert rec["pooled"][0].pow(2).mean().sqrt().item() == pytest.approx(predicted, rel=0.03)
+
+
+def test_a_random_bias_on_overlapped_pooling_widens_its_2r_logits():
+    """With overlap an output pools 2r slots whose bias entries are distinct (the two blocks read its two channel halves):
+    i.i.d. logits again, so interior outputs match; the first output (no previous block) pools r and is left out."""
+    model = _random_bias_pool(overlap=True)
+    with torch.no_grad():
+        _, rec = model(None, record=True, inputs={"x": torch.randn(256, 32, 16), "y": torch.randn(256, 32, 16)})
+    predicted = model.predicted_rms(32)["pooled"][0]
+    assert rec["pooled"][0][:, 1:].pow(2).mean().sqrt().item() == pytest.approx(predicted, rel=0.03)
 
 
 # ----- the frontend: a DeepSeek-V4-style compressed-attention block ----------------------------------------------------
@@ -555,3 +982,29 @@ def test_the_compressed_block_derives_without_issues(traced, optimizer):
     # the sink, the positional bias and the norms' gains are vector parameters: a width-independent lr under Adam
     for name in ("blocks.0.attn.sink", "blocks.0.attn.ape"):
         assert r[name].init_std is None and r[name].lr.get("width") == 0
+
+
+def _scaled_window_attention(scaled: bool):
+    g = Graph()
+    d, hd = g.dim("d", width=1), g.dim("hd")
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+    masked = g.keymask(g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores"), "masked",
+                       "window", count=2)
+    if scaled:
+        masked = g.scale(masked, Mono(), "scaled")
+    probs = g.softmax(masked, "probs", mask="none")
+    g.loss(g.linear(g.attend(probs, g.linear(h, hd, "W_v"), "att"), g.dim("c"), "out"))
+    return g
+
+
+def test_a_softmax_reads_the_key_mask_visibility_through_ops_that_keep_masked_logits():
+    """The visibility the key mask notes reaches the softmax through a positive scale (`Primitive.hidden_after` KEPT,
+    `softmax.noted_visibility`): at a unit factor the attention's prediction is the unscaled one's."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    predicted = []
+    for scaled in (False, True):
+        g = _scaled_window_attention(scaled)
+        d = derive_for(g, ADAM)
+        model = GraphModel(g, d, parameterize(d, ADAM), Shape({"feats": 8, "d": 16, "hd": 8, "c": 4}, {"width": 1.0}, {}))
+        predicted.append(model.predicted_rms(6)["att"])
+    assert predicted[0] == predicted[1]

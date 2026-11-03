@@ -1,9 +1,9 @@
 /- Functions pseudo-Lipschitz in (parameter, row), uniformly for parameters in the unit ball around θ₀
-   (`LocPL`), their calculus, and the law of large numbers with a parameter converging in probability
-   (`lln_param`): the analytic engine of part (II) for programs with transposes, where a coordinate of the
-   resampled program is a NONLINEAR function of the row and of random scalar parameters. -/
+   (`LocPL`) and their calculus: the analytic engine of part (II) for programs with transposes, where a coordinate of
+   the resampled program is a NONLINEAR function of the row and of random scalar parameters. The law of large
+   numbers with a parameter (`lln_param`) is in `Rate/Param.lean`. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Master
+import TensorEngine.Proofs.Limits.Netsor
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -203,80 +203,5 @@ lemma LocPL.comp_lip {Θ' : Type*} [SeminormedAddCommGroup Θ'] {K' : ℕ} {F : 
   · exact hr e e'
 
 end Calculus
-
-/-! ### LLN with a parameter converging in probability -/
-
-/-- **LLN with a random parameter.** If θ n E → θ₀ in probability (in norm) and F is LocPL at θ₀, then
-    (1/n) Σ_i F(θ n E, E i) → E F(θ₀, ξ), ξ ~ N(0, I_K), the rows E i being iid N(0, I_K). -/
-theorem lln_param {K : ℕ} {F : Θ → (Fin K → ℝ) → ℝ} {θ₀ : Θ} (hF : LocPL F θ₀)
-    (θ : ∀ n, (Fin n → Fin K → ℝ) → Θ)
-    (hθ : ∀ δ > 0, Tendsto (fun n => Limits.weightLaw n K {E | δ ≤ ‖θ n E - θ₀‖}) atTop (𝓝 0)) :
-    CvP (fun n => Limits.weightLaw n K) (fun n E => (∑ i, F (θ n E) (E i)) / n) (∫ ξ, F θ₀ ξ ∂(stdPi K)) := by
-  intro ε hε
-  obtain ⟨L, p, hL, h⟩ := hF.abs
-  set c := ∫ ξ, F θ₀ ξ ∂(stdPi K)
-  set B : (Fin K → ℝ) → ℝ := fun u => (1 + ‖u‖) ^ (p + 1) with hBdef
-  have hB : PseudoLipschitz B (p + 1) p := Limits.pseudoLipschitz_one_add_norm_pow p
-  have hF0 : PseudoLipschitz (F θ₀) L p := by
-    intro e e'
-    have := h θ₀ θ₀ e e' (by simp) (by simp)
-    simpa using this
-  set mB := ∫ u, B u ∂(stdPi K)
-  set K1 : ℝ := L * 2 ^ p with hK1
-  have hK1nn : 0 ≤ K1 := by positivity
-  set η : ℝ := min 1 (ε / (2 * (K1 * (|mB| + 1) + 1))) with hη
-  have hη0 : 0 < η := lt_min one_pos (div_pos hε (by positivity))
-  have hη1 : η ≤ 1 := min_le_left _ _
-  have hηK : K1 * η * (|mB| + 1) ≤ ε / 2 := by
-    have h1 : η ≤ ε / (2 * (K1 * (|mB| + 1) + 1)) := min_le_right _ _
-    have hpos : 0 ≤ K1 * (|mB| + 1) := by positivity
-    calc K1 * η * (|mB| + 1) = (K1 * (|mB| + 1)) * η := by ring
-      _ ≤ (K1 * (|mB| + 1)) * (ε / (2 * (K1 * (|mB| + 1) + 1))) := mul_le_mul_of_nonneg_left h1 hpos
-      _ ≤ ε / 2 := by
-          rw [mul_div_assoc', div_le_div_iff₀ (by positivity) (by norm_num)]
-          nlinarith
-  have hpt : ∀ θ1 : Θ, ‖θ1 - θ₀‖ < η → ∀ e, |F θ1 e - F θ₀ e| ≤ K1 * η * B e := by
-    intro θ1 h1 e
-    have := h θ1 θ₀ e e (h1.le.trans hη1) (by simp)
-    simp only [sub_self, norm_zero, add_zero] at this
-    refine this.trans ?_
-    have hs : 1 + ‖e‖ + ‖e‖ ≤ 2 * (1 + ‖e‖) := by linarith
-    calc L * (1 + ‖e‖ + ‖e‖) ^ p * ‖θ1 - θ₀‖ ≤ L * (2 * (1 + ‖e‖)) ^ p * η := by
-          gcongr
-      _ = K1 * η * (1 + ‖e‖) ^ p := by rw [hK1, mul_pow]; ring
-      _ ≤ K1 * η * B e := by
-          gcongr
-          exact pow_le_pow_right₀ (by linarith [norm_nonneg e]) (Nat.le_succ p)
-  set E1 : ∀ n, Set (Fin n → Fin K → ℝ) := fun n => {E | η ≤ ‖θ n E - θ₀‖}
-  set E2 : ∀ n, Set (Fin n → Fin K → ℝ) := fun n => {E | 1 ≤ |(∑ i, B (E i)) / n - mB|}
-  set E3 : ∀ n, Set (Fin n → Fin K → ℝ) := fun n => {E | ε / 2 ≤ |(∑ i, F θ₀ (E i)) / n - c|}
-  have hsub : ∀ n, 0 < n → {E : Fin n → Fin K → ℝ | ε ≤ |(∑ i, F (θ n E) (E i)) / n - c|}
-      ⊆ E1 n ∪ E2 n ∪ E3 n := by
-    intro n hn E hE
-    by_contra hc
-    simp only [Set.mem_union, not_or, E1, E2, E3, Set.mem_setOf_eq, not_le] at hc
-    obtain ⟨⟨h1, h2⟩, h3⟩ := hc
-    simp only [Set.mem_setOf_eq] at hE
-    have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-    have hdiff : |(∑ i, F (θ n E) (E i)) / n - (∑ i, F θ₀ (E i)) / n| ≤ K1 * η * ((∑ i, B (E i)) / n) := by
-      rw [← sub_div, abs_div, abs_of_pos hn', ← sum_sub_distrib, mul_div_assoc', mul_sum]
-      exact div_le_div_of_nonneg_right ((abs_sum_le_sum_abs _ _).trans
-        (sum_le_sum fun i _ => hpt (θ n E) h1 (E i))) hn'.le
-    have hBavg : (∑ i, B (E i)) / n ≤ |mB| + 1 := by
-      have := (abs_lt.mp h2).2
-      linarith [le_abs_self mB]
-    have hK : K1 * η * ((∑ i, B (E i)) / n) ≤ ε / 2 :=
-      (mul_le_mul_of_nonneg_left hBavg (by positivity)).trans hηK
-    have := abs_sub_le ((∑ i, F (θ n E) (E i)) / n) ((∑ i, F θ₀ (E i)) / n) c
-    linarith
-  have hE1 := hθ η hη0
-  have hE2 := lln_rows hB 1 one_pos
-  have hE3 := lln_rows hF0 (ε / 2) (by linarith)
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
-    (by simpa using (hE1.add hE2).add hE3) (Eventually.of_forall fun n => zero_le) ?_
-  filter_upwards [eventually_gt_atTop 0] with n hn
-  refine (measure_mono (hsub n hn)).trans ((measure_union_le _ _).trans ?_)
-  gcongr
-  exact measure_union_le _ _
 
 end TensorEngine.Programs

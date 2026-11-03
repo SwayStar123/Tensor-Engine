@@ -66,24 +66,51 @@ or stated, never filled in empirically. Results resting on an approximation say 
 
 ## Agents
 
-- **Codex writes the code** whenever it can: Codex Cloud first, then local `codex exec`, and only then a Claude worker.
-  - Cloud: `codex cloud exec --env "SwayStar123/Tensor-Engine" --branch <branch> -c model='"gpt-6.1-sol"' "<prompt>"`;
-    `codex cloud status|diff|apply <id>` (apply leaves an `error.log`; delete it). Push the branch first; fix-up rounds
-    go to a pushed branch.
-  - Local: `codex exec -m gpt-6.1-sol -s workspace-write|read-only -o <file> "<prompt>" < /dev/null`. Without
-    `< /dev/null` a backgrounded run waits on stdin forever.
-  - Prompts state the binding rules (this file), ask for the real pytest summary line, and forbid regenerating the
-    execution golden (it is regenerated on the Windows reference machine). Never trust Codex's test claims: run the full
-    suite here before merging.
-- **Codex reviews Codex.** Every change (cloud diff, local branch, PR) gets a review by a separate Codex instance before
-  it merges, prompted to be ruthless about correctness, shortcuts and silent fallbacks, generality, code quality and
-  bloat, including overlong docs. Must-fix items are fixed and re-reviewed before merging. Review items whose only
-  concern is breakage or compatibility are discarded. New Lean theorems also get the adversarial statement review
-  (`docs/cloud_tasks.md`, "Statement quality bar").
+- **Only the orchestrator uses ccpool.** The main session (`docs/cloud_leads/CTO.md`) sends implementation, fixes,
+  reviews and verification to the ccpool MCP (`pool_dispatch`, `pool_dispatch_many`) in place of the Agent tool; ccpool
+  picks the account with the most headroom. Leads and every other pool agent never call ccpool: they use their native
+  subagents (Agent tool), so each lead's work stays in one session.
+  - Cloud mode: push first. A task ends in a pushed `cl-<name>` branch or PR holding its report. Leads: "do
+    docs/cloud_leads/N.md" (`docs/cloud_leads/README.md` holds their rules).
+  - Cloud VMs start bare (Python and numpy only). Cloud agents are allowed to install whatever they need without
+    asking: the Python requirements, pytest, elan with the toolchain in `formal/lean-toolchain`, and the Mathlib cache.
+  - Local mode (own worktree on this PC) only for work that needs this machine, one heavy job at a time; reviewers
+    and searches run `readonly`.
+  - Keep one `ccpool watch` running under the Monitor tool while pool tasks exist (`py C:\Users\ASUS\ccpool\ccpool.py
+    watch` from this checkout, longest timeout, re-arm on expiry). Each line is one task done, failed or asking a
+    question: act on it. Never wait on or poll agents one by one.
+  - `pool_send` for follow-ups and answers, `pool_stop` for a runaway, `pool_done` once a task is merged or abandoned.
+  - Prompts are self-contained, state the binding rules (this file), ask for the real pytest summary line, and forbid
+    regenerating the execution golden (it is regenerated on the Windows reference machine). Never trust an agent's
+    test claims: merge only on raw logs.
+- **Codex is the workhorse** for tightly scoped work: implementation to a spec, fixes, intermediate reviews,
+  verification runs, and research with a stated goal (e.g. prove this lemma). Never open-ended or taste work (what to
+  build next, design choices): that stays with Claude. It is logged in on this PC only, so cloud Claude agents can't use
+  it; a Codex-backed lead is a local Opus pool task (`mode: local`, own worktree) driving cloud Codex tasks.
+  - Models: local `gpt-6.1-sol` for implementation and formalisation (best usage). No `ultra` or astra by default:
+    `ultra` launches ~10 subagents per task and eats the plan's limits. Hard mathematics goes to gpt-6-pro (the user
+    pastes one self-contained problem per message; prompts in `results/pro_prompts/`). Its answers are unverified until
+    formalised and statement-reviewed.
+  - Lean in local Codex runs stays thin: `lake env lean <file>` against already-built imports, plus `lake build` of
+    only the touched leaf modules. No closure or full builds; those go to a cloud verification lead.
+  - Cloud first, so execution and verification stay off this PC: `codex cloud exec --env "SwayStar123/Tensor-Engine"
+    --branch <pushed branch> "<prompt>"`, then `codex cloud status|diff|apply <id>` (apply leaves an `error.log`;
+    delete it). Cloud tasks run the account's Codex default model and effort; the CLI can't choose them per task (no
+    model field in the request; `-c model` is ignored). Batch cloud work by the model it needs and ask the user to set
+    the default.
+  - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
+  - Local: `codex exec -m gpt-6.1-sol -s workspace-write|read-only -C <worktree> -o <file> "<prompt>" < /dev/null`
+    (without `< /dev/null` a background run waits on stdin forever).
+  - Same prompt rules as pool agents, and the same review before merge.
+- **A separate agent reviews every change** (branch, PR) before it merges, without the author's reasoning, prompted to
+  be ruthless about correctness, shortcuts and silent fallbacks, generality, code quality and bloat, including
+  overlong docs. Must-fix items are fixed and re-reviewed before merging. Review items whose only concern is breakage
+  or compatibility are discarded. New Lean theorems also get the adversarial statement review (`docs/cloud_tasks.md`,
+  "Statement quality bar").
 - **Claude** leads, verifies (suites, goldens, probes), adjudicates review findings, and does what needs this machine
   (GPU, the Windows execution golden). Claude workers run on Sonnet when their output is checkable (tests, Lean build,
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
-  names its model. At most 3 local workers per lead (Lean builds are heavy).
+  and pool dispatch names its model. At most 3 local workers per lead (Lean builds are heavy).
 - **Git:** other sessions share this checkout. Do agent work in `git worktree`s, commit with explicit paths
   (`git commit -- <paths>`), squash-merge to master, push freely (never force-push).
 
@@ -107,6 +134,7 @@ paper's rule from memory.
 
 - `tensor_engine/`: `graph` / `exponents` (IR), `primitives/` (one rule per op), `calculus` (optimizer transforms),
   `solve` (exact-rational LP, desiderata, envelopes), `parameterize` (gauges, `Rule`), `sde` (batch / duration),
+  `rulelang` (the rule language the ported primitives' rules are written in, generated into `Rules/Gen.lean`),
   `frontend` (fx trace with a graph-equals-model check) and `codegen` / `torch_bridge` (init, groups, multipliers),
   `rules_data` (JSON export), `validate` (conformance on `GraphModel` and on the user's module), `torch_optim`
   (`EngineOptimizer`, incl. `lr_free` / `anytime`), `tp/` (Tensor Programs limit calculator), `claims/` (single-source
@@ -123,8 +151,8 @@ paper's rule from memory.
   call `/d/Lean/elan/bin/lake` directly (parallel builds froze the PC on 2026-10-03).
 - Generators (tests check staleness): `python -m tensor_engine.claims --write`,
   `python -m tensor_engine.claims.solver_certificates --write`, `python -m tensor_engine.claims.coefficient_certificates
-  --write`, `python -m tests.gen_rulecheck_claims`; behaviour goldens: `python tools/behaviour_dump.py <section> --update`.
-- Tests: `python -m pytest -n 8 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow`, `reference` (README).
+  --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`; behaviour goldens: `python tools/behaviour_dump.py <section> --update`.
+- Tests: `python -m pytest -n 4 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow`, `reference` (README).
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.
 - Docs: `docs/todo.md` (prioritised, keep current), `docs/done.md`, `docs/findings.md` (current beliefs and open
   questions, with an index into `docs/findings_log.md`, newest first: add an entry when validation contradicts or

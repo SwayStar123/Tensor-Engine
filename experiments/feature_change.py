@@ -49,7 +49,7 @@ def rel_change(before, after):
 def run(graph, d, rules, data, batch, lr, seed=0):
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": 1.0, "depth": 2.0}, BASE_DEPTH)).cuda()
-    opt = torch.optim.Adam(param_groups(model, lr, 1e-12), betas=(0.9, 0.99))
+    opt = torch.optim.Adam(param_groups(model, lr, 1e-12, base_betas=(0.9, 0.99)), betas=(0.9, 0.99))
     rng = np.random.default_rng(seed)
     probe = windows(data["eval"], 8, SEQ, np.random.default_rng(7))[:, :-1]
     steps = TOKENS // (batch * SEQ)

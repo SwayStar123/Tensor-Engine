@@ -47,7 +47,7 @@ def evaluate(model, data):
 def run(method, graph, d, rules, ratios, data, tokens, lr=None, seed=0):
     model = make_model(graph, d, rules, ratios, seed)
     if method == "adam":
-        opt = torch.optim.Adam(param_groups(model, lr, 1e-12), betas=(0.9, 0.99))
+        opt = torch.optim.Adam(param_groups(model, lr, 1e-12, base_betas=(0.9, 0.99)), betas=(0.9, 0.99))
     else:
         groups = []
         for key, p in model.params.items():

@@ -26,6 +26,7 @@ from tensor_engine.claims import (ANYTIME_RULE, AREAS,
                                   SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                                   SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                                   SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
+from tensor_engine.linear_filter import Filter
 from tensor_engine.sde import TrainingScale, anytime, schedule
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 from tests.patching import patch_claim
@@ -224,8 +225,9 @@ def _rising(a, n):
 def _average_optimizer(powers):
     sphere = torch.nn.Parameter(torch.randn(4, 6))
     plain = torch.nn.Parameter(torch.zeros(3))
-    opt = EngineOptimizer([{"params": [sphere], "lr": 1.0, "sphere": True, "out_ndim": 1, "direction": "adam"},
-                           {"params": [plain], "lr": 1.0, "direction": "adam"}],
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [sphere], "lr": 1.0, "sphere": True, "out_ndim": 1,
+                            "direction": "adam"},
+                           {"betas": (0.9, 0.99), "params": [plain], "lr": 1.0, "direction": "adam"}],
                           lr_free=True, anytime=True, average_power=tuple(powers), window=10, check_every=5)
     opt.t0 = 1                      # the average update returns before the confinement detector
     return opt, plain
@@ -274,7 +276,7 @@ def test_detector_spread_reads_the_per_matrix_claim(monkeypatch):
             return original.evaluate(a=a, derivative=derivative, numel=numel, mean=mean)
 
     monkeypatch.setattr(walk, "CONFINEMENT_NULL_SPREAD", RecordingClaim())
-    gram = walk.step_gram((0.1, 0.1, 0.9), lambda rho: rho, 0, 12)
+    gram = walk.step_gram(Filter.ema(0.9), lambda rho: rho, 0, 12)
     mean, rel_var, _ = walk.sphere_walk_null(gram, np.full(12, 0.01), 8, 6, 24)
     a, derivative, numel, claimed_mean = calls.pop()
     assert claimed_mean == mean
@@ -293,7 +295,7 @@ def test_confinement_spread_non_diagonal_analytic_fixture():
 
 
 def test_confinement_spread_rejects_invalid_size_through_walk():
-    gram = walk.step_gram((0.1, 0.1, 0.9), lambda rho: rho, 0, 12)
+    gram = walk.step_gram(Filter.ema(0.9), lambda rho: rho, 0, 12)
     with pytest.raises(ValueError, match="positive matrix size, got 0"):
         walk.sphere_walk_null(gram, np.full(12, 0.01), 8, 6, 0)
 
@@ -319,7 +321,7 @@ def test_confinement_aggregation_reports_independence_for_correlated_matrices():
     initial = torch.randn(8, 8, generator=generator)
     parameters = [torch.nn.Parameter(initial.clone()) for _ in range(2)]
     optimizer = EngineOptimizer(
-        [{"params": [parameter], "lr": 1.0, "sphere": True, "direction": "lion"}
+        [{"betas": (0.9, 0.99), "params": [parameter], "lr": 1.0, "sphere": True, "direction": "lion"}
          for parameter in parameters],
         lr_free=True, anytime=True, window=10, check_every=5,
     )
@@ -478,7 +480,7 @@ def test_shipped_detector_decisions_for_sign_and_orthogonal_steps(direction):
         parameters = [torch.nn.Parameter(torch.randn(32, 32, generator=generator)),
                       torch.nn.Parameter(torch.randn(32, 24, generator=generator))]
         initial = [parameter.detach().clone() for parameter in parameters]
-        groups = [{"params": [parameter], "lr": 1.0, "direction": direction, "sphere": True}
+        groups = [{"betas": (0.9, 0.99), "params": [parameter], "lr": 1.0, "direction": direction, "sphere": True}
                   for parameter in parameters]
         optimizer = EngineOptimizer(groups, lr_free=True, anytime=True, window=10, check_every=5)
         for _ in range(50):

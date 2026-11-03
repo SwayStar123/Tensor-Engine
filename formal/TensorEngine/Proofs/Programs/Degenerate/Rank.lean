@@ -4,6 +4,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.Exact
+import TensorEngine.Proofs.Programs.Rate.Master
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -100,6 +101,44 @@ theorem limit_span_of_pivot_zero (hφ : JointPL φ) {K u : ℕ} (hu : u < K)
   split_ifs with htc
   · rfl
   · simp
+
+/-- **A fixed combination of earlier inputs of the class has a zero limit pivot** (at any stage u, any parameters):
+    the converse of `limit_span_of_pivot_zero`, from `pivot_zero_of_span` in L². -/
+theorem pivot_zero_of_comb (hφ : JointPL φ) {u a m : ℕ} (θ : ParG u) (F : Fin m → ℕ) (hF : ∀ i, F i < a)
+    (hc : ∀ i, cls mat tr (F i) = cls mat tr a) (γ : Fin m → ℝ)
+    (h : ∀ ξ, inpM σ φ θ u a (zG mat tr σ φ u θ ξ) = ∑ i, γ i * inpM σ φ θ u (F i) (zG mat tr σ φ u θ ξ)) :
+    cholRec (cls mat tr) (gramG mat tr σ φ u θ) a a = 0 := by
+  have hXpl : ∀ b, Plx fun ξ => inpM σ φ θ u b (zG mat tr σ φ u θ ξ) := fun b => by
+    obtain ⟨L, p, h⟩ := (locPL_inp_zGM mat tr σ φ hφ θ b).pl_at
+    exact LocPL.of_pl h
+  let X : ℕ → plSub u := fun b => ⟨fun ξ => inpM σ φ θ u b (zG mat tr σ φ u θ ξ), hXpl b⟩
+  have hsymm : ∀ f g, l2Form u f g = l2Form u g f := fun f g => by
+    simp only [l2Form_apply]
+    congr 1
+    funext ξ
+    ring
+  have hpos : ∀ f, 0 ≤ l2Form u f f := fun f => by
+    rw [l2Form_apply]
+    exact integral_nonneg fun ξ => mul_self_nonneg _
+  refine pivot_zero_of_span (l2Form u) (cls mat tr) X hsymm hpos (fun s => ∑ i, if F i = s then γ i else 0) ?_
+  apply Subtype.ext
+  funext ξ
+  simp only [X, Submodule.coe_sum, Finset.sum_apply, apply_ite (fun f : plSub u => (f : (Fin u → ℝ) → ℝ) ξ),
+    Submodule.coe_smul, Pi.smul_apply, smul_eq_mul, ZeroMemClass.coe_zero, Pi.zero_apply, h ξ, sum_mul]
+  have hx : ∀ x : Fin a, (if cls mat tr x = cls mat tr a then
+      ∑ i, (if F i = x then γ i else 0) * inpM σ φ θ u x (zG mat tr σ φ u θ ξ) else 0)
+      = ∑ i, if (⟨F i, hF i⟩ : Fin a) = x then γ i * inpM σ φ θ u (F i) (zG mat tr σ φ u θ ξ) else 0 := by
+    intro x
+    split_ifs with hcx
+    · refine sum_congr rfl fun i _ => ?_
+      by_cases hi : F i = x
+      · simp only [hi, ↓reduceIte]
+      · simp only [hi, ↓reduceIte, show ¬ (⟨F i, hF i⟩ : Fin a) = x from fun h' => hi (congrArg Fin.val h'),
+          zero_mul]
+    · refine (sum_eq_zero fun i _ => ?_).symm
+      simp only [show ¬ (⟨F i, hF i⟩ : Fin a) = x from fun h' => hcx (h' ▸ hc i), ↓reduceIte]
+  rw [sum_congr rfl fun x _ => hx x, sum_comm]
+  simp only [sum_ite_eq, mem_univ, ↓reduceIte]
 
 variable {ψ}
 

@@ -10,7 +10,7 @@ import torch
 from tensor_engine.exponents import Mono
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.liveness import liveness
-from tests.test_liveness import CANCELLED, autograd_support, check, conv_graph, generic_model, random_roots
+from tests.test_liveness import autograd_support, check, conv_graph, generic_model, random_roots, rounding
 from tests.test_liveness_random import BATCH, D, SEQ, Net, image, tokens
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -116,13 +116,14 @@ def test_single_score_route_weights_are_constant():
     live = liveness(model, inputs=inputs, roots=roots)
     _, grads = autograd_support(model, inputs, roots, 0)
     (router,) = [key for key in live.params if key.startswith("W_router")]
-    assert router in live.dead and grads[router].abs().max() <= CANCELLED * max(g.abs().max() for g in grads.values())
+    assert router in live.dead and grads[router].abs().max() <= rounding(model, inputs, roots, 0, grads)
 
 
+@pytest.mark.parametrize("rank", [1, 2])
 @pytest.mark.parametrize("groups, mode", [(1, "zeros"), (2, "zeros"), (1, "reflect")])
-def test_zero_rows_through_convolution(groups, mode):
+def test_zero_rows_through_convolution(groups, mode, rank):
     """Output pixels whose every window entry is an exact zero are exact zeros (padding or not)."""
-    check(conv_graph(groups, mode, zero_rows=True), 0, True, seq=9)
+    check(conv_graph(groups, mode, zero_rows=True, rank=rank), 0, True, seq=9)
 
 
 @pytest.mark.parametrize("combine", [lambda xs: (xs[0][:4] + xs[0][2:6]) / 2, lambda xs: xs[0][:4] - xs[0][1:5],

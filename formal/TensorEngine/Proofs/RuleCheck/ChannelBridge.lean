@@ -4,7 +4,6 @@
    three channels' delta terms; `change_graph_sound_of_claims` instantiates the change graph theorem for whole
    graphs. The norm's delta reads its input's EXACT forward scale (a lower bound), which upper-bound propagation does
    not supply: it has no constructor here. -/
-import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule
 import TensorEngine.Proofs.RuleCheck.ChannelGraph
 import TensorEngine.Proofs.RuleCheck.Delta
 import TensorEngine.Proofs.RuleCheck.Delta2
@@ -85,7 +84,11 @@ theorem deltaChannels_linear_sound_none (op : OpInfo) (hk : op.kind = "linear") 
     (hidP : ∀ N : ℝ, 1 ≤ N → qP N ≤ K * (kk N * s2 N * P N * qdP N + Gq N * (kk N * qG N * qdP N))) :
     UpperSum A r qS tS ∧ UpperSum A r qL tL ∧ UpperSum A r qP tP := by
   obtain ⟨nx, ndL, ndP, nmu, nG, ns2, nkk, nGq, nP⟩ := h0
-  simp [deltaChannels, delta, hk, hst, hrank, hug, hf, hpg, nth, need, ctxFactor, sumOpt_none3, emit] at h
+  have e1 := delta_linear_eq op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x σ mu gr none xr
+    dr1
+  have e2 := delta_linear_eq op hk { ctx with channel := "local" } st hst rk hrank gs hug pg k hf hpg x σ none gr dL xr dr2
+  have e3 := delta_linear_eq op hk { ctx with channel := "prop" } st hst rk hrank gs hug pg k hf hpg x σ none gr dP xr dr3
+  simp [deltaChannels, e1, e2, e3, sumOpt_none3] at h
   obtain ⟨hts, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   simp only [Prod.mk.injEq] at hts
   obtain ⟨rfl, rfl, rfl⟩ := hts
@@ -178,19 +181,13 @@ theorem delta_concat_run (op : OpInfo) (hk : op.kind = "concat") (x : Exp) (xr :
 theorem delta_norm_none_terms (op : OpInfo) (hk : op.kind = "norm") (x : Exp) (xr : List Exp)
     (dr : List (Option Exp)) (σ : Exp) (mu gr : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (none :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s = .ok (ts, s')) : ts = mu.toList := by
-  cases hxe : ctx.exact with
-  | none =>
-    simp [delta, hk, hxe, nth, need] at h
-    cases h
-  | some xe =>
-    simp [delta, hk, hxe, nth, need] at h
-    cases hn : (normOutput op (some { sigma := some σ, mu := mu, grown := gr })).run s with
-    | error e => rw [hn] at h; cases h
-    | ok v =>
-      rw [hn] at h
-      simp at h
-      rw [← h.1]
-      cases mu <;> simp [keep]
+  simp [delta, hk, nth, need] at h
+  cases hn : (normOutput op (some { sigma := some σ, mu := mu, grown := gr })).run s with
+  | error e => rw [hn] at h; cases h
+  | ok v =>
+    rw [hn] at h
+    simp at h
+    rw [← h.1]
 
 /-- The norm's node: per channel, the relative change of its input (bounded below at `ctx.exact`) through the gain,
     or the saturated bound, plus the gain's own step. -/
@@ -256,7 +253,7 @@ theorem delta_norm_gen_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
     (hid : ∀ N : ℝ, 1 ≤ N → qdy N ≤ qrel N + qmu N) : UpperSum A r qdy ts := by
   have hts : ts = keep [dx.map (fun d => if ((g.add d).sub xe).le g then (g.add d).sub xe else g),
       p.bind (·.mu)] := by
-    simp [delta, hk, hxe, nth, need, hno] at h
+    rw [delta_norm_run op hk p g hno x xr dx dr ctx xe hxe] at h
     exact (Prod.mk.inj (ok_pure_inj h)).1.symm
   subst hts
   -- the change part: present iff the input changes
@@ -448,13 +445,13 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     exact delta_contract_sound op hk _ _ _ ho { ctx with channel := chName c } hf hag _ _ _ _ _ _ _ s ts s' h
       _ _ _ _ _ _ _ h1.fwd h2.fwd (h1.ch c) (h2.ch c) hG hkk
       ⟨hn.2.2.1, hn.2.2.2.1, (hn.2.2.2.2 c).1, (hn.2.2.2.2 c).2, hn.1, hn.2.1⟩ K (hid c)
-  | attend hk hkeys hag hG hn K hid =>
+  | attend hk hkeys hag hvg hu hG hG' hn K hid =>
     refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
     simp only [List.map_cons] at h
-    exact delta_attend_sound op hk _ _ hkeys { ctx with channel := chName c } hag _ _ _ _ _ _ _ s ts s' h
-      _ _ _ _ _ _ h1.fwd h2.fwd (h1.ch c) (h2.ch c) hG
-      ⟨hn.2.1, hn.2.2.1, (hn.2.2.2 c).1, (hn.2.2.2 c).2, hn.1⟩ K (hid c)
+    exact delta_attend_sound hr op hk _ _ _ _ hkeys { ctx with channel := chName c } hag hvg hu _ _ _ _ _ _ _ s ts
+      s' h _ _ _ _ _ _ _ h1.fwd h2.fwd (h1.ch c) (h2.ch c) hG hG'
+      ⟨hn.2.2.1, hn.2.2.2.1, (hn.2.2.2.2 c).1, (hn.2.2.2.2 c).2, hn.1, hn.2.1⟩ K (hid c)
   | softmax hk hkeys hnk hn K hid =>
     refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 _ =>

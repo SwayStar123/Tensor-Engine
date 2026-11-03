@@ -4,12 +4,14 @@ import torch
 
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.calculus import Chain, Orthogonal
-from tensor_engine.capture import CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, Law
+from tensor_engine.capture import CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, NORMALISATION_FLOOR, Law
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import deep_transformer
+
+from . import references as ref
 
 HIDDEN = ["W_q", "W_k", "W_v", "W_o", "W_up", "W_down"]
 
@@ -36,11 +38,27 @@ def test_normalized_stream_derives_ngpt_step_as_residual_multiplier():
         assert d.params[step].sigma == Mono.of(depth=-1)
 
 
+def test_ngpt_scaling_vectors_against_the_paper():
+    """nGPT's scaling vectors: init, and effective lr relative to the matrices' (s_init / s_scale), against the engine."""
+    geometry = PRESETS["ngpt"]
+    graph = deep_transformer(stream=geometry.stream, logit_scale=True)
+    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
+    rules = parameterize(d, geometry.optimizer, geometry.gauge)
+    for name, param in {"alpha": "step_attn", "s_qk": "q_norm", "s_z": "logit_scale"}.items():
+        init = ref.NGPT_SCALARS[(name, "init")]
+        assert rules[param].init_std == init, name
+        # the forward multiplies the stored vector by s_init / s_scale, so Adam's global lr moves it that much faster
+        paper, engine = init - ref.NGPT_SCALARS[(name, "scale")], rules[param].lr - rules["W_q"].lr
+        disagrees = ("NGPT_SCALARS", name, "lr_over_matrix_lr") in ref.KNOWN_DISAGREEMENTS
+        assert (engine != paper) == disagrees, f"{name}: engine {engine}, paper {paper}"
+        assert engine - paper == Mono.of(width="1/2")  # the gap is the width factor alone; depth agrees
+
+
 def test_normalized_stream_capture_uses_derived_steps_and_reports_obligations():
     graph = deep_transformer(stream=PRESETS["ngpt"].stream)
     d = derive_for(graph, Chain(Orthogonal(rank="one"), "rank_one"), init_independent_of=("depth",))
     assert d.capture["W_o"].law is Law.MEAN
-    assert d.capture["W_o"].population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER)
+    assert d.capture["W_o"].population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER, NORMALISATION_FLOOR)
     for name in ("step_attn", "step_mlp"):
         assert d.params[name].sigma == d.scales[name].grown == Mono.of(depth=-1)
 
@@ -70,7 +88,7 @@ def test_every_preset_trains_and_keeps_its_spheres(preset):
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}), unit=geometry.unit)
-    groups = param_groups(model, 1e-2, 1e-8, optimizer=geometry.optimizer)
+    groups = param_groups(model, 1e-2, 1e-8, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
     opt = EngineOptimizer(groups)
     tokens = torch.randint(0, 32, (2, 8))
     radii = {}

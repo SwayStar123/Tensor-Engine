@@ -6,7 +6,7 @@ head, an indexer) and every coordinate of its feature dims (a head), with S_max 
 training forward: if S_max > tau, the parameters that scale the score's two operands are rescaled so the score shrinks
 by eta = tau / S_max (claims.QK_CLIP): eta^alpha on one operand's, eta^(1 - alpha) on the other's (Kimi K2:
 alpha = 1/2). Which parameters: walking back from each operand through the ops it is positively homogeneous of degree
-one in (`Primitive.homogeneous`: a linear map, a rotation, a reshape, a norm's gain, ...) to the first parameter that
+one in (`Rescaling.homogeneous`: a linear map, a rotation, a reshape, a norm's gain, ...) to the first parameter that
 scales it (`scaling_param`), never by name. Per coordinate where that parameter carries the score's feature dims
 (per head); a parameter without them (e.g. a key shared by all heads, or a gain shared by the heads) cannot be scaled
 per head: the other operand then takes all of eta (Kimi K2's rule for MLA's shared rope key), and if neither can,
@@ -49,15 +49,16 @@ def _uses(graph: Graph) -> dict[str, int]:
 def scaling_param(graph: Graph, t: Tensor, uses: dict[str, int] | None = None) -> Op | None:
     """The op whose parameter scales tensor ``t`` linearly (``t`` is positively homogeneous of degree one in it, through
     a chain of such ops), the first one walking back from ``t``; None if there is none (a graph input, a nonlinearity,
-    a norm without gain, a residual sum). A parameter used by several ops (tied, shared) is passed over: scaling it
+    a norm without gain, a residual stream). A parameter used by several ops (tied, shared) is passed over: scaling it
     would change its other uses."""
     from .primitives import of
+    from .primitives.base import PARAM
     uses = _uses(graph) if uses is None else uses
     op = t.producer
-    if op is None:
+    if op is None or of(op).stream_role == "start":       # past the first block, a stream is not its start's input
         return None
-    homogeneous = of(op).homogeneous(op)
-    if "param" in homogeneous and op.param is not None and uses[op.param.name] == 1:
+    homogeneous = of(op).rescaling(op).homogeneous
+    if PARAM in homogeneous and op.param is not None and uses[op.param.name] == 1:
         return op
     for i in homogeneous:
         if isinstance(i, int):

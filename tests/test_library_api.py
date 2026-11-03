@@ -17,6 +17,16 @@ def test_public_api_is_deliberate():
         assert getattr(tensor_engine, name) is not None
 
 
+def test_no_lazy_attribute_is_named_like_a_submodule():
+    """Importing that submodule first (e.g. `pkgutil.walk_packages`) would bind the package attribute to the module."""
+    import pkgutil
+
+    import tensor_engine
+
+    submodules = {m.name for m in pkgutil.iter_modules(tensor_engine.__path__)}
+    assert not {name for name, (_, attribute) in tensor_engine._LAZY.items() if attribute is not None} & submodules
+
+
 def test_root_import_loads_neither_scipy_optimize_nor_torch():
     result = subprocess.run(
         [sys.executable, "-c", "import sys, tensor_engine; assert not {'scipy.optimize', 'torch'} & set(sys.modules)"],
@@ -49,4 +59,4 @@ def test_readme_library_python_blocks_run():
     for block in blocks:
         exec(compile(block, "README.md", "exec"), namespace)
     assert "W_h" in namespace["format_table"](namespace["parameterize"](
-        namespace["derive"](namespace["graph"]), namespace["ADAM"]))
+        namespace["derive_for"](namespace["graph"], namespace["ADAM"]), namespace["ADAM"]))

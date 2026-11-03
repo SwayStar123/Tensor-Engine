@@ -16,13 +16,14 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import BACKWARD_ALIGNMENT, Coherence, GradientScale, Stated
 from ..capture import averaged
 from ..claims import SHORTCONV_WINDOW
+from ..claims.core import read_under
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
-from .base import Primitive, weight_std
+from .base import PARAM, Dependence, OwnGains, Primitive, rescaled, weight_std
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -34,7 +35,6 @@ TAP_INDEPENDENCE = Stated(
 class ShortConv(Primitive):
     kind = "shortconv"
     affine = True
-    assumes = (TAP_INDEPENDENCE,)
 
     claims = ("SHORTCONV_WINDOW",)
 
@@ -65,27 +65,30 @@ class ShortConv(Primitive):
         a = ctx.assumptions
         taps, dx = op.attrs["kernel"].size, dxs[0]
         aligned = 0 if a.activation_alignment == Coherence.ALIGNED else 1
-        terms = []
+        init = []
         if dx is not None and p.sigma is not None:
             # random taps on a change of the window: the CLT term for the part independent of the taps, and for the
             # part built by backprop through them (`Propagation`, relative size ``share``) Cauchy-Schwarz, as a matrix
             # by its operator norm
             share = rules.built_share(a, op)
-            terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=dx)[1])
+            init.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=dx)[1])
             if share is not None:
-                terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=dx + share)[0])
+                init.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=dx + share)[0])
+        terms = []
         if p.mu is not None:       # the taps' update on the window it was built from
             terms.append(SHORTCONV_WINDOW.exponent(sigma=p.mu, taps=taps, x=xs[0])[aligned])
-        if dx is not None and p.grown is not None:
-            terms.append(SHORTCONV_WINDOW.exponent(sigma=p.grown, taps=taps, x=dx)[aligned])
-        return terms
+        grown = ([] if dx is None or p.grown is None else
+                 [SHORTCONV_WINDOW.exponent(sigma=p.grown, taps=taps, x=dx)[aligned]])
+        return terms + rules.parameter_dx_terms(ctx, init, grown, decorrelates=True)
 
     def backward(self, op, xs, g, p, factor, a):
         taps = op.attrs["kernel"].size
         terms = []
         if p.sigma is not None:    # the transposed convolution with the random taps: CLT (tap independence)
+            read_under(TAP_INDEPENDENCE, over=taps)
             terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=g)[1])
         if p.grown is not None and (a.gradient_scale == GradientScale.TRAINING or p.sigma is None):
+            read_under(BACKWARD_ALIGNMENT, over=taps)
             terms.append(SHORTCONV_WINDOW.exponent(sigma=p.grown, taps=taps, x=g)[0])
         return [mono_max(terms)]
 
@@ -95,12 +98,19 @@ class ShortConv(Primitive):
     def param_roles(self, op):
         return ("diag",) * (len(op.param.shape) - 1) + ("in",)      # per channel, its taps summed over the window
 
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, PARAM: 1})  # a convolution: bilinear in x and the taps
+
     def carried(self, op):
         return op.inputs           # per channel
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        sigma = scales[op.param.name].sigma
-        return None if sigma is None else ins[0] + sigma     # the current position's tap carries its own component
+    def dependence(self, op):
+        # random taps over a window: independent of it by TAP_INDEPENDENCE, whatever the window's dependence
+        return Dependence()
+
+    def own_gains(self, op):
+        # the current position's tap carries its own component
+        return OwnGains(lambda xs, y, a: (a.param(op),), "its other taps mix positions, which hold other tokens' rows")
 
     # ----- structural zeros: sum_j w_j x_{t-j} ---------------------------------------------------------------------
     def forward_zero(self, op, z, pz):
@@ -113,7 +123,7 @@ class ShortConv(Primitive):
         return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
 
     def init_parity(self, op, xs, sweep):
-        if op.param.zero_init:
+        if op.param.name in sweep.out.zero:
             return xs[0]
         return provenance.par_mul(xs[0], provenance.source(op.param.name))   # odd in x and in the random taps
 
@@ -196,7 +206,8 @@ class ShortConv(Primitive):
         return (short_conv,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
         x, w = args[0], args[1]
         if not isinstance(w, Value) or w.kind != "param":
             raise FrontendError(f"{node.name}: short_conv's weight must be a parameter used directly")

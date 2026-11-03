@@ -152,7 +152,7 @@ class GptHarness:
             rules = parameterize(d, geometry.optimizer, geometry.gauge)
             torch.manual_seed(seed)
             self.model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": depth}, BASE_DEPTH)).to(device)
-            groups = param_groups(self.model, 1.0, 1e-12, optimizer=geometry.optimizer)
+            groups = param_groups(self.model, 1.0, 1e-12, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
         self.powers = A.POWERS
         self.opt = EngineOptimizer(groups, lr_free=True, anytime=method == "anytime", average_power=A.POWERS)
         self.split, self.rng, self.d_model = data(), np.random.default_rng(seed), int(BASE["d_model"] * width)

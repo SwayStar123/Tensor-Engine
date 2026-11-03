@@ -45,7 +45,7 @@ def noise_walk(shape, windows=WINDOWS, eta: float = 1e-3, steps: int = 600, seed
     orthogonalisation are not a plain EMA, so `momentum_walk` need not apply)."""
     torch.manual_seed(seed)
     w = torch.nn.Parameter(torch.randn(*shape, device="cuda") / math.sqrt(shape[1]))
-    group = {"params": [w], "lr": eta, "direction": "muon", "sphere": True, "per": "matrix",
+    group = {"betas": (0.9, 0.99), "params": [w], "lr": eta, "direction": "muon", "sphere": True, "per": "matrix",
              "step": "normalized", "out_ndim": 1}
     opt = EngineOptimizer([group])
     snaps = []
@@ -65,7 +65,7 @@ def run(width: float, schedule: str, log2_eta: float, steps: int, split, seed: i
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH)).cuda()
-    groups = param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer)
+    groups = param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
     ratio = [g["lr"] for g in groups]
     opt = EngineOptimizer(groups)
     hidden_groups = [(g["params"][0], r) for g, r in zip(groups, ratio) if g["sphere"] and g["direction"] == "muon"]

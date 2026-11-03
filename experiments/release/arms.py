@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 from functools import lru_cache
-import math
 
 import torch
 import torch.nn as nn
@@ -57,17 +56,13 @@ def initialize(cfg, model):
         with torch.random.fork_rng():   # building the probe models must not shift the init draws: muP = SP at base width
             shapes = _width_scaled_shapes(cfg) if cfg.arm == "mup" else {}
         ntilde = cfg.width / cfg.mup_base_width
+        # TP5 Table 3: init variance 1/fan_in (hidden), 1/fan_in² (output) against SP's constant std
+        std_factor = {"hidden": ntilde**-0.5, "output": 1 / ntilde}
         with torch.no_grad():
             for name, parameter in model.named_parameters():
                 if parameter.ndim < 2:
                     continue
-                std = cfg.sp_init_std
-                kind = shapes.get(name)
-                if kind == "hidden":    # TP5 Table 3: variance 1/fan_in
-                    std /= math.sqrt(ntilde)
-                elif kind == "output":    # TP5 Table 3: variance 1/fan_in^2
-                    std /= ntilde
-                parameter.normal_(0, std)
+                parameter.normal_(0, cfg.sp_init_std * std_factor.get(shapes.get(name), 1))
         info["mup_shapes"] = shapes
         return info
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state

@@ -120,7 +120,7 @@ def test_engine_optimizer_adam_metric_is_bias_corrected():
     torch.manual_seed(0)
     model = nn.Linear(4, 3, bias=False).double()
     weight = model.weight
-    optimizer = EngineOptimizer([{"params": [weight], "lr": 0.1, "direction": "adam"}], betas=(0.9, 0.99))
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [weight], "lr": 0.1, "direction": "adam"}])
     for _ in range(5):
         weight.grad = torch.randn_like(weight)
         optimizer.step()
@@ -158,7 +158,7 @@ def test_non_diagonal_or_nonlinear_transforms_are_refused(direction):
 
 def test_engine_optimizer_muon_is_refused():
     model = nn.Linear(2, 2, bias=False)
-    optimizer = EngineOptimizer([{"params": [model.weight], "lr": 0.1, "direction": "muon"}])
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [model.weight], "lr": 0.1, "direction": "muon"}])
     gradients = [{model.weight: torch.eye(2)}, {model.weight: torch.ones(2, 2)}]
     with pytest.raises(ValueError, match="muon update is not a fixed diagonal quadratic metric"):
         gradient_noise_scale(model, gradients, optimizer)
@@ -599,3 +599,17 @@ def test_position_beta_follows_the_equicorrelated_sum_model():
     assert position_correlation_beta([torch.tensor([1.0, 0.0]), torch.tensor([-1.0, 0.0])]) == pytest.approx(1.0)
     with pytest.raises(ValueError, match="two positions"):
         position_correlation_beta([torch.ones(3)])
+
+
+def test_optimizer_response_passes_the_weight_to_a_weight_relative_transform():
+    from tensor_engine import LAMB
+    values, signals = torch.tensor([[1.0, 0.0], [1.0, 1.0]]), torch.eye(2)
+    tested, weight = torch.tensor([[1.0, 0.0], [1.0, -1.0]]), torch.full((2, 2), 3.0)
+    state = (values, signals, tested)
+    with pytest.raises(ValueError, match="needs the weight"):
+        optimizer_response_fraction([state], LAMB.transform, betas=(0.0, 0.0), eps=1e-8)
+    result = optimizer_response_fraction([state], LAMB.transform, betas=(0.0, 0.0), eps=1e-8, weight=weight)
+    update = LAMB.transform.execute((signals.T @ values).double(), {}, 1, (0.0, 0.0), 1e-8, weight=weight.double())
+    tested = tested.double()
+    expected = ((tested * update).mean(-1).square().sum() / (tested.square().mean(-1) * update.square().mean(-1)).sum())
+    assert result == pytest.approx(expected.item())

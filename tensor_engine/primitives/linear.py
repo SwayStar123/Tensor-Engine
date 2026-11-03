@@ -3,24 +3,94 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from functools import reduce
 
-from .. import provenance, rules
-from ..assumptions import (USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT,
-                           GradientScale, Stated, Structure)
-from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
-                      LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, ROUTED_EFFECTIVE_POSITIONS, SPARSE_ALIGNED_SUM)
-from ..exponents import ONE, Mono, mono_max
+from .. import lineage, provenance, rulelang, rules
+from ..assumptions import BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, VANISHING_Z_DOT
+from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
-from ..lipschitz import OpBound, feature_axes, no_rule, trailing
-from .base import POSITION, Primitive, base_std, passes, weight_std
+from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
+from ..netsor import MatMul, Outside
+from ..rulelang import semantics
+from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
+                        MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, Under, UpdateGains, Var,
+                        claim, present_, str_eq)
+from .base import PARAM, POSITION, Dependence, Primitive, passes, rescaled, stored_std, weight_std
+
+
+SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
+STRUCTURE, RANK, ROUTED = Str("structure"), Var("rank"), Var("routed_output")
+SHARED = str_eq(Str("channel"), "shared")
+_USED_FAN_IN = If(Flag("transpose"), Var("param_fan_out"), Var("param_fan_in"))   # the fans as used (a tied head transposed)
+FAN_OUT = If(Flag("transpose"), Var("param_fan_in"), Var("param_fan_out"))
+# a one-hot input selects one weight entry per output (claims.LINEAR_LOOKUP): the rules read the layer as a sum over
+# fan-in 1 of an O(1) input, whether or not the one-hot dim grows
+FAN_IN = If(Flag("selects"), Scale("LINEAR_LOOKUP", "fan_in", _USED_FAN_IN), _USED_FAN_IN)
+# P_eff the weight gradient sums over: a routed member's parameter sums over the positions selecting it
+# (claims.ROUTED_EFFECTIVE_POSITIONS); the group without its support raises (`vocabulary._support_over_size`), so the
+# dense branch is a plain use
+DENSE_POSITIONS = Else(Attr("positions"), ONE_)
+ROUTED_MEMBER = And(present_(Var("support_over_size")), present_(Attr("support")))
+POSITIONS = Else(Attr("action_positions"),
+                 If(ROUTED_MEMBER,
+                    MaxOf(claim("ROUTED_EFFECTIVE_POSITIONS", positions=DENSE_POSITIONS, top=Attr("support"),
+                                members=Var("support_over_size"))),
+                    DENSE_POSITIONS))
+BACKWARD_POSITIONS = Else(Attr("backward_action_positions"), POSITIONS)     # declared P_eff of the transposed action
+# whether `POSITIONS` / `BACKWARD_POSITIONS` read a routed member's M (no declared P_eff in its place)
+READS_M = And(Absent(Attr("action_positions")), ROUTED_MEMBER)
+BACKWARD_READS_M = And(Absent(Attr("backward_action_positions")), READS_M)
+GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK)
+GROWN_ACTS = And(present_(GROWN), Or(str_eq(Str("gradient_scale"), "training"), Absent(SIGMA)))
+
+
+def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) -> Expr:
+    """The grown part's backward on a gradient g (RMS over all its coordinates) supported on ``active`` of ``blocks``
+    blocks of ``block_fan_out`` coordinates: each block's grown rows act on its own gradient like an update with the
+    fans swapped (`PER_BLOCK_ACTION`, stated where N / k grows: for a flat update it is (N / k)^1/2 below the whole
+    matrix's spectral bound), and the blocks add aligned over the active ones only (claims.SPARSE_ALIGNED_SUM)."""
+    return Under((PER_BLOCK_ACTION,), Sum(claim("SPARSE_ALIGNED_SUM", active=active, total=blocks, x=G), GROWN, K,
+                                          transposed_gains(block_fan_out, fan_in)), Sub(blocks, active))
+
+
+def transposed_gains(fan_out: Expr, fan_in: Expr) -> Expr:
+    """The gains of the grown part acting on g, its tested input, with the fans swapped (backward alignment)."""
+    gains = OnTestedInput(UpdateGains(fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK), BACKWARD_READS_M)
+    return Under((BACKWARD_ALIGNMENT,), gains, fan_out)
+
+
+BACKWARD = Cat(
+    # random part: CLT over fan_out (claims.LINEAR_BACKWARD_RANDOM)
+    If(Absent(SIGMA), NOTHING, claim("LINEAR_BACKWARD_RANDOM", sigma=SIGMA, fan_out=FAN_OUT, g=G, factor=K)),
+    # grown part: acts on g like an update acts on x, with the fans swapped; g vanishes outside the active blocks of a
+    # routed output dim (`Graph.route`)
+    If(GROWN_ACTS,
+       If(present_(ROUTED), routed_grown(Attr("support"), ROUTED, Sub(FAN_OUT, ROUTED), FAN_IN),
+          If(str_eq(STRUCTURE, "aligned"),
+             claim("LINEAR_BACKWARD_ALIGNED", grown=GROWN, fan_out=FAN_OUT, g=G, factor=K),
+             Sum(G, K, GROWN, transposed_gains(FAN_OUT, FAN_IN)))),
+       NOTHING))
+
+FORWARD = If(Absent(SIGMA),
+             # zero init: exactly zero at init; downstream ops see the size it grows to (claims.LINEAR_ZERO_INIT_GROWN)
+             claim("LINEAR_ZERO_INIT_GROWN", grown=GROWN, gain=GAINS, x=X, factor=K),
+             # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT)
+             If(Flag("init_coherent"), claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K),
+                claim("LINEAR_INIT_FORWARD", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K)))
+DELTA = Let("updates", Sum(GAINS, K),
+            # random part of W @ dx; a random W rotates a shared change into a local one
+            Let("random", Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, Var("share")), DX, K),
+                Do(If(SHARED, Emit("local", Ref("random")), NOTHING),
+                   Acting(Cat(Sum(Var("mu"), Ref("updates"), X),                # dW @ x
+                              If(SHARED, NOTHING, Ref("random")),
+                              Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
+                          init=(1,), grown=(2,), decorrelates=True))))
+PARAM_ACTIVATION = Sum(X, K)        # a fused multiplier scales this use's gradient contribution
 
 def read_fans(op) -> tuple:
-    """(fan_in, fan_out) a use reads (`Graph.fans`, the stored fans as used) with a lookup's fan-in replaced by the one
-    nonzero term its sum has: a one-hot input selects one weight entry per output (claims.LINEAR_LOOKUP), so the rules
-    read the layer as a sum over fan-in 1 of an O(1) input, whether or not the one-hot dim grows."""
-    fi, fo = Graph.fans(op)
-    return (fi * LINEAR_LOOKUP.value("fan_in") if _selects(op) else fi), fo
+    """(fan_in, fan_out) a use reads: `FAN_IN`, `FAN_OUT`."""
+    return semantics.quantity(FAN_IN, op), semantics.quantity(FAN_OUT, op)
 
 
 def summed_side(op) -> tuple:
@@ -33,12 +103,6 @@ def executes_plain_linear(op) -> bool:
     """Whether this primitive use takes the ``torch_ops.linear`` execution branch."""
     return op.kind == Linear.kind and op.attrs.get("kernel") is None and "embedding" not in op.attrs
 
-
-ROUTED_SIGN_COHERENCE = Stated(
-    "routed sign coherence",
-    "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
-    "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
-    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
 
 def spatial(op, ctx) -> dict:
     """A convolution's executed spatial attributes (`torch_ops.convolution`)."""
@@ -54,9 +118,6 @@ class Linear(Primitive):
     affine = True
     output_factor = True
     applies_matrix = True
-
-    claims = ("LINEAR_ZERO_INIT_GROWN", "LINEAR_INIT_COHERENT", "LINEAR_INIT_FORWARD", "LINEAR_LOOKUP",
-              "LINEAR_BACKWARD_RANDOM", "LINEAR_BACKWARD_ALIGNED", "SPARSE_ALIGNED_SUM", "ROUTED_EFFECTIVE_POSITIONS")
 
     builders = ("linear", "conv")
 
@@ -75,13 +136,14 @@ class Linear(Primitive):
     def stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ()
-        if assumptions is not None and _structure(op, assumptions) == Structure.SIGN:
-            update = (TESTED_USE_NONCANCELLATION,) + ((ROUTED_SIGN_COHERENCE,) if "support_over" in op.attrs else ())
-        if op.param.zero_init:
+        if assumptions is not None:
+            update = rules.tested_use_stated(rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op),
+                                             read_fans(op)[0], semantics.condition(READS_M, op))
+        if provenance.zero_at_init(op.param):
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
-        return self.assumes + forward + (SIMPLE_GIA_CHECK,) + update
+        return self.assumes + forward + update
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
@@ -134,64 +196,12 @@ class Linear(Primitive):
                          positions=graph.positions if positions is None else positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name))
 
+    rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
+                                param_activation=PARAM_ACTIVATION)
+    claims = rule_set.claims()
+
     def capture_law(self, op, laws, scales):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        x = xs[0]
-        fi, fo = read_fans(op)
-        k, a = ctx.factor(op), ctx.assumptions
-        if p.sigma is None:
-            # zero init: exactly zero at init; downstream ops see the size it grows to (claims.LINEAR_ZERO_INIT_GROWN)
-            return [term for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))
-                    for term in LINEAR_ZERO_INIT_GROWN.exponent(grown=p.grown, gain=gain, x=x, factor=k)]
-        if rules.init_coherent(op, a):
-            # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT)
-            return LINEAR_INIT_COHERENT.exponent(sigma=p.sigma, fan_in=fi, x=x, factor=k)
-        return LINEAR_INIT_FORWARD.exponent(sigma=p.sigma, fan_in=fi, x=x, factor=k)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        a = ctx.assumptions
-        x, dx = xs[0], dxs[0]
-        mu = p.mu if p else None
-        fi, fo = read_fans(op)
-        k = ctx.factor(op)                                                    # fused multiplier of this use
-        updates = [gain + k for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))]
-        random = rules._sum(p.sigma, rules.propagation_gain(fi, fo, rules.built_share(a, op)), dx, k)   # random part of W @ dx
-        if ctx.channel == rules.Channel.SHARED and random is not None:
-            ctx.emit(rules.Channel.LOCAL, random)    # a random W rotates a shared change into a local one
-            random = None
-        return rules._keep(*(rules._sum(mu, u, x) for u in updates),           # dW @ x
-                           random,
-                           *(rules._sum(p.grown, u, dx) for u in updates))     # grown part of W @ dx: aligned
-
-    def backward(self, op, xs, g, p, factor, a):
-        fi, fo = read_fans(op)
-        structure = _structure(op, a)
-        terms = []
-        if p.sigma is not None:                     # random part: CLT over fan_out (claims.LINEAR_BACKWARD_RANDOM)
-            terms += LINEAR_BACKWARD_RANDOM.exponent(sigma=p.sigma, fan_out=fo, g=g, factor=factor)
-        over = op.attrs.get("support_over")
-        if over not in (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims):
-            over = None                             # not a dim this backward sums over (e.g. a batched group's)
-        if p.grown is not None and (a.gradient_scale == GradientScale.TRAINING or p.sigma is None):
-            # grown part: acts on g like an update acts on x, with the fans swapped
-            if over is not None:
-                # g vanishes outside the active blocks of a routed dim (`Graph.route`): a sum over the active blocks,
-                # each block's rows acting on its own gradient (for Muon's flat structure too: the whole matrix's
-                # spectral bound needs g along its top singular directions, which spread over every block, so a
-                # gradient on k of N blocks overlaps them by (k / N)^1/2 and the bound overcounts by (N / k)^1/2)
-                terms += sparse_grown(op, g, p, factor, a, fi, fo - over.size, over.size, op.attrs["support"])
-            elif structure == Structure.ALIGNED:      # claims.LINEAR_BACKWARD_ALIGNED
-                terms += LINEAR_BACKWARD_ALIGNED.exponent(grown=p.grown, fan_out=fo, g=g, factor=factor)
-            else:
-                terms += [g + factor + p.grown + gain
-                          for gain in rules.update_gains(fo, fi, structure, _backward_positions(op), _rank(op, a))]
-        return [mono_max(terms)]
-
-    def param_activation(self, op, xs, a, factor=ONE):
-        return xs[0] + factor                       # a fused multiplier scales this use's gradient contribution
 
     # ----- structure -----------------------------------------------------------------------------------------------
     def param_roles(self, op):
@@ -202,11 +212,52 @@ class Linear(Primitive):
     def param_transposed(self, op):
         return bool(op.attrs.get("transpose"))
 
-    def homogeneous(self, op):
-        return (0, "param")  # W x: degree one in x and in W
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
+
+    def linear_inputs(self, op):
+        return ("param",) if "embedding" in op.attrs else (0, "param")    # a lookup is linear in the table only
 
     def carried(self, op):
         return ()                           # a new coordinate space
+
+    def dependence(self, op):
+        # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
+        return Dependence()
+
+    def lineage(self, op, ins, sweep):
+        # a use's output is a source named by its parameter (tied uses share it; a zero-init one is the source its
+        # updates build), two uses of a random one one unless `provenance.distinct_uses`. Each entry also reads its
+        # input's norm (E[(w.x)^2 (w'.x)^2] carries E|x|^4): over a fixed summed side all of it, unless one-hot; over a
+        # growing one (a law-of-large-numbers mean square) only the norms the input reads (`lineage.normed`). After the
+        # other orientation it also reads, coordinate by coordinate, the vectors fed to that (W W^T y carries y: the
+        # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side)
+        p, other = op.param, (op.param.name, not op.attrs.get("transpose"))
+        x = provenance.without_sources(sweep.out.parity[op.inputs[0].name], sweep.out.pretrained)
+        grows = provenance.grows(summed_side(op))
+        via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
+        read = [lineage.source(p.name, op.output.dims, via)]
+        if not _selects(op):                # its input's norm (over a growing side, only what that already reads)
+            read.append(lineage.normed(lineage.norms(ins[0]) if grows else ins[0], op.output.dims))
+        if other in sweep.out.transposes[op.inputs[0].name]:
+            read += [lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in sweep.fed[other]]
+        return lineage.merged(read)
+
+    def law(self, op, ins, sweep):
+        # Gaussian: a random matrix's product over a growing side of a steady input (one variance at every position: no
+        # position mixture, no fixed-size input's norm), not through its own transpose (the Z-dot term), and not a
+        # moment of its input; or a one-hot lookup of its Gaussian entries (per entry: two positions holding one token
+        # read one row)
+        p, out = op.param, sweep.out
+        if p.name in out.zero | out.pretrained or op.output.name in out.zdot:
+            return None
+        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)
+        steady = ins[0] is not None and provenance.grows(summed_side(op)) and not moment
+        return "gaussian" if _selects(op) or steady else None
+
+    def coherence_sign(self, op, own):
+        # W0 W0^T is PSD; the own update dW (`Transform.keeps_sign`) reads x . x', its input's producer's rule
+        return None
 
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):
@@ -226,32 +277,39 @@ class Linear(Primitive):
     def init_parity(self, op, xs, sweep):
         p, x = op.param, xs[0]
         src = provenance.source(p.name)
-        if p.zero_init:
+        if p.name in sweep.out.zero:
             return {}
+        transpose = bool(op.attrs.get("transpose"))
+        after = (p.name, not transpose) in sweep.hist          # x passed through the other side
+        key = (p.name, transpose)
+        sweep.fed.setdefault(key, []).append(op.inputs[0])     # every use: `lineage` reads what fed the other side
+        sweep.hist = sweep.hist | {key}
         if provenance.kind_of(p) == "nn":
-            transpose = bool(op.attrs.get("transpose"))
             # Flipping a source flips W x with x (exact). In the limit Z-hat^{Wx} is a leaf of W's Gaussian family,
             # whose law depends on its inputs only through deterministic Gram entries: the own-values flip (key~)
             # of another source fixes every W-leaf and W's own negates them all, so x's ~ keys are reset (`source`)
             y = provenance.par_mul(provenance.without_own(x), src)
-            if (p.name, not transpose) in sweep.hist:          # x passed through the other side: Z-dot term,
-                sweep.out.zdot.append(op.output.name)          # a combination of the vectors fed to it
-                fed = sweep.fed[(p.name, not transpose)]
+            if after:                                          # the Z-dot term, a combination of the vectors fed
+                sweep.out.zdot.append(op.output.name)          # to the other side
+                fed = reduce(provenance.par_merge,
+                             (sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
                 leaf = provenance.par_mul(provenance.without_own(fed), src)
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
-            key = (p.name, transpose)
-            sweep.fed[key] = provenance.par_merge(sweep.fed[key], x) if key in sweep.fed else dict(x)
-            sweep.hist = sweep.hist | {key}
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
             coherent = not provenance.odd_product(src, x)
             reason = f"input shares source {p.name}" if coherent else f"input independent of {p.name}"
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason))
             return {}                                          # an LLN limit is deterministic
-        return provenance.par_mul(x, src)                      # columns times fixed-size inputs
+        y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
+        if not after:
+            return y
+        # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),
+        # through a fixed-size sum whose sign the parities do not follow: mixed
+        return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
 
-    def change_coherence(self, op, trained, assumptions):
-        if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.zero_init:
+    def change_coherence(self, op, trained, assumptions, zero):
+        if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.name in zero:
             return None
         x = op.inputs[0].name
         derived = "built" if trained[x] else "independent"
@@ -269,11 +327,12 @@ class Linear(Primitive):
             if op.param.group_dims:
                 return no_rule(op, "no bound derived: a grouped convolution's output holds its (group, out) dims in "
                                    "one channel axis, which no layout places")
-            if feature_axes(op.inputs[0]) != (-3,) or feature_axes(op.output) != (-3,):
-                return no_rule(op, "no bound derived: no layout places its channels on the axis conv2d reads")
+            channels = (-1 - len(op.attrs["spatial"]["kernel_size"]),)
+            if feature_axes(op.inputs[0]) != channels or feature_axes(op.output) != channels:
+                return no_rule(op, "no bound derived: no layout places its channels on the axis the convolution reads")
         elif any(feature_axes(t) != trailing(t) for t in (op.inputs[0], op.output)):
             return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
-        k, read = abs(ctx.factor(op)), "l1" if _selects(op) else "rms"
+        k, read = factor(ctx, op), "l1" if _selects(op) else "rms"
         x = xs[0].size_in(read)
         return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
 
@@ -324,6 +383,19 @@ class Linear(Primitive):
         fan_in = ctx.numel(summed_side(op))
         return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
 
+    def netsor(self, op, ctx):
+        """A matrix of iid Gaussians (a plain, untransposed, ungrouped use with the Gaussian init law)."""
+        from ..init_law import InitLaw
+        excluded = ((op.attrs.get("transpose"), "a transposed use"), (op.attrs.get("kernel") is not None, "a convolution"),
+                    ("embedding" in op.attrs, "an embedding lookup"), (op.param.group_dims, "a grouped weight"),
+                    (ctx.init_law != InitLaw.GAUSSIAN, f"initialised with the {ctx.init_law.value} law"),
+                    (op.factor is None, "scaled by a factor the engine derives"))
+        for present, why in excluded:
+            if present:
+                return Outside(f"linear {op.output.name!r} is {why}, not a fresh Gaussian matrix")
+        side = summed_side(op)
+        return MatMul(op.param.name, weight_std(op, ctx) * ctx.factor(op), ctx.numel(side), side, op.param.out_dims)
+
     def base_gain(self, op, ctx):
         """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids
         select one column)."""
@@ -342,8 +414,7 @@ class Linear(Primitive):
         ctx, p, x = sc.ctx, op.param, xs[0]
         factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
-        scale = ctx.init_scale(op)
-        stored = 0.0 if scale is None else base_std(op, ctx) * scale
+        stored = stored_std(op, ctx)
 
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
@@ -369,17 +440,6 @@ class Linear(Primitive):
                 e, c = model.fluctuations[name]
                 model.fluctuations[name] = (e + f.exp, c * abs(f.coef))
         return out
-
-
-def sparse_grown(op, g, p, factor, a, fi, block_fo, blocks, active) -> list:
-    """The grown part's backward when the output gradient g (RMS over all coordinates) is supported on ``active`` of
-    ``blocks`` blocks of ``block_fo`` output coordinates each (a routed dim, `Graph.route`): within a block the grown
-    rows act on its own dense gradient like an update with the fans swapped (`rules.update_gains`), and the blocks'
-    contributions add aligned over the active ones only (claims.SPARSE_ALIGNED_SUM): (active + blocks) / 2, not
-    blocks, over g's RMS."""
-    summed = SPARSE_ALIGNED_SUM.exponent(active=active, total=blocks, x=g)
-    gains = rules.update_gains(block_fo, fi, _structure(op, a), _backward_positions(op), _rank(op, a))
-    return [s + p.grown + factor + gain for s in summed for gain in gains]
 
 
 def _selects(op) -> bool:
@@ -408,34 +468,3 @@ def _product(op, model, x, layer: int, name: str):
         if out is not None:
             model.fluctuations[node.name] = out
     return node
-
-
-def _structure(op, a):
-    """Update structure of op's parameter: optimizers can differ per parameter (e.g. HyperP: Muon for hidden
-    matrices, Adam for the head)."""
-    return dict(a.structures).get(op.param.name, a.update_alignment)
-
-
-def _positions(op):
-    """P_eff, the independent positions the weight gradient sums over per step (dilutes sign-like updates): a routed
-    member's parameter sums over the positions selecting it (claims.ROUTED_EFFECTIVE_POSITIONS)."""
-    if "action_positions" in op.attrs:
-        return op.attrs["action_positions"]
-    positions = op.attrs.get("positions", ONE)
-    over = op.attrs.get("support_over")
-    if over is None:
-        return positions
-    return mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(positions=positions, top=op.attrs["support"],
-                                                        members=over.size))
-
-
-def _backward_positions(op):
-    """Declared P_eff for the transposed action."""
-    return op.attrs.get("backward_action_positions", _positions(op))
-
-
-def _rank(op, a):
-    """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan; `USES_RANK`: this use's
-    hard outer-product count, an unconditional bound on the rank of their sum)."""
-    cap = dict(a.update_ranks).get(op.param.name)
-    return op.attrs.get("uses", ONE) if cap == USES_RANK else cap

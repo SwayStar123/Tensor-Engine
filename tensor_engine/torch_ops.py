@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 
 from .activations import torch_functions
+from .primitives.rope import ROPE_BASE
 from .exponents import Mono
 from .graph import CountExpr, Dim, Op, count_value
 from .init_law import InitLaw
@@ -76,18 +77,19 @@ def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: floa
     return out * factor
 
 
-def convolution(x: torch.Tensor, w: torch.Tensor, factor: float, kernel_size: tuple[int, int],
-                stride: tuple[int, int] = (1, 1), padding: tuple[int, int] | str = (0, 0),
-                dilation: tuple[int, int] = (1, 1), groups: int = 1,
-                padding_mode: str = "zeros", pre_padding: tuple[int, int, int, int] | None = None) -> torch.Tensor:
-    """Execute a 2-D convolution whose engine weight has a flattened kernel dimension."""
+def convolution(x: torch.Tensor, w: torch.Tensor, factor: float, kernel_size: tuple[int, ...],
+                stride: int | tuple[int, ...] = 1, padding: int | tuple[int, ...] | str = 0,
+                dilation: int | tuple[int, ...] = 1, groups: int = 1,
+                padding_mode: str = "zeros", pre_padding: tuple[int, ...] | None = None) -> torch.Tensor:
+    """Execute an N-D convolution (N = len(kernel_size)) whose engine weight has a flattened kernel dimension."""
     weight = w.reshape(-1, w.shape[-2], *kernel_size)
     if padding_mode != "zeros":
         if pre_padding is None:
             raise ValueError(f"convolution padding mode {padding_mode!r} requires explicit pre-padding")
         x = F.pad(x, pre_padding, mode=padding_mode)
-        padding = (0, 0)
-    return F.conv2d(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+        padding = 0
+    convolve = getattr(F, f"conv{len(kernel_size)}d")
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
 
 
 class _Embedding(torch.autograd.Function):
@@ -175,6 +177,17 @@ def bias(x: torch.Tensor, b: torch.Tensor, axis: int | None = None) -> torch.Ten
     return x + b.reshape(shape)
 
 
+def indexed_bias(x: torch.Tensor, b: torch.Tensor, index) -> torch.Tensor:
+    """Scores (B, Tq, Tk, *x dims) plus row ``index[q][k]`` of the table ``b`` (rows, *a suffix of the x dims), shared
+    along the other dims; -1 adds nothing."""
+    index = torch.as_tensor(index, dtype=torch.long, device=x.device)
+    if tuple(index.shape) != tuple(x.shape[1:3]):
+        raise ValueError(f"an index table of shape {tuple(index.shape)} for (query, key) extents {tuple(x.shape[1:3])}")
+    rows = torch.cat([b, b.new_zeros((1, *b.shape[1:]))])    # row -1: the zero row
+    shared = (1,) * (x.dim() - 3 - (b.dim() - 1))
+    return x + rows[index].reshape(*index.shape, *shared, *b.shape[1:])
+
+
 def mix_streams(mixing: torch.Tensor, stream: torch.Tensor) -> torch.Tensor:
     """Mix source streams into targets: ``out[..., k, :] = sum_j mixing[..., j, k] * stream[..., j, :]``."""
     lead = mixing.dim() - 2
@@ -204,18 +217,38 @@ def act(x: torch.Tensor, fn: str) -> torch.Tensor:
     return ACTIVATIONS[fn](x)
 
 
+def per_group(x: torch.Tensor, dims: tuple[int, ...], split: tuple[int, int] | None, reduce) -> torch.Tensor:
+    """``reduce(grouped, axes)`` with the ``split`` axis (axis, groups) of ``x`` unflattened into (groups, rest) and
+    ``dims`` shifted to match, the result flattened back (no split: ``reduce(x, dims)``)."""
+    if split is None:
+        return reduce(x, dims)
+    axis, groups = split[0] % x.dim(), split[1]
+    grouped = x.unflatten(axis, (groups, -1))
+    return reduce(grouped, tuple(d + (d >= axis) for d in (d % x.dim() for d in dims))).flatten(axis, axis + 1)
+
+
 def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = None, eps: float = 1e-12,
-         kind: str = "rms", clamp: bool = False, channel_axis: int | None = None) -> torch.Tensor:
+         kind: str = "rms", clamp: bool = False, channel_axis: int | None = None,
+         split: tuple[int, int] | None = None) -> torch.Tensor:
     """Normalise over ``dims``, optionally times a gain along the trailing dims: "rms" (RMSNorm, entries of size 1),
     "layer" (centred first) or "l2" (unit L2 norm, entries of size D^-1/2). ``clamp``: the l2 norm is clamped below at
-    ``eps`` (``F.normalize``) instead of ``eps`` added to its square. ``channel_axis``: BatchNorm, a layer norm over
-    every other axis with its gain along that one."""
+    ``eps`` (``F.normalize``) instead of ``eps`` added to its square. ``channel_axis``: the gain lies along that axis;
+    without ``split``, BatchNorm (a layer norm over every other axis). ``split``: (axis, groups), the entries of that
+    reduced axis in ``groups`` contiguous groups, one statistic each (GroupNorm)."""
     dims = tuple(sorted(axis % x.dim() for axis in dims))
-    if channel_axis is not None:            # BatchNorm: torch's own kernel
+    if channel_axis is not None and split is None:      # BatchNorm: torch's own kernel
         channel = channel_axis % x.dim()
         if kind != "layer" or dims != tuple(k for k in range(x.dim()) if k != channel):
             raise ValueError(f"a channel axis is a layer norm's over every other axis, not a {kind} norm over {dims}")
         return F.batch_norm(x.movedim(channel, 1), None, None, gain, None, True, 0.0, eps).movedim(1, channel)
+    if channel_axis is not None and gain is not None:
+        gain = gain.reshape([gain.numel() if k == channel_axis % x.dim() else 1 for k in range(x.dim())])
+    if split is not None:
+        axis, groups = split[0] % x.dim(), split[1]
+        if axis not in dims or x.shape[axis] % groups:
+            raise ValueError(f"{groups} groups of axis {axis} (size {x.shape[axis]}) of a norm over {dims}")
+        out = per_group(x, dims, split, lambda grouped, axes: norm(grouped, axes, eps=eps, kind=kind, clamp=clamp))
+        return out if gain is None else out * gain
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     if kind == "l2":
@@ -266,14 +299,15 @@ def dropout(x: torch.Tensor, p: float, per_example: bool = False) -> torch.Tenso
     return x * keep / (1 - p)
 
 
-def rope(x: torch.Tensor, lead: int, base: float = 10000.0, inverse: bool = False,
-         position_scale: float = 1) -> torch.Tensor:
+def rope(x: torch.Tensor, lead: int, base: float = ROPE_BASE, inverse: bool = False,
+         position_scale: float = 1, frequencies: torch.Tensor | None = None) -> torch.Tensor:
     """Rotate-half RoPE over the last dim of x (B, T, *heads, d); ``lead`` is the number of dims between
-    T and the last and ``position_scale`` spaces positions uniformly."""
+    T and the last and ``position_scale`` spaces positions uniformly. ``frequencies`` (d/2 of them, e.g. a module's
+    inverse-frequency buffer) replace base^(-2i/d)."""
     T, d = x.shape[1], x.shape[-1]
     if isinstance(d, int) and d % 2:
         raise ValueError(f"rope: rotary feature dimension must be even, got {d}")
-    angles = rope_angles(T, d, base, position_scale, x.dtype, x.device)
+    angles = rope_angles(T, d, base, position_scale, x.dtype, x.device, frequencies)
     cos, sin = angles.cos(), angles.sin()
     shape = (1, T) + (1,) * lead + (d // 2,)
     cos, sin = cos.view(shape), sin.view(shape)
@@ -283,10 +317,11 @@ def rope(x: torch.Tensor, lead: int, base: float = 10000.0, inverse: bool = Fals
     return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
 
 
-def rope_angles(T: int, d: int, base: float = 10000.0, position_scale: float = 1, dtype=torch.float64,
-                device=None) -> torch.Tensor:
+def rope_angles(T: int, d: int, base: float = ROPE_BASE, position_scale: float = 1, dtype=torch.float64,
+                device=None, frequencies: torch.Tensor | None = None) -> torch.Tensor:
     """The rotation angle of each position and feature pair (i, i + d/2), (T, d/2)."""
-    inv = base ** (-torch.arange(0, d, 2, device=device, dtype=dtype) / d)
+    inv = base ** (-torch.arange(0, d, 2, device=device, dtype=dtype) / d) if frequencies is None else \
+        frequencies.to(device=device, dtype=dtype)
     return (torch.arange(T, device=device, dtype=dtype) * position_scale)[:, None] * inv[None]
 
 
@@ -320,6 +355,7 @@ class Context:
     constant: Callable[[Op, str], float] | None = None     # transferred numeric op attribute
     buffer: Callable[[str], torch.Tensor] | None = None     # fixed graph buffer at the current build
     init_law: InitLaw = InitLaw.GAUSSIAN          # how random parameters are drawn (`init_law`)
+    factor_scale: Callable[[Op], Mono] | None = None  # how `factor` grows (`lipschitz.factor`)
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

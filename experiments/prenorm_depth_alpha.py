@@ -47,7 +47,7 @@ class ExternalSetup:
     betas: tuple[float, float]
 
 
-def _ms(x: torch.Tensor) -> float:
+def mean_square(x: torch.Tensor) -> float:
     return float(x.square().mean())
 
 
@@ -84,7 +84,7 @@ def _gain_parameters(model: GraphModel) -> set[str]:
 
 
 def _groups(model: GraphModel, depth: int, alpha: float, arm: str) -> list[dict]:
-    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM)
+    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
     gains = _gain_parameters(model)
     for group in groups:
         if group["name"] in gains:
@@ -124,14 +124,14 @@ def _channel_terms(old_model: GraphModel, model: GraphModel, old_states, new_sta
 
 
 def _kappa_parts(parts: list[torch.Tensor]) -> tuple[float, float]:
-    return _ms(sum(parts)), sum(_ms(part) for part in parts)
+    return mean_square(sum(parts)), sum(mean_square(part) for part in parts)
 
 
 def run_case(n: int, depth: int, alpha: float, arm: str, seed: int, steps: int = 1) -> dict[str, float]:
     if arm not in {"engine", "scaled", "frozen"}:
         raise ValueError(f"unknown gain arm {arm!r}")
     model, x = build_case(alpha, n, depth, seed)
-    optimizer = EngineOptimizer(_groups(model, depth, alpha, arm), betas=(0.9, 0.99))
+    optimizer = EngineOptimizer(_groups(model, depth, alpha, arm))
     result = None
     for _ in range(steps):
         old_model = copy.deepcopy(model)
@@ -150,8 +150,8 @@ def run_case(n: int, depth: int, alpha: float, arm: str, seed: int, steps: int =
             pre_residual = delta - sum(pre) - sum(pre_own)
             post_residual = delta - sum(post) - sum(post_own)
             result = {
-                "pre_kappa": _ms(sum(pre)) / sum(_ms(p) for p in pre),
-                "post_kappa": _ms(sum(post)) / sum(_ms(p) for p in post),
+                "pre_kappa": mean_square(sum(pre)) / sum(mean_square(p) for p in pre),
+                "post_kappa": mean_square(sum(post)) / sum(mean_square(p) for p in post),
                 "residual": max(float(pre_residual.abs().max()), float(post_residual.abs().max())),
             }
     if result is None:
@@ -249,13 +249,13 @@ def _external_setup(
             "ln_f": 0.0,
             "W_out": 1 / (2 * n),
         }
-        groups = param_groups(model, 1.0, c * c / n, optimizer=ADAM)
+        groups = param_groups(model, 1.0, c * c / n, optimizer=ADAM, base_betas=(0.9, 0.99))
         for group in groups:
             base_name = group["name"].rsplit("__", 1)[0]
             group["lr"] = base_rates[base_name]
             group["eps"] = c * c / n if adam_eps is None else adam_eps
     else:
-        groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM)
+        groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
         if adam_eps is not None:
             for group in groups:
                 group["eps"] = adam_eps
@@ -292,7 +292,7 @@ def run_external_case(
         adam_beta2=adam_beta2, rates=rates,
     )
     model, x = setup.model, setup.x
-    optimizer = EngineOptimizer(setup.groups, betas=setup.betas)
+    optimizer = EngineOptimizer(setup.groups)
     old_model = copy.deepcopy(model)
     logits, old_recorded = model(None, inputs={"x": x}, record=True)
     old_states = [value.detach().clone() for value in _states(old_recorded)]
@@ -351,7 +351,7 @@ def print_external_bisection(result) -> None:
         print(f"ARM {name} L=256 pre={channels['pre']:.6g} post={channels['post']:.6g}")
 
 
-def _slope_with_se(depths, values):
+def slope_with_se(depths, values):
     x, y = np.log(depths), np.log(values)
     fit = np.polyfit(x, y, 1)
     residual = y - np.polyval(fit, x)
@@ -386,7 +386,7 @@ def measurement(widths=(64, 128), depths=(16, 32, 64, 128, 256), seeds=3):
                         ))
                     slopes, slope_ses, ratios = {}, {}, {}
                     for channel in ("pre", "post"):
-                        slope, se = _slope_with_se(depths, [row.means[channel] for row in rows])
+                        slope, se = slope_with_se(depths, [row.means[channel] for row in rows])
                         slopes[channel] = slope
                         slope_ses[channel] = se
                         ratios[channel] = (rows[depths.index(128)].means[channel]

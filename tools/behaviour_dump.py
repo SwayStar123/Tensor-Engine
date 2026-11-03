@@ -49,6 +49,7 @@ def derivation() -> str:
     from tensor_engine import rules, sde
     from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                         Sphere)
+    from tensor_engine.update_norms import Clipped
     from tests.derivation_grid import ASSUMPTIONS, FULL_ASSUMPTIONS, GRAPHS, OPTIMIZERS
 
     def show(d):
@@ -94,7 +95,8 @@ def derivation() -> str:
     # the optimizer calculus on its own
     g, fi, fo = Mono.of(gradient=1, width=-1), Mono.of(width=1), Mono.of(width=1, depth=1)
     transforms = {"id": Identity(), "adam": Elementwise(), "lion": Elementwise(damped=False),
-                  "adafactor": Elementwise(power=2), "muon": Orthogonal(), "muon1": Orthogonal("one"),
+                  "adafactor": Clipped(Elementwise(power=2, moment="factored")),
+                  "adam_mini": Elementwise(moment="block"), "muon": Orthogonal(), "muon1": Orthogonal("one"),
                   "sh": Kronecker(0.25, 0.25), "sh2": Kronecker(0.5, 0.5), "shfull": Kronecker(0.25, 0.25, rank="full"),
                   "shblock": Kronecker(0.25, 0.25, block=(Mono.of(block=1), Mono.of(block=1))),
                   "soap": Rotated(True, True), "soapL": Rotated(True, False),
@@ -143,8 +145,8 @@ def _model_cases():
 
 
 def _optimizers():
-    from tensor_engine.calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Kronecker,
-                                        Sphere)
+    from tensor_engine.calculus import ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Kronecker, Sphere
+    from tensor_engine.update_norms import ADAFACTOR
     return {
         "sgd": SGD, "adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "shampoo2": SHAMPOO2,
         "shampoo_asym": Chain(Kronecker(0.5, 0.25), "shampoo_asym"), "soap": SOAP, "adafactor": ADAFACTOR,
@@ -243,7 +245,7 @@ def _load_frozen():
                  for n, r in entry["rules"].items()}
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
         out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
-                                    numeric_scales=scales), rules)
+                                    numeric_scales=scales, derived_with=(("depth",), {})), rules)   # as frozen
     return out
 
 
@@ -399,7 +401,7 @@ def model_section(frozen) -> list[str]:
                 torch.manual_seed(0)
                 try:
                     model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)
-                    groups = param_groups(model, 0.01, 1e-8, optimizer=opt)
+                    groups = param_groups(model, 0.01, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
                 except Exception as e:
                     out.append(f"  model ERROR {type(e).__name__}: {e}")
                     continue
@@ -414,7 +416,12 @@ def model_section(frozen) -> list[str]:
                 if oname == "adam":
                     for name, xs in rec.items():
                         out.append(f"  rec {name} " + " | ".join(_summary(x) for x in xs))
-                    for name, vals in model.predicted_rms(8, with_rho=True).items():
+                    try:
+                        predicted = model.predicted_rms(8, with_rho=True)
+                    except NotImplementedError as e:        # a constant with no rule (correlated operands)
+                        predicted = {}
+                        out.append(f"  rms ERROR {e}")
+                    for name, vals in predicted.items():
                         out.append(f"  rms {name} " + " ".join(f"({_fl(r)},{_fl(p)})" for r, p in vals))
                 try:
                     eopt = EngineOptimizer(groups)
@@ -453,12 +460,13 @@ def _grads(params, step: int):
         p.grad = 0.5 * signal + torch.randn(p.shape, generator=gen)
 
 
-def _engine_groups(cfg):
+def _engine_groups(cfg, betas=(0.9, 0.99)):
     """The matrices updated as ``cfg`` says, the vector by its transform's vector rule."""
     w, w3, b = _params()
-    groups = [{"params": [w], "lr": 0.05, "eps": 1e-8, "out_ndim": 1, **cfg},
-              {"params": [w3], "lr": 0.03, "eps": 1e-8, "out_ndim": 2, **cfg},
-              {"params": [b], "lr": 0.02, "eps": 1e-8, "out_ndim": 1, "transform": cfg["transform"].vectors(),
+    groups = [{"betas": betas, "params": [w], "lr": 0.05, "eps": 1e-8, "out_ndim": 1, **cfg},
+              {"betas": betas, "params": [w3], "lr": 0.03, "eps": 1e-8, "out_ndim": 2, **cfg},
+              {"betas": betas, "params": [b], "lr": 0.02, "eps": 1e-8, "out_ndim": 1,
+               "transform": cfg["transform"].vectors(),
                "sphere": False, "per": "matrix", "step": "raw"}]
     return (w, w3, b), groups
 
@@ -487,9 +495,9 @@ def optimizer_section() -> list[str]:
         "row_out_raw": {"sphere": True, "per": "row", "side": "out", "step": "raw"},
     }
 
-    def run(label, cfg, steps=5, **kwargs):
+    def run(label, cfg, steps=5, betas=(0.9, 0.99), **kwargs):
         torch.manual_seed(0)
-        params, groups = _engine_groups(cfg)
+        params, groups = _engine_groups(cfg, betas)
         try:
             opt = EngineOptimizer(groups, **kwargs)
             for s in range(steps):
@@ -525,9 +533,10 @@ def optimizer_section() -> list[str]:
     ):
         torch.manual_seed(0)
         w, w3, b = _params()
-        groups = [{"params": [w], "lr": 1.0, "eps": 1e-8, "out_ndim": 1, **cfgs[0]},
-                  {"params": [w3], "lr": 0.5, "eps": 1e-8, "out_ndim": 2, **cfgs[1]},
-                  {"params": [b], "lr": 2.0, "eps": 1e-8, "out_ndim": 1, "transform": adam, "sphere": False,
+        groups = [{"betas": (0.9, 0.99), "params": [w], "lr": 1.0, "eps": 1e-8, "out_ndim": 1, **cfgs[0]},
+                  {"betas": (0.9, 0.99), "params": [w3], "lr": 0.5, "eps": 1e-8, "out_ndim": 2, **cfgs[1]},
+                  {"betas": (0.9, 0.99), "params": [b], "lr": 2.0, "eps": 1e-8, "out_ndim": 1, "transform": adam,
+                   "sphere": False,
                    "per": "matrix", "step": "raw"}]
         try:
             opt = EngineOptimizer(groups, lr_free=True, **kwargs)
@@ -560,10 +569,10 @@ def optimizer_section() -> list[str]:
             torch.manual_seed(0)
             w, w3, b = _params()
             transform = transform_named(kind, **{**default_settings, **settings})
-            groups = [{"params": [w], "lr": 0.05, "eps": 1e-8, "transform": transform, "out_ndim": 1},
-                      {"params": [w3], "lr": 0.03, "eps": 1e-6, "transform": transform, "out_ndim": 2},
-                      {"params": [b], "lr": 0.02, "eps": 1e-8, "transform": transform.vectors()}]
-            opt = EngineOptimizer(groups, betas=betas, momentum=None)
+            groups = [{"betas": betas, "params": [w], "lr": 0.05, "eps": 1e-8, "transform": transform, "out_ndim": 1},
+                      {"betas": betas, "params": [w3], "lr": 0.03, "eps": 1e-6, "transform": transform, "out_ndim": 2},
+                      {"betas": betas, "params": [b], "lr": 0.02, "eps": 1e-8, "transform": transform.vectors()}]
+            opt = EngineOptimizer(groups, momentum=None)
             for s in range(5):
                 _grads((w, w3, b), s)
                 opt.step()
@@ -585,8 +594,11 @@ def walk_section() -> list[str]:
     transforms = _transforms()
     for direction, transform in transforms.items():
         f = walk.momentum_filter(transform, (0.9, 0.99))
-        out.append(f"filter {direction} sf=False: {' '.join(_fl(x) for x in f)} "
-                   f"lag={' '.join(_fl(x) for x in walk.lag_correlation(*f))}")
+        rho = f.autocorrelation()
+        tails = [x for tail in f.tails for x in tail]
+        lags = [*rho.taps[1:], *(x for tail in rho.tails for x in tail)]        # rho_0 = 1
+        out.append(f"filter {direction} sf=False: {' '.join(_fl(x) for x in (*f.taps, *tails))} "
+                   f"lag={' '.join(_fl(x) for x in lags)}")
         for shape in ((16, 16), (8, 32)):
             out.append(f"map {direction} {shape}: {' '.join(_fl(x) for x in transform.correlation_map(*shape)(rhos))}")
             for per, side in (("matrix", "in"), ("row", "in"), ("row", "out")):

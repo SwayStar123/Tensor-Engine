@@ -21,12 +21,14 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+from collections.abc import Iterable, Sequence
 from fractions import Fraction
 
 import numpy as np
 import torch
 
-from experiments.prenorm_depth_alpha import BASE_EPS, BASE_LR, _ms, _slope_with_se
+from experiments.normalized_stream_common import D, block_values, forward, stream_states, train_step
+from experiments.prenorm_depth_alpha import BASE_EPS, BASE_LR, mean_square, slope_with_se
 from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -34,7 +36,6 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.torch_ops import normalized_residual
 
-D = torch.float64
 ARMS = ("alpha_half", "depth_independent_rates", "alpha_one")
 
 
@@ -45,17 +46,15 @@ def _derive(arm: str):
     if derivation.issues:
         raise RuntimeError("normalised-stream derivation failed: " + "; ".join(derivation.issues))
     rules = parameterize(derivation, ADAM)
-    expected = {
-        "step": (Mono() if arm != "alpha_one" else Mono.of(depth=-1),
-                 Mono.of(depth=Fraction(-1, 2)) if arm != "alpha_one" else Mono.of(depth=-1),
-                 Mono.of(depth=Fraction(-1, 2), width=-1) if arm != "alpha_one" else Mono.of(width=-1)),
-        "W_a": (Mono.of(width=Fraction(-1, 2)),
-                Mono.of(depth=Fraction(-1, 2), width=-1) if arm != "alpha_one" else Mono.of(width=-1),
-                Mono.of(depth=Fraction(-1, 2), width=-1) if arm != "alpha_one" else Mono.of(depth=-1, width=-1)),
-        "W_b": (Mono.of(width=Fraction(-1, 2)),
-                Mono.of(depth=Fraction(-1, 2), width=-1) if arm != "alpha_one" else Mono.of(width=-1),
-                Mono.of(depth=Fraction(-1, 2), width=-1) if arm != "alpha_one" else Mono.of(depth=-1, width=-1)),
-    }
+    if arm == "alpha_one":
+        step = (Mono.of(depth=-1), Mono.of(depth=-1), Mono.of(width=-1))           # (init, lr, eps)
+        weight = (Mono.of(width=-1), Mono.of(depth=-1, width=-1))                   # (lr, eps)
+    else:
+        half, half_per_width = Mono.of(depth=Fraction(-1, 2)), Mono.of(depth=Fraction(-1, 2), width=-1)
+        step = (Mono(), half, half_per_width)
+        weight = (half_per_width, half_per_width)
+    weight = (Mono.of(width=Fraction(-1, 2)), *weight)
+    expected = {"step": step, "W_a": weight, "W_b": weight}
     for name, (init, lr, eps) in expected.items():
         actual = rules[name]
         assert (actual.init_std, actual.lr, actual.eps) == (init, lr, eps), (
@@ -71,7 +70,7 @@ def build_case(n: int, depth: int, seed: int, arm: str, base_lr: float = BASE_LR
                   {"width": float(n), "depth": float(depth)}, {"stream": 1})
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, shape).to(D)
-    groups = param_groups(model, base_lr, BASE_EPS, optimizer=ADAM)
+    groups = param_groups(model, base_lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
     for group in groups:
         base = group["name"].rsplit("__", 1)[0]
         if base in {"W_e", "W_out"}:
@@ -81,53 +80,34 @@ def build_case(n: int, depth: int, seed: int, arm: str, base_lr: float = BASE_LR
     return model, torch.ones(1, 1, 1, dtype=D), groups, rules
 
 
-def _forward(model, x, *, record=False):
-    (loss,), recorded = model(None, inputs={"x": x}, record=record)
-    return -loss.squeeze(), recorded
-
-
-def _states(recorded):
-    return [recorded["embed_norm"][0], *recorded["res"]]
-
-
-def _block_values(model, layer, value):
-    block, = model.blocks.values()
-    values = {block.stream: value}
-    for op in block.ops:
-        model._run(op, values, layer, None)
-    return {tensor.name: result for tensor, result in values.items()}
-
-
 def _one_step(model, x, optimizer):
     old_model = copy.deepcopy(model)
-    objective, old_recorded = _forward(model, x, record=True)
-    old_states = [state.detach().clone() for state in _states(old_recorded)]
-    optimizer.zero_grad()
-    objective.backward()
-    optimizer.step()
+    old_recorded = train_step(model, x, optimizer, record=True)
+    old_states = [state.detach().clone() for state in stream_states(old_recorded)]
     with torch.no_grad():
-        _, new_recorded = _forward(model, x, record=True)
-        new_states = _states(new_recorded)
+        _, new_recorded = forward(model, x, record=True)
+        new_states = stream_states(new_recorded)
         branch_changes, contributions = [], []
         for layer, state in enumerate(old_states[:-1]):
-            old_values = _block_values(old_model, layer, state)
-            new_values = _block_values(model, layer, state)
-            branch_changes.append((_ms(new_values["branch_norm"] - old_values["branch_norm"])) ** 0.5)
+            old_values = block_values(old_model, layer, state)
+            new_values = block_values(model, layer, state)
+            branch_changes.append((mean_square(new_values["branch_norm"] - old_values["branch_norm"])) ** 0.5)
             contributions.append(new_values["res"] - old_values["res"])
-        coherence = _ms(sum(contributions)) / sum(_ms(z) for z in contributions) / len(contributions)
-    return old_states[-1], new_states[-1], float(np.mean(branch_changes)), coherence
+        coherence = (mean_square(sum(contributions)) / sum(mean_square(z) for z in contributions)
+                     / len(contributions))
+    return old_states, new_states, float(np.mean(branch_changes)), coherence
 
 
 def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, base_lr: float = BASE_LR):
     model, x, groups, _ = build_case(n, depth, seed, arm, base_lr)
     for group in groups:
         group["lr"] *= lr_factor
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
-    initial, after_one, own_change, coherence = _one_step(model, x, optimizer)
-    _, after_two, _, _ = _one_step(model, x, optimizer)
+    optimizer = EngineOptimizer(groups)
+    (*_, initial), (*_, after_one), own_change, coherence = _one_step(model, x, optimizer)
+    _, (*_, after_two), _, _ = _one_step(model, x, optimizer)
     return {
-        "movement_1": _ms(after_one - initial) ** 0.5,
-        "movement_2": _ms(after_two - initial) ** 0.5,
+        "movement_1": mean_square(after_one - initial) ** 0.5,
+        "movement_2": mean_square(after_two - initial) ** 0.5,
         "own_change": own_change,
         # Coherence of blocks' own fixed-input output changes, not propagated contributions to h_L.
         "local_coherence_over_L": coherence,
@@ -152,6 +132,61 @@ def width_limit_movement(depth: int, base_lr: float, seed: int = 0,
     trace = model.train(torch.zeros(1, 1, dtype=torch.long), torch.zeros(1, 1, dtype=torch.long), 1,
                         inputs={"x": x}, loss_grads={"W_out": -torch.ones(1, 1, 1, dtype=D)})
     return trace.movement_rms(("res", depth - 1), 0, 1)
+
+
+def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarray:
+    """Shipped alpha-half path: RMS change of every stream state h_0..h_L after one step, per unit base lr."""
+    model, x, groups, _ = build_case(n, depth, seed, "alpha_half", base_lr)
+    old, new, _, _ = _one_step(model, x, EngineOptimizer(groups))
+    return np.array([mean_square(after - before) ** 0.5 / base_lr for before, after in zip(old, new, strict=True)])
+
+
+def paired_movements(n: int, depth: int, seeds: Iterable[int], base_lrs: Sequence[float]) -> np.ndarray:
+    """First-step movement of h_L, shape (rates, seeds); every seed builds one model per rate, same init."""
+    seeds = list(seeds)
+    return np.array([[movement_profile(n, depth, seed, lr)[-1] * lr for seed in seeds] for lr in base_lrs])
+
+
+def kink_fit(moves: np.ndarray, base_lrs: Sequence[float], small_lr: float = 0.01, resamples: int = 1000,
+             seed: int = 0) -> dict[str, float]:
+    """Fit y_i = (r_i - 1) / (lr_i - lr_0) = k + j (lr_i + lr_0), r_i the ratio of mean movements per unit lr against the
+    first rate (``paired_movements`` rows), by GLS on the seed-bootstrap covariance of y; also the j-free GLS constant k
+    over the rates <= `small_lr`."""
+    lrs = np.asarray(base_lrs, dtype=float)
+
+    def slopes(sample):
+        per_lr = sample.mean(axis=1) / lrs
+        return (per_lr[1:] / per_lr[0] - 1) / (lrs[1:] - lrs[0])
+
+    rng = np.random.default_rng(seed)
+    y = slopes(moves)
+    boot = np.array([slopes(moves[:, rng.integers(0, moves.shape[1], moves.shape[1])]) for _ in range(resamples)])
+
+    def gls(design, rows):
+        weight = np.linalg.inv(np.atleast_2d(np.cov(boot[:, rows], rowvar=False)))
+        covariance = np.linalg.inv(design.T @ weight @ design)
+        return covariance @ design.T @ weight @ y[rows], np.sqrt(np.diag(covariance))
+
+    rows = np.arange(len(y))
+    (k, j), (k_se, j_se) = gls(np.c_[np.ones(len(y)), lrs[1:] + lrs[0]], rows)
+    small = rows[lrs[1:] <= small_lr]
+    (k_small,), (k_small_se,) = gls(np.ones((len(small), 1)), small)
+    return {"k": float(k), "k_se": float(k_se), "j": float(j), "j_se": float(j_se),
+            "k_small": float(k_small), "k_small_se": float(k_small_se)}
+
+
+def inverse_width_fit(widths: Sequence[float], values: Sequence[float], errors: Sequence[float]) -> dict[str, float]:
+    """Weighted least squares values = a + b / width: a, b, their standard errors and the chi^2 (dof = points - 2)."""
+    values = np.asarray(values, dtype=float)
+    design = np.stack([np.ones(len(widths)), 1 / np.asarray(widths, dtype=float)], axis=1)
+    weights = 1 / np.asarray(errors, dtype=float) ** 2
+    covariance = np.linalg.inv(design.T @ (design * weights[:, None]))
+    a, b = covariance @ design.T @ (weights * values)
+    chi2 = float((weights * (values - design @ [a, b]) ** 2).sum())
+    return {"a": float(a), "b": float(b), "a_se": float(covariance[0, 0] ** 0.5),
+            "b_se": float(covariance[1, 1] ** 0.5), "chi2": chi2}
+
+
 
 
 def compare_width_limit(result, seeds: int = 3):
@@ -240,7 +275,7 @@ def measurement(widths=(64, 128), depths=(16, 64, 256), seeds=3, base_lr: float 
                 slope = float(np.polyfit(np.log(depths), np.log(changes), 1)[0])
                 slope_se = float("nan")  # Two depths leave no residual degrees of freedom.
             else:
-                slope, slope_se = _slope_with_se(depths, changes)
+                slope, slope_se = slope_with_se(depths, changes)
             rows.append({"width": n, "arm": arm, "base_lr": base_lr, "rows": arm_rows,
                          "own_slope": slope, "own_slope_se": slope_se,
                          "movement_ratio": arm_rows[-1]["means"]["movement_1"] /
@@ -292,6 +327,50 @@ def bootstrap_fits(rows, *, resamples=2000, seed=0):
             "power_win_fraction": power_wins / resamples}
 
 
+def classify_series(rows, width_ok, *, resamples=2000, seed=0):
+    """Preregistered verdict for one width and base lr (fits, bootstrap fractions, verdict)."""
+    fits = movement_fits([row["depth"] for row in rows], [row["means"]["movement_1"] for row in rows])
+    bootstrap = bootstrap_fits(rows, resamples=resamples, seed=seed)
+    finite = (fits["finite_holdout_error"] <= 0.5 * fits["power_holdout_error"] and
+              fits["finite_limit"] > 0 and width_ok and bootstrap["finite_win_fraction"] >= 0.9)
+    power = (fits["power_holdout_error"] <= 0.5 * fits["finite_holdout_error"] and
+             abs(fits["power_exponent"]) > 0.03 and bootstrap["power_win_fraction"] >= 0.9)
+    verdict = "finite-depth correction" if finite else "genuine depth dependence" if power else "inconclusive"
+    return fits, bootstrap, verdict
+
+
+def inverse_depth_law(depths, means):
+    """The m∞ + C/L law fitted to ``means`` on all depths but the largest, evaluated at ``depths``."""
+    depths = np.asarray(depths, dtype=float)
+    coefficient, limit = np.polyfit(depths[:-1] ** -1.0, np.asarray(means, dtype=float)[:-1], 1)
+    return limit + coefficient / depths
+
+
+def verdict_calibration(depths, means, sds, seeds, *, trials=200, resamples=1000, seed=0, laws=None):
+    """Verdict frequencies on synthetic per-seed data from each null law, matching depths, seed count and noise sd.
+
+    By default each registered law is fitted to ``means`` on all depths but the largest, so it is the null the verdict
+    must recover. ``laws`` maps names to caller-supplied mean curves at ``depths`` instead (e.g.
+    ``{"1/L": inverse_depth_law(depths, means)}``). The width criterion is taken as met (the synthetic series has no
+    width dependence).
+    """
+    depths_array = np.asarray(depths, dtype=float)
+    if laws is None:
+        fits = movement_fits(depths, means)
+        laws = {"finite-depth correction": fits["finite_limit"] + fits["finite_coefficient"] * depths_array ** -0.5,
+                "genuine depth dependence": fits["power_coefficient"] * depths_array ** fits["power_exponent"]}
+    rng = np.random.default_rng(seed)
+    frequencies = {}
+    for truth, law in laws.items():
+        counts = {"finite-depth correction": 0, "genuine depth dependence": 0, "inconclusive": 0}
+        for trial in range(trials):
+            samples = law[:, None] + np.asarray(sds)[:, None] * rng.standard_normal((len(depths), seeds))
+            rows = [_depth_row(depth, {"movement_1": list(values)}) for depth, values in zip(depths, samples)]
+            counts[classify_series(rows, True, resamples=resamples, seed=trial)[2]] += 1
+        frequencies[truth] = {verdict: count / trials for verdict, count in counts.items()}
+    return frequencies
+
+
 def analyse_drift(results, *, resamples=2000, seed=0):
     """Apply the preregistered decision rule to measurement JSON records."""
     series = {}
@@ -330,16 +409,9 @@ def analyse_drift(results, *, resamples=2000, seed=0):
             verdicts.append({**record, "verdict": "inconclusive",
                              "reason": "need at least four depths including a held-out largest depth"})
             continue
-        fits = movement_fits([row["depth"] for row in rows],
-                             [row["means"]["movement_1"] for row in rows])
-        bootstrap = bootstrap_fits(rows, resamples=resamples, seed=seed)
         same_lr_ratios = [ratio for other, ratio in ratios_256_16.items() if other[1] == key[1]]
         width_ok = len(same_lr_ratios) >= 2 and max(same_lr_ratios) - min(same_lr_ratios) < 0.1
-        finite = (fits["finite_holdout_error"] <= 0.5 * fits["power_holdout_error"] and
-                  fits["finite_limit"] > 0 and width_ok and bootstrap["finite_win_fraction"] >= 0.9)
-        power = (fits["power_holdout_error"] <= 0.5 * fits["finite_holdout_error"] and
-                 abs(fits["power_exponent"]) > 0.03 and bootstrap["power_win_fraction"] >= 0.9)
-        verdict = "finite-depth correction" if finite else "genuine depth dependence" if power else "inconclusive"
+        fits, bootstrap, verdict = classify_series(rows, width_ok, resamples=resamples, seed=seed)
         verdicts.append({**record, "rows": rows, "fits": fits, "bootstrap": bootstrap,
                          "width_criterion": width_ok, "verdict": verdict})
     return verdicts
@@ -412,15 +484,19 @@ def print_structured_grid():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--structured", action="store_true", help="check the source's (11)/(12) bounds instead")
     parser.add_argument("--n", type=int, nargs="+", default=[64, 128])
     parser.add_argument("--depths", type=int, nargs="+", default=[16, 64, 256])
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--base-lr", type=float, default=BASE_LR)
-    parser.add_argument("--drift", action="store_true")
-    parser.add_argument("--analyse", type=argparse.FileType("r"), nargs="+")
-    parser.add_argument("--tp-compare", type=argparse.FileType("r"), nargs="+")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--structured", action="store_true", help="check the source's (11)/(12) bounds instead")
+    modes.add_argument("--drift", action="store_true")
+    modes.add_argument("--analyse", type=argparse.FileType("r"), nargs="+")
+    modes.add_argument("--tp-compare", type=argparse.FileType("r"), nargs="+")
+    parser.add_argument("--out", help="with --drift: write the records (per-seed samples) as JSON")
     args = parser.parse_args()
+    if args.out and not args.drift:
+        parser.error("--out needs --drift")
     if args.tp_compare:
         for source in args.tp_compare:
             for result in json.load(source):
@@ -439,6 +515,9 @@ def main():
     if args.drift:
         results = drift_measurement(args.n, args.depths, args.seeds, [args.base_lr])
         print_measurement(results)
+        if args.out:
+            with open(args.out, "w") as sink:
+                json.dump(results, sink)
     else:
         print_measurement(measurement(args.n, args.depths, args.seeds, args.base_lr))
 

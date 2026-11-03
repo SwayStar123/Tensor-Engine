@@ -3,23 +3,26 @@ from __future__ import annotations
 
 import math
 
+from .. import lineage, rulelang
 from ..capture import Law
-from ..claims import ROPE_ROTATION
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import Primitive
+from ..rulelang import DX, G, X, claim, present
+from .base import Dependence, Primitive, own_first, rescaled
 
 
-def rotary(x, inverse: bool = False, position_scale: float = 1):
-    """Torch-level RoPE marker used by models that trace through the engine."""
+ROPE_BASE = 10000.0       # RoPE's conventional frequency base
+
+
+def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = ROPE_BASE, frequencies=None):
+    """Torch-level RoPE marker used by models that trace through the engine; ``frequencies`` is a buffer of inverse
+    frequencies replacing base^(-2i/d) (`torch_ops.rope`)."""
     from ..torch_ops import rope
-    return rope(x, x.dim() - 3, inverse=inverse, position_scale=position_scale)
+    return rope(x, x.dim() - 3, base, inverse, position_scale, frequencies)
 
 
 class Rope(Primitive):
     kind = "rope"
-
-    claims = ("ROPE_ROTATION",)
 
     builders = ("rope",)
 
@@ -31,10 +34,12 @@ class Rope(Primitive):
 
     @staticmethod
     def rope(graph: Graph, x: Tensor, name: str, over: Dim, inverse: bool = False,
-             position_scale: float = 1) -> Tensor:
+             position_scale: float = 1, base: float = ROPE_BASE, buffer: str | None = None,
+             frequencies: tuple[float, ...] | None = None) -> Tensor:
         """Rotary position embedding: rotate pairs of ``over`` (a suffix dim, e.g. head_dim) by
-        position-dependent angles. Orthogonal at every position, so scales, changes and gradients
-        pass through unchanged."""
+        position-dependent angles, at frequencies base^(-2i/d), fixed ``frequencies``, or those of the module's
+        ``buffer`` (loaded at each scale). Orthogonal at every position whatever the frequencies, so scales, changes
+        and gradients pass through unchanged."""
         graph._suffix(x, (over,))
         attrs = {"over": over}
         if x.physical_layout is not None:
@@ -47,6 +52,12 @@ class Rope(Primitive):
             attrs["inverse"] = True
         if position_scale != 1:
             attrs["position_scale"] = position_scale
+        if base != ROPE_BASE:
+            attrs["base"] = base
+        if buffer is not None:
+            attrs["buffer"] = buffer
+        if frequencies is not None:
+            attrs["frequencies"] = frequencies
         return graph._op(Rope.kind, (x,), x.dims, name, **attrs)
 
     def traced(self):
@@ -58,36 +69,37 @@ class Rope(Primitive):
             raise ValueError(f"rope {op.output.name!r}: rotary feature dimension must be even, got {size}")
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Value
+        from ..fx_ops import node_argument
         x = args[0]
         sizes = builder.sizes(node, -1)
         odd = next((size for size in sizes if size % 2), None)
         if odd is not None:
             raise ValueError(f"rope: rotary feature dimension must be even, got {odd}")
-        inverses = builder.literal(node, 1, "inverse", False)
-        if len(set(inverses)) != 1:
-            raise FrontendError(f"rope {node.name}: inverse differs between builds")
-        position_scales = builder.literal(node, 2, "position_scale", 1)
-        if len(set(position_scales)) != 1:
-            raise FrontendError(f"rope {node.name}: position_scale differs between builds")
-        inverse = inverses[0]
-        position_scale = position_scales[0]
-        return Value(builder.g.rope(x.tensor, node.name, x.tensor.dims[-1], inverse=inverse,
-                                    position_scale=position_scale), list(x.axes))
+        if len(x.axes) < 3 or x.axes[1].role != "pos":
+            raise FrontendError(f"rope {node.name}: rotary rotates (batch, position, ..., features), got roles "
+                                f"{[axis.role for axis in x.axes]}")
+        options = {}
+        frequencies = node_argument(node, "frequencies", 4)
+        keys = ((1, "inverse", False), (2, "position_scale", 1), (3, "base", ROPE_BASE))
+        for index, key, default in keys[:2] if frequencies is not None else keys:      # frequencies replace the base
+            values = builder.literal(node, index, key, default)
+            if len(set(values)) != 1:
+                raise FrontendError(f"rope {node.name}: {key} differs between builds")
+            options[key] = values[0]
+        if frequencies is not None:
+            options.update(builder.frequency_options(node, frequencies, sizes))
+        return Value(builder.g.rope(x.tensor, node.name, x.tensor.dims[-1], **options), list(x.axes))
 
     def capture_law(self, op, laws, scales):
         # a rotation that differs per position: a centred law stays centred, a shared mean does not stay shared
         return Law.DIFFUSE if laws[0] is Law.DIFFUSE else Law.UNKNOWN
 
     # ----- theory: a fixed rotation per position, linear and norm-preserving ---------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return ROPE_ROTATION.exponent(x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return [] if dxs[0] is None else ROPE_ROTATION.exponent(x=dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g]
+    rule_set = rulelang.RuleSet(
+        "rope", forward=claim("ROPE_ROTATION", x=X), delta=present("ROPE_ROTATION", x=DX), backward=(G,))
+    claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from .. import rules
@@ -104,8 +116,11 @@ class Rope(Primitive):
                     op, xs, part, p, factor, a)[0]
         return grads, centered
 
-    def homogeneous(self, op):
-        return (0,)  # a rotation
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})  # a rotation
+
+    def linear_inputs(self, op):
+        return (0,)
 
     def coordinate_scale_input(self, op, dims):
         return 0 if op.attrs["over"] not in dims else None
@@ -113,8 +128,14 @@ class Rope(Primitive):
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def dependence(self, op):
+        return Dependence()     # an orthogonal map of its one input at each position
+
+    def lineage(self, op, ins, sweep):
+        return lineage.spread(ins[0], op.output.dims)      # a rotated entry also reads its pair's
+
+    def own_gains(self, op):
+        return own_first("a rotation mixes its coordinate pairs")
 
     def forward_zero(self, op, z, pz):
         return z[0]
@@ -144,10 +165,9 @@ class Rope(Primitive):
     def demand(self, op, step, out):
         # each pair (i, i + d/2) is rotated: a coordinate reads its partner where the angle's sine is not zero
         import torch
-        from ..torch_ops import rope_angles
         shape = step.shapes[0]
         lead = len(shape) - 3
-        angles = rope_angles(shape[1], shape[-1], position_scale=op.attrs.get("position_scale", 1))
+        angles = _angles(op, shape[1], shape[-1], step.ctx)
         cos, sin = (f.reshape(1, shape[1], *[1] * lead, -1) != 0 for f in (angles.cos(), angles.sin()))
         first, second = out.chunk(2, -1)
         return [torch.cat([first & cos | second & sin, first & sin | second & cos], -1)], None
@@ -156,8 +176,8 @@ class Rope(Primitive):
         from .. import torch_ops
         position_axis = op.attrs.get("position_axis", 1)
         value = xs[0].movedim(position_axis, 1)
-        value = torch_ops.rope(value, value.dim() - 3, inverse=op.attrs.get("inverse", False),
-                               position_scale=op.attrs.get("position_scale", 1))
+        value = torch_ops.rope(value, value.dim() - 3, op.attrs.get("base", ROPE_BASE), op.attrs.get("inverse", False),
+                               op.attrs.get("position_scale", 1), _frequencies(op, ctx))
         return value.movedim(1, position_axis)
 
     def predict(self, op, xs, ctx):
@@ -176,3 +196,18 @@ class Rope(Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _frequencies(op, ctx):
+    """The op's recorded frequencies, or its module buffer's at the current scale, if it has either."""
+    import torch
+    if "frequencies" in op.attrs:
+        return torch.tensor(op.attrs["frequencies"], dtype=torch.float64)
+    return ctx.buffer(op.attrs["buffer"]) if "buffer" in op.attrs else None
+
+
+def _angles(op, positions: int, width: int, ctx):
+    """The op's (positions, width / 2) rotation angles (`torch_ops.rope_angles`)."""
+    from ..torch_ops import rope_angles
+    return rope_angles(positions, width, op.attrs.get("base", ROPE_BASE), op.attrs.get("position_scale", 1),
+                       frequencies=_frequencies(op, ctx))

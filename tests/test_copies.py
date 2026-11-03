@@ -14,7 +14,7 @@ from tensor_engine.primitives.add import Add
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
-from tensor_engine.rules import ParamScales
+from tensor_engine.rules import Channel, ParamScales
 from tensor_engine.torch_ops import sinkhorn
 
 from tensor_engine.model_zoo.models import gated_residual, multi_stream
@@ -152,6 +152,9 @@ def test_lerp_copy_indexed_weight_centered_rule(centered_cotangent):
 
 
 def test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps(monkeypatch):
+    """The mean over the n copies of lerp(a, b, w_c) is a (1 - mean w) + b mean w, Theta(1) (an LLN sum of copies,
+    `FeatureReduce.init_parity`; read n^-1/2 as a CLT sum before, with the readout's output): the centered cotangents
+    are n^-1."""
     graph = Graph()
     copies_dim, features = graph.dim("n", width=1), graph.dim("d")
     a = graph.expand(graph.input("a0", features, encoding="dense"), (features, copies_dim), "a")
@@ -171,7 +174,7 @@ def test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps(monk
     monkeypatch.setattr(Lerp, "copy_backward", record)
     assumptions = replace(solve.Assumptions(), gradient_scale=INIT)
     derive_for(graph, ADAM, assumptions, init={"w": Mono.of(width=Fraction(-1, 2))})
-    expected = Mono.of(width=Fraction(-3, 2))
+    expected = Mono.of(width=-1)
     assert seen
     assert seen[0] == [{"n": expected}, {"n": expected}]
 
@@ -416,8 +419,9 @@ def test_copy_deviation_nonconvergence_is_reported(monkeypatch):
 
 def test_stream_change_nonconvergence_is_reported(monkeypatch):
     graph = multi_stream()
+    stream_changes = {"stream": {Channel.PROP: ONE, Channel.PROP_GROWN: ONE}}
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    monkeypatch.setattr(solve, "_propagate", lambda *args: ({}, {}, {"stream": ONE}))
+    monkeypatch.setattr(solve, "_propagate", lambda *args: ({}, {}, stream_changes))
     ctx = solve._sweep_changes(graph, {}, solve.resolve_assumptions(graph, solve.Assumptions()), {}, None, {})[0]
     assert any("stream changes did not reach a fixed point" in issue and "last state:" in issue for issue in ctx.issues)
 

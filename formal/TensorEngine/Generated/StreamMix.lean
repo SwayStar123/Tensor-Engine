@@ -10,8 +10,8 @@ open ProbabilityTheory
 namespace TensorEngine
 
 /-- A weighted sum as executed (mix: y = s sum_i w_i x_i over n terms) satisfies, deterministically, (s sum_i w_i x_i)^2 <= n s^2 sum_i (w_i x_i)^2 (Cauchy-Schwarz), with equality when every term w_i x_i equals one value u (identical copies: the coherent sum, n s u). Exponent reading with n = N^size terms of scale N^(weight + x) (the products' second moments at one scale; exact when weights and values are independent, an upper bound for bounded weights) and s = N^factor: size + weight + x + factor (a law-of-large-numbers sum). An upper bound for every joint law; attained by equal terms.
-    Used by: the mix primitive's forward when the sum is coherent at init (the weights and values share a random source: `provenance`, e.g. streams that start as copies), and the multi-stream residual's branch gradient in training (sum_i c_i g_i over the streams, aligned).
-    Read by (generated): primitives.mix.Mix.forward, primitives.hyper_residual.HyperResidual.backward. -/
+    Used by: the mix primitive's forward when the sum is coherent at init (the weights and values share a random source: `provenance`, e.g. streams that start as copies), the route primitive's forward over a top k read coherent (`Assumptions.coherent_averages`), and the multi-stream residual's branch gradient in training (sum_i c_i g_i over the streams, aligned).
+    Read by (generated): primitives.mix.Mix.forward, primitives.hyper_residual.HyperResidual.backward, primitives.route.Route.forward. -/
 def weighted_sum_coherent_identity : Prop :=
   ∀ (n : ℕ) (s : ℝ) (w x : Fin n → ℝ),
     (s * ∑ i, w i * x i) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ∑ i, (w i * x i) ^ 2) ∧
@@ -170,6 +170,10 @@ def sinkhorn_executed_scaling : Prop :=
   ∀ (N e v k : ℝ), 0 < N →
     (N ^ (e + v)) ^ 2 = (N ^ ((1 : ℝ) * e + (1 : ℝ) * v)) ^ 2 ∧
       (N ^ k)⁻¹ = N ^ ((-1 : ℝ) * k)
+
+/-- Consequence `eps_zero_column_sums_one` of `sinkhorn_executed_identity`, read by the rules. -/
+def sinkhorn_executed_eps_zero_column_sums_one : Prop :=
+  ∀ (n iters : ℕ) (Z : Fin n → Fin n → ℝ) (j : Fin n), ∑ i, Ops.sinkhorn iters 0 Z i j = 1
 
 /-- A change D of weights acting on values X splits exactly into its action on the values' deviation and its sums times the mean: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) + (sum_j D_jk) m_r for every m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values equal along it, and the change moves the output only through the values' deviation from their mean. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + deviation (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`).
     Used by: the change of a weighted sum (`mix`, the multi-stream residual's mixing) when the values are copies plus a deviation: the weights' change acts on the deviation, and on the mean only through its sums.

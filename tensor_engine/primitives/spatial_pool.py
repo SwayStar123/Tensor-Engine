@@ -1,9 +1,9 @@
 """Fixed-count spatial pooling: scale-preserving, with nonlinear max provenance."""
 import math
 
-from .. import provenance, rules
+from .. import provenance, rulelang
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
-from .base import passes
+from .base import Dependence, Primitive, passes
 from .reshape import Reshape
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
@@ -89,7 +89,8 @@ class SpatialPool(Reshape):
     tp_layout_transform = True
     builders = ("spatial_pool",)
 
-    claims = ()
+    claims = ()                             # no reshape claim: a pool is not a regrouping
+    lineage = Primitive.lineage             # channel by channel over positions (untracked), not a regrouping
 
     def output_layout(self, op):
         """Pooling changes physical extents; its builder does not establish the output layout."""
@@ -111,14 +112,10 @@ class SpatialPool(Reshape):
     def keeps_entries(self, op):
         return False
 
-    def forward(self, op, xs, p, ctx):
-        return [xs[0]]
+    def dependence(self, op):
+        return Dependence()     # its moments are not predicted (`predict` raises); a mean over a fixed window
 
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._keep(dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g]
+    rule_set = rulelang.identity("spatial_pool")
 
     def invariance(self, op, out, copies):
         return [passes(out)]
@@ -133,12 +130,12 @@ class SpatialPool(Reshape):
         if feature_axes(op.inputs[0]) != (1 - len(op.attrs["input_shape"]),):
             return no_rule(op, "no bound derived: no layout places its input's channels on the axis it pools")
         config, x = op.attrs["spatial_pool"], xs[0]
-        window = x.numel if config["kind"].startswith("adaptive") else math.prod(_pair(config["kernel_size"]))
+        window = x.numel if config["kind"].startswith("adaptive") else const(math.prod(_pair(config["kernel_size"])))
         if "max" in config["kind"]:
             # per channel |max_j u_j - max_j v_j| <= max_j |u_j - v_j| over the m window positions, and
             # sum_c max_j u_jc^2 is at most min(m, C) times a position's sum of squares (adaptive: m unknown, C)
-            spread = math.sqrt(min(window, x.numel))
-            return OpBound(("rms",), (const(spread),), least(spread * x.size_in("rms"), x.size_in("max")),
+            spread = least(window, x.numel) ** 0.5
+            return OpBound(("rms",), (spread,), least(spread * x.size_in("rms"), x.size_in("max")),
                            also={"max": x.size_in("max")})
         # an average: nonnegative weights over the window's positions summing to at most 1 (padding counts as zero),
         # a convex combination of slots in every per-slot norm; a divisor override d: weights summing to m / d

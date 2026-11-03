@@ -233,7 +233,7 @@ None named in the source (no repository URL). The paper cites the Tensor Program
 
 ### 9b. Discrepancies between this paper and our files
 
-There is no `docs/research/` note for this paper and `tests/references.py` does not record TP VI (grep). Cross-checks against files that cite it:
+There is no `docs/research/` note for this paper and `tests/references.py` records TP VI's branch multiplier and update coherence (`DEPTH_COHERENCE_CLAIMS["DEPTH_MUP", ...]`). Cross-checks against files that cite it:
 - `docs/research/completep.md:108-109` ("`depth_alpha ∈ [1/2, 1]` (α). α=1 is CompleteP; α=1/2 is Depth-μP") — consistent with Claim 7.3 (faithful iff α∈[½,1] when stable+nontrivial) [tex: main.tex:669]. `docs/research/completep.md:101-105` (hidden-weight update $\Delta W=\Theta(L^{\alpha-1})$, block output change $\Theta(L^{-1})$) matches the paper's α+γ=1 ⇒ Adam LR exponent $-\gamma=\alpha-1$ and per-block update Θ(1/L) [tex: main.tex:157, 170]. Note: `completep.md` says "α < 1: every block becomes asymptotically linear in its own parameters; α=1 keeps all orders"; paper's Claim 7.6 (layerwise linearization iff α∈[½,1)) agrees [tex: main.tex:708-710]. The paper additionally says this is *not* detrimental for block depth 1 [tex: main.tex:762] and that α=1 (the ODE case) loses feature diversity (κ=0) and shows LR shift in experiments [tex: main.tex:947]; CLAUDE.md's open question "Depth α: CompleteP (only α=1 transfers) vs Complete(d)P (α=½ also works)" is therefore a direct conflict with TP VI's *block-depth-1, MS* result (α=½ transfers, α=1 shifts), while TP VI's own block-depth-2 section says no (global LR, multiplier) parametrization robustly transfers for transformer-like blocks [tex: main.tex:855-857]. These are different settings (block depth, MS, nonlinearity, pre/post-nonlin), which the engine docs do not currently distinguish.
 - `docs/research/completep.md:110` assumption list ("Residual block depth is fixed (each F_ℓ is a bounded-depth network)", "Pre-LN transformer; normalization inside branches") does not mention TP VI's result that with block depth ≥2 the $L^{-1/2}$ rule is "defective" because within-block ΔW interaction becomes additive [tex: main.tex:808-816]. Similarly `docs/research/hyperp.md:18, 75, 150, 188` rely on "Depth-μP (residual multiplier $1/\sqrt{2d}$, LR ∼ $1/\sqrt d$)" for transformers; TP VI's own transformer experiment found $1/\sqrt L$ LR scaling only at the *end* of training and Θ(1) mid-training [tex: main.tex:1009] and says no parametrization of (LR, multiplier) is robust at block depth 2 [tex: main.tex:855].
 - `docs/research/function_space_lr.md:126` ("Depth-μP's 1/√L branch multiplier with Adam's 1/√L LR") — consistent with Table 1 (Adam η/√depth) [tex: main.tex:133].
@@ -251,4 +251,11 @@ Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines
 ```tex
 & Branch Multiplier & Learning Rate \\ % [main:125]
 Depth-$\mu$P (SGD) & {\color{Maroon} $a/\sqrt{\textrm{depth}}$} & {\color{Maroon} $\eta$} \\ % [main:131]
+```
+
+`tp6/main.tex`:
+
+```tex
+\item During training, the contribution of the update of each residual block is $\Theta(1/L)$ due to the combining effect of the learning rate and multiplier. The contributions of the updates are highly correlated, so they sum up to $\Theta(1)$. % [main:157]
+$\forall W, W' \in \calW\cup \calW^\top, Wy\in \calV_W, W'z\in \calV_{W'}$, $\hatket{Wy}$ and $\hatket{W'z}$ are independent if $W\neq W'$. % [main:365]
 ```

@@ -7,7 +7,9 @@ hidden matrix, written as the program of the claims (`Programs.AdamMlp` / `Progr
   * `SingleInputMlp(act)`: the network trained on the single input x0 = (1, 0), for act = tanh or relu: its row
     trajectory (`steps`), program (`prog`), executed program at width n (`run_exec`), forward pass (`net`), the
     shipped optimizer's run (`train`), and the two checks that compare them
-    (`check_executed_program_is_the_shipped_run`, `check_engine_rules_are_this_network`).
+    (`check_executed_program_is_the_shipped_run`, `check_engine_rules_are_this_network`);
+  * `check_limit`: executed program moments against a Monte Carlo of the ideal program (tests/test_claims_norm_adam.py,
+    tests/test_claims_attention_adam.py).
 The batch network (tests/test_claims_adam_batch.py) has its own trajectory and program and reuses the first group.
 """
 from __future__ import annotations
@@ -21,6 +23,8 @@ from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import mlp
+
+from .tp_helpers import _limit_m
 
 D = torch.float64
 ETA, EPS0, BETAS, T = 0.5, 0.3, (0.9, 0.99), 2
@@ -73,6 +77,71 @@ def groups(n):
     (eta, eps0/n)."""
     return [{"lr": ETA, "eps": EPS0 / n}, {"lr": ETA / math.sqrt(n), "eps": EPS0 / (n * math.sqrt(n))},
             {"lr": ETA, "eps": EPS0 / n}]
+
+
+def run_program(prog, n, gen, shared=(0,)):
+    """The executed program at width n: the G-vars of the uses of the ``shared`` matrices by `torch_ops.linear` (factor
+    1/sqrt(n), transposed uses) and those of the other instructions (own matrix, input 1: row sums / sqrt(n) of an
+    iid N(0, 1) matrix, i.e. iid N(0, 1)) sampled directly, moments = row averages; returns (G-vars, moments, the
+    shared matrices)."""
+    mat, tr, sig, inputs, moments = prog
+    Ws, g, m = {a: torch.randn(n, n, generator=gen, dtype=D) for a in shared}, [], []
+    for k in range(len(mat)):
+        val = moments(g, m, k, torch)
+        m.append(0.0 if val is None else float(val.mean()))
+        if mat[k] in Ws:
+            g.append(torch_ops.linear(inputs(g, m, k, n, torch), Ws[mat[k]], 1, 1, factor=1 / math.sqrt(n),
+                                      transpose=tr[k]))
+        else:
+            g.append(torch.randn(n, generator=gen, dtype=D))
+    return g, m, [Ws[a] for a in shared]
+
+
+def mc_limit(make_prog, idx, keys, seeds, samples):
+    """The ideal program's limit moments of `keys` (moment index `idx(key)`) by Monte Carlo (`_limit_m`, outer
+    functions as averages over the limit samples), averaged over independent seeds; returns (mean, s.e.)."""
+    v = np.array([[m[idx(k)] for k in keys]
+                  for m in (_limit_m(make_prog(), samples=samples, seed=s)[3] for s in range(seeds))])
+    return v.mean(axis=0), v.std(axis=0, ddof=1) / math.sqrt(seeds)
+
+
+def check_limit(make_prog, make_mutated, idx, keys, zero_keys, samples, seeds_lim, seeds_exec, shared=(0,)):
+    """Executed moments at n = 128 and 2048 against the Monte Carlo limit: the RMS gap shrinks with the width, the
+    n = 2048 means lie within z = 4 combined standard errors (both measured here) of the limit on the discriminating
+    `keys`, and on `zero_keys` (limit exactly 0) both the executed means and the Monte Carlo are within that bound of 0.
+    ``make_prog()`` builds a fresh program (its closures may cache per run), ``make_mutated()`` a wrong one whose limit
+    the caller must reject. Returns (mean, limit, mutated limit, bound) on `keys`."""
+    lim, se = mc_limit(make_prog, idx, keys + zero_keys, seeds_lim, samples)
+    mut, _ = mc_limit(make_mutated, idx, keys, max(2, seeds_lim // 2), samples)
+    vals = {n: np.array([[m[idx(k)] for k in keys + zero_keys]
+                         for m in (run_program(make_prog(), n, torch.Generator().manual_seed(1000 * n + s),
+                                               shared=shared)[1] for s in range(reps))])
+            for n, reps in ((128, seeds_exec // 2), (2048, seeds_exec))}
+    rms = {n: np.sqrt(((v - lim) ** 2).mean(axis=0)) for n, v in vals.items()}
+    assert np.all(rms[2048] < rms[128]), rms                          # the gap shrinks with the width
+    bound = 4 * np.sqrt(se ** 2 + vals[2048].var(axis=0, ddof=1) / len(vals[2048]))
+    mean = vals[2048].mean(axis=0)
+    k = len(keys)
+    assert np.all(np.abs(lim[:k]) > 2 * bound[:k]), (lim, bound)     # the keys discriminate
+    assert np.all(np.abs(mean[:k] - lim[:k]) < bound[:k]), (mean, lim, bound)
+    assert np.all(np.abs(mean[k:]) < bound[k:]) and np.all(np.abs(lim[k:]) < bound[k:]), (mean, lim, bound)
+    return mean[:k], lim[:k], mut, bound[:k]
+
+
+def check_concentration(draw, widths, seeds, control):
+    """Width concentration of the shipped runs. ``draw(n, seed)`` returns the statistics (outputs) of one run at width n,
+    ``control(n, seed)`` one that does not concentrate (a single hidden coordinate). Null: the spread across seeds does
+    not depend on the width (log-log slope 0). With s seeds the s.e. of one log std is 1/sqrt(2(s - 1)), so the slope
+    over `widths` has s.e. ~ 0.09 at 3 widths a factor 4 apart and 16 seeds; the claim (spread ~ n^(-1/2)) is rejected
+    above -0.25 (2.7 s.e. from both the null and -1/2). The control must stay above it."""
+    def slopes(fn):
+        stds = np.array([np.std([fn(n, s) for s in range(seeds)], axis=0, ddof=1) for n in widths])
+        return stds, np.polyfit(np.log(widths), np.log(stds), 1)[0]
+    stds, slope = slopes(draw)
+    assert np.all(slope < -0.25), (stds, slope)
+    stds_c, slope_c = slopes(control)
+    assert np.all(slope_c > -0.25), (stds_c, slope_c)
+    return stds
 
 
 def f_instr(t):
@@ -195,8 +264,7 @@ class SingleInputMlp:
     def train(self, U, W, v, group_list):
         """T steps of the shipped optimizer; returns the outputs f_0..f_T, the first layers h1_0..h1_T and v_0..v_T."""
         params = [p.clone().requires_grad_(True) for p in (U, W, v)]
-        opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(group_list, params)],
-                              betas=BETAS)
+        opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS) for g, p in zip(group_list, params)])
         fs, h1s, vs = [], [], []
         for t in range(T + 1):
             h1, f = self.net(*params)
@@ -247,7 +315,7 @@ class SingleInputMlp:
         engine_groups = [{"params": [params[i]], "lr": ETA * val(rules[name].lr, n),
                           "eps": EPS0 * val(rules[name].eps, n)}
                          for i, name in enumerate(("W_in", "W_h1", "W_out"))]
-        opt = EngineOptimizer([dict(g, direction="adam") for g in engine_groups], betas=BETAS)
+        opt = EngineOptimizer([dict(g, direction="adam", betas=BETAS) for g in engine_groups])
         x0 = torch.tensor([1.0, 0.0], dtype=D)
         for t in range(T + 1):
             f = torch_ops.linear(act(torch_ops.linear(act(torch_ops.linear(x0, params[0], 1, 1)),
