@@ -197,4 +197,180 @@ theorem row_ledger (hA : ApproxBound) {s : ℝ} (hs : s ≠ 0) :
     simp only [p1, ← mul_assoc]
     linarith
 
+/-! ### The smoothings against their mixture forms -/
+
+/-- |E g(μ + √v Z) − E φ(μ + √v Z)| ≤ δ for bounded continuous g, φ within δ. -/
+lemma smooth_gap {g φ : ℝ → ℝ} (hg : Continuous g) (hφ : Continuous φ) {B : ℝ} (hgB : ∀ x, |g x| ≤ B)
+    (hφB : ∀ x, |φ x| ≤ B) (hb : ∀ x, |g x - φ x| ≤ tol) (μ v : ℝ) :
+    |∫ z, g (μ + Real.sqrt v * z) ∂γ - ∫ z, φ (μ + Real.sqrt v * z) ∂γ| ≤ tol := by
+  rw [← integral_sub (integrable_bounded (Continuous.aestronglyMeasurable (by fun_prop)) fun z => hgB _)
+    (integrable_bounded (Continuous.aestronglyMeasurable (by fun_prop)) fun z => hφB _)]
+  have h := norm_integral_le_of_norm_le_const (μ := γ) (f := fun z => g (μ + Real.sqrt v * z) -
+    φ (μ + Real.sqrt v * z)) (C := tol) (ae_of_all _ fun z => by simpa only [Real.norm_eq_abs] using hb _)
+  simpa only [Real.norm_eq_abs, probReal_univ, mul_one] using h
+
+lemma abs_phiT_le (hA : ApproxBound) (x : ℝ) : |phiT x| ≤ 1 + tol := abs_le_of_close (abs_tanh_le_one x) (hA x).1
+
+lemma mS_gap (hA : ApproxBound) (μ : ℝ) {v : ℝ} (hv : 0 ≤ v) : |mS μ v - mixM μ v| ≤ tol := by
+  rw [← (conv_identities μ v hv).1]
+  exact smooth_gap continuous_tanh continuous_phiT (fun x => by linarith [abs_tanh_le_one x, tol_nonneg])
+    (abs_phiT_le hA) (fun x => (hA x).1) μ v
+
+lemma kS_gap (hA : ApproxBound) (μ : ℝ) {v : ℝ} (hv : 0 ≤ v) : |kS μ v - mixG μ v| ≤ tol := by
+  rw [← (conv_identities μ v hv).2]
+  exact smooth_gap continuous_d continuous_dT (fun x => by linarith [abs_d_le x, tol_nonneg])
+    (abs_dT_le' hA) (fun x => (hA x).2) μ v
+
+attribute [local fun_prop] continuous_erf
+
+/-! ### The erf-mixture second column (`colXProg`; params s, p, bb, c, qq, f, rho, s11, tau, eps; D is unused) -/
+
+/-- ω = S₁₁ − ϱ²/β at raw parameters. -/
+def rawOmega (bb rho s11 : ℝ) : ℝ := s11 - rho ^ 2 / bb
+
+/-- u₁ = u + s d(u) √β y. -/
+def colU1 (s bb u y : ℝ) : ℝ := u + s * d u * (Real.sqrt bb * y)
+
+/-- The conditional mean u₁ + α d(u₁)((κ₀ + sϱ) tanh u + κ₁ tanh u₁ + (ϱ/β)√β y) of u₂ given (u, y). -/
+def colMean (s p bb c qq f rho tau eps u y : ℝ) : ℝ :=
+  colU1 s bb u y + s * (1 - f) * d (colU1 s bb u y) *
+    (((tau - c * (eps / Real.sqrt (rawV0 p c qq))) / p + s * rho) * Real.tanh u +
+      eps / Real.sqrt (rawV0 p c qq) * Real.tanh (colU1 s bb u y) + rho / bb * (Real.sqrt bb * y))
+
+/-- Its scale α d(u₁) √ω in N. -/
+def colScale (s bb f rho s11 u y : ℝ) : ℝ := s * (1 - f) * d (colU1 s bb u y) * Real.sqrt (rawOmega bb rho s11)
+
+/-- The integrand of k̃₀: tanh u · M(m_c, j_c²). -/
+def colK0Int (s p bb c qq f rho s11 tau eps u y : ℝ) : ℝ :=
+  Real.tanh u * mixM (colMean s p bb c qq f rho tau eps u y) (colScale s bb f rho s11 u y ^ 2)
+
+/-- The integrand of k̃_h: tanh u₁ · M. -/
+def colKhInt (s p bb c qq f rho s11 tau eps u y : ℝ) : ℝ :=
+  Real.tanh (colU1 s bb u y) * mixM (colMean s p bb c qq f rho tau eps u y) (colScale s bb f rho s11 u y ^ 2)
+
+/-- The integrand of m̃_B: √β y · M. -/
+def colMBInt (s p bb c qq f rho s11 tau eps u y : ℝ) : ℝ :=
+  Real.sqrt bb * y * mixM (colMean s p bb c qq f rho tau eps u y) (colScale s bb f rho s11 u y ^ 2)
+
+/-- The integrand of m̃_N: j_c · G(m_c, j_c²). -/
+def colMNInt (s p bb c qq f rho s11 tau eps u y : ℝ) : ℝ :=
+  colScale s bb f rho s11 u y * mixG (colMean s p bb c qq f rho tau eps u y) (colScale s bb f rho s11 u y ^ 2)
+
+/-- The integrand of 1 − Q̃₂: G. -/
+def colGInt (s p bb c qq f rho s11 tau eps u y : ℝ) : ℝ :=
+  mixG (colMean s p bb c qq f rho tau eps u y) (colScale s bb f rho s11 u y ^ 2)
+
+lemma colU1_eq (s : ℝ) (w : ℝ × ℝ) : colU1 s beta w.1 w.2 = u s w := rfl
+
+lemma colMean_eq (s : ℝ) (w : ℝ × ℝ) :
+    colMean s q beta (C s) (Q s) (F s) (rho s) (tau s) (epsE s) w.1 w.2 = mc s w := by
+  simp only [colMean, colU1_eq, rawV0, mc, Mc, X, kappa0, kappa1, disp2, sigmaSq]
+
+lemma colScale_eq (s : ℝ) (w : ℝ × ℝ) : colScale s beta (F s) (rho s) (S11 s) w.1 w.2 = jc s w := by
+  simp only [colScale, colU1_eq, rawOmega, jc, disp2, omega]
+
+attribute [local fun_prop] continuous_u continuous_X
+
+lemma continuous_mc (s : ℝ) : Continuous (mc s) := by
+  unfold mc Mc
+  fun_prop
+
+lemma continuous_jc (s : ℝ) : Continuous (jc s) := by
+  unfold jc
+  fun_prop
+
+attribute [local fun_prop] continuous_mc continuous_jc
+
+lemma measurable_mixM_c (s : ℝ) : Measurable fun w => mixM (mc s w) (jc s w ^ 2) := by
+  unfold mixM mixR
+  fun_prop
+
+lemma measurable_mixG_c (s : ℝ) : Measurable fun w => mixG (mc s w) (jc s w ^ 2) := by
+  unfold mixG mixGj mixR
+  fun_prop
+
+/-- A weighted column gap: |∫ ω (m − M)| ≤ tol E|ω| for m = mS or kS against its mixture form at (m_c, j_c²). -/
+lemma column_gap {ω : ℝ × ℝ → ℝ} (hωc : Continuous ω) (hω : Integrable ω columnLaw) {m M : ℝ → ℝ → ℝ}
+    (hf : Integrable (fun w => ω w * m (mc s w) (jc s w ^ 2)) columnLaw)
+    (hM : Measurable fun w => M (mc s w) (jc s w ^ 2)) (hb : ∀ μ v, 0 ≤ v → |m μ v - M μ v| ≤ tol) :
+    |∫ w, ω w * m (mc s w) (jc s w ^ 2) ∂columnLaw - ∫ w, ω w * M (mc s w) (jc s w ^ 2) ∂columnLaw| ≤
+      tol * ∫ w, |ω w| ∂columnLaw := by
+  rw [← integral_const_mul]
+  refine integral_gap hf (hωc.measurable.mul hM).aestronglyMeasurable (hω.abs.const_mul tol) fun w => ?_
+  rw [← mul_sub, abs_mul, mul_comm]
+  exact mul_le_mul_of_nonneg_right (hb _ _ (sq_nonneg _)) (abs_nonneg _)
+
+lemma integral_abs_tanh_fst : ∫ w : ℝ × ℝ, |Real.tanh w.1| ∂columnLaw ≤ Real.sqrt q := by
+  rw [integral_fun_fst (μ := γ) (ν := γ) (fun x => |Real.tanh x|)]
+  simpa only [probReal_univ, one_smul] using mean_abs_tanh_le
+
+lemma integral_abs_X (s : ℝ) : ∫ w, |X s w| ∂columnLaw ≤ Real.sqrt (Q s) := by
+  have hm : MemLp (X s) 2 columnLaw :=
+    MemLp.of_bound (continuous_X s).aestronglyMeasurable 1 (ae_of_all _ fun w => (Real.abs_tanh_lt_one _).le)
+  exact Real.le_sqrt_of_sq_le (mean_abs_sq_le hm)
+
+lemma integral_abs_B : ∫ w : ℝ × ℝ, |Real.sqrt beta * w.2| ∂columnLaw ≤ Real.sqrt beta := by
+  rw [integral_fun_snd (μ := γ) (ν := γ) (fun z => |Real.sqrt beta * z|)]
+  simp only [probReal_univ, one_smul, abs_mul, abs_of_nonneg sqrt_beta_bounds.1]
+  rw [integral_const_mul]
+  exact mul_le_of_le_one_right sqrt_beta_bounds.1 gaussian_abs_le_one
+
+lemma integral_d_u (s : ℝ) : ∫ w, d (u s w) ∂columnLaw = 1 - Q s := by
+  have hi : Integrable (fun w => X s w ^ 2) columnLaw := integrable_tanh_sq (continuous_u s).measurable
+  rw [integral_congr_ae (ae_of_all _ fun w => show d (u s w) = 1 - X s w ^ 2 from rfl),
+    integral_sub (integrable_const 1) hi]
+  simp [Q]
+
+lemma integral_abs_jc (s : ℝ) : ∫ w, |jc s w| ∂columnLaw = |disp2 s| * Real.sqrt (omega s) * (1 - Q s) := by
+  rw [integral_congr_ae (ae_of_all _ fun w => show |jc s w| = |disp2 s| * Real.sqrt (omega s) * d (u s w) by
+      rw [jc, abs_mul, abs_mul, abs_of_nonneg (d_bounds _).1, abs_of_nonneg (Real.sqrt_nonneg _)]
+      ring),
+    integral_const_mul, integral_d_u]
+
+lemma abs_jc_le (s : ℝ) (w : ℝ × ℝ) : |jc s w| ≤ |disp2 s| * Real.sqrt (omega s) := by
+  rw [jc, abs_mul, abs_mul, abs_of_nonneg (d_bounds _).1, abs_of_nonneg (Real.sqrt_nonneg _)]
+  exact mul_le_mul_of_nonneg_right (mul_le_of_le_one_right (abs_nonneg _) (d_bounds _).2) (Real.sqrt_nonneg _)
+
+/-- **The second-column ledger (P5e (43))**: k₀, k_h, m_B, m_N, Q₂ against the mixture integrands at the true upstream
+    moments, with the allowances of `two_step.second_col_vals`. -/
+theorem column_ledger (hA : ApproxBound) (s : ℝ) :
+    |k0 s - ∫ w, colK0Int s q beta (C s) (Q s) (F s) (rho s) (S11 s) (tau s) (epsE s) w.1 w.2 ∂columnLaw| ≤
+        tol * Real.sqrt q ∧
+      |kh s - ∫ w, colKhInt s q beta (C s) (Q s) (F s) (rho s) (S11 s) (tau s) (epsE s) w.1 w.2 ∂columnLaw| ≤
+        tol * Real.sqrt (Q s) ∧
+      |mB s - ∫ w, colMBInt s q beta (C s) (Q s) (F s) (rho s) (S11 s) (tau s) (epsE s) w.1 w.2 ∂columnLaw| ≤
+        tol * Real.sqrt beta ∧
+      |mN s - ∫ w, colMNInt s q beta (C s) (Q s) (F s) (rho s) (S11 s) (tau s) (epsE s) w.1 w.2 ∂columnLaw| ≤
+        tol * |disp2 s| * Real.sqrt (omega s) * (1 - Q s) ∧
+      |Q2 s - (1 - ∫ w, colGInt s q beta (C s) (Q s) (F s) (rho s) (S11 s) (tau s) (epsE s) w.1 w.2 ∂columnLaw)| ≤
+        tol := by
+  have ht := tol_nonneg
+  have hmS := mS_gap hA
+  have hkS := kS_gap hA
+  simp only [colK0Int, colKhInt, colMBInt, colMNInt, colGInt, colMean_eq, colScale_eq, colU1_eq]
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · rw [k0_eq]
+    exact (column_gap (by fun_prop) integrable_tanh_fst
+      (integrable_column3_reduce integrable_tanh_fst continuous_tanh abs_tanh_le_one s) (measurable_mixM_c s)
+      hmS).trans (mul_le_mul_of_nonneg_left integral_abs_tanh_fst ht)
+  · rw [kh_eq]
+    exact (column_gap (continuous_X s) (integrable_X s)
+      (integrable_column3_reduce (integrable_X s) continuous_tanh abs_tanh_le_one s) (measurable_mixM_c s)
+      hmS).trans (mul_le_mul_of_nonneg_left (integral_abs_X s) ht)
+  · rw [mB_eq]
+    exact (column_gap (by fun_prop) integrable_B
+      (integrable_column3_reduce integrable_B continuous_tanh abs_tanh_le_one s) (measurable_mixM_c s)
+      hmS).trans (mul_le_mul_of_nonneg_left integral_abs_B ht)
+  · rw [mN_eq]
+    have hjc : Integrable (jc s) columnLaw :=
+      integrable_bounded (continuous_jc s).aestronglyMeasurable fun w => abs_jc_le s w
+    have h := column_gap (continuous_jc s) hjc (integrable_mN_reduce s) (measurable_mixG_c s) hkS
+    rw [integral_abs_jc] at h
+    simpa only [mul_assoc] using h
+  · have h := column_gap (ω := fun _ => 1) continuous_const (integrable_const 1)
+      (integrable_column3_reduce (integrable_const (1 : ℝ)) continuous_d abs_d_le s) (measurable_mixG_c s) hkS
+    simp only [one_mul, abs_one, integral_const, probReal_univ, one_smul, mul_one] at h
+    rw [Q2_eq, show ∀ a b : ℝ, 1 - a - (1 - b) = -(a - b) from fun a b => by ring, abs_neg]
+    exact h
+
 end TensorEngine.LearningRateTransfer.Instance
