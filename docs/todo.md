@@ -707,9 +707,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       routers; findings 2026-10-30);
     - `route.MOE_EXPECTED` blames the W_router width deviation on the sigmoid normaliser S, but a renormalised softmax
       router (S cancels) shows it too (findings 2026-10-30);
-    - Muon's change of a softmax router's logits along experts is not derived (`feature_softmax.MUON_RANK`; findings
-      2026-10-30);
-    - the softmax router's parameter gradient sits above its Gaussian-law slope, not derived (findings 2026-10-30);
+    - not derived, findings 2026-10-30: Muon's change of a softmax router's logits along experts
+      (`feature_softmax.MUON_RANK`), and the router's parameter gradient above its Gaussian-law slope;
     - `norm` over a routed group is not local along it (an RMS norm mixes it only through `SCALE` when the group is its
       one feature dim, as `feature_softmax`; a centred one also through a common shift, which no invariance kind
       expresses);
@@ -761,14 +760,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       dim is measured n^-0.6 against Θ(1);
     - derive the effective memory from the decay's and erasure's scales;
     - weights and values meeting at each position (findings 2026-11-03 'An average over a growing count whose operands
-      meet is a coherent sum'): read coherent where lineage sees the meeting (MLA along seq derives); missed over a
-      growing d, or a fixed-size input behind a growing map, where Linear's lineage drops the input though the
-      conditional cross moment is relatively n^-½ (Θ(1) at a fixed input rank): needs the meeting's size through
-      growing maps (the shared source's rank) as a coherence rule, max(n^-½, T^-½) for a normalised average;
-      at the init gradient scale the backward's sums through a coherent average are still read CLT (executed ~T^0);
-      `provenance.grows` keys on the "width" axis, so lineage on the solver's projections (`Graph.along`, axis "t")
+      meet is a coherent sum'): missed over a growing d, or a fixed-size input behind a growing map, where Linear's
+      lineage drops the input though the conditional cross moment is relatively n^-½ (Θ(1) at a fixed input rank):
+      needs the meeting's size through growing maps (the shared source's rank) as a coherence rule, max(n^-½, T^-½)
+      for a normalised average;
+    - at the init gradient scale the backward's sums through a coherent average are still read CLT (executed ~T^0);
+    - `provenance.grows` keys on the "width" axis, so lineage on the solver's projections (`Graph.along`, axis "t")
       reads every dim as fixed (the averages' check runs on the derivation's own graph only);
-      only attend's coherent forward has a RuleCheck soundness link (`fwdHyp_attend_coherent_of_claim`): pool, route,
+    - only attend's coherent forward has a RuleCheck soundness link (`fwdHyp_attend_coherent_of_claim`): pool, route,
       depth_read and delta_rule forwards have none;
     - the delta rule's output gradient has a heavy tail: not an engine quantity (P0.5, SGD_PEAK bullet).
   - **Open, compression:**
@@ -824,26 +823,26 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`tests/propagation_cases.py`), stateful buffer mutation (`tests/test_frontend.py`).
        Derive covariance constants for correlated permutations and table multipliers.
        Fixed-table (`table_value`) moment, first-step and TP statistics reject
-       explicitly; `buffer` scale statistics ignore the table values (open). Operands read as independent
-       (`Primitive.dependence`, declared by every primitive) that share a source entry are found on every graph
-       (`provenance.correlated_operands`): exponents rest on the stated non-cancellation, constants read from their
-       independence reject, averages of dependent entries over a growing count are read coherent (constants refuse); a
-       scalar function of a tensor Gaussian at init (`Primitive.law`) gets its Gaussian init moment (`scalar_maps`, `GAUSSIAN_SOURCE`
-       stated). Contractions and routes, attention, pools and delta rules over a fixed count, read
-       operands given their shared input (`GIVEN_INPUT`, stated): through a fixed-size input's norm a self-score is off
-       by E|x|⁴ / E[|x|²]² (1.40 executed at k = 5); a contraction's coordinates along a fixed `over` are stated
-       uncorrelated where lineage repeats a source
-       (`UNCORRELATED_COORDINATES`: lineage cannot tell a copy from a rotation, every RoPE model; needs coordinate
-       covariances). Open: a lookup's cross-position correlation read at ρ = 1/V, exact ρ + (1 − ρ) E[F]² / E[F²]
-       (needs a pair-identity law); random biases are no lineage / parity source; Wᵀ feeds are not carried across a
-       stream's layers; two fixed-size readouts meeting only through a shared norm refuse their init moment; correlated
-       operands through a non-elementwise op (`x * rms_norm(x)`, K = V attention), a kink after a non-affine map,
-       first-step constants and update lineage of correlated ops (a query read from an attention over the key it
-       contracts with refuses: lineage counts a read through softmax weights of scores summed over the growing width,
-       a relative n^-½ effect, as a same-coordinate meeting; `test_frontend` pins it), exact cancellation
-       (`proj(h) - proj(h)`, undetected), random-query tied depth reads (`Primitive.stated` cannot see the found
-       records), first-step constants of a tied head (refused: its weight's two-use gradient law; its init moment is
-       derived, `own_rows`), an own-row readout through ops with no exact `own_gains` (refused).
+       explicitly; `buffer` scale statistics ignore the table values (open). Operands read as independent that share a
+       source entry (`Primitive.dependence`; `provenance.correlated_operands`) are found on every graph: exponents state
+       a non-cancellation, constants reject, averages over a growing count read coherent (constants refuse), a scalar
+       function of a Gaussian tensor gets its init moment (`scalar_maps`, `GAUSSIAN_SOURCE`). Contractions, routes,
+       attention, pools and delta rules over a fixed count read operands given their shared input (`GIVEN_INPUT`,
+       stated: a self-score is off by E|x|⁴ / E[|x|²]², 1.40 executed at k = 5); a contraction's coordinates along a
+       fixed `over` are stated uncorrelated where lineage repeats a source (`UNCORRELATED_COORDINATES`: lineage cannot
+       tell a copy from a rotation, every RoPE model; needs coordinate covariances). Open:
+       - a lookup's cross-position correlation read at ρ = 1/V, exact ρ + (1 − ρ) E[F]² / E[F²] (needs a pair-identity
+         law);
+       - random biases are no lineage / parity source; Wᵀ feeds are not carried across a stream's layers;
+       - two fixed-size readouts meeting only through a shared norm refuse their init moment;
+       - correlated operands through a non-elementwise op (`x * rms_norm(x)`, K = V attention), a kink after a
+         non-affine map, first-step constants and update lineage of correlated ops (a query read from an attention over
+         the key it contracts with refuses: lineage counts a read through softmax weights of scores summed over the
+         growing width, a relative n^-½ effect, as a same-coordinate meeting; `test_frontend` pins it);
+       - exact cancellation (`proj(h) - proj(h)`, undetected); random-query tied depth reads (`Primitive.stated` cannot
+         see the found records);
+       - first-step constants of a tied head (refused: its weight's two-use gradient law; its init moment is derived,
+         `own_rows`); an own-row readout through ops with no exact `own_gains` (refused).
        Remove opt-outs after exact execution is supported.
        Open rejections of norms over executed axes: their TP limit (physical-axis l2, BatchNorm), the init prediction
        and first-step coefficients of BatchNorm (rms / layer over executed axes), the TP limit of a clamped l2 whose
@@ -877,49 +876,49 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     3. **Frontend reach.** The corpus (`tests/test_community_model_corpus.py`) pins each model's outcome and, for the
        newest traces, its `lint` kinds (Llama RoPE `unchecked` + `vanishing`; Mixtral / Qwen3-MoE `batched_mm` clean;
        T5 `dead` buckets and tied aliases, `vanishing`; Whisper `unchecked` position table, `dead` tied proj_out,
-       `vanishing`). Open (done items are in `docs/done.md`):
-       - model gaps: SD3's head split of tokens whose positions come from a conv and flatten (a redistribution rule);
-         train-mode Whisper's LayerDrop (a random branch rejects even at layerdrop 0); Whisper's frozen position table
-         is a fresh draw `init_` redraws (keeping it needs `pretrained`); transformers' grouped_mm top-k dispatch
-         (library grouped matmul, histogram segments: no semantics on slot rows, no float64 kernel);
-       - top-k dispatch (`topk_dispatch`) rejects per-member biases, experts stored (members, in, out), weights gathered
-         from unbiased scores under a biased selection, capacity masks, eps-guarded normalisation and the eager
-         per-expert loop (a data-dependent size does not export);
+       `vanishing`). Open (done items: `docs/done.md`):
+       - SD3's head split of tokens whose positions come from a conv and flatten (a redistribution rule);
+       - train-mode Whisper's LayerDrop (a random branch rejects even at layerdrop 0); its frozen position table is a
+         fresh draw `init_` redraws (keeping it needs `pretrained`);
+       - transformers' grouped_mm top-k dispatch (library grouped matmul, histogram segments: no semantics on slot rows,
+         no float64 kernel);
+       - `topk_dispatch` rejects per-member biases, experts stored (members, in, out), weights gathered from unbiased
+         scores under a biased selection, capacity masks, eps-guarded normalisation and the eager per-expert loop (a
+         data-dependent size does not export);
        - masks: runtime padding masks reject up front, naming the input (the visible-key law is a data statistic);
          masks computed from activations need a visible-count law or a score-bias rule; a mask applied after the softmax
          or to a projected q / k / v traces as a generic product; rectangular causal with queries > keys needs
-         min(t+1, K) rows; irregular fixed masks and finite additive biases lack a visible-count / score rule; masks
-         with MultiheadAttention appended key / value positions need rectangular semantics; eager attention's additive
+         min(t+1, K) rows; irregular fixed masks and finite additive biases lack a visible-count / score rule;
+         MultiheadAttention's appended key / value positions need rectangular semantics; eager attention's additive
          lowest-value masks reject (T5 eager's decoder);
-       - key restrictions: an op without a `hidden_after` rule refuses a restriction where it is read; masked
-         logits are not carried through gain, mul, dropout or a negative scale;
+       - key restrictions: an op without a `hidden_after` rule refuses a restriction where it is read; masked logits are
+         not carried through gain, mul, dropout or a negative scale;
        - `score_bias` (T5): per-row pair counts hold at the traced length only (far buckets collect Θ(T) to Θ(T²)
-         pairs: a growing position axis rejects until the row-exposure law is stated); its first-step constants and TP
-         limit are open;
-       - gates: a runtime gate folded into a projected key traces as a dense data input, into a raw key rejects (the
-         mask pre-pass reads parameter-dependent ancestors as the attention's);
-       - tracing: random draws under `use_export=True` reject with Dynamo's message; an exported
+         pairs: a growing position axis rejects until the row-exposure law is stated); first-step constants and TP
+         limit open;
+       - a runtime gate folded into a projected key traces as a dense data input, into a raw key rejects (the mask
+         pre-pass reads parameter-dependent ancestors as the attention's);
+       - random draws under `use_export=True` reject with Dynamo's message; an exported
          `F.pad(mode=reflect / replicate / circular)` before a convolution rejects (FX folds it in); the FX-to-Dynamo
-         draw guard watches the global torch CPU, `random` and numpy generators only; a fixed table computed from
-         batch rows bakes the traced batch; a runtime-selected multiplier's zero / finiteness checks read the whole
-         source table; after `h.view(-1, F)` the flattened axis has no runtime extent (`flat * flat.shape[0]` fails
-         at the graph check);
+         draw guard watches the global torch CPU, `random` and numpy generators only;
+       - a fixed table computed from batch rows bakes the traced batch; a runtime-selected multiplier's zero /
+         finiteness checks read the whole source table; after `h.view(-1, F)` the flattened axis has no runtime extent
+         (`flat * flat.shape[0]` fails at the graph check);
        - Θ(1) guards of width-dependent tables: an input feature map is compared on one draw of its data and accepted
          where `exponents` reads exponent 0 (|e| < 1/32; a random per-build table such as `sin(t * B)`, or a sin-only
          map whose RMS only converges, can reject); a loaded buffer's RMS ratio is accepted within
-         `LOADED_SAMPLING_SDS` sampling sds of Gaussian entries (a factor-2 step passes width^-1 below 14 base
-         entries and width^-1/2 below 56; a one-hot table is refused only above ~60), so two builds cannot refuse a
-         smaller drift; a table the engine cannot tell is deterministic gets the same Gaussian band; neither law is
-         derivable from two builds;
-       - rope: the frequency-vector form has no Lean executable op or differential case (`Ops.rope` takes a base);
-         frequencies computed in forward from a literal pow base are checked at the traced head sizes only;
+         `LOADED_SAMPLING_SDS` sampling sds of Gaussian entries (a factor-2 step passes width^-1 below 14 base entries
+         and width^-1/2 below 56; a one-hot table is refused only above ~60); a table the engine cannot tell is
+         deterministic gets the same Gaussian band; neither law is derivable from two builds;
        - `lint` liveness cannot execute the GPT-2, Whisper, ViT and UNet traces, nor a graph loading module buffers
          (growing rope frequencies, added tables, eval BatchNorm): an explicit `[unchecked]` finding (record
          `position_extents`, or execute at the example shapes);
-       - `gelu_tanh` has no Lean claim of its own (reads ACT_LIPSCHITZ / ACT_BACKWARD like sin); GroupNorm (a grouped
-         `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit, unit-scaling constants
-         or Lipschitz bound;
-       DUAL on the traced GPT-2 / Gemma / Gemma3 (tied embeddings, now the max-norm step) is not re-run.
+       - DUAL on the traced GPT-2 / Gemma / Gemma3 (tied embeddings, now the max-norm step) is not re-run;
+       - Lean: rope's frequency-vector form has no executable op or differential case (`Ops.rope` takes a base);
+       - rope frequencies computed in forward from a literal pow base are checked at the traced head sizes only;
+       - Lean: `gelu_tanh` has no claim of its own (reads ACT_LIPSCHITZ / ACT_BACKWARD like sin);
+       - GroupNorm (a grouped `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit,
+         unit-scaling constants or Lipschitz bound.
        Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;
        only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
@@ -1002,17 +1001,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        with held-out null/power and a preregistered GPU run. See `docs/research/adam_clock_rule.md` (external response
        laws remain unverified). Prove the ordinary-exposure product limit under a vanishing-maximum hypothesis (the
        exact-log identity alone is trivial and not claimed).
-    7. **Public transfer evidence.** CPU evidence on HF Llama and timm ViT is in (findings 2026-10-31). Open: one GPT
-       run at ≥ 2k width transferred from a small proxy, base constants tuned on the proxy; on ViT, which of the
-       engine's init and per-group lr makes it trail tuned SP at width 512 under matched policies (ε and matrix decay
-       do not), and whether that closes with training length; μP across the full sweeps has one seed (pre-registered budget drop; 3 seeds only at the width target).
-       Batch and duration transfer are the weakest axes (P1.7's γ ≈ 0.36 vs ½), so state them as such in the docs
-       until validated. Frontend items from that run:
+    7. **Public transfer evidence.** CPU evidence on HF Llama and timm ViT is in (findings 2026-10-31). Open:
+       - one GPT run at ≥ 2k width transferred from a small proxy, base constants tuned on the proxy;
+       - on ViT, which of the engine's init and per-group lr makes it trail tuned SP at width 512 under matched policies
+         (ε and matrix decay do not), and whether that closes with training length;
+       - μP across the full sweeps has one seed (pre-registered budget drop; 3 seeds only at the width target);
+       - batch and duration transfer are the weakest axes (P1.7's γ ≈ 0.36 vs ½): state them as such until validated;
        - depth-axis discovery on HF blocks: `repeated_blocks` traces a standalone decoder layer without inputs (FX and
-         export both reject it), so HF models need `stacks=`; capture each block's call inputs instead;
-       - `Traced.init_` scales each base tensor's sample std (`frontend.py`, `base_init`), so two traces of one model
-         give init stds differing by O(numel^-½) and engine runs are not bit-reproducible across processes; record the
-         base init's distribution parameter instead.
+         export both reject it), so HF models need `stacks=`; capture each block's call inputs instead.
     8. **Muon width rule under a fixed-depth quintic (partial).** The fixed-K per-direction criterion and joint
        evaluated-input capture are stated; MP and weighted-covariance behavior is tested around the bulk crossover.
        `Derivation.capture` (`capture.py`, exported in `Rule.capture`) derives or states own-input, population,
@@ -1052,17 +1048,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         $L^{-\alpha}$ residual factors. Open: lower and execute the paper's width-varying per-head ALiBi table through
         `frontend.trace(check=True)`; that lowering is not implemented.
 
-    **Architecture lint (release item, 2026-10-23; what is done: `docs/done.md`).** Open:
+    **Architecture lint (release item, 2026-10-23; done: `docs/done.md`).** Open:
     - a precision-range check;
     - `hyper_residual`'s forward bound (claims.HYPER_DEPTH_BOUND) reads one-vector (`depth_tied`) writes as orthogonal
-      across blocks, so it accepts unstable tied stacks (stated): needs a coherent transported-sum claim, then the rule
-      and `Rules/Forward.lean`;
-    - nGPT's residual derives no init depth sum (claims.NORMALIZED_RESIDUAL_FORWARD: the unit RMS only): lint reports
-      it unchecked;
-    - identical writes make a tied weight's gradient sum coherent only when every update of its block is depth-tied
+      across blocks, so it accepts unstable tied stacks (stated): needs a coherent transported-sum claim, the rule, then
+      `Rules/Forward.lean`;
+    - nGPT's residual derives no init depth sum (claims.NORMALIZED_RESIDUAL_FORWARD: the unit RMS only): lint reports it
+      unchecked;
+    - a tied weight's gradient sum is coherent only when every update of its block is depth-tied
       (`solve._tied_gradient_gains`): per parameter needs a stated stream-gradient coherence assumption; a per-layer
-      buffer counts as differing across blocks (stated, `per-layer buffers differ`);
-    - the demo on SD3 (rejected: a feature split after its patch conv) and on the frontier replicas; an embedding's
+      buffer counts as differing across blocks (stated);
+    - the demo on SD3 (rejected: a feature split after its patch conv) and the frontier replicas; an embedding's
       `padding_idx` row is modelled unread, so lint reports it dead (OLMoE) although a checkpoint's nonzero row is read;
     - per-entry liveness has no invariance kind for a per-position shift along a feature dim (`feature_softmax`'s
       logits, a centred norm's input): a parameter whose every change is one is not found dead;
@@ -1137,17 +1133,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         on gates 2.1 / 2.3. User decisions: an all-seed fit window, an SE-based claim rule, the seed count if
         r̂ ≳ 0.75; whether "P optimum" is seed 1's argmin (`sweep.proxy_lr`, as implemented) or the parabola fit.
     - **superset of Modula (2026-10-23).** Missing today:
-      - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied or packed parameter's step
-        is within a factor C of steepest descent in the max of its uses' norms for an exact own step (`max_norm`); the
-        executed Newton-Schulz one is not exact. `Dual(solve=True)` solves it by ADMM where C > 1, at one SVD per
-        operator use per iteration, too slow as a default: a base proxy with d < sqrt(vocab) (d = 128, vocab 32000:
-        C = 1.4) runs the within-C step, so its tuned base constants carry an O(1) proxy-vs-target factor of at most C.
-        A max no use's norm bounds along the scaling axes is refused; the uses' derived multipliers are not in their
-        norms (findings 2026-10-30). A tied lookup's change grows like n^(1/2) at 128 positions, d <= 128 (hypothesis:
-        d below its gradient's rank): `Dual(rank="auto")` is not validated on it. Width transfer of one base lr under
-        DUAL is validated only by CPU conformance; a GPU lr sweep is not packaged. Grouped W_o's 4-16 head crossover is
-        unexplained, steeper under DUAL through the lookup's column step (findings 2026-10-23). Lr-free nulls assume
-        dense pure-noise gradients; a lookup on a sphere (Sphere(DUAL)) gets column-sparse ones, not modelled.
+      - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md):
+        - a tied or packed parameter's `max_norm` step is within a factor C of steepest descent only for an exact own
+          step; the executed Newton-Schulz one is not exact;
+        - `Dual(solve=True)` (ADMM where C > 1, one SVD per operator use per iteration) is too slow as a default: a base
+          proxy with d < sqrt(vocab) (d = 128, vocab 32000: C = 1.4) runs the within-C step, so its tuned base constants
+          carry an O(1) proxy-vs-target factor of at most C;
+        - a max no use's norm bounds along the scaling axes is refused; the uses' derived multipliers are not in their
+          norms (findings 2026-10-30);
+        - a tied lookup's change grows like n^(1/2) at 128 positions, d <= 128 (hypothesis: d below its gradient's
+          rank): `Dual(rank="auto")` is not validated on it;
+        - width transfer of one base lr under DUAL is validated only by CPU conformance; a GPU lr sweep is not packaged;
+        - grouped W_o's 4-16 head crossover is unexplained, steeper under DUAL through the lookup's column step
+          (findings 2026-10-23);
+        - lr-free nulls assume dense pure-noise gradients; a lookup on a sphere (Sphere(DUAL)) gets column-sparse ones,
+          not modelled.
       - *Lipschitz certificates* (`lipschitz`, done). Open:
         - the heads' spread premise (`lipschitz.spread`) covers attention's scores and average, not the delta rule's
           heads; it is measured at one shape, not derived from the rules, and training can concentrate a head;

@@ -1,31 +1,23 @@
 # Done
 - **Tied heads' init moment and unit scaling (2026-11-03).** A use reading its weight's own rows (`own_rows`) gets
-  `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a unit constant fixed at the base shape; one
-  own-component rule per primitive (`own_gains`, replacing `own_through`) serves exponents and coefficients; without
-  an exact rule it refuses naming the op; first-step constants refuse (findings 2026-11-03).
+  `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a base-shape unit constant; one `own_gains` rule per
+  primitive serves exponents and coefficients, refusing without an exact rule (findings 2026-11-03).
 - **Averages of meeting operands over a growing count are coherent (2026-11-03).** Attention (MLA's fixed kv latent
-  along seq included), pool, delta rule and a zero-query depth read whose operands meet over a growing count derive the
-  coherent (LLN) exponent (`Assumptions.coherent_averages`, `COHERENT_AVERAGE` stated) instead of refusing; their
-  constants refuse (findings 2026-11-03).
-- **Train 5b merges train 6 (2026-11-02).** Train 6's `coherence_sign` and `netsor` hooks sit beside this train's
-  hooks (the new primitives keep their conservative defaults: no sign rule, outside NETSOR); its new optimizer callers
-  pass betas per group. A matrix tied across depth makes `predicted_rms` refuse the stream's residual sum (correlated
-  operands, correctly), so `min_widths` reports a layer's structural refusal first and otherwise that no init RMS is
-  predicted (`GraphModel.unpredicted`).
-- **A route reads operands given their shared input (2026-11-02).** ROUTE_FORWARD conditions on the members and the
-  input (a per-position average over the top k), so maps of one fixed-size input are stated (`GIVEN_INPUT`), not
-  refused. Over a growing count, a delta rule's, attention's or pool's read of such maps refuses: they meet across
-  positions (findings 2026-11-02 'Weighted reads of one input's maps over a growing count do not average down'); over a
-  fixed count they are stated. A deterministic operand (a zero-init map, zero-init queries' uniform weights) meets
-  nothing at init.
-- **Train 5b merges master: train 5a and the speed bundle (2026-11-02).** One visible-key mechanism: masked
-  restrictions (`KeyRestriction`) select a softmax's rows, and its predicted visibility is read through ops that keep
-  masked logits (`softmax.noted_visibility`); lint's `seeded` sits after `lazy`, and a dead slice's cancellation states
-  its rounding residue under the optimizer; `onset.zero_params` reads `provenance.zero_params`; rules schema 14.
-- **A softmax router's starvation from its gradient's support (2026-11-02).** `route.carried_selections` keeps a
-  selection through an op mixing the group only through an output change the loss is invariant to
-  (`Primitive.local_along` returning that kind): unnormalised top-k weights over a softmax router (Qwen3-MoE, OLMoE)
-  leave it dense; the lint demo grows their experts (findings 2026-11-02).
+  included), pool, delta rule and a zero-query depth read derive the coherent exponent (`Assumptions.coherent_averages`,
+  `COHERENT_AVERAGE` stated); their constants refuse (findings 2026-11-03).
+- **Train 5b merges train 6 (2026-11-02).** Train 6's `coherence_sign` and `netsor` hooks sit beside this train's (new
+  primitives keep the conservative defaults); its optimizer callers pass betas per group. A matrix tied across depth
+  makes `predicted_rms` refuse the stream's residual sum, so `min_widths` reports a structural refusal first, else that
+  no init RMS is predicted (`GraphModel.unpredicted`).
+- **A route reads operands given their shared input (2026-11-02).** Maps of one fixed-size input are stated
+  (`GIVEN_INPUT`), not refused; over a growing count a delta rule's, attention's or pool's read of them refuses (findings
+  2026-11-02 'Weighted reads'); over a fixed count they are stated. A deterministic operand meets nothing at init.
+- **Train 5b merges master: train 5a and the speed bundle (2026-11-02).** One visible-key mechanism (`KeyRestriction`,
+  `softmax.noted_visibility`); lint's `seeded` sits after `lazy`, a dead slice's cancellation states its rounding
+  residue under the optimizer; `onset.zero_params` reads `provenance.zero_params`; rules schema 14.
+- **A softmax router's starvation from its gradient's support (2026-11-02).** `route.carried_selections` keeps a selection
+  through an op the loss is invariant to (`Primitive.local_along`): raw top-k weights leave the router dense (findings
+  2026-11-02).
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
@@ -114,49 +106,32 @@
   on a ray, with the stated assumptions it rests on.
 - **Lint: gauge directions (2026-10-31).** `rescaling.gauges` from per-primitive `rescaling` rules (checked on the executed
   ops): the loss's rescaling invariances as a basis with scopes; nothing restores them without weight decay or a manifold.
-- **Lint demo on real models (2026-10-31).** `experiments/lint_demo.py` (asserted by `tests/test_lint_demo.py`): HF Llama,
-  HF / timm ViT and batched_mm MoE findings, every Llama direction exact at c = 2 (README).
+- **Lint demo on real models (2026-10-31).** `experiments/lint_demo.py` (`tests/test_lint_demo.py`): HF Llama, HF / timm ViT
+  and batched_mm MoE findings (README).
 - **Task 35: CPU transfer evidence on HF models (2026-10-31).** `experiments/hf_transfer.py` (pre-registered,
-  tested in `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API,
-  widths 64-512 and depths 2-8 (386 runs), plus a matched-policy follow-up at width 512 (172 runs) and an ε / matrix-decay
-  diagnostic (3 runs); findings 2026-10-31. The release μP arm's init now follows its registered Table 3 form.
-- **No silent failures on the library path (task 28, 2026-10-30).** Correlated operands: each primitive declares what
-  its init rules read as independent (`Primitive.dependence`); `provenance.correlated_operands` finds the pairs that share
-  a source entry (graph inputs and random-matrix uses, per coordinate, across depth-tied layers and Wᵀ terms); constants
-  on them reject (a scalar function of a random matrix's product over a growing side, e.g. ReLU², gets its
-  Gaussian init moment, stated), exponents rest on a
-  stated non-cancellation, growing averages of dependent entries are refused. Random biases enter init predictions.
-  Frontend: refuses op options it cannot represent (div `rounding_mode`, computed norm gains, tensor repeats, a fixed
-  projection of a learned value, non-float casts, parametrized modules, unknown layout letters, stacks with other than
-  one block, nested stacks); a block's uses of raw inputs are per layer; the `multiplier` marker needs no `fx.wrap`.
-  Setup refuses a model not built at its scale (per dim, floor or ceil), `param_groups` requires `base_eps` where a rule
-  scales eps and `base_betas` always, `EngineOptimizer` a group's betas (no default), and states `weight_decay` 0 when
-  none is given; tied names alias at trace; `export_rules` carries the diagnostics (schema 13). The
-  `F.linear(x, W.t())` and multi-block transposed-load entries were not bugs (pinned by tests). `trace` reads the base
-  build's init std (the user's base constant) under a fixed RNG state, so `init_` is bit-identical across processes.
-- **DUAL for tied and packed parameters (2026-10-30).** A parameter whose uses read it differently or in slices takes
-  the governing use's own step rescaled into every use's ball (`max_norm`); for a (1 - γ)-optimal own
-  step (γ = eps Σ N_i / (N_i + eps) / Σ N_i for damped lines, 0 for the sign; Newton-Schulz's is not covered)
-  within max(1, C) / (1 - γ) of steepest descent (claim `max_norm_step`). `Dual(solve=True)` adds a certified ADMM
-  solve where C > 1; where C <= 1 it runs the own step.
-  `derive_for` reports a use the step moves by more than Θ(1) (lr + its multiplier + norm ratio > 0, `overdrive`).
-  Tied embeddings and packed MHA biases derive and execute.
-- **Lipschitz certificates' growth (Modula superset, task 30 goal 3, 2026-10-30).** Size factors are `Bound` constants
-  carrying their monomial (`extent`, `factor`); `lipschitz_growth.exponents` derives each constant's upper exponent
-  (`claims.GROWTH_ALGEBRA`) per axis or joint ray (`rays`; the claims state functions of one n, so they apply
-  unchanged), weight norms by `weight_scales`, and along depth from one block's recurrence (`Stack`,
-  `claims.STACK_RECURRENCE`, `claims.RESIDUAL_PRODUCT`), with its assumptions. Attention's rules take a
-  stated head-spread premise (`spread`, `measured_spreads`), which makes gpt's constants Theta(1) in width (findings
-  2026-10-30).
-- **Steepest descent on the manifold (2026-10-30, task 30).** `Manifold` / `Stiefel` take `step="tangent"`: the step
-  maximises <G, A> over tangent A in the unit ball of the transform's norm (`Transform.unit_ball`: Muon, Lion, DUAL,
-  MARS over them), then retracts. Executed by ADMM (`tangent.steepest`; plain dual descent stalls on non-extreme optima), tangent to
-  float64 rounding and of unit norm, to a certified relative duality gap (claim `tangent_duality`, proved in Lean); an
-  unmet gap raises, the gap reached is in the state. Rules: the raw step's lr, undamped by choice (stated
-  `TANGENT_STEP`); Adam's family, SGD, Shampoo, SOAP, the post-moment and weight-relative steps, update-RMS
-  matching and AdEMAMix are refused, each with its reason. A tied DUAL parameter's tangent step is the
-  governing use's divided by max(1, its uses' norms), within max(1, C) / (1 - gap) (`max_norm_step` (g), γ the
-  certified gap); disjoint slices are refused.
+  `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API (386 sweep
+  runs, 172 matched follow-up, 3 diagnostic); findings 2026-10-31. The release μP arm's init follows Table 3.
+- **No silent failures on the library path (task 28, 2026-10-30).** `Primitive.dependence` and
+  `provenance.correlated_operands` find operands sharing a source entry: constants reject, exponents state their
+  non-cancellation, growing averages of dependent entries refuse; random biases enter init predictions. The frontend
+  refuses unrepresentable op options and nested or multi-block stacks; setup refuses a model not built at its scale,
+  `param_groups` needs `base_betas` (and `base_eps` where a rule scales eps), `EngineOptimizer` a group's betas; tied
+  names alias at trace; `trace` reads the base init std under a fixed RNG state (`init_` bit-identical across
+  processes); `export_rules` carries diagnostics (schema 13).
+- **DUAL for tied and packed parameters (2026-10-30).** A parameter read differently by its uses, or in slices, takes the
+  governing use's step rescaled into every use's ball (`max_norm`), within max(1, C) / (1 - γ) of steepest descent
+  (claim `max_norm_step`); `Dual(solve=True)` adds a certified ADMM solve where C > 1; `derive_for` reports an
+  `overdrive` use. Tied embeddings and packed MHA biases derive and execute.
+- **Lipschitz certificates' growth (Modula superset, task 30 goal 3, 2026-10-30).** `lipschitz_growth.exponents` derives
+  each constant's upper exponent per axis or joint ray (`claims.GROWTH_ALGEBRA`; depth from one block's recurrence,
+  `Stack`) with its assumptions; attention's rules take a stated head-spread premise (`spread`, `measured_spreads`)
+  (findings 2026-10-30).
+- **Steepest descent on the manifold (2026-10-30, task 30).** `Manifold` / `Stiefel` take `step="tangent"`: ADMM
+  (`tangent.steepest`) maximises <G, A> over the transform's unit ball (`Transform.unit_ball`) on the tangent space, then
+  retracts, to a certified duality gap (claim `tangent_duality`, Lean-proved; an unmet gap raises). Rules: the raw
+  step's lr, undamped (stated `TANGENT_STEP`); Adam's family, SGD, Shampoo, SOAP, post-moment and weight-relative
+  steps, update-RMS matching and AdEMAMix are refused. A tied DUAL parameter's step is the governing use's divided by
+  max(1, its uses' norms) (`max_norm_step` (g)); disjoint slices refuse.
 - **Top-k MoE written in torch (2026-10-30).** `topk_dispatch` reads index-op dispatch as `route` over dense `grouped`
   members (Mixtral, Qwen3-MoE with `batched_mm`); the `grouped_mm` dispatch rejects precisely.
 - **Whisper; Conv1d-3d; LayerDrop rejection (2026-10-30).** One convolution rule for any spatial rank; replicated
