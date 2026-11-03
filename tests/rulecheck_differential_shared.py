@@ -112,6 +112,21 @@ def random_bias_pool_graph() -> Graph:
     return g
 
 
+def shared_score_bias_graph() -> Graph:
+    """A score bias whose table is shared by the heads, which grow with width: its gradient sums over them (the
+    conformance graph's table has a row per head)."""
+    g = Graph()
+    d, classes = g.dim("d_model", width=1), g.dim("classes")
+    heads, head_dim, buckets = g.dim("heads", width=1), g.dim("head_dim"), g.dim("buckets", base_size=2)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "embed")
+    q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    index = [[min(query - key, 1) if key <= query else -1 for key in range(3)] for query in range(3)]
+    biased = g.score_bias(scores, "biased", buckets, index, zero_init=False)
+    g.loss(g.linear(g.reshape(g.attend(g.softmax(biased, "probs"), v, "attn"), (d,), "merge"), classes, "W_o"))
+    return g
+
+
 def random_query_depth_read_graph() -> Graph:
     """A depth read with a random query, complementing AttnRes's zero-initialised queries."""
     g = Graph()
@@ -360,6 +375,7 @@ GRAPHS = {
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
     "frontier_feature_softmax": lambda: route_graph(normalize=False, softmax=True),
     "frontier_score_bias": score_bias_graph,
+    "frontier_score_bias_shared": shared_score_bias_graph,
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
     "frontier_hyper_residual": hyper_residual_graph,
@@ -1240,6 +1256,7 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
         queries.update(_frontier_variant_queries())
     if graphs is None:
         queries.update(_coherent_average_queries())
+        queries.update(_coherent_reduction_query())
     if not builtin:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
@@ -1793,6 +1810,14 @@ def _coherent_average_queries() -> dict:
             queries.update(_direct_query(graph, kind, "forward", xs, p=p,
                                          assumptions=Assumptions(coherent_averages=(named,))))
     return queries
+
+
+def _coherent_reduction_query() -> dict:
+    """A feature reduction's forward with its entries coherent at init (`Assumptions.init_coherent`)."""
+    graph = feature_reduce_graph()
+    op = next(op for op in graph.ops if op.kind == "feature_reduce")
+    return _direct_query(graph, "feature_reduce", "forward", [Mono.of(width=Fraction(-1, 3))],
+                         assumptions=Assumptions(init_coherent=(op.output,)))
 
 
 def _frontier_variant_queries() -> dict:
