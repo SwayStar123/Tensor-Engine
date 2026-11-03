@@ -305,7 +305,8 @@ lemma dw_eq (θ0 θ : St n) (i : Fin n) : wOf θ i - wOf θ0 i =
   simp only [wOf, ← sum_sub_distrib, ← sum_add_distrib]
   exact sum_congr rfl fun j _ => by ring
 
-/-- Block bounds F on the weight change, α on the old operator norm and U on the hidden change bound the pre-activation change. -/
+/-- Block bounds F on the weight change, α on the old operator norm and U on the hidden change bound the pre-activation
+    change. -/
 lemma ms_dw_le {θ0 θ : St n} {F α U : ℝ} (hF : 0 ≤ F) (hα : 0 ≤ α) (hU : 0 ≤ U)
     (hW : frob (fun i j => θ.2.1 i j - θ0.2.1 i j) ≤ F ^ 2) (hop : OpNormLe θ0.2.1 α)
     (hh : ms (fun j => hOf θ j - hOf θ0 j) ≤ U ^ 2) : ms (fun i => wOf θ i - wOf θ0 i) ≤ (F + α * U) ^ 2 := by

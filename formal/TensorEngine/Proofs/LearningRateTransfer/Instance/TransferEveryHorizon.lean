@@ -73,7 +73,8 @@ theorem tanh_lr_transfer_order_one_every_horizon :
   have hderiv := Expansion.limit_hasDerivAt_every_horizon 1 (le_refl T)
   rw [mul_one] at hderiv
   refine ⟨hout0, hderiv, hrootT, hzero, hmem, hloss, (funext hloss : _ = _) ▸ hkernel, fun h => ?_,
-    exists_measurable_argmin_selector_on 1 _ _ (by norm_num) T T, fun eta harg => tanh_argmin_set_transfer 1 _ _ le_rfl eta harg⟩
+    exists_measurable_argmin_selector_on 1 _ _ (by norm_num) T T,
+    fun eta harg => tanh_argmin_set_transfer 1 _ _ le_rfl eta harg⟩
   have hη : ηStar = 1 / K := by
     rw [h] at hmem
     exact hmem
