@@ -35,7 +35,7 @@ theorem clipTest_tail_le {T : ℕ} {Lψ : ℝ} {pψ : ℕ} {ψ : (Fin T → ℝ)
     have hv : ‖v‖ ≤ ‖u‖ := (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun j => by
       simpa [Real.norm_eq_abs, v] using (abs_clip_le_abs hK0.le (u j)).trans (norm_le_pi_norm u j)
     have hd : ‖u - v‖ ≤ ‖u‖ := (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun j => by
-      simpa [Real.norm_eq_abs, v] using (abs_sub_clip_le hK0.le (u j)).trans (norm_le_pi_norm u j)
+      simpa [Real.norm_eq_abs, v, clip] using (abs_sub_clip_le K (u j) hK0.le).trans (norm_le_pi_norm u j)
     have h1 : (1 + ‖u‖ + ‖v‖) ^ pψ ≤ (2 * (1 + s)) ^ pψ :=
       pow_le_pow_left₀ (by positivity) (by linarith [norm_nonneg v]) pψ
     have h2 : ‖u - v‖ ≤ (1 + s) ^ 2 / K := by
@@ -60,7 +60,7 @@ theorem clipTest_sub_le {T : ℕ} {Lψ : ℝ} {pψ : ℕ} {ψ : (Fin T → ℝ) 
 variable {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {N : C → ℕ}
 
 /-- The `m`-th power class average of a history column is at most the instruction's empirical moment. -/
-private theorem pow_avg_le (W : WIdx S N → ℝ) (c : C) (j : Fin T) {m : ℕ} (hm : m ≠ 0) :
+theorem pow_avg_le (W : WIdx S N → ℝ) (c : C) (j : Fin T) {m : ℕ} (hm : m ≠ 0) :
     (∑ i : Fin (N c), |history S c (execute S N W T) i j| ^ m) / N c ≤ empMoment S N W j m := by
   by_cases hc : S.outputClass j = c
   · subst hc
@@ -166,6 +166,11 @@ private theorem continuous_history (P : PLProgram S T L p) (c : C) (i : ℕ) :
   · simpa [history, hc] using continuous_execute S N P.momentFree P.continuous T le_rfl j i
   · simpa [history, hc] using continuous_const
 
+/-- A class average of a continuous test is continuous in the weights. -/
+theorem continuous_empiricalAverage (P : PLProgram S T L p) {f : (Fin T → ℝ) → ℝ} (hf : Continuous f) (c : C) :
+    Continuous fun W : WIdx S N → ℝ => empiricalAverage S N (execute S N W T) c f :=
+  (continuous_finsetSum (univ : Finset (Fin (N c))) fun i _ => hf.comp (continuous_history S P c i)).div_const _
+
 private theorem continuous_clipGap (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) {k : ℕ} (hk : k < T) :
     Continuous fun W : WIdx S N → ℝ => clipGap S N K W k := by
   have h1 := P.continuous_outVec N hk
@@ -263,13 +268,8 @@ theorem truncation_l1 (S : Spec C) {T : ℕ} {L B Lψ R : ℝ} {p pψ : ℕ} (P 
     have h1 := (P.clipped hK0.le).toPL
     have hct : Continuous (clipTest K ψ) := hψ.continuous.comp
       (continuous_pi fun j => continuous_const.max (continuous_const.min (continuous_apply j)))
-    have hc1 : Continuous fun W : WIdx S N → ℝ => empiricalAverage S N (execute S N W T) c ψ :=
-      (continuous_finsetSum (univ : Finset (Fin (N c))) fun i _ =>
-          hψ.continuous.comp (continuous_history S (N := N) P c i)).div_const _
-    have hc2 : Continuous fun W : WIdx S N → ℝ =>
-        empiricalAverage (S.clipped K) N (execute (S.clipped K) N W T) c (clipTest K ψ) :=
-      (continuous_finsetSum (univ : Finset (Fin (N c))) fun i _ =>
-          hct.comp (continuous_history (S.clipped K) (N := N) h1 c i)).div_const _
+    have hc1 := continuous_empiricalAverage S (N := N) P hψ.continuous c
+    have hc2 := continuous_empiricalAverage (S.clipped K) (N := N) h1 hct c
     exact (hc1.sub hc2).abs
   have hG : Integrable (fun W => A * (1 + ∑ j : Fin T, empMoment S N W j (pψ + 2)) +
       B0 * ∑ j : Fin T, clipGap S N K W j) (law S N) := hG1.add hG2

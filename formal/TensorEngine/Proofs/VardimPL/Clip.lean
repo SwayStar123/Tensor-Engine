@@ -1,6 +1,7 @@
 /- p7c §5, (5.2)-(5.11): the `K`-clipped program is Lipschitz with constant `L (1 + 2K)^p`, and its normalised gap
    to the original execution has second moment `O(K^{2(k+1)p - 2β})` in the predecessors' empirical moments only. -/
 import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.Limits.Clip
 import TensorEngine.Proofs.VardimPL.Energy
 import TensorEngine.Proofs.VardimReal.ComplementPart
 import TensorEngine.Proofs.VardimReal.UniformMoments
@@ -34,13 +35,6 @@ theorem clip_of_abs_le {K x : ℝ} (h : |x| ≤ K) : clip K x = x := by
 /-- Clipping fixes zero. -/
 theorem clip_zero {K : ℝ} (hK : 0 ≤ K) : clip K 0 = 0 :=
   clip_of_abs_le (by simpa using hK)
-
-/-- Clipping moves a point by at most its own size. -/
-theorem abs_sub_clip_le {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |x - clip K x| ≤ |x| := by
-  have h := abs_le.1 (le_refl |x|)
-  rw [abs_le]
-  simp only [clip, max_def, min_def]
-  split_ifs <;> constructor <;> linarith
 
 theorem abs_clip_le_abs {K : ℝ} (hK : 0 ≤ K) (x : ℝ) : |clip K x| ≤ |x| := by
   simpa [clip_zero hK] using clip_lipschitz K x 0
@@ -122,7 +116,8 @@ theorem PLProgram.clip_defect_le (P : PLProgram S T L p) {k : ℕ} (hk : k < T) 
       rw [Real.norm_eq_abs]
       exact (abs_clip_le_abs (by linarith) (u j)).trans (by simpa using norm_le_pi_norm u j)
     have hd : ‖u - fun j => clip K (u j)‖ ≤ s :=
-      (Limits.pi_norm_le_sum_abs _).trans (sum_le_sum fun j _ => abs_sub_clip_le (by linarith) (u j))
+      (Limits.pi_norm_le_sum_abs _).trans (sum_le_sum fun j _ =>
+        (abs_sub_clip_le K (u j) (by linarith) : |u j - clip K (u j)| ≤ |u j|))
     have hn : (1 + ‖u‖ + ‖fun j => clip K (u j)‖) ^ p ≤ (3 * (1 + s)) ^ p :=
       pow_le_pow_left₀ (by positivity) (by linarith) p
     have hKs : K ^ β ≤ (1 + s) ^ β := pow_le_pow_left₀ (by linarith) (by linarith) β

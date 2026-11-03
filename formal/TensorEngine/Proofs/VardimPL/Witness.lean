@@ -9,16 +9,9 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
-/-- `Ops.silu` is 2-Lipschitz (its derivative is at most 3/2). -/
-theorem silu_lipschitz_two (x y : ℝ) : |Ops.silu x - Ops.silu y| ≤ 2 * |x - y| := by
-  simp only [Ops.silu_real]
-  refine (abs_sub_le_of_deriv (C := 3 / 2) (f := fun z => z * Real.sigmoid z)
-    (f' := fun z => 1 * Real.sigmoid z + z * (Real.sigmoid z * (1 - Real.sigmoid z)))
-    (fun z => (hasDerivAt_id' z).mul (Real.hasDerivAt_sigmoid z)) (fun z => ?_) x y).trans
-    (mul_le_mul_of_nonneg_right (by norm_num) (abs_nonneg _))
-  rw [show 1 * Real.sigmoid z + z * (Real.sigmoid z * (1 - Real.sigmoid z)) =
-    Real.sigmoid z * (1 + z * (1 - Real.sigmoid z)) by ring]
-  exact silu_deriv_abs_le z
+/-- `Ops.silu` is 2-Lipschitz. -/
+theorem silu_lipschitz_two (x y : ℝ) : |Ops.silu x - Ops.silu y| ≤ 2 * |x - y| :=
+  (silu_lipschitz x y).trans (mul_le_mul_of_nonneg_right (by norm_num) (abs_nonneg _))
 
 /-- `x / 2 ≤ silu x` for `x ≥ 0`. -/
 theorem half_le_silu {x : ℝ} (hx : 0 ≤ x) : x / 2 ≤ Ops.silu x := by

@@ -209,15 +209,6 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
         have h1 := Real.sigmoid_lt_one y
         rw [abs_of_nonneg (by nlinarith)]
         nlinarith [sq_nonneg (Real.sigmoid y - 1 / 2)]) a b
-  have hsilu : ∀ a b : ℝ, |Ops.silu a - Ops.silu b| ≤ 3 / 2 * |a - b| := fun a b => by
-    simp only [silu_real]
-    exact abs_sub_le_of_deriv (f := fun y => y * Real.sigmoid y)
-      (f' := fun y => 1 * Real.sigmoid y + y * (Real.sigmoid y * (1 - Real.sigmoid y)))
-      (fun y => (hasDerivAt_id' y).mul (Real.hasDerivAt_sigmoid y))
-      (fun y => by
-        have e : 1 * Real.sigmoid y + y * (Real.sigmoid y * (1 - Real.sigmoid y))
-            = Real.sigmoid y * (1 + y * (1 - Real.sigmoid y)) := by ring
-        rw [e]; exact silu_deriv_abs_le y) a b
   have step : ∀ (c : ℝ) (f : ℝ → ℝ) (i : Fin n), (∀ a b, |f a - f b| ≤ c * |a - b|) →
       (f (x i + d i) - f (x i)) ^ 2 ≤ c ^ 2 * d i ^ 2 := fun c f i h => by
     have := h (x i + d i) (x i)
@@ -231,7 +222,7 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
   · exact meanSquare_le_mul (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) d ((1 / 4) ^ 2)
       fun i => step (1 / 4) Ops.sigmoid i hsig
   · exact meanSquare_le_mul (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) d ((3 / 2) ^ 2)
-      fun i => step (3 / 2) Ops.silu i hsilu
+      fun i => step (3 / 2) Ops.silu i silu_lipschitz
 
 /-! ### mul -/
 

@@ -257,6 +257,17 @@ lemma abs_sub_le_of_deriv {f f' : ℝ → ℝ} {C : ℝ} (hf : ∀ y, HasDerivAt
     (Set.mem_univ _) (Set.mem_univ _)
   simpa [Real.norm_eq_abs] using this
 
+lemma silu_lipschitz (x y : ℝ) : |Ops.silu x - Ops.silu y| ≤ 3 / 2 * |x - y| := by
+  simp only [Ops.silu_real]
+  exact abs_sub_le_of_deriv (f := fun z => z * Real.sigmoid z)
+    (f' := fun z => 1 * Real.sigmoid z + z * (Real.sigmoid z * (1 - Real.sigmoid z)))
+    (fun z => (hasDerivAt_id' z).mul (Real.hasDerivAt_sigmoid z))
+    (fun z => by
+      have he : 1 * Real.sigmoid z + z * (Real.sigmoid z * (1 - Real.sigmoid z)) =
+          Real.sigmoid z * (1 + z * (1 - Real.sigmoid z)) := by ring
+      rw [he]
+      exact silu_deriv_abs_le z) x y
+
 lemma abs_sub_sq_le {a b c : ℝ} (h : |a| ≤ c * |b|) : a ^ 2 ≤ c ^ 2 * b ^ 2 := by
   have := pow_le_pow_left₀ (abs_nonneg a) h 2
   rwa [mul_pow, sq_abs, sq_abs] at this
