@@ -97,15 +97,6 @@ theorem adjointRegressionAt_spec
   rw [adjointRegression_update] at h
   exact h
 
-theorem scaled_adjointRegressionAt_spec
-    (hB : ∀ x y, B x y = B y x) (hpos : ∀ x, 0 ≤ B x x)
-    (hC : ∀ x y, C x y = C y x) (hposC : ∀ x, 0 ≤ C x x)
-    (q r : ℝ) (K : ℕ) (w : Fin N)
-    (hGram : ∀ a < K, c a = w → ∀ b < K, c b = w → C (H a) (H b) = q * B (X a) (X b))
-    (Y : F) (a : ℕ) (ha : a < K) (hc : c a = w) :
-    B (X a) (r • adjointRegressionAt B C c X H K w Y) = r * C (H a) Y := by
-  rw [map_smul, smul_eq_mul, adjointRegressionAt_spec B C c X H hB hpos hC hposC q K w hGram Y a ha hc]
-
 lemma selectedSpan_null_of_normal_eq (K : ℕ) (w : Fin N) {u v : E}
     (hu : u ∈ selectedSpan c X K w) (hv : v ∈ selectedSpan c X K w)
     (heq : ∀ a < K, c a = w → B (X a) u = B (X a) v) : B (u - v) (u - v) = 0 := by

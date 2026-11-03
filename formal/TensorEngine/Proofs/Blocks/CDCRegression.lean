@@ -26,14 +26,6 @@ lemma gsDirection_mem_span {K s : ℕ} (hs : s < K) (hc : c s = c K) :
     (fun t => (cholRec c (gramB B X) t t)⁻¹) (gsVec B c X (c K))
     (fun t _ _ => gsVec_eq B c X (c K) t) s hs hc
 
-lemma gsRegression_mem_span (K : ℕ) (ℓ : E →ₗ[ℝ] ℝ) :
-    gsRegression B c X K ℓ ∈ classSpan c X K := by
-  apply Submodule.sum_mem
-  intro t _
-  split_ifs with hc
-  · exact Submodule.smul_mem _ _ (gsDirection_mem_span B c X t.isLt hc)
-  · exact Submodule.zero_mem _
-
 /-- The canonical class regression represents every compatible linear functional, including singular Grams. -/
 theorem gsRegression_spec (hB : ∀ x y, B x y = B y x) (hpos : ∀ x, 0 ≤ B x x)
     (K : ℕ) (ℓ : E →ₗ[ℝ] ℝ)

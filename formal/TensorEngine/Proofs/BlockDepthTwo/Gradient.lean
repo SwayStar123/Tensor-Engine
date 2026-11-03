@@ -166,10 +166,6 @@ lemma netOut_varyAB (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n)
   rw [hA, hB]
   rfl
 
-lemma netOut_executed (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n) :
-    netOut c L A B u v = Ops.linear (1 / (n : ℝ)) (fun _ : Fin 1 => v) (netX c A B u L) 0 := by
-  simp [netOut, ip, Ops.linear_apply, div_eq_mul_inv]
-
 /-- The first-matrix formula is the derivative of the full-network loss in every matrix direction. -/
 theorem gradA_hasDerivAt (c : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n)
     {l : ℕ} (hl : l < L) (V : Mat n) {ℓ : ℝ → ℝ} {χ : ℝ}

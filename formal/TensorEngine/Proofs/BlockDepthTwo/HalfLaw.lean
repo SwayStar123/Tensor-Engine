@@ -118,18 +118,6 @@ lemma halfJoin_event (s : Set (Idx (2 * L) n → ℝ)) :
     ((matsLaw L n).prod (matsLaw L n)) {AB | halfJoin AB ∈ s} = matsLaw (2 * L) n s :=
   halfJoin_measurePreserving.measure_preimage_equiv s
 
-lemma halfJoin_lintegral (f : (Idx (2 * L) n → ℝ) → ℝ≥0∞) :
-    ∫⁻ AB, f (halfJoin AB) ∂((matsLaw L n).prod (matsLaw L n))
-      = ∫⁻ W, f W ∂matsLaw (2 * L) n :=
-  halfJoin_measurePreserving.lintegral_comp_emb halfSplitEquiv.symm.measurableEmbedding f
-
-/-- First fix the A matrices, then integrate the independent B matrices. -/
-lemma halfJoin_event_fubini {s : Set (Idx (2 * L) n → ℝ)} (hs : MeasurableSet s) :
-    matsLaw (2 * L) n s =
-      ∫⁻ A, matsLaw L n {B | halfJoin (A, B) ∈ s} ∂matsLaw L n := by
-  rw [← halfJoin_event s]
-  exact Measure.prod_apply (hs.preimage halfJoin_measurePreserving.measurable)
-
 end TensorEngine.BlockDepthTwo
 
 #print axioms TensorEngine.BlockDepthTwo.halfSplit_measurePreserving

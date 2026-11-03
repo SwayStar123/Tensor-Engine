@@ -437,13 +437,6 @@ theorem chi_pos : 0 < chi := by
   have ht : H z = 0 := Real.tanh_injective ((sq_eq_zero_iff.mp hz).trans Real.tanh_zero.symm)
   exact hne ((mul_eq_zero.mp ht).resolve_left (Real.sqrt_pos.mpr q_pos).ne')
 
-/-- All three squared-update coefficients in (42) of docs/research/lr_transfer_instance.md are positive. -/
-theorem update_coefficients_pos {s : ℝ} (hs : s ≠ 0) :
-    0 < s ^ 2 * alpha * beta ∧ 0 < s ^ 2 * q * beta ∧ 0 < s ^ 2 * chi := by
-  have hs2 := sq_pos_of_ne_zero hs
-  exact ⟨mul_pos (mul_pos hs2 alpha_pos) beta_pos,
-    mul_pos (mul_pos hs2 q_pos) beta_pos, mul_pos hs2 chi_pos⟩
-
 lemma l2_inner_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {f g : Ω → ℝ}
     (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
     inner ℝ (hf.toLp f) (hg.toLp g) = ∫ w, f w * g w ∂μ := by
@@ -900,21 +893,6 @@ lemma D_even (s : ℝ) : D (-s) = D s := by
   rw [← column_reflection (fun w => d w.1 * d (u s w))]
   apply integral_congr_ae
   exact Filter.Eventually.of_forall fun w => by simp only [u_neg]
-
-/-- The oddness identity (16) of docs/research/lr_transfer_instance.md. -/
-theorem F_odd (s : ℝ) : F (-s) = -F s := by
-  rw [F, ← row_reflection
-    (fun w => (w.2 + -s * Real.tanh (H w.1.1)) * Real.tanh (Hplus (-s) w))]
-  rw [F, ← integral_neg]
-  apply integral_congr_ae
-  refine Filter.Eventually.of_forall fun w => ?_
-  have hh : Hplus (-s) (w.1, -w.2) = Hplus s w := by
-    simp only [Hplus, G, J, C_even, Q_even, D_even]
-    ring
-  change (-w.2 + -s * Real.tanh (H w.1.1)) * Real.tanh (Hplus (-s) (w.1, -w.2)) = _
-  rw [hh]
-  simp only [neg_mul]
-  ring
 
 /-- The coefficient-to-increment reduction (38) of docs/research/lr_transfer_instance.md. -/
 lemma coefficient_increment {B : ℝ → ℝ} {R : ℝ} (hR : 0 ≤ R)

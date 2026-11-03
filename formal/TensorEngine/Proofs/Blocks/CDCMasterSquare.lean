@@ -23,24 +23,6 @@ lemma square_inD (k : ℕ) : S.blocks.inD k = 1 := by
 lemma square_outD (k : ℕ) : S.blocks.outD k = 1 := by
   simp only [Blocks.Spec.outD, square_size, ite_self]
 
-/-- A sole dimension class exposes the complete earlier scalar history. -/
-lemma square_history {K : ℕ} (u : Fin K → Fin 1 → ℝ) :
-    S.history () u 0 = fun t => u t 0 := by
-  funext t
-  simp only [Spec.history, Subsingleton.elim (S.outputClass t) (), ite_true]
-
-/-- The same stored matrix is normalized by the square width in both orientations. -/
-lemma square_weight_scale (m k : ℕ) :
-    (1 / Real.sqrt (m * S.blocks.dI (S.mat k) : ℕ)) = 1 / Real.sqrt m := by
-  change (1 / Real.sqrt (m * S.size (S.source (S.mat k)) : ℕ)) = _
-  rw [square_size, Nat.mul_one]
-
-lemma square_scalarInput {K k : ℕ} (hk : k < K) :
-    scalarInput S K k = inputTest S k hk.le := by
-  funext r
-  simp only [scalarInput, dite_eq_left hk, square_size, Nat.cast_one, Real.sqrt_one,
-    div_one, one_mul]
-
 /-- The Gaussian covariance in the variable-dimension recursion specializes to the square
     Gram, including transpose uses and singular input Grams. -/
 theorem square_hat_covariance (hφ : JointPL S.φ) (hψ : JointPL S.ψ) (hMF : MomentFree S.φ)

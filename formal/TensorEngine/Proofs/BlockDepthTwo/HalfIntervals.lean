@@ -67,12 +67,6 @@ lemma cutOp_eq_on_event {R : ℝ} {W : Idx L n → ℝ}
 def initBlockOp (c : ℝ) (W : Idx (2 * L) n → ℝ) (k : ℕ) : E n →L[ℝ] E n :=
   1 + c • (matOp (gaussB W k) ∘L matOp (gaussA W k))
 
-lemma initBlockOp_toLp (c : ℝ) (W : Idx (2 * L) n → ℝ) (k : ℕ) (x : Vec n) :
-    initBlockOp c W k (WithLp.toLp 2 x) = WithLp.toLp 2 (block c (gaussA W k) (gaussB W k) x) := by
-  simp only [initBlockOp, add_apply, one_apply_eq_self,
-    smul_apply, ContinuousLinearMap.comp_apply, matOp_toLp, block_eq, branch]
-  rfl
-
 def pairBlockOp (c : ℝ) (P : (Idx L n → ℝ) × (Idx L n → ℝ)) (k : ℕ) : E n →L[ℝ] E n :=
   1 + c • (rawOp P.2 k ∘L rawOp P.1 k)
 
@@ -89,11 +83,6 @@ lemma measurable_phi {Ω : Type*} [MeasurableSpace Ω] (F : Ω → ℕ → E n �
       exact (hF j).mul (measurable_phi F hF i j)
     · simp only [HDepth.phi, hi, ↓reduceIte]
       exact measurable_const
-
-lemma measurable_pairBlockOp (c : ℝ) (k : ℕ) :
-    Measurable fun P : (Idx L n → ℝ) × (Idx L n → ℝ) => pairBlockOp c P k :=
-  measurable_const.add (((measurable_rawOp k).comp measurable_snd).mul
-    ((measurable_rawOp k).comp measurable_fst) |>.const_smul c)
 
 lemma measurable_pairCutBlockOp (R c : ℝ) (k : ℕ) :
     Measurable fun P : (Idx L n → ℝ) × (Idx L n → ℝ) => pairCutBlockOp R c P k :=

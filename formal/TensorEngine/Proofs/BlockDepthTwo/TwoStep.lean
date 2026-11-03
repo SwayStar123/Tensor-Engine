@@ -73,10 +73,6 @@ lemma opNorm_sgdMatricesB {c η R D : ℝ} (hn : 0 < n) (hR : 0 ≤ R) (hD : 0 �
   rw [sgdMatricesB_eq_updated c η L ℓ A B u v hℓ hl]
   exact DepthRay.opNormLe_add hn hB (opNorm_deltaB hn hR hD hA hx hd) hR (by positivity)
 
-lemma firstSGD_eq_netX (c η : ℝ) (L : ℕ) (ℓ : ℝ → ℝ) (A B : ℕ → Mat n) (u v : Vec n) :
-    actualSGD c η L ℓ A B u v =
-      netX c (sgdMatricesA c η L ℓ A B u v) (sgdMatricesB c η L ℓ A B u v) u L := rfl
-
 /-- This equality applies the backpropagation theorem again at the actual first updated matrices. -/
 theorem secondSGD_eq_trained (c η : ℝ) (L : ℕ) (ℓ : ℝ → ℝ) (A B : ℕ → Mat n) (u v : Vec n)
     (hℓ : DifferentiableAt ℝ ℓ (netOut c L (sgdMatricesA c η L ℓ A B u v)

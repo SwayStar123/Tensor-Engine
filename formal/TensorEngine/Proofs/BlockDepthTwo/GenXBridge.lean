@@ -19,18 +19,6 @@ def forwardInput (c : ℝ) (u : ∀ n, Vec n) : GenX.InMap := fun {n} k G i =>
   if k % 2 = 0 then u n i + c * ∑ j ∈ range (k / 2), programRead G (2 * j + 1) i
   else programRead G (k - 1) i
 
-lemma forwardInput_meas (c : ℝ) (u : ∀ n, Vec n) : GenX.Meas (forwardInput c u) := by
-  intro n k
-  apply Measurable.of_eval
-  intro i
-  have hr (j : ℕ) : Measurable fun G : Fin n → Fin k → ℝ => programRead G j i := by
-    unfold programRead
-    split_ifs <;> fun_prop
-  dsimp only [forwardInput]
-  split_ifs
-  · exact measurable_const.add ((Finset.measurable_sum _ fun j _ => hr (2 * j + 1)).const_mul c)
-  · exact hr (k - 1)
-
 def forwardMat (L : ℕ) (hL : 0 < L) (k : ℕ) : Fin (2 * L) :=
   ⟨k % (2 * L), Nat.mod_lt _ (by omega)⟩
 

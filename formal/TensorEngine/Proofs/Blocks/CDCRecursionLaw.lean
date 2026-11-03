@@ -111,16 +111,6 @@ lemma squareDot_zero {K : ℕ} (k : Fin K) (a b : Fin D)
   simp only [embedded_input_zero S k.isLt a b h, mul_zero, integral_zero, zero_mul,
     ite_self, sum_const_zero]
 
-lemma squareZ_zero (hPL : BlockPL S.blocks) {K : ℕ} (k : Fin K) (a b : Fin D)
-    (h : ¬(a.val < S.blocks.outD k ∧ b.val < S.blocks.inD k))
-    (ξ : Fin (K * (D * D)) → ℝ) :
-    zG (eMat S.blocks) (eTr S.blocks) (eσ S.blocks) (eφ S.blocks) (K * (D * D))
-      (thetaStarG (eMat S.blocks) (eTr S.blocks) (eσ S.blocks) (eφ S.blocks) (eψ S.blocks)
-        (K * (D * D)) (K * (D * D))) ξ ⟨subIndex k a b, subIndex_lt k.isLt a b⟩ = 0 := by
-  rw [zG_eq_hatG_add _ _ _ _ _ (jointPL_eφ S.blocks hPL) le_rfl (subIndex_lt k.isLt a b) ξ]
-  change squareHat S k a b ξ + squareDot S k a b ξ = 0
-  rw [squareHat_zero S hPL k a b h ξ, squareDot_zero S k a b h ξ, add_zero]
-
 /-- The row delivered by the master theorem is the Gaussian hat plus its assembled correction. -/
 theorem blockZ_eq_hat_add_dot (hPL : BlockPL S.blocks) {K : ℕ} (k : Fin K) (a : Fin D)
     (ξ : Fin (K * (D * D)) → ℝ) :

@@ -32,15 +32,6 @@ lemma sqrt_joint_rate_tendsto {nN LN : ℕ → ℕ}
   have hLr : Tendsto (fun N => (LN N : ℝ)) atTop atTop := tendsto_natCast_atTop_atTop.comp hL
   exact (Real.tendsto_sqrt_atTop.comp (hnr.atTop_mul_atTop₀ hLr)).const_div_atTop C
 
-lemma half_moment_rate_tendsto {nN LN : ℕ → ℕ}
-    (hn : Tendsto nN atTop atTop) (hL : Tendsto LN atTop atTop) (C D : ℝ) :
-    Tendsto (fun N => C / Real.sqrt (LN N) * Real.sqrt (D / (nN N : ℝ))) atTop (𝓝 0) := by
-  have hnr : Tendsto (fun N => (nN N : ℝ)) atTop atTop := tendsto_natCast_atTop_atTop.comp hn
-  have hLr : Tendsto (fun N => (LN N : ℝ)) atTop atTop := tendsto_natCast_atTop_atTop.comp hL
-  have h1 := (Real.tendsto_sqrt_atTop.comp hLr).const_div_atTop C
-  have h2 := (hnr.const_div_atTop D).sqrt
-  simpa using h1.mul h2
-
 lemma intervalTail_eight (c0 R : ℝ) (hc0 : 0 < c0) (hR : 0 < R) (N : ℕ)
     (hN : 4 * c0 * R ≤ (N : ℝ)) :
     intervalTail c0 R (8 * c0 * R) N N =

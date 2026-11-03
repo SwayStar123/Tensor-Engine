@@ -116,10 +116,6 @@ lemma canonicalDot_mem_selectedSpan (hPL : BlockPL S.blocks) {K : ℕ} (k : Fin 
   rw [canonicalDot_eq_regressionAt]
   exact Submodule.smul_mem _ _ (adjointRegressionAt_mem_span _ _ _ _ _ _ _ _)
 
-lemma canonicalDot_mem_span (hPL : BlockPL S.blocks) {K : ℕ} (k : Fin K) :
-    canonicalDot S hPL k ∈ classSpan (regressionClass S k) (regressionInput S hPL K) k :=
-  Submodule.smul_mem _ _ (adjointRegression_mem_span _ _ _ _ _ _ _)
-
 /-- The canonical correction has exactly the aspect-ratio-weighted Gaussian/input cross moments. -/
 theorem canonicalDot_normal (hPL : BlockPL S.blocks) (hMF : BlockMomentFree S.blocks)
     {K : ℕ} (k : Fin K) {i : ℕ} (hi : i < k)

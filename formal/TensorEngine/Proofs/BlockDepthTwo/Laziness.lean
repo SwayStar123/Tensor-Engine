@@ -70,18 +70,6 @@ lemma localStep_decomp (c a χ : ℝ) (A B : Mat n) (x d : Vec n) :
   rw [← ip_sub_right, ← ip_sub_right]
   ring
 
-/-- The residual multiplier cancels from CompleteP's ratio, provided it is nonzero. -/
-lemma localStep_ratio (c a χ : ℝ) (A B : Mat n) (x d : Vec n) (hc : c ≠ 0) :
-    |ip d (block c (fun i j => A i j + deltaA a χ B x d i j)
-      (fun i j => B i j + deltaB a χ A x d i j) x) - ip d (block c A B x) -
-        c * localSlope a χ A B x d| / |c * localSlope a χ A B x d| =
-      localLazyRatio a χ A B x d := by
-  rw [localStep_decomp]
-  have h : c * localSlope a χ A B x d + c * localRemainder a χ A B x d -
-      c * localSlope a χ A B x d = c * localRemainder a χ A B x d := by ring
-  rw [h, abs_mul, abs_mul]
-  exact mul_div_mul_left _ _ (abs_ne_zero.mpr hc)
-
 /-- The actual network's change when just one block's two matrices take their SGD updates. -/
 theorem netOut_localStep_decomp (c a χ : ℝ) (L : ℕ) (A B : ℕ → Mat n) (u v : Vec n)
     {l : ℕ} (hl : l < L) :

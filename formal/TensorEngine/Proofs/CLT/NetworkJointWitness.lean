@@ -14,12 +14,6 @@ open Programs Programs.GenX Limits
 def correlatedFeatures (a : Fin 2) (u : Fin 2 → ℝ) : ℝ :=
   Programs.mv ![![1, 0], ![1, 1]] u a
 
-lemma correlatedFeatures_zero (u : Fin 2 → ℝ) : correlatedFeatures 0 u = u 0 := by
-  simp [correlatedFeatures, Programs.mv, Fin.sum_univ_two]
-
-lemma correlatedFeatures_one (u : Fin 2 → ℝ) : correlatedFeatures 1 u = u 0 + u 1 := by
-  simp [correlatedFeatures, Programs.mv, Fin.sum_univ_two]
-
 lemma correlatedFeatures_pl (a : Fin 2) : ∃ L p, PseudoLipschitz (correlatedFeatures a) L p :=
   ⟨_, _, Programs.PseudoLipschitz.comp_mv (pseudoLipschitz_coord a) ![![1, 0], ![1, 1]]⟩
 

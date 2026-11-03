@@ -18,14 +18,6 @@ def gCorr (a b : Fin M) (Ws : Idx M n → ℝ) (x d : Fin n → ℝ) : ℝ :=
   ∑ p : Fin n × Fin n, Ws (b, p.1, p.2) *
     ∑ k : Fin n, Ws (a, p.2, k) * (d p.1 * x k / (n : ℝ) ^ 2)
 
-lemma measurable_gCorr (a b : Fin M) (x d : (Idx M n → ℝ) → Fin n → ℝ)
-    (hxm : ∀ i, Measurable fun Ws => x Ws i) (hdm : ∀ i, Measurable fun Ws => d Ws i) :
-    Measurable (fun Ws => gCorr a b Ws (x Ws) (d Ws)) := by
-  unfold gCorr
-  exact Finset.measurable_sum _ fun p _ => (measurable_pi_apply _).mul
-    (Finset.measurable_sum _ fun k _ => (measurable_pi_apply _).mul
-      (((hdm p.1).mul (hxm k)).div_const _))
-
 /-- Fresh local matrices give E[corr²] = E[ms(x) ms(d)]/n, including random surrounding blocks. -/
 theorem gCorr_moment_of_memLp (hn : 0 < n) (a b : Fin M) (hab : a ≠ b)
     (x d : (Idx M n → ℝ) → Fin n → ℝ)

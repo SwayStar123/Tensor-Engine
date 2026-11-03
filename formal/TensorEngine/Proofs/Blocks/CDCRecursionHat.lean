@@ -21,10 +21,6 @@ lemma hatG_pl (u : ℕ) (θ : ParG u) (a : Fin u) :
     Plx (fun ξ => hatG mat tr σ φ u θ ξ a) :=
   LocPL.of_pl (PseudoLipschitz.comp_mv (pseudoLipschitz_coord a) _)
 
-lemma integrable_hatG_mul (u : ℕ) (θ : ParG u) (a b : Fin u) :
-    Integrable (fun ξ => hatG mat tr σ φ u θ ξ a * hatG mat tr σ φ u θ ξ b) (stdPi u) :=
-  integrable_mul_plx (hatG_pl mat tr σ φ u θ a) (hatG_pl mat tr σ φ u θ b)
-
 lemma hasGaussianLaw_hatG (u : ℕ) (θ : ParG u) :
     HasGaussianLaw (hatG mat tr σ φ u θ) (stdPi u) := by
   let L : (Fin u → ℝ) →ₗ[ℝ] (Fin u → ℝ) :=
@@ -85,16 +81,6 @@ theorem hatG_kernel (hφ : JointPL φ) (u : ℕ) (θ : ParG u) (a b : Fin u) :
       exact sum_congr rfl fun t _ => mul_comm _ _
   · rw [if_neg hm]
     exact cholRec_inner_ne (cls mat tr) (gramG mat tr σ φ u θ) hm
-
-lemma covariance_hatG (hφ : JointPL φ) (u : ℕ) (θ : ParG u) (a b : Fin u) :
-    cov[fun ξ => hatG mat tr σ φ u θ ξ a, fun ξ => hatG mat tr σ φ u θ ξ b; stdPi u]
-      = if cls mat tr a = cls mat tr b then gramG mat tr σ φ u θ a b else 0 := by
-  have hG := hasGaussianLaw_hatG mat tr σ φ u θ
-  rw [covariance_eq_sub
-    (hG.eval (X := fun a ξ => hatG mat tr σ φ u θ ξ a) a).memLp_two
-    (hG.eval (X := fun a ξ => hatG mat tr σ φ u θ ξ a) b).memLp_two,
-    integral_hatG, integral_hatG, mul_zero, sub_zero]
-  exact hatG_kernel mat tr σ φ hφ u θ a b
 
 variable (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
 

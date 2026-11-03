@@ -33,11 +33,6 @@ lemma frozen_blockPL (hφ : JointPL S.φ) (hψ : JointPL S.ψ) (K : ℕ) :
     BlockPL (frozen S K).blocks :=
   blockPL_of_jointPL (frozen_jointPL S hφ K) hψ
 
-lemma frozen_eMat (K : ℕ) : eMat (frozen S K).blocks = eMat S.blocks := rfl
-lemma frozen_eTr (K : ℕ) : eTr (frozen S K).blocks = eTr S.blocks := rfl
-lemma frozen_eσ (K : ℕ) : eσ (frozen S K).blocks = eσ S.blocks := rfl
-lemma frozen_eψ (K : ℕ) : eψ (frozen S K).blocks = eψ S.blocks := rfl
-
 private lemma mrect_limitMoment (K e : ℕ) :
     mrect D (fun t : Fin e => momStar (eMat S.blocks) (eTr S.blocks) (eσ S.blocks)
       (eφ S.blocks) (eψ S.blocks) (K * (D * D)) t) (e / (D * D)) =

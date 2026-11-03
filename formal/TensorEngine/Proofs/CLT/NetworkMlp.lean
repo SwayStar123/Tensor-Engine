@@ -182,10 +182,6 @@ lemma shiftedTanh_lip : Lip shiftedTanh := by
   refine ⟨L, hL, fun x y => ?_⟩
   simpa [shiftedTanh] using h x y
 
-lemma shiftedTanh_hasDerivAt (x : ℝ) :
-    HasDerivAt shiftedTanh (1 - Real.tanh x ^ 2) x :=
-  (hasDerivAt_tanh x).const_add 2
-
 lemma shiftedTanh_nonconstant : shiftedTanh 1 ≠ shiftedTanh 0 := by
   intro h
   have ht : Real.tanh 1 = Real.tanh 0 := add_left_cancel h

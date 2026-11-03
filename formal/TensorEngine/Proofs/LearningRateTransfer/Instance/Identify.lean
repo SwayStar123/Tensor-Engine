@@ -683,46 +683,6 @@ theorem programOutput_eq_F (y η : ℝ) : programOutput y η = F (η * y) := by
   simp_rw [he]
   exact triple_integral f hf
 
-/-- All twelve instruction rows of the one-step program are explicit on its Gaussian coordinates. -/
-theorem one_step_limit_rows (y η : ℝ) (e : Fin 12 → ℝ) :
-    oneStepRow y η 12 e = fun k =>
-      if k = 3 then H (e 3)
-      else if k = 6 then Real.sqrt (y ^ 2 * beta) * e 6
-      else if k = 8 then G (η * y) (e 3, e 8) + η * y * D (η * y) * e 1 * d (H (e 3))
-      else e k := by
-  have hrow3 : oneStepRow y η 12 e 3 = H (e 3) := initial_forward_row y η (by norm_num) e
-  have hrow6 : oneStepRow y η 12 e 6 = Real.sqrt (y ^ 2 * beta) * e 6 :=
-    backward_row_stage y η (by norm_num) e
-  have hrow8 : oneStepRow y η 12 e 8 =
-      G (η * y) (e 3, e 8) + η * y * D (η * y) * e 1 * d (H (e 3)) := by
-    have hs := stG_stage (tMat 1) (tTr 1) (fun _ => 1)
-      (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1)
-      (K := 12) (show 9 ≤ 12 by norm_num) e (8 : Fin 9) 0
-    change oneStepRow y η 12 e 8 =
-      oneStepRow y η 9 (fun i => e (Fin.castLE (show 9 ≤ 12 by norm_num) i)) 8 at hs
-    rw [hs, updated_forward_row]
-    rfl
-  funext k
-  by_cases h3 : k = 3
-  · subst k
-    simpa using hrow3
-  · simp only [h3, ite_false]
-    by_cases h6 : k = 6
-    · subst k
-      simpa using hrow6
-    · simp only [h6, ite_false]
-      by_cases h8 : k = 8
-      · subst k
-        simpa using hrow8
-      · simp only [h8, ite_false]
-        apply placeholder_rows y η e k k.isLt
-        · intro h
-          exact h3 (Fin.ext h)
-        · intro h
-          exact h6 (Fin.ext h)
-        · intro h
-          exact h8 (Fin.ext h)
-
 end TensorEngine.LearningRateTransfer.Instance
 
 #print axioms TensorEngine.LearningRateTransfer.Instance.programOutput_eq_F
