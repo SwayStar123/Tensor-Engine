@@ -12,7 +12,8 @@ from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
 from tensor_engine.assumptions import Coherence
-from tensor_engine.claims import DEPTHMIX_UNIFORM_WEIGHTS, HYPER_DEPTH_BOUND, MUL_DELTA, RESIDUAL_DEPTH_BOUND
+from tensor_engine.claims import (DEPTHMIX_UNIFORM_WEIGHTS, HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA,
+                                  RESIDUAL_DEPTH_BOUND)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.linting import KINDS
 from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp, prenorm_mlp_stack
@@ -292,15 +293,23 @@ def test_hyper_residual_blocks_kept_at_the_derived_factor(graph):
     assert [f for f in lint(graph) if f.kind in ("fading", "unchecked")] == []
 
 
-def test_tied_hyper_residual_with_a_vanishing_change_is_unchecked():
-    """Depth-tied blocks at L^-3/2: the forward rule reads the writes orthogonal across blocks, which identical writes
-    are not, so no init sum is derived; the change sum alone vanishes: unchecked, naming what is missing."""
-    (found,) = [f for f in lint(_hyper_tied(L32)) if f.kind == "unchecked"]
-    assert found.reason == ("the blocks' share of stream 'stream' at 'res': the init sum is not derived: "
-                            "claims.HYPER_DEPTH_BOUND reads the writes orthogonal across blocks, which writes read as one "
-                            "vector (`Assumptions.depth_tied`) are not, and no rule sums them coherently")
-    assert found.scaling == (f"blocks' share of the stream not checked: summed over the blocks L^(-1/2) per step "
-                             f"({BOUND}): L^(-1/2) of the trained stream, vanishing on the ray depth=1")
+def test_tied_hyper_residual_blocks_fading_with_depth():
+    """Depth-tied blocks at L^-3/2: one vector in every block, the writes sum over depth coherently
+    (claims.HYPER_DEPTH_SUM_COHERENT: L^-1/2 of the stream), as their change does: they fade."""
+    graph = _hyper_tied(L32)
+    derivation = derive_for(graph, ADAM)
+    op = graph.tensors["res"].producer
+    share = of(op).depth_share(op, derivation)
+    stream, write, branch = (derivation.forward[t.name] for t in (op.inputs[0], *share.writes))
+    (gap,) = HYPER_DEPTH_SUM_COHERENT.exponent(factor=L32, depth=Mono.of(depth=1), write=write, branch=branch,
+                                               stream=stream)
+    assert share.init == gap + stream
+    (found,) = [f for f in lint(graph, derivation=derivation) if f.kind in ("fading", "unchecked")]
+    assert (found.kind, found.params) == ("fading", ("S_post", "S_pre", "W_down", "W_post", "W_pre", "W_up", "ln"))
+    assert found.scaling == ("per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L blocks "
+                             "L^(-1/2) at init (coherent: the writes read as one vector in every block "
+                             "(`Assumptions.depth_tied`), claims.HYPER_DEPTH_SUM_COHERENT) and "
+                             f"L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained stream, vanishing on the ray depth=1")
 
 
 PUSH_INIT = "no sum: each entry its own slot of the stack, the forward rule"

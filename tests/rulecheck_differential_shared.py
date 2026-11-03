@@ -55,7 +55,8 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, rule_memo, rules, solve
+from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
+                           solve)
 from tensor_engine.exponents import Envelope, exact_key
 from tensor_engine.assumptions import USES_RANK, BroadcastMean
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
@@ -349,6 +350,12 @@ def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: b
     return g
 
 
+def _tie_blocks(g: Graph) -> Graph:
+    """``g`` with every block parameter shared across depth (`Graph.tie_depth`)."""
+    g.tie_depth(*{op.param.name for block in roles.blocks(g).values() for op in block.ops if op.param is not None})
+    return g
+
+
 GRAPHS = {
     "frontier_depth_stack": depth_stack_graph,
     "frontier_stop_gradient": stop_gradient_graph,
@@ -390,6 +397,8 @@ GRAPHS = {
     # (the `cc` assumption: common part present / absent)
     "deep_tied": lambda: M.deep_transformer(tied_depth=True),
     "deep_tied_modern": lambda: M.deep_transformer(modern=True, tied_depth=True),
+    "hyper_residual_tied": lambda: _tie_blocks(hyper_residual_graph()),
+    "attnres_tied": lambda: _tie_blocks(attnres_graph()),
     "copy_sum_trainable": lambda: M.copy_sum(),
     "copy_sum_frozen": lambda: M.copy_sum(trainable=False),
     "structural": structural,

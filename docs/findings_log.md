@@ -65,6 +65,15 @@ the engine's T^½). A rule needs the meeting's relative size through growing map
 max(n^-½, T^-½) for a normalised average. Until then the user can list such an average in `coherent_averages` (the
 upper bound).
 
+## 2026-11-02 — Depth-tied hyper-residual writes are one vector: their depth sum is L
+
+`hyper_residual`'s depth bound (claims.HYPER_DEPTH_BOUND) read a depth-tied stream's writes as orthogonal across
+blocks: a tied stack whose writes bypass the stream derived at L^-1/2 with a depth-independent init and grows L^0.50 on
+the executor. On the executed recursion the writes' part is within n L s^2 sum_l ||c_l||^2 ||b_l||^2
+(claims.HYPER_DEPTH_SUM_COHERENT), attained by column-stochastic mixings with one write, so L^-1 is needed there. A tied
+stack's zero-query depth reads (claims.DEPTHMIX_MEAN would read n^-1/2 of the entries) are read as coherent averages (entry
+above): measured flat in `tests/test_depthmix.py` (tied +0.17, untied -0.37 over L = 2..32). No coefficient moves.
+
 ## 2026-11-02 — Weighted reads of one input's maps over a growing count do not average down
 
 Review of train 5b. A read o = Σ_s w_s v_s whose weights (delta rule q·k_s, a softmax of scores in attention or pool)

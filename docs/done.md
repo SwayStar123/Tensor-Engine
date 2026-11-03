@@ -7,6 +7,9 @@
 - **Averages of meeting operands over a growing count are coherent (2026-11-03).** Attention (MLA's fixed kv latent
   included), pool, delta rule and a zero-query depth read derive the coherent exponent (`Assumptions.coherent_averages`,
   `COHERENT_AVERAGE` stated); their constants refuse (findings 2026-11-03).
+- **Depth-tied `hyper_residual` (2026-11-02).** Writes read as one vector (`Assumptions.depth_tied`) take the
+  coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT, proved on the executed `Ops.hyperUpdate` recursion):
+  writes bypassing the stream are rejected at L^-1/2; lint reads their init depth sum.
 - **Train 5b merges train 6 (2026-11-02).** Train 6's `coherence_sign` and `netsor` hooks sit beside this train's (new
   primitives keep the conservative defaults); its optimizer callers pass betas per group. A matrix tied across depth
   makes `predicted_rms` refuse the stream's residual sum, so `min_widths` reports a structural refusal first, else that

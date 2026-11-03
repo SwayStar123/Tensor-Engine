@@ -52,6 +52,7 @@ import TensorEngine.Rules.Claims.GainDelta
 import TensorEngine.Rules.Claims.GainForward
 import TensorEngine.Rules.Claims.GainParamGradient
 import TensorEngine.Rules.Claims.HyperDepthBound
+import TensorEngine.Rules.Claims.HyperDepthSumCoherent
 import TensorEngine.Rules.Claims.HyperStreamDeviation
 import TensorEngine.Rules.Claims.KeymaskRestriction
 import TensorEngine.Rules.Claims.L2NormBackward
@@ -253,6 +254,10 @@ def hyperResidualDepthDelta : Expr :=
 /-- `primitives.hyper_residual.GRADIENT_MEAN` -/
 def hyperResidualGradientMean : Expr :=
   (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount hyperResidualFeatures (.var .gradientCoherence)))
+
+/-- `primitives.hyper_residual.DEPTH_BOUND` -/
+def hyperResidualDepthBound : Expr :=
+  (.ite (.flag .depthTied) (.claim Claims.HYPER_DEPTH_SUM_COHERENT (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "write" (.input 2) (.cons "branch" (.input 3) (.cons "stream" (.input 0) .nil))))) false) (.claim Claims.HYPER_DEPTH_BOUND (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "write" (.input 2) (.cons "branch" (.input 3) (.cons "stream" (.input 0) .nil))))) false))
 
 /-- `primitives.lerp.TO_END` -/
 def lerpToEnd : Expr :=
@@ -512,7 +517,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `hyper_residual` -/
 @[simp] def hyper_residual : RuleSet where
-  forward := (.seq (.ite (.and (.not (.absent (.attr .defect))) (.not (.le (.sum (.attr .defect) (.attr .depth)) .unit))) (.fail "{kind} {name}: the mixing {inputs[1]}'s column sums fall short of one at scale {defect}, which leaks the stream over {depth} blocks: its depth transfer is undetermined") .none) (.seq (.require (.claim Claims.HYPER_DEPTH_BOUND (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "write" (.input 2) (.cons "branch" (.input 3) (.cons "stream" (.input 0) .nil))))) false) .unit) (.input 0)))
+  forward := (.seq (.ite (.and (.not (.absent (.attr .defect))) (.not (.le (.sum (.attr .defect) (.attr .depth)) .unit))) (.fail "{kind} {name}: the mixing {inputs[1]}'s column sums fall short of one at scale {defect}, which leaks the stream over {depth} blocks: its depth transfer is undetermined") .none) (.seq (.require hyperResidualDepthBound .unit) (.input 0)))
   delta := (.ite (.and (.strIn (.var .channel) ["deviation"]) (.deviatingAlong "copy_axis")) hyperResidualDeviationDelta hyperResidualDepthDelta)
   backward := .inputs [(.maxOf (.claim Claims.COLUMN_SUBSTOCHASTIC_TRANSPORT (.cons "x" (.var .grad) .nil) false)), (.maxOf (.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" hyperResidualFeatures (.cons "mean" (.sum (.input 0) hyperResidualGradientMean) (.cons "noise" (.input 0) (.cons "factor" .unit .nil))))) false)), (.maxOf (.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" hyperResidualFeatures (.cons "mean" (.sum (.input 3) hyperResidualGradientMean) (.cons "noise" (.input 3) (.cons "factor" (.var .factor) .nil))))) false)), (.maxOf (.ite (.strIn (.var .gradientScale) ["training"]) (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" (.var .copyAxisSize) (.cons "weight" (.input 2) (.cons "x" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.WEIGHTED_SUM_ORTHOGONAL (.cons "size" (.var .copyAxisSize) (.cons "weight" (.input 2) (.cons "x" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)))]
   paramActivation := none

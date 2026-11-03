@@ -19,7 +19,7 @@ import torch
 from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims.streammix import (AREA, ATTAINS_ENTRIES, CLAIMS, COEFFICIENT_GRADIENT,
                                             COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION, HYPER_DEPTH_BOUND,
-                                            HYPER_STREAM_DEVIATION, SINKHORN_EXECUTED,
+                                            HYPER_DEPTH_SUM_COHERENT, HYPER_STREAM_DEVIATION, SINKHORN_EXECUTED,
                                             SINKHORN_STEP_DERIVATIVE, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
                                             WEIGHTED_SUM_VJP)
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -65,7 +65,7 @@ def test_area_and_claim_names():
     assert [c.name for c in CLAIMS] == [
         "weighted_sum_coherent", "weighted_sum_orthogonal", "coefficient_gradient", "weighted_sum_vjp",
         "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
-        "hyper_stream_deviation", "column_substochastic_transport", "hyper_depth_bound"]
+        "hyper_stream_deviation", "column_substochastic_transport", "hyper_depth_bound", "hyper_depth_sum_coherent"]
 
 
 def test_weighted_sum_readings():
@@ -80,6 +80,7 @@ def test_weighted_sum_readings():
 def test_stream_readings():
     s, k, d, c, b = Mono(), Mono.of(depth=-1), Mono.of(depth=1), Mono(), Mono.of(width=F(-1, 2))
     assert HYPER_DEPTH_BOUND.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d / 2 + c + b - s]
+    assert HYPER_DEPTH_SUM_COHERENT.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d + c + b - s]
     assert HYPER_STREAM_DEVIATION.exponent(eps=k, change=c, mean=b) == [k + c + b]
     assert SINKHORN_EXECUTED.exponent(eps=k, change=G, size=N) == [k + G, N * -1]
     assert FIXED_SUM_ANNIHILATION.exponent(change=k, deviation=b) == [k + b]
@@ -249,6 +250,29 @@ def test_hyper_depth_bound_arithmetic():
     assert 1024 * (1.3 * 1024 ** -0.25) ** 2 > 30 * 1.3 ** 2
 
 
+def test_hyper_depth_sum_coherent_identity():
+    """The executed stack (`hyper_update`, executed Sinkhorn mixings): its writes' part is within n L s^2 sum_l
+    ||c_l||^2 ||b_l||^2 for random writes and branches; at eps = 0 one write c = 1, b in every block gives s L b on
+    every stream."""
+    from tensor_engine.torch_ops import hyper_update
+    gen = torch.Generator().manual_seed(0)
+    for L, n, d, s in ((1, 1, 3, 0.7), (5, 4, 7, -1.3), (32, 3, 2, 0.2)):
+        x = y = torch.randn(n, d, generator=gen, dtype=DT)
+        budget = 0.0
+        for _ in range(L):
+            m = sinkhorn(torch.randn(n, n, generator=gen, dtype=DT))
+            c, b = torch.randn(n, generator=gen, dtype=DT), torch.randn(d, generator=gen, dtype=DT)
+            x, y = hyper_update(x, m, c, b, s), hyper_update(y, m, c, b, 0.0)
+            budget += c.pow(2).sum().item() * b.pow(2).sum().item()
+        assert (x - y).pow(2).sum() <= n * L * s ** 2 * budget * (1 + 1e-12)
+        x = y = torch.randn(n, d, generator=gen, dtype=DT)
+        b = torch.randn(d, generator=gen, dtype=DT)
+        for _ in range(L):
+            m = sinkhorn(torch.randn(n, n, generator=gen, dtype=DT), eps=0.0)
+            x, y = hyper_update(x, m, torch.ones(n, dtype=DT), b, s), hyper_update(y, m, torch.ones(n, dtype=DT), b, 0.0)
+        assert torch.allclose(x - y, (s * L * b).expand(n, d))
+
+
 # ----- (c) the rules compute from the claims -----------------------------------------------------------------------
 
 def _op(graph, kind, index=0):
@@ -324,6 +348,14 @@ def test_hyper_residual_drives_rule(monkeypatch):
     ctx = _Ctx()
     assert rules.forward(exact, [G, mixing, write, branch], None, ctx) == [G]
     assert ctx.required == [FACTOR + depth + branch - G]
+    # writes read as one vector (`Assumptions.depth_tied`) take the coherent bound
+    patch_claim(monkeypatch, rules, "HYPER_DEPTH_SUM_COHERENT", _with_terms(
+        HYPER_DEPTH_SUM_COHERENT, ((("factor", F(1)), ("depth", F(3)), ("write", F(1)), ("branch", F(1)),
+                                    ("stream", F(-1))),)))
+    ctx = _Ctx(Assumptions(depth_tied=(exact.output.name,)))
+    assert rules.forward(exact, [G, mixing, write, branch], None, ctx) == [G]
+    assert ctx.required == [FACTOR + depth * 3 + branch - G]
+    ctx = _Ctx()
     patch_claim(monkeypatch, rules, "COLUMN_SUBSTOCHASTIC_TRANSPORT", _with_terms(
         COLUMN_SUBSTOCHASTIC_TRANSPORT, ((("x", F(2)),),)))
     assert rules.backward(executed, xs, G, None, FACTOR, Assumptions())[0] == G * 2
@@ -371,9 +403,10 @@ def test_lean_templates_fill(claim):
     for template in templates:
         filled = claim._fill(template)
         assert "{c" not in filled and "{k_" not in filled
-    # only the executed-map claim reads an executed op, the Lean `Ops.sinkhorn` checked against `torch_ops.sinkhorn`
-    assert ("Ops." in claim.lean_identity) == (claim is SINKHORN_EXECUTED)
-    assert "Ops." not in claim.lean_identity.replace("Ops.sinkhorn", "")
+    # the executed-map claims read the Lean executed ops checked against `torch_ops` (`Ops.sinkhorn`, `Ops.hyperUpdate`)
+    executed = {SINKHORN_EXECUTED: "Ops.sinkhorn", HYPER_DEPTH_SUM_COHERENT: "Ops.hyperUpdate"}
+    assert ("Ops." in claim.lean_identity) == (claim in executed)
+    assert "Ops." not in claim.lean_identity.replace(executed.get(claim, "Ops."), "")
     assert claim.lean_identity.count("(") == claim.lean_identity.count(")")
     if claim.lean_scaling is not None:
         for i, term in enumerate(claim.terms):
