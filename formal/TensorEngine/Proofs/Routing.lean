@@ -12,6 +12,7 @@ import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import TensorEngine.Generated.Routing
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory ProbabilityTheory
 
@@ -20,13 +21,6 @@ namespace TensorEngine
 namespace RoutingProofs
 
 /-- A derivative bound gives a Lipschitz bound (mean value theorem on ℝ). -/
-lemma abs_sub_le_of_deriv {f f' : ℝ → ℝ} {C : ℝ} (hf : ∀ y, HasDerivAt f (f' y) y) (hb : ∀ y, |f' y| ≤ C)
-    (a b : ℝ) : |f a - f b| ≤ C * |a - b| := by
-  have := Convex.norm_image_sub_le_of_norm_deriv_le (f := f) (C := C) (s := Set.univ) (x := b) (y := a)
-    (fun y _ => (hf y).differentiableAt) (fun y _ => by rw [(hf y).deriv]; simpa using hb y) convex_univ
-    (Set.mem_univ _) (Set.mem_univ _)
-  simpa [Real.norm_eq_abs] using this
-
 lemma abs_sub_sq_le {a b c : ℝ} (h : |a| ≤ c * |b|) : a ^ 2 ≤ c ^ 2 * b ^ 2 := by
   have := pow_le_pow_left₀ (abs_nonneg a) h 2
   rwa [mul_pow, sq_abs, sq_abs] at this
