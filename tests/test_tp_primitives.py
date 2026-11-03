@@ -16,6 +16,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 
+from .cached import cache
 from .tp_checks import assert_engine_polar, assert_muon_spectra, flat_failures, limit_vs_finite, record_muon
 from tensor_engine.model_zoo.models import dropout_mlp
 from .tp_models import grouped_heads, lerp_offset, shared_kv_attention
@@ -470,8 +471,10 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     assert first < 1e-3 * second
 
 
-def test_ready_copy_deviation_orders_are_reported():
-    """Ready copy deviations agree with the engine except the stream-fed `xh`, whose first-step TP order is smaller."""
+@cache
+def _mhc_compare():
+    """(derivation, `compare` rows) of the eps = 0 mHC graph after two Adam steps, shared by the tests that only read
+    them."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.tp.compare import compare
 
@@ -484,6 +487,19 @@ def test_ready_copy_deviation_orders_are_reported():
         base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
         virtual=4, sample=64, seed=0, base_eps=None,
     )
+    return derivation, rows
+
+
+def test_the_cached_mhc_comparison_equals_a_fresh_one():
+    cached = _mhc_compare()
+    fresh = _mhc_compare.__wrapped__()
+    assert parameterize(cached[0], ADAM) == parameterize(fresh[0], ADAM)      # graphs compare by identity
+    assert repr(cached[1]) == repr(fresh[1])        # rows carry NaNs, which are unequal to themselves
+
+
+def test_ready_copy_deviation_orders_are_reported():
+    """Ready copy deviations agree with the engine except the stream-fed `xh`, whose first-step TP order is smaller."""
+    _, rows = _mhc_compare()
     deviations = [(row.name, row.step, row.engine, row.tp, row.verdict)
                   for row in rows if row.quantity == "deviation"]
     assert deviations == [
@@ -604,18 +620,9 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
 def test_residual_gate_transient_disagreements_are_reported():
     """The TP gradient steps align with onset steps plus one but the residual gate's orders are smaller than the engine's."""
     from tensor_engine.onset import orders
-    from tensor_engine.primitives.hyper_residual import conformance_graph
-    from tensor_engine.tp.compare import compare, scalar_exp
+    from tensor_engine.tp.compare import scalar_exp
 
-    graph = conformance_graph(eps=0.0)
-    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    tokens, targets, _ = data(positions=4)
-    rows = compare(
-        graph, derivation, parameterize(derivation, ADAM), ADAM,
-        {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
-        base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
-        virtual=4, sample=64, seed=0, base_eps=None,
-    )
+    derivation, rows = _mhc_compare()
     ahead = orders(derivation, ADAM, damping=False)
     gate_rows = {(row.name, row.step): row for row in rows
                  if row.quantity == "grad" and row.name == "S_res"}

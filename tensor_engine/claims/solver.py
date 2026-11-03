@@ -135,6 +135,12 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(
         "Solver.Controls.rejects_pruning_enlarged_base_prefix",
         "Solver.Controls.rejects_pruning_wrong_dual",
         "Solver.Controls.rejects_pruning_wrong_final_state",
+        "Solver.Controls.accepts_merged_split",
+        "Solver.Controls.accepts_form_shifted_split",
+        "Solver.Controls.unshifted_search_passes_all_but_shiftedOk",
+        "Solver.Controls.rejects_merged_split_of_unshifted_disjunctions",
+        "Solver.Controls.repeated_search_passes_all_but_shiftedOk",
+        "Solver.Controls.rejects_repeated_split_member",
     )
 
 # the claims, exported by name from `tensor_engine.claims`

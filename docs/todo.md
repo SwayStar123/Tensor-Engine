@@ -939,19 +939,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
        (P0.10.3; `docs/done.md`). Open: masked first-step constants reject as listed under "O(1) constants from the
        limit" item 5; a static key axis of unknown size against a position-varying query. Single-part fixed masks share the
-       square attention law and its gaps (findings 2026-10-24, 2026-10-31): the query side on correlated operands needs the
-       law of the realised position correlations the keys and the values' shared part have with the score gradient
-       (E[R o (Pi R Pi)]; lookups and sharp attention repeat positions; centring both reads two_layer's W_q at 0.40);
-       W_q's between-sequence part at a skewed law is a 1/width term not modelled; W_v's covariance is 11-12% off
-       (Frobenius distance) on correlated operands (second layer, lookup) and 8% at T = 4 (hypothesis, from an independent
-       review, not re-measured here: ~1.5 points from the executed dO covariance through the transport, ~0.6 from
-       score-scale mixing, executed score kurtosis 7.0 against the engine's Gaussian 3, which a fan-in-derived scale
-       mixture would give but which also changes every forward attention moment; ~5 points unexplained); W_q's RMS is
-       low (0.75-0.85 in the dense, second-layer, key-bias and slot cases; dense 0.85 / 0.80 / 0.764 at T = 4 / 8 / 16,
-       trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.777; the T = 8 values are pinned, as are T =
-       16's, with W_v's between-sequence kernel there 22% off at a skewed law; pinned outside the RMS budget too: W_q at
-       0.749 on a second layer, 0.796 under a random key bias, 0.785 / 0.775 in the slot cases, 0.79 / 0.77 / 0.79 for
-       4 x 6 causal, unmasked and windowed; T = 4's key slot gradient 0.776 of the executed); unequal powers from an
+       square attention law and its gaps (findings 2026-10-24, 2026-10-31, 2026-11-02, 2026-11-03; numbers in the log,
+       pins in `test_attention_mask_signals.OPEN_KERNELS` / `OPEN_RMS` and the square cases' `OPEN_RMS`): the query side on
+       correlated operands needs the law of the realised position correlations the keys and the values' shared part have
+       with the score gradient (E[R o (Pi R Pi)]); not modelled: W_q's between-sequence part at a skewed law (a 1/width
+       term) and the parts predicted exactly zero but measured nonzero (W_k's at a skewed law, W_v's at i.i.d. targets;
+       measure across widths; candidate: the shared loss gradient's mean through fixed weights); T = 16's W_v and W_q
+       within-sequence kernels are over the budget, the missing term not identified (candidates, unmeasured: the
+       self-attended score's non-exchangeability, the Gaussian score law at sharper rows); W_v's covariance is off on
+       correlated operands (an independent review's split, not re-measured: the executed dO covariance through the
+       transport, score-scale mixing, score kurtosis 7 against the Gaussian 3; most unexplained); W_q's RMS is low and
+       W_v's falls with T; unequal powers from an
        upstream attention are read at their mean; plain forward `predict` reads zero positions as Gaussian keys and does
        not centre the score RMS (no per-position energies; position concat weights its parts alike), and `attend_out`
        reads the rows' correlation as their mean cosine, not the covariance ratio its consumers read (causal T = 63,
@@ -1222,12 +1220,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       number ≈ 1e4 in a 2x2 family; (d) validated response declarations are not yet consumed by the joint lr / beta
       rule with an executed-path regression (the default Gaussian `TrainingScale.innovations` derive Adam's).
 
-12. **Test runtime follow-up.** `derive_for` is 2.5-3x faster (task 36). Open: the HiGHS solves of `desiderata.split` /
-    `certify` / `explore` (most of a frontier derivation, no identical repeats), and the TP limit's norm VJP under
-    functorch (`test_grouped_heads_limit[sgd]` 205 s vs 12 s for Adam). The rulecheck attribute-corpus file (~63 min,
-    4.6 GB) is now the `HEAVY` scope's bulk and sets the `-n 4` wall time: a child-process build would cut its memory
-    but needs subprocess coverage. Lean fan-out (~230 proofs import the whole rule model) stays parked; a `delta` edit
-    rebuilds 84 modules (`Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` are hubs).
+12. **Test runtime** (targets 5 / 15 / 5 min on 4 cores, no file over 3 min; not met, CPU-bound over a broad tail,
+    `tests/file_times.json`). Open, largest first: replica derivations (exact duals per lexicographic stage on 4.4k-row
+    LPs); the rulecheck corpus build and `helper_only[contains]`; `test_lipschitz` and the `tp` files; the
+    consecutive-seed correlation of other `range(n)` seed pools (`step_constants_cases`). Diff-based selection needs a
+    lazy `tensor_engine/__init__` first.
 
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.

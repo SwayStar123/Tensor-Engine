@@ -98,7 +98,24 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs
     (RMS input_rms) have correlation rho. Computed by feature-scale quadrature."""
-    return scalar_moments(fn, ACTIVATIONS[fn], input_rms, rho, REGISTRY[fn].breakpoints, act_rms(fn, input_rms) ** 2)[1]
+    return _remembered("act_corr", fn, input_rms, rho, lambda: scalar_moments(
+        fn, ACTIVATIONS[fn], input_rms, rho, REGISTRY[fn].breakpoints, act_rms(fn, input_rms) ** 2)[1])
+
+
+# (reading, activation, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids
+# of the objects it reads) -> (value, those objects, kept alive so no other object takes their ids): a registry
+# activation's repeated `act_corr` / `act_corr_map` reading is integrated once
+_CORRELATIONS: dict = {}
+
+
+def _remembered(reading: str, fn: str, input_rms: float, rho: float, compute):
+    kept = (ACTIVATIONS[fn], _GL_NODES, _GL_WEIGHTS, quad)
+    declared = REGISTRY[fn]
+    key = (reading, fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, GL_ORDER, PANEL, TAIL,
+           _INV_SQRT_2PI, *map(id, kept))
+    if key not in _CORRELATIONS:
+        _CORRELATIONS[key] = compute(), kept
+    return _CORRELATIONS[key][0]
 
 
 def scalar_moments(label: str, f, input_rms: float, rho: float, points: tuple[float, ...] = (),
@@ -204,6 +221,11 @@ def _scaled_corr(operation: str, label: str, points, f, r: float, rho: float, co
 
 def _act_corr_derivative(fn: str, input_rms: float, rho: float) -> float:
     """Correlation of an activation's central-difference derivative."""
+    return _remembered("act_corr_map derivative", fn, input_rms, rho,
+                       lambda: _derivative_corr(fn, input_rms, rho))
+
+
+def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
     if not -1.0 <= rho <= 1.0:
         raise ValueError(f"act_corr_map rho must be in [-1, 1], got {rho}")
     f = ACTIVATIONS[fn]

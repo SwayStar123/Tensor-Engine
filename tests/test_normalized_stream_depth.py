@@ -14,6 +14,7 @@ from experiments import normalized_stream_depth as experiment
 from experiments import normalized_stream_drift_theory as theory
 from experiments import normalized_stream_sign_step as sign_step
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
+from tests.normalized_stream_shared import derive_arm, shared_derivation  # noqa: F401
 
 
 @pytest.mark.parametrize("arm", experiment.ARMS)
@@ -32,6 +33,7 @@ def test_rules_are_asserted_for_each_arm(monkeypatch, arm):
         experiment.build_case(8, 4, 0, arm)
 
 
+@pytest.mark.usefixtures("shared_derivation")
 @pytest.mark.parametrize("arm", experiment.ARMS)
 def test_embedding_and_readout_stay_frozen(arm):
     model, x, groups, _ = experiment.build_case(8, 4, 0, arm)
@@ -49,6 +51,7 @@ def test_embedding_and_readout_stay_frozen(arm):
             assert torch.equal(old.view(torch.uint8), param.detach().view(torch.uint8))
 
 
+@pytest.mark.usefixtures("shared_derivation")
 def test_depth_independent_rates_only_rescale_block_groups():
     _, _, half, _ = experiment.build_case(8, 4, 0, "alpha_half")
     _, _, independent, _ = experiment.build_case(8, 4, 0, "depth_independent_rates")
@@ -61,6 +64,7 @@ def test_depth_independent_rates_only_rescale_block_groups():
         assert independent[name]["lr"] == group["lr"] * factor
 
 
+@pytest.mark.usefixtures("shared_derivation")
 @pytest.mark.parametrize("arm", experiment.ARMS)
 def test_run_case_moves_and_responds_to_learning_rate(arm):
     full = experiment.run_case(8, 4, 0, arm)
@@ -262,6 +266,19 @@ def test_width_limit_comparison_uses_the_measured_series_lr(monkeypatch):
     comparison = experiment.compare_width_limit(record, seeds=2)
     assert calls == [(16, 0.05, 0), (16, 0.05, 1), (32, 0.05, 0), (32, 0.05, 1)]
     assert comparison[0] == pytest.approx({"depth": 16, "measured": 0.15, "tp_mean": 0.15, "tp_sd": 0.1 * 2 ** 0.5 / 2})
+
+
+@pytest.mark.parametrize("arm, other", [("alpha_half", "alpha_one"), ("alpha_one", "depth_independent_rates")])
+def test_shared_derivation_equals_a_fresh_one_and_follows_the_arm(arm, other):
+    def observed(result):
+        graph, derivation, rules = result
+        return repr((derivation.issues, derivation.forward, derivation.delta, derivation.grad, derivation.params,
+                     derivation.scales, derivation.factors, rules, [op.output.name for op in graph.ops]))
+
+    first, second = derive_arm(arm), derive_arm(arm)
+    assert first[1] is not second[1]
+    assert observed(first) == observed(second) == observed(experiment._derive(arm))
+    assert observed(derive_arm(other)) == observed(experiment._derive(other)) != observed(first)
 
 
 def test_verdict_calibration_fires_correctly_on_clean_nulls_and_not_on_noise():
