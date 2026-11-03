@@ -189,24 +189,35 @@ NEWTON_SCHULZ_SPECTRAL = Claim(
 """,
 )
 
+_BAND_STEPS = 5                     # Newton-Schulz steps from which the band holds
+_DELTA, _LO, _HI, _GROWTH = F(1, 500), F(17, 25), F(121, 100), F(321, 100)
+_A = 3.4445                         # the quintic's linear coefficient (`newton_schulz.NEWTON_SCHULZ`)
+
 NEWTON_SCHULZ_BAND = Claim(
     name="newton_schulz_band",
     used_by=("torch_optim.orthogonalise: Muon's update has singular values in a band, not exactly 1 "
              "(calculus.Orthogonal's unit singular values hold up to this band; "
-             "tests/test_lean_differential_updates.py)"),
+             "calculus.orthogonal_saturated_branch and the diagnostic newton_schulz.spectrum_status read its "
+             "constants; tests/test_lean_differential_updates.py)"),
     statement=("The executed quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 does NOT converge to 1 (it is not "
-               "the polar factor): for k >= 5 steps and any normalised singular value t in [delta, 1], "
-               "p^k(t) lies in [lo, hi] = [0.68, 1.21], delta = 7/2500. (Numerically the band is [0.6818, 1.2024] "
-               "and the threshold ~0.0019; the stated rational endpoints are slightly looser.) Via "
-               "`newton_schulz_spectral`: singular values s_k >= delta (||s||_2 + eps) of g end in [lo, hi]; "
-               "smaller ones grow by at least 3x per step until they enter the band (proved: p^k(t) >= "
-               "min(3^k t, lo) on [0, hi])."),
+               f"the polar factor): (1) for k >= {_BAND_STEPS} steps and any normalised singular value t in [delta, 1], "
+               f"p^k(t) lies in [lo, hi] = [{float(_LO):g}, {float(_HI):g}], delta = {_DELTA}, below the linear crossover "
+               f"a^-{_BAND_STEPS} = {_A ** -_BAND_STEPS:.3g} (a = {_A}); (2) on [0, hi], p^k(t) >= min(g^k t, lo) with "
+               f"g = {_GROWTH} "
+               "and p^k(t) <= hi for every k: smaller values grow at least g-fold per step until they enter the band. "
+               f"(1) follows from (2) since g^{_BAND_STEPS} delta >= lo. (Numerically the band is [0.6818, 1.2024] and "
+               "the threshold ~0.0015; the stated rational constants are slightly looser.) Applied to the executed op "
+               "by `orthogonal_pairing` (iii) (via `newton_schulz_spectral`) and `muon_rank_cap` (2) (via the Gram "
+               "eigenvalues)."),
     terms=(),
-    constants=(("delta", F(7, 2500)), ("lo", F(17, 25)), ("hi", F(121, 100))),
+    constants=(("delta", _DELTA), ("lo", _LO), ("hi", _HI), ("growth", _GROWTH), ("steps", F(_BAND_STEPS))),
     lean_identity="""
-∀ (k : ℕ) (t : ℝ), 5 ≤ k → {k_delta} ≤ t → t ≤ 1 →
+(∀ (k : ℕ) (t : ℝ), {n_steps} ≤ k → {k_delta} ≤ t → t ≤ 1 →
   {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
-    (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi}
+    (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi}) ∧
+(∀ (k : ℕ) (t : ℝ), 0 ≤ t → t ≤ {k_hi} →
+  min ({k_growth} ^ k * t) {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
+    (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi})
 """,
 )
 

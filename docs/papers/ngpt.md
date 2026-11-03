@@ -192,7 +192,7 @@ Setup [tex:303, tex:517-566, tex:676]: OpenWebText, LLaMA-2 tokenizer (32k), 64 
 
 ### 9b. Discrepancies with our files
 
-Compared against `docs/research/ngpt.md` (no nGPT entry in `tests/references.py`; grep found none).
+Compared against `docs/research/ngpt.md` and `tests/references.py` `NGPT_SCALARS`: the inits agree with the engine; the effective lr of $\alpha$, $\bm s_{qk}$, $\bm s_z$ relative to the matrices ($s_{init}/s_{scale}\propto\sqrt{d_{model}}$, [tex:285]) is a `KNOWN_DISAGREEMENTS` entry against the engine's $n$ (findings 2026-10-25).
 
 - `docs/research/ngpt.md:52` says $\bm q,\bm k$ normalisation is "Applied after RoPE". The paper does not state the order (see 9a).
 - `docs/research/ngpt.md:61` writes $E|\cos|=\sqrt{2/\pi}/\sqrt{d_\text{model}}$; the paper writes $\frac2\pi\frac1{\sqrt{d_\text{model}}}$ [tex:434]. Our note silently corrects the paper's typo.
@@ -204,3 +204,16 @@ Compared against `docs/research/ngpt.md` (no nGPT entry in `tests/references.py`
 - `docs/research/ngpt.md:74-76` (the $s_{init}/s_{scale}$ trick is "exactly a muP-style per-parameter LR multiplier") is our interpretation; the paper only says it controls the effective learning rate [tex:285].
 - `docs/research/ngpt.md:161` quotes learned means "$s_u\sim1.1$-$1.5$, $s_\nu\sim1.1$-$2$"; the compiled tables give $\bm s_u$/$\bm s_v$ means 1.12-1.68 and 1.13-1.24 (vector rows) and 11.2 for one non-default init [init:18]; the 1.1-2 range may come from the figures (`newparamsmean.eps`, not checked).
 - Our note's remaining recipe, equations (6)-(11), (15)-(16), (20)-(21), Table 2-3 values, ablation numbers (baseline 2.252/54.44, +3.12%, time 0.657/0.576 s, +0.12%, +10%) match the TeX.
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`ngpt/iclr2025_conference.tex`:
+
+```tex
+In nGPT, for any trainable vector of scaling parameters such as $\vs_a$, we use two scalars $\vs_{a,init}$ and $\vs_{a,scale}$. When initializing $\vs_a$ as a trainable parameter, its initial value is set to $\vs_{a,scale}$. However, during the forward pass we restore its actual value by multiplying $ s_{a,init}/s_{a,scale}$. This allows us to control the effective learning rate for $\vs_{a}$ by adjusting $\vs_{a,scale}$, while keeping the global learning rate unchanged. For example, setting $\vs_{a,init}=1$ and $\vs_{a,scale}=1/\sqrt{d_{model}}$ ensures that this parameter is updated with the same effective learning rate as other normalized parameters in the network. % [tex:285]
+\item Replace the update equations \ref{eq:ATTN} and \ref{eq:MLP} by equations \ref{eq:ATTNnew2} and \ref{eq:MLPnew2}, where $\bm{\alpha}_{\text{A}}$ (and also $\bm{\alpha}_{\text{M}}$) is treated with $\bm{\alpha}_{\text{A},init}=0.05$ (in order of $1/n_{layers}$) and $\bm{\alpha}_{\text{A},scale}=1/\sqrt{d_{model}}$. % [tex:294]
+\item Change the softmax scaling factor in attention from $1/\sqrt{d_k}$ to $\sqrt{d_k}$. Implement the rescaling and normalization (normalization here is optional) of $\vq$ and $\vk$ as in equations \ref{eq:qkscaling1} and \ref{eq:qkscaling2}, where $\vs_{qk}$ is treated with $\vs_{qk,init}=1$ and $\vs_{qk,scale}=1/\sqrt{d_{model}}$. % [tex:295]
+\item Implement the rescaling of logits using equation \ref{eq:sscalingnew}, where $\vs_z$ is treated with $\vs_{z,init}=1$ and $\vs_{z,scale}=1/\sqrt{d_{model}}$. % [tex:297]
+```

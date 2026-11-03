@@ -9,8 +9,9 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import Choice, Stated
-from .calculus import MemoryClass, MemoryClocks, Optimizer, Transform, TransformRuleData, transform_rule_data
-from .claims import (ANYTIME_RULE, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
+from .calculus import (MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform, TransformRuleData,
+                       transform_rule_data)
+from .claims import (SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                      SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION,
                      SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .exponents import Mono
@@ -148,6 +149,13 @@ class StationaryResponse(Choice):
     UNDETERMINED = "undetermined"
 
 
+class Innovations(Choice):
+    """The law of the iid gradient innovations of a fixed-memory step: Gaussian (the response claims need it; it
+    implies the sign symmetry the offset claims need), or sign-symmetric only."""
+    GAUSSIAN = "gaussian"
+    SIGN_SYMMETRIC = "sign_symmetric"
+
+
 class SkewBatchRegime(Choice):
     ABOVE = "above_sqrt_duration"
     CRITICAL = "sqrt_duration"
@@ -188,6 +196,7 @@ class TrainingScale:
     eps_bias: float | None = None
     rho3: float | None = None
     mean_noise_ratio: float | None = None
+    innovations: Innovations | None = Innovations.GAUSSIAN      # None: no law, every read law stated instead
 
     @classmethod
     def weak_force(cls, *axes: str) -> "TrainingScale":
@@ -201,7 +210,8 @@ class TrainingScale:
         for name, choice in (("stationary_response", StationaryResponse),
                              ("skew_batch_regime", SkewBatchRegime),
                              ("epsilon_response", EpsilonResponse),
-                             ("corrector_status", CorrectorStatus)):
+                             ("corrector_status", CorrectorStatus),
+                             ("innovations", Innovations)):
             value = getattr(self, name)
             if value is not None:
                 try:
@@ -219,6 +229,10 @@ class TrainingScale:
             raise ValueError("rho3 must be nonnegative")
         if self.eps_bias is not None and self.eps_bias < 0:
             raise ValueError("eps_bias must be nonnegative")
+        if self.innovations is not None and (self.rho3 is not None or self.eps_bias is not None
+                                             or self.stationary_response is StationaryResponse.SKEWED):
+            raise ValueError("innovations are a symmetric law; the skew certificate inputs (rho3, eps_bias) and a "
+                             "skewed stationary response describe a skewed one: pass innovations=None")
 
     def _dominant(self, label: str, noise: Mono) -> tuple[Mono | None, str | None]:
         if self.mean_gradient == noise:
@@ -250,9 +264,11 @@ class TrainingScale:
         b, error_b = self._dominant("root second moment b", noise_b)
         ranges = ", ".join(f"{n} in [{lo:g},{hi:g}]" for n, lo, hi in self.axis_ranges) or "no axis range"
         relative = "unstated" if self.mean_noise_ratio is None else f"{self.mean_noise_ratio:g}"
-        assumption = Stated("two-moment dominance", f"A/sigma={relative} at the base point is compared in log space "
-                            f"at corners of {ranges}, with boundary tolerance {LOG_RATIO_BOUNDARY_TOL:g}; "
-                            f"A scales as {self.mean_gradient} and sigma as {self.token_noise}.")
+        assumption = Stated("two-moment dominance", f"A/sigma={relative} at the base point stays on one side of 1 over "
+                            f"the corners of {ranges} (log-space tolerance {LOG_RATIO_BOUNDARY_TOL:g}), A scaling as "
+                            f"{self.mean_gradient} and one use's gradient noise sigma as {self.token_noise}; the "
+                            "step's noise sigma / sqrt(P_noise) is read as sigma B^-1/2, so P_noise / B is fixed along the "
+                            "scaled axes (not derived along width and depth).")
         return a, b, assumption, (error_a if require_first else None) or error_b
 
 
@@ -269,6 +285,7 @@ class ScheduleExponents:
     steps: Mono
     lr: Mono | Undetermined
     update: Mono | Undetermined    # one step's entry RMS (claim SDE_STEP_RMS), not the mean response
+    gain: Mono | Undetermined      # the executed first moment over the bias-corrected EMA (`_filter_gain`)
     eps: Mono | Undetermined | None
     weight_decay: Mono | Undetermined
     weight_decay_decoupled: Mono | Undetermined
@@ -291,17 +308,56 @@ class ScheduleExponents:
 
 
 def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> float:
-    """S3/S2^(3/2) for the exact geometric filter returned by a transform."""
-    a, c, r = transform.momentum_filter(betas)
-    if abs(r) >= 1:
-        raise ValueError(f"transform {transform}: momentum filter is not summable")
-    s2 = a * a + c * c * r * r / (1 - r * r)
-    s3 = abs(a) ** 3 + abs(c) ** 3 * abs(r) ** 3 / (1 - abs(r) ** 3)
-    return s3 / s2 ** 1.5
+    """S3/S2^(3/2), S_p = sum_k |h_k|^p, for the filter returned by a transform."""
+    filt = transform.momentum_filter(betas)
+    return filt.power_sum(3) / filt.power_sum(2) ** 1.5
+
+
+def _claim_names(claims) -> str:
+    return ", ".join(claim.name for claim in claims)
+
+
+def _has_joint_scaling(m: Mono, gamma: Mono, horizon: Mono) -> bool:
+    return SDE_FIXED_MATCHING.exponent(mean_response=m, integrated_covariance=gamma)[0] == horizon
+
+
+def _response_stays_stated(scale: TrainingScale, scope: ResponseScope, betas, eps_response, *,
+                           declared_response: bool, fixed: bool) -> str | None:
+    """Why a stated innovation law leaves a response with claims stated (None: the law derives it)."""
+    if declared_response:
+        return "the declared response and covariance win"
+    if fixed and scale.stationary_response is StationaryResponse.CENTRED:
+        return "the user states the response as centred, which wins (the offset is still certified)"
+    if scale.innovations is not Innovations.GAUSSIAN:
+        return "the response claims need Gaussian innovations, and only a sign-symmetric law is stated"
+    if eps_response is not EpsilonResponse.CO_SCALED:
+        return "the response claims are for an eps co-scaled with the noise, not a fixed one"
+    if betas is not None and not scope.window_holds(betas):
+        return (f"the response claims hold uniformly over the window only when {scope.window} ({scope.window_why}), "
+                f"and the betas {betas} violate it")
+    return None
+
+
+def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope, betas, joint: str = "") -> Stated:
+    """What the transform's response claims prove under iid Gaussian innovations, and what stays assumed (``joint``:
+    the memory class's own joint limit, for a class whose exponents the claims do not read)."""
+    checked = "betas not given, so not checked" if betas is None else f"checked at betas {betas}"
+    return Stated("iid Gaussian innovations, frozen parameter",
+                  f"Proved in Lean for the executed step under iid Gaussian innovations: {scope.proved} "
+                  f"({_claim_names(data.response_claims)}). Uniform over the window when {scope.window} "
+                  f"({checked}): {scope.window_why}. {scope.gaps}{joint}")
 
 
 def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas,
                              exposure: Exposure) -> tuple[Stated, CertificateStatus]:
+    if scale.innovations is not None and data.centring_claims:
+        return (Stated("independent sign-symmetric innovations",
+                       "The gradient innovations are independent across steps and across the entries the step's second "
+                       "moment pools, each with a sign-symmetric law and E|xi| < infinity (the laws need not be "
+                       "identical: pooled entries may differ in scale or shape), so, for constant betas and a frozen "
+                       "parameter, the offset of the fixed-memory step is exactly zero at every batch size, with no B "
+                       f"versus sqrt(D) condition ({_claim_names(data.centring_claims)})."),
+                CertificateStatus.PASSED)
     base = "Centred limit requires b_B=o(sqrt(h));"
     if not data.entrywise:
         return (Stated("fixed-memory offset condition", base + " control of joint third cumulants is required."),
@@ -352,24 +408,29 @@ def _averaging(clock: Mono) -> tuple[Mono | None, str | None]:
 
 def _filter_gain(data: TransformRuleData, clock: Mono) -> tuple[Mono | None, str | None]:
     """Exponent of the executed first moment over the bias-corrected EMA: its filter's partial sum over the run unless
-    the transform divides it out. A geometric filter h_j = c r^j with r = beta1 sums to c (1 - r^k) / (1 - r),
-    Theta(c / averaging), with c = 1 (heavy ball) or 1 - r (an EMA); any filter's gain is O(1) on a fixed clock."""
+    the transform divides it out. A geometric filter h_0 = a, h_j = c r^j with r = beta1 sums to Theta(G min(k,
+    1 / (1 - r))) over k steps, G its DC gain (claim SDE_STEP_DIFFUSION) times 1 - r: G = 1 - r for an EMA (gain O(1)),
+    Theta(1) for heavy ball and Nesterov (gain 1 / averaging); any filter's gain is O(1) on a fixed clock."""
     if data.bias_corrected or clock == Mono():
         return Mono(), None
     probes = ((0.9, 0.99), (0.5, 0.99))
     try:
-        filters = [(*data.step_scale_filter(betas), betas[0]) for betas in probes]
+        filters = [data.step_scale_filter(betas) for betas in probes]
     except NotImplementedError:
-        return None, f"transform {data} declares no executed momentum filter"
-    geometric = all(math.isclose(a, c) and math.isclose(r, beta1) for a, c, r, beta1 in filters)
-    heavy_ball = geometric and all(math.isclose(c, 1.0) for _, c, _, _ in filters)
-    ema = geometric and all(math.isclose(c, 1 - r) for _, c, r, _ in filters)
-    if not (heavy_ball or ema):
-        return None, f"transform {data}: first-moment filter {filters[0][:3]} is neither an EMA nor heavy ball in beta1"
+        return None, f"transform {data.transform.name} declares no executed momentum filter"
+    geometric = all(len(f.taps) == 1 and len(f.tails) == 1 and math.isclose(f.tails[0][1], beta1)
+                    for f, (beta1, _) in zip(filters, probes))
+    if not geometric:
+        return None, f"transform {data.transform.name}: first-moment filter {filters[0]} is not geometric in beta1"
+    summed = [SDE_STEP_DIFFUSION.evaluate(a=f.taps[0], c=f.tails[0][0], r=f.tails[0][1]) for f in filters]
+    lasting = math.isclose(*(g * (1 - beta1) for g, (beta1, _) in zip(summed, probes)))
+    if not (lasting or math.isclose(*summed)):
+        return None, (f"transform {data.transform.name}: first-moment filter {filters[0]} has a DC gain neither O(1) "
+                      "nor O(1 / (1 - beta1))")
     averaging, error = _averaging(clock)
     if error:
         return None, error
-    return (-averaging if heavy_ball else clock - averaging), None
+    return (-averaging if lasting else clock - averaging), None
 
 
 def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
@@ -401,6 +462,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if not isinstance(exposure, Exposure):
         raise ValueError("exposure must be an Exposure")
     data = _rule_data(transform)
+    name = data.transform.name         # reasons name it: a repr's fields would churn them
     memory = data.memory_class
     default_clocks = MemoryClocks(H if memory is MemoryClass.SLOW else Mono(),
                                   Mono() if memory is MemoryClass.FIXED else H)
@@ -415,7 +477,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
                              f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
     if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
-        raise ValueError(f"second_moment_normalised: transform {transform} has no running second moment")
+        raise ValueError(f"second_moment_normalised: transform {name} has no running second moment")
     batch = B + exposure.scale
     tokens = D + exposure.scale
     horizon = batch - tokens
@@ -431,15 +493,20 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if scale.regime_change:
         assumptions.append(FORGETTING_CONDITION)
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
+    scope = data.response_scope
+    stays_stated = None         # why a stated law leaves this response with claims stated
+    if scale.innovations is not None and scope is not None:
+        stays_stated = _response_stays_stated(scale, scope, betas, eps_response, declared_response=declared_response,
+                                              fixed=memory is MemoryClass.FIXED)
     if eps_response is EpsilonResponse.UNDETERMINED:
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
     if custom_clocks and not declared_response and not moment_error:
-        moment_error = f"transform {transform}: nonstandard memory clocks require a declared response and covariance"
+        moment_error = f"transform {name}: nonstandard memory clocks require a declared response and covariance"
     biased_drift = None
     explicitly_undetermined = (memory is MemoryClass.FIXED and
                                scale.stationary_response is StationaryResponse.UNDETERMINED)
     if explicitly_undetermined:
-        moment_error = f"transform {transform} fixed-beta stationary response is explicitly undetermined"
+        moment_error = f"transform {name} fixed-beta stationary response is explicitly undetermined"
     if memory is MemoryClass.FIXED and scale.stationary_response is StationaryResponse.SKEWED:
         if scale.skew_batch_regime is None:
             raise ValueError("fixed-beta skewed response requires the stated B versus sqrt(D) regime")
@@ -453,7 +520,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
 
     if moment_error:
         unknown = Undetermined(moment_error)
-        return ScheduleExponents(steps=steps, lr=unknown, update=unknown,
+        return ScheduleExponents(steps=steps, lr=unknown, update=unknown, gain=unknown,
                                  eps=unknown if data.damping_homogeneity else None, weight_decay=unknown,
                                  weight_decay_decoupled=unknown,
                                  weight_decay_gradient_coupled=(unknown if parameter_scale is not None else None),
@@ -466,7 +533,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                  "integrated Ornstein-Uhlenbeck first moment" if memory is MemoryClass.SLOW else None)
 
     if b is None or (a is None and memory is not MemoryClass.FIXED):
-        raise ValueError(f"transform {transform}: required moment scale was not resolved")
+        raise ValueError(f"transform {name}: required moment scale was not resolved")
     output = data.output_homogeneity
     damping = data.damping_homogeneity
     degree = data.stationary_response_degree
@@ -508,6 +575,15 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                     "transform response degree",
                     f"The executed homogeneity {output} gives centred response degree {degree}.",
                 ))
+            m = SDE_FIXED_MEAN_RESPONSE.exponent(
+                mean_gradient=scale.mean_gradient, response_adjustment=(degree - 1) * b)[0]
+            gamma = SDE_FIXED_INTEGRATED_COVARIANCE.exponent(degree_root=degree * b)[0]
+            gaussian_response = scope is not None and scale.innovations is not None and stays_stated is None
+            if gaussian_response and not _has_joint_scaling(m, gamma, horizon):
+                gaussian_response = False       # derived only when the rule is determined
+                stays_stated = ("the scalings derived for this scale violate 2 * mean_response - integrated_covariance "
+                                "= batch/tokens (no joint drift and diffusion limit), so the proved weak-force class "
+                                "does not apply")
             if scale.stationary_response is StationaryResponse.CENTRED:
                 response_source = "stated"
                 assumptions.append(Stated(
@@ -515,31 +591,33 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                     "The user states that the fixed-memory stationary response is centred.",
                 ))
             else:
-                response_source = "transform_declared"
-            m = SDE_FIXED_MEAN_RESPONSE.exponent(
-                mean_gradient=scale.mean_gradient, response_adjustment=(degree - 1) * b)[0]
-            gamma = SDE_FIXED_INTEGRATED_COVARIANCE.exponent(degree_root=degree * b)[0]
-            assumptions.append(CENTRED_RESPONSE_LAW)
+                response_source = "derived" if gaussian_response else "transform_declared"
             offset_assumption, offset_certificate_status = _fixed_offset_assumption(data, scale, betas, exposure)
-            assumptions.extend((CENTRED_RESPONSE_SUSCEPTIBILITY, offset_assumption))
+            if gaussian_response:
+                assumptions.append(_gaussian_response_assumption(data, scope, betas))
+            else:
+                assumptions.extend((CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY))
+            assumptions.append(offset_assumption)
         else:
             m = gamma = None
             response_source = "underived"
-            moment_error = moment_error or (f"transform {transform} fixed-beta stationary response and integrated "
+            moment_error = moment_error or (f"transform {name} fixed-beta stationary response and integrated "
                                             "covariance are underived")
-        matching = None if moment_error else SDE_FIXED_MATCHING.exponent(
-            mean_response=m, integrated_covariance=gamma)[0]
-        if not moment_error and matching != horizon:
+        if not moment_error and not _has_joint_scaling(m, gamma, horizon):
             moment_error = NO_JOINT_DRIFT_DIFFUSION_SCALING
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m)[0] if not moment_error else Mono()
         decay = m if not moment_error else Mono()
         response = gamma / 2 if not moment_error else Mono()
     else:
         assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
+        if scope is not None and scale.innovations is not None and stays_stated is None:
+            assumptions.append(_gaussian_response_assumption(
+                data, scope, betas, f" The {memory.value}-memory limit stated above (the joint, moving-parameter "
+                                    "limit of its filter state with the parameters) stays assumed."))
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=u)[0]
         decay = u
         response = (output[1] * b + step_noise if output[0] == 1 else
-                    Undetermined(f"step diffusion: transform {transform} is not linear in its filtered first moment"))
+                    Undetermined(f"step diffusion: transform {name} is not linear in its filtered first moment"))
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown
@@ -574,7 +652,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         else:
             assumptions.append(STEP_DIFFUSION_RESPONSE)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
-    return ScheduleExponents(steps=steps, lr=lr, update=update, eps=eps, weight_decay=decay,
+    if stays_stated and memory is MemoryClass.FIXED:
+        assumptions.append(Stated("Gaussian response not derived",
+                                  f"The response claims under iid Gaussian innovations are not used: {stays_stated}."))
+    return ScheduleExponents(steps=steps, lr=lr, update=update, gain=lr if isinstance(lr, Undetermined) else gain,
+                             eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
                              step_diffusion=step_diffusion,
@@ -583,15 +665,3 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,
                              augmented_state="integrated Ornstein-Uhlenbeck first moment"
                              if memory is MemoryClass.SLOW else None)
-
-
-def anytime(exps: ScheduleExponents, tokens_seen: float, tokens_at_start: float, *,
-            coefficients=("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")):
-    unresolved = {name: str(getattr(exps, name)) for name in coefficients
-                  if isinstance(getattr(exps, name), Undetermined)}
-    if unresolved:
-        raise ValueError(f"no anytime factors for an undetermined schedule: {unresolved}")
-    ratio = max(tokens_seen, tokens_at_start) / tokens_at_start
-    return {name: 1.0 if getattr(exps, name) is None else
-            float(ratio ** (ANYTIME_RULE.coef(0, "tokens") * getattr(exps, name).get("tokens")))
-            for name in coefficients}

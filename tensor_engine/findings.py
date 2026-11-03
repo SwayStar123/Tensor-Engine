@@ -4,9 +4,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .assumptions import Stated
+from .primitives import of
 
-KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "undetermined", "stagnation", "range", "accumulation",
-         "rounding", "precision unchecked")      # by severity
+KINDS = ("unchecked", "dead", "conflict", "vanishing", "fading", "lazy", "seeded", "starved", "gauge", "undetermined",
+         "stagnation", "range", "accumulation", "rounding", "precision unchecked")      # by severity
 # "unchecked" may hide dead parameters, so first; "precision unchecked" notes analyses not run, not model defects: last
 
 
@@ -25,16 +26,18 @@ class Finding:
                 f"fix: {self.fix}{assumes}")
 
 
-def upstream_params(graph, tensor: str) -> tuple[str, ...]:
-    """The parameters of the nearest parameterised ops upstream of ``tensor`` (its own producer's, if it has one)."""
+def nearest_params(graph, tensor: str) -> tuple[str, ...]:
+    """The parameters of the nearest ops upstream of ``tensor`` (its own producer's, if it has one) whose parameter
+    scales their output: the walk passes ops whose parameter enters additively (`Rescaling.param_summand`)."""
     found, stack, seen = set(), [graph.tensors[tensor]], set()
     while stack:
         t = stack.pop()
         if t.producer is None or t.name in seen:
             continue
         seen.add(t.name)
-        if t.producer.param is not None:
-            found.add(t.producer.param.name)
+        op = t.producer
+        if op.param is not None and not of(op).rescaling(op).param_summand:
+            found.add(op.param.name)
         else:
-            stack.extend(t.producer.inputs)
+            stack.extend(op.inputs)
     return tuple(sorted(found))

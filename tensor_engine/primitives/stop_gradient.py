@@ -6,16 +6,17 @@ trained on detached features (DeepSeek-V3.2's lightning indexer, trained by a KL
 MTP-style heads that must not train the trunk), target networks and stop-gradient branches (BYOL, SimSiam, EMA
 teachers), straight-through tricks. The frontend traces ``x.detach()`` (and `stop_gradient`) to it.
 
-No claim: every rule is the identity (``passthrough``) or empty (the backward).
+No claim: the identity forward and change, no backward.
 """
 from __future__ import annotations
 
 from dataclasses import replace
 
-from .. import rules
+from .. import rulelang
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive, Sums, forward_homogeneous
+from ..rulelang import DX, X
+from .base import KEPT, Dependence, Primitive, Sums, own_first
 
 
 class StopGradient(Primitive):
@@ -23,8 +24,6 @@ class StopGradient(Primitive):
     elementwise = True
     layout_preserving = True
     affine = True
-
-    claims = ()
 
     builders = ("stop_gradient",)
 
@@ -38,22 +37,21 @@ class StopGradient(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
+    def hidden_after(self, op, hidden):
+        return KEPT                         # the identity forward
+
     # ----- theory: the identity forward, nothing backward ------------------------------------------------------------
-    @forward_homogeneous("forwardPrim_stopGradient_homogeneous")
-    def forward(self, op, xs, p, ctx):
-        return [xs[0]]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._keep(dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return []                           # no gradient reaches the input through this op
+    rule_set = rulelang.RuleSet("stop_gradient", forward=X, delta=DX, backward=(),
+                                forward_homogeneity="forwardPrim_stopGradient_homogeneous")
 
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def dependence(self, op):
+        return Dependence()     # the identity
+
+    def own_gains(self, op):
+        return own_first()
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -86,6 +84,9 @@ class StopGradient(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         return scaled(xs[0])                          # the identity forward
+
+    def scalar_function(self, op):
+        return ()
 
     def run(self, op, xs, w, ctx):
         return xs[0].detach()

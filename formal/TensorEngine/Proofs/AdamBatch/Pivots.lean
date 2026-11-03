@@ -15,8 +15,6 @@ import TensorEngine.Proofs.Programs.General.X.MPivot
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamBatch
@@ -42,6 +40,9 @@ abbrev pRow (u : ℕ) (ξ : Fin u → ℝ) : ℕ → ℝ :=
 /-- The stored limit moments at stage u, by index. -/
 abbrev pMom (u : ℕ) : ℕ → ℝ := eg fun b : Fin u => GenX.pg (pTh c T Fs Gs u) 4 b b
 
+/-- The limit output f*_(t,b), as the transposed use bI t b reads it. -/
+abbrev fLim (t b : ℕ) : ℝ := pMom c T Fs Gs (bI c.B d t b) (oI c.B d t b)
+
 /-- The pivot of instruction u at its own stage is nonzero. -/
 abbrev pPiv (u : ℕ) : Prop :=
   cholRec (cls (aMat c.B d T) (aTr d)) (GenX.gramG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u
@@ -52,41 +53,31 @@ lemma piv_inp (u : ℕ) (ξ : Fin u → ℝ) :
         (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) ξ)
       = phiRow c u (pRow c T Fs Gs u ξ) (idealZ c Fs Gs (pRow c T Fs Gs u ξ) (pMom c T Fs Gs u)) := by
   unfold GenX.inpM
-  rw [dif_pos le_rfl, one_mul]
+  rw [dite_eq_left le_rfl, one_mul]
   rfl
 
 lemma piv_phi_lt {k : ℕ} (hk : k < d + 1) (m u : Fin k → ℝ) : idealPhi c Fs Gs k m u = 1 := by
   unfold idealPhi phiRow
-  rw [if_neg (fun h => by omega), if_neg (fun h => by omega)]
+  rw [ite_eq_right (fun h => by omega), ite_eq_right (fun h => by omega)]
 
 lemma piv_gram_one {k : ℕ} (hk : k < d + 1) :
     GenX.gramG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k (pTh c T Fs Gs k) k k = 1 := by
   unfold GenX.gramG GenX.inpM
-  simp only [dif_pos le_rfl, piv_phi_lt c Fs Gs hk, mul_one]
+  simp only [dite_eq_left le_rfl, piv_phi_lt c Fs Gs hk, mul_one]
   simp
 
 lemma piv_first {k : ℕ} (hk : k < d + 1) : ∀ s < k, cls (aMat c.B d T) (aTr d) s ≠ cls (aMat c.B d T) (aTr d) k := by
   intro s hs hc
   obtain ⟨hm, -⟩ := (cls_eq_iff (aMat c.B d T) (aTr d)).1 hc
-  have h1 : (aMat c.B d T s : ℕ) = s + 1 := by
-    unfold aMat
-    rw [if_neg (by unfold IsW; omega)]
-    simp only
-    unfold K
-    omega
-  have h2 : (aMat c.B d T k : ℕ) = k + 1 := by
-    unfold aMat
-    rw [if_neg (by unfold IsW; omega)]
-    simp only
-    unfold K
-    omega
+  have h1 := aMat_val_init (B := c.B) (T := T) (show s < d + 1 by omega)
+  have h2 := aMat_val_init (B := c.B) (T := T) hk
   have := congrArg Fin.val hm
   omega
 
 /-- The first d + 1 G-vars (the columns of U_0 and v_0) are the Gaussian coordinates ξ_k at every later stage. -/
 lemma piv_row_first {u k : ℕ} (hk : k < d + 1) (hu : k < u) (ξ : Fin u → ℝ) :
     pRow c T Fs Gs u ξ k = ξ ⟨k, hu⟩ := by
-  simp only [eg, dif_pos hu]
+  simp only [eg, dite_eq_left hu]
   have hfirst : ∀ s < k, aMat c.B d T s ≠ aMat c.B d T k := fun s hs hm =>
     piv_first c T hk s hs ((cls_eq_iff _ _).2 ⟨hm, by unfold aTr; simp only [decide_eq_decide]; omega⟩)
   rw [show (⟨k, hu⟩ : Fin u) = ⟨k, Nat.succ_le_of_lt hu⟩ from rfl,
@@ -119,8 +110,8 @@ lemma piv_shift_fI (u u' m : ℕ → ℝ) (t b : ℕ) (δ : ℝ) (hu : ∀ i < f
       fun e he => hz e (by unfold eF at *; omega)).symm
   · rw [idealZ_eq, idealZ_eq]
     unfold evIdeal
-    simp only [if_neg (show ¬ (eO c.B t b % 3 = 0) by unfold eO; omega),
-      if_pos (show eO c.B t b % 3 = 1 by unfold eO; omega)]
+    simp only [ite_eq_right (show ¬ (eO c.B t b % 3 = 0) by unfold eO; omega),
+      ite_eq_left (show eO c.B t b % 3 = 1 by unfold eO; omega)]
 
 end Shift
 
@@ -146,13 +137,13 @@ lemma piv_slope_ne (hφ : JointPL (idealPhi c Fs Gs)) {j u : ℕ} (hju : j < u) 
 lemma piv_row_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
     pRow c T Fs Gs u (Function.update ξ j x) i = pRow c T Fs Gs u ξ i := by
   have hiu : i < u := hi.trans j.isLt
-  simp only [eg, dif_pos hiu]
+  simp only [eg, dite_eq_left hiu]
   exact stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
 
 lemma piv_row_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
     pRow c T Fs Gs u (Function.update ξ j x) j
       = pRow c T Fs Gs u ξ j + GenX.pg (pTh c T Fs Gs u) 0 j j * (x - ξ j) := by
-  simp only [eg, dif_pos j.isLt]
+  simp only [eg, dite_eq_left j.isLt]
   exact zG_update_self _ _ _ _ _ ξ j x
 
 /-- A transposed instruction (of the form `bI t b`) of the program, with its slot. -/
@@ -171,11 +162,12 @@ lemma tr_decomp {u : ℕ} (hu : u < K c.B d T) (htr : aTr d u = true) :
   · unfold bI; omega
 
 variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs)
-  (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ b < c.B, ∀ f, c.dl b f ≠ 0)
+  (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ t ≤ T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0)
 include hc hF hG hdact2 hdl
 
 /-- **One slot of the transposed pivots**: if the pivot of the forward use of slot (t, b) and those of the earlier
-    transposed uses are nonzero, so is that of its transposed use. Hypotheses: Reg c; act' not constant; ℓ_b' never 0. -/
+    transposed uses are nonzero, so is that of its transposed use. Hypotheses: Reg c; act' not constant; ℓ_b' nonzero
+    at the limit outputs f*_(t,b). -/
 theorem pivot_bI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B) (hf : pPiv c T Fs Gs (fI c.B d t b))
     (hprevT : ∀ t' ≤ T, ∀ b' < c.B, t' * c.B + b' < t * c.B + b → pPiv c T Fs Gs (bI c.B d t' b')) :
     pPiv c T Fs Gs (bI c.B d t b) := by
@@ -207,7 +199,7 @@ theorem pivot_bI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B) (hf : pPiv c T
     unfold bI at hst
     unfold fI
     omega
-  obtain ⟨B0, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad t
+  obtain ⟨B0, hB0, hB⟩ := AdamMlp.Uf_bound hc.regA.ad t
   set u := bI c.B d t b with hu
   set mo := pMom c T Fs Gs u
   set R : ℝ := 1 + |c.η| * B0 with hR
@@ -253,13 +245,16 @@ theorem pivot_bI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B) (hf : pPiv c T
     ring
   rw [hval]
   intro h
-  exact hya (mul_left_cancel₀ (mul_ne_zero (hdl b hbB _) hv0) h)
+  have hl : c.dl b (idealZ c Fs Gs r0 mo (eO c.B t b)) ≠ 0 := by
+    rw [idealZ_eO _ _ hbB]
+    exact hdl t htT b hbB
+  exact hya (mul_left_cancel₀ (mul_ne_zero hl hv0) h)
 
 variable (hfwd : ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (fI c.B d t b))
 include hfwd
 
 /-- **The pivots of the transposed uses of W are nonzero if those of the forward uses are**, for every slot
-    (t ≤ T, b < B). Hypotheses: Reg c; act' not constant; ℓ_b' never 0 (b < B). -/
+    (t ≤ T, b < B). Hypotheses: Reg c; act' not constant; ℓ_b' nonzero at the limit outputs f*_(t,b). -/
 theorem pivot_bI_of_fwd : ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (bI c.B d t b) := by
   have key : ∀ p t b, t * c.B + b = p → t ≤ T → b < c.B → pPiv c T Fs Gs (bI c.B d t b) := by
     intro p

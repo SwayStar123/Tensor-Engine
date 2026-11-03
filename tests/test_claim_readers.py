@@ -21,7 +21,7 @@ def test_a_primitive_is_among_the_readers_of_each_claim_it_declares():
 
 def test_readers_are_functions_that_name_the_claim():
     found = readers()
-    assert found[claims.LINEAR_INIT_FORWARD.name][0] == "primitives.linear.Linear.forward"
+    assert found[claims.LINEAR_INIT_FORWARD.name][0] == "primitives.linear.Linear.rule_set.forward"   # a rule set's
     assert "calculus.Identity.entry" in found[claims.SGD_MOMENTUM.name]       # a transform's rule
     assert "rules.effective_sum_gains" in found[claims.EQUICORRELATED_SUM.name]    # a shared helper
     assert "calculus.Optimizer.weight_decay" in found[claims.WEIGHT_DECAY_EQUILIBRIUM.name]   # a descriptor's rule
@@ -38,7 +38,7 @@ def test_every_claim_calculus_names_has_its_reader():
 
 def test_the_generated_lean_prints_them():
     text = claims.LINEAR_INIT_FORWARD.lean()
-    assert "Read by (generated): primitives.linear.Linear.forward" in text
+    assert "Read by (generated): primitives.linear.Linear.rule_set.forward" in text
 
 
 def test_reading_them_needs_no_torch():

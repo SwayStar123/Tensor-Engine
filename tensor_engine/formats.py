@@ -32,6 +32,17 @@ class Format:
             return self.min_subnormal
         return Fraction(2) ** (floor_log2(x) - self.significand_bits + 1)
 
+    def round(self, x) -> Fraction:
+        """``x`` rounded to nearest, ties to even; from `overflow` up the encoding (inf, NaN or saturation) decides."""
+        x = Fraction(x)
+        if abs(x) >= self.overflow:
+            raise ValueError(f"{self.name}: {float(x):g} overflows")
+        if x < 0:
+            return -self.round(-x)
+        s = self.ulp(x)
+        q, r = divmod(x, s)
+        return (q + 1) * s if 2 * r > s or (2 * r == s and q % 2) else q * s
+
     @property
     def emax(self) -> int:
         """Exponent of the largest normal number."""

@@ -9,32 +9,33 @@ Every rule is the linear map's on one member (`primitives.linear`: the fans excl
 a broadcast use: its input's gradient sums the members' contributions, dx = sum_g W_g^T dy_g. Written as one stacked
 (G out x in) matrix this is a linear backward, so its random part reads claims.LINEAR_BACKWARD_RANDOM with the stacked
 fan-out G x out. Its grown part (the members' accumulated updates) acts along the shared input's directions, aligned
-across members (stated); when only k of the G members receive a gradient at a position (a routed group: `Graph.route`
-sets the op's ``support`` = k from the dims), that aligned sum is supported on the k active members
-(claims.SPARSE_ALIGNED_SUM): (k + G) / 2 over the gradient's RMS taken over all members, not G. A batched use sums
+across members (claims.SPARSE_ALIGNED_SUM's regime); when only k of the G members receive a gradient at a position (a
+routed group: `Graph.route` sets the op's ``support`` = k from the dims), that aligned sum is supported on the k active
+members: (k + G) / 2 over the gradient's RMS taken over all members, not G. A batched use sums
 nothing over the members (each member's input gradient is its own output gradient's): the linear map's rule.
 """
 from __future__ import annotations
 
-from ..assumptions import GradientScale, Stated
-from ..claims import LINEAR_BACKWARD_RANDOM, SPARSE_ALIGNED_SUM
-from ..exponents import ONE, Mono, mono_max
+from .. import rulelang
+from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
-from .linear import Linear, sparse_grown, spatial
+from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Var, claim
+from . import linear
+from .linear import Linear, spatial
 
-ALIGNED_MEMBERS = Stated(
-    "aligned members",
-    "a broadcast group's members' grown parts (their accumulated updates) act on the output gradient along the shared "
-    "input's past directions, so their contributions to the input's gradient are aligned across the members that "
-    "receive a gradient (a coherent sum over them, claims.SPARSE_ALIGNED_SUM attained); members trained on unrelated "
-    "inputs would add incoherently")
+MEMBERS = Need(Var("group"), "the parameter's group")
+ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
+# the stacked (G out x in) matrix's random part: CLT over its G x out rows; each member's grown part on its own gradient,
+# aligned over the active members of a gradient whose RMS is over all (`linear.routed_grown`). The active members are
+# read first: a group routed over another dim is not supported.
+BROADCAST_BACKWARD = Do(ACTIVE, Cat(
+    If(Absent(linear.SIGMA), NOTHING,
+       claim("LINEAR_BACKWARD_RANDOM", sigma=linear.SIGMA, fan_out=Sum(MEMBERS, Var("param_fan_out")), g=G, factor=K)),
+    If(linear.GROWN_ACTS, linear.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
 
 
 class Grouped(Linear):
     kind = "grouped"
-
-    claims = ("LINEAR_BACKWARD_RANDOM", SPARSE_ALIGNED_SUM.name.upper())  # plus the linear map's per-member claims
-    assumes = (ALIGNED_MEMBERS,)
 
     builders = ("grouped", "grouped_conv")
 
@@ -70,23 +71,11 @@ class Grouped(Linear):
         return laws[0]
 
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------
-    def backward(self, op, xs, g, p, factor, a):
-        if op.attrs["batched"]:
-            return super().backward(op, xs, g, p, factor, a)   # dx[g] = W_g^T dy[g]: no sum over the members
-        fi, fo = op.param.fan_in, op.param.fan_out
-        members = op.param.group
-        over = op.attrs.get("support_over")
-        active = members if over is None else op.attrs["support"]
-        if over is not None and over not in op.param.group_dims:
-            raise NotImplementedError(f"{op.output.name}: routed over {over}, not over its group")
-        terms = []
-        if p.sigma is not None:     # the stacked matrix's random part: CLT over its G x out rows
-            terms += LINEAR_BACKWARD_RANDOM.exponent(sigma=p.sigma, fan_out=members + fo, g=g, factor=factor)
-        if p.grown is not None and (a.gradient_scale == GradientScale.TRAINING or p.sigma is None):
-            # each member's grown part on its own gradient (the linear map's action, fans swapped, per member: its own
-            # update structure), then an aligned sum over the active members of a gradient whose RMS is over all
-            terms += sparse_grown(op, g, p, factor, a, fi, fo, members, active)
-        return [mono_max(terms)]
+    rule_set = rulelang.RuleSet(
+        "grouped", forward=linear.FORWARD, delta=linear.DELTA,
+        # batched: dx[g] = W_g^T dy[g], no sum over the members (the linear map's rule)
+        backward=(If(Flag("batched"), linear.BACKWARD, BROADCAST_BACKWARD),), param_activation=linear.PARAM_ACTIVATION)
+    claims = rule_set.claims()
 
     def carried(self, op):
         return ()                           # a new coordinate space per member
@@ -143,7 +132,8 @@ class Grouped(Linear):
         return (grouped_linear,)
 
     def trace(self, builder, node, args):
-        from ..frontend import Axis, FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Axis, Value
         x, weight = args[0], args[1]
         if not (isinstance(weight, Value) and weight.kind == "param"):
             raise FrontendError(f"{node.name}: grouped_linear's weight must be a parameter (G, out, in)")

@@ -11,14 +11,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
+from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "RuleCheck"
 
 # the generated statements refer to the semantics (Upper, GNode, propagate, LocalSound, FwdHyp, ...) defined there
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                                 "TensorEngine.Proofs.RuleCheck.SweepHyp", "TensorEngine.Proofs.RuleCheck.WitnessGrown",
-                                 "TensorEngine.Rules.Sweep")
+                                 "TensorEngine.Proofs.RuleCheck.SweepConv", "TensorEngine.Proofs.RuleCheck.LangSound",
+                                 "TensorEngine.Proofs.RuleCheck.WitnessGrown")
 LEAN_OPENS = ("MeasureTheory",)
 AXIOM_IMPORTS = ("TensorEngine.Generated.RuleCheckHomogeneity",)
 
@@ -213,6 +213,59 @@ RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
   ∀ i (hi : i < final.length), Rules.Upper A r (q i) final[i]""",
 )
 
+RULE_LANGUAGE_SOUND = Claim(
+    name="rule_language_sound",
+    used_by="rulelang.semantics.evaluate (the rules written in the rule language: `Primitive.rule_set`)",
+    statement=(
+        "Soundness of the rule language once for every rule written in it (Rules/Lang.lean's eval, the rules generated "
+        "into Rules/Gen.lean). `Reads env e q`: the real quantity q is read by the expression e, following its "
+        "structure (a sum multiplies its operands' quantities, a concatenation adds them, a claim is its real identity "
+        "on its arguments' quantities with the arguments' scales, one term of a claim that term's product, a branch "
+        "the alternative the rule takes, after an effect what its recorded checks give may be assumed, the unit a "
+        "bounded quantity, a leaf any subexpression with a soundness lemma of its own, given its checks). Then every "
+        "successful evaluation whose require_le checks hold gives terms that bound q: q(N) <= C sum_t N^(2 val t) for "
+        "all N >= 1 (upper bounds along every ray). The soundness is generic; a rule's own obligation is a `Reads` "
+        "derivation, whose leaves are its claims' real inequalities on the real quantities (hypotheses, as in the "
+        "per-op theorems, not derived here from the claims' probabilistic identities). Instances: "
+        "rule_language_forward_graph_sound. Preconditions of the `claim` constructor: an argument is one term or "
+        "absent (an absent one has a zero quantity), and a present-style claim reads only its named arguments. Not "
+        "covered: subtraction, a negative scale and multi-term claim arguments other than through a leaf (e.g. a "
+        "zero-initialised linear's update gains), and the solver's symbolic pass."),
+    terms=(),
+    lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (env : Rules.Env) (e : Rules.Expr) (q : ℝ → ℝ), Rules.Reads A r env e q →
+  ∀ s ts s', (Rules.eval env e).run s = .ok (ts, s') → Rules.ChecksHold s' → Rules.UpperSum A r q ts""",
+)
+
+RULE_LANGUAGE_FORWARD_GRAPH_SOUND = Claim(
+    name="rule_language_forward_graph_sound",
+    used_by="solve.evaluate (the forward scales of ops whose primitive runs a generated rule set)",
+    statement=(
+        "Graph soundness of the generated forward rules: in a graph each of whose ops either has its per-op hypotheses "
+        "(`FwdHyp`; the per-op theorems run the generated rules of the kinds whose primitive has a rule set) or runs a "
+        "generated forward rule (Gen.forwardRules), has no pretrained grown part, and is read by its rule "
+        "(`GenFwdHyp`: for any input scales its inputs' quantities have, its output's quantity is `Reads` from the "
+        "rule, whose leaves are the claims' real inequalities on the real quantities, hypotheses as in `FwdHyp`), with "
+        "the graph inputs at their scales, every tensor's second moment is at most a constant times N^(2 val(e)) for "
+        "the exponent e the forward propagation computes, whenever propagation succeeds (every rule applies and every "
+        "require_le check holds). One forward pass over a list (no residual-stream fixed point). Instances: "
+        "genFwdHyp_act reads every activation of the generated act rule from the claim that rule selects for it (no "
+        "activation named, so one added to the registry is covered by its claim; `FwdHyp` covers four), with a "
+        "constant claim (sigmoid, softplus) read on the input the rule checks bounded; genFwdHyp_identity covers a "
+        "rule that is its input (stream, stop_gradient, spatial_pool, which `FwdHyp` lacks); "
+        "genFwdHyp_linear_init the linear op at init; exGraph_bounds runs the theorem on a linear, relu, linear chain "
+        "with explicit positive quantities. The other ported rules are covered by their per-op theorems (`FwdHyp`)."),
+    terms=(),
+    lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (q : Nat → ℝ → ℝ) (ops : List Rules.FOp) (env final : List Rules.Exp),
+  Rules.propagate env (ops.map fun o => Rules.forwardNode o.op o.inputs o.p o.ctx) = some final →
+  (∀ i (hi : i < env.length), Rules.Upper A r (q i) env[i]) →
+  (∀ k (hk : k < ops.length),
+    Rules.FwdHyp A r ops[k].op ops[k].p ops[k].ctx (ops[k].inputs.map q) (q (env.length + k)) ∨
+      Rules.GenFwdHyp A r ops[k] (ops[k].inputs.map q) (q (env.length + k))) →
+  ∀ i (hi : i < final.length), Rules.Upper A r (q i) final[i]""",
+)
+
 RULE_MODEL_EVALUATE_SOUND = Claim(
     name="rule_model_evaluate_sound",
     used_by="solve.evaluate (the whole propagation: forward scales, changes per channel, residual streams' fixed point)",
@@ -278,8 +331,8 @@ RULE_MODEL_MLP2_REAL = Claim(
     used_by="solve.evaluate (the derived exponents of a concrete network, its per-op claims discharged by the proven "
             "claim identities)",
     statement=(
-        "The engine's derived exponents bound the 2-hidden-layer ReLU MLP with Adam (the behaviour dump's mlp2_relu, "
-        "exponents `Mlp2.vals` computed by the kernel) UNDER GRADIENT INDEPENDENCE (Yang's GIA: the init weights' "
+        "The engine's derived exponents bound the 2-hidden-layer ReLU MLP with Adam (the behaviour dump's mlp2_relu) "
+        "UNDER GRADIENT INDEPENDENCE (Yang's GIA: the init weights' "
         "rows independent of the changes reaching them, which does not hold for a network actually trained by "
         "backpropagation, where an earlier layer's step depends on the later init weights through the backward "
         "pass), every per-op claim except the update's and the grown part's actions (LinLayer.Claims.actions, "
@@ -307,16 +360,19 @@ RULE_MODEL_MLP2_REAL = Claim(
         "mean squares with scale 1; the integrability of every tensor's and change's mean square (so no bound "
         "holds only through Lean's integral of a non-integrable function being 0). Conclusion: every tensor's "
         "expected mean square at the base point and its change per channel are at most a width-independent constant "
-        "times width^(2e) for the engine's exponent e. Proof: each op's node hypotheses from the links (forward: "
-        "LINEAR_INIT_FORWARD, ADD_BOUND, ACT_LIPSCHITZ at the base point 0; change: ADD_BOUND, ACT_LIPSCHITZ, the "
-        "linear decomposition with LINEAR_INIT_FORWARD for the propagation), assembled by the evaluator's soundness "
-        "(rule_model_evaluate_sound) on the kernel-computed evaluation. The hypotheses are satisfiable on a growing ray: "
-        "rule_model_mlp2_real_nonvacuous."),
+        "times width^(2e) for its exponent e in the model's evaluation of the graph (`EvaluatesTo 1 Mlp2.ops Mlp2.vals`, "
+        "the lax run; the strict run agrees, `Mlp2.evaluate_eq`), which the differential test checks equal to the "
+        "engine's. Proof: each op's node hypotheses from the links "
+        "(forward: LINEAR_INIT_FORWARD, ADD_BOUND, ACT_LIPSCHITZ at the base point 0; change: ADD_BOUND, "
+        "ACT_LIPSCHITZ, the linear decomposition with LINEAR_INIT_FORWARD for the propagation), assembled by the "
+        "evaluator's soundness (rule_model_evaluate_sound) on the kernel-computed evaluation. The hypotheses are "
+        "satisfiable on a growing ray: rule_model_mlp2_real_nonvacuous."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n1 n2 n3 : ℝ → ℕ) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
-  M.Claims A r → ∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
+  M.Claims A r → Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧
+    ∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
 )
 
 RULE_MODEL_MLP2_REAL_NONVACUOUS = Claim(
@@ -347,7 +403,9 @@ RULE_MODEL_MLP2_REAL_NONVACUOUS = Claim(
   Rules.SizeTheta Rules.wA Rules.wr Rules.wn1 (Rules.Mlp2.width 1) ∧
   Rules.SizeTheta Rules.wA Rules.wr Rules.wn2 (Rules.Mlp2.width 1) ∧
   (∀ a, 0 ≤ Rules.wr a) ∧
-  (∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR Rules.wA Rules.wr (Rules.witnessNet.q i) Rules.Mlp2.vals[i]) ∧
+  (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧
+    ∀ i (hi : i < Rules.Mlp2.vals.length),
+      Rules.ChangeR Rules.wA Rules.wr (Rules.witnessNet.q i) Rules.Mlp2.vals[i]) ∧
   (∀ (c v : ℝ), 0 < c → 0 < v → ¬ ∃ n : ℝ → ℕ, ∀ N : ℝ, 1 ≤ N → (n N : ℝ) = c * N ^ v)""",
 )
 
@@ -384,17 +442,22 @@ RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS = Claim(
 
 CLAIMS: tuple[Claim, ...] = (RULE_MODEL_GRAPH_SOUND, RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS, RULE_MODEL_EVALUATE_SOUND,
                              RULE_MODEL_MLP2_REAL, RULE_MODEL_MLP2_REAL_NONVACUOUS,
-                             RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS)
+                             RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS, RULE_LANGUAGE_SOUND,
+                             RULE_LANGUAGE_FORWARD_GRAPH_SOUND)
 
 # further Lean theorems (namespace TensorEngine) whose axioms the tests check: the semantics of the model's exponent
 # arithmetic, the generic soundness of a claim's reading, and the per-op soundness of the model's rules
 EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) + tuple(f"Rules.{name}" for name in (
+    # the rule language's instances (LangSound.lean): every activation of the generated act rule from its claim, and a
+    # linear op at init from the per-op theorem's hypotheses
+    "act_forward_reads", "linear_init_forward_reads",
     # exponent vectors
     "Exp.get_build", "Exp.get_add", "Exp.get_sub", "Exp.get_max", "Exp.get_min", "Exp.get_smul", "Exp.le_true_iff",
     "Exp.le_maxList", "Exp.val_le_maxList",
     # a claim's reading, generically; the prune; optional inputs
     "termValue_val", "termProd_le", "exponent_sound", "exponent_sound_max", "upper_of_upperSum", "present_sound",
-    "present_sound_opt", "prune_dominates", "upperSum_prune", "upperSum_map_add", "upperSum_congr",
+    "present_sound_opt", "prune_dominates", "upperSum_of_dominated", "upperSum_prune", "upperSum_map_add",
+    "upperSum_congr",
     # forward, per op
     "forward_linear_init_sound", "forward_linear_coherent_sound", "forward_linear_zero_init_aligned_sound",
     "forward_bias_sound", "forward_bias_zero_sound", "forward_add_sound", "forward_offset_sound", "forward_gain_sound",
@@ -410,7 +473,9 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # delta, per op
     "delta_add_sound", "delta_act_sound", "delta_bias_sound", "delta_mul_sound", "delta_norm_rms_sound",
     "drop_of_absent", "scaled_of_inputs", "delta_gain_sound", "delta_lerp_sound", "productDelta_sound",
-    "delta_contract_sound", "delta_attend_sound", "delta_reshape_sound", "delta_expand_sound", "delta_rope_sound",
+    "averagedProductDelta_sound", "valueChangeGains_dominates", "valueChangeGains_beta_reachable",
+    "delta_contract_sound", "delta_attend_sound",
+    "delta_reshape_sound", "delta_expand_sound", "delta_rope_sound",
     "delta_offset_sound", "delta_stream_sound", "delta_scale_sound", "delta_linear_shared_aligned_sound",
     "sumGains_sound", "delta_residual_sound",
     # backward, per op
@@ -466,6 +531,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "fwdHyp_residualNormalized_of_claim", "fwdHyp_lerp_of_claim", "fwdHyp_mul_of_claim",
     "memLp_two_mul_of_indep", "EQ_eq_sum", "EQ_linear_init", "fwdHyp_linearInit_of_claim",
     "fwdHyp_contractInit_of_claim", "softmax_row_ms_le", "fwdHyp_softmax_of_claim", "fwdHyp_attend_of_claim",
+    "fwdHyp_attend_coherent_of_claim",
     "concatTotal_mem", "fwdHyp_concat_of_claim",
     "deltaHyp_add_of_claim", "deltaHyp_bias_of_claim", "deltaHyp_offset_of_claim", "deltaHyp_reshape_of_claim",
     "deltaHyp_rope_of_claim", "deltaHyp_scale_of_claim", "act_change_le", "deltaHyp_act_of_claim",
@@ -493,8 +559,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "mlp2_relu_muon_bounds", "mlp2_relu_muon_rank_bounds", "mlpMuon_net_bounds", "ngpt_sphere_bounds",
     "cat_norm_adam_bounds", "evaluate_sound_lowerC", "evaluate_lax_sound_upto", "residual_violated_not_bound",
     "evaluateStreams_converges_iff", "iterFrom_reaches_fixed", "slowStream_sweeps_40_80",
-    "evaluateStreams_fuel_mono", "evaluate_sound_cap", "gronwall_discrete", "streamClaims_of_blocks",
-    "ngpt_sphere_bounds_blocks",
+    "evaluateStreams_fuel_mono", "EvaluatesTo.unique", "evaluate_sound_cap", "gronwall_discrete",
+    "streamClaims_of_blocks", "ngpt_sphere_bounds_blocks",
     # round 4, the dropout op: per-op soundness (PerOpDropout.lean), the link from the proven dropout claims
     # (LinkDropout.lean), the witness of their hypotheses on a growing ray (WitnessDropout.lean)
     "dropout_forward_exponent_upper", "dropoutNoiseChannel_mem", "forward_dropout_sound",

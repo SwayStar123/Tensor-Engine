@@ -12,6 +12,7 @@ namespace TensorEngine
 #print axioms propagation_split_scaling_holds
 #print axioms propagation_split_nonvacuous_identity_holds
 #print axioms propagation_zdot_identity_holds
+#print axioms propagation_zdot_scaling_holds
 #print axioms trained_propagation_gain_identity_holds
 #print axioms trained_conditioning_identity_holds
 #print axioms trained_in_probability_identity_holds

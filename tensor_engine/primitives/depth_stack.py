@@ -24,7 +24,7 @@ from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive, Sums, forward_homogeneous
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, forward_homogeneous, own_first
 from .dependence import Gather
 
 
@@ -85,8 +85,11 @@ class DepthStack(Gather, Primitive):
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def dependence(self, op):
+        return Dependence()     # the identity
+
+    def own_gains(self, op):
+        return own_first(MOVES_COORDINATES)
 
     # ----- structural zeros: the first entry is x --------------------------------------------------------------------
     def forward_zero(self, op, z, pz):
@@ -120,7 +123,8 @@ class DepthStack(Gather, Primitive):
         return (depth_stack,)
 
     def trace(self, builder, node, args):
-        from ..frontend import Axis, FrontendError, Value
+        from ..errors import FrontendError
+        from ..frontend import Axis, Value
         x = args[0]
         if [a.role for a in x.axes[:2]] != ["batch", "pos"] or any(a.role != "feat" for a in x.axes[2:]):
             raise FrontendError(f"{node.name}: depth_stack of a tensor not laid out (batch, positions, *features)")

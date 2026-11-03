@@ -3,7 +3,7 @@
 Question: constants tuned on a Llama-style transformer (pre-RMSNorm, SwiGLU, RoPE, GQA), same data, moved to the
 DeepSeek-V4.1 replica (`experiments/models/deepseek.py`: mHC streams with Sinkhorn mixing and sigmoid read / write
 gates, sqrt-softplus router over routed plus shared experts, latent attention with one shared KV head). The engine
-fixes every exponent; are the O(1) constants architecture constants? Model class as in `per_group_constants.md`: the
+fixes every exponent; are the O(1) constants architecture constants? Model class: the
 fixed-preconditioner additive-noise quadratic (Q) with exact risk
 $r(c)=\int(1-c\lambda)^{2T}d\mu+\frac{c}{B}\int\frac{1-(1-c\lambda)^{2T}}{2-c\lambda}d\nu$. Statements in (Q) are
 proved; the numbers come from `experiments/cross_arch_toys.py` (CPU, deterministic; `tests/test_cross_arch_toys.py`
@@ -49,7 +49,7 @@ block position is not uniform across writes, so this is a conjecture). Group-spe
 one role's output (section 3), exposure (C3), a regime crossing of one group ($\chi_e=(k/N)\chi_{\rm dense}$ can
 move an expert to a different row of `adam_clock_rule.md`'s table, where the exponents themselves differ).
 
-**Theorem 3 (regret of a constant error; the flat-optimum bound (d)).** In the power-law regime
+**Theorem 3 (regret of a constant error; the flat-optimum bound).** In the power-law regime
 $\mu_g([0,x])\sim Mx^{\alpha_g}$, $cT\gg1$, noise in its $c$-linear regime, $r_g(c)=a_gc^{-\alpha_g}+b_gc$ and
 $$\frac{r_g(c^*_ge^{\delta})}{r_g(c^*_g)}=\varphi_{\alpha_g}(\delta):=\frac{e^{-\alpha_g\delta}+\alpha_ge^{\delta}}{1+\alpha_g}=1+\tfrac{\alpha_g}{2}\delta^2+O(\delta^3),$$
 so $\mathrm{Reg}_0=\sum_hr_h(c^*_h)\,[\varphi_{\alpha_h}(\log(c^*_{A,\pi^{-1}h}/c^*_h))-1]$. A factor-2 error (either
@@ -58,7 +58,7 @@ a factor 4 costs 42–67%, 112%, 169–450%. The exact risk on a 7-decade spectr
 $\varphi_\alpha$ within 1% for $\alpha\in\{\tfrac12,1,2\}$, $\delta\in\pm\{\tfrac12,1\}$. The tolerance is a task
 statistic ($\alpha_h$ and each group's excess-loss share) and holds only inside the stability region.
 
-**Proposition 4 (gauge invariance on the shipped entrywise path; condition (a) is void there).** For a parameter on
+**Proposition 4 (gauge invariance on the shipped entrywise path).** For a parameter on
 the unconstrained `Chain` path (no manifold) whose transform is entrywise and degree 0 jointly in gradient and damping,
 $\Psi_{t\epsilon}(tg)=\Psi_\epsilon(g)$ (Adam, sign, Lion), the engine renders the stored lr at exponent $\mu-\alpha$,
 $\epsilon$ at the stored gradient's exponent $\alpha+\mathrm{grad}$ (`calculus.Chain.lr` / `.eps`) and the decay
@@ -72,18 +72,13 @@ non-LR HPs (its operation HPs $\alpha_{\rm attn},\alpha_{\rm res},\dots$, distin
 `docs/papers/u_mup.md:59-68,209-216`) are ≈ constant across width and close to 1 while the lr is still swept
 (`:226,216`) is for Llama-style models only: "may not be applicable or effective on other models" (`:8`).
 
-**Proposition 5 (shared adaptive schedule, (c); hypothesis).** In `per_group_constants.md`'s Gaussian-location model
-with *known* per-group curvature $\lambda_g$, $\theta\leftarrow\theta-\hat g/(\lambda_g(t+1))$ is the running mean in
-every group at once and the base constants drop out. With an estimated $\hat\lambda_{g,t}$ no rate or minimax
-statement is established here; that the regret becomes small in $T$ is the lr-free hypothesis, not a result.
-
 ## 3. Counterexamples (exact in (Q); plain GD, $T\ge1$; all B groups tunable, unmatched default 1)
 
 - **C1, a gate absorbs the matched group's mode (zero-shot fails, one scalar fixes).** A: $\tfrac12(\theta-y)^2$,
   $c^*=1$. B: $\tfrac12(\theta+\gamma-y)^2$ with a new gate $\gamma$. Zero-shot $(c_\theta,c_\gamma)=(1,1)$ moves
   the shared mode at rate 2: the error is $(-1)^ty$, regret $\tfrac12y^2$ at every $T$. The scalar $s=\tfrac12$
   gives zero regret. The optimum set is $\{c_\theta+c_\gamma=1\}$: only the sum of the rates on a shared output mode
-  is identified; the split is a flat direction (the note's degenerate case).
+  is identified; the split is a flat direction.
 - **C2, two matched groups, one gated (no scalar fixes).** A: $\tfrac12(\theta_1-y_1)^2+\tfrac12(\theta_2-y_2)^2$,
   $c^*=(1,1)$. B adds $\gamma$ to mode 1 only. The optimum set $\{c_{\theta_1}+c_\gamma=1,\ c_{\theta_2}=1\}$ has
   zero regret; zero-shot $(1,1,1)$ oscillates on mode 1; the scalar family $s(1,1,1)$ leaves
@@ -111,9 +106,6 @@ statement is established here; that the regret becomes small in $T$ is the lr-fr
   optimum only at $\alpha=1$: the same data dependence as the horizon exponent. If the measured constant-lr duration
   exponent 0.36 means $\alpha=9/16$ (`adam_clock_rule.md`), a routed expert at $k/N=1/8$ wants $0.75\times$ the
   dense FFN's constant, at $1/32$ $0.62\times$ (the replica's $k/N=\tfrac12$: $0.91\times$).
-
-`per_group_constants.md` already has one scalar arbitrarily worse than per-group constants within one architecture
-(two groups, ratio $\Theta(\varepsilon^{-1/2})$); C2 is the cross-architecture form, the gap made by an extra group.
 
 ## 4. Unmatched groups
 

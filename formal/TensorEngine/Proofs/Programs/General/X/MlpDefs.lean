@@ -1,6 +1,7 @@
 /- NETSOR⊤+ instance: definitions of the program of one μP SGD step of an MLP with an n x n hidden matrix (the
    statements are in `MlpStep.lean`, which documents the program). -/
 import Mathlib.Analysis.Real.Sqrt
+import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.Programs.General.X.MDefs
 
 noncomputable section
@@ -9,6 +10,35 @@ namespace TensorEngine.Programs.GenX
 
 /-- A Lipschitz function ℝ → ℝ. -/
 def Lip (g : ℝ → ℝ) : Prop := ∃ L, 0 ≤ L ∧ ∀ x y, |g x - g y| ≤ L * |x - y|
+
+lemma lip_relu : Lip Ops.relu :=
+  ⟨1, zero_le_one, fun x y => by
+    simpa [Ops.relu_real] using abs_max_sub_max_le_abs x y 0⟩
+
+lemma lip_const_mul (r : ℝ) : Lip fun z => r * z :=
+  ⟨|r|, abs_nonneg r, fun x y => by rw [← mul_sub, abs_mul]⟩
+
+lemma lip_neg : Lip fun z : ℝ => -z :=
+  ⟨1, zero_le_one, fun x y => by rw [neg_sub_neg, abs_sub_comm, one_mul]⟩
+
+lemma Lip.continuous {g : ℝ → ℝ} (hg : Lip g) : Continuous g := by
+  obtain ⟨L, hL0, hL⟩ := hg
+  refine Metric.continuous_iff.2 fun x ε hε => ⟨ε / (L + 1), by positivity, fun y hy => ?_⟩
+  rw [Real.dist_eq] at hy ⊢
+  calc |g y - g x| ≤ L * |y - x| := hL y x
+    _ ≤ L * (ε / (L + 1)) := mul_le_mul_of_nonneg_left hy.le hL0
+    _ < ε := by
+        rw [mul_div_assoc', div_lt_iff₀ (by positivity)]
+        nlinarith
+
+/-- A constant times a finite sum of Lipschitz functions is Lipschitz. -/
+lemma lip_const_mul_sum {ι : Type*} (S : Finset ι) (c : ℝ) {g : ι → ℝ → ℝ} (hg : ∀ i, Lip (g i)) :
+    Lip fun x => c * ∑ i ∈ S, g i x := by
+  choose L hL0 hL using hg
+  refine ⟨|c| * ∑ i ∈ S, L i, mul_nonneg (abs_nonneg c) (Finset.sum_nonneg fun i _ => hL0 i), fun x y => ?_⟩
+  rw [← mul_sub, ← Finset.sum_sub_distrib, abs_mul, mul_assoc, Finset.sum_mul]
+  gcongr
+  exact (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun i _ => hL i x y)
 
 section Mlp
 

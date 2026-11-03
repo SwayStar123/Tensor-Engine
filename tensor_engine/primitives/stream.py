@@ -1,11 +1,12 @@
 """stream: starts a residual stream through ``depth`` repeated blocks; its output is the stream at a typical layer."""
 from __future__ import annotations
 
-from .. import rules
+from .. import rulelang
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive, Sums, forward_homogeneous
+from ..netsor import Identity
+from .base import Dependence, Primitive, Sums, own_first, rescaled
 from .dependence import pointwise
 
 
@@ -16,8 +17,6 @@ class Stream(Primitive):
     affine = True
     elementwise = True
     stream_role = "start"
-
-    claims = ()
 
     builders = ("stream",)
 
@@ -37,24 +36,25 @@ class Stream(Primitive):
         return laws[0]  # the blocks' writes join at `capture.input_laws`
 
     # ----- theory: the identity (the stream's accumulated change is the solver's) -----------------------------------
-    @forward_homogeneous("forwardPrim_stream_homogeneous")
-    def forward(self, op, xs, p, ctx):
-        return [xs[0]]
+    rule_set = rulelang.identity("stream", forward_homogeneity="forwardPrim_stream_homogeneous")
 
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._keep(dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g]
+    def netsor(self, op, ctx):
+        return Identity()
 
     def stream_depth(self, op):
         return op.attrs["depth"]
 
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # the identity (`rescaling.gauges` ties the start to its block's output)
+
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def dependence(self, op):
+        return Dependence()     # the identity
+
+    def own_gains(self, op):
+        return own_first()
 
     def forward_zero(self, op, z, pz):
         return z[0]

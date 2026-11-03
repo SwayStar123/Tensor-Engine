@@ -26,7 +26,7 @@ F = Fraction
 OFF = Assumptions(desiderata=())
 CONFLICT = "the stated desiderata conflict with stability"   # prefix of `Derivation.unmet()["conflict"]` reasons
 NORMALIZED_DECISIVE = {
-    "stream stream changes by O(1) per step",
+    "stream stream's grown-map change is O(1) per step",
     "residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn')",
     "probs's own change is not below its init scale",
     "saturated change of res_attn_norm",
@@ -252,6 +252,18 @@ def test_a_case_split_abandoned_at_its_limit_keeps_the_order_and_says_so(monkeyp
     assert d.unmet()["coupled"]["width=1"].startswith("order solution kept: the case split over the desiderata")
 
 
+def test_an_enforced_axis_failing_the_exact_check_keeps_the_order_and_says_so(monkeypatch):
+    """An enforced maximum (over a relaxation) that the exact check rejects falls back to the order, reported per
+    axis with the desiderata it still violates."""
+    from tensor_engine.model_zoo.models import dropout_mlp
+    monkeypatch.setattr(solve, "_violates", lambda *args: ("non_lazy",))
+    sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
+    d = derive_for(dropout_mlp(p=0.2), ADAM, init=sp)
+    assert d.enforced == () and "conflict" not in d.unmet()
+    assert d.unmet()["coupled"] == {"width=1": "order solution kept: the enforced solution still violates non_lazy "
+                                               "(the desiderata are not shown unattainable)"}
+
+
 def test_an_unbounded_desiderata_solve_is_not_reported_as_infeasible(monkeypatch):
     from tensor_engine.model_zoo.models import dropout_mlp
     graph = dropout_mlp(p=0.2)
@@ -288,13 +300,23 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         (Mono.of(width=-1), Mono.of(depth=-1, width=-1)),
     ]
     assert any(issue.startswith("degenerate: softmax probs reads its input scores") for issue in derived.issues)
-    conflict = {"depth=1": f"{CONFLICT} ([depth] no alternative of the stability case split "
-                           "'saturated change of res_attn_norm' is attainable)"}
+    # the canonical conflict: W_v's non-laziness against the saturated res_attn_norm change and the imposed step
+    rows = ("term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is O(1) per step; "
+            "term of Dshared[W_v]; term of F[probs]; term of Dshared[attn]; term of Dshared[merge]; "
+            "term of Dlocal[W_o]; term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: "
+            "saturated change of res_attn_norm; ")
+    every_case = ("no stable parameterization exists: every case of the stability and desiderata constraints is "
+                  "infeasible; conflicting rows: ")
+    conflict = {"depth=1": f"{CONFLICT} ({every_case}{rows}residual op 'res_attn' has imposed scale on input 1 "
+                           "(parameter 'step_attn'); W_v's own change is not below its init scale)"}
     assert set(derived.unmet()["conflict"]) == {"depth=1", "depth=1, width=1"}
     sampled = derived.unmet()["conflict"]["depth=1, width=1"]
-    assert sampled == (f"{CONFLICT} ([depth=1, width=1] no alternative of the stability case split "
-                       "'saturated change of res_attn_norm' is attainable)")
-    assert derived.unmet()["conflict"]["depth=1"] == conflict["depth=1"]
+    assert sampled == (f"{CONFLICT} ({every_case}{rows}W_v's own change is not below its init scale, under the pinned "
+                       "values of sigma[step_attn])")
+    assert derived.unmet()["conflict"]["depth=1"] == conflict["depth=1"] == str(derived.desiderata_conflicts["depth=1"])
+    recorded = derived.desiderata_conflicts["depth=1"].conflict     # structured: no prose to parse
+    assert "W_v's own change is not below its init scale" in {item.why for item in recorded.desiderata}
+    assert "term of Dshared[W_v]" in recorded.rows
     assert not any(CONFLICT in issue for issue in derived.issues)
 
     depth = next(c for c in derived.certificates if c.label == "depth" and c.point)
@@ -310,7 +332,15 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
 
     unit_gains = derive_for(graph, ADAM, init={"q_norm": Mono.of(), "k_norm": Mono.of()})
     assert unit_gains.forward["scores"] == Mono.of()
-    assert unit_gains.unmet()["conflict"]["depth=1"] == conflict["depth=1"]
+    assert unit_gains.unmet()["conflict"]["depth=1"] == (     # now W_q's non-laziness, through the unit gains
+        f"{CONFLICT} ({every_case}term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is O(1) "
+        "per step; term of Dshared[W_q]; term of F[W_v]; term of Dshared[q_norm]; term of F[k_norm]; "
+        "term of Dshared[scores]; term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; "
+        "term of Dlocal[W_o]; term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: "
+        "saturated change of q_norm; "
+        "saturated change of res_attn_norm; residual op 'res_attn' has imposed scale on input 1 (parameter "
+        "'step_attn'); W_q's own change is not below its init scale, under the pinned values of alpha[scores], "
+        "sigma[k_norm], sigma[q_norm])")
     assert unit_gains.unmet()["non_lazy"] == unit_gains.lazy()
     assert not any(CONFLICT in issue for issue in unit_gains.issues)
     half = Mono.of(depth=F(-1, 2))
@@ -318,6 +348,98 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         "W_q", "W_k", "W_v", "q_norm", "k_norm", "scores", "probs", "attn", "merge", "W_o",
         "res_attn_norm", "W_up", "act", "W_down", "res_mlp_norm",
     )}
+
+
+@pytest.mark.parametrize("stream", ["normalized", "prenorm"])
+def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it(stream):
+    """Unit q / k gains make the scores read nondegenerate here; its change alternatives read the norms' change bound
+    variables, which the desiderata solve holds at the terms they bound (`solve._term_splits`): left loose, they met
+    every alternative in the relaxation and the solver fell back to the degenerate order point."""
+    graph = deep_transformer(stream=stream, branch_scale=Mono.of(depth=F(-1, 2)))
+    nondegenerate = Assumptions(desiderata=("nondegenerate",))
+    derived = derive_for(graph, ADAM, nondegenerate)
+    assert derived.issues == []
+    assert derived.unmet() == {}
+    assert derived.enforced == ("depth",)
+    assert all(regime is None for regime in derived.regimes().values())
+    assert derived.forward["scores"] == Mono.of()
+    assert _same_rules(derived, derive_for(graph, ADAM, nondegenerate, init={"q_norm": Mono.of(), "k_norm": Mono.of()}))
+
+
+def test_term_splits_record_which_rest_on_frozen_term_rows():
+    graph = transformer(qk_norm=True)     # its norms divide by multi-term scales: `Frozen` change rows
+    built = solve._build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}, True)
+    frozen_terms = {why.removeprefix("term of ") for _, why in built.rows
+                    if isinstance(why, solve.Frozen) and why.startswith("term of ")}
+    split_variable = {split.why: split.why.removesuffix(" attains one of its terms") for split in built.splits}
+    assert {split_variable[split.why] for split in built.frozen_splits} == (set(split_variable.values()) & frozen_terms)
+    assert {"Dshared[q_norm1]", "Dshared[k_norm1]"} <= {split_variable[split.why] for split in built.frozen_splits}
+    assert set(built.frozen_splits) < set(built.splits)
+
+
+T = Var("Dshared", "t")
+
+
+def _named_row(coefs, bound, why):
+    return _row(coefs, bound)[0], why
+
+
+def _frozen_case(*extra):
+    """The split t <= a - 1 against a <= t: infeasible only with the split."""
+    rows = [_named_row({A: 1, T: -1}, 0, "a <= t"), _named_row({T: 1}, 0, "t <= 0"), _named_row({A: 1}, 0, "a <= 0")]
+    wanted = solve.Desideratum("nondegenerate", (_alt({T: -1}),), "t >= 0")
+    split = solve.Desideratum("stability", (_alt({T: 1, A: -1}, -1),), "t attains one of its terms")
+    requested = (wanted, *extra, split)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A, T], [A], "width", {}, requested)
+    return raised.value, requested, split
+
+
+def test_a_conflict_resting_on_a_frozen_split_is_qualified():
+    error, requested, split = _frozen_case()
+    assert error.conflict == solve.Conflict(("a <= t",), (split,))
+    assert solve._frozen_note(error, requested, (split,)) == solve.FROZEN_CONFLICT
+    assert solve._frozen_note(error, requested, ()) == ""
+    recorded = solve._conflict(error, solve.FROZEN_CONFLICT)
+    assert (recorded.conflict, recorded.unnamed, recorded.frozen) == (error.conflict, None, solve.FROZEN_CONFLICT)
+    assert str(recorded) == f"{CONFLICT} ({error.reason}){solve.FROZEN_CONFLICT}"
+    assert str(recorded).endswith(
+        "; conflicting rows: a <= t, with desiderata: t attains one of its terms)" + solve.FROZEN_CONFLICT)
+
+
+def test_a_conflict_that_also_holds_without_the_frozen_splits_is_not_qualified():
+    """Frozen splits come last, so the canonical conflict drops them whenever the rest conflict without them."""
+    error, requested, split = _frozen_case(solve.Desideratum("non_lazy", (_alt({A: -1}, -1),), "a >= 1"))
+    assert error.conflict == solve.Conflict(("a <= t", "t <= 0"), (requested[1],))
+    assert solve._frozen_note(error, requested, (split,)) == ""
+
+
+def test_a_frozen_conflict_that_is_not_named_says_may_rest(monkeypatch):
+    monkeypatch.setattr(solve, "MAX_CASES", 0)
+    error, requested, split = _frozen_case()
+    assert error.conflict is None
+    assert error.reason.endswith("; no conflict is named: the conflict search is too large")
+    assert solve._frozen_note(error, requested, (split,)) == solve.FROZEN_MAYBE_CONFLICT
+    recorded = solve._conflict(error, solve.FROZEN_MAYBE_CONFLICT)
+    assert recorded.conflict is None and recorded.unnamed == "the conflict search is too large"
+    assert str(recorded) == f"{CONFLICT} ({error.reason}){solve.FROZEN_MAYBE_CONFLICT}"
+    assert "may rest" in solve.FROZEN_MAYBE_CONFLICT
+
+
+def test_a_case_split_conflict_names_its_deciding_cases():
+    """Each alternative of 'a or b reaches 1' conflicts with a row; so does each of the later 'a reaches 2 or b
+    reaches 3', which the canonical conflict (reverse order deletion) drops first; the plain b <= 1 is not needed."""
+    rows = [_named_row({A: 1}, 0, "a <= 0"), _named_row({B: 1}, 0, "b <= 0"), _named_row({A: -1}, 5, "a >= -5")]
+    plain = solve.Desideratum("non_lazy", (_alt({B: 1}, 1),), "b <= 1")
+    first = solve.Desideratum("non_lazy", (_alt({A: -1}, -1), _alt({B: -1}, -1)), "a or b reaches 1")
+    second = solve.Desideratum("non_lazy", (_alt({A: -1}, -2), _alt({B: -1}, -3)), "a reaches 2 or b reaches 3")
+    for requested, named in (((plain, first, second), first), ((plain, second, first), second)):
+        with pytest.raises(solve.Infeasible) as raised:
+            solve._solve_axis(rows, [A, B], [A, B], "width", {}, requested)
+        assert raised.value.conflict == solve.Conflict(("a <= 0", "b <= 0"), (named,))
+        assert str(raised.value) == (
+            "[width] no stable parameterization exists: every case of the stability and desiderata constraints is "
+            f"infeasible; conflicting rows: a <= 0; b <= 0, with desiderata: {named.why}")
 
 
 def _search_leaves(node):
@@ -331,7 +453,7 @@ def _search_leaves(node):
     ("normalized", True, NORMALIZED_DECISIVE),
     ("normalized", False, NORMALIZED_DECISIVE),
     ("prenorm", True, {
-        "stream stream changes by O(1) per step",
+        "stream stream's grown-map change is O(1) per step",
         "residual op 'res_mlp' has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln_mlp')",
         "ln_mlp's own change is not below its init scale",
     }),
@@ -401,8 +523,14 @@ def test_half_depth_attention_result_does_not_depend_on_names():
     assert _renamed(expected.factors, tensors) == actual.factors
     assert _renamed(expected.issues, tensors) == actual.issues
     assert expected.unmet().keys() == actual.unmet().keys()
-    for family, found in expected.unmet().items():
-        assert _renamed(found, tensors) == actual.unmet()[family], family
+    original_names = {new: old for old, new in [*params.items(), *tensors.items()]}   # conflicts name parameters too
+    for family, found in expected.unmet().items():      # renamed back: "stream stream" reads a kind and a name
+        assert found == _renamed(actual.unmet()[family], original_names), family
+    # no original name leaks into the renamed run: the only one left is the template's stream kind before a name
+    text = repr(actual.unmet())
+    leaked = [(name, text[m.end():m.end() + 7]) for name in original_names.values()
+              for m in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
+    assert leaked and all(item == ("stream", " value_") for item in leaked), leaked
     assert expected.unmet()["conflict"]
     rules, rules_renamed = parameterize(expected, ADAM), parameterize(actual, ADAM)
     assert {params[n]: _rule_renamed(dataclasses.replace(r, param=params[n]), tensors, params)
@@ -677,7 +805,7 @@ def test_the_depth_exponent_follows_from_non_laziness_and_the_stated_depth_coher
     least the block's init scale, so the multiplier is at most L^-1, hence exactly L^-1. If the blocks' own changes are
     read as adding incoherently by changing the stated depth-coherence policy, the same argument gives L^-1/2
     (Complete(d)P's side): the exponent is the desideratum plus the selected policy, with no pivot left for the order."""
-    patch_depth_coherence(monkeypatch, shared=alignment, local=alignment)
+    patch_depth_coherence(monkeypatch, shared=alignment, local=alignment, prop_grown=alignment)
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=exponent)
     assert d.unmet() == {} and d.undetermined() == []
@@ -701,9 +829,10 @@ def test_relaxed_maximum_has_a_verified_union_membership_witness(monkeypatch):
 
     def relaxed(*args, **kwargs):
         result = original(*args, **kwargs)
-        certificate = solve._solve_certificates.get()[-1]
-        certificate.point[1] = F(-1)           # feasible relaxation, outside the union
-        assert verify_certificate(certificate) == []
+        certificates = solve._solve_certificates.get()
+        assert certificates is not None
+        certificates[-1].point[1] = F(-1)     # feasible relaxation, outside the union
+        assert verify_certificate(certificates[-1]) == []
         if len(args) > 5:
             args[5][:] = [1.0, -1.0]
         return result
@@ -767,3 +896,9 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
     for m in minimums:
         assert sum(1 for expr, why in rows if str(why).startswith("saturated change")
                    and any(v.kind == "M" and v.owner == m for v, _ in expr.coeffs)) == 2
+
+
+def test_plain_attention_under_independent_activations_is_non_lazy():
+    assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
+    d = derive_for(attention_block(), ADAM, assumptions)
+    assert d.lazy() == {} and d.unmet() == {}

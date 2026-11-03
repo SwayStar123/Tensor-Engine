@@ -131,20 +131,18 @@ theorem prune_dominates (ts : List Exp) (t : Exp) (ht : t ∈ ts) :
     rw [hpotj] at this
     exact absurd hmaxk (not_le.mpr this)
 
-/-- `_prune` keeps the scale: the pruned list bounds whatever the full list bounds. -/
-theorem upperSum_prune {A : Finset String} {r : String → ℝ} (hr : ∀ a, 0 ≤ r a) {q : ℝ → ℝ} {ts : List Exp}
-    (h : UpperSum A r q ts) : UpperSum A r q (prune ts) := by
+/-- A bound by terms carries over to terms dominating each of them. -/
+theorem upperSum_of_dominated {A : Finset String} {r : String → ℝ} (hr : ∀ a, 0 ≤ r a) {q : ℝ → ℝ}
+    {ts ts' : List Exp} (h : UpperSum A r q ts) (hd : ∀ t ∈ ts, ∃ u ∈ ts', ∀ x, get t x ≤ get u x) :
+    UpperSum A r q ts' := by
   obtain ⟨C, hC⟩ := h
   refine ⟨max C 0 * ts.length, fun N hN => ?_⟩
   have hN0 : 0 < N := by linarith
-  have hP0 : 0 ≤ ((prune ts).map fun t => N ^ (2 * val A r t)).sum := List.sum_nonneg fun x hx => by
-    obtain ⟨u, _, rfl⟩ := List.mem_map.mp hx
-    exact Real.rpow_nonneg hN0.le _
-  have hle : (ts.map fun t => N ^ (2 * val A r t)).sum ≤ ts.length * ((prune ts).map fun t => N ^ (2 * val A r t)).sum := by
-    have : ∀ x ∈ ts.map (fun t => N ^ (2 * val A r t)), x ≤ ((prune ts).map fun t => N ^ (2 * val A r t)).sum := by
+  have hle : (ts.map fun t => N ^ (2 * val A r t)).sum ≤ ts.length * (ts'.map fun t => N ^ (2 * val A r t)).sum := by
+    have : ∀ x ∈ ts.map (fun t => N ^ (2 * val A r t)), x ≤ (ts'.map fun t => N ^ (2 * val A r t)).sum := by
       intro x hx
       obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hx
-      obtain ⟨u, hu, hdom⟩ := prune_dominates ts t ht
+      obtain ⟨u, hu, hdom⟩ := hd t ht
       calc N ^ (2 * val A r t) ≤ N ^ (2 * val A r u) :=
             Real.rpow_le_rpow_of_exponent_le hN (by linarith [val_mono A r hr hdom])
         _ ≤ _ := List.single_le_sum (fun y hy => by
@@ -156,9 +154,14 @@ theorem upperSum_prune {A : Finset String} {r : String → ℝ} (hr : ∀ a, 0 �
     exact Real.rpow_nonneg hN0.le _
   calc q N ≤ C * (ts.map fun t => N ^ (2 * val A r t)).sum := hC N hN
     _ ≤ max C 0 * (ts.map fun t => N ^ (2 * val A r t)).sum := mul_le_mul_of_nonneg_right (le_max_left _ _) hS0
-    _ ≤ max C 0 * (ts.length * ((prune ts).map fun t => N ^ (2 * val A r t)).sum) :=
+    _ ≤ max C 0 * (ts.length * (ts'.map fun t => N ^ (2 * val A r t)).sum) :=
         mul_le_mul_of_nonneg_left hle (le_max_right _ _)
-    _ = max C 0 * ts.length * ((prune ts).map fun t => N ^ (2 * val A r t)).sum := by ring
+    _ = max C 0 * ts.length * (ts'.map fun t => N ^ (2 * val A r t)).sum := by ring
+
+/-- `_prune` keeps the scale: the pruned list bounds whatever the full list bounds. -/
+theorem upperSum_prune {A : Finset String} {r : String → ℝ} (hr : ∀ a, 0 ≤ r a) {q : ℝ → ℝ} {ts : List Exp}
+    (h : UpperSum A r q ts) : UpperSum A r q (prune ts) :=
+  upperSum_of_dominated hr h (prune_dominates ts)
 
 end prune
 

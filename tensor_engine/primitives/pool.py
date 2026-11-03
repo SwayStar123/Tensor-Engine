@@ -34,15 +34,17 @@ from ..capture import Law, averaged
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEAN_PLUS_NOISE
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
-from ..lipschitz import OpBound, const, least
-from .base import Accumulation, Primitive, RegimeRead, Sums, backward_coherence, weight_gradient
+from ..lipschitz import OpBound, extent, least
+from .base import (Accumulation, Dependence, Primitive, RegimeRead, Sums, backward_coherence, rescaled, weight_gradient,
+                   weight_std)
 
 SPREAD_POOLING = Stated(
     "spread pooling",
     "a softmax pooling's weights are spread over its block (logits whose range is O(1), as at init: each weight "
     "~ 1/n, sum w^2 ~ 1/n); sharp pooling (weights on O(1) of the n entries) keeps the values' independent part (an "
     "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
-    "block size makes this an exponent; at a fixed r it is a constant")
+    "block size makes this an exponent; at a fixed r it is a constant",
+    consequence=("convex_mean_plus_noise",))
 
 
 class Pool(Primitive):
@@ -58,6 +60,8 @@ class Pool(Primitive):
     builders = ("pool",)
 
     sums = Sums.DECLARED
+    def stated(self, op, assumptions=None):
+        return self.assumes + (() if assumptions is None else rules.value_change_stated(_size(op), assumptions))
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
@@ -115,15 +119,18 @@ class Pool(Primitive):
         return sums
 
     # ----- theory ----------------------------------------------------------------------------------------------------
-    def regime_reads(self, op):
+    def declared_regime_reads(self, op):
         return (RegimeRead(1, "logits"), *((RegimeRead(None, "positional bias"),) if op.param else ()))
 
     def forward(self, op, xs, p, ctx):
         x, z = xs
         size = _size(op)
         # a convex combination of the block's values: their common part (relative size n^-beta/2,
-        # value_independence) is kept, the rest averages down by n^-1/2 (claims.CONVEX_MEAN_PLUS_NOISE)
-        common = -rules._effective_count(size, ctx.assumptions.value_independence) / 2
+        # value_independence; the whole scale where the logits meet the values, `rules.average_coherence`, the bound of
+        # claims.ATTEND_COHERENT_BOUND per channel) is kept,
+        # the rest averages down by n^-1/2 (claims.CONVEX_MEAN_PLUS_NOISE)
+        a = ctx.assumptions
+        common = -rules._effective_count(size, rules.average_coherence(op, a, a.value_independence)) / 2
         return rules._prune(CONVEX_MEAN_PLUS_NOISE.exponent(size=size, mean=x + common, noise=x))
 
     def delta(self, op, xs, dxs, p, ctx):
@@ -134,13 +141,12 @@ class Pool(Primitive):
             if change is not None:
                 rules._bounded(ctx, op, change, what)
         size = _size(op)
-        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
         # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
-        # weights' change and the values' change act over the block like attention's, coherently once aligned
-        gain = rules.aligned_gain(size, ctx.assumptions.activation_alignment)
+        # change of the average as attention's (`rules.averaged_product_delta`)
+        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
         moved = [t for change in (dz, db) if change is not None
                  for t in BLOCK_SOFTMAX_DERIVATIVE.exponent(v=change, size=size)]
-        return [t for dw in (moved or [None]) for t in rules._product_delta(weight, dw, x, dx, gain)]
+        return rules.averaged_product_delta(weight, moved, x, dx, size, ctx.assumptions)
 
     def backward(self, op, xs, g, p, factor, a):
         size = _size(op)
@@ -158,8 +164,19 @@ class Pool(Primitive):
     def param_roles(self, op):
         return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
 
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # linear in the values; the logits and the bias pinned
+
+    def linear_inputs(self, op):
+        return (0,)  # softmax(logits)-weighted sums of the values
+
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
+
+    def dependence(self, op):
+        # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values (and, over a fixed block, the input
+        # they share, as attend's), averaged over the block
+        return Dependence(((0, 1),), averaged=_size(op), given_input=not provenance.count_grows(_size(op)))
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
     def forward_zero(self, op, z, pz):
@@ -179,13 +196,13 @@ class Pool(Primitive):
         # Cov_p(dz, v) <= max_j |dz_j| max_j |v_j| (Popoviciu); sum_c max_j u_j[c]^2 over the m pooled positions is at
         # most min(m, D_out) times a position's sum of squares: RMS factor sqrt(min(m, D_out) D_in / D_out). The bias
         # is measured as columns (its largest per-channel RMS over its S slots), so max |db| <= sqrt(S) times it
-        d_in, d_out = ctx.numel(op.inputs[0].dims), ctx.numel(op.output.dims)
-        m = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
-        spread = math.sqrt(min(m, d_out) * d_in / d_out)
+        d_in, d_out = extent(ctx, op.inputs[0].dims), extent(ctx, op.output.dims)
+        m = extent(ctx, (op.attrs["block"],)) * (2 if op.attrs["overlap"] else 1)
+        spread = (least(m, d_out) * d_in / d_out) ** 0.5
         v = xs[0]
         top = v.size_in("max")
-        slots = None if weight is None else math.sqrt(ctx.size(op.param.shape[0]))
-        return OpBound(("rms", "rms"), (const(spread), spread * top), least(top, spread * v.size_in("rms")),
+        slots = None if weight is None else extent(ctx, op.param.shape[:1]) ** 0.5
+        return OpBound(("rms", "rms"), (spread, spread * top), least(top, spread * v.size_in("rms")),
                        weight=None if weight is None else slots * top, also={"max": top})
 
     def constants(self, op, step):
@@ -219,8 +236,10 @@ class Pool(Primitive):
         from .softmax import mean_sum_p2
         (x, rho), (z_rms, _) = xs
         n = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
-        # E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho); different blocks share no (position, channel) entry
-        share = (1 - rho) * mean_sum_p2(n, round(z_rms, 3)) + rho
+        bias = 0.0 if op.param is None else weight_std(op, ctx)
+        # a random bias differs between the slots an output pools (with overlap the two blocks read its two channel halves)
+        # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
+        share = (1 - rho) * mean_sum_p2(n, round(math.hypot(z_rms, bias), 3)) + rho
         return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
 
     def limit(self, op, model, xs, layer, name):
@@ -237,22 +256,24 @@ class Pool(Primitive):
     def conformance_case(self):
         from ..validate import ConformanceCase
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        per_position = ("the engine's parameter gradients are per position (`rules.param_activation`); measured, they "
-                        "sum over positions: over the T / r pooled positions (W_out) or blocks (the biases: one term "
-                        "per block), which the compression axis shrinks, or over T positions whose logit gradients "
-                        "sum to zero within each block (W_z)")
+        before = ("the step is the mean loss's over the T / r pooled positions (`validate`): r times the mean over "
+                  "the T uses of a parameter before the pool, which its per-use gradient (`rules.param_activation`) "
+                  "does not carry (parameter-gradient count lineage): +1 along compression (measured +0.8 to +1.3)")
+        pooled = ("used at the T / r pooled positions, which compression shrinks: the use mean of their incoherent "
+                  "gradients at init grows as (T / r)^-1/2, +1/2 (measured +0.5 to +0.7; the training reading is 0)")
         return ConformanceCase(conformance_graph, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8)),
-                               expected=tuple(((("param", name), per_position)) for name in (
-                                   "W_out", "pooled_bias", "pooled_overlap_bias", "W_z", "W_z2")))
+                               expected=tuple((("compression", "param", name), reason) for name, reason in (
+                                   ("W_in", before), ("W_v", before), ("W_v2", before), ("W_z", before),
+                                   ("W_z2", before), ("pooled_bias", pooled), ("pooled_overlap_bias", pooled))))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):
         return (pool,)
 
     def trace(self, builder, node, args):
-        from ..frontend import Axis, FrontendError, Value
-        from .keymask import _argument
+        from ..errors import FrontendError
+        from ..frontend import Axis, Value
         values, logits = args[0], args[1]
         if values.axes[1].role != "pos" or values.axes[-1].role != "feat":
             raise FrontendError(f"{node.name}: pool needs (batch, positions, ..., channels)")
@@ -264,7 +285,7 @@ class Pool(Primitive):
             axes[1] = Axis("pos", runtime_position=("floordiv", source, block))
         if overlap:
             axes[-1] = Axis("feat", builder.dim(*builder.sizes(node, -1)))
-        bias = _argument(builder, node, args, 3, "bias")
+        bias = builder.argument(node, "bias", 3)
         name = False
         if bias is not None:
             if bias.kind != "param":

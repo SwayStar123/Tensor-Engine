@@ -41,8 +41,10 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
   | @cons _ x _ xr hx _ =>
     obtain ⟨nx, nmu, nkk, nGq⟩ := h0
     rw [map_none_cons] at h
-    simp [delta, hk, hst, hrank, hug, hf, hpg, nth, need, ctxFactor, sumOpt_none3, emit] at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    rw [delta_linear_run op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x σ (some g) none none
+      xr _ s] at h
+    simp [sumOpt_none3] at h
+    obtain ⟨rfl, -⟩ := h
     have nGk : Nonneg (fun N => Gq N * (kk N * qmu N * qx N)) := fun N hN =>
       mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nx N hN))
     have uA := upperSum_keep_map gs k (some g) (some x) Gq kk qmu qx hGq hkk hmu hx nGq nkk nmu nx

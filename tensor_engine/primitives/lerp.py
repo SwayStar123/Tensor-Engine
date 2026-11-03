@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rules
+from .. import provenance, rulelang
 from ..capture import join_scaled, leading_indices
-from ..claims import GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
-from ..exponents import ONE, mono_max
+from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
-from .base import Primitive, Sums, weight_gradient
+from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
+                        claim, present)
+from .base import Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient
 from .dependence import param_copies, pointwise
+
+
+# the gradient to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
+TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 
 
 class Lerp(Primitive):
@@ -21,8 +26,6 @@ class Lerp(Primitive):
     layout_preserving = True
     affine = True
     sums_operands = True
-
-    claims = ("LERP_FORWARD", "LERP_DELTA", "LERP_BACKWARD", "GAIN_PARAM_GRADIENT")
 
     builders = ("lerp",)
 
@@ -48,18 +51,15 @@ class Lerp(Primitive):
         return leading_indices([scales[t.name] for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return LERP_FORWARD.exponent(a=xs[0], b=xs[1], sigma=p.sigma)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        (a, b), (da, db) = xs, dxs
-        return rules._present(LERP_DELTA, da=da, db=db, sigma=p.sigma, mu=p.mu, a=a, b=b,
-                              grown=p.grown)
-
-    def backward(self, op, xs, g, p, factor, a):
-        # to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
-        (to_end,) = LERP_BACKWARD.exponent(g=g, sigma=p.sigma)
-        return [g.max(to_end), to_end]
+    rule_set = rulelang.RuleSet(
+        "lerp", forward=claim("LERP_FORWARD", a=X, b=Input(1), sigma=SIGMA),
+        # the mean-zero random weight's init part (terms 1, 2) and its grown part (5, 6) acting on the changes
+        delta=Acting(present("LERP_DELTA", da=DX, db=Change(1), sigma=Var("sigma"), mu=Var("mu"), a=X, b=Input(1),
+                             grown=Var("grown")), init=(1, 2), grown=(5, 6), decorrelates=True),
+        backward=(MaxOf(Cat(G, TO_END)), TO_END),
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(X, Input(1))), mean=ONE_,
+                                    noise=ONE_)))
+    claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``(1 - w) g`` and ``w g`` without losing the cancellation in the first Jacobian."""
@@ -80,18 +80,21 @@ class Lerp(Primitive):
                 centered[i][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def param_activation(self, op, xs, a, factor=ONE):
-        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
-                                                        noise=ONE), a, op)
-
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # w (b - a): one scalar map per entry
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned
 
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return mono_max([v for v in ins if v is not None])
+    def dependence(self, op):
+        # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
+        return Dependence(((0, 1),), sum=True)
+
+    def own_gains(self, op):
+        return own_sum("its interpolation weights' coefficients are not derived")
 
     # ----- structural zeros: (1 - w) a + w b -----------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

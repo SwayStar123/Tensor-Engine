@@ -3,6 +3,7 @@ import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Rule
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Forward
 
 set_option linter.unusedSimpArgs false
@@ -85,7 +86,8 @@ theorem forward_softmax_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
     (qz n : ℝ → ℝ) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N * n N ^ 2 ≤ K) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
   have heq : (forwardPrim op (x :: rest) p ctx).run s
-      = (requireLe x Exp.one >>= fun _ => SOFTMAX_UNIFORM_INIT.exponent [("keys", kx)]).run s := by
+      = (requireLe (x.add Exp.one) Exp.one >>= fun _ =>
+          SOFTMAX_UNIFORM_INIT.exponent [("keys", kx)]).run s := by
     simp [forwardPrim, hk, hkeys, nth, need, bounded]
   rw [heq] at h
   obtain ⟨_, s1, h1⟩ := run_bind_ok _ _ _ _ _ h
@@ -105,11 +107,14 @@ theorem forward_softmax_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
 
 /-- `forward` of the attention average: claims.ATTEND_MEAN_PLUS_NOISE, E[out²] = (Σ_k p_k)² m² + (Σ_k p_k²) s², i.e.
     n² qw qm + n qw qs for n = N^keys keys of uniform squared weight qw (`hid`), with the values' common part m of
-    the scale the model gives it (value scale shifted by -K_eff/2: the value_independence assumption, `hm`), and the
-    model's prune (a dominated term is dropped). `heff`: the model's K_eff for these keys. -/
+    the scale the model gives it (value scale shifted by -K_eff/2, `hm`: the value_independence assumption, or K_eff = 1
+    for an average read coherent, `averageCoherence`, whose `hid` `fwdHyp_attend_coherent_of_claim` derives from
+    claims.ATTEND_COHERENT_BOUND for a causal softmax row of bounded scores), and the model's
+    prune (a dominated term is dropped). `heff`: the model's K_eff for these keys. -/
 theorem forward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "attend") (kx eff : Exp)
     (hkeys : op.keys = some kx) (ctx : Ctx)
-    (heff : effectiveCount kx ctx.assumptions.valueIndependence = pure eff) (w v : Exp) (rest : List Exp)
+    (heff : effectiveCount kx (averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence) = pure eff)
+    (w v : Exp) (rest : List Exp)
     (p : Option ParamScales) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (w :: v :: rest) p ctx).run s = .ok (ts, s'))
     (qz qw qm qs n : ℝ → ℝ) (hw : Upper A r qw w) (hm : Upper A r qm (v.add ((eff.neg).smul (1 / 2))))

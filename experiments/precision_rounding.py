@@ -8,7 +8,7 @@ every batch), from one saved state, J fresh minibatches each take one step; per 
   - SR variance: Monte Carlo over K roundings of each stepped value x = w + Δ against the exact law (z test);
   - its level against `expected_variance` (Gaussian weights, Gaussian steps, at the measured RMS values) and the bound;
   - step diffusion: the per-entry variance of Δ over the J minibatches times (lifetime / h_0)^2, from the executed
-    filter (`Transform.momentum_filter`: h_0 = a, lifetime a + c r/(1 - r), claim sde_step_diffusion) and its bias
+    filter (`Transform.momentum_filter`, geometric: h_0 = a, lifetime a + c r/(1 - r), claim sde_step_diffusion) and its bias
     correction 1 - beta1^t when the transform divides it out;
   - the measured ratio Var_SR / diffusion^2 against `RoundingNoise.ratio(law=GAUSSIAN)`, with base values measured at
     the smallest width and largest batch of the same seed (the API's caller-supplied base values), and the log-log
@@ -117,7 +117,7 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
         key = group["name"]
         beta1 = group["betas"][0]
         transform = group["transform"]
-        a, c, r = transform.momentum_filter(group["betas"])
+        (a,), ((c, r),) = (f := transform.momentum_filter(group["betas"])).taps, f.tails     # geometric
         correction = 1 - beta1 ** t if transform.bias_corrected else 1.0
         w = before[key]
         xs = torch.stack([s[key][0] for s in fresh])

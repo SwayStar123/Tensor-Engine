@@ -8,6 +8,8 @@ namespace TensorEngine
 
 #print axioms nonsmooth_no_atom_identity_holds
 #print axioms netsor_piecewise_master_theorem_identity_holds
+#print axioms netsor_piecewise_rank_stable_identity_holds
+#print axioms netsor_piecewise_master_frozen_identity_holds
 #print axioms netsor_gia_diagonal_limit_identity_holds
 #print axioms netsor_relu_mlp_init_identity_holds
 #print axioms netsor_relu_mlp_t_steps_identity_holds

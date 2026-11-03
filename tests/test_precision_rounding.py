@@ -5,6 +5,7 @@ schedule, and the record's exponents on model-zoo graphs."""
 import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 
@@ -179,15 +180,18 @@ FILTERS = _filters((0.9, 0.99))
 
 @pytest.mark.parametrize("transform, data", FILTERS, ids=[str(t) for t, _ in FILTERS])
 def test_lifetime_weight_from_each_momentum_filter(transform, data):
-    """The claim's sum a + c r / (1 - r) equals the filter's summed weights; an EMA carries 1, heavy ball
-    1 / (1 - beta1)."""
-    a, c, r = data
-    total = SDE_STEP_DIFFUSION.evaluate(a=a, c=c, r=r)
-    assert total == pytest.approx(a + sum(c * r ** k for k in range(1, 50_000)), rel=1e-12)
-    if math.isclose(a, c) and math.isclose(c, 1 - r):
-        assert total == pytest.approx(1, rel=1e-12)
-    if math.isclose(a, c) and math.isclose(c, 1):
-        assert total == pytest.approx(1 / (1 - r), rel=1e-12)
+    """The claim's sum a + c r / (1 - r) per geometric tail, plus the leading taps, equals the filter's summed weights;
+    an EMA carries 1, heavy ball 1 / (1 - beta1)."""
+    total = sum(data.taps) + sum(SDE_STEP_DIFFUSION.evaluate(a=0.0, c=c, r=r) for c, r in data.tails)
+    steps = 10 if data.slowest == 0 else math.ceil(40 / -math.log(data.slowest))      # tails below 1e-17
+    assert total == pytest.approx(float(data(np.arange(steps)).sum()), rel=1e-12)
+    if len(data.taps) == len(data.tails) == 1:
+        (a,), ((c, r),) = data.taps, data.tails
+        assert SDE_STEP_DIFFUSION.evaluate(a=a, c=c, r=r) == total
+        if math.isclose(a, c) and math.isclose(c, 1 - r):
+            assert total == pytest.approx(1, rel=1e-12)
+        if math.isclose(a, c) and math.isclose(c, 1):
+            assert total == pytest.approx(1 / (1 - r), rel=1e-12)
 
 
 def _lifetime(transform, betas, eps, inject, steps):

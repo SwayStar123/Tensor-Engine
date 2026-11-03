@@ -12,11 +12,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from .assumptions import Stated
+from .assumptions import PER_TOKEN_POSITIONS, Stated
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
-from .sde import (CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
+from .sde import (B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .solve import Derivation, ParamResult
 from .roles import ParamRole, parameter_roles
@@ -81,7 +81,7 @@ class Rule:
     gradient_coupled_l2: bool = field(default=False, kw_only=True)
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
     role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
-    # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
+    # A plain per-parameter step (`Transform.plain_step`, no manifold): what a stock torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
 
@@ -110,6 +110,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
     """
     rules = {}
+    positions = d.graph.positions
+    if training and positions.axes & (B + D).axes:
+        raise ValueError(f"graph positions {positions} grow with the training batch/tokens; they must be per token")
+    per_token = (PER_TOKEN_POSITIONS,) if positions != ONE else ()
     exposures = parameter_exposures(d.graph)
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
@@ -145,9 +149,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         capture = d.capture.get(name)
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
-                 and transform.executable and transform.entrywise)
+                 and transform.plain_step)
         stated = d.param_stated.get(name, ())
-        scheduled = () if extra is None else extra.assumes
+        scheduled = () if extra is None else extra.assumes + per_token
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated)),
                            corrector_status=None if extra is None else extra.corrector_status,

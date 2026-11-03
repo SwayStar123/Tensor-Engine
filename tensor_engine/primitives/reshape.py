@@ -3,24 +3,26 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from fractions import Fraction
 
 import numpy as np
 
-from .. import rules
+from .. import lineage, rulelang
 from ..capture import Law
-from ..claims import RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
-from ..lipschitz import OpBound, const, feature_axes, least, scaled, trailing
-from .base import POSITION, Primitive, Sums, UnsupportedFirstStepError, passes
+from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
+from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
+from .base import (KEPT, MOVES_COORDINATES, POSITION, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first,
+                   passes, rescaled)
 from .dependence import Gather
+
+OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
 
 
 class Reshape(Gather, Primitive):
     kind = "reshape"
     affine = True
-
-    claims = ("RESHAPE_FORWARD", "RESHAPE_BACKWARD_SCATTER")
 
     builders = ("reshape", "slice")
 
@@ -66,24 +68,21 @@ class Reshape(Gather, Primitive):
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return RESHAPE_FORWARD.exponent(x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(RESHAPE_FORWARD, x=dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        out, inp = op.output.size, op.inputs[0].size
-        if any(out.get(axis) > inp.get(axis) for axis in out.axes | inp.axes):
-            raise ValueError(f"{op.output.name}: the scatter backward needs an injective selection, but the "
-                             f"output ({out}) outgrows the input ({inp})")
-        return RESHAPE_BACKWARD_SCATTER.exponent(
-            g=g, output_size=op.output.size, input_size=op.inputs[0].size)
+    # an injective selection (a slice, a permutation, a regrouping): the backward scatters the output gradient
+    rule_set = rulelang.RuleSet(
+        "reshape", forward=claim("RESHAPE_FORWARD", x=X), delta=present("RESHAPE_FORWARD", x=DX),
+        backward=(If(Le(OUTPUT_SIZE, INPUT_SIZE),
+                     claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE),
+                     Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
+                          "the input")),))
+    claims = rule_set.claims()
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]
         if op.attrs.get("physical_identity") or "order" in op.attrs:
             return dim in x.dims and dim in op.output.dims                  # same entries, axes permuted
+        if op.attrs.get("slice") and op.attrs.get("select") and "position_index" not in op.attrs:
+            return self.slice_local_along(op, dim)
         if op.attrs.get("slice") or "physical_index" in op.attrs:
             return None
         before, after = ((x.physical_layout, op.attrs["physical_shape"]) if "physical_shape" in op.attrs
@@ -101,6 +100,25 @@ class Reshape(Gather, Primitive):
             return None
         return len({math.prod(e if isinstance(e, int) else e.base_size for e in t.elements()) for t in tails}) == 1
 
+    @staticmethod
+    def slice_local_along(op, dim) -> bool | None:
+        """A feature slice (``select``: kept fractions of feature dims, by index) keeps an unselected dim's coordinate
+        iff the extents following it, after the selection and after the regroup, have the same product."""
+        x, select = op.inputs[0], op.attrs["select"]
+        if dim not in x.dims or dim not in op.output.dims:
+            return False
+        k = x.dims.index(dim)
+        if k in select:
+            return None
+        before = [(d, Fraction(select[j][1] - select[j][0]) if j in select else 1)
+                  for j, d in enumerate(x.dims) if j > k]
+        after = [(d, 1) for d in op.output.dims[op.output.dims.index(dim) + 1:]]
+        if any(d.base_size is None for d, _ in before + after):
+            return None
+        growth = {sum((d.size for d, _ in tail), ONE) for tail in (before, after)}
+        return len(growth) == 1 and math.prod(d.base_size * kept for d, kept in before) == \
+            math.prod(d.base_size for d, _ in after)
+
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
 
@@ -110,23 +128,49 @@ class Reshape(Gather, Primitive):
     def value_preserving_inputs(self, op):
         return (0,) if self.keeps_entries(op) else ()
 
-    def homogeneous(self, op):
-        return (0,)
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)
 
     def coordinate_scale_input(self, op, dims):
         return 0 if not op.attrs else None
 
+    def hidden_after(self, op, hidden):
+        # a regrouping or feature slice moves feature entries only: each (query, key) keeps its entries
+        return None if {"position_index", "physical_index"} & set(op.attrs) else KEPT
+
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def dependence(self, op):
+        return Dependence()     # its input's entries regrouped, selected or rearranged
+
+    def lineage(self, op, ins, sweep):
+        x, y = op.inputs[0], op.output
+        if self.keeps_entries(op):
+            if y.dims == x.dims:
+                return ins[0]
+            # the same features regrouped row-major (an axis permutation or a fold of positions is spread)
+            regroup = "order" not in op.attrs and y.size == x.size and _base_count(y.dims) == _base_count(x.dims)
+            return lineage.regrouped(ins[0], x.dims, y.dims) if regroup else lineage.spread(ins[0], y.dims)
+        kept = _kept(op)
+        cut = ins[0] if kept is None else lineage.sliced(ins[0], kept)
+        same_axes = len(y.dims) == len(x.dims) and all(y.dims[a] == x.dims[a] for a in range(len(x.dims))
+                                                       if a not in (kept or {}))
+        return cut if kept is not None and same_axes else lineage.spread(cut, y.dims)
+
+    def own_gains(self, op):
+        return own_first(MOVES_COORDINATES)
 
     def capture_law(self, op, laws, scales):
         return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
     def invariance(self, op, out, copies):
-        return [passes(out, () if op.attrs.get("slice") else {POSITION})]     # a slice may fold positions into features
+        # a shift the same at every position stays one under a selection of features alone: an unbound feature axis
+        # (`physical_index`), or `select` ranges regrouped into as many feature axes (the executor's batch and position
+        # axes kept); another slice's selection is not recorded: no claim
+        features_only = "physical_index" in op.attrs or (
+            "select" in op.attrs and "position_index" not in op.attrs and len(op.output.dims) == len(op.inputs[0].dims))
+        return [passes(out, {POSITION} if features_only or not op.attrs.get("slice") else ())]
 
     def forward_zero(self, op, z, pz):
         return z[0]
@@ -145,7 +189,7 @@ class Reshape(Gather, Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         x = xs[0]
-        n_in, n_out = ctx.numel(op.inputs[0].dims), ctx.numel(op.output.dims)
+        n_in, n_out = extent(ctx, op.inputs[0].dims), extent(ctx, op.output.dims)
         touched = _touched(op, n_in, n_out)
         order = op.attrs.get("order")
         if x.norm == "keys_l1" and order is not None and any(
@@ -155,11 +199,12 @@ class Reshape(Gather, Primitive):
             # entries moved across slots (or selected), or the slots permuted: each is one of the example's, so the
             # largest is kept
             return OpBound(("max",), (const(1.0),), x.size_in("max"), "max", keys=x.keys)
-        if touched == 1 and n_in == n_out:
+        same = (n_in.value, n_in.scale) == (n_out.value, n_out.scale)
+        if same and (touched.value, touched.scale) == (UNIT_BOUND.value, UNIT_BOUND.scale):
             return scaled(x)                          # a slot's entries regrouped
         # an output slot holds entries of at most `touched` input slots: ms(y) <= touched n_in ms(x) / n_out
-        k = math.sqrt(touched * n_in / n_out)
-        return OpBound(("rms",), (const(k),), least(k * x.size_in("rms"), x.size_in("max")), keys=x.keys,
+        k = (touched * n_in / n_out) ** 0.5
+        return OpBound(("rms",), (k,), least(k * x.size_in("rms"), x.size_in("max")), keys=x.keys,
                        also={"max": x.size_in("max")})
 
     def run(self, op, xs, w, ctx):
@@ -262,25 +307,64 @@ class Reshape(Gather, Primitive):
         return exponent, coef
 
 
-def _touched(op, n_in: int, n_out: int) -> int | None:
+def _base_count(dims) -> int | None:
+    """The number of feature entries at the traced base shape (None: a dim without a base size)."""
+    sizes = [d.base_size for d in dims]
+    return None if None in sizes else math.prod(sizes)
+
+
+def _kept(op) -> dict | None:
+    """The fraction of each feature axis a slice keeps (``feature_select``; `Reshape.run`'s feature selection or physical
+    index, in the input's executed layout), or None where the selected executed axis is not a feature dim placed once."""
+    x = op.inputs[0]
+    layout = x.physical_layout or ("batch", None, *x.dims)
+
+    def axis_of(position: int) -> int | None:
+        entry = layout[position] if -len(layout) <= position < len(layout) else None
+        return x.dims.index(entry) if isinstance(entry, Dim) and x.dims.count(entry) == 1 else None
+    kept = dict(op.attrs.get("feature_select", {}))
+    for k, interval in op.attrs.get("select", {}).items():
+        axis = axis_of(2 + k)
+        if axis is None:
+            return None
+        kept[axis] = tuple(interval)
+    if "physical_index" in op.attrs:
+        position, index = op.attrs["physical_index"]
+        axis = axis_of(position)
+        n = None if axis is None else x.dims[axis].base_size
+        if n is None or not isinstance(index, int):
+            return None
+        kept[axis] = (Fraction(index % n, n), Fraction(index % n + 1, n))
+    return kept
+
+
+def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
     """The most input slots one output slot takes entries from (in `Reshape.run`'s order of variants), or None where
-    entries may cross slots untracked."""
+    entries may cross slots untracked; ``n_in`` / ``n_out``: the slots' entries (`lipschitz.extent`)."""
     x, y, attrs = op.inputs[0], op.output, op.attrs
     fx, fy = feature_axes(x), feature_axes(y)
     if attrs.get("physical_identity"):
-        return 1 if fx == fy else None                # the same executed tensor
+        return UNIT_BOUND if fx == fy else None           # the same executed tensor
     if "order" in attrs:                              # a permutation of the axes
         rank = len(attrs["order"])
-        return 1 if sorted(attrs["order"].index(rank + f) for f in fx) == [rank + f for f in fy] else None
+        return UNIT_BOUND if sorted(attrs["order"].index(rank + f) for f in fx) == [rank + f for f in fy] else None
     if fx != trailing(x) or fy != trailing(y) or {"position_index", "physical_index"} & set(attrs):
         return None
     if "physical_shape" in attrs:
         if attrs.get("source_batch_axis") != 0 or attrs["physical_shape"][0] != "batch":
             return None
         # per example the slots are consecutive blocks of n_in (n_out) entries: a block of n_out starting at a
-        # multiple of gcd(n_in, n_out) meets at most ceil((n_in - gcd + n_out) / n_in) blocks of n_in
-        g = math.gcd(n_in, n_out)
-        return -(-(n_in - g + n_out) // n_in)
+        # multiple of gcd(n_in, n_out) meets at most ceil((n_in - gcd + n_out) / n_in) blocks of n_in, Theta(1) where
+        # n_out grows no faster than n_in, Theta(n_out / n_in) where n_in grows no faster than n_out
+        a, b = int(n_in.value), int(n_out.value)
+        count = -(-(a - math.gcd(a, b) + b) // a)
+        if a == b and n_in.scale == n_out.scale:
+            return UNIT_BOUND                             # equal slots at every shape: one each
+        if n_out.scale.le(n_in.scale):
+            return const(count)
+        if n_in.scale.le(n_out.scale):
+            return const(count, n_out.scale - n_in.scale)
+        return const(count, f"{op.output.name}: slots of incomparable growth regrouped")
     if "select" in attrs and len(y.dims) > len(x.dims):
         return None                                   # the regroup may fold positions in
-    return 1                                          # a regroup (or a feature selection) within the slot
+    return UNIT_BOUND                                     # a regroup (or a feature selection) within the slot

@@ -31,9 +31,10 @@ import torch
 
 from tensor_engine import Mono, rules, torch_ops
 from tensor_engine.assumptions import Coherence
-from tensor_engine.claims import (ATTEND_CLAIMS_REAL, ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS,
-                                  ATTEND_SPREAD_PRODUCT, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_CLAIMS_REAL,
-                                  RESIDUAL_DEPTH_SUMS, RESIDUAL_STACK_FORWARD_REAL)
+from tensor_engine.claims import (ATTEND_CLAIMS_REAL, ATTEND_CLAIMS_SPREAD, ATTEND_COHERENT_BOUND,
+                                  ATTEND_RANDOM_WEIGHTS, ATTEND_SPREAD_PRODUCT, RESIDUAL_BRANCH_ORTHOGONAL,
+                                  RESIDUAL_CLAIMS_LAST_MATRIX, RESIDUAL_CLAIMS_REAL, RESIDUAL_DEPTH_SUMS,
+                                  RESIDUAL_STACK_FORWARD_REAL, FORCED_RESPONSE_EXACT, FORCED_RESPONSE_NEAR_IDENTITY)
 
 D = torch.float64
 ROOT = Path(__file__).resolve().parent.parent
@@ -70,10 +71,29 @@ def softmax_jvp(p: torch.Tensor, ds: torch.Tensor) -> torch.Tensor:
 
 def test_claims_registered():
     for claim in (ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS, ATTEND_SPREAD_PRODUCT, ATTEND_CLAIMS_REAL,
-                  RESIDUAL_DEPTH_SUMS, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_STACK_FORWARD_REAL,
-                  RESIDUAL_CLAIMS_REAL):
+                  ATTEND_CLAIMS_SPREAD, RESIDUAL_DEPTH_SUMS, FORCED_RESPONSE_EXACT,
+                  RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_STACK_FORWARD_REAL,
+                  RESIDUAL_CLAIMS_REAL, RESIDUAL_CLAIMS_LAST_MATRIX):
         assert claim.theorems() == [f"{claim.name}_identity_holds"]
         assert claim.statement and claim.used_by
+    assert FORCED_RESPONSE_NEAR_IDENTITY.theorems() == [
+        "forced_response_near_identity_identity_holds",
+        "forced_response_near_identity_scaling_holds",
+    ]
+
+
+def test_forced_response_is_on_the_root_build_path():
+    root = (ROOT / "formal/TensorEngine.lean").read_text()
+    axioms = (ROOT / "formal/TensorEngine/Axioms/RuleBundles.lean").read_text()
+    proofs = (ROOT / "formal/TensorEngine/Proofs/RuleBundles.lean").read_text()
+    generated = (ROOT / "formal/TensorEngine/Generated/RuleBundles.lean").read_text()
+
+    assert "import TensorEngine.Axioms.RuleBundles" in root
+    assert "import TensorEngine.Proofs.RuleBundles" in axioms
+    assert "import TensorEngine.Generated.RuleBundles" in proofs
+    assert "import TensorEngine.Proofs.HDepth.ForcedResponse" in generated
+    assert "HDepth.forced_response_power_uniform" in proofs
+    assert "‖A L l - 1‖ ≤ K * (L : ℝ) ^ p" in generated
 
 
 # ----- attention: deterministic bounds on every draw -----------------------------------------------------------------

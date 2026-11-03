@@ -16,62 +16,6 @@ namespace TensorEngine.Blocks
 
 open Programs Programs.GenX.NonSmooth
 
-/-! ### Fubini over one coordinate of a product Gaussian on any finite index set -/
-
-theorem pi_null_of_sections {ι : Type*} [Fintype ι] [DecidableEq ι] (i0 : ι) {S : Set (ι → ℝ)}
-    (hS : MeasurableSet S) (h : ∀ ξ : ι → ℝ, volume {x : ℝ | Function.update ξ i0 x ∈ S} = 0) :
-    Measure.pi (fun _ : ι => gaussianReal 0 1) S = 0 := by
-  have hmp := measurePreserving_piCongrLeft (fun _ : ι => gaussianReal 0 1) (Fintype.equivFin ι).symm
-  rw [← hmp.measure_preimage hS.nullMeasurableSet]
-  have hΦ : ∀ ξ : Fin (Fintype.card ι) → ℝ, MeasurableEquiv.piCongrLeft (fun _ : ι => ℝ) (Fintype.equivFin ι).symm ξ
-      = fun i => ξ (Fintype.equivFin ι i) := by
-    intro ξ
-    funext i
-    rw [MeasurableEquiv.coe_piCongrLeft]
-    simp [Equiv.piCongrLeft_apply_eq_cast]
-  refine stdPi_null_of_sections (Fintype.equivFin ι i0)
-    ((MeasurableEquiv.piCongrLeft (fun _ : ι => ℝ) (Fintype.equivFin ι).symm).measurable hS) fun ξ => ?_
-  have hset : {x : ℝ | Function.update ξ (Fintype.equivFin ι i0) x
-      ∈ (MeasurableEquiv.piCongrLeft (fun _ : ι => ℝ) (Fintype.equivFin ι).symm) ⁻¹' S}
-      = {x : ℝ | Function.update (fun i => ξ (Fintype.equivFin ι i)) i0 x ∈ S} := by
-    ext x
-    simp only [Set.mem_preimage, Set.mem_setOf_eq, hΦ]
-    congr! 1
-    funext i
-    by_cases hi : i = i0
-    · subst hi
-      simp
-    · simp [hi, (Fintype.equivFin ι).apply_eq_iff_eq]
-  rw [hset]
-  exact h _
-
-theorem pi_null_of_affine {ι : Type*} [Fintype ι] [DecidableEq ι] (i0 : ι) {S : Set (ι → ℝ)} (hS : MeasurableSet S)
-    (h : ∀ ξ : ι → ℝ, ∃ a b : ℝ, a ≠ 0 ∧ ∀ x, Function.update ξ i0 x ∈ S → a * x + b = 0) :
-    Measure.pi (fun _ : ι => gaussianReal 0 1) S = 0 := by
-  refine pi_null_of_sections i0 hS fun ξ => ?_
-  obtain ⟨a, b, ha, hab⟩ := h ξ
-  refine measure_mono_null (t := {-b / a}) (fun x hx => ?_) Real.volume_singleton
-  have := hab x hx
-  simp only [Set.mem_singleton_iff]
-  field_simp
-  linarith
-
-/-- Updating one entry inside an injectively indexed row. -/
-lemma sum_update_inj {ι κ : Type*} [Fintype κ] [DecidableEq ι] (g : κ → ι) (hg : Function.Injective g)
-    (ξ : ι → ℝ) (k0 : κ) (v : ℝ) (c : κ → ℝ) :
-    ∑ k, Function.update ξ (g k0) v (g k) * c k = ∑ k, ξ (g k) * c k + (v - ξ (g k0)) * c k0 := by
-  classical
-  have e : ∀ k, Function.update ξ (g k0) v (g k) * c k
-      = ξ (g k) * c k + if k = k0 then (v - ξ (g k0)) * c k0 else 0 := by
-    intro k
-    by_cases hk : k = k0
-    · subst hk
-      simp only [Function.update_self, if_true]
-      ring
-    · have : g k ≠ g k0 := fun h => hk (hg h)
-      simp [Function.update_of_ne this, hk]
-  simp only [e, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, if_true]
-
 /-! ### The executed network of `mtSpec` -/
 
 section Exec

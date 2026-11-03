@@ -77,21 +77,22 @@ def sparse_rms_scaling : Prop :=
     (N ^ ξ) ^ 2 * (N ^ κ / N ^ ν) = (N ^ ((1 : ℝ) * ξ + ((1 : ℝ) / 2) * κ + ((-1 : ℝ) / 2) * ν)) ^ 2
 
 /-- A vector u in R^n vanishing outside a set T of k coordinates: (sum_i u_i)^2 <= k sum_i u_i^2 = k n ms(u) (Cauchy-Schwarz over the support), with equality when the k entries on T are equal (aligned terms). Deterministic; applied coordinatewise to a sum of vectors. Exponent reading with k = N^active, n = N^total, rms(u) = N^x: active / 2 + total / 2 + x. A dense aligned sum (k = n) is the law-of-large-numbers n rms(u); terms supported on k of the n members gain only sqrt(k n) over their RMS taken over all n.
-    Used by: the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the active ones carry a gradient; the members' grown parts act along the shared input's directions, so their contributions are aligned.
-    Read by (generated): primitives.linear.sparse_grown, primitives.grouped.Grouped. -/
+    Used by: the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the active ones carry a gradient, and the linear map's grown part on a routed output (its row blocks); the blocks' grown parts act along the shared input's directions, so their contributions are aligned.
+    Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward. -/
 def sparse_aligned_sum_identity : Prop :=
   ∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), (∀ i, i ∉ T → u i = 0) →
     (∑ i, u i) ^ 2 ≤ (T.card : ℝ) * ∑ i, u i ^ 2 ∧
     ∀ r : ℝ, (∀ i ∈ T, u i = r) → (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
 
-/-- Exponent reading of `sparse_aligned_sum_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `sparse_aligned_sum_identity` (coefficients generated from the engine).
+    Conditional: the row blocks of a weight's grown part that receive a gradient (a broadcast group's members, a routed output's blocks) act on it along the shared input's past directions, so their contributions to the input's gradient are aligned (a coherent sum over the active blocks, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated inputs would add incoherently -/
 def sparse_aligned_sum_scaling : Prop :=
   ∀ (N κ ν ξ : ℝ), 0 < N →
     N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ (((1 : ℝ) / 2) * κ + ((1 : ℝ) / 2) * ν + (1 : ℝ) * ξ)) ^ 2
 
 /-- A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability q = k / N (balanced exposure with selections independent across positions, stated by the route primitive): the count is M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes differ by bounded factors (spread routing weights, stated by the route primitive; the position-wise Jacobians between the route and the parameter are those of the dense sign rule), so the sign update's coherence c^2 / (c^2 + v) is Theta(1 / M): P_eff = Theta(M) (this step is stated, not proved; Lean proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + top - members).
     Used by: the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose output gradient a route supports on its selected positions (`route.refresh_routed_support`).
-    Read by (generated): primitives.linear._positions. -/
+    Read by (generated): primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward. -/
 def routed_effective_positions_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
@@ -108,7 +109,7 @@ def routed_effective_positions_scaling : Prop :=
 
 /-- softplus z = log(1 + e^z) and sqrt_softplus z = sqrt(softplus z), as executed. Per entry: softplus z > 0 and log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|). Hence for a vector of n > 0 entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). The output's scale is O(1) (exponent 0) whatever the input's scale, like the sigmoid's: softplus 0 = log 2, it does not shrink with a small input. Deterministic.
     Used by: rules.forward (act: softplus, sqrt_softplus).
-    Read by (generated): primitives.act.Act. -/
+    Read by (generated): primitives.act.Act.rule_set.forward. -/
 def act_softplus_forward_identity : Prop :=
   (∀ z : ℝ, 0 < Real.log (1 + Real.exp z) ∧
       Real.log (1 + Real.exp (-|z|)) ≤ Real.log (1 + Real.exp z) ∧
@@ -125,7 +126,7 @@ def act_softplus_forward_scaling : Prop :=
 
 /-- softplus is 1-Lipschitz (its derivative is the sigmoid, in (0, 1)) and sqrt_softplus is 1/2-Lipschitz (its derivative sigmoid z / (2 sqrt(softplus z)) is at most sqrt(sigmoid z) / 2 <= 1/2, because softplus z >= sigmoid z: log(1 + u) >= u / (1 + u)). Hence for every x and change d: sum_i (softplus(x_i + d_i) - softplus x_i)^2 <= sum_i d_i^2 and the same with (1/2)^2 for sqrt_softplus. Deterministic. The delta rule's [dx] is an upper bound, attained where the derivative is bounded below on the input's range (an O(1) input).
     Used by: rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's).
-    Read by (generated): primitives.act.Act. -/
+    Read by (generated): primitives.act.Act.rule_set.delta. -/
 def act_softplus_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (x d : Fin n → ℝ),
     ∑ i, (Real.log (1 + Real.exp (x i + d i)) - Real.log (1 + Real.exp (x i))) ^ 2 ≤ ∑ i, d i ^ 2 ∧
@@ -138,7 +139,7 @@ def act_softplus_lipschitz_scaling : Prop :=
 
 /-- The derivatives as executed: softplus' z = 1 / (1 + e^-z) in (0, 1] and sqrt_softplus' z = softplus' z / (2 sqrt(softplus z)) in (0, 1/2] (HasDerivAt). So the backward map dy -> dy f'(x) obeys sum_i (dy_i f'(x_i))^2 <= c^2 sum_i dy_i^2 with c = 1, 1/2. Deterministic. The rule's [g] is an upper bound, attained where f' is bounded below on the input's range (an O(1) input).
     Used by: rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative).
-    Read by (generated): primitives.act.Act. -/
+    Read by (generated): primitives.act.Act.rule_set.backward. -/
 def act_softplus_backward_identity : Prop :=
   (∀ z : ℝ, HasDerivAt (fun t => Real.log (1 + Real.exp t)) (1 / (1 + Real.exp (-z))) z ∧
       0 < 1 / (1 + Real.exp (-z)) ∧ 1 / (1 + Real.exp (-z)) ≤ 1) ∧

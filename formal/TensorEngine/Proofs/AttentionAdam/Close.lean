@@ -1,0 +1,155 @@
+/- Closeness of the executed and the ideal attention Adam programs: the setting (an instance of `GenX.FrozenClose`,
+   as `AdamMlp.CloseBase`).
+
+   `CQ q`: q is close on the executed and the frozen ideal rows (`GenX.RowClose`); the ideal rows obey the LLN for row
+   functionals (`rowsLLN`). An executed moment event is the average of its summand (`mE`, `aZ_mom`), the ideal one is
+   the limit moment m* (`mI`, `idZ_mom`), and the scalars built from them (attention weights `PE`, score signals
+   `dSE`, outputs) are close random scalars (`InProb.SCl`) once the executed moments converge to m*. -/
+import TensorEngine.Proofs.AttentionAdam.Cols
+import TensorEngine.Proofs.AttentionAdam.IdealExec
+import TensorEngine.Proofs.Programs.Degenerate.FrozenClose
+
+open MeasureTheory Finset
+
+noncomputable section
+
+namespace TensorEngine.Programs.AttentionAdam.Prog
+
+open Stab GenX Limits InProb Ops
+
+variable {S d : ℕ} (c : Cfg S d) (T : ℕ) (Of : OuterFns S)
+
+/-- A row functional evaluated on the executed rows and on the ideal rows. -/
+abbrev eq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K S d T + 4) := fun _ Ws i => q (aA c T Ws i) (aZ c T Ws i)
+
+/-- The executed and the ideal values of q are close in mean square. -/
+abbrev CQ (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop :=
+  RowClose (fun _ Ws => aA c T Ws) (fun _ Ws => aZ c T Ws) (fun _ Ws => idA c T Of Ws) (fun _ Ws => idZ c T Of Ws) q
+
+/-- The executed moment of a slot (the average of its summand), the average of its summand over the ideal rows, and
+    the ideal moment (the limit moment m*). -/
+def mE (s : Slot S d) : RV (K S d T + 4) := fun n Ws => (∑ l, psiSlot c s (aA c T Ws l) (aZ c T Ws l)) / n
+def avgI (s : Slot S d) : RV (K S d T + 4) := fun n Ws => (∑ l, psiSlot c s (idA c T Of Ws l) (idZ c T Of Ws l)) / n
+def mI (s : Slot S d) : RV (K S d T + 4) := fun _ _ => mStar c T Of (idx s)
+
+variable {c T Of}
+
+lemma aZ_mom {s : Slot S d} (hs : IsMom s) {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (i : Fin n) :
+    aZ c T Ws i (idx s) = mE c T s n Ws := by
+  rw [aZ_idx]
+  cases s <;> first | rfl | exact absurd hs id
+
+/-- The ideal moment converges to m*: it is m*. -/
+lemma toConst_mI (s : Slot S d) : ToConst (mI c T Of s) (mStar c T Of (idx s)) := by
+  simpa [ToConst, mI] using toZero_zero
+
+/-! ### Pseudo-Lipschitz row functionals -/
+
+section GenPL
+
+variable (hc : Reg c)
+include hc
+
+lemma genPL_psiSlot (s : Slot S d) : GenPL (psiSlot c s) := fun _ _ _ hU hZ =>
+  plx_psiSlot hc hU (E := base S d s.major) (fun e _ => hZ e) s le_rfl
+lemma genPL_oRow (o : Outer S) (t : ℕ) (k : Fin (t * S + t * S + 1)) :
+    GenPL fun u z => oRow c o t u z k := fun _ _ _ hU hZ =>
+  plx_oRow hc hU (E := base S d (oSlot o t : Slot S d).major) (fun e _ => hZ e) o t le_rfl k
+omit hc in
+lemma genPL_xR (μ : Fin 3) (t : ℕ) (p : Fin S) : GenPL fun u z => xR c u z μ t p := fun _ _ _ hU hZ =>
+  plx_xR hU (E := base S d (7 + 10 * t)) (fun e _ => hZ e) le_rfl μ p
+omit hc in
+lemma genPL_yR (t : ℕ) (p : Fin S) : GenPL fun u z => yR c u z t p := fun _ _ _ hU hZ =>
+  plx_yR hU (E := base S d (10 + 10 * t)) (fun e _ => hZ e) le_rfl p
+lemma genPL_vR (t : ℕ) : GenPL fun u z => vR c u z t := fun _ _ _ hU hZ =>
+  plx_vR hc hU (E := base S d (4 + 10 * t)) (fun e _ => hZ e) le_rfl
+lemma genPL_gAR (t : ℕ) (p : Fin S) : GenPL fun u z => gAR c u z t p := fun _ _ _ hU hZ =>
+  plx_gAR hc hU (E := base S d (13 + 10 * t)) (fun e _ => hZ e) le_rfl p
+
+end GenPL
+
+/-! ### The ideal side -/
+
+/-- The ideal rows obey the LLN for row functionals. -/
+lemma rowsLLN (hc : Reg c) (T : ℕ) (hO : OuterPL Of) :
+    RowsLLN GenPL (fun _ Ws => idA c T Of Ws) (fun _ Ws => idZ c T Of Ws) (uStar c T Of) (zStar c T Of) :=
+  ⟨ideal_rows_lln hc T hO, genPL_pb (plx_uStar hc T hO) (plx_zStar hc T hO)⟩
+
+section Ideal
+
+variable (hc : Reg c) (hO : OuterPL Of)
+include hc hO
+
+/-- The average of a moment's summand over the ideal rows converges to the limit moment. -/
+lemma toConst_avgI (s : Slot S d) (hs : idx s < K S d T) : ToConst (avgI c T Of s) (mStar c T Of (idx s)) := by
+  rw [mStar_int hc T hO s hs]
+  exact (rowsLLN hc T hO).toConst_avg (genPL_psiSlot hc s)
+
+end Ideal
+
+/-! ### Scalars of the moments -/
+
+variable (c T Of)
+
+/-- The attention weights of the two programs. -/
+def PE (t : ℕ) (p q : Fin S) : RV (K S d T + 4) := fun n Ws =>
+  causalSoftmaxRow p (fun k => mE c T (.sc t p k) n Ws) q
+def PI (t : ℕ) (p q : Fin S) : RV (K S d T + 4) := fun n Ws =>
+  causalSoftmaxRow p (fun k => mI c T Of (.sc t p k) n Ws) q
+
+/-- The score signals of the two programs. -/
+def dSE (t : ℕ) (p q : Fin S) : RV (K S d T + 4) := fun n Ws =>
+  causalSoftmaxBackRow p (fun k => mE c T (.sc t p k) n Ws) (fun k => mE c T (.dp t p k) n Ws) q
+def dSI (t : ℕ) (p q : Fin S) : RV (K S d T + 4) := fun n Ws =>
+  causalSoftmaxBackRow p (fun k => mI c T Of (.sc t p k) n Ws) (fun k => mI c T Of (.dp t p k) n Ws) q
+
+variable {c T Of}
+
+lemma pR_aZ {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (i : Fin n) (t : ℕ) (p q : Fin S) :
+    pR (d := d) (aZ c T Ws i) t p q = PE c T t p q n Ws := by
+  unfold pR scR PE
+  simp only [aZ_mom (s := Slot.sc t p _) trivial]
+
+lemma pR_idZ {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (i : Fin n) (t : ℕ) (p q : Fin S) :
+    pR (d := d) (idZ c T Of Ws i) t p q = PI c T Of t p q n Ws := by
+  unfold pR scR PI
+  congr 1
+  funext k
+  exact idZ_mom c T Of Ws (s := Slot.sc t p k) trivial i
+
+lemma dSR_aZ {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (i : Fin n) (t : ℕ) (p q : Fin S) :
+    dSR (d := d) (aZ c T Ws i) t p q = dSE c T t p q n Ws := by
+  unfold dSR scR dSE
+  simp only [aZ_mom (s := Slot.sc t p _) trivial, aZ_mom (s := Slot.dp t p _) trivial]
+
+lemma dSR_idZ {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (i : Fin n) (t : ℕ) (p q : Fin S) :
+    dSR (d := d) (idZ c T Of Ws i) t p q = dSI c T Of t p q n Ws := by
+  unfold dSR scR dSI
+  congr 1
+  · funext k
+    exact idZ_mom c T Of Ws (s := Slot.sc t p k) trivial i
+  · funext k
+    exact idZ_mom c T Of Ws (s := Slot.dp t p k) trivial i
+
+/-- Close moments make close attention weights and score signals. -/
+lemma SCl_P {t : ℕ} {p : Fin S} (h : ∀ k, SCl (mE c T (.sc t p k)) (mI c T Of (.sc t p k))) (q : Fin S) :
+    SCl (PE c T t p q) (PI c T Of t p q) :=
+  SCl.vec_pl h (g := fun s => causalSoftmaxRow p s q) (L := 2) (p := 0)
+    fun x y => by simpa [abs_sub_comm, norm_sub_rev] using AttnNet.softmaxRow_lip p q x y
+
+lemma SCl_dS {t : ℕ} {p : Fin S} (hs : ∀ k, SCl (mE c T (.sc t p k)) (mI c T Of (.sc t p k)))
+    (hd : ∀ k, SCl (mE c T (.dp t p k)) (mI c T Of (.dp t p k))) (q : Fin S) :
+    SCl (dSE c T t p q) (dSI c T Of t p q) := by
+  have e : ∀ (m : Fin S → Slot S d → RV (K S d T + 4)), (fun n Ws => causalSoftmaxBackRow p
+      (fun k => m k (.sc t p k) n Ws) (fun k => m k (.dp t p k) n Ws) q) = fun n Ws =>
+      causalSoftmaxRow p (fun k => m k (.sc t p k) n Ws) q * (m q (.dp t p q) n Ws -
+        ∑ j, m j (.dp t p j) n Ws * causalSoftmaxRow p (fun k => m k (.sc t p k) n Ws) j) := fun m => by
+    funext n Ws
+    rw [causalSoftmaxBackRow_apply]
+  have h1 := e (fun _ => mE c T)
+  have h2 := e (fun _ => mI c T Of)
+  unfold dSE dSI
+  rw [h1, h2]
+  exact (SCl_P hs q).mul ((hd q).sub (SCl.sum _ fun j _ => (hd j).mul (SCl_P hs j)))
+
+end TensorEngine.Programs.AttentionAdam.Prog

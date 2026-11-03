@@ -13,8 +13,9 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 WEIGHTED_SUM_COHERENT = Claim(
     name="weighted_sum_coherent",
     used_by=("the mix primitive's forward when the sum is coherent at init (the weights and values share a random "
-             "source: `provenance`, e.g. streams that start as copies), and the multi-stream residual's branch "
-             "gradient in training (sum_i c_i g_i over the streams, aligned)"),
+             "source: `provenance`, e.g. streams that start as copies), the route primitive's forward over a top k "
+             "read coherent (`Assumptions.coherent_averages`), and the multi-stream residual's branch gradient in "
+             "training (sum_i c_i g_i over the streams, aligned)"),
     statement=("A weighted sum as executed (mix: y = s sum_i w_i x_i over n terms) satisfies, deterministically, "
                "(s sum_i w_i x_i)^2 <= n s^2 sum_i (w_i x_i)^2 (Cauchy-Schwarz), with equality when every term "
                "w_i x_i equals one value u (identical copies: the coherent sum, n s u). Exponent reading with n = "
@@ -134,11 +135,11 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
                "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
-    unattained=("the lower bound is not proved in general, so the bound is not known to be attained; one known failure is "
-                "streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so its "
-                "backward passes a source-constant part of the mixing's gradient <g_k, X_j> (all of it for copies) only "
-                "with the factor eps (exactly zero for eps = 0), while the source-centered part, first order in the "
-                "streams' deviation, passes fully (`hyper_residual`'s conformance case); the projection is also "
+    unattained=("the lower bound is not proved in general, so the bound is not known to be attained; one known failure "
+                "is streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so "
+                "its backward passes a source-constant part of the mixing's gradient <g_k, X_j> (all of it for copies) "
+                "only with the factor eps (exactly zero for eps = 0), while the source-centered part, first order in "
+                "the streams' deviation, passes fully (`hyper_residual`'s conformance case); the projection is also "
                 "invariant to row / column gauge shifts of its logits"),
     lean_identity="""
 (∀ (n : ℕ) (x w : Fin n → ℝ) (i : Fin n),
@@ -252,7 +253,8 @@ SINKHORN_EXECUTED = Claim(
   (N ^ (e + v)) ^ 2 = (N ^ ({c0_eps} * e + {c0_change} * v)) ^ 2 ∧
     (N ^ k)⁻¹ = N ^ ({c1_size} * k)
 """,
-    facts=frozenset({"eps_zero_column_sums_one"}),
+    facts={"eps_zero_column_sums_one": """
+∀ (n iters : ℕ) (Z : Fin n → Fin n → ℝ) (j : Fin n), ∑ i, Ops.sinkhorn iters 0 Z i j = 1"""},
 )
 
 # ----- stream mixing ------------------------------------------------------------------------------------------------
@@ -371,8 +373,8 @@ _ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
-_SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, iters)); "
-             "no lower bound is proved")
+_SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, "
+             "iters)); no lower bound is proved")
 _HYPER_DELTA = {
     "dx0+dx1+gain+gain": ("the mixing's change on the stream's change, its deviation (fixed_sum_annihilation) and, "
                           "with a column defect, its mean (hyper_stream_deviation): bounded by the change; "),
@@ -417,6 +419,12 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
     **{("hyper_residual", "delta", "hyper_stream_deviation", 0, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
        for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
+    **{("hyper_residual", "delta", claim, 0, "emit prop_grown: " + role): "upper_only: " + _HYPER_DELTA[role] + _TIES
+       for claim in ("fixed_sum_annihilation", "hyper_stream_deviation")
+       for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
+    **{("hyper_residual", "delta", "equicorrelated_sum", term, "emit prop_grown: " + role):
+       (_DEPTH_COHERENT if term == 0 else _DEPTH_CLT)
+       for term in (0, 1) for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
     ("hyper_residual", "backward", "column_substochastic_transport", 0, "in0: g"):
         "upper_only: the transport does not expand the gradient (sum over streams); no lower order is proved",
     ("hyper_residual", "backward", "coefficient_gradient", 0, "in1: g+x0"):

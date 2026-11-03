@@ -1,19 +1,22 @@
 """Concatenate feature axes, or concatenate a recorded physical batch, position, or spatial axis."""
 from __future__ import annotations
 
-import math
+from fractions import Fraction
 
 import numpy as np
 
-from .. import provenance, rules
-from ..assumptions import GradientScale
+from .. import lineage, provenance, rules
+from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale
 from ..capture import join_scaled, leading_indices
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
-from .base import SHIFTS, Primitive, Sums, UnsupportedFirstStepError, passes, visible_keys
+from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
+from .base import (HELD, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, Dependence, KeyRestriction, Primitive, Sums,
+                   UnsupportedFirstStepError, equal, own_sum, passes, rescaled, union_restrictions, visible_keys)
 from .dependence import Gather
+from .keymask import Visibility
+from .softmax import noted_visibility
 
 
 class Concat(Gather, Primitive):
@@ -26,6 +29,7 @@ class Concat(Gather, Primitive):
     )
 
     claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
+    assumes = (INPUT_PROPORTIONAL_UPDATE,)
 
     builders = ("concat",)
 
@@ -34,7 +38,7 @@ class Concat(Gather, Primitive):
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features",
                physical_axis: int | None = None, source_extent=None) -> Tensor:
-        """Concatenate features or a recorded physical axis; the output scale is the maximum part scale."""
+        """Concatenate features or a recorded physical axis; its mean square is the parts' size-weighted one."""
         if along not in ("features", "positions"):
             raise ValueError(f"unknown concat axis {along!r}")
         if along == "positions":
@@ -52,7 +56,19 @@ class Concat(Gather, Primitive):
                        and x.dims[axis] != dims[axis] for x in xs)]
         if len(axes) != 1:
             raise ValueError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
-        return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=dims[axes[0]])
+        # the joined extent is the parts' sum, whose leading order the axis must carry
+        axis, parts = dims[axes[0]], [x.dims[axes[0]].size for x in xs]
+        if axis.size != (lead := leading(parts, name)):
+            raise ValueError(f"concat {name}: {axis.name} scales as {axis.size}, but the sum of the parts' extents "
+                             f"({', '.join(map(str, parts))}) as {lead}")
+        return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis)
+
+    def stated(self, op, assumptions=None):
+        # the training backward's feature-slice term (`backward`); an init reading or a positions concat has none
+        if op.attrs["along"] != "features" or (assumptions is not None
+                                               and assumptions.gradient_scale != GradientScale.TRAINING):
+            return ()
+        return self.assumes
 
     def local_along(self, op, dim, index):
         return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only
@@ -80,7 +96,7 @@ class Concat(Gather, Primitive):
         # the parts (at init: g = W^T delta with W random). The size-weighted identity ms(g) = sum size_i ms(g_i) /
         # total fixes only the slices' weighted mean. In training a downstream grown weight adds a part of g
         # proportional to the forward activation cat(xs), whose slice i has relative scale x_i - x_cat
-        # (claims.CONCAT_FORWARD).
+        # (claims.CONCAT_FORWARD), if the consumer's update is proportional to its input (stated).
         slices = [mono_max(RESHAPE_FORWARD.exponent(x=g)) for _ in op.inputs]
         if a.gradient_scale != GradientScale.TRAINING:
             return slices
@@ -88,15 +104,44 @@ class Concat(Gather, Primitive):
         return [s.max(s + x - cat) for s, x in zip(slices, xs)]
 
     def visible_keys(self, op):
-        """Along positions, parts restricted to fewer keys (`Primitive.visible_keys`) show a query the sum of their
-        visible keys: the largest part's count to leading order. None if some part says nothing about it."""
-        if op.attrs.get("along") != "positions":
-            return None
+        """Along positions, parts restricted to fewer keys alike (`Primitive.visible_keys`) show a query the sum of
+        their visible keys: the largest part's count to leading order; zero weights joined with an unrestricted part
+        show every key. Anything else joined with a restricted part: not derived."""
         parts = [visible_keys(x) for x in op.inputs]
-        return None if any(k is None for k in parts) else mono_max(parts)
+        restricted = [r for r in parts if r is not None]
+        along = op.attrs.get("along")
+        if not restricted:
+            return None
+        hidden = restricted[0].hidden
+        if along == "positions" and all(r.hidden == hidden for r in restricted):
+            if len(restricted) == len(parts):
+                return union_restrictions(restricted, hidden)
+            if hidden == ZERO:
+                return None
+        hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)
+        return KeyRestriction(None, hidden, f"concat {op.output.name} joins {HELD[hidden]} with other parts along "
+                                            f"{along}")
+
+    def rescaling(self, op):
+        parts = range(len(op.inputs))
+        return rescaled(op, {i: int(i == 0) for i in parts}, equal(*parts))
 
     def carried(self, op):
         return op.inputs
+
+    def dependence(self, op):
+        return Dependence()     # its inputs side by side: the mean of their second moments
+
+    def lineage(self, op, ins, sweep):
+        """Along features each part sits at its fraction of the axis (from the parts' traced extents); else spread."""
+        dims = op.output.dims
+        axes = [a for a, d in enumerate(dims) if d == op.attrs.get("axis")] if op.attrs["along"] == "features" else []
+        extents = [t.dims[axes[0]].base_size for t in op.inputs] if len(axes) == 1 else [None]
+        if None in extents:
+            return super().lineage(op, ins, sweep)
+        starts = np.cumsum([0, *extents]).tolist()
+        return lineage.merged(lineage.placed(l, axes[0], (Fraction(s, starts[-1]), Fraction(s + n, starts[-1])))
+                              for l, s, n in zip(ins, starts, extents))
 
     def validate_shape(self, op, ctx) -> None:
         if op.attrs.get("along") == "positions":
@@ -110,8 +155,8 @@ class Concat(Gather, Primitive):
                 f"the sum of input extents {input_extent}"
             )
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return mono_max([v for v in ins if v is not None])
+    def own_gains(self, op):
+        return own_sum(MOVES_COORDINATES)
 
     def forward_zero(self, op, z, pz):
         return all(z)
@@ -151,10 +196,10 @@ class Concat(Gather, Primitive):
         top = largest(*(x.size_in("max") for x in xs))
         if norms == {"max"}:
             return OpBound(("max",) * len(xs), (const(1.0),) * len(xs), top, "max", keys=xs[0].keys)
-        n = ctx.numel(op.output.dims)
-        share = [math.sqrt(ctx.numel(t.dims) / n) for t in op.inputs]
+        n = extent(ctx, op.output.dims)
+        share = [(extent(ctx, t.dims) / n) ** 0.5 for t in op.inputs]
         size = sum(s * x.size_in("rms") for s, x in zip(share, xs))
-        return OpBound(("rms",) * len(xs), tuple(map(const, share)), size, keys=xs[0].keys, also={"max": top})
+        return OpBound(("rms",) * len(xs), tuple(share), size, keys=xs[0].keys, also={"max": top})
 
     def run(self, op, xs, w, ctx):
         import torch
@@ -168,9 +213,9 @@ class Concat(Gather, Primitive):
 
     def predict(self, op, xs, ctx):
         # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole
-        notes = [ctx.notes.get(x) for x in op.inputs]
-        if notes and all(hasattr(n, "join") for n in notes):
-            ctx.notes[op.output] = type(notes[0]).join(notes)
+        notes = [noted_visibility(x, ctx) for x in op.inputs]
+        if notes and None not in notes:
+            ctx.notes[op.output] = Visibility.join(notes)
         # parts weighted alike (the executed position counts are not in the moments)
         power = sum(r * r for r, _ in xs) / len(xs)
         rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
@@ -240,10 +285,14 @@ def _pairwise(op, x) -> bool:
 
 
 def total(op) -> Mono:
-    """Leading order of a concatenation's size, sum_i N^size_i: the largest part's size on every ray. It must be one of
-    the parts' sizes (parts growing along different axes have no single leading part: their sum is an envelope)."""
-    sizes = [x.size for x in op.inputs]
+    """Leading order of a concatenation's size (`leading`)."""
+    return leading([x.size for x in op.inputs], op.output.name)
+
+
+def leading(sizes: list[Mono], name: str) -> Mono:
+    """Leading order of sum_i N^size_i: the largest size on every ray, which must be one of them (sizes growing along
+    different axes have no single leading one: their sum is an envelope, which one dim cannot carry)."""
     largest = mono_max(sizes)
     if largest not in sizes:
-        raise NotImplementedError(f"concat {op.output.name}: no part dominates the size ({sizes})")
+        raise ValueError(f"concat {name}: no part dominates the size ({', '.join(map(str, sizes))})")
     return largest

@@ -29,20 +29,29 @@ from scipy.stats import binom
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
+from tensor_engine.assumptions import ROUTED_SIGN_COHERENCE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.linear import ROUTED_SIGN_COHERENCE, _positions
 from tensor_engine.model_zoo.models import topk_moe
+from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, MOE_BASE, SPREAD_ROUTING, moe_block, route
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
+from tensor_engine.primitives.linear import read_fans
+from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
 from tests import references as ref
+from tests.cached import copied
 
 F_ = Fraction
+
+
+def _positions(op):
+    """P_eff the use's weight gradient sums over (`primitives.linear.POSITIONS`)."""
+    return semantics.quantity(POSITIONS, op)
 
 
 class RoutingModule(nn.Module):
@@ -62,11 +71,11 @@ class RoutingModule(nn.Module):
 def test_param_shape_and_fans_of_a_group():
     g = Graph()
     d, e, f = g.dim("d", width=1), g.dim("experts", experts=1), g.dim("f", width=1)
-    g.grouped(g.input("x", d), e, f, "W")
+    g.grouped(g.input("x", d, encoding="dense"), e, f, "W")
     p = g.params["W"]
     assert p.shape == (e, f, d) and p.group_dims == (e,) and p.group == e.size
     assert (p.fan_in, p.fan_out) == (d.size, f.size)        # a member's fans: the group is not a fan
-    assert Graph.fans(g.ops[0]) == (d.size, f.size)
+    assert read_fans(g.ops[0]) == (d.size, f.size)
 
 
 def test_batched_and_broadcast_dims():
@@ -101,6 +110,12 @@ def _along(m, axis: str) -> float:
 def _derive(graph, optimizer=ADAM, **assumptions):
     d = derive_for(graph, optimizer, Assumptions(**assumptions))
     return d, parameterize(d, optimizer)
+
+
+@copied
+def _moe_derived(router, optimizer=ADAM):
+    """`_derive` of the MoE block with one router activation, once per case."""
+    return _derive(moe_block(router), optimizer)
 
 
 def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
@@ -224,7 +239,7 @@ def test_per_head_muon_lr_uses_the_member_shape():
 def test_expert_exposure_enters_the_gradients_and_adams_eps():
     """Along the experts axis (N grows, k fixed) each expert sees k / N of the positions: its gradient RMS carries
     (k / N)^(1/2), so Adam's eps does, while its lr and init are a dense FFN's (Adam's update is scale-free)."""
-    d, r = _derive(moe_block())
+    d, r = _moe_derived("sigmoid")
     for name in ("W_gate", "W_up", "W_down"):
         assert _along(d.params[name].grad, "experts") == -0.5, name
         assert _along(r[name].eps, "experts") == -0.5, name
@@ -325,14 +340,17 @@ def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotica
     assert slope(1) == pytest.approx(slope(0), abs=0.1)
 
 
-def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths():
+@pytest.mark.parametrize("positions", [Mono.of(positions=1), Mono()], ids=["growing_positions", "fixed_positions"])
+def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(positions):
     """The shipped block's router-dependent weights, score activation and gated experts keep the selection on every
-    routed parameter's gradient path: each is routed and its rule states the routed conditions it rests on."""
-    block = moe_block("sqrt_softplus", shared_act="softplus")
+    routed parameter's gradient path: each is routed and its rule states the routed conditions it rests on; the
+    coherence over a member's M positions only where they grow."""
+    block = moe_block("sqrt_softplus", shared_act="softplus", positions=positions)
     rules_by_param = parameterize(derive_for(block, ADAM), ADAM)
     for name in ("W_router", "W_gate", "W_up", "W_down"):
         assert _op_of(block, name).attrs["support_over"] is block.dims["experts"], name
-        assert {ROUTED_SIGN_COHERENCE, BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
+        assert {BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
+        assert (ROUTED_SIGN_COHERENCE in rules_by_param[name].assumes) == (positions != Mono()), name
     assert not {ROUTED_SIGN_COHERENCE, BALANCED_EXPOSURE} & set(rules_by_param["W_shared_up"].assumes)
 
 
@@ -582,7 +600,7 @@ def test_router_dependent_weights_follow_the_routed_count_exponent(branch):
 
 def test_normalised_routing_shrinks_the_routed_output_with_k():
     """Normalised weights are ~1/k each: the routed output at init is k^(-1/2) of a member's (claims.ROUTE_FORWARD)."""
-    d, _ = _derive(moe_block())
+    d, _ = _moe_derived("sigmoid")
     k_axis = moe_block().dims["topk"].size
     assert k_axis == Mono.of(granularity=1)
     # granularity: the members' outputs stay O(1) (the narrow experts' gate / up take the CLT init: the derived share of
@@ -618,7 +636,7 @@ def test_derived_route_scale(normalize, alignment, scale):
 
 @pytest.mark.parametrize("opt", [ADAM, MUON, HYPERP], ids=lambda o: o.name)
 def test_moe_block_derives_and_states_its_assumptions(opt):
-    d, _ = _derive(moe_block("sqrt_softplus"), opt)
+    d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
     assert {"spread routing weights", "uncorrelated selected members", "selection fixed over a step",
             "balanced exposure", "aligned members"} <= names
@@ -630,7 +648,7 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
 def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     """Under scale-invariant updates the router's per-axis product reads its scores degenerately where width and the
     experts grow together. Its unattained change bound makes the sampled rule unknown rather than nondegenerate."""
-    d = derive_for(moe_block("sqrt_softplus"), opt)
+    d, _ = _moe_derived("sqrt_softplus", opt)
     sampled = d.params["W_router"].mu
     assert "mu[W_router]" in d.coupled
     router_read = next(read for read in d.reads if read.tensor == "W_router")
@@ -840,7 +858,8 @@ def test_routing_module_updates_balance_only_in_training_mode():
     (QuantileBalancing(4), None),
 ], ids=["hash", "aux-free", "quantile"])
 def test_frontend_rejects_routing_configurations_it_cannot_lower(configuration, token_ids):
-    from tensor_engine.frontend import FrontendError, trace
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.frontend import trace
 
     def build(width):
         module = RoutingModule(copy.deepcopy(configuration), 1, token_ids)
@@ -878,7 +897,8 @@ def test_values_gradient_carries_the_exposure():
 
 def _muon_group(param, rows_ndim=1, group_ndim=1, sphere=False):
     from tensor_engine.torch_optim import EngineOptimizer
-    return EngineOptimizer([{"params": [param], "lr": 0.1, "transform": MUON.transform, "out_ndim": rows_ndim,
+    return EngineOptimizer([{"betas": (0.9, 0.99), "params": [param], "lr": 0.1, "transform": MUON.transform,
+                             "out_ndim": rows_ndim,
                              "group_ndim": group_ndim, "sphere": sphere, "per": "matrix", "step": "normalized",
                              "eps": 1e-7}], momentum=0.0)
 
@@ -912,10 +932,10 @@ def test_a_sphere_is_per_member():
 # ----- frontend ----------------------------------------------------------------------------------------------------
 
 class MoE(nn.Module):
-    """A pre-norm MoE block in plain torch: router -> sigmoid or sqrt(softplus) -> top-k route over SwiGLU experts
-    (grouped_linear), plus a shared expert, into a residual add."""
+    """A pre-norm MoE block in plain torch: router -> sigmoid, sqrt(softplus) or softmax over the experts -> top-k route
+    over SwiGLU experts (grouped_linear), plus a shared expert, into a residual add."""
 
-    def __init__(self, width=32, experts=4, k=2, router="sigmoid", vocab=64):
+    def __init__(self, width=32, experts=4, k=2, router="sigmoid", vocab=64, normalize=True):
         super().__init__()
         d, ff = width, width
         self.embed = nn.Embedding(vocab, d)
@@ -929,24 +949,28 @@ class MoE(nn.Module):
         self.shared_down = nn.Linear(ff, d, bias=False)
         self.norm_f = nn.RMSNorm(d)
         self.head = nn.Linear(d, vocab, bias=False)
-        self.k, self.router_act = k, router
+        self.k, self.router_act, self.normalize = k, router, normalize
 
     def forward(self, idx):
         h = self.embed(idx)
         x = self.norm(h)
         logits = self.router(x)
-        scores = torch.sigmoid(logits) if self.router_act == "sigmoid" else sqrt_softplus(logits)
+        if self.router_act == "softmax":
+            scores = logits.softmax(-1)
+        else:
+            scores = torch.sigmoid(logits) if self.router_act == "sigmoid" else sqrt_softplus(logits)
         hidden = F.silu(grouped_linear(x, self.w_gate)) * grouped_linear(x, self.w_up)
         values = grouped_linear(hidden, self.w_down, batched=True)
-        out = route(scores, values, self.k, normalize=True, scale=1.5, bias=self.balance)
+        out = route(scores, values, self.k, normalize=self.normalize, scale=1.5, bias=self.balance)
         out = out + self.shared_down(F.silu(self.shared_up(x)))
         return self.head(self.norm_f(h + out))
 
 
-def _trace(router):
+def _trace(router, normalize=True):
     from tensor_engine.frontend import trace
-    return trace(lambda width, experts: MoE(width, experts, router=router), lambda m: (torch.randint(0, 64, (2, 8)),),
-                 None, {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)})
+    return trace(lambda width, experts: MoE(width, experts, router=router, normalize=normalize),
+                 lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                 axes={"width": (32, 64), "experts": (4, 8)})
 
 
 @pytest.mark.parametrize("router", ["sigmoid", "sqrt_softplus"])
@@ -964,12 +988,41 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     assert rules_["w_down"].eps.get("experts") == F_(-1, 2)
 
 
+COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay")
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
+    """probs = softmax(router(x)) over the experts feeds the route (Mixtral renormalises the selected k; Qwen3-MoE
+    does not at transformers' default norm_topk_prob=False): renormalised, the softmax's 1/N cancels and every
+    parameter's coefficients are the sigmoid router's under Adam, Muon and SGD (the router keeps its routed support
+    through the softmax, `FeatureSoftmax.local_along`); read raw, the routed output and every expert's gradient carry
+    it."""
+    t = _trace("softmax", normalize)
+    softmax = next(op for op in t.graph.ops if op.kind == "feature_softmax")
+    route_op = next(op for op in t.graph.ops if op.kind == "route")
+    assert route_op.inputs[0] is softmax.output and softmax.attrs["over"].size == Mono.of(experts=1)
+    sigmoid = _trace("sigmoid").graph
+    for opt in (ADAM, MUON, SGD):
+        d = derive_for(t.graph, opt)
+        assert not d.issues, (opt.name, d.issues)
+        rules_, reference = parameterize(d, opt), parameterize(derive_for(sigmoid, opt), opt)
+        assert set(rules_) == {name for name, _ in MoE().named_parameters()}
+        differ = {(name, c) for name in rules_ for c in COEFFICIENTS
+                  if getattr(rules_[name], c) != getattr(reference[name], c)}
+        assert bool(differ) != normalize, (opt.name, sorted(differ))
+    d = derive_for(t.graph, ADAM)
+    assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)
+    assert parameterize(d, ADAM)["w_down"].eps.get("experts") == (F_(-1, 2) if normalize else F_(-3, 2))
+
+
 def test_traced_param_groups_step_each_member():
     from tensor_engine.torch_optim import EngineOptimizer
     t = _trace("sigmoid")
     model = MoE(32, 4)
     d = derive_for(t.graph, MUON)
-    groups = t.param_groups(model, parameterize(d, MUON), {"width": 32, "experts": 4}, 1e-2, 1e-8, optimizer=MUON)
+    groups = t.param_groups(model, parameterize(d, MUON), {"width": 32, "experts": 4}, 1e-2, 1e-8, optimizer=MUON,
+                            base_betas=(0.9, 0.99))
     by_name = {g["name"]: g for g in groups}
     assert by_name["w_gate"]["group_ndim"] == 1 and by_name["w_gate"]["out_ndim"] == 1
     assert by_name["router.weight"]["group_ndim"] == 0
@@ -1083,3 +1136,34 @@ def test_a_parameter_used_with_different_exposures_is_rejected():
                     exposure_constant=Fraction(1, 2))
     with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
         parameterize(derive_for(g, ADAM), ADAM)
+
+
+def test_a_routed_use_without_its_support_is_rejected():
+    # `Graph.route` sets the group and the support together; one without the other must not read as a dense use
+    g = Graph()
+    d, e, f = g.dim("d"), g.dim("experts", experts=1), g.dim("f")
+    op = g.linear(g.input("x", d), f, "W").producer
+    op.attrs["support_over"] = e
+    p = rules.ParamScales(Mono.of(width=F_(-1, 2)), Mono.of(width=-1))
+    with pytest.raises(KeyError, match="attrs\\[support\\]"):
+        rules.delta(op, [Mono()], [None], p, _Ctx())
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_route_invariance_holds_on_the_executed_op(normalize):
+    """`Route.invariance`: a small positive per-position factor on the scores (the selection kept) leaves normalised
+    weights s_e / sum s unchanged and scales unnormalised ones, so the output; one on the values scales the output."""
+    from tensor_engine.primitives.base import SCALE
+    op = next(op for op in moe_block("sigmoid", normalize=normalize).ops if op.kind == "route")
+    blank = [frozenset(), frozenset()]
+    scores, values = of(op).invariance(op, frozenset(), blank)
+    assert (SCALE in scores, SCALE in values) == (normalize, False)
+    assert all(SCALE in kinds for kinds in of(op).invariance(op, frozenset({SCALE}), blank))
+    gen = torch.Generator().manual_seed(0)
+    s = torch.rand(2, 5, 6, generator=gen, dtype=torch.float64) + 0.1
+    v = torch.randn(2, 5, 6, 3, generator=gen, dtype=torch.float64)
+    c = 1 + 1e-3 * torch.rand(2, 5, 1, generator=gen, dtype=torch.float64)
+    out = torch_ops.route(s, v, 2, normalize)
+    torch.testing.assert_close(torch_ops.route(s * c, v, 2, normalize), out if normalize else out * c, rtol=1e-14,
+                               atol=0)
+    torch.testing.assert_close(torch_ops.route(s, v * c[..., None], 2, normalize), out * c, rtol=1e-14, atol=0)

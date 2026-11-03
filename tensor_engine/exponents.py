@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache, reduce
 from math import gcd, lcm
+from operator import attrgetter
 from typing import Iterable, Mapping, Union
 
 from .errors import ScaleTooComplex
@@ -26,6 +27,23 @@ def frac(x: Number) -> Fraction:
     return x if isinstance(x, Fraction) else Fraction(x)
 
 
+def _cached_hash(cls):
+    """Compute the hash once per instance (frozen values never change); the cache stays out of copies and pickles."""
+    compute = cls.__hash__
+
+    def __hash__(self):
+        try:
+            return self._hash
+        except AttributeError:
+            object.__setattr__(self, "_hash", h := compute(self))
+            return h
+
+    cls.__hash__ = __hash__
+    cls.__getstate__ = lambda self: {k: v for k, v in self.__dict__.items() if k != "_hash"}
+    return cls
+
+
+@_cached_hash
 @dataclass(frozen=True)
 class Mono:
     """A monomial in the scaling axes, e.g. width^(1/2). Zero exponents are dropped."""
@@ -52,33 +70,27 @@ class Mono:
     def axes(self) -> set[str]:
         return {a for a, _ in self.powers}
 
-    def _combine(self, other: "Mono", op) -> "Mono":
-        """``op`` (a sum or a difference) per axis."""
-        out = dict(self.powers)
-        for a, p in other.powers:
-            out[a] = op(out.get(a, ZERO), p)
-        return Mono(tuple(sorted((a, p) for a, p in out.items() if p)))
-
     def __add__(self, other):
+        if isinstance(other, Mono):
+            return _combine(self, other, 1)
         if isinstance(other, Envelope):
             return other + self
-        if not isinstance(other, Mono):
-            return NotImplemented
-        return self._combine(other, lambda x, y: x + y)
+        return NotImplemented
 
     def __sub__(self, other):
+        if isinstance(other, Mono):
+            return _combine(self, other, -1)
         if isinstance(other, Envelope):
             return -other + self
-        if not isinstance(other, Mono):
-            return NotImplemented
-        return self._combine(other, lambda x, y: x - y)
+        return NotImplemented
 
+    @lru_cache(maxsize=1 << 16)        # pure in the immutable monomial
     def __neg__(self) -> "Mono":
         return Mono(tuple((a, -p) for a, p in self.powers))
 
     def __mul__(self, k: Number) -> "Mono":
         k = frac(k)
-        return Mono(tuple((a, p * k) for a, p in self.powers)) if k else ONE
+        return _scaled(self, k) if k else ONE
 
     __rmul__ = __mul__
 
@@ -98,6 +110,12 @@ class Mono:
             return _violation(_groups(self), other.groups) is None
         mine, theirs = dict(self.powers), dict(other.powers)
         return all(mine.get(a, ZERO) <= theirs.get(a, ZERO) for a in mine.keys() | theirs.keys())
+
+    def strictly_below(self, other: "Mono") -> bool:
+        """Grows strictly slower than ``other`` along every axis either grows on (and one does): the literal comparison
+        holds once those sizes have grown past the constants. Equal exponents leave it to sizes no exponent reads."""
+        axes = self.axes | other.axes
+        return bool(axes) and all(self.get(axis) < other.get(axis) for axis in axes)
 
     def value(self, ratios: Mapping[str, float]) -> float:
         """Numerical factor for concrete axis ratios, e.g. ``{"width": 4096 / 256}``."""
@@ -119,8 +137,40 @@ class Mono:
 
 
 ONE = Mono()
+_POWERS = attrgetter("powers")
 
 
+@lru_cache(maxsize=1 << 16)            # pure in the immutable operands and the sign
+def _combine(x: Mono, y: Mono, sign: int) -> Mono:
+    """``x + sign * y`` per axis: a merge of the two sorted power lists."""
+    a, b = x.powers, y.powers
+    out = []
+    i = j = 0
+    while i < len(a) and j < len(b):
+        (ax, p), (bx, q) = a[i], b[j]
+        if ax < bx:
+            out.append(a[i])
+            i += 1
+        elif bx < ax:
+            out.append((bx, q if sign > 0 else -q))
+            j += 1
+        else:
+            s = p + q if sign > 0 else p - q
+            if s:
+                out.append((ax, s))
+            i += 1
+            j += 1
+    out.extend(a[i:])
+    out.extend((bx, q if sign > 0 else -q) for bx, q in b[j:])
+    return Mono(tuple(out))
+
+
+@lru_cache(maxsize=1 << 16)            # pure in the immutable monomial and the (nonzero) factor
+def _scaled(x: Mono, k: Fraction) -> Mono:
+    return Mono(tuple((a, p * k) for a, p in x.powers))
+
+
+@_cached_hash
 @dataclass(frozen=True, eq=False)
 class Envelope:
     """A piecewise exponent represented as a max of minima of monomials."""
@@ -213,10 +263,22 @@ class Envelope:
 Scale = Union[Mono, Envelope]
 
 
+def exact_key(v):
+    """``v`` (a `Scale`, or a list of them) as a key of its representation: `Envelope` equality is semantic, so equal
+    envelopes can print differently."""
+    if isinstance(v, list):
+        return tuple(map(exact_key, v))
+    return (Envelope, v.groups) if isinstance(v, Envelope) else v
+
+
 def mono_max(items: Iterable[Scale]) -> Scale | None:
     """The max of scales on every ray (None for no scales)."""
     groups = [g for x in items for g in _groups(x)]
-    return _normal(groups) if groups else None
+    if not groups:
+        return None
+    if all(len(g) == 1 for g in groups) and len(set(groups)) == 1:     # one distinct monomial: nothing to reduce
+        return groups[0][0]
+    return _normal(groups)
 
 
 def mono_min(items: Iterable[Scale]) -> Scale | None:
@@ -250,12 +312,7 @@ def _groups(x: Scale) -> tuple[tuple[Mono, ...], ...]:
 
 def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
     """Each group's distinct monomials sorted, and the distinct groups sorted: a form independent of input order."""
-    return tuple(sorted({tuple(sorted(set(g), key=_key)) for g in groups}, key=lambda g: [_key(m) for m in g]))
-
-
-def _key(m: Mono):
-    return m.powers
-
+    return tuple(sorted({tuple(sorted(set(g), key=_POWERS)) for g in groups}, key=lambda g: [m.powers for m in g]))
 
 
 # Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials.
@@ -433,6 +490,10 @@ class Var:
     __repr__ = __str__
 
 
+_VAR_ORDER = attrgetter("kind", "owner")
+
+
+@_cached_hash
 @dataclass(frozen=True)
 class Affine:
     """``const + sum(coeff * var)``, with a scale-valued (`Mono` or `Envelope`) constant and variables."""
@@ -446,17 +507,13 @@ class Affine:
 
     @staticmethod
     def _make(const: Scale, coeffs: Mapping[Var, Fraction]) -> "Affine":
-        items = tuple(sorted(((v, c) for v, c in coeffs.items() if c != 0), key=lambda vc: (vc[0].kind, vc[0].owner)))
-        return Affine(const, items)
+        return Affine(const, tuple((v, coeffs[v]) for v in sorted(coeffs, key=_VAR_ORDER) if coeffs[v]))
 
     def __add__(self, other):
         if isinstance(other, (Mono, Envelope)):
             return Affine(self.const + other, self.coeffs)
         if isinstance(other, Affine):
-            coeffs = dict(self.coeffs)
-            for v, c in other.coeffs:
-                coeffs[v] = coeffs.get(v, Fraction(0)) + c
-            return Affine._make(self.const + other.const, coeffs)
+            return _combined(self, other, 1)
         return NotImplemented
 
     __radd__ = __add__
@@ -465,6 +522,8 @@ class Affine:
         return Affine._make(-self.const, {v: -c for v, c in self.coeffs})
 
     def __sub__(self, other):
+        if isinstance(other, Affine):
+            return _combined(self, other, -1)
         return self + (-other)
 
     def __rsub__(self, other):
@@ -485,3 +544,40 @@ class Affine:
         return " + ".join(terms)
 
     __repr__ = __str__
+
+
+def _ascending(keys: list) -> bool:
+    return all(k < l for k, l in zip(keys, keys[1:]))
+
+
+def _combined(x: Affine, y: Affine, sign: int) -> Affine:
+    """``x + sign * y``: a merge of the coefficient lists (`Affine._make` keeps them sorted by variable)."""
+    a, b = x.coeffs, y.coeffs
+    keys_a = [_VAR_ORDER(v) for v, _ in a]
+    keys_b = [_VAR_ORDER(v) for v, _ in b]
+    const = x.const + y.const if sign > 0 else x.const - y.const
+    if not (_ascending(keys_a) and _ascending(keys_b)):     # a hand-built `Affine` (repeats, disorder): `_make` sorts
+        # x - y is x + (-y): `Affine.__neg__` keeps a repeated variable's last coefficient
+        terms = b if sign > 0 else tuple({v: -c for v, c in b}.items())
+        coeffs = dict(a)
+        for v, c in terms:
+            coeffs[v] = coeffs.get(v, 0) + c
+        return Affine._make(const, coeffs)
+    out = []
+    i = j = 0
+    while i < len(a) and j < len(b):
+        if keys_a[i] == keys_b[j]:
+            c = a[i][1] + b[j][1] if sign > 0 else a[i][1] - b[j][1]
+            if c:
+                out.append((a[i][0], c))
+            i += 1
+            j += 1
+        elif keys_a[i] < keys_b[j]:
+            out.append(a[i])
+            i += 1
+        else:
+            out.append((b[j][0], b[j][1] if sign > 0 else -b[j][1]))
+            j += 1
+    out.extend(a[i:])
+    out.extend((v, c if sign > 0 else -c) for v, c in b[j:])
+    return Affine(const, tuple(item for item in out if item[1]))

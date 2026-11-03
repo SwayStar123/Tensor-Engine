@@ -3,13 +3,15 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from .. import rules
+from .. import rulelang
 from ..capture import shifted
-from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
-from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
-from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, Sums, passes, weight_gradient
+from ..netsor import Identity, Outside
+from ..param_geometry import slice_bounds
+from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, broadcast_pick, claim, present
+from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, Dependence, Primitive, Sums, equal, mix,
+                   own_first, passes, released_zeros_stated, rescaled, stored_std, weight_gradient, weight_std)
 from .dependence import param_copies, pointwise
 
 
@@ -20,8 +22,6 @@ class Bias(Primitive):
     layout_preserving = True
     equivariant = True
     affine = True
-
-    claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD", "BROADCAST_BACKWARD_SUM")
 
     builders = ("bias",)
 
@@ -53,16 +53,11 @@ class Bias(Primitive):
 
     @staticmethod
     def _slice_bounds(op, stored_size: int, expected_size: int) -> tuple[int, int]:
-        start, end = op.attrs["param_slice"]
-        if ((stored_size * start.numerator) % start.denominator
-                or (stored_size * end.numerator) % end.denominator):
-            raise ValueError(f"bias {op.output.name}: parameter {op.param.name!r} slice {start}:{end} "
-                             f"has non-integral endpoints at stored size {stored_size}")
-        lo = stored_size * start.numerator // start.denominator
-        hi = stored_size * end.numerator // end.denominator
+        owner = f"bias {op.output.name}: parameter {op.param.name!r} "
+        lo, hi = slice_bounds(op.attrs["param_slice"], stored_size, owner)
         if hi - lo != expected_size:
-            raise ValueError(f"bias {op.output.name}: parameter {op.param.name!r} slice {start}:{end} "
-                             f"has size {hi - lo}, expected {expected_size}")
+            start, end = op.attrs["param_slice"]
+            raise ValueError(f"{owner}slice {start}:{end} has size {hi - lo}, expected {expected_size}")
         return lo, hi
 
     def validate_shape(self, op, ctx) -> None:
@@ -77,26 +72,39 @@ class Bias(Primitive):
         return shifted(laws[0])
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):          # claims.ADD_FORWARD; zero init: downstream sees its grown size
-        return ADD_FORWARD.exponent(a=xs[0], b=p.grown if p.sigma is None else p.sigma)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(ADD_BOUND, a=dxs[0], b=p.mu if p else None)
-
-    def backward(self, op, xs, g, p, factor, a):
-        return ADD_BACKWARD.exponent(g=g)
-
-    def param_activation(self, op, xs, a, factor=ONE):      # claims.BROADCAST_BACKWARD_SUM over its copies
-        return rules._pick(BROADCAST_BACKWARD_SUM.exponent(copies=rules._broadcast(op), mean=ONE, noise=ONE), a, op)
+    # x + b: zero init, downstream sees its grown size (claims.ADD_FORWARD); its gradient sums over its copies
+    # (claims.BROADCAST_BACKWARD_SUM)
+    rule_set = rulelang.RuleSet(
+        "bias", forward=claim("ADD_FORWARD", a=X, b=Else(Var("sigma"), Need(Var("grown"), "grown"))),
+        delta=present("ADD_BOUND", a=DX, b=If(Flag("has_param"), Var("mu"), NOTHING)),
+        backward=(claim("ADD_BACKWARD", g=G),),
+        param_activation=broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_)))
+    claims = rule_set.claims()
 
     def param_roles(self, op):
         return ("out",) * len(op.param.shape)               # added: it indexes the output only
 
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, PARAM: 0}, equal(0, PARAM))     # x + b
+
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    stated = released_zeros_stated
+
+    def hidden_after(self, op, hidden):
+        return KEPT if hidden == MASKED else RELEASED       # -inf + b = -inf for a finite b; 0 + b is not 0 (stated)
+
+    def dependence(self, op):
+        # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
+        return Dependence()
+
+    def coherence_sign(self, op, own):
+        # db adds its own update (`Transform.keeps_sign`); a shifted x fed to a trained matrix: no sign rule for x . x'
+        return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
+
+    def own_gains(self, op):
+        return own_first()                  # a bias independent of the rows
 
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
@@ -122,6 +130,9 @@ class Bias(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # b is deterministic at init
 
+    def law(self, op, ins, sweep):
+        return None if op.param.name in sweep.out.pretrained else ins[0]    # plus zero or an independent Gaussian vector
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):
         return True                    # entrywise, or a channel axis it checks
@@ -134,6 +145,11 @@ class Bias(Primitive):
             return no_rule(op, "no bound derived: no layout shows the axes it adds along are the feature axes")
         # every entry of the (sliced) bias is repeated equally often over a slot, so the slot RMS is the bias's RMS
         return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + weight, weight=const(1.0))
+
+    def netsor(self, op, ctx):
+        if not op.param.zero_init:
+            return Outside(f"bias {op.output.name!r}: {op.param.name!r} is randomly initialised")
+        return Identity()
 
     def weight_norm(self, op, w, ctx):
         if op.attrs.get("param_slice") is not None:          # its slice is its block
@@ -154,7 +170,9 @@ class Bias(Primitive):
         return torch_ops.bias(xs[0], w, op.attrs.get("channel_axis"))
 
     def predict(self, op, xs, ctx):
-        return xs[0]
+        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
+        std = _init_std(op, ctx)[1]
+        return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
 
     def init(self, op, shape, scale, ctx):
         """Zero, as in practice, unless the graph declares the bias randomly initialised (zero_init=False)."""
@@ -163,17 +181,25 @@ class Bias(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import Column, GradientLaw, Stat, StepRule
+        from ..step_constants import Column, GradientLaw, Stat, StepRule, mix_uses, sum_kurtosis
         ctx, p = sc.ctx, op.param
         positions = xs[0].positions
         ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
         rows = ctx.numel(p.shape)
         uses = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
+        stored, std = _init_std(op, ctx)
 
         def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
             return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
-                               coherence=sc.coherence(op, ones, g))
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)  # claims.ADD_BACKWARD
+                               stored, coherence=sc.coherence(op, ones, g))
+        if std == 0.0:                                              # claims.ADD_BACKWARD
+            return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)
+        # x plus an independent zero-mean Gaussian b shared by every use: uses mixed by energy (the constant's all
+        # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else
+        # read as `add` reads a sum)
+        b = Stat(abs(std), 1.0, uses=sc.constant_uses(positions), positions=positions)
+        return StepRule(lambda g: (g,), gradient=gradient, kurt=sum_kurtosis(xs[0], b),
+                        uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]))
 
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)
@@ -187,3 +213,9 @@ class Bias(Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _init_std(op, ctx) -> tuple[float, float]:
+    """(stored, effective) entry std of the bias at init (`stored_std`, `weight_std`); 0 for a zero-init one
+    (`Bias.init`)."""
+    return (0.0, 0.0) if op.param.zero_init else (stored_std(op, ctx), weight_std(op, ctx))

@@ -20,7 +20,7 @@ from itertools import combinations
 
 from ..claims import ROUND_NEAREST_STALL, STOCHASTIC_ROUNDING_VARIANCE
 from ..exponents import Mono, Scale
-from ..findings import Finding, upstream_params
+from ..findings import Finding, nearest_params
 from ..formats import FP32, Format
 from ..parameterize import Gauge, MultiplierFree
 from ..primitives.base import UndeclaredSums
@@ -59,7 +59,7 @@ class Precision:
 
 def precision_findings(d, optimizer, training, precision: Precision) -> list[Finding]:
     """The precision findings of the derivation ``d`` under ``optimizer`` and ``training`` (None: no batch, tokens)."""
-    upstream = cache(lambda tensor: upstream_params(d.graph, tensor))
+    upstream = cache(lambda tensor: nearest_params(d.graph, tensor))
     items = _range(d, optimizer, training, precision, upstream)
     stochastic = precision.rounding == Rounding.STOCHASTIC
     if not stochastic:

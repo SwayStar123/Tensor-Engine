@@ -18,7 +18,8 @@ acting on the concatenation of the heads (blocks W_O^h, multiplier 1/√n), read
   * `test_limit_numeric`: the executed moments approach the limit row map (Monte Carlo) with shrinking errors;
   * `test_init_scores_vanish`: at init every head's limit scores are 0 and its attention uniform (`heads_init_uniform`);
     `test_first_step_shrinks`: the executed dP_0 and the executed scores after ONE step shrink with the width (the proved
-    `heads_first_step_attention`); `test_scores_delayed`: numeric only: the limit scores are nonzero from the second step.
+    `heads_first_step_attention`); `test_scores_delayed`: numerically the limit scores are nonzero from the second step (closed form:
+    `heads_step2_limit`, `test_step2_closed_form_oracle`).
 """
 from __future__ import annotations
 
@@ -34,14 +35,14 @@ import torch
 
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (HEADS_BACKWARD_IS_GRADIENT, HEADS_FIRST_STEP_ATTENTION, HEADS_INIT_UNIFORM,
-                                  HEADS_LIMIT, HEADS_MERGE_PROJECTION, HEADS_ONEHOT_EMBEDDING, HEADS_T_STEPS_EXECUTED,
-                                  HEADS_T_STEPS_LIMIT)
+                                  HEADS_LIMIT, HEADS_MERGE_PROJECTION, HEADS_ONEHOT_EMBEDDING, HEADS_STEP2_LIMIT,
+                                  HEADS_STEP2_TOKENS, HEADS_T_STEPS_EXECUTED, HEADS_T_STEPS_LIMIT)
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import param_geometry
 
-from .tp_helpers import _limit_m, _moment
+from .tp_helpers import _limit_exact, _limit_m, _moment
 
-torch.set_num_threads(1)
+pytestmark = pytest.mark.usefixtures("one_thread")
 D = torch.float64
 ETA = 0.4
 
@@ -398,6 +399,26 @@ def test_claims_present_and_honest():
     assert "one-hot" in HEADS_ONEHOT_EMBEDDING.statement.lower()
     assert "Programs.Heads.hdMomStar_sc_zero" in __import__("tensor_engine.claims.attention_heads",
                                                             fromlist=["x"]).EXTRA_THEOREMS
+    # step 2: no hypothesis on the target, the executed scores, a witness for every H, and what is not covered
+    step2 = " ".join(HEADS_STEP2_LIMIT.lean_identity.split())
+    assert step2.startswith("(∀ {H S : ℕ} (η : ℝ) (y : Fin S → ℝ), (∀ (hd : Fin H)") and "≠" not in step2.split("1 ≤ H →")[0]
+    for needle in ("Programs.Heads.nSc", "Programs.Heads.exSt", "Programs.CvP", "Step2H.score2 Programs.AttnNet.Step2G.δ",
+                   "Step2H.Gam Programs.AttnNet.Step2G.δ", "Step2H.e0", "60 * H ^ 2 * η ^ 3 - 15 * H * η ^ 2 - 4", "1 ≤ H →",
+                   "(H * (30 * H ^ 2 - 15 * H - 16) / 16 : ℝ) ≠ 0", "(H * (30 * H ^ 2 - 15 * H - 16) / 16))"):
+        assert needle in step2, needle
+    for needle in ("ANY target", "no finite-width rate", "G = delta case of `heads_step2_tokens`", "no Adam", "H -> inf"):
+        assert needle in HEADS_STEP2_LIMIT.statement, needle
+    # any token matrix: no hypothesis on x or y, the token Gram in every entry, a repeated-token witness for every H
+    tok = " ".join(HEADS_STEP2_TOKENS.lean_identity.split())
+    assert tok.startswith("(∀ {H S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ), (∀ (hd : Fin H)")
+    assert "≠" not in tok.split("1 ≤ H →")[0] and "δ" not in tok
+    for needle in ("Step2H.f1 (Programs.AttnNet.Gx x)", "Step2H.dP1 (Programs.AttnNet.Gx x)", "= Programs.AttnNet.Gx x p' p",
+                   "Step2H.Gam (Programs.AttnNet.Gx x)", "Step2H.score2 (Programs.AttnNet.Gx x)", "Programs.Heads.nSc",
+                   "Step2G.xRep", "(32 * H * (H ^ 2 + 3) / 81 : ℝ) ≠ 0", "(Programs.Heads.Tag.sc hd 2 2 0))",
+                   "(32 * H * (H ^ 2 + 3) / 81))"):
+        assert needle in tok, needle
+    for needle in ("ANY inputs", "repeated tokens", "no finite-width rate", "no Adam", "H -> inf"):
+        assert needle in HEADS_STEP2_TOKENS.statement, needle
 
 
 def test_engine_rules():
@@ -562,7 +583,7 @@ def test_init_scores_vanish():
 def test_scores_delayed():
     """With several heads and a trained embedding the limit scores stay 0 through the first SGD step (dP_0 = <gA_0,
     V_0>_n is a correlation of independent Gaussians: PROVED, `heads_first_step_attention`) and are nonzero from the second
-    step on (numeric only, NOT proved): feature learning in attention is delayed by one step. Stable under the Monte Carlo
+    step on (numeric here; the step-2 closed form is `heads_step2_limit`): feature learning in attention is delayed by one step. Stable under the Monte Carlo
     seed."""
     S, d, H, T = 2, 2, 2, 2
     x, y, tok = _setup(S, d, T, seed=3)
@@ -596,3 +617,116 @@ def test_first_step_shrinks():
     assert rms[64][0] / rms[512][0] > 1.8, rms                                   # dP_0 -> 0
     assert rms[64][1] / rms[512][1] > 1.8, rms                                   # scores after one step -> 0
     assert rms[512][2] > 0.2, rms                                                # dP_1 does not vanish
+
+
+def step2_mirror(H, eta, y, G=None, kw=4):
+    """Python mirror of `Programs.Heads.Step2H` (Step2H.lean) at the token Gram G (default: distinct one-hot tokens,
+    G = I): f_1, dP_1, Gam = <H_2p, H_1r> (indexed [p, r]), score_2. kw is the weight of the step-1 backward signal in
+    the embedding Gram (4 in `Step2H.w`)."""
+    y = np.asarray(y, dtype=float)
+    S = len(y)
+    G = np.eye(S) if G is None else G
+    P = np.tril(np.ones((S, S))) / np.arange(1, S + 1)[:, None]
+    c0 = -y
+    g = P.T @ c0
+    f1 = -4 * H * eta * (P @ G @ P.T @ c0)
+    c1 = f1 - y
+    dP1 = -4 * eta * np.outer(c1, G @ g)
+    dS1 = P * (dP1 - (dP1 * P).sum(1, keepdims=True))
+    gam = G + eta ** 2 * H * np.outer(G @ (g + kw * P.T @ c1), G @ g)
+    score2 = -eta * (gam @ dS1 @ G + G @ dS1 @ gam.T + 2 * gam @ dS1 @ gam.T)
+    return dict(f1=f1, dP1=dP1, gam=gam, score2=score2)
+
+
+def test_step2_closed_form_oracle():
+    """`heads_step2_limit`: the exact limit row map of the multi-head program (every G-var a linear form in the
+    Gaussian row, tests/tp_helpers.py `_limit_exact`) has the step-1 outputs, dP_1, the embedding Gram
+    <H_1, H_2> and the step-2 scores of the closed form `Step2H`, for several H, S, targets with vanishing leading
+    entries and the zero target (no pivot hypothesis), and the S = 2, y = e_0 factorisation and witness of the claim. A closed form missing one of the four
+    contributions of the step-1 backward signal to the embedding Gram is caught."""
+    def mismatch(mirror, H, eta, y, x=None):
+        S = len(y)
+        x = np.eye(S) if x is None else x
+        ap = HeadsProgram(H, S, x.shape[1], 2, x, eta, np.asarray(y, dtype=float))
+        _, m = _limit_exact(ap.prog())
+        get = lambda tag: m[ap.idx[tag]]                                        # noqa: E731
+        cf = mirror(H, eta, y, x @ x.T)
+        err = [abs(get(("fm", 1, p)) - cf["f1"][p]) for p in range(S)]
+        err += [abs(get(("gh", 1, 0, r, p)) - (x @ x.T)[r, p]) for p in range(S) for r in range(S)]
+        err += [abs(get(("gh", 2, 1, r, p)) - cf["gam"][p, r]) for p in range(S) for r in range(S)]
+        err += [abs(get((fam, h, t, p, q)) - cf[key][p, q]) for h in range(H) for p in range(S) for q in range(S)
+                for fam, t, key in (("dp", 1, "dP1"), ("sc", 2, "score2"))]
+        return max(err)
+
+    cases = ((1, 0.37, (0.8, -0.55)), (2, 0.5, (1.0, 0.0)), (2, 0.37, (0.8, -0.55, 0.3)), (3, 0.9, (0.1, -0.5, 0.7)),
+             (2, 0.4, (0.0, 0.9, -0.3)), (1, 0.4, (0.0, 0.0, 0.5)), (2, 0.5, (0.0, 0.0, 0.0)))
+    for H, eta, y in cases:
+        assert mismatch(step2_mirror, H, eta, y) < 1e-12, (H, eta, y)
+    for H in (1, 2, 3, 5):                                                       # the Lean factorisation / witness
+        for eta in (0.5, 0.37):
+            cf = 2 * H * eta ** 3 * (60 * H ** 2 * eta ** 3 - 15 * H * eta ** 2 - 4)
+            assert abs(step2_mirror(H, eta, (1.0, 0.0))["score2"][1, 0] - cf) < 1e-9
+        assert abs(step2_mirror(H, 0.5, (1.0, 0.0))["score2"][1, 0] - H * (30 * H ** 2 - 15 * H - 16) / 16) < 1e-9
+
+    assert mismatch(lambda H, eta, y, G: step2_mirror(H, eta, y, G, kw=3), 2, 0.37, (0.8, -0.55, 0.3)) > 1e-3
+
+
+def test_step2_tokens_oracle():
+    """`heads_step2_tokens`: for repeated one-hot tokens, d > S, d < S and generic real token matrices the exact limit
+    row map has the closed form `Step2H` at the token Gram G = x x^T; the repeated-token witness of the claim
+    (tokens (0, 0, 1), eta = 1/2, y = e_0) is 32 H (H^2 + 3) / 81 with equal scores on the repeated token. The
+    orthonormal-token closed form (G = I) is caught on repeated tokens, so the check can fail."""
+    rng = np.random.default_rng(0)
+    onehot = lambda tok, d: np.eye(d)[list(tok)]                                 # noqa: E731
+    cases = ((2, 0.37, (0.8, -0.55, 0.3), onehot((0, 1, 0), 2)), (1, 0.5, (1.0, 0.0), onehot((0, 0), 1)),
+             (3, 0.3, (0.2, -0.4, 0.9, 0.1), onehot((1, 0, 1, 1), 3)), (2, 0.45, (0.3, 0.5, -0.2), rng.normal(size=(3, 2))),
+             (1, 0.4, (0.0, 0.7), rng.normal(size=(2, 4))), (2, 0.5, (0.0, 0.0, 0.0), onehot((0, 0, 1), 2)))
+    for H, eta, y, x in cases:
+        S = len(y)
+        ap = HeadsProgram(H, S, x.shape[1], 2, x, eta, np.asarray(y, dtype=float))
+        _, m = _limit_exact(ap.prog())
+        cf = step2_mirror(H, eta, y, x @ x.T)
+        err = [abs(m[ap.idx[("fm", 1, p)]] - cf["f1"][p]) for p in range(S)]
+        err += [abs(m[ap.idx[("gh", 2, 1, r, p)]] - cf["gam"][p, r]) for p in range(S) for r in range(S)]
+        err += [abs(m[ap.idx[(fam, h, t, p, q)]] - cf[key][p, q]) for h in range(H) for p in range(S) for q in range(S)
+                for fam, t, key in (("dp", 1, "dP1"), ("sc", 2, "score2"))]
+        assert max(err) < 1e-10, (H, y, x)
+    G = onehot((0, 0, 1), 2) @ onehot((0, 0, 1), 2).T
+    for H in (1, 2, 3, 5):                                                       # the Lean witness
+        s2 = step2_mirror(H, 0.5, (1.0, 0.0, 0.0), G)["score2"]
+        assert abs(s2[2, 2] - 32 * H * (H ** 2 + 3) / 81) < 1e-9 and abs(s2[2, 0] - s2[2, 1]) < 1e-12
+    H, eta, y, x = cases[0]
+    ap = HeadsProgram(H, 3, 2, 2, x, eta, np.asarray(y))
+    _, m = _limit_exact(ap.prog())
+    assert abs(m[ap.idx[("sc", 0, 2, 2, 0)]] - step2_mirror(H, eta, y)["score2"][2, 0]) > 1e-2
+
+
+def test_limit_exact_matches_monte_carlo():
+    """`_limit_exact` is the limit row map `_limit_m` evaluates by Monte Carlo: on a two-head one-hot program
+    their limit moments agree within the Monte Carlo error."""
+    S, d, H, T = 2, 2, 2, 1
+    x, y, _ = _setup(S, d, T, seed=5)
+    _, exact = _limit_exact(HeadsProgram(H, S, d, T, x, ETA, y).prog())
+    _, _, _, mc = _limit_m(HeadsProgram(H, S, d, T, x, ETA, y).prog(), samples=400_000, seed=0)
+    err = max(abs(a - b) / (1 + abs(a)) for a, b in zip(exact, mc))           # ~0.009 at 4e5 samples, shrinks as 1/sqrt
+    assert err < 0.02 and max(abs(a) for a in exact) > 2, err
+
+
+@pytest.mark.slow
+def test_step2_executed():
+    """The executed network (autograd SGD, both heads, trained embedding) after two steps: its scores approach the
+    closed form `Step2H.score2` as the width grows (mean over seeds; the fluctuations are O(n^-1/2))."""
+    H, S, eta = 2, 3, ETA
+    y = np.array([0.8, -0.55, 0.3])
+    target = step2_mirror(H, eta, y)["score2"][np.tril_indices(S)]
+    err = {}
+    for n in (256, 2048):
+        vals = []
+        for seed in range(6):
+            gen = torch.Generator().manual_seed(seed + 10 * n)
+            ap = HeadsProgram(H, S, S, 2, np.eye(S), eta, y)
+            g, _, Ws = _run_program(ap, n, gen)
+            out, _ = _train_torch(ap, g, Ws, "mult", n)
+            vals += [out[2]["sc"][h].numpy()[np.tril_indices(S)] for h in range(H)]
+        err[n] = float(np.abs(np.mean(vals, 0) - target).max())
+    assert err[2048] < 0.1 and err[2048] < err[256], err

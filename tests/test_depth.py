@@ -94,11 +94,11 @@ def test_incoherent_local_changes_limit_depth_correction_to_stream_writers(monke
 
 
 def test_prop_coherence_separates_alpha_one_from_alpha_half(monkeypatch):
-    """The stated depth-coherence policy reads the 'prop' channel (a stream change carried through each block's
-    Jacobian) as a random sum over L untied blocks. The worst case, true for any trained stack, is a coherent sum
+    """The stated policy reads the init-map 'prop' channel (a stream change carried through each block's independent
+    init Jacobian) as a random sum over L untied blocks. The grown-map channel is instead coherent. The worst case is
     (claims.RESIDUAL_DEPTH_SUMS). At alpha = 1 both readings give the same rules (so the trained-network theorems need
     no orthogonality of the propagated changes); at alpha = 1/2 the coherent reading has no stable parameterization:
-    Complete(d)P's alpha = 1/2 rests on the blocks' propagated changes being orthogonal (docs/formalization.md,
+    Complete(d)P's alpha = 1/2 rests on a robust-propagation bound for the init-map channel (docs/formalization.md,
     round 5; engine finding 8)."""
     from tensor_engine import DerivationError
 
@@ -122,7 +122,7 @@ def test_depth_coherence_recorded_reference_table_consistency():
     engine["multiplier"] = d.factors["res_attn"]
     assert engine["multiplier"] == d.factors["res_mlp"] == Mono.of(depth=-1)
     for (paper, quantity), claim in DEPTH_COHERENCE_CLAIMS.items():
-        if claim is not None and ("DEPTH_COHERENCE_CLAIMS", paper, quantity) not in KNOWN_DISAGREEMENTS:
+        if ("DEPTH_COHERENCE_CLAIMS", paper, quantity) not in KNOWN_DISAGREEMENTS:
             assert engine[quantity] == claim, (paper, quantity)
     disagreeing = {paper for _, paper, _ in (k for k in KNOWN_DISAGREEMENTS if k[0] == "DEPTH_COHERENCE_CLAIMS")}
     assert all(DEPTH_COHERENCE_CLAIMS[(p, "multiplier")] == Mono.of(depth="-1/2") for p in disagreeing)

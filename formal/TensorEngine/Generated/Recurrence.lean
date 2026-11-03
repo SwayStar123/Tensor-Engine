@@ -62,7 +62,7 @@ def delta_rule_state_bound_scaling : Prop :=
     N ^ μ * N ^ ω = N ^ ((1 : ℝ) * μ + (1 : ℝ) * ω)
 
 /-- A sum over T positions of weights times values, o = sum_s a_s v_s (the read of `delta_rule_unroll` with a_s = beta_s (q . Phi k_s), or the value gradient sum_t a_ts do_t). (1) Deterministic, any weights and values: o^2 <= T sum_s (a_s v_s)^2 (Cauchy-Schwarz): at most T times a term, attained when the terms align (training). (2) For random weights a_s in L^2 that are pairwise uncorrelated, E[a_s a_s'] = 0 for s != s' (mean-zero scores of random sign: at init q_t . Phi k_s is a sum of independent mean-zero products, and its correlation across s needs keys correlated across positions), and fixed values (the values conditioned on, e.g. independent of the weights): exactly E[o^2] = sum_s v_s^2 E[a_s^2]. The values' own correlation across positions does not enter: unlike softmax attention's positive weights (`attend_mean_plus_noise`), random-sign weights decorrelate a common part of the values. Exponent reading with T = N^size terms of scales N^weight, N^value: size + weight + value (aligned) or size/2 + weight + value (uncorrelated weights).
-    Used by: the delta_rule primitive's sum over the memory's positions (forward at init: CLT; delta, and backward at the training scale: aligned).
+    Used by: the delta_rule primitive's sum over the memory's positions (forward at init: CLT, or (1) where scores and values meet, `Assumptions.coherent_averages`; delta, and backward at the training scale: aligned).
     Read by (generated): primitives.delta_rule._memory_gain. -/
 def delta_rule_readout_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -195,7 +195,7 @@ def shortconv_window_scaling : Prop :=
 
 /-- For g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4. The shipped g_min = -5 cap preserves these bounds and enforces the float32 contraction gap.
     Used by: rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings).
-    Read by (generated): primitives.act.Act. -/
+    Read by (generated): primitives.act.Act.rule_set.forward. -/
 def bounded_decay_forward_identity : Prop :=
   ∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,
     Real.exp gmin ≤ Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ∧

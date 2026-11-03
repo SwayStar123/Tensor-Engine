@@ -548,12 +548,15 @@ def test_frozen_per_copy_parameter_has_no_update_readiness_dependency():
 
 
 def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
-    """Only changing values and updates read by a deviation can block its comparison, and a late fixed point is reported."""
+    """Only changing values and updates read by a deviation can block its comparison, and a late fixed point is
+    reported; a row that consulted the transient orders names `TRANSIENT_PROPAGATION`, one with no dependency does
+    not."""
     from types import SimpleNamespace
 
     import torch
 
     from tensor_engine.exponents import Mono
+    from tensor_engine.onset import TRANSIENT_PROPAGATION
     import tensor_engine.tp.compare as compare_module
     from tensor_engine.tp.series import Series
 
@@ -561,21 +564,21 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
         return {("update", "required"): None, ("delta", "moving"): None, ("delta", "late"): 5}.get(
             (quantity, name), 1 if name not in {"settled"} else None)
 
-    ahead = SimpleNamespace(first=first)
+    ahead = SimpleNamespace(first=first, stated=(TRANSIENT_PROPAGATION,))
     dims = [SimpleNamespace(name="width")]
     required = SimpleNamespace(name="required")
     unrelated_op = SimpleNamespace(inputs=(), param=required)
     tensors = {name: SimpleNamespace(name=name, dims=dims, producer=unrelated_op if name == "unrelated" else None)
-               for name in ("copied", "unrelated", "moving", "settled", "late")}
+               for name in ("copied", "unrelated", "moving", "settled", "ready", "late")}
     series = Series.of(torch.tensor([[[1.0, -1.0]]]))
-    trace = SimpleNamespace(values=[{}, {(name, 0): series for name in ("copied", "settled")}])
+    trace = SimpleNamespace(values=[{}, {(name, 0): series for name in ("copied", "settled", "ready")}])
     graph = SimpleNamespace(tensors=tensors, ops=[])
     zero, grown = Mono.of(width=0), Mono.of(width=1)
     # `moving` and `late` change (delta above forward); `settled` has delta equal to forward and never reaches a step
     derivation = SimpleNamespace(
         deviation={(name, "width"): Mono.of(width=-1 if name == "unrelated" else 0) for name in tensors},
         forward={name: zero for name in tensors},
-        delta={"copied": None, "unrelated": None, "moving": grown, "settled": zero, "late": grown},
+        delta={"copied": None, "unrelated": None, "moving": grown, "settled": zero, "ready": grown, "late": grown},
         params={"required": SimpleNamespace(mu=zero)})
     flow = SimpleNamespace(axis="width", tensors=set(tensors), derived={"unrelated"}, per_copy={"required": True})
     monkeypatch.setattr(compare_module, "flows", lambda _: (flow,))
@@ -586,12 +589,15 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
              row.verdict, row.note) for row in rows] == [
         ("deviation", "copied@width", 1, Fraction(0), Fraction(0), 1.0, "agree", ""),
         ("deviation", "unrelated@width", 1, Fraction(-1), None, 0.0, "unavailable",
-         "fixed point unavailable: update required do not reach their steady orders at a fixed step"),
+         "fixed point unavailable: update required do not reach their steady orders at a fixed step; "
+         "steady-state transient propagation"),
         ("deviation", "moving@width", 1, Fraction(0), None, 0.0, "unavailable",
-         "fixed point unavailable: delta moving do not reach their steady orders at a fixed step"),
+         "fixed point unavailable: delta moving do not reach their steady orders at a fixed step; "
+         "steady-state transient propagation"),
         ("deviation", "settled@width", 1, Fraction(0), Fraction(0), 1.0, "agree", ""),
+        ("deviation", "ready@width", 1, Fraction(0), Fraction(0), 1.0, "agree", "steady-state transient propagation"),
         ("deviation", "late@width", 1, Fraction(0), None, 0.0, "unavailable",
-         "dependencies reach their steady orders at step 5, after trace step 1"),
+         "dependencies reach their steady orders at step 5, after trace step 1; steady-state transient propagation"),
     ]
 
 
@@ -741,7 +747,7 @@ def test_offset_table_is_a_fixed_width_zero_series_at_three_widths():
         tape = Tape(Layout(graph, {"width": 2, "fixed": 3}, ratio))
         values = torch.arange(2 * ratio * 3, dtype=torch.float64).reshape(2 * ratio, 3)
         node = Node(Series.of(values), (width, fixed), values.shape)
-        model = type("Limit", (), {"dtype": torch.float64, "tape": tape})()
+        model = type("Limit", (), {"dtype": torch.float64, "tape": tape, "ctx": None})()
         out = Offset().limit(y.producer, model, [node], 0, "shifted")
         assert out.axes == (width, fixed)
         assert out.value.lead == 0
@@ -780,6 +786,34 @@ def test_traced_position_table_offset_limit(optimizer):
     assert_matches(cmp, 32, names={"add"}, at_least=2)
 
 
+def test_runtime_selected_table_offset_limit_at_two_extents():
+    """A fixed (positions, vocab) table cropped to the runtime positions: the limit adds table[:T] at each extent."""
+    from torch import nn
+    from tensor_engine.frontend import trace
+    from tensor_engine.tp.program import LimitModel
+
+    class Cropped(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed = nn.Embedding(16, width)
+            self.out = nn.Linear(width, 16, bias=False)
+            self.register_buffer("table", 2 * torch.randn(8, 16, generator=torch.Generator().manual_seed(1)))
+
+        def forward(self, tokens):
+            return self.out(self.embed(tokens)) + self.table[: tokens.shape[1]]
+
+    traced = trace(Cropped, lambda _m: (torch.randint(0, 16, (2, 6)),), (8, 16), {"tokens": "BT"})
+    (offset,) = [op for op in traced.graph.ops if op.kind == "offset"]
+    assert "table_selection" in offset.attrs
+    derivation = derive_for(traced.graph, ADAM)
+    model = LimitModel(traced.graph, derivation, parameterize(derivation, ADAM), ADAM, dict(traced.base_sizes),
+                       virtual=4, sample=16, seed=0)
+    for positions in (6, 3):
+        tokens, _, _ = data(positions=positions)
+        coef = model.forward(tokens)[("add", 0)].value.terms[0].coef
+        torch.testing.assert_close(coef, Cropped(8).table[:positions].to(coef.dtype).expand(2, positions, 16))
+
+
 @pytest.mark.parametrize("per", ["coordinate", "example"])
 def test_dropout_limit(per):
     """The mask is a fresh i.i.d. vector of the program every pass (per-example: one value per example): the
@@ -807,6 +841,27 @@ def test_moe_limit(optimizer):
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
     assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08)
     assert_converges(cmp)
+
+
+@pytest.mark.parametrize("normalize, optimizer", [(True, MUON), (False, ADAM)], ids=["renormalised-muon", "raw-adam"])
+def test_feature_softmax_limit(normalize, optimizer):
+    """A router's probabilities over a fixed number of experts, renormalised over the selection or read raw. Read raw,
+    the selected weights carry the logits' r^-1/2 fluctuation, a finite-width correction of the routed sum after a step
+    (measured: its error halves from r = 8 to 32), so that sum is checked to shrink rather than to match."""
+    from tensor_engine.primitives.route import moe_block
+    tokens, targets, _ = data(positions=8)
+    base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
+    graph = moe_block("softmax", shared_act="softplus", normalize=normalize)
+    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2)
+    if normalize:
+        assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8,
+                       slack=0.08)
+        assert_converges(cmp)
+        return
+    assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "moe", "res"}, at_least=8)
+    trained = [row for key, row in cmp.rows.items() if key[1][0] == "routed" and key[0] > 0]
+    errors = [[abs(row["fin"][r] / row["lim"][r] - 1) for r in cmp.ratios] for row in trained]
+    assert trained and all(large < small for small, large in errors), errors
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
@@ -969,9 +1024,12 @@ VALUE_CHECKED = {
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
     "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
+    "feature_softmax": "test_feature_softmax_limit",
 }
 # primitives with no limit, with the reason (empty: every registered primitive has one)
-NO_LIMIT: dict[str, str] = {}
+NO_LIMIT: dict[str, str] = {
+    "score_bias": "a table read at a fixed (query, key) index table has no tape rule: its rows repeat unequally over "
+                  "the pairs, which the tape's per-axis series do not carry"}
 
 
 def test_every_primitive_has_a_limit_or_a_justified_exclusion():

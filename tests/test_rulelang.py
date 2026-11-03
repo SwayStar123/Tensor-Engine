@@ -1,0 +1,473 @@
+"""The rule language (`tensor_engine.rulelang`): the generated Lean rules are fresh, the Lean semantics reads the same
+vocabulary, the ported kinds have no hand-written rule left on either side, and the evaluator's algebra is the one the
+rules relied on (tropical sums, absent quantities, effects in order). That the Lean semantics computes what the Python
+evaluator computes is the differential test's job (`tests/test_rulecheck_differential_*.py`)."""
+import re
+
+import pytest
+
+from tensor_engine import Mono, rules
+from tensor_engine.assumptions import Assumptions
+from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
+from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Do, Emit, Fail, If, Input, Le, Let,
+                                    MaxOf, OnTestedInput, Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term,
+                                    Under, UpdateGains, Var, claim, present)
+from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
+from tensor_engine.rulelang.semantics import delta as run_delta
+from tensor_engine.rulelang.semantics import forward as run_forward
+from tensor_engine.rulelang.semantics import record_branches
+from tensor_engine.rulelang.vocabulary import ATTRS, FLAGS, STRS, VARS
+from tests import gen_rulecheck_claims as gen
+
+LANG = TARGET.with_name("Lang.lean")
+W, L = Mono.of(width=1), Mono.of(depth=1)
+
+
+def test_generated_rules_are_fresh():
+    assert TARGET.read_text(encoding="utf-8") == render(), \
+        "formal/TensorEngine/Rules/Gen.lean is stale: run python -m tensor_engine.rulelang --write"
+
+
+def _constructors(inductive: str) -> set[str]:
+    text = LANG.read_text(encoding="utf-8")
+    body = re.search(rf"inductive {inductive}\n((?:  \|[^\n]*\n)+)", text).group(1)
+    return set(re.findall(r"\|\s*(\w+)", body))
+
+
+@pytest.mark.parametrize("inductive,names", [("Var", VARS), ("Attr", ATTRS), ("StrVar", STRS), ("Flag", FLAGS)])
+def test_the_lean_semantics_reads_the_same_vocabulary(inductive, names):
+    assert _constructors(inductive) == {camel(n) for n in names}
+
+
+def _model_function(name: str) -> str:
+    """The hand-written rule ``name`` of the Lean rule model (comments removed)."""
+    return re.search(rf"\ndef {name} .*?(?=\n(?:def|theorem|end) )", gen.model_source(), flags=re.DOTALL).group(0)
+
+
+LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward",
+              "param_activation": "paramActivation"}
+
+
+# the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
+_PORTED = {"act", "add", "bias", "expand", "feature_softmax", "gain", "grouped", "keymask", "lerp", "linear", "mul",
+           "norm", "offset", "position_reduce", "reshape", "residual", "rope", "scale", "score_bias", "softmax",
+           "spatial_pool", "spatial_transform", "stop_gradient", "stream"}
+_PARAMS = {"bias", "gain", "grouped", "lerp", "linear", "norm", "residual", "score_bias"}
+PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
+
+
+@pytest.mark.parametrize("direction", sorted(LEAN_RULES))
+def test_a_ported_kind_has_no_hand_written_rule_left(direction):
+    """A kind whose primitive runs its rule set for a direction has neither a Python method nor a Lean branch of its own
+    for it: the generated rule is the only one."""
+    from tensor_engine.primitives import PRIMITIVES, Primitive
+    # the kinds the hand-written rule names (an `nth` / `need` message and a claim input's name are not kinds)
+    body = re.sub(r'\b(?:nth|need)\b[^"\n]*"[^"]*"|\("[^"]*",', "", _model_function(LEAN_RULES[direction]))
+    assert set(dispatch()[direction]) == PORTED[direction]
+    for kind in PORTED[direction]:
+        assert getattr(type(PRIMITIVES[kind]), direction) is getattr(Primitive, direction), kind
+        assert f'"{kind}"' not in body, f"Rules/Model.lean still has a hand-written {direction} rule for {kind}"
+
+
+
+def test_docs_state_the_single_source_count():
+    from tensor_engine.primitives import PRIMITIVES
+    root = TARGET.parents[3]
+    ported = len(set().union(*(set(kinds) for kinds in dispatch().values())))
+    count = rf"{ported} of (?:the )?{len(PRIMITIVES)}"
+    # not done.md: its dated entries keep the counts of their day
+    for path in (root / "README.md", root / "docs/formalization.md", root / "docs/todo.md"):
+        assert re.search(count, path.read_text(encoding="utf-8")), f"stale single-source count in {path}"
+
+# ----- the evaluator --------------------------------------------------------------------------------------------------
+
+class _Op:
+    kind, attrs, param, inputs = "test", {}, None, ()
+
+    class output:
+        name = "y"
+
+
+class _Ctx:
+    def __init__(self, channel=rules.Channel.SHARED):
+        self.channel, self.calls = channel, []
+
+    def require_le(self, expr, bound, why):
+        self.calls.append(("require", expr, why))
+
+    def regime(self, input_index, what, saturates, gain):
+        self.calls.append(("regime", input_index, what, saturates, gain))
+
+    def emit(self, channel, term):
+        self.calls.append(("emit", channel, term))
+
+    def factor(self, op):
+        return Mono()
+
+    def saturate(self, op, left, right):
+        return left.min(right)
+
+
+def _forward(e, xs=(), ctx=None):
+    return run_forward(RuleSet("t", e, NOTHING, ()), _Op(), list(xs), None, ctx or _Ctx())
+
+
+def test_under_declares_its_assumptions_and_lean_reads_its_expression():
+    """`Under` declares its stated assumptions when evaluated (`claims.core.read_under`); the Lean model, which states
+    none, reads its expression alone."""
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.claims.core import regimes_read
+    with regimes_read(1) as log:
+        assert _forward(Under((BACKWARD_ALIGNMENT,), Input(0)), [W]) == [W]
+    assert log == [(0, BACKWARD_ALIGNMENT)]
+    assert expr(Under((BACKWARD_ALIGNMENT,), Input(0))) == expr(Input(0))
+
+
+class _TwoInputs(_Op):
+    inputs = ("a", "b")
+
+
+@pytest.mark.parametrize("entry", [0, 1])
+def test_a_backward_entry_declares_its_regime_for_its_own_input(entry):
+    """A rule set's backward entry i is evaluated as the gradient of input i (`claims.core.gradient_of`): a regime
+    read in one entry belongs to that input alone; without the tag the multi-input read fails closed."""
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.claims.core import regimes_read
+    from tensor_engine.rulelang.semantics import backward as run_backward
+    entries = [Var("grad"), Var("grad")]
+    entries[entry] = Under((BACKWARD_ALIGNMENT,), Var("grad"))
+    with regimes_read(2) as log:
+        assert run_backward(RuleSet("t", NOTHING, NOTHING, tuple(entries)), _TwoInputs(), [W, L], W, None, None,
+                            Assumptions()) == [W, W]
+    assert log == [(entry, BACKWARD_ALIGNMENT)]
+
+
+@pytest.mark.parametrize("how, stated", [("sign", True), ("flat", False), ("aligned", False)])
+def test_update_gains_state_the_tested_use_only_under_tested_use(how, stated):
+    """`UpdateGains` itself reads no assumption, in any direction; `OnTestedInput` reads the tested-use conditions of
+    its structure (`rules.tested_use_stated`: a sign update's noncancellation and P_eff) over a growing fan-in only."""
+    from tensor_engine.claims.core import regimes_read
+    gains = UpdateGains(Input(0), Input(0), how, ONE_, NOTHING)
+    with regimes_read(1) as log:
+        _forward(gains, [W])
+        run_delta(RuleSet("t", NOTHING, gains, ()), _Op(), [W], [], None, _Ctx())
+    assert log == []
+    with regimes_read(1) as log:
+        assert _forward(OnTestedInput(gains), [W]) == _forward(gains, [W])
+    assert [r for _, r in log] == (list(rules.tested_use_stated(how, ONE, W)) if stated else [])
+    with regimes_read(1) as log:
+        _forward(OnTestedInput(gains), [ONE])
+    assert log == []
+    assert expr(OnTestedInput(gains)) == expr(gains)         # Lean's model states no assumptions
+    with pytest.raises(TypeError, match="not an UpdateGains"):
+        OnTestedInput(Input(0))
+
+
+def test_sum_adds_every_combination_first_operand_outermost():
+    assert _forward(Sum(Cat(Input(0), Input(1)), Cat(ONE_, Input(0))), [W, L]) == [W, W * 2, L, W + L]
+
+
+def test_an_absent_quantity_is_the_empty_list():
+    """`rules._sum` / `_keep`: a sum with an absent part is absent, a concatenation drops it."""
+    def delta(e, dxs):
+        return run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], dxs, None, _Ctx())
+    assert delta(Cat(Sum(Change(0), Input(0)), Input(0)), [None]) == [W]
+    assert delta(Cat(Sum(Change(0), Input(0)), Input(0)), [L]) == [L + W, W]
+
+
+def test_spatial_transform_forward_includes_an_inserted_constant():
+    from tensor_engine.primitives.spatial_transform import SpatialTransform
+    op = _Op()
+    op.attrs = {"transform": ("pad", (0, 1), 0.25)}
+    assert run_forward(SpatialTransform.rule_set, op, [W], None, _Ctx()) == [W, Mono()]
+
+
+def test_present_drops_the_terms_reading_an_absent_argument_and_claim_does_not():
+    def delta(e, dxs):
+        return run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], dxs, None, _Ctx())
+    assert delta(present("ADD_BOUND", a=Change(0), b=Input(0)), [None]) == [W]
+    assert delta(present("ADD_BOUND", a=Change(0), b=Input(0)), [L]) == [L, W]
+    with pytest.raises(KeyError):
+        delta(claim("ADD_BOUND", a=Change(0), b=Input(0)), [None])
+
+
+def test_a_claims_multi_term_argument_is_iterated_outside_its_terms():
+    # ADD_BOUND = [a, b]: for each a-term, both claim terms
+    assert _forward(claim("ADD_BOUND", a=Cat(Input(0), Input(1)), b=ONE_), [W, L]) == [W, Mono(), L, Mono()]
+
+
+def test_effects_run_in_evaluation_order_and_have_no_terms():
+    ctx = _Ctx()
+    out = _forward(Do(Cat(Require(Input(0), "{kind} {name}"), Emit("local", Input(1))), Input(1)), [W, L], ctx)
+    assert out == [L]
+    assert ctx.calls == [("require", W, "test y"), ("emit", rules.Channel.LOCAL, L)]
+
+
+def test_a_requirement_without_terms_reads_no_bound():
+    assert _forward(Require(NOTHING, "w", bound=NOTHING)) == []
+
+
+def test_a_requirement_compares_with_its_bound_and_lean_refuses_a_bound():
+    ctx = _Ctx()
+    ctx.require_le = lambda expr, bound, why: ctx.calls.append(("require", expr, bound, why))
+    assert _forward(Require(Input(0), "{name}", bound=Input(1)), [W, L], ctx) == []
+    assert ctx.calls == [("require", W, L, "y")]
+    with pytest.raises(ValueError, match="Lean reads no requirement against a bound"):
+        expr(Require(Input(0), "w", bound=Input(1)))
+    assert expr(Require(Input(0), "w")) == "(.require (.input 0))"
+
+
+def test_lean_reads_a_condition_on_the_channel_over_its_own_channels():
+    from tensor_engine.rulelang import And, Not, Or, Str, str_eq
+    from tensor_engine.rulelang.lean import LEAN_CHANNELS
+    grown, prop = str_eq(Str("channel"), "prop_grown"), str_eq(Str("channel"), "prop")
+    assert set(LEAN_CHANNELS) == {c.value for c in rules.Channel} - {"prop_grown"}
+    for decided, arm in ((grown, "(.input 1)"), (And(grown, Absent(Change(0))), "(.input 1)"),
+                         (Not(grown), "(.input 0)"), (Or(grown, Not(grown)), "(.input 0)")):
+        assert expr(If(decided, Input(0), Input(1))) == arm
+    assert expr(If(Or(grown, prop), Input(0), Input(1))) == expr(If(prop, Input(0), Input(1))) == \
+        '(.ite (.strIn (.var .channel) ["prop"]) (.input 0) (.input 1))'
+    assert "prop_grown" not in TARGET.read_text(encoding="utf-8")
+
+
+def test_the_lean_channels_are_the_ones_the_lean_model_names():
+    from tensor_engine.rulelang.lean import LEAN_CHANNELS
+    sources = "".join(p.read_text(encoding="utf-8") for p in TARGET.parent.glob("*.lean") if p != TARGET)
+    named = set(re.findall(r'channel\s*(?::=|==)\s*"([a-z_]+)"', sources))
+    noise = re.search(r"def noiseChannels : List String := \[([^]]*)\]", sources).group(1)
+    assert named | set(re.findall(r'"([a-z_]+)"', noise)) == set(LEAN_CHANNELS)
+
+
+def test_the_lean_walk_reads_what_the_generated_rule_reads():
+    from tensor_engine.rulelang import And, Flag, Or, Str, Unit, str_eq
+    from tensor_engine.rulelang.lean import lean_view, rule_sets
+    grown, prop = str_eq(Str("channel"), "prop_grown"), str_eq(Str("channel"), "prop")
+    c = Or(And(grown, Le(If(Flag("normalized"), claim("GAIN_DELTA"), Input(1)), Unit())), prop)
+    rs = RuleSet("t", If(c, Input(0), Input(1)), NOTHING, ())
+    assert expr(rs.forward) == '(.ite (.strIn (.var .channel) ["prop"]) (.input 0) (.input 1))'
+    assert [text for (_, _, text, _) in arms(rs).values()] == ['(.strIn (.var .channel) ["prop"])'] * 2
+    assert rs.claims(view=lean_view) == ()
+    for rs in rule_sets():          # the claims the Lean walk reads are the claims the generated rule names
+        text = " ".join(expr(e) for _, roots in rs.roots() for e in roots)
+        assert set(rs.claims(view=lean_view)) == set(re.findall(r"Claims\.(\w+)", text)), rs.name
+
+
+ACTED = Cat(Input(0), Change(0), Change(1))         # own, init and grown parts
+
+
+@pytest.mark.parametrize("channel,decorrelates,kept,emitted", [
+    (rules.Channel.SHARED, True, [W, L, W * 2], []),
+    (rules.Channel.PROP, True, [W, L], [(rules.Channel.PROP_GROWN, W * 2)]),
+    (rules.Channel.PROP, False, [W, L], [(rules.Channel.PROP_GROWN, W * 2)]),
+    (rules.Channel.PROP_GROWN, True, [W, W * 2], [(rules.Channel.PROP, L)]),
+    (rules.Channel.PROP_GROWN, False, [W, L, W * 2], []),       # a constant init map keeps the incoming channel
+])
+def test_acting_routes_a_maps_init_and_grown_parts_and_keeps_the_rest_in_order(channel, decorrelates, kept, emitted):
+    ctx = _Ctx(channel)
+    e = Acting(ACTED, init=(1,), grown=(2,), decorrelates=decorrelates)
+    assert run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], [L, W * 2], None, ctx) == kept
+    assert ctx.calls == [("emit", c, t) for c, t in emitted]
+    assert expr(e) == expr(ACTED)          # Lean reads both parts in its one propagated channel (decision B)
+
+
+def test_acting_on_a_present_claim_routes_claim_terms_in_claim_order():
+    # GAIN_DELTA = [sigma + dx, mu + x, grown + dx]
+    gain = present("GAIN_DELTA", sigma=Input(1), dx=Change(0), mu=Input(2), x=Input(0), grown=Input(3))
+    ctx = _Ctx(rules.Channel.PROP)
+    e = Acting(gain, init=(0,), grown=(2,), decorrelates=False)
+    xs = [W, L, W * 3, L * 2]
+    assert run_delta(RuleSet("t", NOTHING, e, ()), _Op(), xs, [W * 5], None, ctx) == [L + W * 5, W * 4]
+    assert ctx.calls == [("emit", rules.Channel.PROP_GROWN, L * 2 + W * 5)]
+    with pytest.raises(ValueError, match="components of claim GAIN_DELTA, which has 3"):
+        Acting(gain, (0,), (3,), False)
+
+
+@pytest.mark.parametrize("init,grown,message", [((1,), (1,), "both init and grown"),
+                                                 ((1,), (3,), "components of a Cat of 3"),
+                                                 ((-1,), (), "components of a Cat of 3")])
+def test_acting_rejects_overlapping_or_missing_parts_when_built(init, grown, message):
+    with pytest.raises(ValueError, match=message):
+        Acting(ACTED, init, grown, True)
+
+
+def test_acting_reads_a_cat_or_a_present_claim():
+    with pytest.raises(TypeError, match="a Cat or a present Claim"):
+        Acting(Change(0), (), (), False)
+    with pytest.raises(TypeError, match="a Cat or a present Claim"):
+        Acting(claim("GAIN_DELTA"), (), (), False)
+
+
+def test_a_ported_kinds_acting_init_map_decorrelates_unless_its_parameter_starts_constant():
+    from tensor_engine.primitives import PRIMITIVES
+    from tensor_engine.rulelang import walk
+    acting = [(kind, n) for kind, p in PRIMITIVES.items() if p.rule_set is not None
+              for _, roots in p.rule_set.roots() for r in roots for n in walk(r) if isinstance(n, Acting)]
+    assert acting
+    assert all(n.decorrelates != PRIMITIVES[kind].constant_param for kind, n in acting)
+
+
+@pytest.mark.parametrize("saturates", (False, True))
+def test_regime_records_its_gain_and_only_a_saturating_read_requires_the_gained_operand(saturates):
+    ctx = _Ctx()
+    gain = L * 2
+    assert _forward(Regime(0, "scaled input", saturates, Input(1)), [W, gain], ctx) == []
+    expected = [("regime", 0, "scaled input", saturates, gain)]
+    if saturates:
+        expected.append(("require", W + gain, "scaled input of test y must be O(1)"))
+    assert ctx.calls == expected
+
+
+def test_regime_rejects_an_absent_gain():
+    with pytest.raises(ValueError, match="regime gain: expected one term, got 0"):
+        _forward(Regime(0, "input", True, NOTHING), [W])
+
+
+def test_term_checks_its_count_and_sub_needs_one_term():
+    with pytest.raises(ValueError):
+        _forward(Term(Cat(Input(0), Input(0)), 0, 1), [W])
+    assert _forward(Term(Cat(Input(0), Input(1)), 1, 2), [W, L]) == [L]
+    with pytest.raises(ValueError):
+        _forward(Sub(Input(0), Cat(Input(0), Input(0))), [W])
+
+
+def test_let_maxof_and_case():
+    assert _forward(Let("a", Cat(Input(0), Input(1)), MaxOf(Ref("a"))), [W, L]) == [mono_max([W, L])]
+    assert _forward(MaxOf(NOTHING)) == []
+    rs = RuleSet("t", Case(Str("fn"), ((("a", "b"), Input(0)), (("c",), ONE_))), NOTHING, ())
+
+    def with_fn(fn):
+        op = _Op()
+        op.attrs = {"fn": fn}
+        return run_forward(rs, op, [W], None, _Ctx())
+    assert with_fn("b") == [W] and with_fn("c") == [Mono()]
+    with pytest.raises(NotImplementedError):
+        with_fn("d")
+
+
+def test_a_failing_rule_raises_its_message():
+    rs = RuleSet("t", If(Le(Input(0), Input(1)), Input(0), Fail("{kind} {name}: the first read outgrows the second")),
+                 NOTHING, ())
+    assert run_forward(rs, _Op(), [L, W + L], None, _Ctx()) == [L]
+    with pytest.raises(ValueError, match="the first read outgrows the second"):
+        run_forward(rs, _Op(), [W + L, W], None, _Ctx())
+
+
+def test_the_branches_taken_are_recorded_by_arm():
+    rs = RuleSet("t", NOTHING, If(Absent(Change(0)), ONE_, NOTHING), ())
+    labels = arms(rs)
+    with record_branches() as taken:
+        run_delta(rs, _Op(), [W], [None], None, _Ctx())
+    assert [labels[key][2:] for key in taken] == [("(.absent (.change 0))", "true")]
+    with record_branches() as taken:
+        run_delta(rs, _Op(), [W], [L], None, _Ctx())
+    assert [labels[key][2:] for key in taken] == [("(.absent (.change 0))", "false")]
+    assert {label[2:] for label in labels.values()} == {("(.absent (.change 0))", arm) for arm in ("true", "false")}
+
+
+def test_a_shared_branch_is_recorded_per_direction():
+    """A node used by two rules counts once per rule: an arm taken in one direction is not exercised in the other."""
+    from tensor_engine.rulelang import Flag
+    from tensor_engine.rulelang.semantics import param_activation as run_param
+    shared = If(Flag("has_param"), ONE_, NOTHING)
+    rs = RuleSet("t", shared, NOTHING, (), param_activation=Cat(shared, ONE_))
+    with record_branches() as taken:
+        run_param(rs, _Op(), [W], None)
+    assert {key[1] for key in taken} == {"param_activation"}
+    with record_branches() as taken:
+        run_forward(rs, _Op(), [W], None, _Ctx())
+    assert {key[1] for key in taken} == {"forward"}
+    assert {label[1] for label in arms(rs).values()} == {"forward", "param_activation"}
+
+
+
+def test_a_max_does_not_commute_with_negation():
+    """A multi-term argument read with a negative coefficient, or scaled by a negative number, is refused (its max would
+    become a min)."""
+    with pytest.raises(ValueError, match="negative coefficient"):
+        _forward(claim("RMS_NORM_BACKWARD", g=ONE_, gain=ONE_, x=Cat(Input(0), Input(1))), [W, L])
+    assert _forward(claim("RMS_NORM_BACKWARD", g=ONE_, gain=ONE_, x=Input(0)), [W]) == [W * -1]
+
+
+def test_let_is_lexical():
+    with pytest.raises(KeyError):
+        _forward(Cat(Let("a", Input(0), Ref("a")), Ref("a")), [W])
+
+
+def test_the_norm_delta_uses_the_solvers_saturation():
+    """The linear-program pass uses its exact piecewise minimum; Mono evaluation stays sound on every ray."""
+    from tensor_engine.primitives.norm import Norm
+    from tensor_engine.rulelang.semantics import delta as rule_delta
+    op = _Op()
+    op.attrs = {"norm_kind": "rms"}
+    dx = Affine.var(LPVar("mu", "W"))
+
+    rs = Norm().rule_set
+    assert rule_delta(rs, op, [W], [L], None, _Ctx()) == [(L - W).min(Mono())]   # unordered: the context's piecewise minimum
+    assert rule_delta(rs, op, [W], [W * -1], None, _Ctx()) == [W * -2]         # ordered relative change
+
+    from tensor_engine import solve
+    from tensor_engine.graph import Graph
+    graph = Graph()
+    x = graph.input("x", graph.dim("model", width=1))
+    real_op = graph.norm(x, "norm", gain=False).producer
+    ctx = solve._LPContext(Assumptions(), {x.name: W})
+    ctx.channel = rules.Channel.SHARED
+    result = rule_delta(rs, real_op, [W], [dx], None, ctx)
+    assert len(result) == 1
+    minimum = result[0]
+    why = "saturated change of norm"
+    assert ctx.rows == [(minimum - (dx - W), why), (minimum - Mono(), why)]
+    assert ctx.disjunctions == [solve.Desideratum(
+        "stability", (dx - W - minimum, Mono() - minimum), why)]
+    snapshot = (list(ctx.rows), list(ctx.disjunctions))
+    assert rule_delta(rs, real_op, [W], [dx], None, ctx) == [minimum]
+    assert (ctx.rows, ctx.disjunctions) == snapshot
+
+
+def _unary(build):
+    from tensor_engine import Graph
+    g = Graph()
+    return build(g, g.input("x", g.dim("model", width=1))).producer
+
+
+@pytest.mark.parametrize("kind, build, bounded", [
+    ("softmax", lambda g, x: g.softmax(x, "y", mask="none"), True),
+    ("act", lambda g, x: g.act(x, "gelu", "y"), True),
+    ("act", lambda g, x: g.act(x, "relu", "y"), False)])
+def test_a_bounded_input_change_is_required_where_masters_rule_requires_it(kind, build, bounded):
+    """Master's `rules._bounded(ctx, op, dx, "input change")`: softmax always, an activation of bounded input."""
+    from tensor_engine.primitives import PRIMITIVES
+    op, ctx = _unary(build), _Ctx()
+    PRIMITIVES[kind].delta(op, [W], [L], None, ctx)
+    expected = [("require", L, f"input change of {kind} y must be O(1)")] if bounded else []
+    assert [c for c in ctx.calls if c[0] == "require"] == expected
+    ctx = _Ctx()
+    PRIMITIVES[kind].delta(op, [W], [None], None, ctx)
+    assert not ctx.calls
+
+
+@pytest.mark.parametrize("build", [lambda g, x: g.act(x, "gelu", "y"), lambda g, x: g.act(x, "relu", "y"),
+                                   lambda g, x: g.softmax(x, "y", mask="none"), lambda g, x: g.norm(x, "y", kind="l2")])
+def test_the_shipped_forward_applies_the_reads_the_rule_set_lists(build):
+    """The reads `Primitive.regime_reads` lists are the `Regime` effects the shipped forward applies."""
+    from tensor_engine.primitives import PRIMITIVES
+    op, ctx = _unary(build), _Ctx()
+    PRIMITIVES[op.kind].forward(op, [ONE], None if op.param is None else rules.ParamScales(ONE, ONE, ONE), ctx)
+    applied = [(c[1], c[2], c[3], c[4]) for c in ctx.calls if c[0] == "regime"]
+    listed = [(r.input_index, r.what, r.saturates, r.gain) for r in PRIMITIVES[op.kind].regime_reads(op)]
+    assert applied == listed
+
+
+def test_an_activation_registered_at_run_time_has_its_own_rules(monkeypatch):
+    """The act rule set follows the activation registry: a registered activation (tanh's definition but for its forward
+    claim: the sigmoid's, a bounded output) is evaluated by its own claims in every direction."""
+    from dataclasses import replace
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.primitives import PRIMITIVES
+    monkeypatch.setitem(ACTIVATIONS, "probe", replace(ACTIVATIONS["tanh"], forward_claim="ACT_SIGMOID_FORWARD"))
+    act = PRIMITIVES["act"]
+    probe, tanh = (_unary(lambda g, x, fn=fn: g.act(x, fn, "y")) for fn in ("probe", "tanh"))
+    assert act.forward(probe, [W], None, _Ctx()) == [Mono()]
+    assert act.forward(tanh, [W], None, _Ctx()) == [W]
+    assert act.delta(probe, [W], [L], None, _Ctx()) == act.delta(tanh, [W], [L], None, _Ctx())
+    assert act.backward(probe, [W], L, None, None, rules.Assumptions()) ==         act.backward(tanh, [W], L, None, None, rules.Assumptions())

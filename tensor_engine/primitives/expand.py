@@ -6,11 +6,12 @@ to the input's (or at the same place counted from the right) repeats it (each fe
 torch.repeat_interleave), any other output dim is a new axis of copies."""
 from __future__ import annotations
 
-from .. import rules
-from ..claims import BROADCAST_BACKWARD_SUM, EXPAND_FORWARD
+from .. import rulelang
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const
-from .base import Accumulation, Primitive, Sums, backward_coherence
+from ..lipschitz import UNIT_BOUND, OpBound, extent
+from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
+from .base import (KEPT, MOVES_COORDINATES, Accumulation, Dependence, Primitive, Sums, backward_coherence, own_first,
+                   rescaled)
 from .dependence import Gather
 
 
@@ -19,8 +20,6 @@ class Expand(Gather, Primitive):
     sums = Sums.DECLARED
     equivariant = True
     affine = True
-
-    claims = ("EXPAND_FORWARD", "BROADCAST_BACKWARD_SUM")
 
     builders = ("expand",)
 
@@ -61,24 +60,28 @@ class Expand(Gather, Primitive):
         return laws[0]
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return EXPAND_FORWARD.exponent(x=xs[0])
+    # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the
+    # copies' gradients have a common part at training scale, as a CLT sum otherwise (and at init)
+    rule_set = rulelang.RuleSet(
+        "expand", forward=claim("EXPAND_FORWARD", x=X), delta=present("EXPAND_FORWARD", x=DX),
+        backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=Sub(Var("output_size"), Var("input_size")),
+                                  mean=G, noise=G), Flag("copy_common")),))
+    claims = rule_set.claims()
 
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(EXPAND_FORWARD, x=dxs[0])
+    def hidden_after(self, op, hidden):
+        return KEPT                         # copies feature entries only: each (query, key) keeps its entries
 
-    def backward(self, op, xs, g, p, factor, a):
-        # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the
-        # copies' gradients have a common part at training scale, as a CLT sum otherwise (and at init)
-        copies = op.output.size - op.inputs[0].size
-        terms = BROADCAST_BACKWARD_SUM.exponent(copies=copies, mean=g, noise=g)
-        return [rules.pick_copy_sum(terms, a, op.output.name)]
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # copies
 
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def dependence(self, op):
+        return Dependence()     # its input's entries copied
+
+    def own_gains(self, op):
+        return own_first(MOVES_COORDINATES)
 
     def forward_zero(self, op, z, pz):
         return z[0]
@@ -108,9 +111,9 @@ class Expand(Gather, Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         # every feature copied equally often: a slot's RMS, largest entry and key sums are kept, its l1 norm multiplied
         x = xs[0]
-        copies = ctx.numel(op.output.dims) / ctx.numel(op.inputs[0].dims)
-        k = {n: copies if n == "l1" else 1.0 for n in (x.norm, *x.also)}
-        return OpBound((x.norm,), (const(k[x.norm]),), k[x.norm] * x.size, x.norm, keys=x.keys,
+        copies = extent(ctx, op.output.dims) / extent(ctx, op.inputs[0].dims)
+        k = {n: copies if n == "l1" else UNIT_BOUND for n in (x.norm, *x.also)}
+        return OpBound((x.norm,), (k[x.norm],), k[x.norm] * x.size, x.norm, keys=x.keys,
                        also={n: k[n] * b for n, b in x.also.items()})
 
     def run(self, op, xs, w, ctx):

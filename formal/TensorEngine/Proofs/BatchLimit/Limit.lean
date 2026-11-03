@@ -3,7 +3,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import TensorEngine.Proofs.BatchLimit.InvStep
 import TensorEngine.Proofs.BatchLimit.Stab
-import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
+import TensorEngine.Proofs.Programs.Degenerate.Frozen
 
 open Filter Topology
 
@@ -40,10 +40,23 @@ theorem limit_free {B : ℝ} (ha : Lip c.act) (hd : Lip c.dact) (hB : ∀ x, |c.
     (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n
       {Ws | ε ≤ |momF c.tPsi (c.tG Ws) b - c.momLim b|}) atTop (𝓝 0)) := by
   have h := Programs.GenX.netsorGenM_master_frozen c.tMat c.tTr (fun _ => 1)
-    (jointPL_tPsi (c := c) ha hd hl) (K := c.K)
+    (K := c.K)
     (fun k _ => msStab_tPhi ha hd hB (fun b => (hl b).continuous) _)
     (fun b _ => avgStab_tPsi ha hd hB (fun b => (hl b).continuous) _)
   exact ⟨h.1, fun b hb ε hε => h.2 b hb ε hε⟩
+
+/-- The executed outputs converge when the program's moments do: the output is a moment (`tState_out`). -/
+lemma out_of_moments (hm : ∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n
+      {Ws | ε ≤ |momF c.tPsi (c.tG Ws) b - c.momLim b|}) atTop (𝓝 0)) {t : ℕ} (ht : t ≤ c.T) {b : ℕ} (hb : b < c.P) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |netOut c.act
+        (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
+      - c.momLim (c.outIdx (t * c.P + b))|}) atTop (𝓝 0) := fun ε hε => by
+  have hk : c.outIdx (t * c.P + b) < c.K := c.outIdx_lt_K (c.sub_lt_nb ht hb)
+  refine (hm _ hk.le ε hε).congr' (Eventually.of_forall fun n => ?_)
+  congr 1
+  ext Ws
+  simp only [Set.mem_ofPred_eq]
+  rw [(c.tState_out Ws ht hb).1]
 
 /-- **The executed network's output on the example b < B + E (a batch input or an evaluation input) after t ≤ T
     batch SGD steps converges in probability** to the limit moment of the program. The output is a moment, so no
@@ -52,15 +65,8 @@ theorem exec_out_limit_free {B : ℝ} (ha : Lip c.act) (hd : Lip c.dact) (hB : �
     (hl : ∀ b, Lip (c.dl b)) {t : ℕ} (ht : t ≤ c.T) {b : ℕ} (hb : b < c.P) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |netOut c.act
         (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
-      - c.momLim (c.outIdx (t * c.P + b))|}) atTop (𝓝 0) := by
-  intro ε hε
-  have hk : c.outIdx (t * c.P + b) < c.K := c.outIdx_lt_K (c.sub_lt_nb ht hb)
-  have h := (limit_free ha hd hB hl).2 (c.outIdx (t * c.P + b)) hk.le ε hε
-  refine h.congr' (Eventually.of_forall fun n => ?_)
-  congr 1
-  ext Ws
-  simp only [Set.mem_setOf_eq]
-  rw [(c.tState_out Ws ht hb).1]
+      - c.momLim (c.outIdx (t * c.P + b))|}) atTop (𝓝 0) :=
+  out_of_moments (limit_free ha hd hB hl).2 ht hb
 
 end Cfg
 

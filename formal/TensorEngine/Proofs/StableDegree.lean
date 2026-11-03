@@ -2,7 +2,7 @@
    from `tensor_engine/claims/stable_degree.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/StableDegree/`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.StableDegree
-import TensorEngine.Proofs.StableDegree.AdamFree
+import TensorEngine.Proofs.StableDegree.AdamAll
 
 open MeasureTheory ProbabilityTheory
 
@@ -23,32 +23,29 @@ theorem degree_upgrade_identity_holds : degree_upgrade_identity :=
    fun q G hb => Programs.StableDeg.weakTailUI_of_bdd_moment hb⟩
 
 theorem stable_master_degree_identity_holds : stable_master_degree_identity :=
-  ⟨fun mat tr σ φ ψ hψ _K hφS hψS p => Programs.StableDeg.stable_master_degree mat tr σ φ ψ hψ hφS hψS p,
+  ⟨fun mat tr σ φ ψ _K hφS hψS p => Programs.StableDeg.stable_master_degree mat tr σ φ ψ hφS hψS p,
    fun mat tr σ φ ψ hφ hψ K hRS p => Programs.StableDeg.tailUI_of_rankStable mat tr σ φ ψ hφ hψ K hRS p,
-   fun mat tr σ φ ψ hψ _K hφS hψS _p hp => Programs.StableDeg.tailUI_of_stable_le_one mat tr σ φ ψ hψ hφS hψS hp⟩
+   fun mat tr σ φ ψ _K hφS hψS _p hp => Programs.StableDeg.tailUI_of_stable_le_one mat tr σ φ ψ hφS hψS hp⟩
 
 theorem mlp_t_steps_degree_identity_holds : mlp_t_steps_degree_identity :=
   fun act dact dl η T p ha hd hl ⟨B, hB⟩ => Programs.StableDeg.mlpT_degree ha hd hB hl η T p
 
-theorem adam_net_avg_degree_identity_holds : adam_net_avg_degree_identity := by
-  refine ⟨fun c T hc hP _D sel hsel p => ?_, fun η β₁ β₂ e0 T hη hb0 hb1 hb2 hb2' he _D sel hsel p => ?_⟩
-  · have hRS := Programs.AdamMlp.rankStable_of_pivots hc T (Programs.AdamMlp.outerPL_star T hc).1
-      (Programs.AdamMlp.outerPL_star T hc).2 hP
-    exact Programs.StableDeg.adam_net_avg_degree hc hRS sel hsel p
-  · exact Programs.StableDeg.adam_net_avg_degree (Programs.AdamMlp.reg_tanhCfg hb2 hb2' he)
-      (Programs.AdamMlp.rankStable_tanhCfg T hη hb0 hb1 hb2 hb2' he) sel hsel p
+theorem adam_net_avg_degree_identity_holds : adam_net_avg_degree_identity :=
+  fun c T hc _D sel hsel p => Programs.StableDeg.adam_net_avg_degree hc sel hsel p
 
-theorem adam_net_avg_degree_free_identity_holds : adam_net_avg_degree_free_identity := by
-  refine ⟨fun c T p => Programs.StableDeg.tailUI_initCols c T p,
-    fun c T hc hP _D sel hsel hk p => ?_, fun η β₁ β₂ e0 T hη hb0 hb1 hb2 hb2' he _D sel hsel hk p => ?_⟩
-  · have hRS := Programs.AdamMlp.rankStable_of_pivots hc T (Programs.AdamMlp.outerPL_star T hc).1
-      (Programs.AdamMlp.outerPL_star T hc).2 hP
-    exact Programs.StableDeg.adam_net_avg_degree_free hc hRS sel hsel hk p
-  · exact Programs.StableDeg.adam_net_avg_degree_free (Programs.AdamMlp.reg_tanhCfg hb2 hb2' he)
-      (Programs.AdamMlp.rankStable_tanhCfg T hη hb0 hb1 hb2 hb2' he) sel hsel hk p
+theorem adam_init_gvars_tailui_identity_holds : adam_init_gvars_tailui_identity :=
+  fun c T p => Programs.StableDeg.tailUI_initCols c T p
+
+theorem adam_net_avg_all_degrees_identity_holds : adam_net_avg_all_degrees_identity := by
+  refine ⟨fun c T hc _D sel hsel hpiv p => Programs.StableDeg.adam_net_avg_all_degrees hc sel hsel hpiv p,
+    fun c T hc _D sel hsel hk p => Programs.StableDeg.adam_net_avg_all_degrees_no_pivot hc sel hsel hk p,
+    fun c T hc hη hinj hd hd2 hdl hb0 hb1 _D sel hsel p =>
+      Programs.StableDeg.adam_net_avg_all_degrees_class hc hη hinj hd hd2 hdl hb0 hb1 sel hsel p, ?_⟩
+  intro η β₁ β₂ e0 T hb2 hb2' he hη hb0 hb1 c _D sel hsel p
+  exact Programs.StableDeg.adam_tanh_all_degrees η β₁ β₂ e0 T hb2 hb2' he hη hb0 hb1 sel hsel p
 
 theorem adam_loss_scalar_bound_identity_holds : adam_loss_scalar_bound_identity :=
-  fun c T t hc hRS ht => Programs.StableDeg.adam_dl_eventual_bound hc hRS ht
+  fun c T t hc ht => Programs.StableDeg.adam_dl_eventual_bound hc ht
 
 theorem tailui_algebra_identity_holds : tailui_algebra_identity :=
   ⟨fun H a C hC ha hH => Programs.StableDeg.tailUI_mul_of_uniform_bound a hC ha hH,

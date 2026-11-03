@@ -1,18 +1,21 @@
 """Linear reductions over position axes, including growing pooled counts."""
+from .. import rulelang
 from ..assumptions import Stated
 from ..capture import averaged
 from ..claims import EQUICORRELATED_SUM
 from ..exponents import Mono, ONE
 from ..lipschitz import OpBound, const, no_rule
-from .base import POSITION, Primitive, Sums, passes
-from .feature_reduce import linear_reduction_delta, linear_reduction_forward, reduction_sum
+from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled
+from ..rulelang import DX, G, K, NOTHING, X, Attr, If, Need, Absent, Sum, SumGains
+from .feature_reduce import reduction_sum
 
 
 INDEPENDENT_POSITIONS = Stated(
     "position-reduction initialization independence and trained-change coherence",
     "positions entering a reduction are pairwise orthogonal in uncentered second moment at initialization "
     "(in particular, zero-mean pairwise-uncorrelated fluctuations suffice); the relevant trained changes are "
-    "coherently aligned across every growing reduced position axis and therefore add with the full reduced count")
+    "coherently aligned across every growing reduced position axis and therefore add with the full reduced count",
+    consequence=("equicorrelated_sum",))
 
 
 def _reduction_size(reduced):
@@ -35,6 +38,14 @@ class PositionReduce(Primitive):
 
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient
+
+    def hidden_after(self, op, hidden):
+        # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left
+        x = op.inputs[0]
+        layout = x.physical_layout
+        over_keys = layout is not None and len(layout) == 3 + len(x.dims) and \
+            2 in {axis % len(layout) for axis in op.attrs["reduce_axes"]}
+        return RELEASED if hidden == ZERO and over_keys else None
 
     def output_layout(self, op):
         layout = list(op.inputs[0].physical_layout)
@@ -82,25 +93,25 @@ class PositionReduce(Primitive):
         return averaged(laws[0])
 
     def sum_rule(self, op, d):
-        return (reduction_sum(op, d, op.attrs["size"], INDEPENDENT_POSITIONS),)
+        return (reduction_sum(op, d, op.attrs["size"], self.assumes),)
 
-    def forward(self, op, xs, p, ctx):
-        return linear_reduction_forward(xs[0], op.attrs["size"], ctx.factor(op))
+    # a sum over the reduced positions (claims.EQUICORRELATED_SUM): independent at init, aligned in a change
+    _SIZE = Need(Attr("size"), "attrs[size]")
+    rule_set = rulelang.RuleSet(
+        "position_reduce", forward=Sum(X, SumGains(_SIZE, "independent"), K),
+        delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(_SIZE, "aligned"), K)), backward=(Sum(G, K),))
 
-    def delta(self, op, xs, dxs, p, ctx):
-        return linear_reduction_delta(dxs[0], op.attrs["size"], ctx.factor(op))
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g + factor]
-
-    def homogeneous(self, op):
-        return (0,)
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # a sum or a mean
 
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def dependence(self, op):
+        return Dependence()     # positions read as orthogonal: covered by INDEPENDENT_POSITIONS
+
+    def own_gains(self, op):
+        return own_first("it mixes positions, which hold other tokens' rows")
 
     def invariance(self, op, out, copies):
         return [passes(out, {POSITION})]

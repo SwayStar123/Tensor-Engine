@@ -619,10 +619,12 @@ def test_every_primitive_states_its_sums():
 
 
 W, L, G, B, T = Mono.of(width=1), Mono.of(depth=1), Mono.of(granularity=1), Mono.of(batch=1), Mono.of(seq=1)
+N = Mono.of(experts=1, granularity=1)
 
 
 # case -> (kind, graph, op, gradient scale, [(what, K, gain, assumptions)]), hand-derived in
-# `test_declared_sums_by_hand`. W: width, L: depth (blocks, stack sources), G: granularity (k), B: batch, T: seq.
+# `test_declared_sums_by_hand`. W: width, L: depth (blocks, stack sources), G: granularity (k), B: batch, T: seq,
+# N: the experts (experts x granularity).
 TR, STRUCTURAL = (TRAINED_GAIN_READING,), ()
 NORMALISED = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
 HAND = {
@@ -635,6 +637,10 @@ HAND = {
     "route-init": ("route", moe_block, "routed", "init", [
         ("forward", G, G, (UNCORRELATED_MEMBERS,) + TR), ("normaliser", G, G, (SPREAD_ROUTING,)),
         ("score gradient", W, W / 2, STRUCTURAL), ("normaliser gradient", G, G / 2, STRUCTURAL)]),
+    "feature_softmax": ("feature_softmax", lambda: moe_block("softmax"), "scores", "training", [
+        ("denominator", N, N, STRUCTURAL), ("weighted gradient", N, N, TR)]),
+    "feature_softmax-init": ("feature_softmax", lambda: moe_block("softmax"), "scores", "init", [
+        ("denominator", N, N, STRUCTURAL), ("weighted gradient", N, N / 2, STRUCTURAL)]),
     "sink_softmax": ("sink_softmax", sink_attention, "probs", "training", [
         ("denominator", T, T, STRUCTURAL), ("weighted gradient", T, T, TR),
         ("weight gradient", B + T, (B + T) / 2, STRUCTURAL)]),
@@ -688,6 +694,8 @@ def test_declared_sums_by_hand(case):
       normaliser S = sum of k positive scores = k s (claims.ROUTE_NORMALIZER under spread routing: K); backward a
       score's <g, v_e> over the d_model value coordinates and sum_j s_j dw_j over the k members: K in training, K / 2
       at init.
+    * feature_softmax (the router's softmax over the N experts): the denominator, N positive exponentials (K); its
+      backward sum_e p_e g_e over them (K in training, K / 2 at init), as softmax's (`softmax_sums`).
     * sink_softmax: the denominator, positive exponentials over T causal keys (K); sum_k p_k g_k over them (K in
       training); the sink's gradient over its B T uses, every position independent (P_eff = T): (B T)^(1/2).
     * shortconv: 4 fixed taps, so the window and its transpose are fixed sums (K = gain = 1); the taps' gradient over

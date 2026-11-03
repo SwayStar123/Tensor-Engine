@@ -22,8 +22,10 @@ structure Assumptions where
   updateRanks : List (String × Exp) := []   -- per-parameter cap R on a "flat" update's rank
   usesRank : List String := []              -- parameters whose cap is `USES_RANK` (this use's hard count); disjoint from `updateRanks`
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
+  coherentAverages : List String := []   -- output names of the averages over a growing count whose operands meet
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
   copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
+  broadcastMeans : List (String × Option Exp × Bool) := []   -- per broadcast use: the mean's exponent (none: exactly zero), and whether training alone builds it
 
 /-- `rules.ParamScales`: `none` for an absent part (zero init, frozen parameters). -/
 structure ParamScales where
@@ -48,6 +50,7 @@ structure OpInfo where
   normKind : String := ""            -- attrs.get("norm_kind")
   over : Option Exp := none          -- total_size(attrs["over"])
   keys : Option Exp := none          -- attrs["keys"]
+  size : Option Exp := none          -- attrs["size"]: the positions a reduction sums
   top : Option Exp := none           -- route: selected members
   rows : Option Exp := none          -- sinkhorn: matrix side
   depth : Option Exp := none         -- attrs["depth"]
@@ -79,6 +82,7 @@ structure OpInfo where
   streamAxis : String := ""         -- hyper_residual: the stream axis's name
   featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
   defect : Option Exp := none        -- hyper_residual: scale of the mixing's column-sum shortfall (none: exact)
+  insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and the norm's input scale `exact` (which evaluation's
@@ -89,6 +93,7 @@ structure Ctx where
   factor : Option Exp := none
   exact : Option Exp := none
   deviationAxis : String := ""
-  deviation : Option Exp := none
+  /-- `ctx.deviation(stream, deviationAxis)`: `none` absent, `some none` exact copies, `some (some e)` deviation `e`. -/
+  deviation : Option (Option Exp) := none
 
 end TensorEngine.Rules

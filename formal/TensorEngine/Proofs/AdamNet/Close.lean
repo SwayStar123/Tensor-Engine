@@ -1,0 +1,171 @@
+/- Closeness of the executed and the frozen ideal AdamNet programs: the setting of the closeness induction
+   (`ContClose.lean`, an instance of `GenX.rows_close` as `AttentionAdam.Close`).
+
+   The frozen ideal program (`idX`: its inputs read the limit moments m* in place of its own) is moment-free, so the
+   master theorem holds for it with no rank hypothesis (`ideal_rows_lln`), with the limit rows `uStar`, `zStar` of the
+   consistent Lipschitz family `Ostar`. `CQ q`: the row functional q is close on the executed and the ideal rows.
+   An executed moment event is the average of its summand (`mE`, `aZ_mom`), the ideal one the limit moment m*
+   (`idealZ_mom`); the limit moment is the summand's expectation over the limit rows (`mStar_int`). -/
+import TensorEngine.Proofs.AdamNet.Consistent
+
+open MeasureTheory Finset
+
+noncomputable section
+
+namespace TensorEngine.Programs.AdamNet
+
+open GenX InProb
+open Limits (PseudoLipschitz)
+
+variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] (net : Net Tag Mat Vec)
+
+omit [Fintype Tag] [Fintype Vec] in
+/-- A row expression reads only tags in P when every tag is in P. -/
+lemma RE.reads_of_all {P : Tag → Prop} (h : ∀ b, P b) : ∀ e : RE Tag Vec, e.Reads P
+  | .row a => h a
+  | .vpar _ => trivial
+  | .cst _ => trivial
+  | .sum es => fun i => RE.reads_of_all h (es i)
+  | .scl _ ms e => ⟨fun j => h (ms j), RE.reads_of_all h e⟩
+  | .lip _ e => RE.reads_of_all h e
+  | .bmul _ e e' => ⟨RE.reads_of_all h e, RE.reads_of_all h e'⟩
+  | .vmul _ e => RE.reads_of_all h e
+
+namespace Net
+
+/-! ### The frozen ideal program -/
+
+section Prog
+
+variable (T : ℕ) (Of : net.OuterFns) {n : ℕ} (Ws : Idx (net.nMat T) n → ℝ)
+
+/-- The frozen inputs: the moments replaced by their limits m*. -/
+abbrev idPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ :=
+  GenX.phiFrozen (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T)
+
+/-- The ideal program's input map. -/
+abbrev idX : InMap := xM (fun _ => 1) (net.idPhi T Of) (net.idealPsi Of)
+
+/-- Its G-vars, rows and events (the events read m*). -/
+abbrev idG : Fin n → Fin (net.K T) → ℝ := GenX.gvarsT (net.pMat T) net.pTr (net.idX T Of) n (net.K T) Ws
+abbrev idA (i : Fin n) : ℕ → ℝ := eg (net.idG T Of Ws i)
+abbrev idZ (i : Fin n) : ℕ → ℝ := net.idealZ Of (net.idA T Of Ws i) (net.mStar T Of)
+
+variable {net T Of}
+
+lemma xin_ideal (hwf : net.WF) {k : ℕ} (hk : k < net.K T) (j : Fin n) :
+    GenX.xin (net.idX T Of) (GenX.gvarsT (net.pMat T) net.pTr (net.idX T Of) n k Ws) k j =
+      net.phiR (net.idA T Of Ws j) (net.idZ T Of Ws j) k :=
+  (xin_frozen_rowPhi (net.pMat T) net.pTr (fun _ => 1) (net.idealPsi Of) (fun k u z => net.phiR u z k)
+    (net.idealZ Of) hk (fun _ _ => rfl)
+    (fun _ _ _ _ hu hm => phiR_congr hwf hu fun e he => idealZ_congr e (fun i hi => hu i (hi.trans he))
+      fun i hi => hm i (by omega)) Ws j).trans (one_mul _)
+
+omit [Fintype Mat] in
+/-- The ideal event of a moment instruction is its stored moment. -/
+lemma idealZ_mom {a : Tag} {e e' : RE Tag Vec} (h : net.ins a = .mom e e') (t : ℕ) (u m : ℕ → ℝ) :
+    net.idealZ Of u m (net.slot a t) = m (net.slot a t) := by
+  rw [idealZ_eq]
+  unfold evIdeal
+  simp only [lab_slot, h]
+
+omit [Fintype Mat] in
+/-- The ideal event of a row instruction is 0. -/
+lemma idealZ_row {a : Tag} {e : RE Tag Vec} (h : net.ins a = .row e) (t : ℕ) (u m : ℕ → ℝ) :
+    net.idealZ Of u m (net.slot a t) = 0 := by
+  rw [idealZ_eq]
+  unfold evIdeal
+  simp only [lab_slot, h]
+
+omit [Fintype Mat] in
+lemma idealZ_none {j : ℕ} (h : net.lab j = none) (u m : ℕ → ℝ) : net.idealZ Of u m j = 0 := by
+  rw [idealZ_eq]
+  unfold evIdeal
+  simp only [h]
+
+/-- The executed event of a row instruction is 0. -/
+lemma aZ_row (hwf : net.WF) {a : Tag} {e : RE Tag Vec} (h : net.ins a = .row e) (t : ℕ) (i : Fin n) :
+    net.aZ T Ws i (net.slot a t) = 0 := by
+  show net.execZ _ _ i = _
+  rw [execZ_eq hwf]
+  simp only [evExec, lab_slot, h, Pi.zero_apply]
+
+lemma aZ_none (hwf : net.WF) {j : ℕ} (h : net.lab j = none) (i : Fin n) : net.aZ T Ws i j = 0 := by
+  show net.execZ _ _ i = _
+  rw [execZ_eq hwf]
+  simp only [evExec, h, Pi.zero_apply]
+
+end Prog
+
+/-! ### The limit moments and the LLN for ideal rows -/
+
+section LLN
+
+variable (hreg : net.Reg) (hwf : net.WF) (T : ℕ) {Of : net.OuterFns} (hO : net.OuterPL Of)
+include hreg hwf hO
+
+/-- **The stored limit moment of a slot is its summand's expectation over the limit rows.** -/
+lemma mStar_int {j : ℕ} (hj : j < net.K T) :
+    net.mStar T Of j = ∫ ξ, net.psiR (net.uStar T Of ξ) (net.zStar T Of ξ) j ∂(stdPi (net.K T)) := by
+  rw [show net.mStar T Of j = GenX.momStar (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of)
+    (net.K T) j from GenX.pg_star4_eq _ _ _ _ _ hj]
+  exact GenX.momStar_rowPhi (net.pMat T) net.pTr (fun _ => 1) (jointPL_idealPhi hreg hO) (fun k u z => net.psiR u z k)
+    (net.idealZ Of) hj (fun u u' z z' hu hz => psiR_congr hwf hu hz) (fun e u u' m m' hu hm => idealZ_congr e hu hm)
+    fun mS U hU => net.genPL_psiR hreg j j U _ hU (plx_idealZ hreg hO hU fun _ => plx_const _)
+
+omit hwf in
+/-- **LLN for vectors of ideal row quantities**: for row functionals q_x that are pseudo-Lipschitz through the events
+    and pseudo-Lipschitz f, (1/n) Σ_i f(q(row i)) → E f(q(limit row)). No rank hypothesis: the frozen program is
+    moment-free. -/
+theorem ideal_rows_lln {D : ℕ} (q : Fin D → (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : ∀ x, GenPL (q x))
+    (f : (Fin D → ℝ) → ℝ) {Lf : ℝ} {pf : ℕ} (hf : PseudoLipschitz f Lf pf) :
+    ToConst (M := net.nMat T)
+      (fun n Ws => (∑ i, f (fun x => q x (net.idA T Of Ws i) (net.idZ T Of Ws i))) / n)
+      (∫ ξ, f (fun x => q x (net.uStar T Of ξ) (net.zStar T Of ξ)) ∂(stdPi (net.K T))) :=
+  GenX.frozen_rows_lln (net.pMat T) net.pTr (fun _ => 1) (jointPL_idealPhi hreg hO) (jointPL_idealPsi hreg hO)
+    (fun u => net.idealZ Of u (net.mStar T Of)) (fun _ hU => plx_idealZ hreg hO hU fun _ => plx_const _) q hq f hf
+
+end LLN
+
+/-! ### Closeness of row functionals -/
+
+section Close
+
+variable (T : ℕ) (Of : net.OuterFns)
+
+/-- The executed and the ideal values of q are close in mean square. -/
+abbrev CQ (q : RowFn) : Prop :=
+  RowClose (fun _ Ws => net.aA T Ws) (fun _ Ws => net.aZ T Ws) (fun _ Ws => net.idA T Of Ws)
+    (fun _ Ws => net.idZ T Of Ws) q
+
+/-- The executed moment of slot j: the average of its summand. -/
+def mE (j : ℕ) : RV (net.nMat T) := fun n Ws => (∑ l, net.psiR (net.aA T Ws l) (net.aZ T Ws l) j) / n
+
+/-- The average of its summand over the ideal rows. -/
+def avgI (j : ℕ) : RV (net.nMat T) :=
+  fun n Ws => (∑ l, net.psiR (net.idA T Of Ws l) (net.idZ T Of Ws l) j) / n
+
+variable {net T Of}
+
+/-- The ideal rows obey the LLN for row functionals. -/
+lemma rowsLLN (hreg : net.Reg) (hO : net.OuterPL Of) :
+    RowsLLN GenPL (fun _ Ws => net.idA T Of Ws) (fun _ Ws => net.idZ T Of Ws) (net.uStar T Of) (net.zStar T Of) :=
+  ⟨fun q hq _ _ _ hf => net.ideal_rows_lln hreg T hO q (fun x => hq x) _ hf,
+    genPL_pb (plx_uStar hreg T hO) (plx_zStar hreg T hO)⟩
+
+/-- The average of a moment's summand over the ideal rows converges to the limit moment. -/
+lemma toConst_avgI (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {j : ℕ} (hj : j < net.K T) :
+    ToConst (net.avgI T Of j) (net.mStar T Of j) := by
+  rw [net.mStar_int hreg hwf T hO hj]
+  exact (rowsLLN hreg hO).toConst_avg (genPL_psiR hreg j)
+
+omit [Fintype Vec] [Fintype Mat] in
+/-- The rank of every instruction is below some bound. -/
+lemma exists_rank_bound : ∃ ρ, ∀ b, net.N.rk b < ρ :=
+  ⟨Finset.univ.sup net.N.rk + 1, fun b => Nat.lt_succ_of_le (Finset.le_sup (f := net.N.rk) (Finset.mem_univ b))⟩
+
+end Close
+
+end Net
+
+end TensorEngine.Programs.AdamNet

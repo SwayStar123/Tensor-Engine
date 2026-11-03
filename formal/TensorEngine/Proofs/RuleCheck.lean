@@ -7,6 +7,8 @@
    * `Proofs/RuleCheck/Forward*.lean`, `Delta.lean`, `Backward.lean`: per-op soundness of the model's rules
      (`ForwardTied.lean`: the residual of a depth-tied stream, whose branches add coherently);
    * `Proofs/RuleCheck/Graph.lean`: graph-level soundness (`graph_sound`);
+   * `Proofs/RuleCheck/GenRules.lean`, `LangSound.lean`: the generated rules (`Rules/Gen.lean`) evaluated, and the rule
+     language's soundness once for every rule written in it, lifted to graphs of generated forward rules;
    * `Proofs/RuleCheck/Bridge*.lean`, `ChannelGraph.lean`, `ChannelBridge.lean`: the per-op theorems feeding whole
      graphs (forward, backward, change channels);
    * `Proofs/RuleCheck/Sweep.lean`: `solve.evaluate`'s whole propagation, residual streams at their fixed point;
@@ -53,7 +55,6 @@ import TensorEngine.Proofs.RuleCheck.LinkBundlesRuleClaims
 import TensorEngine.Proofs.RuleCheck.LinkContract
 import TensorEngine.Proofs.RuleCheck.LinkMlp2
 import TensorEngine.Proofs.RuleCheck.Param
-import TensorEngine.Proofs.RuleCheck.SweepConv
 import TensorEngine.Proofs.RuleCheck.SweepConvDepth
 import TensorEngine.Proofs.RuleCheck.SweepSlow
 import TensorEngine.Proofs.RuleCheck.WitnessDropout
@@ -70,15 +71,22 @@ theorem rule_model_graph_sound_identity_holds : rule_model_graph_sound_identity 
 theorem rule_model_forward_graph_from_claims_identity_holds : rule_model_forward_graph_from_claims_identity :=
   fun _ _ hr q ops env final h henv hyp => Rules.forward_graph_sound_of_claims hr q ops env final h henv hyp
 
+theorem rule_language_sound_identity_holds : rule_language_sound_identity :=
+  fun _ _ hr _ _ _ h s ts s' hrun hchk => Rules.reads_sound hr h s ts s' hrun hchk
+
+theorem rule_language_forward_graph_sound_identity_holds : rule_language_forward_graph_sound_identity :=
+  fun _ _ hr q ops env final h henv hyp => Rules.generated_forward_graph_sound hr q ops env final h henv hyp
+
 theorem rule_model_evaluate_sound_identity_holds : rule_model_evaluate_sound_identity :=
   fun _ _ hr q ops nIn vals S k h hin hnode => Rules.evaluate_sound hr q ops nIn vals S k h hin hnode
 
 theorem rule_model_mlp2_real_identity_holds : rule_model_mlp2_real_identity :=
-  by intro _ _ hr _ _ _ _ _ _ _ M hM; exact Rules.mlp2_relu_adam_bounds_real hr M hM
+  by intro _ _ hr _ _ _ _ _ _ _ M hM; exact ⟨Rules.Mlp2.evaluates, Rules.mlp2_relu_adam_bounds_real hr M hM⟩
 
 theorem rule_model_mlp2_real_nonvacuous_identity_holds : rule_model_mlp2_real_nonvacuous_identity :=
   ⟨Rules.witnessNet_claims, Rules.sizeTheta_wn1, Rules.sizeTheta_wn1, Rules.wr_nonneg,
-    Rules.mlp2_relu_adam_bounds_real Rules.wr_nonneg Rules.witnessNet Rules.witnessNet_claims,
+    ⟨Rules.Mlp2.evaluates,
+      Rules.mlp2_relu_adam_bounds_real Rules.wr_nonneg Rules.witnessNet Rules.witnessNet_claims⟩,
     fun c v hc hv => Rules.exact_size_law_unsat c v hc hv⟩
 
 theorem rule_model_pretrained_head_nonvacuous_identity_holds : rule_model_pretrained_head_nonvacuous_identity :=

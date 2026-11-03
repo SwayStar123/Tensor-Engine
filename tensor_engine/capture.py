@@ -1,16 +1,19 @@
 """Per-parameter Muon input-capture certificates derived from graph structure; see adam_clock_rule.md for the four obligations."""
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .assumptions import Choice, Stated
-from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE, ledger
+from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
 from .exponents import ONE, Mono
 
 if TYPE_CHECKING:
     from .graph import Graph
     from .param_geometry import ParamGeometry
+
+BETAS = (0.9, 0.99)     # the group betas the ledger's filter is read at (`MOMENTUM_LEDGER`)
 
 
 class Law(Choice):
@@ -119,11 +122,18 @@ class Capture:
 
 OWN_FRAME_GAP = Stated(
     "own-frame gap",
-    "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, and "
-    "||Y||_F / (||Y||_F + eps) >= v0, with c and v0 bounded below.")
+    "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, with c bounded below.",
+    consequence=("capture_frame",))
+NORMALISATION_FLOOR = Stated(
+    "damped normalisation floor",
+    "The gradient Y Newton-Schulz normalises, through any linear filter (taps and tails: MARS's correction), keeps "
+    "||Y||_F / (||Y||_F + eps) >= v0 with v0 bounded below: the Newton-Schulz damping part of `attained step "
+    "magnitude`, which every capture bound carries (claim `capture_frame`).",
+    consequence=("capture_frame",))
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
-    "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.")
+    "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.",
+    consequence=("capture_frame",))
 COTANGENT_MEAN_SHARE = Stated(
     "cotangent mean share",
     "For N positions with cotangents y_j, define b = N^-1 sum_j y_j. There is a width-uniform c > 0 such "
@@ -146,15 +156,22 @@ ROW_SPACE_SHARE = Stated(
     "The update row space contains a width-uniform positive share of the input energy.")
 MOMENTUM_LEDGER = Stated(
     "momentum frame ledger",
-    "With backward RMS q, paired input drift d, F = ||Y||_F, and momentum decay mu, "
-    "(mu^2 / (1 - mu)) max q max d / min F <= l < 1.")
+    "With P_T the projection off step T's input frame, q_s the backward RMS and d_k the per-position input drift "
+    "between steps k-1 and k of the same positions (paired; resampled batches are not paired), ||P_T G_s||_F <= q_s "
+    "sum_{s<k<=T} d_k (so P_T G_T = 0); Y_T the executed filtered gradient at unit DC gain; F = min_T ||Y_T||_F; "
+    "C max q max d / F <= l < 1. C is claim `momentum_ledger`'s closed form for the step's filter (`momentum_filter`; "
+    "EMA: beta / (1 - beta)) plus that of its first-step term (`Transform.zero_state_term`: MARS's uncorrected first "
+    "step subtracts g f_T G_0, g the correction coefficient gamma beta1 / (1 - beta1), f the inner filter, also "
+    "scaled by 1 / DC gain). C is read at the fixed `BETAS` (0.9, 0.99), not the group's betas: exact for a filter "
+    "with its own momentum (Muon's, MARS's over it), not for one built from the group's beta1 (an Adam-family EMA).")
 DEPTH_RESIDUAL_SHARE = Stated(
     "depth residual-support share",
     "The residual direction has a depth-uniform positive share rho* in every block gradient.")
 DEPTH_CONE_GEOMETRY = Stated(
     "depth cone geometry",
     "The positive block maps have condition number <= Q*, comparable size, order-one stripped transport to the "
-    "output, and momentum preserves their common cone.")
+    "output, and momentum preserves their common cone.",
+    consequence=("depth_cone",))
 
 
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,
@@ -236,19 +253,27 @@ def _uses_executed_linear(uses) -> bool:
     return len(uses) == 1 and executes_plain_linear(uses[0])
 
 
-def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_stated: Stated,
+_ROWS_LEAVE = Obligation(Outcome.UNDETERMINED, "the executed rows leave the Newton-Schulz output's row space, which "
+                                                "rules A and B need (`Transform.keeps_row_space`)")
+
+
+def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, kept: bool, frame_stated: Stated,
              single_plain_linear_use: bool) -> Obligation:
     if frame.le(r):
         if flat:
             return Obligation(Outcome.CONDITIONAL, "a flat saturated update spans a fixed share of the frame's "
                                                    "directions (all of them when fan-out >= fan-in)",
-                              (ROW_SPACE_SHARE,))
+                              (ROW_SPACE_SHARE, NORMALISATION_FLOOR))
+        if not kept:
+            return _ROWS_LEAVE
         lower, upper = CAPTURE_FRAME.value("lower"), CAPTURE_FRAME.value("upper")
         return Obligation(Outcome.CONDITIONAL, f"the update's rows lie in the frame (rule A: kappa_in >= {lower ** 2} "
-                                               f"c v0^2 / r, <= {upper ** 2})", (frame_stated,))
+                                               f"c v0^2 / r, <= {upper ** 2})", (frame_stated, NORMALISATION_FLOOR))
     correction = (frame - r) / 2
+    if law in (Law.FRAME, Law.MEAN) and not kept:
+        return _ROWS_LEAVE
     if law is Law.FRAME:
-        return Obligation(Outcome.CONDITIONAL, "a fixed dictionary frame (rule A)", (DICTIONARY_GAP,))
+        return Obligation(Outcome.CONDITIONAL, "a fixed dictionary frame (rule A)", (DICTIONARY_GAP, NORMALISATION_FLOOR))
     if law is Law.DIFFUSE:
         return Obligation(Outcome.UNDETERMINED, "if the diffuse-law premise holds, fewer directions than the frame "
                                                 "and rule C suggests the listed lr correction",
@@ -264,7 +289,7 @@ def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_state
             f"rule B: the mean law derives the input mean-energy bound and {LINEAR_MEAN_DECOMPOSITION.name} gives "
             "G = (N k) b mu^T + R for one linear use; "
             "the cotangent mean share and centred remainder dominance remain stated",
-            (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER))
+            (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER, NORMALISATION_FLOOR))
     if law is Law.MEAN:
         return Obligation(Outcome.UNDETERMINED, f"blind to position-constant inputs: rule B needs a key contrast, "
                                                 f"else rule C (lr exponent +{correction})", (KEY_CONTRAST, DIFFUSE_LAW),
@@ -273,19 +298,22 @@ def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_state
                                             "if diffuse)", (), correction)
 
 
-def _persistence(law: Law, drift: str, spans: bool, decay: float | None) -> Obligation:
-    if decay is None:
-        return Obligation(Outcome.UNDETERMINED, "the transform states no momentum filter to bound")
-    if decay == 0:
+def _persistence(law: Law, drift: str, spans: bool, filt, start) -> Obligation:
+    if not filt.tails and len(filt.taps) == 1 and start is None:
         return Obligation(Outcome.DERIVED, "no momentum: every update is a first update")
     if spans:
         return Obligation(Outcome.DERIVED, "its own inputs span the input space: no old momentum leaves the frame")
     if law is Law.FRAME and drift == "none":
         return Obligation(Outcome.DERIVED, "the input is a fixed dictionary frame training does not move")
-    constant = ledger(decay)
+    gain = filt.dc_gain
+    if abs(gain) <= 64 * sys.float_info.epsilon * filt.power_sum(1):
+        return Obligation(Outcome.UNDETERMINED, f"momentum ledger: {filt} has zero DC gain, so its output has no "
+                                                "unit-gain normalisation to bound the leak against")
+    start = None if start is None else start.scaled(1 / gain)
+    constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / gain), start=start)
     if drift == "vanishing":
-        return Obligation(Outcome.DERIVED, f"the input's relative drift per step vanishes: the ledger "
-                                           f"{constant:.4g} q d / F -> 0")
+        return Obligation(Outcome.CONDITIONAL, f"the ledger {constant:.4g} q d / F -> 0 under vanishing relative input "
+                                               "drift per step if q / F stays bounded", (MOMENTUM_LEDGER,))
     return Obligation(Outcome.CONDITIONAL, f"momentum ledger {constant:.4g} q d / F < 1 ({drift} relative input "
                                            "drift per step)", (MOMENTUM_LEDGER,))
 
@@ -309,12 +337,11 @@ def _depth_axes(graph: Graph) -> dict[str, Mono]:
 
 
 def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None]) -> dict[str, Capture]:
-    from .calculus import FLAT_SPECTRUM, Transform
+    from .assumptions import Structure
     from .onset import invariances
     from .param_geometry import param_geometry
     from .primitives import of
     from .primitives.base import ANY, POSITION
-    from .walk import momentum_filter
     graph = d.graph
     geometry = param_geometry(graph)
     trained = {t: d.trained(t) for t in graph.tensors}
@@ -328,8 +355,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
         if not (p.trainable and p.is_matrix and updates.get(name) is not None):
             continue
         transform = optimizer.transform_for(p, geometry[name])
-        stated = transform.assumptions_for(updates[name])
-        if contract not in stated:
+        if contract not in optimizer.assumptions_for(p, geometry[name], updates[name]):
             continue
         uses = [op for op in graph.ops if op.param is p]
         leading = _leading([(laws[op.inputs[0].name], law_stated[op.inputs[0].name]) for op in uses],
@@ -350,15 +376,20 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
                                       "graph onto one (Graph.along)")
         else:
             r, frame = ranks
-            flat = FLAT_SPECTRUM in stated
+            flat, kept = transform.structure == Structure.FLAT, transform.keeps_row_space
             single_plain_linear_use = _uses_executed_linear(uses)
-            own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP, single_plain_linear_use)
-            population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP, single_plain_linear_use)
-            stated_filter = type(transform).momentum_filter is not Transform.momentum_filter
-            decay = momentum_filter(transform)[2] if stated_filter else None
-            persistence = _persistence(law, drift, g.read_fan_in.le(frame), decay)
+            own = _capture(frame, r, law, null, flat, kept, OWN_FRAME_GAP, single_plain_linear_use)
+            population = _capture(g.read_fan_in, r, law, null, flat, kept, DICTIONARY_GAP, single_plain_linear_use)
+            # the own inputs span literally only at R >= fan_in: "full" by definition, else a strict exponent order
+            spans = transform.cap is None or g.read_fan_in.strictly_below(transform.cap)
+            persistence = _persistence(law, drift, spans, transform.momentum_filter(BETAS),
+                                       transform.zero_state_term(BETAS))
         if name not in depth:
             depth_obligation = None
+        elif not transform.keeps_row_space:
+            depth_obligation = Obligation(
+                Outcome.UNDETERMINED, f"depth {depth[name]}: the first update is not the Newton-Schulz output up to a "
+                                      f"left map, whose descent {CAPTURE_DESCENT.name} bounds")
         elif name in graph.depth_tied:
             depth_obligation = Obligation(
                 Outcome.UNDETERMINED,
@@ -371,7 +402,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
                                      f"(<G, U> >= {CAPTURE_DESCENT.value('lower')} |G|_F^2 / (|G|_F + eps)); "
                                      "connecting this descent to the residual tangent, its uniform share, cone "
                                      "geometry and order-one transport remain stated",
-                                     (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY))
+                                     (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY, NORMALISATION_FLOOR))
         out[name] = Capture(
             law, null, updates[name], own, population, persistence,
             depth_obligation, premises)

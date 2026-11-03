@@ -139,7 +139,7 @@ def _response_degree(optimizer, param, geometry) -> int:
         probe = Mono.of(gradient=1)
         degree = transform.entry(probe, ONE, ONE).get("gradient")
     manifold = optimizer.manifold_for(param, geometry)
-    return 0 if manifold is not None and manifold.step == "normalized" else degree
+    return 0 if manifold is not None and manifold.step in ("normalized", "tangent") else degree
 
 
 def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
@@ -155,7 +155,8 @@ def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
     trained = [p for p, prm in graph.params.items() if prm.trainable and p in training.params]
     E = {p: training.params[p].grad for p in trained}
     G0 = {p: at_init.params[p].grad for p in trained}
-    ref = {p: E[p].max(G0[p]) if optimizer.noise_powers(graph.params[p], geometry[p])[0] else E[p] for p in trained}
+    # the gradient each lr is sized by (`Optimizer.step_gradient`): the run's peak only for a step growing with it
+    ref = {p: optimizer.step_gradient(replace(training.params[p], grad_init=G0[p])) for p in trained}
     degree = {p: _response_degree(optimizer, graph.params[p], geometry[p]) for p in trained}
     full = {t: v for t, v in training.delta.items() if v is not None}
     history: dict[str, list[Step]] = {p: [] for p in trained}

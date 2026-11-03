@@ -32,7 +32,7 @@ def require(condition: bool, message: str) -> None:
 
 
 def readme_blocks(readme: str, torch: bool = True) -> list[str]:
-    section = readme.split("## Library workflow", 1)[1].split("### Geometry and lr-free training", 1)[0]
+    section = readme.split("## Library workflow", 1)[1].split("### Geometry", 1)[0]
     blocks = re.findall(r"```python\n(.*?)```", section, flags=re.DOTALL)
     if torch:
         return blocks
