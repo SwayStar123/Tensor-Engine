@@ -16,38 +16,52 @@ def root(tmp_path, monkeypatch):
     return tmp_path
 
 
+@pytest.fixture
+def sources(tmp_path):
+    files = [tmp_path / "a.py", tmp_path / "b.py"]
+    for file in files:
+        file.write_text(file.name)
+    return files
+
+
 RANDOM = "os:urandom"          # a build that differs every time: a hit is the first build, a rebuild is visible
 
 
-def test_a_hit_returns_the_built_bytes_without_building(root):
-    first = bytes(disk_cache.payload("n", "k", RANDOM, (16,)))
-    assert bytes(disk_cache.payload("n", "k", RANDOM, (16,))) == first
+def test_a_hit_returns_the_built_bytes_without_building(root, sources):
+    first = bytes(disk_cache.payload("n", RANDOM, (16,), sources))
+    assert bytes(disk_cache.payload("n", RANDOM, (16,), sources)) == first
 
 
-def test_another_name_key_or_argument_misses(root):
-    built = {bytes(disk_cache.payload(name, key, RANDOM, (16,))) for name, key in (("n", "k"), ("m", "k"), ("n", "j"))}
-    assert len(built) == 3
+def test_another_name_builder_argument_or_source_misses(root, sources):
+    def build(name="n", builder=RANDOM, args=(16,)):
+        return bytes(disk_cache.payload(name, builder, args, sources))
+
+    base = build()
+    built = [build("m"), build(builder="secrets:token_bytes"), build(args=(17,))]
+    sources[0].write_text("edited")
+    built.append(build())
+    assert len({base, *built}) == 5 and build() == built[-1]
 
 
-def test_without_a_root_every_call_builds(monkeypatch):
+def test_without_a_root_every_call_builds(monkeypatch, sources):
     monkeypatch.setattr(disk_cache, "ROOT", None)
-    assert disk_cache.payload("n", "k", RANDOM, (16,)) != disk_cache.payload("n", "k", RANDOM, (16,))
+    assert disk_cache.payload("n", RANDOM, (16,), sources) != disk_cache.payload("n", RANDOM, (16,), sources)
 
 
 @pytest.mark.parametrize("damage", ["flip", "truncate", "empty"])
-def test_a_damaged_entry_is_rebuilt(root, damage):
-    first = bytes(disk_cache.payload("n", "k", RANDOM, (100,)))
-    entry = next((root / "disk_cache").glob("n-k.bin"))
+def test_a_damaged_entry_is_rebuilt(root, sources, damage):
+    first = bytes(disk_cache.payload("n", RANDOM, (100,), sources))
+    [entry] = (root / "disk_cache").glob("n-*.bin")
     data = entry.read_bytes()
     entry.write_bytes({"flip": data[:-1] + b"y", "truncate": data[:-10], "empty": b""}[damage])
-    rebuilt = bytes(disk_cache.payload("n", "k", RANDOM, (100,)))
+    rebuilt = bytes(disk_cache.payload("n", RANDOM, (100,), sources))
     assert len(rebuilt) == 100 and rebuilt != first
-    assert bytes(disk_cache.payload("n", "k", RANDOM, (100,))) == rebuilt
+    assert bytes(disk_cache.payload("n", RANDOM, (100,), sources)) == rebuilt
 
 
-def test_concurrent_callers_build_once(root):
+def test_concurrent_callers_build_once(root, sources):
     results = []
-    threads = [threading.Thread(target=lambda: results.append(bytes(disk_cache.payload("n", "k", RANDOM, (16,)))))
+    threads = [threading.Thread(target=lambda: results.append(bytes(disk_cache.payload("n", RANDOM, (16,), sources))))
                for _ in range(4)]
     for thread in threads:
         thread.start()
@@ -56,10 +70,23 @@ def test_concurrent_callers_build_once(root):
     assert len(results) == 4 and len(set(results)) == 1
 
 
-def test_a_failing_builder_leaves_no_entry(root):
+def test_a_failing_builder_leaves_no_entry(root, sources):
     with pytest.raises(RuntimeError, match="building n with os:urandom failed"):
-        disk_cache.payload("n", "k", "os:urandom", (-1,))
+        disk_cache.payload("n", "os:urandom", (-1,), sources)
     assert not [p for p in (root / "disk_cache").glob("*") if p.suffix != ".lock"]
+
+
+def _load_a_tool() -> bytes:
+    import tools.lean_cache  # noqa: F401  (a repository module outside the default sources)
+    return b"built"
+
+
+def test_a_build_that_loads_an_unkeyed_repository_module_fails(root):
+    builder = f"{__name__}:_load_a_tool"
+    keyed = [*disk_cache.default_sources(), Path(__file__)]
+    with pytest.raises(RuntimeError, match=r"not keyed on: \[.*tools.lean_cache\.py"):
+        disk_cache.payload("n", builder, (), keyed)
+    assert bytes(disk_cache.payload("n", builder, (), [*keyed, disk_cache.REPO / "tools" / "lean_cache.py"])) == b"built"
 
 
 def _edit_content(a, b, tmp):
@@ -96,7 +123,7 @@ def test_the_key_changes_with_any_file_its_path_or_the_file_set(tmp_path, change
     assert disk_cache.build_key(change(a, b, tmp_path), tmp_path) != base
 
 
-def test_a_fresh_entry_that_fails_its_checksum_is_an_error(root, monkeypatch):
+def test_a_fresh_entry_that_fails_its_checksum_is_an_error(root, sources, monkeypatch):
     real = os.replace
 
     def corrupting(source, destination):
@@ -105,7 +132,7 @@ def test_a_fresh_entry_that_fails_its_checksum_is_an_error(root, monkeypatch):
 
     monkeypatch.setattr(disk_cache.os, "replace", corrupting)
     with pytest.raises(RuntimeError, match="does not match its checksum"):
-        disk_cache.payload("n", "k", RANDOM, (16,))
+        disk_cache.payload("n", RANDOM, (16,), sources)
 
 
 def test_the_default_sources_are_the_package_the_helpers_and_the_rulecheck_module(tmp_path, monkeypatch):
@@ -138,12 +165,12 @@ def canonical(payloads):
              for args, reads in shared._calls_of(calls)])
 
 
-def test_a_corpus_hit_equals_a_fresh_build(root):
+def test_a_corpus_hit_equals_a_fresh_build(root, monkeypatch):
     fresh = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False))
     builder = f"{shared.__name__}:_build_corpus_payloads"
-    built = shared._split_corpus_payloads(
-        disk_cache.payload("corpus-test", "k", builder, (["frontier_stop_gradient"], False)))
-    hit = shared._split_corpus_payloads(disk_cache.payload("corpus-test", "k", "os:getcwd"))
+    built = shared._split_corpus_payloads(disk_cache.payload("corpus-test", builder, (["frontier_stop_gradient"], False)))
+    monkeypatch.setattr(disk_cache.subprocess, "run", None)     # a second build would fail: this must be a hit
+    hit = shared._split_corpus_payloads(disk_cache.payload("corpus-test", builder, (["frontier_stop_gradient"], False)))
     assert canonical(hit) == canonical(built) == canonical(fresh)
     assert len(canonical(fresh)[0]) > 1000
 

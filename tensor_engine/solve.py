@@ -1305,9 +1305,8 @@ def _desideratum_level(alternatives, point):
 
 
 def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
-    """Each ``expr <= 0`` of ``rows`` as an LP row along ``weights``: (exact form, bound, float form, float bound), the
-    form an index -> coefficient dict. Within a `derive` call (`_solve_memo`) the rows of an expression object (by
-    identity, kept with its row) over the same ``index`` and ``weights`` are shared by every solve: read only."""
+    """Each ``expr <= 0`` of ``rows`` as (exact form, bound, float form, float bound) along ``weights``; shared
+    read-only within a `derive` call (`_solve_memo`) per expression object, ``index`` and ``weights``."""
     def form(expr) -> tuple:
         bound = -expr.const.at(weights)
         return ({index[v]: Fraction(c) for v, c in expr.coeffs}, bound,
@@ -1563,11 +1562,8 @@ def _infeasible(constraint_set: str, rows, variables: list[Var], pinned: dict[Va
 def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                        pinned: dict[Var, Fraction], point: list | None = None,
                        constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
-    """`_lexicographic_solve`, once per equal LP within a `derive` call (`_solve_memo`): the case split of
-    `desiderata.enforce` meets the same pieces again and `_certify_branches` re-solves its tree. The key is everything
-    the solve returns or certifies (the rows' reasons and the axis spelling only when certifying; not ``constraint_set``,
-    which only words an infeasibility). A failed solve is not kept here. A hit gives the remembered values of ``point``
-    and copies of the solution and certificate."""
+    """`_lexicographic_solve`, memoised within a `derive` call (`_solve_memo`) on everything it returns or certifies;
+    a hit replays ``point``'s values and copies the solution and certificate."""
     memo = _solve_memo.get()
     if memo is None:
         return _lexicographic_solve(rows, variables, order, axis, pinned, point, constraint_set)

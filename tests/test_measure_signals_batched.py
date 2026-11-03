@@ -4,7 +4,7 @@ import functools
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine import ADAM, Graph, derive_for
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.validate import measure_signals, measure_signals_batched
 from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_graph
@@ -16,7 +16,7 @@ SEEDS = [0, 3, 1801, 10_007, int(np.random.SeedSequence(0).generate_state(1, np.
 def _derived(case):
     graph = _attention_graph(**SIGNAL_CASES[case][0])
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    return graph, dict(derivation=derivation, rules=parameterize(derivation, ADAM))
+    return graph, dict(derivation=derivation)
 
 
 @pytest.mark.parametrize("data", [None, DataLaw(tokens=(0.4, 0.3, 0.2, 0.1), targets=SKEWED_TARGETS.targets)],

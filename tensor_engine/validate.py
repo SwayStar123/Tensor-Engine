@@ -33,7 +33,7 @@ from .assumptions import GradientScale
 from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
-from .parameterize import Rule, parameterize
+from .parameterize import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .primitives.keymask import objective, topk_chooser
 from .solve import Derivation, derive_for
@@ -260,12 +260,13 @@ def _mean_loss(graph, logits, targets, batch: int):
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
-            rules: dict | None = None, step: int = 1, seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
+            gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
+            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """Per ratio along ``axis``: RMS of every quantity, averaged over seeds. Returns
     (derivation, rules, {ratio: {(quantity, name): value}}).
 
-    ``rules``: the rendered parameterization to run instead of the derivation's own (e.g. one weight's init changed to
-    test a rule against the derived one).
+    ``gauge``: how the derivation is rendered (`parameterize`). ``edit_rules``: maps the rendered rules to the ones run
+    (e.g. one weight's init changed to test a rule against the derived one).
 
     ``positions``: how the number of positions executed grows with the axes (``seq`` at the base), e.g.
     ``Mono.of(seq=1)`` along a sequence-length axis; default fixed. Every graph input is drawn from its encoding
@@ -279,7 +280,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         raise ValueError("measurement requires a positive integer selected step")
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
-    rules = rules or parameterize(d, optimizer)
+    rules = parameterize(d, optimizer, gauge)
+    if edit_rules is not None:
+        rules = edit_rules(rules)
     out = {}
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
@@ -806,16 +809,14 @@ def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
 
 def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
-                   init_law: InitLaw | str = InitLaw.GAUSSIAN, rules: Mapping[str, Rule] | None = None):
+                   init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """One forward and backward pass of the shipped model (`GraphModel`, float64) on a random batch against random
     targets (``data``'s laws; the mean loss, `_mean_loss`): (model, inputs, logits, recording, loss input), the
-    recording holding every activation with its gradient. ``rules``: ``parameterize(derivation, optimizer)``, to share
-    across seeds."""
+    recording holding every activation with its gradient."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
-    torch.default_generator.manual_seed(int(seed))  # torch.manual_seed's CPU stream, minus its slow CUDA lazy calls
-    rules = parameterize(d, optimizer) if rules is None else rules
-    model = GraphModel(graph, d, rules, shape, init_law=init_law).double()
+    torch.manual_seed(int(seed))
+    model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
     inputs = _draw_inputs(model, batch, seq, data)
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
@@ -833,13 +834,12 @@ def _draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
 
 def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                     base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
-                    init_independent_of=("depth",),
-                    rules: Mapping[str, Rule] | None = None) -> dict[str, list[np.ndarray]]:
+                    init_independent_of=("depth",)) -> dict[str, list[np.ndarray]]:
     """The backward signals of one pass (`_backward_pass`): for every tensor with a position axis, per layer, the loss
     gradient with respect to it as a (batch, positions, features) array."""
     _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                      base_depth=base_depth, data=data, derivation=derivation,
-                                     init_independent_of=init_independent_of, rules=rules)
+                                     init_independent_of=init_independent_of)
     return {name: [x.grad.detach().numpy() for x in values
                    if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
             for name, values in rec.items()}
@@ -847,8 +847,7 @@ def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
 
 def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int,
                             seeds: Sequence[int], base_depth: dict | None = None, data=None,
-                            derivation: Derivation | None = None, init_independent_of=("depth",),
-                            rules: Mapping[str, Rule] | None = None) -> dict[str, list[np.ndarray]]:
+                            derivation: Derivation | None = None, init_independent_of=("depth",)) -> dict[str, list[np.ndarray]]:
     """`measure_signals` at every seed of ``seeds`` in one forward and backward vectorised over the seeds
     (`torch.func.vmap` of the shipped `GraphModel`, its parameters, inputs and targets stacked): per name and layer a
     (seed, batch, positions, features) array. Seed s's parameters, inputs and targets are drawn exactly as
@@ -856,17 +855,16 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     draws (dropout) raises (vmap's randomness="error"), as does a loss that draws its targets (`_objective`'s pairwise
     inputs)."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
-    rules = parameterize(d, optimizer) if rules is None else rules
     # one pass: which outputs `measure_signals` reports, their shapes and the class count
     _, _, logits, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
                                           base_depth=base_depth, data=data, derivation=d,
-                                          init_independent_of=init_independent_of, rules=rules)
+                                          init_independent_of=init_independent_of)
     signals = [(name, layer, x.shape) for name, values in rec.items() for layer, x in enumerate(values)
                if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
-    model = GraphModel(graph, d, rules, Shape(base, _ratios_of(ratios), base_depth or {}))
+    model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
     drawn = []
     for seed in seeds:                              # `_backward_pass`'s draws, in its order
-        torch.default_generator.manual_seed(int(seed))
+        torch.manual_seed(int(seed))
         params = model.initial_params()
         inputs = _draw_inputs(model, batch, seq, data)
         drawn.append((params, inputs, _draw_targets(data, batch, seq, logits.shape[-1])))

@@ -30,6 +30,7 @@ Lean tests need `lake` on PATH, otherwise they skip.
 import ctypes
 import json
 import os
+import platform
 import statistics
 import sys
 from contextlib import contextmanager, nullcontext
@@ -536,7 +537,7 @@ def _disk_cache_root(tmp_path_factory):
 def release_freed_memory():
     """Give glibc's freed-but-unreturned heap pages back to the OS (no-op elsewhere). A worker's RSS otherwise only
     grows over its files: after a module the live objects are the same, but the heap keeps ~3x as many pages."""
-    if sys.platform == "linux":
+    if sys.platform == "linux" and platform.libc_ver()[0] == "glibc":
         ctypes.CDLL("libc.so.6").malloc_trim(0)
 
 

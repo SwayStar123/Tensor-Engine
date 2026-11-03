@@ -57,15 +57,35 @@ def _read(path: Path) -> memoryview | None:
 _BUILD = ("import hashlib, importlib, json, sys\n"
           "module, function = sys.argv[1].split(':')\n"
           "body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))\n"
+          "loaded = [getattr(m, '__file__', None) for m in list(sys.modules.values())]\n"
+          "importlib.import_module('tests.disk_cache').check_keyed(loaded)\n"
           "open(sys.argv[3], 'wb').write(hashlib.sha256(body).hexdigest().encode() + body)\n")
 
 
-def payload(name: str, key: str, builder: str, args: tuple = ()) -> memoryview | bytes:
-    """The bytes ``module:function(*args)`` returns, shared through the entry ``name`` at ``key``. The builder runs in
-    a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory."""
+def check_keyed(loaded=None) -> None:
+    """Raise if a module of the repository this build process loaded (default: every loaded module) is not among the
+    sources its entry is keyed on (``DISK_CACHE_SOURCES``; unset outside a `payload` build). Builders that spawn
+    processes call it in each."""
+    if "DISK_CACHE_SOURCES" not in os.environ:
+        return
+    keyed = set(json.loads(Path(os.environ["DISK_CACHE_SOURCES"]).read_text()))
+    files = loaded if loaded is not None else [getattr(m, "__file__", None) for m in list(sys.modules.values())]
+    files = {Path(f).resolve() for f in files if f and os.path.isabs(f)}   # torch's op namespaces name relative files
+    outside = sorted(str(f) for f in files if f.is_relative_to(REPO) and str(f) not in keyed)
+    if outside:
+        raise RuntimeError(f"the build loaded repository files its entry is not keyed on: {outside}")
+
+
+def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+    """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+    ``sources`` (default: `default_sources`); the build fails if it loads a repository module outside them. The builder
+    runs in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory."""
     module, function = builder.split(":")
     if ROOT is None:
         return getattr(importlib.import_module(module), function)(*args)
+    sources = default_sources() if sources is None else list(sources)
+    key = hashlib.sha256("\0".join([source_key() if sources == default_sources() else build_key(sources, Path(REPO.anchor)), builder,
+                                     json.dumps(args)]).encode()).hexdigest()
     folder = ROOT / "disk_cache"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / f"{name}-{key}.bin"
@@ -77,17 +97,21 @@ def payload(name: str, key: str, builder: str, args: tuple = ()) -> memoryview |
         if body is None:
             fd, temp = tempfile.mkstemp(dir=folder)
             os.close(fd)
+            keyed = Path(f"{temp}.sources")
+            keyed.write_text(json.dumps([str(p.resolve()) for p in sources]))
             python_path = os.pathsep.join([str(REPO), *filter(None, [os.environ.get("PYTHONPATH")])])
             try:
                 done = subprocess.run([sys.executable, "-c", _BUILD, builder, json.dumps(args), temp], cwd=REPO,
                                       stderr=subprocess.PIPE, text=True,
-                                      env={**os.environ, "PYTHONPATH": python_path, "DISK_CACHE_ROOT": str(ROOT)})
+                                      env={**os.environ, "PYTHONPATH": python_path, "DISK_CACHE_ROOT": str(ROOT),
+                                           "DISK_CACHE_SOURCES": str(keyed)})
                 if done.returncode:
                     raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
                 # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
                 os.replace(temp, path)
             finally:
                 Path(temp).unlink(missing_ok=True)
+                keyed.unlink(missing_ok=True)
             body = _read(path)
             if body is None:
                 raise RuntimeError(f"the entry {path.name} does not match its checksum right after it was built")

@@ -90,7 +90,6 @@ def _sample():
 
 
 def test_deepcopy_equals_the_standard_deepcopy_in_values_and_sharing():
-    import copy
     original = _sample()
     ours, theirs = cached.deepcopy(original), copy.deepcopy(original)
     _walk_alike(original, ours, theirs, {})
@@ -100,8 +99,6 @@ def test_deepcopy_equals_the_standard_deepcopy_in_values_and_sharing():
 
 
 def test_deepcopy_of_a_derivation_equals_the_standard_deepcopy():
-    import copy
-
     from tensor_engine import ADAM, derive_for
     from tensor_engine.model_zoo.models import deep_transformer
     derivation = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))

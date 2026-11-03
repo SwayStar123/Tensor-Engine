@@ -1,14 +1,9 @@
 # Done
-- **Suite speed 2 (2026-11-03, task 52).** Shifted-equivalent desiderata split once per group, exactly (LoRA derive
-  147 to 9 CPU-s; Lean checker `shiftedOk`); the rulecheck corpus built once per run on every core (the three corpus
-  tests 655 to 127 s); `formalization_map --write` 100+ min to 45 s; reduced frontier replicas for task PRs
-  (`--replicas reduced`); the attention-mask statistics on one batched block of 10k hashed seeds at z = 5.2 (findings
-  2026-11-02); the GPU-harness smoke bounded by its CPU, not wall time. Against master: full suite 1:05:37 to 36:32,
-  fast tier 15:48 to 11:36, 4 shards at most 10:08.
-- **Suite speed (2026-11-02, task 52).** Quiet 4-core VM, `-n 4`, against master: fast tier 15:28 to 12:07, full
-  suite with Lean 1:03:32 to 41:49, 4 shards at most 14:35; engine output byte-identical. The rulecheck attribute file
-  is six over one corpus per run (`tests/disk_cache.py`, streamed); LP, row, quadrature and rule memos within a derive;
-  shared draws and derivations within files; `tools/lean_cache.py` shares master Lean builds (`lean-cache/<commit>`).
+- **Suite speed (2026-11-03, task 52).** Engine output byte-identical; full suite 1:05 to 0:36, PR tier 15:48 to 11:36
+  on 4 cores. Shifted-equivalent desiderata split once per group (Lean `shiftedOk`); the rulecheck corpus built once
+  per run on every core (`tests/disk_cache.py`); LP, row, quadrature and rule memos within a derive;
+  `formalization_map --write` 100+ min to 45 s; `--replicas reduced` for task PRs; the attention-mask statistics
+  recalibrated (findings 2026-11-02); `tools/lean_cache.py` shares master Lean builds.
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;

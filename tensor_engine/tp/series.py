@@ -424,12 +424,17 @@ def _broadcast_shape(a: torch.Tensor, b: torch.Tensor) -> tuple | None:
 
 
 def _shape_kernel(reference):
-    """A Meta kernel of a binary op: the broadcast shape for operands of one dtype, ``reference`` otherwise."""
+    """A Meta kernel of a binary op: the broadcast shape for contiguous same-device, same-dtype tensors (and a unit or
+    absent integer ``alpha``), ``reference`` otherwise."""
     def kernel(a, b, **kwargs):
-        shape = None
-        if a.dtype == b.dtype:
+        alpha = kwargs.get("alpha", 1)
+        if (isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor) and a.device == b.device
+                and a.dtype == b.dtype and a.is_contiguous() and b.is_contiguous()
+                and type(alpha) is int and alpha == 1):
             shape = a.shape if a.shape == b.shape else _broadcast_shape(a, b)
-        return reference(a, b, **kwargs) if shape is None else torch.empty(shape, dtype=a.dtype, device=a.device)
+            if shape is not None:
+                return torch.empty(shape, dtype=a.dtype, device=a.device)
+        return reference(a, b, **kwargs)
     return kernel
 
 
@@ -452,11 +457,8 @@ def _register_shape_kernels() -> "torch.library.Library":
 
 @contextlib.contextmanager
 def _fast_zero_tangents():
-    """Forward-mode AD pads a missing tangent with an efficient zero tensor, whose add / mul take the result's shape
-    from the Meta kernel: torch's Python reference kernel there costs most of a nested JVP. Meanwhile a shape-only
-    kernel serves equal dtypes (a zero tensor reads only the shape and dtype, so values are unchanged). The override
-    is process-global while active (registered by the outermost use only), so no other thread may run torch ops
-    meanwhile."""
+    """Forward-mode AD pads a missing tangent with a zero tensor: a shape-only Meta add / mul kernel replaces torch's
+    slow Python one where it is equivalent. Process-global while active, so no other thread may run torch ops."""
     if _FAST_ZERO["depth"] == 0:
         _FAST_ZERO["library"] = _register_shape_kernels()
     _FAST_ZERO["depth"] += 1
@@ -534,7 +536,8 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         gap = min_gap * Fraction(divisor, scale)
         powers = [int(-delta / gap) for delta, *_ in corrections]
         for power, (delta, *_) in zip(powers, corrections):
-            assert power * gap == -delta, f"the gap {gap} does not divide the correction order {delta}"
+            if power * gap != -delta:
+                raise ValueError(f"the gap {gap} does not divide the correction order {delta}")
         budget = max_degree = int(window / gap)
         varying = {i for _, i, *_ in corrections}
         if all(degrees[i] is not None and degrees[i] > 0 for i in varying):

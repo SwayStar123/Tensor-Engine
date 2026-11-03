@@ -65,7 +65,7 @@ import numpy as np
 import pytest
 from scipy.stats import norm
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, derive_for
 from tensor_engine.primitives import contract, softmax
 from tensor_engine.validate import measure_signals, measure_signals_batched
 from tests import step_constants_cases
@@ -140,7 +140,7 @@ def _passes(case, data, seeds):
     graph = _attention_graph(**keywords)
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     signals = measure_signals_batched(graph, ADAM, base, {}, batch=4, seq=seq, seeds=seeds, data=data,
-                                      derivation=derivation, rules=parameterize(derivation, ADAM))
+                                      derivation=derivation)
     return {name: values[0] for name, values in signals.items() if values}
 
 
@@ -353,17 +353,6 @@ def test_the_prediction_cache_equals_a_fresh_computation_keys_every_input_and_ig
         assert patched_run != reference and cached() == patched_run and len(calls) == 1      # computed, not read
     calls.clear()
     assert cached() == reference and not calls                   # nothing patched was written
-
-
-def test_measured_signals_with_shared_rules_equal_those_with_their_own():
-    graph = _attention_graph(mask="none")
-    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    shared = parameterize(derivation, ADAM)
-    for seed in range(3):
-        kwargs = dict(batch=4, seq=4, seed=seed, data=SKEWED_TARGETS, derivation=derivation)
-        own = measure_signals(graph, ADAM, ATTENTION_BASE, {}, **kwargs)
-        reused = measure_signals(graph, ADAM, ATTENTION_BASE, {}, rules=shared, **kwargs)
-        assert _same(list(own.values()), list(reused.values()))
 
 
 def test_the_jackknife_of_a_mean_is_the_mean_and_its_batch_means_standard_error():

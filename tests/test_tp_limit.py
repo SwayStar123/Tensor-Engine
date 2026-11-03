@@ -58,6 +58,54 @@ def test_fast_zero_tangents_keeps_values_shapes_and_the_reference_kernel():
     assert [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")] == tables
 
 
+def _meta_outcome(op, a, b, **kwargs):
+    try:
+        out = op(a, b, **kwargs)
+    except (RuntimeError, ValueError) as error:
+        return "error", type(error), str(error).splitlines()[0]
+    return out.device, tuple(out.shape), out.stride(), out.dtype
+
+
+def _meta_cases():
+    f32, i64 = torch.float32, torch.int64
+    meta = lambda *shape, dtype=f32: torch.empty(*shape, dtype=dtype, device="meta")     # noqa: E731
+    transposed = meta(4, 3).t()
+    cpu_scalar = torch.tensor(2.0)
+    return {
+        "cpu scalar + meta": (cpu_scalar, meta(3, 4), {}),
+        "meta + cpu scalar": (meta(3, 4), cpu_scalar, {}),
+        "transposed": (transposed, transposed, {}),
+        "transposed + contiguous": (transposed, meta(3, 4), {}),
+        "alpha 2": (meta(3), meta(3), {"alpha": 2}),
+        "alpha 2.5 on ints": (meta(3, dtype=i64), meta(3, dtype=i64), {"alpha": 2.5}),
+        "int alpha on ints": (meta(3, dtype=i64), meta(3, dtype=i64), {"alpha": 2}),
+        "int alpha on floats": (meta(3), meta(3), {"alpha": 2}),
+        "float alpha on floats": (meta(3), meta(3), {"alpha": 0.5}),
+        "float alpha 1.0 on ints": (meta(3, dtype=i64), meta(3, dtype=i64), {"alpha": 1.0}),
+        "broadcast": (meta(5, 1), meta(1, 7), {}),
+        "broadcast scalar": (meta(5, 7), meta(()), {}),
+    }
+
+
+@pytest.mark.parametrize("op, name", [(op, name) for op in (torch.add, torch.mul) for name, (*_, kwargs) in
+                                      _meta_cases().items() if op is torch.add or not kwargs])
+def test_fast_zero_tangents_meta_kernels_match_the_reference_in_device_stride_and_errors(op, name):
+    """`series._fast_zero_tangents`: the shape-only Meta kernel is taken only where it equals the reference kernel."""
+    from tensor_engine.tp.series import _fast_zero_tangents
+    a, b, kwargs = _meta_cases()[name]
+    expected = _meta_outcome(op, a, b, **kwargs)
+    with _fast_zero_tangents():
+        assert _meta_outcome(op, a, b, **kwargs) == expected
+
+
+def test_fast_zero_tangents_mul_by_a_python_scalar_matches_the_reference():
+    from tensor_engine.tp.series import _fast_zero_tangents
+    a = torch.empty(4, 3, device="meta").t()
+    ref = [(out.device, out.stride(), out.dtype) for out in (a * 2.0, 2.0 * a, a + 1.5)]
+    with _fast_zero_tangents():
+        assert [(out.device, out.stride(), out.dtype) for out in (a * 2.0, 2.0 * a, a + 1.5)] == ref
+
+
 def test_nested_fast_zero_tangents_keep_the_outer_registration_until_it_exits():
     from tensor_engine.tp.series import _fast_zero_tangents
 

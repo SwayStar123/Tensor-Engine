@@ -137,8 +137,8 @@ def dot(form: dict[int, Fraction], point: Sequence[Fraction]) -> Fraction:
 
 
 def violated(rows: Sequence[Row], point: Sequence[Fraction]):
-    """The indices of the rows ``point`` violates (``dot(form, point) > bound``), in order: exactly, in integers over
-    the point's common denominator (a Fraction per row built and compared was most of the time)."""
+    """The indices of the rows ``point`` violates (``dot(form, point) > bound``), in order, exactly in integers over
+    the point's common denominator."""
     common = lcm(*(p.denominator for p in point))
     scaled = [p.numerator * (common // p.denominator) for p in point]
     for r, (form, bound) in enumerate(rows):

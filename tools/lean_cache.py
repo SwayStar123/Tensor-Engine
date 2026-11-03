@@ -1,14 +1,16 @@
-"""Share the Lean build outputs (`formal/.lake/build`) between machines through `lean-cache/<commit>` branches.
+"""Share the Lean build outputs (`formal/.lake/build`) between machines through `lean-cache/<platform>/<commit>` branches.
 
     python tools/lean_cache.py fetch      # Mathlib cache, then the build of the nearest cached ancestor of HEAD
-    python tools/lean_cache.py publish    # after `lake build` at a master commit: push it as `lean-cache/<commit>`
+    python tools/lean_cache.py publish    # after `lake build` at a master commit: push it as `lean-cache/<platform>/<commit>`
 
-Sound because Lake rebuilds from its traces (source, import and toolchain hashes), never from file times.
+Sound because Lake rebuilds from its traces (source, import and toolchain hashes), never from file times. The platform
+is in the branch name because native objects (the `primcheck*` executables) are only trusted on their own platform.
 """
 from __future__ import annotations
 
 import argparse
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -19,13 +21,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
 BUILD = FORMAL / ".lake" / "build"
-PREFIX = "lean-cache/"
+PREFIX = f"lean-cache/{platform.system().lower()}-{platform.machine().lower()}/"
+LAKE_NEEDS_BUILD = 3        # exit code of `lake build --no-build` when something would be built
 TARGETS = tomllib.loads((FORMAL / "lakefile.toml").read_text())["defaultTargets"]
 
 
 def git(*args: str, env: dict | None = None) -> str:
-    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True,
-                          env=None if env is None else {**os.environ, **env}).stdout.strip()
+    done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True,
+                          env=None if env is None else {**os.environ, **env})
+    if done.returncode:
+        raise SystemExit(f"`git {' '.join(args)}` failed ({done.returncode}):\n{done.stderr.strip()}")
+    return done.stdout.strip()
 
 
 def lake(*args: str, **kwargs) -> subprocess.CompletedProcess:
@@ -78,25 +84,35 @@ def fetch(remote: str) -> None:
     if commit is None:
         print("no published build is an ancestor of HEAD: `lake build` builds the project from scratch")
         return
-    git("fetch", "--depth=1", remote, f"refs/heads/{PREFIX}{commit}:refs/remotes/{remote}/{PREFIX}{commit}")
-    staging = BUILD.with_name("build.restoring")      # a failed extraction leaves the old build in place
+    ref = f"refs/remotes/{remote}/{PREFIX}{commit}"
+    git("fetch", remote, f"refs/heads/{PREFIX}{commit}:{ref}")
+    staging = BUILD.with_name("build.restoring")
+    old = BUILD.with_name("build.old")
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
-    archive = subprocess.Popen(["git", "archive", f"refs/remotes/{remote}/{PREFIX}{commit}"], cwd=ROOT,
-                               stdout=subprocess.PIPE)
-    subprocess.run(["tar", "-x", "-C", str(staging)], stdin=archive.stdout, check=True)
-    if archive.wait():
-        raise SystemExit("git archive failed")
-    shutil.rmtree(BUILD, ignore_errors=True)
-    staging.rename(BUILD)
+    try:
+        archive = subprocess.Popen(["git", "archive", ref], cwd=ROOT, stdout=subprocess.PIPE)
+        tar = subprocess.run(["tar", "-x", "-C", str(staging)], stdin=archive.stdout)
+        if archive.wait() or tar.returncode:
+            raise SystemExit(f"extracting {ref} failed: the old build is unchanged")
+        shutil.rmtree(old, ignore_errors=True)
+        if BUILD.exists():
+            BUILD.rename(old)
+        staging.rename(BUILD)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    shutil.rmtree(old, ignore_errors=True)
     print(f"restored the build of {commit[:12]} ({git('rev-list', '--count', f'{commit}..HEAD')} commits behind HEAD)")
 
 
 def publish(remote: str) -> None:
     if git("status", "--porcelain", "--", "formal"):
         raise SystemExit("formal/ has uncommitted changes: commit them, rebuild, then publish")
-    if lake("build", "--no-build", *TARGETS, capture_output=True).returncode:
+    check = lake("build", "--no-build", *TARGETS, capture_output=True, text=True)
+    if check.returncode == LAKE_NEEDS_BUILD:
         raise SystemExit(f"the build is not up to date: run `lake build {' '.join(TARGETS)}` in formal/ first")
+    if check.returncode:
+        raise SystemExit(f"`lake build --no-build` failed ({check.returncode}):\n{check.stdout}{check.stderr}")
     head = git("rev-parse", "HEAD")
     git("fetch", remote, "master")
     if subprocess.run(["git", "merge-base", "--is-ancestor", head, "FETCH_HEAD"], cwd=ROOT).returncode:
@@ -107,7 +123,7 @@ def publish(remote: str) -> None:
         print("WARNING: no earlier published build is an ancestor of HEAD: this publish uploads the full build "
               "(~268 MB)", file=sys.stderr)
     else:       # parent: the push then sends only the artifacts the base build lacks
-        git("fetch", "--depth=1", remote, f"refs/heads/{PREFIX}{base}:refs/remotes/{remote}/{PREFIX}{base}")
+        git("fetch", remote, f"refs/heads/{PREFIX}{base}:refs/remotes/{remote}/{PREFIX}{base}")
         parents = ["-p", f"refs/remotes/{remote}/{PREFIX}{base}"]
     with tempfile.TemporaryDirectory() as tmp:
         index = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}

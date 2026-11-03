@@ -2502,6 +2502,7 @@ def _corpus_task(graphs, builtin: bool, lo: int, hi: int):
         out = io.BytesIO()
         _SourcePickler(out, sources, lo * TASK_NUMBERS).dump(calls[start:start + CALLS_PER_CHUNK])
         chunks.append(out.getvalue())
+    disk_cache.check_keyed()
     return queries, failed, arms, rule_arms, chunks
 
 
@@ -2567,8 +2568,7 @@ def _split_corpus_payloads(body):
 @cache
 def _attribute_corpus_payloads():
     """The corpus' summary pickle and call chunks, built once per run (`tests.disk_cache`)."""
-    return _split_corpus_payloads(disk_cache.payload("corpus", disk_cache.source_key(),
-                                                     f"{__name__}:_build_corpus_payloads"))
+    return _split_corpus_payloads(disk_cache.payload("corpus", f"{__name__}:_build_corpus_payloads"))
 
 
 def _loaded(payload):
@@ -2773,7 +2773,7 @@ def _build_witness_payload() -> bytes:
 
 @cache
 def _attribute_witness_payload():
-    return disk_cache.payload("witnesses", disk_cache.source_key(), f"{__name__}:_build_witness_payload")
+    return disk_cache.payload("witnesses", f"{__name__}:_build_witness_payload")
 
 
 def _attribute_encoding_witnesses():
@@ -3006,9 +3006,14 @@ def test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_at
 def test_supplemental_calls_are_built_independently():
     first_candidates, first = _attribute_supplemental_calls()
     second_candidates, second = _attribute_supplemental_calls()
-    assert first[0][2] is not second[0][2] and len(first) == len(second)
-    first_candidates[0][1].attrs["probe"] = Mono()
-    assert "probe" not in second_candidates[0][1].attrs
+    assert len(first) == len(second) > 0 and len(first_candidates) == len(second_candidates)
+    first_ops = {id(op) for _, op in first_candidates}
+    second_ops = {id(op) for _, op in second_candidates}
+    assert not first_ops & second_ops
+    assert {id(args[2]) for args in first} <= first_ops and {id(args[2]) for args in second} <= second_ops
+    for _, op in first_candidates:
+        op.attrs["probe"] = Mono()
+    assert not any("probe" in op.attrs for _, op in second_candidates)
 
 
 def test_serialization_caches_equal_fresh_formatting():

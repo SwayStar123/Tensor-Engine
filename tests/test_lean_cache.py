@@ -1,4 +1,5 @@
 """`tools/lean_cache.py` against throwaway repositories and a local bare remote; `lake` itself is replaced."""
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
@@ -69,9 +70,10 @@ def write_build(repo: Path, files: dict[str, str]) -> None:
         (build / path).write_text(text)
 
 
-def published(remote: Path) -> list[str]:
-    return [line.split("/", 1)[1] for line in run(remote, "for-each-ref", "--format=%(refname:short)",
-                                                  "refs/heads/lean-cache").splitlines()]
+def published(remote: Path, prefix: str | None = None) -> list[str]:
+    prefix = prefix or lean_cache.PREFIX
+    return [line.removeprefix(prefix) for line in run(remote, "for-each-ref", "--format=%(refname:short)",
+                                                      f"refs/heads/{prefix}").splitlines()]
 
 
 def test_targets_are_the_lakefiles_default_targets():
@@ -110,7 +112,7 @@ def test_publish_pushes_the_build_without_setup_files_chained_to_the_previous_bu
     lean_cache.publish("origin")
     assert "WARNING" in capsys.readouterr().err                 # no base: a full upload
     assert published(remote) == [head]
-    branch = f"refs/heads/lean-cache/{head}"
+    branch = f"refs/heads/{lean_cache.PREFIX}{head}"
     assert run(remote, "ls-tree", "-r", "--name-only", branch).splitlines() == ["b.ilean", "x/a.olean"]
     assert run(remote, "rev-list", "--parents", "-n", "1", branch).split()[1:] == []
     assert lake_calls[0][:2] == ("build", "--no-build") and lake_calls[0][2:] == tuple(lean_cache.TARGETS)
@@ -121,7 +123,7 @@ def test_publish_pushes_the_build_without_setup_files_chained_to_the_previous_bu
     lean_cache.publish("origin")
     assert "WARNING" not in capsys.readouterr().err
     assert sorted(published(remote)) == sorted([head, newer])
-    chained = f"refs/heads/lean-cache/{newer}"
+    chained = f"refs/heads/{lean_cache.PREFIX}{newer}"
     assert run(remote, "rev-parse", f"{chained}^") == run(remote, "rev-parse", branch)
     assert run(remote, "show", f"{chained}:b.ilean") == "3"
     assert run(remote, "show", f"{chained}:x/a.olean") == "1"
@@ -196,3 +198,72 @@ def test_fetch_stops_when_the_clone_cannot_be_deepened(project, tmp_path, monkey
     monkeypatch.setattr(lean_cache, "git", no_deepening)
     with pytest.raises(SystemExit, match="cannot deepen"):
         lean_cache.fetch("origin")
+
+
+def test_publish_refuses_a_stale_build_and_pushes_nothing(project, monkeypatch):
+    repo, remote, _ = project
+    monkeypatch.setattr(lean_cache, "lake", lambda *a, **k: subprocess.CompletedProcess(a, lean_cache.LAKE_NEEDS_BUILD))
+    with pytest.raises(SystemExit, match="not up to date"):
+        lean_cache.publish("origin")
+    assert published(remote) == []
+
+
+def test_publish_reports_other_lake_failures_with_their_output(project, monkeypatch):
+    repo, remote, _ = project
+    monkeypatch.setattr(lean_cache, "lake", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "no toolchain"))
+    with pytest.raises(SystemExit, match="failed \\(1\\)[\\s\\S]*no toolchain"):
+        lean_cache.publish("origin")
+    assert published(remote) == []
+
+
+def test_git_failures_report_the_command_and_its_stderr(project):
+    with pytest.raises(SystemExit, match=r"git rev-parse --verify nonexistent` failed[\s\S]*Needed a single revision"):
+        lean_cache.git("rev-parse", "--verify", "nonexistent")
+
+
+def test_fetching_the_cache_does_not_make_a_full_clone_shallow(project):
+    repo, remote, (_, older, _) = project
+    write_build(repo, {"x/a.olean": "1"})
+    run(repo, "checkout", "-q", older)
+    lean_cache.publish("origin")
+    run(repo, "checkout", "-q", "master")
+    lean_cache.fetch("origin")
+    assert run(repo, "rev-parse", "--is-shallow-repository") == "false"
+    lean_cache.fetch("origin")                                  # a second lookup still takes the complete-history path
+    assert run(repo, "rev-parse", "--is-shallow-repository") == "false"
+
+
+def test_a_failing_extraction_keeps_the_old_build_and_leaves_no_staging_dir(project, monkeypatch):
+    repo, _, (_, older, _) = project
+    write_build(repo, {"x/a.olean": "1"})
+    run(repo, "checkout", "-q", older)
+    lean_cache.publish("origin")
+    run(repo, "checkout", "-q", "master")
+    shutil.rmtree(repo / "formal" / ".lake" / "build")
+    write_build(repo, {"old": "keep"})
+    real = subprocess.run
+
+    def failing_tar(args, *a, **k):
+        return subprocess.CompletedProcess(args, 2) if args[0] == "tar" else real(args, *a, **k)
+
+    monkeypatch.setattr(subprocess, "run", failing_tar)
+    with pytest.raises(SystemExit, match="old build is unchanged"):
+        lean_cache.fetch("origin")
+    build = repo / "formal" / ".lake" / "build"
+    assert (build / "old").read_text() == "keep" and not (build / "x").exists()
+    assert not build.with_name("build.restoring").exists() and not build.with_name("build.old").exists()
+
+
+def test_a_build_published_for_another_platform_is_not_restored(project, monkeypatch, capsys):
+    repo, remote, (_, older, _) = project
+    write_build(repo, {"x/a.olean": "1"})
+    run(repo, "checkout", "-q", older)
+    monkeypatch.setattr(lean_cache, "PREFIX", "lean-cache/other-arch/")
+    lean_cache.publish("origin")
+    run(repo, "checkout", "-q", "master")
+    shutil.rmtree(repo / "formal" / ".lake" / "build")
+    monkeypatch.setattr(lean_cache, "PREFIX", "lean-cache/this-arch/")
+    lean_cache.fetch("origin")
+    assert published(remote, "lean-cache/other-arch/") == [older]
+    assert not (repo / "formal" / ".lake" / "build" / "x").exists()
+    assert "from scratch" in capsys.readouterr().out

@@ -457,13 +457,12 @@ input):
 
 ```bash
 python tools/lean_cache.py fetch      # once per VM / checkout (Mathlib cache + project build)
-python tools/lean_cache.py publish    # after a full `lake build` of a master commit: share it as lean-cache/<commit>
+python tools/lean_cache.py publish    # after a full `lake build` of a master commit: share it as lean-cache/<platform>/<commit>
 ```
 
-Published builds are commits on branches `lean-cache/<commit>` of `origin`, for master commits only, chained to the
-previous published build so a publish uploads only changed artifacts (a full build packs to 268 MB; train 5a's 372
-rebuilt modules added 57 MB). Cloud sessions can create them but not delete them; prune
-old ones from a local checkout.
+Published builds are commits on branches `lean-cache/<platform>/<commit>` of `origin`, for master commits only, each
+chained to the previous one so a publish uploads only changed artifacts; a build is restored only on its own platform.
+Cloud sessions cannot delete branches: prune old ones from a local checkout.
 
 After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.
