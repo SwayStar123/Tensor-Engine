@@ -73,7 +73,7 @@ from .exponents import ONE, Mono
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE,
                      identity_root, node_argument, op_key, size_read)
 from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor
-from .init_law import InitLaw, matrices, orthogonal_, stated, uniform_
+from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
@@ -506,7 +506,8 @@ def _singleton_placements(blocks, extents: Sequence[int], stored: Sequence[int],
 class Traced:
     graph: Graph
     bases: dict[str, float]                  # base value of each width-like axis
-    base_init: dict[str, tuple[str, float]] = field(default_factory=dict)   # name -> ("const"|"normal", value)
+    # name -> ("const", value) | ("normal", std) | ("rescaled", rms) (`init_law.base_law`)
+    base_init: dict[str, tuple[str, float]] = field(default_factory=dict)
     multiplier_names: list[str] = field(default_factory=list)
     free_modules: list[str] = field(default_factory=list)
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
@@ -702,31 +703,39 @@ class Traced:
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
               init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:
-        """Re-initialise fresh parameters with the scaled base-model init, random ones drawn from ``init_law``; returns
-        what the law's limits and the derived constants assume of it (`init_law.stated`).
+        """Re-initialise fresh parameters with the scaled base-model init, zero-mean random ones drawn from
+        ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants and the plan
+        assume (`init_law.stated`, `init_law.plan_stated`).
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
         frozen parameters are still initialised.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
-        for name, kind, value in self.init_plan(model, rules, scale, init_law):
+        plan = self.init_plan(model, rules, scale, init_law)
+        for name, kind, value in plan:
             p = params[name]
             if kind == "zero":
                 p.zero_()
             elif kind == "const":
                 p.fill_(value)
+            elif kind == "rescaled":
+                own = rms(p)
+                if own == 0:
+                    raise ValueError(f"{name}: its base init is kept and rescaled, but the module's tensor is zero")
+                p.mul_(value / own)
             elif kind == "orthogonal":
                 orthogonal_(p, *value)
             elif kind == "uniform":
                 uniform_(p, value)
             else:
                 p.normal_(0.0, value)
-        return stated(init_law, self.graph)
+        return stated(init_law, self.graph) + plan_stated(plan)
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
-        ones carry (std, members, rows) (`init_law.orthogonal_`), ``uniform`` ones the std (`init_law.uniform_`).
+        ones carry (std, members, rows) (`init_law.orthogonal_`), ``uniform`` ones the std (`init_law.uniform_`),
+        ``rescaled`` ones the RMS the module's own tensor is scaled to.
         ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
         built, ratios = self._check_built_at(model, scale, frozenset(self._axes(rules, ("init_std",))))
@@ -838,14 +847,15 @@ class Traced:
 
 
 @contextlib.contextmanager
-def _fixed_rng():
-    """Torch's CPU and CUDA RNGs seeded with 0 inside, the caller's state restored after (no other library's RNG)."""
+def _fixed_rng(seed: int):
+    """Torch's CPU and CUDA RNGs seeded with ``seed`` inside, the caller's state restored after (no other library's
+    RNG)."""
     with torch.random.fork_rng(devices=list(range(torch.cuda.device_count()))):
-        torch.manual_seed(0)
+        torch.manual_seed(seed)
         yield
 
 
-@_fixed_rng()
+@_fixed_rng(0)
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
@@ -877,7 +887,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
 
     The trace runs under `_fixed_rng`: each parameter's base init std (the user's base constant) is the sample std of
-    one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process.
+    one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process. The base build is redrawn under
+    seed 1 to classify each parameter's init (`init_law.base_law`).
 
     Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
     declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
@@ -947,8 +958,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             record = _record(gm, inputs)
         records.append(record)
         exact_records.append(_exact_record(gm, inputs))
+    with _fixed_rng(1):
+        redraw = dict(call(base).named_parameters(remove_duplicate=False))
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, dict(stacks or {}),
-                       _rotary_candidates(gms, models, exact_records), pretrained)
+                       _rotary_candidates(gms, models, exact_records), redraw, pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
     if probe_loss is not None:
@@ -2460,7 +2473,7 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
 
 
 class _Builder:
-    def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, rotary,
+    def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, rotary, redraw,
                  pretrained=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
         self.rotary = rotary                 # add -> its rope reading (`_rotary_candidates`)
@@ -2470,6 +2483,7 @@ class _Builder:
         self.rotary_inner = {name: [add for add, match in self.rotary.items() if name in match["read"]]
                              for name in inner}
         self.exact_records = exact_records     # float64 values, for the fixed tables the graph stores
+        self.redraw = redraw                   # parameter -> its value in the base build under another seed
         self.pretrained = pretrained
         self.unit_batch = False                    # an input's example has batch extent 1 (Dynamo erases it)
         self.axis_ratios = [v[1] / v[0] for v in axes.values()]
@@ -2757,11 +2771,11 @@ class _Builder:
     def record_param(self, name: str, p: torch.Tensor) -> None:
         if name in self.traced.base_init:
             return
-        flat = p.detach().flatten()
-        if flat.numel() == 0 or torch.all(flat == flat[0]):
-            self.traced.base_init[name] = ("const", float(flat[0]) if flat.numel() else 0.0)
-        else:
-            self.traced.base_init[name] = ("normal", float(flat.std()))
+        r = self.redraw.get(name)
+        if r is None or r.shape != p.shape:
+            found = "no such parameter" if r is None else f"shape {tuple(r.shape)}, not {tuple(p.shape)}"
+            raise FrontendError(f"{name}: the base build under another seed has {found}: the build is not reproducible")
+        self.traced.base_init[name] = base_law(p, r)
 
     def parameter_use(self, tensor: Tensor, value: Value) -> Tensor:
         op = tensor.producer

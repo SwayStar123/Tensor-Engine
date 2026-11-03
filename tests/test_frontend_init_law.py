@@ -1,0 +1,152 @@
+"""A traced parameter's base init law (`init_law.base_law`, two seeded builds): zero-mean draws are redrawn from the init
+law, deterministic tables and nonzero means are kept and rescaled to the rule's RMS (`Traced.init_`, codegen)."""
+import itertools
+
+import pytest
+import torch
+from scipy.stats import f
+from torch import nn
+
+from tensor_engine import ADAM, derive, parameterize
+from tensor_engine.codegen import generate
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import trace
+from tensor_engine.init_law import ZERO_MEAN_ALPHA, base_law, rms
+
+KEPT = ("log_bias", "slopes", "shift")
+
+
+class Tables(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.lin = nn.Linear(width, width)
+        self.log_bias = nn.Parameter(torch.log(torch.arange(1, width + 1, dtype=torch.float32)))
+        self.slopes = nn.Parameter(2.0 ** (-8.0 * torch.arange(1, width + 1) / width))     # ALiBi-style
+        self.shift = nn.Parameter(0.5 + 0.1 * torch.randn(width))                         # random, nonzero mean
+
+    def forward(self, x):
+        return (self.lin(x) + self.log_bias) * self.slopes + self.shift
+
+
+def example(model):
+    return (torch.randn(4, model.lin.in_features),)
+
+
+@pytest.fixture(scope="module")
+def setup():
+    traced = trace(Tables, example, (16, 32), {"x": "BF"})
+    return traced, parameterize(derive(traced.graph), ADAM)
+
+
+def base_model():
+    torch.manual_seed(0)          # the trace's base build is its first seed-0 draw
+    return Tables(16)
+
+
+def test_tables_and_nonzero_means_are_kept_draws_redrawn(setup):
+    traced, _ = setup
+    assert {name: kind for name, (kind, _) in traced.base_init.items()} == {
+        "lin.weight": "normal", "lin.bias": "normal", "log_bias": "rescaled", "slopes": "rescaled", "shift": "rescaled"}
+    base = base_model()
+    for name in KEPT:
+        assert traced.base_init[name][1] == rms(getattr(base, name))
+
+
+def test_init_keeps_the_module_tensor_at_base_scale(setup):
+    traced, rules = setup
+    model, base = base_model(), base_model()
+    stated = traced.init_(model, rules, {"width": 16})
+    for name in KEPT:
+        assert torch.equal(getattr(model, name), getattr(base, name)), name
+    assert float(model.shift.mean()) == pytest.approx(0.5, abs=0.1)
+    assert not torch.equal(model.lin.weight, base.lin.weight)       # redrawn
+    kept = next(s for s in stated if s.name == "module init kept")
+    redrawn = next(s for s in stated if s.name == "module init redrawn")
+    assert kept.statement.startswith("log_bias, shift, slopes: ")
+    assert redrawn.statement.startswith("lin.bias, lin.weight: ")
+
+
+def test_init_rescales_the_module_tensor_to_the_rules_rms(setup):
+    traced, rules = setup
+    model = Tables(64)
+    built = {name: getattr(model, name).detach().clone() for name in KEPT}
+    traced.init_(model, rules, {"width": 64})
+    ratios = traced.ratios({"width": 64})
+    for name in KEPT:
+        p = getattr(model, name)
+        target = traced.base_init[name][1] * rules[name].init_std.value(ratios)
+        assert rms(p) == pytest.approx(target, rel=1e-6), name
+        assert torch.equal(p, built[name] * (target / rms(built[name]))), name
+
+
+def test_codegen_runtime_matches_init(setup):
+    traced, rules = setup
+    model = Tables(64)
+    code = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, numeric_scales=derive(traced.graph).numeric_scales,
+                    base_betas=(0.9, 0.99))
+    assert {name for name, kind, _ in code.init if kind == "rescaled"} == set(KEPT)
+    assert code.stated == traced.init_(Tables(64), rules, {"width": 64})
+    engine, generated = Tables(64), Tables(64)
+    generated.load_state_dict(engine.state_dict())
+    torch.manual_seed(1)
+    traced.init_(engine, rules, {"width": 64})
+    torch.manual_seed(1)
+    code.load()["init_"](generated)
+    for key, value in engine.state_dict().items():
+        assert torch.equal(value, generated.state_dict()[key]), key
+
+
+def test_kept_init_of_a_zero_tensor_is_refused(setup):
+    traced, rules = setup
+    model = Tables(32)
+    with torch.no_grad():
+        model.slopes.zero_()
+    with pytest.raises(ValueError, match="slopes"):
+        traced.init_(model, rules, {"width": 32})
+    code = generate(traced, Tables(32), rules, {"width": 32}, 1e-3, 1e-8,
+                    numeric_scales=derive(traced.graph).numeric_scales, base_betas=(0.9, 0.99))
+    with pytest.raises(ValueError, match="slopes"):
+        code.load()["init_"](model)
+
+
+def test_a_build_that_names_parameters_differently_per_call_is_refused():
+    calls = itertools.count()
+
+    class Renamed(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.lin = nn.Linear(width, width)
+            setattr(self, "a" if next(calls) < 2 else "b", nn.Parameter(torch.arange(1.0, width + 1)))
+
+        def forward(self, x):
+            return self.lin(x) * (self.a if hasattr(self, "a") else self.b)
+
+    with pytest.raises(FrontendError, match="not reproducible"):
+        trace(Renamed, example, (16, 32), {"x": "BF"})
+
+
+DRAWS = {
+    "gaussian": lambda shape: torch.randn(shape),
+    "kaiming uniform": lambda shape: nn.init.kaiming_uniform_(torch.empty(shape)),
+    "orthogonal": lambda shape: nn.init.orthogonal_(torch.empty(shape)),
+}
+
+
+@pytest.mark.parametrize("law", DRAWS)
+@pytest.mark.parametrize("shape", [(2, 2), (8, 8), (32, 16)])
+def test_zero_mean_draws_are_read_as_draws(law, shape):
+    torch.manual_seed(0)
+    kinds = [base_law(DRAWS[law](shape), DRAWS[law](shape))[0] for _ in range(300)]
+    assert set(kinds) == {"normal"}
+
+
+@pytest.mark.parametrize("numel", [64, 1024, 16384])
+def test_a_nonzero_mean_is_detected(numel):
+    """Power: a mean whose expected ratio 1 + 2 mu^2 exceeds the F threshold's excess four times is always detected,
+    as is torch.rand's mean 1/2."""
+    excess = f.isf(ZERO_MEAN_ALPHA, numel, numel) - 1
+    mu = (2 * excess) ** 0.5
+    torch.manual_seed(0)
+    for _ in range(100):
+        assert base_law(mu + torch.randn(numel), mu + torch.randn(numel))[0] == "rescaled"
+        assert base_law(torch.rand(numel), torch.rand(numel))[0] == "rescaled"

@@ -94,17 +94,19 @@ def min_widths_module(traced, scale: Mapping[str, float], factor: float, delta: 
                       inputs: Mapping[str, Sequence[float]] | None = None):
     """`min_widths` for a traced module (`frontend.trace`) at ``scale``: on the engine-init `GraphModel` of its graph
     with ``rules`` (and ``derivation``, for derived factors) and the base init std the trace recorded. A parameter the
-    module initialises to a non-zero constant (zero constants are the graph's `zero_init`) is not a Gaussian draw: its
-    ops are outside."""
+    module initialises to a non-zero constant (zero constants are the graph's `zero_init`) or keeps rescaled is not a
+    Gaussian draw: its ops are outside."""
     from . import roles
     from .torch_model import GraphModel, Shape
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     blocks = {stream: 1 for stream in roles.blocks(traced.graph)}    # one base block: the scale's depth sets the layers
     base_std = {name: value for name, (kind, value) in traced.base_init.items() if kind == "normal"}
-    constants = {name: f"initialised to the constant {value} by the module"
-                 for name, (kind, value) in traced.base_init.items() if kind == "const" and value != 0}
+    fixed = {name: f"initialised to the constant {value} by the module"
+             for name, (kind, value) in traced.base_init.items() if kind == "const" and value != 0}
+    fixed |= {name: "its module init is kept, rescaled (not a zero-mean draw)"
+              for name, (kind, _) in traced.base_init.items() if kind == "rescaled"}
     model = GraphModel(traced.graph, derivation, rules, Shape(base, traced.ratios(scale), blocks), base_std).double()
-    return min_widths(model, factor, delta, inputs, fixed_init=constants)
+    return min_widths(model, factor, delta, inputs, fixed_init=fixed)
 
 
 def _stated(model, inputs) -> dict[str, tuple[float, ...]]:

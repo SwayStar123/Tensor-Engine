@@ -6,12 +6,17 @@
 vector is one column) is a Haar semi-orthogonal Q times std sqrt(max(rows, cols)): entry RMS std, operator norm exactly
 std sqrt(max(rows, cols)). No derived exponent depends on the law; which constants do: findings 2026-10-23 "Orthogonal
 init changes constants, not exponents". ``stated`` says what each law's limits cover.
+
+A traced parameter's base init is classified from two seeded builds (`base_law`): drawn zero-mean ones are redrawn
+from the init law, others (deterministic tables, nonzero means) are kept and rescaled as a whole (`plan_stated`).
 """
 from __future__ import annotations
 
 from typing import Callable
 
 from .assumptions import Choice, Stated
+
+ZERO_MEAN_ALPHA = 1e-9      # per-parameter false-detection rate of `base_law`'s mean test under the Gaussian null
 
 
 class InitLaw(Choice):
@@ -96,3 +101,45 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
             "the Gaussian init only" if vectors else "")
     return (Stated("uniform init law" if law == InitLaw.UNIFORM else "orthogonal init law",
                    f"{cover}{tail}; no derived exponent depends on the law"),)
+
+
+def rms(p) -> float:
+    return float(p.detach().double().pow(2).mean().sqrt())
+
+
+def base_law(p, r) -> tuple[str, float]:
+    """``(kind, value)`` of a base init ``p`` given its draw ``r`` from an independently seeded build: "const" (all
+    entries equal), "rescaled" (its RMS: deterministic, or a nonzero mean) or "normal" (its sample std). Two independent
+    draws of a zero-mean law have E|p+r|^2 = E|p-r|^2; for Gaussian entries the ratio is F(N, N)."""
+    import torch
+    from scipy.stats import f
+
+    flat = p.detach().flatten()
+    if flat.numel() == 0 or torch.all(flat == flat[0]):
+        return "const", float(flat[0]) if flat.numel() else 0.0
+    if torch.equal(p, r):
+        return "rescaled", rms(p)
+    a, b = p.detach().double(), r.detach().double()
+    ratio = float((a + b).pow(2).sum() / (a - b).pow(2).sum())
+    if ratio > f.isf(ZERO_MEAN_ALPHA, flat.numel(), flat.numel()):
+        return "rescaled", rms(p)
+    return "normal", float(flat.std())
+
+
+def plan_stated(plan) -> tuple[Stated, ...]:
+    """What an init plan (`frontend.Traced.init_plan`) assumes of the module's own init, per kind of parameter."""
+    def names(kinds):
+        return ", ".join(sorted(name for name, kind, _ in plan if kind in kinds))
+
+    kept, redrawn = names({"rescaled"}), names({"normal", "uniform", "orthogonal"})
+    return tuple(
+        Stated(name, f"{params}: {statement}") for name, params, statement in (
+            ("module init kept", kept,
+             "the base init is not a zero-mean random draw (deterministic, or a mean the two-seed test detects): the "
+             "module's own tensor is kept, rescaled as a whole to the rule's RMS; the engine's init claims (zero-mean "
+             "i.i.d. entries) do not cover it"),
+            ("module init redrawn", redrawn,
+             f"read as zero-mean random draws by the two-seed test (F test at {ZERO_MEAN_ALPHA:g}, Gaussian null); "
+             "redrawn from the init law at the rule's std, so dependence between the module's entries (e.g. torch's "
+             "orthogonal_) is not kept"))
+        if params)
