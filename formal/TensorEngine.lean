@@ -83,3 +83,4 @@ import TensorEngine.Axioms.CLT
 import TensorEngine.Axioms.BlockDepthTwo
 import TensorEngine.Axioms.Vardim
 import TensorEngine.Axioms.LrTransfer
+import TensorEngine.Axioms.VardimPoincare
