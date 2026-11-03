@@ -23,15 +23,26 @@ TOLI = rat(TOL)
 F_ = Fraction
 CENTRE = dy.P - 32  # box centres are multiples of 2^-32
 
-# Quadrature half-width budgets (untrusted: the gates decide): of q, β, α, χ (for K); of C̃, ∫qInt, D̃; of F̃, ϱ̃, S̃₁₁, τ̃,
-# ε̃; of k̃₀, k̃_h, m̃_B, m̃_N, ∫G; of f̃₂. SENS_* bound, per output, the derivative terms' quadrature half-width
-# Σ_i |δ_i|·width(S_ik)/2.
-BUDGET_BASE = Fraction(1, 200000)
-BUDGET_COL1 = (Fraction(1, 5000),) * 3
-BUDGET_ROW = (Fraction(1, 4000),) * 5
-BUDGET_COL2 = (Fraction(1, 400),) * 5
-BUDGET_FIN = (Fraction(1, 250),)
-SENS_ROW, SENS_COL2, SENS_FIN = Fraction(1, 2000), Fraction(1, 1000), Fraction(1, 250)
+BUDGET_BASE = Fraction(1, 200000)  # quadrature half-width of q, β, α, χ (for K)
+
+
+class Budgets(NamedTuple):
+    """Quadrature half-width budgets of one check (untrusted: the gates decide): of C̃, ∫qInt, D̃ (col1), of F̃, ϱ̃,
+    S̃₁₁, τ̃, ε̃ (row), of k̃₀, k̃_h, m̃_B, m̃_N, ∫G (col2) and of f̃₂ (fin); sens_* bound per output the derivative
+    terms' quadrature half-width Σ_i |δ_i|·width(S_ik)/2."""
+    col1: Fraction
+    row: Fraction
+    sens_row: Fraction
+    col2: Fraction
+    sens_col2: Fraction
+    fin: Fraction
+    sens_fin: Fraction
+
+
+# The cheapest modelled kernel time with the output gate's margin at least 1/500, by a coordinate search in factors 2.
+BUDGETS = {"lo": Budgets(*(Fraction(1, d) for d in (5000, 8000, 4000, 800, 500, 125, 250))),
+           "hi": Budgets(*(Fraction(1, d) for d in (5000, 4000, 1000, 400, 250, 62, 62))),
+           "J": Budgets(*(Fraction(1, d) for d in (5000, 64000, 4000, 800, 500, 62, 62)))}
 
 CHECKS = {"lo": (F_(7, 5), F_(7, 5)), "hi": (F_(7, 4), F_(7, 4)), "J": (F_(1250, 979), F_(10000, 7829))}
 K_LO, K_HI = F_(7829, 10000), F_(7832, 10000)
@@ -40,7 +51,7 @@ INSET = F_(1, 15000)
 
 # Parameter layouts (program.TWO_STEP_DEFS) and the wide ones (the rest are boxed in the centre channel).
 ROW_WIDE = [2, 3, 4]  # C, Q, D of (s, q, C, Q, D)
-COL_WIDE = [3, 4, 6, 7, 8, 9, 10]  # C, Q, F, ϱ, S₁₁, τ, ε (D is unused) of (s, q, β, C, Q, D, F, ϱ, S₁₁, τ, ε)
+COL_WIDE = [6, 7, 8, 9, 10]  # F, ϱ, S₁₁, τ, ε of (s, q, β, C, Q, D, F, ϱ, S₁₁, τ, ε) (C, Q cost little boxed)
 FIN_WIDE = list(range(3, 14))  # C … m_N of (s, q, β, C, Q, D, F, ϱ, S₁₁, k₀, k_h, Q₂, m_B, m_N)
 
 
@@ -207,17 +218,16 @@ class Check(NamedTuple):
     mvs: list  # row, col2, fin
 
 
-def run_check(name: str, bs: Base, lo: Fraction, hi: Fraction, scale: Fraction = Fraction(1)) -> Check:
-    """All moments of TwoStep at s ∈ [lo, hi], in order, and the check's gates (every budget times scale)."""
-    sc = lambda budgets: [bg * scale for bg in budgets]
+def run_check(name: str, bs: Base, lo: Fraction, hi: Fraction, bg: Budgets) -> Check:
+    """All moments of TwoStep at s ∈ [lo, hi], in order, and the check's gates."""
     s = dy.of_rat(lo, hi)
     lg = ledger(bs.q)
     m = dict(s=s)
-    col1 = chan(f"{name}_col1", "innerProg", [bs.beta, s], sc(BUDGET_COL1))
+    col1 = chan(f"{name}_col1", "innerProg", [bs.beta, s], [bg.col1] * 3)
     m["C"], m["Q"], m["D"] = values(lg, *col1.total)
     m["v0"] = sigma(lg, m["C"], m["Q"])
     m["J"] = dy.mul(s, dy.add(m["C"], m["D"]))
-    row = mv(f"{name}_row", "rowProg", [s, bs.q, m["C"], m["Q"], m["D"]], ROW_WIDE, sc(BUDGET_ROW), SENS_ROW * scale)
+    row = mv(f"{name}_row", "rowProg", [s, bs.q, m["C"], m["Q"], m["D"]], ROW_WIDE, [bg.row] * 5, bg.sens_row)
     m.update(first_row_vals(lg, bs, s, m["C"], m["D"], row.total))
     m["omega"] = dy.sub(m["S11"], dy.mul(dy.sq(m["rho"]), dy.inv(bs.beta)))
     # dy.inv on a zero-containing interval is guarded by the v0, omega and beta gates (a failed gate fails the run).
@@ -225,7 +235,7 @@ def run_check(name: str, bs: Base, lo: Fraction, hi: Fraction, scale: Fraction =
     m["kappa0"] = dy.mul(dy.sub(m["tau"], dy.mul(m["C"], m["kappa1"])), lg.iq)
     m["disp2"] = dy.mul(s, dy.sub(dy.ONE, m["F"]))
     first = [s, bs.q, bs.beta, m["C"], m["Q"], m["D"], m["F"], m["rho"], m["S11"]]
-    col2 = mv(f"{name}_col2", "colProg", first + [m["tau"], m["epsE"]], COL_WIDE, sc(BUDGET_COL2), SENS_COL2 * scale)
+    col2 = mv(f"{name}_col2", "colProg", first + [m["tau"], m["epsE"]], COL_WIDE, [bg.col2] * 5, bg.sens_col2)
     m.update(second_col_vals(lg, bs, m, col2.total))
     m["kperp"] = dy.sub(m["kh"], dy.mul(dy.mul(m["C"], lg.iq), m["k0"]))
     m["v2"] = dy.sub(dy.sub(m["Q2"], dy.mul(dy.sq(m["k0"]), lg.iq)), dy.mul(dy.sq(m["kperp"]), dy.inv(m["v0"])))
@@ -233,8 +243,8 @@ def run_check(name: str, bs: Base, lo: Fraction, hi: Fraction, scale: Fraction =
     m["ell0"] = dy.sub(dy.add(dy.mul(m["mB"], dy.inv(bs.beta)), dy.mul(s, m["k0"])),
                        dy.mul(dy.mul(m["rho"], m["mN"]), dy.inv(dy.mul(bs.beta, so))))
     m["ell1"] = dy.add(dy.mul(m["mN"], dy.inv(so)), dy.mul(m["disp2"], m["kh"]))
-    fin = mv(f"{name}_fin", "finProg", first + [m["k0"], m["kh"], m["Q2"], m["mB"], m["mN"]], FIN_WIDE,
-             sc(BUDGET_FIN), SENS_FIN * scale)
+    fin = mv(f"{name}_fin", "finProg", first + [m["k0"], m["kh"], m["Q2"], m["mB"], m["mN"]], FIN_WIDE, [bg.fin],
+             bg.sens_fin)
     m["f2"] = widen(fin.total[0], f2_err(m))
     return Check(name, s, m, gates(name, bs, m), col1, [row, col2, fin])
 
@@ -267,13 +277,13 @@ ORDER = ["C", "Q", "D", "v0", "J", "F", "rho", "S11", "tau", "epsE", "omega", "k
          "Q2", "mB", "mN", "kperp", "v2", "ell0", "ell1", "f2"]
 
 
-def build(log, scale: Fraction = Fraction(1)):
+def build(log):
     bs = base()
     for k in ("q", "beta", "alpha", "chi", "K"):
         log(k, fl(getattr(bs, k)))
     kg = k_gates(bs.K)
     log("K gates", kg)
-    checks = [run_check(name, bs, lo, hi, scale) for name, (lo, hi) in CHECKS.items()]
+    checks = [run_check(name, bs, lo, hi, BUDGETS[name]) for name, (lo, hi) in CHECKS.items()]
     ok = all(kg.values())
     for ch in checks:
         log(f"check {ch.name} s = {fl(ch.s)}")

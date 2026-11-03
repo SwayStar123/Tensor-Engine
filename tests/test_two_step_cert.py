@@ -1,14 +1,16 @@
 """The two-step certificate generator (tools/order_one_cert/two_step.py) encloses the true moments: every enclosure of
 the shipped run contains the float oracle's value (tools/order_one_cert/two_step_reference.py, Gauss-Hermite
-quadrature of the integrals as defined in TwoStep.lean), at both ends of each check and the midpoint of J, and every gate passes;
-the derivative programs compute the parameter derivatives. The shipped run takes about 4 minutes."""
+quadrature of the integrals as defined in TwoStep.lean), at both ends of each check and the midpoint of J, and every
+gate passes; the forward- and reverse-mode derivative programs compute the parameter derivatives, the 4-jets the Taylor
+coefficients, and the prelude split changes no enclosure. The shipped run takes about 1.5 minutes."""
 from fractions import Fraction
 
 import pytest
 
 from tools.order_one_cert import dyadic as dy
 from tools.order_one_cert import two_step as ts
-from tools.order_one_cert.program import ALL_PROGRAMS as PROGRAMS, deriv_prog, eval_ival
+from tools.order_one_cert.program import ALL_PROGRAMS as PROGRAMS, adjoint_prog, deriv_prog, eval_ival, eval_jet4, \
+    eval_jxy, hoist
 from tools.order_one_cert.two_step_reference import moments
 
 ORACLE = {"v0": "sigmaSq"}
@@ -56,18 +58,21 @@ FIN = FIRST + [F(15, 100), F(1, 10), F(1, 2), F(-5, 100), F(8, 100)]  # k₀, k_
 VAR = [F(-7, 10), F(3, 10)]
 
 
-@pytest.mark.parametrize("prog,wide,params", [
-    ("rowProg", ts.ROW_WIDE, ROW), ("colXProg", ts.COL_WIDE, COL + [F(3, 10)]),
-    ("colYProg", ts.COL_WIDE, COL + [F(3, 10)]), ("finXProg", ts.FIN_WIDE, FIN + [F(3, 10)]),
-    ("finYProg", ts.FIN_WIDE, FIN + [F(3, 10)])])
+CASES = [("rowProg", ts.ROW_WIDE, ROW), ("colProg", ts.COL_WIDE, COL + [F(3, 10)]),
+         ("finProg", ts.FIN_WIDE, FIN + [F(3, 10)])]
+mid = lambda i: (i.lo + i.hi) / 2 / (1 << dy.P)
+
+
+@pytest.mark.parametrize("prog,wide,params", CASES)
+@pytest.mark.parametrize("mode", [deriv_prog, adjoint_prog])
 @pytest.mark.parametrize("x", VAR)
-def test_deriv_prog_is_the_parameter_derivative(prog, wide, params, x):
-    """deriv_prog agrees with central differences of the program in each wide parameter. The points are arbitrary (a
-    derivative check, not moments); the tolerance covers the truncation h²·max|f‴|/6 at h = 2^-12 (|f‴| of order 10)."""
+def test_derivative_programs_are_the_parameter_derivatives(prog, wide, params, mode, x):
+    """Both derivative programs agree with central differences of the program in each wide parameter. The points are
+    arbitrary (a derivative check, not moments); the tolerance covers the truncation h²·max|f‴|/6 at h = 2^-12 (|f‴| of
+    order 10)."""
     p = PROGRAMS[prog]
-    dp = deriv_prog(p, wide)
+    dp = mode(p, wide)
     box, xi = [dy.rat(c) for c in params], dy.rat(x)
-    mid = lambda i: (i.lo + i.hi) / 2 / (1 << dy.P)
     got = [mid(v) for v in eval_ival(dp, box, xi)]
     h = Fraction(1, 1 << 12)
     n = len(p[1])
@@ -76,4 +81,44 @@ def test_deriv_prog_is_the_parameter_derivative(prog, wide, params, x):
         dn = eval_ival(p, box[:i] + [dy.rat(params[i] - h)] + box[i + 1:], xi)
         for k in range(n):
             fd = (mid(up[k]) - mid(dn[k])) / (2 * float(h))
-            assert abs(fd - got[j * n + k]) < 1e-6, (prog, i, k, fd, got[j * n + k])
+            assert abs(fd - got[j * n + k]) < 1e-6, (prog, mode.__name__, i, k, fd, got[j * n + k])
+
+
+@pytest.mark.parametrize("prog,wide,params", CASES)
+def test_prelude_split_is_exact(prog, wide, params):
+    """The prelude and main parts give bit for bit the program's interval enclosures, on a box with widths."""
+    fixed = len(params) - (prog != "rowProg")
+    box = [dy.Ival(dy.rat(c).lo - (1 << 50), dy.rat(c).hi + (1 << 52)) for c in params]
+    for p in (PROGRAMS[prog], deriv_prog(PROGRAMS[prog], wide)):
+        pre, main = hoist(p, fixed)
+        mbox = eval_ival(pre, box[:fixed], dy.ZERO)
+        for x in VAR:
+            assert eval_ival(main, mbox + box[fixed:], dy.rat(x)) == eval_ival(p, box, dy.rat(x))
+
+
+@pytest.mark.parametrize("prog,wide,params", CASES)
+@pytest.mark.parametrize("x", VAR)
+def test_jets_are_the_taylor_coefficients(prog, wide, params, x):
+    """At a point, the 4-jet's coefficients c₁ … c₄ agree with central differences (step 2^-5, truncation
+    O(h²·f⁽⁶⁾)); and the x-jet of the jet pair is the 4-jet with y boxed, its y-jet the 4-jet in y likewise."""
+    p = PROGRAMS[prog]
+    box = [dy.rat(c) for c in params]
+    h = 1 / 32
+    at = lambda t: [mid(v) for v in eval_ival(p, box, dy.rat(Fraction(t)))]
+    fs = [at(x + k * h) for k in range(-3, 4)]
+    diffs = [lambda f: (f[4] - f[2]) / (2 * h), lambda f: (f[4] - 2 * f[3] + f[2]) / h ** 2 / 2,
+             lambda f: (f[5] - 2 * f[4] + 2 * f[2] - f[1]) / (2 * h ** 3) / 6,
+             lambda f: (f[5] - 4 * f[4] + 6 * f[3] - 4 * f[2] + f[1]) / h ** 4 / 24]
+    jets = eval_jet4(p, box, dy.rat(x))
+    for k, jet in enumerate(jets):
+        col = [f[k] for f in fs]
+        for order in range(1, 5):
+            fd, got = diffs[order - 1](col), mid(jet.c[order])
+            assert abs(fd - got) < 2e-3 * (1 + abs(got)), (prog, k, order, fd, got)
+    if prog != "rowProg":
+        xi, yi = dy.Ival(dy.rat(x).lo, dy.rat(x).lo + (1 << 56)), dy.Ival(box[-1].lo, box[-1].lo + (1 << 56))
+        pair = eval_jxy(p, box[:-1], xi, yi)
+        assert [jx for jx, _ in pair] == eval_jet4(p, box[:-1] + [yi], xi)
+        swap = {"var": ("param", len(box) - 1)}
+        q = ([swap.get(i[0], ("var",) if i == ("param", len(box) - 1) else i) for i in p[0]], p[1])
+        assert [jy for _, jy in pair] == eval_jet4(q, box[:-1] + [xi], yi)

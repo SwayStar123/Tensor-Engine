@@ -150,29 +150,40 @@ def boxes(ch) -> str:
     return out if isinstance(ch, ts.Chan) else out + "\n" + lean_box(f"{ch.name}_cbox", ch.cbox)
 
 
-def channel_file(ch, pts: list[Part]) -> str:
-    """The channel's structure and its `Ok` theorem from its chunk theorems."""
-    sp = split_names(ch)
+def structure(ch, pts: list[Part]) -> str:
+    """The channel's Lean structure: its chunks (by name) and totals."""
     total = lean_list(list(map(lean_ival, ch.total)), "  [", "]⟩")
-    oks = [f"{p.name(j)}_ok" for p in pts for j in range(len(p.chunks))]
+    names = [[p.name(j) for j in range(len(p.chunks))] for p in pts]
     if isinstance(ch, ts.Chan):
-        chunks = lean_list([pts[0].name(j) for j in range(len(pts[0].chunks))], f"def {ch.name} : Channel := ⟨[", "],")
-        return (f"{chunks}\n{total}\n\ntheorem {ch.name}_ok : Channel.Ok4 {sp[0]} {ch.name}_box {ch.name} := by\n"
-                f"  refine ⟨by decide +kernel, ?_⟩\n  simp only [{ch.name}, List.forall_mem_cons]\n"
-                + wrap("  exact ⟨", oks + ["nofun"], "⟩") + "\n")
-    parts = []
-    for p in pts:
-        names = [p.name(j) for j in range(len(p.chunks))]
-        parts.append(lean_list(names, f"  ⟨{lean_top(ts.parts(ch)[p.k][2])}, [", "]⟩,") if p.two
-                     else lean_list(names, "  [", "],"))
-    kind = "MV2" if pts[0].two else "MV1"
+        return lean_list(names[0], f"def {ch.name} : Channel := ⟨[", "],") + f"\n{total}\n"
+    parts = [words("  ⟨", lean_top(ts.parts(ch)[p.k][2]) + ",") + "\n" + lean_list(ns, "    [", "]⟩,") if p.two
+             else lean_list(ns, "  [", "],") for p, ns in zip(pts, names)]
+    return f"def {ch.name} : {'MV2' if pts[0].two else 'MV1'} := ⟨\n" + "\n".join(parts) + f"\n{total}\n"
+
+
+def chain(ch) -> str:
+    """The statement that the channel's chunks tile its domain and their claims give its totals."""
+    sp = split_names(ch)
+    if isinstance(ch, ts.Chan):
+        return f"{ch.name}.chainOk {sp[0]}.outs = true"
     wide = f"[{', '.join(map(str, ch.wide))}]"
-    cen, der = ([f"{p.name(j)}_ok" for j in range(len(p.chunks))] for p in pts)
+    extra = "" if ch.prog != "rowProg" else f" {sp[0]}.outs {sp[1]}.outs"
+    return f"{ch.name}.chainOk {ch.name}_box {ch.name}_cbox {wide}{extra} = true"
+
+
+def channel_ok(ch, pts: list[Part]) -> str:
+    """The channel's `Ok` theorem from its chain check and its chunk theorems."""
+    sp = split_names(ch)
+    oks = [[f"{p.name(j)}_ok" for j in range(len(p.chunks))] for p in pts]
+    if isinstance(ch, ts.Chan):
+        return (f"theorem {ch.name}_ok : Channel.Ok4 {sp[0]} {ch.name}_box {ch.name} := by\n"
+                f"  refine ⟨by decide +kernel, ?_⟩\n  simp only [{ch.name}, List.forall_mem_cons]\n"
+                + wrap("  exact ⟨", oks[0] + ["nofun"], "⟩") + "\n")
+    wide = f"[{', '.join(map(str, ch.wide))}]"
     mem = "List.forall_mem_cons" if not pts[0].two else "List.forall_mem_cons, Part2.chunks"
-    return (f"def {ch.name} : {kind} := ⟨\n" + "\n".join(parts) + f"\n{total}\n\n"
-            f"theorem {ch.name}_ok : {ch.name}.Ok {sp[0]} {sp[1]} {ch.name}_box {ch.name}_cbox {wide} := by\n"
+    return (f"theorem {ch.name}_ok : {ch.name}.Ok {sp[0]} {sp[1]} {ch.name}_box {ch.name}_cbox {wide} := by\n"
             f"  refine ⟨by decide +kernel, ?_, ?_⟩\n  all_goals simp only [{ch.name}, {mem}]\n"
-            + wrap("  · exact ⟨", cen + ["nofun"], "⟩") + "\n" + wrap("  · exact ⟨", der + ["nofun"], "⟩") + "\n")
+            + "\n".join(wrap("  · exact ⟨", o + ["nofun"], "⟩") for o in oks) + "\n")
 
 
 def channels(bs, checks) -> list:
@@ -207,7 +218,8 @@ def files(bs, checks) -> dict[str, str]:
                 mods.append(m)
                 out[m] = (header([module(box_mod)], f"chunks {js[0]}–{js[-1]} of {p.tag}")
                           + "\n".join(p.data(j) + "\n" + p.check(j) for j in js) + FOOTER)
-        out[ch.name] = header([module(m) for m in mods], f"the channel {ch.name}") + channel_file(ch, pts) + FOOTER
+        out[ch.name] = (header([module(m) for m in mods], f"the channel {ch.name}") + structure(ch, pts) + "\n"
+                        + channel_ok(ch, pts) + FOOTER)
     return out
 
 
@@ -216,7 +228,7 @@ def sample(bs, checks, every: int) -> dict[str, str]:
     favoured; the middle one of a part with fewer), with the profiler on; and their modelled seconds."""
     progs = f"{MODULE}.Check.Programs"
     out, model = {}, {}
-    opts = "set_option profiler true\nset_option profiler.threshold 50\n\n"
+    opts = "set_option Elab.async false\nset_option profiler true\nset_option profiler.threshold 50\n\n"
     for ch in channels(bs, checks):
         for p in parts_of(ch):
             js = list(range(every // 2, len(p.chunks), every)) or [len(p.chunks) // 2]
@@ -224,6 +236,11 @@ def sample(bs, checks, every: int) -> dict[str, str]:
             out[p.tag] = header([progs], f"a {len(js)}/{len(p.chunks)} sample of the chunks of {p.tag}", opts) + body \
                 + FOOTER
             model[p.tag] = (sum(p.costs[j] for j in js), sum(p.costs), len(js), len(p.chunks))
+        pts = parts_of(ch)
+        data = "\n".join(p.data(j) for p in pts for j in range(len(p.chunks)))
+        out[f"{ch.name}_chain"] = (header([progs], f"the chunks and the chain check of {ch.name}", opts) + boxes(ch)
+                                   + "\n" + data + "\n" + structure(ch, pts) + "\n" + theorem(f"{ch.name}_chain", chain(ch))
+                                   + FOOTER)
     return out, model
 
 
