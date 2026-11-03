@@ -179,7 +179,8 @@ private theorem outVec_norm_le_Q (P : LipschitzProgram S T L) (hb : ∀ k < T, |
   | _ k ih =>
     intro hk
     have hI := inputE_execute_le S P hb hB hK0 W hk fun j hj => ih j hj (hj.trans hk)
-    have hO := next_norm_bound_event S W (execute S N W k) hK0 (hW (S.mat k))
+    have hO : ‖nextE S N W (execute S N W k)‖ ≤ K * ‖inputE S N (execute S N W k)‖ :=
+      oriented_operator_bound S W k (input S N (execute S N W k)) hK0 (hW (S.mat k))
     calc ‖outVec S N W k‖ ≤ K * ‖inputE S N (execute S N W k)‖ := hO
       _ ≤ (1 + K) * (Real.sqrt (R * ν) * B * ((1 + K) * (1 + L)) ^ k) :=
         mul_le_mul (by linarith) hI (norm_nonneg _) (by linarith)
