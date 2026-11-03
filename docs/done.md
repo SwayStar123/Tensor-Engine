@@ -1,7 +1,8 @@
 # Done
-- **Tied heads' init moment and unit scaling (2026-11-03).** A use reading its weight's own rows (`own_rows`, the
-  primitives' `own_gains`) gets `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a unit-scaling
-  constant; through an op with no own rule it refuses naming it; first-step constants refuse (findings 2026-11-03).
+- **Tied heads' init moment and unit scaling (2026-11-03).** A use reading its weight's own rows (`own_rows`) gets
+  `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a unit constant fixed at the base shape; one
+  own-component rule per primitive (`own_gains`, replacing `own_through`) serves exponents and coefficients; without
+  an exact rule it refuses naming the op; first-step constants refuse (findings 2026-11-03).
 - **Train 5b merges train 6 (2026-11-02).** Train 6's `coherence_sign` and `netsor` hooks sit beside this train's
   hooks (the new primitives keep their conservative defaults: no sign rule, outside NETSOR); its new optimizer callers
   pass betas per group. A matrix tied across depth makes `predicted_rms` refuse the stream's residual sum (correlated

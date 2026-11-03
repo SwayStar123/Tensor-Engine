@@ -14,7 +14,7 @@ primitive (`primitives.of(op)`), never the op's kind:
   `solve.Derivation.stated`);
 * structure: its place in a residual stream (``stream_role``), which inputs' coordinates its output carries
   (`carried`), whether its parameter is a multiplier, how an init-coherent own component passes through it
-  (`own_through`, `solve`), which inputs its own parameter scales (``parameter_scaled_inputs``) or multiplies
+  (`own_gains`; `solve`, `own_rows`), which inputs its own parameter scales (``parameter_scaled_inputs``) or multiplies
   (``parameter_multiplied_inputs``), and the scale of
   what a fixed epsilon is added to (`eps_moment`, `solve`), the derived scale of an executed numeric attribute
   (`numeric_scales`) and how a stream mixing acts on copies (`mixing_bound`, `copy_backward`; `copies`);
@@ -629,16 +629,10 @@ class Primitive:
                                                         "restrictions: the keys it leaves visible are not derived")
         return kept[0] if kept else None
 
-    def own_through(self, op: Op, ins: list, fwd: dict, scales: dict, ctx) -> Any:
-        """Scale of an own (source-row) component through the op (`solve._own_component_issues`), given the inputs'
-        own components ``ins`` (None: absent) and forward scales ``fwd``; None: dropped. The default drops it (a
-        random matrix, a contraction, softmax or attention mixes it with independent sources)."""
-        return None
-
-    def own_gains(self, op: Op):
-        """The numeric twin of `own_through` (`own_rows`): None (no rule), or a map from the inputs' and the output's
-        predicted `Moments` and the context to each input's gain on an own component, c_out = sum_i gain_i c_i, a
-        deterministic coefficient in the width limit. A tensor even in the own key has c = 0 and needs no rule."""
+    def own_gains(self, op: Op) -> OwnGains | None:
+        """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; the exponent reading
+        (`solve._own_component_issues`) drops it (a random matrix, a contraction, softmax or attention mixes it with
+        independent sources), a numeric coefficient (`own_rows`) refuses where the output carries it."""
         return None
 
     # ----- structural zeros (`onset`) ----------------------------------------------------------------------------
@@ -870,6 +864,40 @@ class Primitive:
 
 
 # ----- shared execution helpers -------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class OwnGains:
+    """An own component's coefficient through an op: ``gains(xs, y, a)`` gives each input's gain (None: dropped) from
+    the inputs' and output's init scales in the caller's algebra ``a`` (`solve.OwnExponents`: exponents, c_out =
+    max_i (c_i + g_i); `own_rows.OwnNumbers`: coefficients, c_out = sum_i g_i c_i), from ``a.one``, ``a.factor(op)``,
+    ``a.param(op)`` (the parameter's init value), ``a.sign``, ``a.mul`` and ``a.div``. ``inexact``: why the gains are
+    an exponent reading only (no numeric coefficient); None: exact at leading order in the width limit."""
+    gains: Any
+    inexact: str | None = None
+
+
+def own_first(inexact: str | None = None) -> OwnGains:
+    """The first input's own component passes unchanged, the others' are dropped."""
+    return OwnGains(lambda xs, y, a: (a.one,) + (None,) * (len(xs) - 1), inexact)
+
+
+def own_sum(inexact: str | None = None) -> OwnGains:
+    """Every input's own component adds unchanged."""
+    return OwnGains(lambda xs, y, a: (a.one,) * len(xs), inexact)
+
+
+MOVES_COORDINATES = "its output's coordinates are not its input's, which the own rows' are read at"
+
+
+def init_value(op: Op, ctx) -> float:
+    """The effective value of a constant-init parameter's entries at init (gains start at their scale; 0 at a zero
+    init), through its parameter map."""
+    value = ctx.init_scale(op)
+    value = None if value is None else value * ctx.multiplier(op)
+    if "parameter_map" in op.attrs:
+        value, _ = mapped_parameter(op.attrs["parameter_map"], value)
+    return 0.0 if value is None else value
+
 
 def base_std(op: Op, ctx) -> float:
     """Base std of the op's parameter: an override, 1 for unit scaling, else the base gain of the use it is

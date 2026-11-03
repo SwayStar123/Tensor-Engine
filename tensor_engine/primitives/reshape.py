@@ -13,7 +13,8 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import KEPT, POSITION, Dependence, Primitive, UnsupportedFirstStepError, passes, rescaled
+from .base import (KEPT, MOVES_COORDINATES, POSITION, Dependence, Primitive, UnsupportedFirstStepError, own_first,
+                   passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -155,8 +156,8 @@ class Reshape(Gather, Primitive):
                                                        if a not in (kept or {}))
         return cut if kept is not None and same_axes else lineage.spread(cut, y.dims)
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def own_gains(self, op):
+        return own_first(MOVES_COORDINATES)
 
     def capture_law(self, op, laws, scales):
         return Law.UNKNOWN if "position_index" in op.attrs else laws[0]

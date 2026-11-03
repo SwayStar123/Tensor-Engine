@@ -21,6 +21,7 @@ execution half of its primitive (`tensor_engine.primitives`); the repeated block
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Mapping
@@ -30,12 +31,12 @@ import torch.nn.functional as F
 
 from .exponents import Mono
 from .graph import Graph, Op, Tensor
-from .init_law import InitLaw
+from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
 from .parameterize import Rule
 from . import roles
 from . import torch_ops as ops
-from .own_rows import ENTRY_KURTOSIS, OwnRow, own_rows
+from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
 from .provenance import correlated_operands, init_provenance
@@ -278,7 +279,7 @@ class GraphModel(torch.nn.Module):
         ``unit_inputs``: every op sees unit-RMS, uncorrelated inputs (unit scaling's op constants); an op that is a
         scalar function of one tensor (`scalar_maps`) sees that tensor so.
         ``make_unit``: set the output scale (per layer) of each op with a unit-scaling constant, and of each own-row
-        use (whose base gain reads a CLT sum), so its predicted output is exactly unit (unit scaling's op constants).
+        use not already set (`unit_op_scales`), so its predicted output is exactly unit (unit scaling's op constants).
         ``batch``: the sequences (needed by a reduction over the batch axis). ``inputs``: the stated mean square of
         dense graph inputs, by name (default 1, `torch_ops.ENCODINGS`), the same at every position.
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
@@ -305,7 +306,8 @@ class GraphModel(torch.nn.Module):
                 z = (1.0, 0.0) if unit_inputs else state[scalar.source]
                 y = scalar.moments(z, ctx, lambda o: 1.0 if o is op else
                                    self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
-            if make_unit and (of(op).unit_constant or row is not None) and y[0] > 0:
+            fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
+            if make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed:
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             factor = self.op_scale.get((op, layer), 1.0)
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
@@ -334,18 +336,34 @@ class GraphModel(torch.nn.Module):
             return {op: 1.0}
         ins = [own.get(t, {}) for t in op.inputs]
         sources = set().union(*ins)
-        gains = of(op).own_gains(op) if sources else None
-        if gains is None:
+        rule = of(op).own_gains(op) if sources else None
+        if rule is None or rule.inexact:
             return {}
-        weights = gains(xs, y, ctx)
-        return {s: sum(w * c.get(s, 0.0) for w, c in zip(weights, ins)) for s in sources}
+        gains = rule.gains([x[0] for x in xs], y[0], OwnNumbers(ctx))
+        return {s: sum(g * c.get(s, 0.0) for g, c in zip(gains, ins) if g is not None) for s in sources}
 
     def unit_op_scales(self, seq_len: int) -> dict[tuple[Op, int], float]:
-        """Unit scaling's op constants: divide the output of each op with a unit-scaling constant (per layer)
-        by its predicted init RMS, correlations across positions included, so it starts at unit scale."""
+        """Unit scaling's op constants: divide the output of each op with a unit-scaling constant (per layer) by its
+        predicted init RMS, correlations across positions included, so it starts at unit scale. An own-row use
+        (`own_rows`), whose base gain reads a CLT sum, is divided by its predicted RMS at the base shape: a
+        width-independent constant, as the other ops' are, its width dependence left to the derived multiplier."""
         self.op_scale = {}
+        with self._base_shape():
+            self.predicted_rms(seq_len, make_unit=True)
+        self.op_scale = {key: value for key, value in self.op_scale.items() if key[0].output.name in self.own_rows}
         self.predicted_rms(seq_len, make_unit=True)
         return self.op_scale
+
+    @contextmanager
+    def _base_shape(self):
+        """The model read at its base shape (every ratio 1, every derived factor its base value) for the duration."""
+        shape, factors = self.shape, self.factors
+        self.shape = replace(shape, ratios=dict.fromkeys(shape.ratios, 1.0))
+        self.factors = {name: m.value(self.shape.ratios) for name, m in self.factor_scales.items()}
+        try:
+            yield
+        finally:
+            self.shape, self.factors = shape, factors
 
     @staticmethod
     def key(name: str, layer: int) -> str:

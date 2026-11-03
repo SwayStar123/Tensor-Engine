@@ -9,7 +9,8 @@ from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
-from .base import KEPT, MASKED, POSITION, Dependence, Primitive, every_entry, loaded_table_stated, passes, rescaled
+from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, Primitive, every_entry, loaded_table_stated, passes,
+                   rescaled)
 from .dependence import pointwise
 
 
@@ -79,11 +80,9 @@ class Scale(Primitive):
     def dependence(self, op):
         return Dependence()     # its input times a fixed factor
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0] + ctx.factor(op)
-
     def own_gains(self, op):
-        return None if "table_value" in op.attrs else lambda xs, y, ctx: (ctx.factor(op),)
+        return OwnGains(lambda xs, y, a: (a.factor(op),),
+                        "a fixed table's entries scale it" if "table_value" in op.attrs else None)
 
     def invariance(self, op, out, copies):
         return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)

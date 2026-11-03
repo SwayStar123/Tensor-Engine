@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Dependence, Primitive, rescaled
+from .base import Dependence, OwnGains, Primitive, rescaled
 
 
 class Zero(Primitive):
@@ -44,8 +44,8 @@ class Zero(Primitive):
     def lineage(self, op, ins, sweep):
         return {}                           # an exact zero reads nothing
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return None
+    def own_gains(self, op):
+        return OwnGains(lambda xs, y, a: (None,) * len(xs))
 
     def forward_zero(self, op, z, pz):
         return True

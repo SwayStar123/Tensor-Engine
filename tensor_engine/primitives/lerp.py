@@ -11,7 +11,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick, claim,
                         present)
-from .base import Dependence, Primitive, equal, rescaled
+from .base import Dependence, Primitive, equal, own_sum, rescaled
 from .dependence import param_copies, pointwise
 
 
@@ -88,8 +88,8 @@ class Lerp(Primitive):
         # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return mono_max([v for v in ins if v is not None])
+    def own_gains(self, op):
+        return own_sum("its interpolation weights' coefficients are not derived")
 
     # ----- structural zeros: (1 - w) a + w b -----------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

@@ -628,7 +628,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
         from .scalar_maps import GAUSSIAN_SOURCE, scalar_maps     # cycle: scalar_maps reads provenance
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
     from .own_rows import OWN_ROW, own_rows                         # cycle: own_rows reads provenance
-    stated += [OWN_ROW] * bool(own_rows(graph, prov))
+    stated += [OWN_ROW] * any(row.missing is None for row in own_rows(graph, prov).values())
     stated += [_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated)) if labels]
     return found, tuple(dict.fromkeys(stated))
 

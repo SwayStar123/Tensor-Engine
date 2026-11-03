@@ -6,7 +6,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
-from .base import Dependence, Primitive, rescaled
+from .base import Dependence, Primitive, own_first, rescaled
 from .dependence import pointwise
 
 
@@ -51,11 +51,8 @@ class Stream(Primitive):
     def dependence(self, op):
         return Dependence()     # the identity
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
-
     def own_gains(self, op):
-        return lambda xs, y, ctx: (1.0,)
+        return own_first()
 
     def forward_zero(self, op, z, pz):
         return z[0]

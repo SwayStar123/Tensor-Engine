@@ -37,7 +37,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import MASKED, Dependence, KeyRestriction, Primitive
+from .base import MASKED, Dependence, KeyRestriction, Primitive, own_first
 
 MODES = ("window", "blocks", "topk")
 
@@ -117,8 +117,8 @@ class Keymask(Primitive):
         # `predict` keeps the scores' moments on the selected keys: a top-k selection independent of the scores
         return Dependence(((0, 1),) if op.attrs["mode"] == "topk" else ())
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def own_gains(self, op):
+        return own_first("it replaces the masked entries")
 
     # ----- structural zeros: visible entries pass, masked ones are -inf (never identically zero) ---------------------
     def forward_zero(self, op, z, pz):

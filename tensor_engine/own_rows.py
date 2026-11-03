@@ -17,10 +17,10 @@ from dataclasses import dataclass
 from .assumptions import Stated
 from .claims import LINEAR_INIT_COHERENT
 from .graph import Graph, Op
-from .init_law import InitLaw
+from .init_law import ENTRY_KURTOSIS, InitLaw
 from .param_geometry import is_lookup_input
 from .primitives import of
-from .primitives.base import Moments, weight_std
+from .primitives.base import Moments, init_value, weight_std
 from .primitives.linear import Linear, summed_side
 from .provenance import OWN, InitProvenance, grows
 
@@ -29,11 +29,29 @@ OWN_ROW = Stated(
     "a linear use whose input carries its weight's own rows from the weight's use in the other orientation (a tied "
     "head on a stream holding its token's embedding, `own_rows`): its input read as c times that use's output plus "
     "parts uncorrelated with the rows, c deterministic (exact in the width limit; a norm's spread and LayerNorm's "
-    "centring are O(1/n)); its init mean square is `claims.LINEAR_INIT_COHERENT`'s, averaged over the outputs. Its "
-    "coherent exponent holds along width at a fixed row count V: the own part is ~ n / V of the mean square, so at "
-    "V >> n the readout follows the CLT term until n ~ V")
+    "centring are O(1/n)); its init mean square is `claims.LINEAR_INIT_COHERENT`'s, averaged over the outputs")
 
-ENTRY_KURTOSIS = {InitLaw.GAUSSIAN: 3.0, InitLaw.UNIFORM: 1.8}     # E w^4 / (E w^2)^2 of an i.i.d. entry
+
+@dataclass(frozen=True)
+class OwnNumbers:
+    """`primitives.base.OwnGains`'s algebra on coefficients at ``ctx``'s shape."""
+    ctx: object
+    one = 1.0
+
+    def factor(self, op: Op) -> float:
+        return self.ctx.factor(op)
+
+    def param(self, op: Op) -> float:
+        return init_value(op, self.ctx)
+
+    def sign(self, gain: float) -> float:
+        return math.copysign(1.0, gain)
+
+    def mul(self, *gains: float | None) -> float | None:
+        return None if None in gains else math.prod(gains)
+
+    def div(self, gain: float | None, by: float | None) -> float | None:
+        return None if gain is None or by is None else gain / by if by else 0.0
 
 
 @dataclass(frozen=True)
@@ -101,8 +119,9 @@ def _missing(t: Op, sources: list[Op], key: str, prov: InitProvenance) -> str | 
         op = x.producer
         if op.param is p:
             return f"its input reads {p.name} again through {op.output.name}"
-        if of(op).own_gains(op) is None:
-            return (f"its input carries {s.output.name} through {op.kind} {op.output.name}, which has no own-component "
-                    "rule (`Primitive.own_gains`)")
+        rule = of(op).own_gains(op)
+        if rule is None or rule.inexact:
+            why = "has no own-component rule" if rule is None else f"has an exponent reading only: {rule.inexact}"
+            return f"its input carries {s.output.name} through {op.kind} {op.output.name}, which {why}"
         todo += op.inputs
     return None

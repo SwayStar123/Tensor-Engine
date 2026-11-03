@@ -2975,7 +2975,8 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       attained_delta=ctx.attained_change,
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
+                      issues=ctx.issues, assumed=_eps_notes(graph, fwd) + _own_row_notes(graph, fwd, assumptions),
+                      factors=factors,
                       numeric_scales=ctx.numeric_records,
                       stated=_stated(graph, assumptions, change) + _tied_stated(graph, assumptions)
                       + _copy_stated(assumptions),
@@ -3173,15 +3174,58 @@ def _eps_notes(graph: Graph, fwd: dict[Tensor, Mono]) -> list[str]:
     return notes
 
 
+def _own_row_notes(graph: Graph, fwd: dict[Tensor, Mono], assumptions: Assumptions) -> list[str]:
+    """Where an init-coherent linear use reads its own rows over a fixed count of outputs (a tied head, V tokens): its
+    coherent reading is one output's, so its RMS over all of them exceeds the CLT sum only past a crossover in the fan-in
+    (~ V, set by base constants), below which the CLT exponent holds."""
+    from .primitives.linear import summed_side
+    notes = []
+    for op in graph.ops:
+        if not primitives.of(op).applies_matrix or not rules.init_coherent(op, assumptions):
+            continue
+        if any(d.size.axes for d in op.output.dims):
+            continue
+        fan = sum((d.size for d in summed_side(op)), ONE)
+        notes.append(f"{op.output.name} reads its own rows over a fixed count of outputs: its coherent init scale "
+                     f"{fwd[op.output]} is the own row's output's, so over all outputs it exceeds the CLT sum "
+                     f"({fwd[op.output] - fan * Fraction(1, 2)}) only once the fan-in outgrows that count (a crossover "
+                     "set by base constants), below which the CLT exponent holds")
+    return notes
+
+
+@dataclass(frozen=True)
+class OwnExponents:
+    """`primitives.base.OwnGains`'s algebra on scale exponents: gains multiply by adding."""
+    scales: dict[str, ParamScales]
+    ctx: _EvalContext
+    one = ONE
+
+    def factor(self, op: Op) -> Mono:
+        return self.ctx.factor(op)
+
+    def param(self, op: Op) -> Mono | None:
+        return self.scales[op.param.name].sigma
+
+    def sign(self, gain: Mono | None) -> Mono:
+        return ONE
+
+    def mul(self, *gains: Mono | None) -> Mono | None:
+        return None if None in gains else sum(gains, ONE)
+
+    def div(self, gain: Mono | None, by: Mono | None) -> Mono | None:
+        return None if gain is None or by is None else gain - by
+
+
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
                           ctx: _EvalContext) -> list[str]:
     """Check the reading of `claims.LINEAR_INIT_COHERENT` for every init-coherent linear use: it takes the weights' own
     row (from an earlier use of the same parameter, e.g. the embedding a tied head reads) at the input's full scale.
-    Propagate that own component's scale from the earlier use's output to the input (`Primitive.own_through`:
-    linear passes, norms dividing by their input's scale, multipliers and gains; activations taken at their slope at
-    0, an approximation; other random matrices, contractions and attention drop it) and report when it is smaller
-    than the input's scale (the coherent reading then overestimates the output)."""
+    Propagate that own component's scale from the earlier use's output to the input (`Primitive.own_gains`, read on
+    exponents, exact or not: an activation's slope at 0 is an approximation; ops with no rule, random matrices,
+    contractions and attention, drop it) and report when it is smaller than the input's scale (the coherent reading
+    then overestimates the output)."""
     issues = []
+    algebra = OwnExponents(scales, ctx)
     for target in graph.ops:
         # a use of a weight matrix (a contraction coherent at init has no own row to propagate)
         if not primitives.of(target).applies_matrix or not rules.init_coherent(target, ctx.assumptions):
@@ -3194,10 +3238,12 @@ def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[st
                 own[op.output] = fwd[op.output]
                 continue
             ins = [own.get(t) for t in op.inputs]
-            if any(v is not None for v in ins):
-                y = primitives.of(op).own_through(op, ins, fwd, scales, ctx)
-                if y is not None:
-                    own[op.output] = y
+            rule = primitives.of(op).own_gains(op) if any(v is not None for v in ins) else None
+            if rule is not None:
+                gains = rule.gains([fwd[t] for t in op.inputs], fwd[op.output], algebra)
+                terms = [c + g for c, g in zip(ins, gains) if c is not None and g is not None]
+                if terms:
+                    own[op.output] = mono_max(terms)
         x = target.inputs[0]
         got = own.get(x)
         if got is None or not fwd[x].le(got):

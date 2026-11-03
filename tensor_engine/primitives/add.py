@@ -3,12 +3,11 @@ from __future__ import annotations
 
 from .. import provenance, rulelang
 from ..capture import join_scaled, leading_indices
-from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, MASKED, RELEASED, SHIFTS, ZERO, Dependence, Primitive, equal, mix, passes,
+from .base import (KEPT, MASKED, RELEASED, SHIFTS, ZERO, Dependence, Primitive, equal, mix, own_sum, passes,
                    released_zeros_stated, rescaled, union_restrictions, visible_keys)
 from .dependence import pointwise
 
@@ -69,11 +68,8 @@ class Add(Primitive):
         # the coefficient is linear in the change; a sum fed to a trained matrix has no sign rule for x . x'
         return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return mono_max([v for v in ins if v is not None])
-
     def own_gains(self, op):
-        return lambda xs, y, ctx: (1.0,) * len(xs)
+        return own_sum()
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS)] * len(op.inputs)       # a shift of one summand is a shift of the sum

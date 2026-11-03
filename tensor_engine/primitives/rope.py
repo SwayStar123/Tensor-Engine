@@ -8,7 +8,7 @@ from ..capture import Law
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import Dependence, Primitive, rescaled
+from .base import Dependence, Primitive, own_first, rescaled
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -134,8 +134,8 @@ class Rope(Primitive):
     def lineage(self, op, ins, sweep):
         return lineage.spread(ins[0], op.output.dims)      # a rotated entry also reads its pair's
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def own_gains(self, op):
+        return own_first("a rotation mixes its coordinate pairs")
 
     def forward_zero(self, op, z, pz):
         return z[0]

@@ -12,8 +12,8 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
-from .base import (HELD, MASKED, SHIFTS, ZERO, Dependence, KeyRestriction, Primitive, UnsupportedFirstStepError, equal,
-                   passes, rescaled, union_restrictions, visible_keys)
+from .base import (HELD, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, Dependence, KeyRestriction, Primitive,
+                   UnsupportedFirstStepError, equal, own_sum, passes, rescaled, union_restrictions, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -153,8 +153,8 @@ class Concat(Gather, Primitive):
                 f"the sum of input extents {input_extent}"
             )
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return mono_max([v for v in ins if v is not None])
+    def own_gains(self, op):
+        return own_sum(MOVES_COORDINATES)
 
     def forward_zero(self, op, z, pz):
         return all(z)

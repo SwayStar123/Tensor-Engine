@@ -23,7 +23,7 @@ from ..claims.core import read_under
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
-from .base import PARAM, Dependence, Primitive, rescaled, weight_std
+from .base import PARAM, Dependence, OwnGains, Primitive, rescaled, weight_std
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -108,9 +108,9 @@ class ShortConv(Primitive):
         # random taps over a window: independent of it by TAP_INDEPENDENCE, whatever the window's dependence
         return Dependence()
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        sigma = scales[op.param.name].sigma
-        return None if sigma is None else ins[0] + sigma     # the current position's tap carries its own component
+    def own_gains(self, op):
+        # the current position's tap carries its own component
+        return OwnGains(lambda xs, y, a: (a.param(op),), "its other taps mix positions, which hold other tokens' rows")
 
     # ----- structural zeros: sum_j w_j x_{t-j} ---------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

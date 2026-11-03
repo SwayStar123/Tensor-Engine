@@ -5,7 +5,7 @@ from .. import provenance, rulelang
 from ..exponents import ONE
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
-from .base import Dependence, Primitive, passes, rescaled
+from .base import MOVES_COORDINATES, Dependence, Primitive, own_first, passes, rescaled
 from .dependence import Gather
 
 
@@ -43,8 +43,8 @@ class SpatialTransform(Gather, Primitive):
     def dependence(self, op):
         return Dependence()     # its input's entries rearranged
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def own_gains(self, op):
+        return own_first(MOVES_COORDINATES)
 
     def forward_zero(self, op, z, pz):
         return z[0] and not inserts_constant(op.attrs["transform"])

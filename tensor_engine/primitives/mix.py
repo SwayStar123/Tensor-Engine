@@ -29,7 +29,7 @@ from ..claims.core import gradient_of, read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent, factor, least
-from .base import ALL, SCALE, Dependence, Primitive, passes, rescaled
+from .base import ALL, SCALE, Dependence, OwnGains, Primitive, passes, rescaled
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -202,10 +202,10 @@ class Mix(Primitive):
         # `predict`'s orthogonal terms, each of independent weight and value
         return Dependence(((0, 1),), along=tuple((1, dim) for dim in op.attrs["over"]))
 
-    def own_through(self, op, ins, fwd, scales, ctx):
+    def own_gains(self, op):
         # an own component present in every term (copies) adds coherently: the weights' sum times it
-        x = ins[1]
-        return None if x is None else x + fwd[op.inputs[0]] + total_size(op.attrs["over"]) + ctx.factor(op)
+        return OwnGains(lambda xs, y, a: (None, a.mul(xs[0], total_size(op.attrs["over"]), a.factor(op))),
+                        "its weights' sum is not derived")
 
     # ----- structural zeros: s sum_i w_i x_i -----------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

@@ -12,7 +12,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
 from ..netsor import Nonlin, Outside
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import ALL, KEPT, ZERO, Dependence, Primitive, passes, rescaled
+from .base import ALL, KEPT, ZERO, Dependence, Primitive, own_first, passes, rescaled
 from .dependence import pointwise
 
 FN = Str("fn")
@@ -160,8 +160,8 @@ class Act(Primitive):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
         return Dependence()
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]                       # taken at its slope at 0, an approximation
+    def own_gains(self, op):
+        return own_first("taken at its slope at 0, an approximation (the slope's mean is not derived)")
 
     # ----- structural zeros: phi(x), with phi(0) and phi'(0) of the executed function (declared, `activations`) -----
     def forward_zero(self, op, z, pz):

@@ -11,15 +11,22 @@ CLT sum: d / V of the mean square over a one-hot vocab (`own_rows`, stated `own-
 scaling now derive it; #61 had refused both. `deep_transformer(tied=True)`, Adam, base d = 16, 16 seeds:
 - μP gauge, (V, d) = (512, 32) / (32, 64) / (16, 128) / (64, 256): predicted 2.86 / 2.67 / 2.84 / 1.60, executed
   2.86 / 2.69 / 2.87 / 1.61, the CLT term alone 2.83 / 2.00 / 1.41 / 1.00;
-- unit gauge (head constant 1 / its predicted RMS): executed logits RMS 0.994 / 0.999 / 1.014 / 1.014 / 1.007 at
-  (32, 16) and the four above.
+- unit gauge: the head's constant is 1 / its predicted RMS at the base shape (width-independent, like every unit
+  constant; the derived multiplier n⁻¹ carries the width): (V, d) = (512, 16) / (512, 128) / (16, 16) / (16, 128)
+  predicted 1.0 / 0.361 / 1.0 / 0.519, executed 1.0 / 0.362 / 0.979 / 0.526. A constant recomputed at every shape
+  would grow like √n below d ~ V and run the effective multiplier at n^-½.
 A vocabulary growing with width (an n × n embedding, Z-dot path, not a coherent contraction) was silently predicted
-CLT: V = d = 64 / 256 predicted 9.82 / 4.90 against 9.63 / 4.89 executed (CLT 8.0 / 4.0). `tied_roundtrip`'s W on Wᵀc
-(c a zero-mean fixed code: not coherent, but its own rows dominate the RMS) was silently CLT too.
+CLT: V = d = 64 / 256 predicted 9.82 / 4.90 against 9.63 / 4.89 executed (CLT 8.0 / 4.0). A dense fixed-size code read
+back through its weight, W (Wᵀc) (no coherent mean, own rows dominant), derives: n = 512 predicted 16.08, executed
+16.12, CLT 1.41 (`tied_roundtrip` holds one and refuses later, at its `logits` sum).
 Exponents unchanged: the coherent verdict is right along width at a fixed V and the CLT one on the joint ray (own part a
 fixed fraction). At V ≫ d it holds only past d ~ V: fixed V = 256, d = 16 / 256 / 1024 executes 4.04 / 1.22 / 0.87
-(predicted 4.07 / 1.23 / 0.87, CLT 4.0 / 1.0 / 0.5), so below the crossover the head's init logits fall as n^-½
-(stated). First-step constants of a tied head still refuse (its weight's two-use gradient law is not derived).
+(predicted 4.07 / 1.23 / 0.87, CLT 4.0 / 1.0 / 0.5), so below the crossover the head's init logits fall as n^-½ (a
+derivation note, `Derivation.assumed`). First-step constants of a tied head still refuse (its weight's two-use
+gradient law is not derived). One own-component rule per primitive (`Primitive.own_gains`) serves both the exponent
+check and the coefficient; exponent-only rules (an activation's slope at 0, a normalised residual, a norm over a fixed
+count) refuse the coefficient. Not fixed: two lookups of one tied weight crash `derive` (IndexError, solve.py's
+certificate point).
 
 ## 2026-11-02 — Weighted reads of one input's maps over a growing count do not average down
 

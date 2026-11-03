@@ -14,7 +14,7 @@ from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub,
                         Sum, Term, Var, broadcast_pick, claim, str_eq)
-from .base import PARAM, SCALE, Dependence, Primitive, mapped_parameter, passes, rescaled
+from .base import PARAM, SCALE, Dependence, OwnGains, Primitive, mapped_parameter, passes, rescaled
 
 
 def _per_statistic(op, t, reduce):
@@ -184,15 +184,14 @@ class Norm(Primitive):
         group = _feature_group(op)
         return None if group is None else "gaussian" if group == "growing" and ins[0] == "gaussian" else "steady"
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0] - fwd[op.inputs[0]] + fwd[op.output]          # divides by its input's scale
-
     def own_gains(self, op):
-        # a statistic over a growing count of features concentrates: the norm scales its input by RMS(out) / RMS(in)
+        # divides by its input's scale, times its gain's sign; a statistic over a growing count of trailing features
+        # concentrates, so the coefficient is deterministic
         over = op.attrs["over"]
-        if _feature_group(op) != "growing" or over.axes is not None or over.groups != 1:
-            return None
-        return lambda xs, y, ctx: (y[0] / xs[0][0] if xs[0][0] else 0.0,)
+        exact = _feature_group(op) == "growing" and over.axes is None and over.groups == 1
+        return OwnGains(lambda xs, y, a: (a.mul(a.div(y, xs[0]), a.sign(a.param(op)) if op.param else a.one),),
+                        None if exact else "its statistic does not concentrate (not one over a growing count of "
+                                           "its trailing features)")
 
     # ----- structural zeros: eps > 0, so a zero input gives a zero output and a finite Jacobian -------------------
     def forward_zero(self, op, z, pz):
