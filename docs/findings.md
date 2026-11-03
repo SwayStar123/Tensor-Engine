@@ -463,6 +463,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Adam's finite-width terms explain gate 1a.1's logit-change slope](findings_log.md#2026-11-03--adams-finite-width-terms-explain-gate-1a1s-logit-change-slope)
 - [A tied head's own-row term is derived; its coherent exponent holds only once d ≳ V](findings_log.md#2026-11-03--a-tied-heads-own-row-term-is-derived-its-coherent-exponent-holds-only-once-d--v)
 - [An average over a growing count whose operands meet is a coherent sum](findings_log.md#2026-11-03--an-average-over-a-growing-count-whose-operands-meet-is-a-coherent-sum)
 - [Weighted reads of one input's maps over a growing count do not average down](findings_log.md#2026-11-02--weighted-reads-of-one-inputs-maps-over-a-growing-count-do-not-average-down)
