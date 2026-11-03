@@ -35,7 +35,7 @@ def _pair_escape(left_lr, right_lr, cross, seed, threshold, beta=0.0, decay=0.0)
     direction = np.array([math.sqrt(left_lr), math.sqrt(right_lr)])
     state = seed * direction / np.linalg.norm(direction)
     momentum = np.zeros(2)
-    for step in range(10_000):
+    for step in range(400_000):
         if np.linalg.norm(state) >= threshold:
             return step
         grad = cross * state[::-1]
@@ -91,20 +91,20 @@ def test_momentum_growth_is_theta_of_its_regimes():
 
 
 def test_the_schedule_puts_heavy_ball_in_the_square_root_regime():
-    """The engine's batch/duration schedule for SGD (weak force, batch fixed): lr ~ D^-1/2, 1 - beta1 ~ D^-1, so
-    x / (1 - beta1)^2 grows and lambda ~ sqrt(x) ~ D^-1/4, not x (GD) or x / (1 - beta1) (small x); an executed
-    heavy-ball pair at those lr and beta1 grows at that rate."""
+    """The engine's batch/duration schedule for SGD (weak force, batch fixed): lr ~ D^-3/2 (heavy ball's gain D / B
+    absorbed), 1 - beta1 ~ D^-1, so x / (1 - beta1)^2 grows and lambda ~ sqrt(x) ~ D^-3/4, not x (GD) or
+    x / (1 - beta1) (small x); an executed heavy-ball pair at those lr and beta1 grows at that rate."""
     exponents = schedule(Identity(), TrainingScale.weak_force())
     x, momentum = (Mono.of(tokens=e.get("tokens")) for e in (exponents.lr, exponents.one_minus_beta1))
-    assert (x, momentum) == (Mono.of(tokens=Fraction(-1, 2)), Mono.of(tokens=-1))
-    assert EscapeScaling(x, Mono(), momentum).growth == Mono.of(tokens=Fraction(-1, 4))
+    assert (x, momentum) == (Mono.of(tokens=Fraction(-3, 2)), Mono.of(tokens=-1))
+    assert EscapeScaling(x, Mono(), momentum).growth == Mono.of(tokens=Fraction(-3, 4))
     rates = {}
     for tokens in (4 ** 6, 4 ** 8):
         lr = 0.2 * x.value({"tokens": tokens})              # x = lr |cross| = lr / 2
         beta = 1 - 0.1 * momentum.value({"tokens": tokens})
         early, late = (_pair_escape(lr, lr, -0.5, 1e-12, threshold, beta) for threshold in (1e-8, 1e-2))
         rates[tokens] = math.log(1e6) / (late - early)
-    assert math.log(rates[4 ** 8] / rates[4 ** 6]) / math.log(16) == pytest.approx(-0.25, abs=0.03)
+    assert math.log(rates[4 ** 8] / rates[4 ** 6]) / math.log(16) == pytest.approx(-0.75, abs=0.03)
 
 
 def _ordered_sums(terms, rng):
@@ -322,7 +322,7 @@ def test_coupling_exponents_follow_the_derivation():
     # the derivation's own rules: fixed beta1, and lr wd fixed in width (decay radius "update")
     assert (scaling.coupling, scaling.momentum, scaling.decay, scaling.growth) == (Mono(), Mono(), Mono(), Mono())
     assert escape_scaling(d, SGD, "W_1", "W_2", decayed=False).decay is None
-    with pytest.raises(ValueError, match="B D\\^\\(-1/2\\) grows along batch"):     # lr ~ B: no stable step map
+    with pytest.raises(ValueError, match="B\\^2 D\\^\\(-3/2\\) grows along batch"):     # lr ~ B^2: no stable step map
         escape_scaling(d, SGD, "W_1", "W_2", rules)
     with pytest.raises(ValueError, match="undetermined: W_1's lr is undetermined"):     # A / sigma not stated
         escape_scaling(d, SGD, "W_1", "W_2", parameterize(d, SGD, training=TrainingScale()))
