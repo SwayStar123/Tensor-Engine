@@ -517,21 +517,9 @@ end Induction
 
 /-! ### Continuity of the limit -/
 
-/-- The integrand of `realLimit` as a function of the padded hats. -/
-theorem Spec.prefixLip_realTest {T : ℕ} {L Lψ : ℝ} (P : LipschitzProgram S T L) (hLψ : 0 ≤ Lψ) {ρ : C → ℝ}
-    (hρ : ∀ c, 0 < ρ c) (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) :
-    PrefixLip T (Lψ * rowLip L (S.coefBound L ρ T) T) fun h =>
-      ψ fun t => if S.outputClass t = c then S.row (S.stage ρ T).coef h T t else 0 := fun h h' => by
-  refine (hψ _ _).trans ?_
-  rw [mul_assoc]
-  refine mul_le_mul_of_nonneg_left (le_trans (sum_le_sum fun t _ => ?_)
-    (S.row_lipschitz P (S.coefBound_nonneg L P.L_nonneg ρ T) le_rfl
-      (fun i hi l _ => (S.norm_coefVec_le L P hρ le_rfl).1 i hi l) h h')) hLψ
-  split_ifs <;> simp
-
-theorem Spec.realLimit_continuousAt [Fintype C] {T : ℕ} {L Lψ : ℝ} (P : LipschitzProgram S T L) (hLψ : 0 ≤ Lψ)
-    (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|)
-    (ρ₀ : C → ℝ) (hρ₀ : ∀ c, 0 < ρ₀ c) :
+/-- ρ ↦ E ψ(Z_ρ) is continuous at every positive ρ₀ for a degree-1 pseudo-Lipschitz test ψ. -/
+theorem Spec.realLimit_continuousAt [Fintype C] {T : ℕ} {L Lψ : ℝ} (P : LipschitzProgram S T L) (c : C)
+    (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ 1) (ρ₀ : C → ℝ) (hρ₀ : ∀ c, 0 < ρ₀ c) :
     ContinuousAt (fun ρ => S.realLimit ρ c ψ) ρ₀ := by
   rw [ContinuousAt, tendsto_nhds_iff_seq_tendsto]
   intro u hu
@@ -546,27 +534,22 @@ theorem Spec.realLimit_continuousAt [Fintype C] {T : ℕ} {L Lψ : ℝ} (P : Lip
   change Tendsto (fun j => S.realLimit (ρs j) c ψ) atTop (𝓝 (S.realLimit ρ₀ c ψ))
   obtain ⟨hcov, hrow⟩ := S.conv_of_le P hρs hρ₀ hlim le_rfl
   set A := fun ρ : C → ℝ => Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt ((S.stage ρ T).hatCov T))
-  set F := fun (ρ : C → ℝ) (h : ℕ → ℝ) =>
-    ψ fun t => if S.outputClass t = c then S.row (S.stage ρ T).coef h T t else 0
-  have hK : ∀ ρ : C → ℝ, 0 ≤ Lψ * rowLip L (S.coefBound L ρ T) T := fun ρ =>
-    mul_nonneg hLψ (rowLip_nonneg P.L_nonneg (S.coefBound_nonneg L P.L_nonneg ρ T) T)
-  have hlimit : ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) →
-      S.realLimit ρ c ψ = ∫ g, F ρ (padHats (A ρ g)) ∂stdGaussian _ := fun {ρ} hρ =>
-    ((hatLaw_sqrt ((S.stage ρ T).hatCov T)).integral_eq (F := F ρ)
-      ((S.prefixLip_realTest P hLψ hρ c hψ).continuous (hK _) T)).symm
+  set X := fun (ρ : C → ℝ) (h : ℕ → ℝ) (t : Fin T) =>
+    if S.outputClass t = c then S.row (S.stage ρ T).coef h T t else 0
+  have hlimit : ∀ ρ : C → ℝ, S.realLimit ρ c ψ = ∫ g, ψ (X ρ (padHats (A ρ g))) ∂stdGaussian _ := fun ρ =>
+    ((hatLaw_sqrt ((S.stage ρ T).hatCov T)).integral_eq (F := fun h => ψ (X ρ h))
+      (hψ.continuous.comp (continuous_pi fun t => continuous_if_const _ (fun _ => by
+        obtain ⟨K, hK, hF⟩ := S.exists_prefixLip_row P (S.stage ρ T).coef le_rfl t
+        exact hF.continuous hK T) fun _ => continuous_const))).symm
   have hrows := hrow (stdGaussian _) le_rfl le_rfl (fun j => A (ρs j)) (A ρ₀) (fun j => hatLaw_sqrt _)
     (hatLaw_sqrt _) fun i _ => sqrt_coupling_conv (fun j => S.stage_posSemidef (ρs j) P (hρs j) le_rfl)
       (S.stage_posSemidef ρ₀ P hρ₀ le_rfl) hcov i
-  have hψconv : L2Tendsto (stdGaussian _) (fun j g => F (ρs j) (padHats (A (ρs j) g)))
-      fun g => F ρ₀ (padHats (A ρ₀ g)) :=
-    L2Tendsto.of_lipschitz hrows
-      (fun j => (hatLaw_sqrt _).memLp (S.prefixLip_realTest P hLψ (hρs j) c hψ) (hK _))
-      ((hatLaw_sqrt _).memLp (S.prefixLip_realTest P hLψ hρ₀ c hψ) (hK _)) fun j g => by
-        refine (hψ _ _).trans (mul_le_mul_of_nonneg_left (sum_le_sum fun t _ => ?_) hLψ)
-        split_ifs <;> simp
-  rw [hlimit hρ₀]
-  simpa only [mul_one, ← hlimit (hρs _)] using
-    hψconv.integral_mul (L2Tendsto.const (memLp_const (1 : ℝ)))
+  simp only [hlimit]
+  refine L2Tendsto.integral_pseudoLipschitz (u := fun t j g => X (ρs j) (padHats (A (ρs j) g)) t)
+    (fun t => ?_) hψ
+  by_cases ht : S.outputClass t = c
+  · simpa only [X, ht, ↓reduceIte] using hrows t
+  · simpa only [X, ht, ↓reduceIte] using L2Tendsto.const (μ := stdGaussian _) (memLp_const (0 : ℝ))
 
 #print axioms Spec.realLimit_continuousAt
 #print axioms Spec.coef_normal
