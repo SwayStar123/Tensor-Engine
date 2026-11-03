@@ -1,8 +1,6 @@
 /- The scalar clip `max (-K) (min K x)`, its elementary bounds and the coordinatewise clip's sup norm. -/
 import Mathlib.Analysis.Normed.Group.Constructions
 import Mathlib.Analysis.Normed.Group.Real
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Linarith
 
 namespace TensorEngine.Limits
 
