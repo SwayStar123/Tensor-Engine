@@ -266,8 +266,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      `Orthogonal(rank="auto")` reads it as rank one: align the two. Inputs from a fixed-size set (vocab < width
      feeding a matrix) cap the rank too, unmodelled. `Grafted(..., Kronecker())`'s norm equivalence rests on
      rank Θ(1) (Qiu et al.), unstated;
-     (f) a traced nonzero constant init ("const") on a parameter with a growing fan-in is scaled with the zero-mean
-     init exponent, like the kept inits `init_plan` now refuses: refuse it too, or derive the coherent rule;
    - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
      limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
      and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch
@@ -819,6 +817,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     from experts axes of equal exponent, and `s` vs `o` axes follow the user's declared base-size scalings.
     `derive_for` raises `KeyError` in `solve._at_returned_rules` when every path from a trainable parameter to the loss
     is cut (a `stop_gradient` before a routed graph's experts; on master too): reject with a reason or report it dead.
+    A traced nonzero constant init on a parameter with a growing fan-in is scaled with the zero-mean init exponent,
+    like the kept inits `init_plan` refuses (GA-1): refuse it too, or derive the coherent rule.
     1. **Graph equals model.** The default trace-time differential check, ordinary feature slices, indexed parameter
        views, and axis-preserving parameter layouts are supported. Open: structural lineage through parameter
        reshapes/flattening that merge or split non-singleton axes; these views currently reject at matrix use. Also
