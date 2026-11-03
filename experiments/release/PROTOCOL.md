@@ -509,6 +509,12 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
 - 2026-10-29: added "Noise floor and power", a power analysis derived from task 17 (pathwise precision) and checked by
   `experiments/optimum_power.py`. Reason: the seed count behind gates 2.1 / 2.3 had no stated power. It changes no
   arm, gate, grid or seed count; where it finds them under-powered it says so for the user to decide.
+- 2026-10-29, open, needs the user's decision (gate not edited): under Table 3 the logits at init scale like
+  width^-1/2 (TP5: a GP of variance Θ(σ²/width)), so 1a.1's ±0.15 logit criterion fails for μP and Engine by
+  construction (CPU, 1 seed: init slope −0.50 for both, −0.35 to −0.46 after 3 steps, the init part still dominating).
+  Options: (a) gate the logits' change since init, RMS(logits_t − logits_0), which Table 3 makes Θ(1), instead of
+  the logits themselves; (b) zero-init the output layer in both arms (TP5's recommendation; an arm change).
+  Recommendation: (a).
 - 2026-10-30: implementation of the grid rules, as written above: a diverged run is loss = ∞ and never the minimum, so
   it neither stops the ladder nor triggers an edge extension; whether a curve extends is decided from its 7 grid
   points, so it extends at most once (the code had re-decided from the extended curve).
@@ -519,26 +525,22 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   code used the largest W model); MEDIUM's W / L runs are named apart from SMALL's (the code reused SMALL's).
 - 2026-10-30: implementation: tuned SP's target centre requires every W SP curve's seed-1 best to be interior with
   finite neighbours (gate 2.5's anchor; the location stays the seed-averaged parabola); a variant's runs are identified
-  by shape and tokens only, so 1b.2 adjustments between SMALL and MEDIUM keep the shared P, D and X results.
+  by shape and tokens only, so 1b.2 adjustments between SMALL and MEDIUM keep the shared P, D and X results. Gate 2.3
+  reads FAIL (the code crashed) when tuned SP diverged at every seed-1 target grid point (no baseline): open for
+  the user to confirm.
 - 2026-10-31, before any stage ran: the σ_init law in "Where σ comes from" now carries the measured n^-0.38 (σ² ∝
   n^-0.76) instead of n^-½, says the rate after init is assumed, and marks the gate 1a.3 fp32-escape prediction
   unmeasured at release widths. Changes no arm, gate, grid or seed count.
 - 2026-10-31, before any stage ran: the μP arm's code is corrected to its registered definition (TP5 Table 3,
   base-width form). Against the constant-std SP init, hidden init variance ÷ ñ and output ÷ ñ²; the code had kept
   hidden constant and divided the output variance by ñ only. The arm row said "output init var ÷ ñ", which is Table 3
-  only against TP5's 1/fan_in SP; it now states both factors against the constant-std SP. CPU coordinate check
-  (Llama, widths 256–1024, 1 seed): μP block RMS slope +1.29 log₂ per width doubling before, +0.005 after.
-- 2026-11-03, before any stage ran (user decision): gate 1a.1 compares every measured slope with the exponent the
-  engine derives for that arm and quantity, ±0.15, instead of fixed bands (width-independent for Engine and μP, SP
-  logits ≥ +0.3). Reason: TP5's μP readout init (variance 1/fan_in²) makes the logits ∝ width^-½ at init by design,
-  so the fixed band failed μP and Engine by construction (CPU, 1 seed: init slope −0.50); the engine predicts −½ at
-  init and 0 for the change since init. Measured: the residual streams and the logits, at init and their change since
-  init; a quantity the engine cannot predict fails. Arms unchanged.
+  only against TP5's 1/fan_in SP; it now states both factors against the constant-std SP.
+- 2026-11-03, before any stage ran (user decision): gate 1a.1 compares each measured slope with the exponent the
+  engine derives for that arm and quantity, ±0.15, replacing the fixed bands. Reason: TP5's μP readout init
+  (variance 1/fan_in²) gives logits ∝ width^-½ at init by design, so the old band failed μP and Engine by
+  construction; the engine predicts −½ there and 0 for the change since init. Arms unchanged.
 - 2026-11-03, before any stage ran (user decision): gate 2.3 reads FAIL (stop and diagnose) when tuned SP diverged at
-  every seed-1 target grid point: with no baseline the comparison is undefined, and passing it vacuously would let an
-  unchecked engine through.
-- 2026-11-03, before any stage ran (user decision): gate 2.5's interior-minimum check covers every curve, the
-  exploratory X curves included, as "every curve" reads; an edge minimum on an exploratory scan blocks MEDIUM, since a
-  role's optimum outside its grid is the finding the scan exists to locate. The check holds for both the seed-1 best
-  (where seeds 2 and 3 run) and the seed-averaged minimum (where the optimum is located); anchoring on the seed-1 best
-  alone had loosened it.
+  every seed-1 target grid point; MISSING while some have not reported. No baseline must not pass vacuously.
+- 2026-11-03, before any stage ran (user decision): gate 2.5's interior-minimum check covers every curve, exploratory
+  X curves included (the literal reading; the code already did). It now holds for the seed-averaged minimum as well
+  as the seed-1 best: anchoring on the seed-1 best alone (2026-10-30) had loosened it.
