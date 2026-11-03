@@ -1473,6 +1473,8 @@ def test_lean_rule_model_equals_rules_py():
     assert any(q.startswith("delta ") and " channel=example_noise " in q and " kind=residual " in q for q in lines)
     # weight reuse (init-coherent ops) and capped Muon ranks occur among the queries
     assert any(" ic=" in q and " ic=_ " not in q and " ic=- " not in q for q in lines)
+    assert any(q.startswith("forward ") and " kind=feature_reduce " in q and " ic=_ " not in q and " ic=- " not in q
+               for q in lines)
     assert any(" ur=" in q and " ur=- " not in q for q in lines)
     # coherent averages: read by the op they name, and named for another op (each kind both ways)
     for kind in ("attend", "pool", "delta_rule", "route", "depth_read"):

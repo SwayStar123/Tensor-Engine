@@ -22,8 +22,8 @@
 - **Task 29 (2026-10-30/11-03): every rule in the rule language, four-channel Lean model.** 42 of 42 kinds. `rulelang`
   gained variable-arity ops (`Each` / `Item`), copy-axis reads (`Deviation`, `OnCopies`, `FixedSums`), `Acting` with an
   input as its map, `EffectiveCount`, `Prune`, claim-coefficient `Scale`; `Primitive.issues` carries graph-only
-  diagnostics; an average read coherent is `Flag("coherent_average")`. Lean carries prop and prop_grown separately (`rules.acting_routes`); the differential test compares all
-  four channels. The stream's init-map part at alpha = 1 is bounded for Adam and Muon (`prenorm_stream_init_part_one`)
+  diagnostics; an average read coherent is `Flag("coherent_average")`. Lean carries prop and prop_grown separately
+  (`rules.acting_routes`); the differential test compares all four channels. The stream's init-map part at alpha = 1 is bounded for Adam and Muon (`prenorm_stream_init_part_one`)
   only for histories independent of the blocks' last init matrices: not a theorem about gradient training.
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
