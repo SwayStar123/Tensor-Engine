@@ -35,6 +35,7 @@ from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.pool import SPREAD_POOLING
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.residual import UNCORRELATED_WRITES
+from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -44,6 +45,7 @@ SLOPE_TOL = 0.08
 ROWS = 512
 RUNS = 4
 SR_DRAWS = 3
+TORCH_ADAM_BETAS, TORCH_ADAM_EPS = (0.9, 0.999), 1e-8      # torch.optim.Adam's defaults, the measured runs'
 BASE = {"vocab": 64, "d_model": 32, "heads": 1, "head_dim": 32}     # head_dim >= 8: K >= 8 in every case
 # d_model 8 .. 128: the aligned sums (a norm's squares) stay at u |sum| / |term| <= 0.04 in fp16, inside round to
 # nearest's model; `test_nearest_departs_early_for_terms_near_zero` shows it failing beyond
@@ -641,6 +643,7 @@ HAND = {
         ("denominator", N, N, STRUCTURAL), ("weighted gradient", N, N, TR)]),
     "feature_softmax-init": ("feature_softmax", lambda: moe_block("softmax"), "scores", "init", [
         ("denominator", N, N, STRUCTURAL), ("weighted gradient", N, N / 2, STRUCTURAL)]),
+    "score_bias": ("score_bias", score_bias_graph, "biased", "training", [("weight gradient", B, B / 2, STRUCTURAL)]),
     "sink_softmax": ("sink_softmax", sink_attention, "probs", "training", [
         ("denominator", T, T, STRUCTURAL), ("weighted gradient", T, T, TR),
         ("weight gradient", B + T, (B + T) / 2, STRUCTURAL)]),
@@ -696,6 +699,8 @@ def test_declared_sums_by_hand(case):
       at init.
     * feature_softmax (the router's softmax over the N experts): the denominator, N positive exponentials (K); its
       backward sum_e p_e g_e over them (K in training, K / 2 at init), as softmax's (`softmax_sums`).
+    * score_bias (a fixed (bucket, head) table read at fixed (query, key) pairs): its rows' gradient sums the batch
+      and a fixed count of pairs, independent: B^(1/2), as `Bias.sum_rule`.
     * sink_softmax: the denominator, positive exponentials over T causal keys (K); sum_k p_k g_k over them (K in
       training); the sink's gradient over its B T uses, every position independent (P_eff = T): (B T)^(1/2).
     * shortconv: 4 fixed taps, so the window and its transpose are fixed sums (K = gain = 1); the taps' gradient over
@@ -749,7 +754,8 @@ def test_sinkhorn_backward_sums_are_undeclared():
         g, = torch.autograd.grad(y, x, g)
     assert ratios[0] == pytest.approx(n ** 0.5, rel=0.1) and ratios[-1] < 0.05 * n ** 0.5
     found = lint(hyper_graph(), ADAM, precision=Precision(BF16, BF16, BF16))
-    assert [f.params for f in found if f.kind == "precision unchecked" and "sinkhorn" in f.reason] == [("S_res",)]
+    # named by the nearest scaling parameter (`findings.nearest_params`: past the bias S_res)
+    assert [f.params for f in found if f.kind == "precision unchecked" and "sinkhorn" in f.reason] == [("W_res",)]
 
 
 def normalised(alpha: Fraction | None = None) -> Graph:
@@ -1045,7 +1051,7 @@ def test_trained_readout_forward_gain():
             model = model_at(width)
             x = torch.randn(16, 8, round(BASE["d_model"] * width), dtype=torch.float64)
             target = torch.randn(16, 8, BASE["vocab"], dtype=torch.float64)
-            optimizer = torch.optim.Adam(param_groups(model, 1e-2))
+            optimizer = torch.optim.Adam(param_groups(model, 1e-2, TORCH_ADAM_EPS, base_betas=TORCH_ADAM_BETAS))
             for _ in range(steps):
                 optimizer.zero_grad()
                 (logits,), _ = model(None, inputs={"x": x})
@@ -1076,7 +1082,7 @@ def test_trained_depth_gain_is_an_upper_bound():
             torch.manual_seed(100)
             x = torch.randn(16, 8, 16, dtype=torch.float64)
             target = torch.randn(16, 8, 8, dtype=torch.float64)
-            optimizer = torch.optim.Adam(param_groups(model, 1e-2))
+            optimizer = torch.optim.Adam(param_groups(model, 1e-2, TORCH_ADAM_EPS, base_betas=TORCH_ADAM_BETAS))
             for _ in range(steps):
                 optimizer.zero_grad()
                 (y,), _ = model(None, inputs={"x": x})

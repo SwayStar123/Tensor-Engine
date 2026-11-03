@@ -45,7 +45,7 @@ from tensor_engine.precision.stagnation import StepLaw
 from tensor_engine.sde import TrainingScale
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 
 D_IN, D_OUT, BASE_WIDTH = 32, 10, 64
 BASE_LR, BASE_EPS = 3e-3, 1e-8
@@ -87,7 +87,7 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
     torch.manual_seed(seed)
     ratios = {"width": width / BASE_WIDTH, "batch": batch / max_batch, "tokens": 1.0}
     model = GraphModel(graph, d, rules, Shape({"in": D_IN, "hidden": BASE_WIDTH, "out": D_OUT}, ratios, {}))
-    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM)
+    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)
     opt = EngineOptimizer(groups)
     gen = torch.Generator().manual_seed(seed)
     store(model, gen)

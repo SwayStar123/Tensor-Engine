@@ -50,7 +50,7 @@ from tensor_engine.precision.range import ZERO_INIT, Kind, Regime, stored_tensor
 from tensor_engine.precision.stagnation import ratio, unchanged_fraction
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 
 BATCH, SEQ, STEPS = 32, 4, 40
 NOISE = 0.5                 # fraction of targets replaced by uniform labels: the loss stays away from zero
@@ -96,7 +96,7 @@ def train(graph, d, rules, setup, gauge, optimizer, base_lr, width, seed, dtype,
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(base, {"width": float(width), "depth": 1.0}, depth),
                        unit=isinstance(gauge, UnitInit))
-    opt = EngineOptimizer(param_groups(model, base_lr, 1e-8, optimizer=optimizer))
+    opt = EngineOptimizer(param_groups(model, base_lr, 1e-8, optimizer=optimizer, base_betas=DEFAULT_BETAS))
     copies: dict[str, list[str]] = {}
     for key in model.params.keys():
         copies.setdefault(key.rsplit("__", 1)[0], []).append(key)
