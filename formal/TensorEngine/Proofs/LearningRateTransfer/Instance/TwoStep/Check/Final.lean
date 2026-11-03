@@ -74,7 +74,7 @@ theorem two_step_bounds_of_sound (hS : ChannelSound) (hS2 : Channel2Sound) : Two
     (check_sound hS hS2 hb lo_col1_ok lo_row_ok lo_col2_ok lo_fin_ok rfl rfl rfl hlo (by simpa using hpt (7 / 5)))
     (check_sound hS hS2 hb hi_col1_ok hi_row_ok hi_col2_ok hi_fin_ok rfl rfl rfl hhi (by simpa using hpt (7 / 4)))
     (fun s hs => check_sound hS hS2 hb J_col1_ok J_row_ok J_col2_ok J_fin_ok rfl rfl rfl hJ
-      (Ival.mem_ofRat (by push_cast; exact hs.1) (by push_cast; exact hs.2))) hout
+      (Ival.mem_ofRat (by exact_mod_cast hs.1) (by exact_mod_cast hs.2))) hout
 
 /-- The two-step certificate's bounds. -/
 theorem two_step_bounds : TwoStepBounds := two_step_bounds_of_sound channelSound channel2Sound

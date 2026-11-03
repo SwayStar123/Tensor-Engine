@@ -3,12 +3,12 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Regular
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Gates
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferTwoStep
 
-/-! The gates of the two-step certificate: the interval formulas of `tools/order_one_cert/two_step.py`'s `run_check`
-(every moment from its channel totals and the ledgers `row_ledger`, `column_ledger`, `final_ledger`, `ledger_value`,
-`outer_bound_at` at δ₀ = 1/4800, δ₁ = 1/2850), the base channels and the K gates, proved sound: given sound channels,
-the true q, β, α, χ, K; C, Q, D; F, ϱ, S₁₁, τ, ε; k₀, k_h, m_B, m_N, Q₂ and f₂ at every s of a check's interval lie in
-their enclosures, and the gates (with the inverses' and the channel boxes' checks the Lean side needs) give
-`TwoStepBounds` (`bounds_of_gates`). -/
+/-! The gates of the two-step certificate: the interval formulas of `tools/order_one_cert/two_step.py`'s `base`,
+`k_gates` and `run_check` (every moment from its channel totals and the ledgers `ledger_value`, `row_ledger`,
+`column_ledger`, `final_ledger` at δ₀ = 1/4800, δ₁ = 1/2850), proved sound: from sound channels, the true q, β, α, χ,
+K, then C, Q, D, F, ϱ, S₁₁, τ, ε, then k₀, k_h, m_B, m_N, Q₂ and f₂ at every s of a check's interval lie in their
+enclosures (`base_sound`, `check_sound`), and the gates (with the inverses' and the channel boxes' checks the Lean side
+needs) give `TwoStepBounds` (`bounds_of_checks`). -/
 
 open MeasureTheory ProbabilityTheory Set
 
@@ -162,7 +162,8 @@ lemma forall₂_nth {α : Type} {R : α → Ival → Prop} :
 /-! ### The base channels -/
 
 /-- The base moments lie in their enclosures. -/
-def Base.Mem (b : Base) : Prop := b.q.Mem q ∧ b.beta.Mem beta ∧ b.alpha.Mem alpha ∧ b.chi.Mem chi
+def Base.Mem (b : Base) : Prop :=
+  b.q.Mem Instance.q ∧ b.beta.Mem Instance.beta ∧ b.alpha.Mem Instance.alpha ∧ b.chi.Mem Instance.chi
 
 /-- The base from the totals of q2Ch, beta2Ch, alphaCh, chiCh, with their boxes' check. -/
 def baseOf (Tq Tb Ta Tc : List Ival) : Base := ⟨nth Ival.zero Tq 0, nth Ival.zero Tb 0, nth Ival.zero Ta 0,
@@ -178,17 +179,15 @@ theorem base_sound (hS : ChannelSound) {Bq Bb Ba Bc : List Ival} {cq cb ca cc : 
     (baseOf cq.total cb.total ca.total cc.total).Mem := by
   simp only [baseBoxes, Bool.and_eq_true] at hg
   obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := hg
-  have mq := forall₂_nth (hS _ _ _ hq _ (inBox_of_sub (l := []) .nil h1) _ (by simpa using reg1_tanh_sq)
-    (computes_q _)) 0 _ rfl
-  have mq' : (nth Ival.zero cq.total 0).Mem q := mq
-  refine ⟨mq', ?_, ?_, ?_⟩
-  · exact forall₂_nth (hS _ _ _ hb _ (inBox_of_sub (.cons mq' .nil) h2) _ (by simpa using reg1_d_sq q)
-      (computes_beta _)) 0 _ rfl
-  · have h := forall₂_nth (hS _ _ _ ha _ (inBox_of_sub (.cons Ival.mem_one .nil) h3) _
-      (by simpa using reg1_d_sq 1) (computes_beta _)) 0 _ rfl
-    simpa [params, alpha, Real.sqrt_one] using h
-  · exact forall₂_nth (hS _ _ _ hc _ (inBox_of_sub (.cons mq' .nil) h4) _ (by simpa using reg1_tanh_sq_mul q)
-      (computes_chi _)) 0 _ rfl
+  have mq : (nth Ival.zero cq.total 0).Mem q := forall₂_nth (hS _ _ _ hq _ (inBox_of_sub (l := []) .nil h1) _
+    (List.forall_mem_singleton.2 reg1_tanh_sq) (computes_q _)) 0 _ rfl
+  refine ⟨mq, forall₂_nth (hS _ _ _ hb _ (inBox_of_sub (.cons mq .nil) h2) _
+    (List.forall_mem_singleton.2 (reg1_d_sq q)) (computes_beta _)) 0 _ rfl, ?_, forall₂_nth (hS _ _ _ hc _
+    (inBox_of_sub (.cons mq .nil) h4) _ (List.forall_mem_singleton.2 (reg1_tanh_sq_mul q)) (computes_chi _)) 0 _ rfl⟩
+  have h := forall₂_nth (hS _ _ _ ha _ (inBox_of_sub (.cons Ival.mem_one .nil) h3) _
+    (List.forall_mem_singleton.2 (reg1_d_sq 1)) (computes_beta _)) 0 _ rfl
+  simp only [Real.sqrt_one, one_mul] at h
+  exact h
 
 /-! ### One check -/
 
@@ -207,23 +206,23 @@ theorem check_sound (hS : ChannelSound) (hS2 : Channel2Sound) {b : Base} (hb : b
   subst hc hr hk
   obtain ⟨hq, hβ, hα0, hχ⟩ := hb
   simp only [checkGates, Bool.and_eq_true, decide_eq_true_eq] at hg
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, g2⟩, g3⟩, g4⟩, g5⟩, g6⟩, -⟩, -⟩, g9⟩, g10⟩, g11⟩, g12⟩, g13⟩, g14⟩, g15⟩, g16⟩, hb1⟩, hb2⟩, hb3⟩, hb4⟩ := hg
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, g2⟩, g3⟩, g4⟩, g5⟩, g6⟩, -⟩, -⟩, g9⟩, g10⟩, g11⟩, g12⟩, g13⟩, g14⟩, g15⟩, g16⟩,
+    hb1⟩, hb2⟩, hb3⟩, hb4⟩ := hg
   have hs0 : 0 < s := Ival.pos_sound g9 hs
   have hs4 : s ≤ 7 / 4 := by
     have h := hs.2
     have h' : (S.hi : ℝ) / 2 ^ P ≤ ((Ival.ofRat (7 / 4) (7 / 4)).hi : ℝ) / 2 ^ P := by
       gcongr
-      exact_mod_cast g10
     rw [hi_seven_fourths] at h'
     linarith
   have hsne : s ≠ 0 := hs0.ne'
-  have habs : |s| ≤ 7 / 4 := by rw [abs_of_pos hs0]; exact hs4
+  have habs : |s| ≤ 7 / 4 := (abs_of_pos hs0).trans_le hs4
   have hv := residual_variance_pos hsne
   obtain ⟨hec, heq, hed, hiq, hsq⟩ := ledger2_mem hq g11
   -- the first column
   have m1 := hS _ _ _ h1 _ (inBox_of_sub (l := [beta, s]) (.cons hβ (.cons hs .nil)) hb1)
     [cInt beta s, qInt beta s, dInt beta s] (by
-      obtain ⟨r0, r1, r2⟩ := reg1_inner beta_pos.le beta_le_one (by rw [abs_of_pos hs0]; linarith)
+      obtain ⟨r0, r1, r2⟩ := reg1_inner beta_pos.le beta_le_one (by linarith [habs])
       simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
       exact ⟨r0, r1, r2⟩) (computes_inner _)
   obtain ⟨hLC, hLQ, hLD⟩ := ledger_value approx_two_step conv_identities s
@@ -242,8 +241,8 @@ theorem check_sound (hS : ChannelSound) (hS2 : Channel2Sound) {b : Base} (hb : b
     (.cons hs (.cons hq (.cons hC (.cons hQ (.cons hD .nil))))) hb2)
     [outerInt s q (C s) (D s) (rawV0 q (C s) (Q s)), rhoInt s q (C s) (Q s) (D s), s11Int s q (C s) (Q s) (D s),
       tauInt s q (C s) (Q s) (D s), epsInt s q (C s) (Q s) (D s)] (by
-      have o0 := (integrand_regular.2.2.2 s q (C s) (D s) (rawV0 q (C s) (Q s)) (by linarith [habs])
-        (C_bound s) (D_bounds s).1 (D_bounds s).2 hv.le).reg1
+      have o0 := Regular.reg1 (integrand_regular.2.2.2 s q (C s) (D s) (rawV0 q (C s) (Q s))
+        (by linarith [habs]) (C_bound s) (D_bounds s).1 (D_bounds s).2 hv.le)
       simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
       exact ⟨o0, o1, o2, o3, o4⟩) (computes_row _)
   obtain ⟨hLF, hLr, hLS, hLt, hLe⟩ := row_ledger approx_two_step hsne
@@ -252,9 +251,9 @@ theorem check_sound (hS : ChannelSound) (hS2 : Channel2Sound) {b : Base} (hb : b
   have hn : (rowOf b S c r1.total).n.Mem (rowN s) := Ival.mem_sqrt hn2
   have hF : (rowOf b S c r1.total).F.Mem (F s) := mem_widen (forall₂_nth m2 0 _ rfl)
     (Ival.memAt_add (Ival.mem_mul mem_t1 (mem_absHull hJ))
-      (by rw [abs_of_pos hs0]; exact Ival.mem_mul mem_t0 (Ival.mem_mul hs hsq))) hLF
+      (by simpa only [abs_of_pos hs0] using Ival.mem_mul mem_t0 (Ival.mem_mul hs hsq))) hLF
   have hrho : (rowOf b S c r1.total).rho.Mem (rho s) := mem_widen (forall₂_nth m2 1 _ rfl)
-    (Ival.mem_mul mem_t1 (Ival.mem_mul (Ival.mem_sqrt hβ) hn)) (by rw [← mul_assoc]; exact hLr)
+    (Ival.mem_mul mem_t1 (Ival.mem_mul (Ival.mem_sqrt hβ) hn)) (hLr.trans_eq (by ring))
   have hS11 : (rowOf b S c r1.total).S11.Mem (S11 s) := mem_widen (forall₂_nth m2 2 _ rfl)
     (Ival.mem_mul (Ival.mem_mul mem_t1 (Ival.memAt_add (by simpa using Ival.mem_rat 2) mem_t1)) hn2) hLS
   have htau : (rowOf b S c r1.total).tau.Mem (tau s) := mem_widen (forall₂_nth m2 3 _ rfl)
@@ -285,7 +284,7 @@ theorem check_sound (hS : ChannelSound) (hS2 : Channel2Sound) {b : Base} (hb : b
     mem_widen (forall₂_nth m3 2 _ rfl) (Ival.mem_mul mem_t0 (Ival.mem_sqrt hβ)) hLB
   have hmN : (col2Of b S c r c2.total).mN.Mem (mN s) := mem_widen (forall₂_nth m3 3 _ rfl)
     (Ival.mem_mul (Ival.mem_mul mem_t1 (mem_absHull hα))
-      (Ival.mem_mul (Ival.mem_sqrt hω) (Ival.memAt_sub Ival.mem_one hQ))) (by rw [← mul_assoc]; exact hLN)
+      (Ival.mem_mul (Ival.mem_sqrt hω) (Ival.memAt_sub Ival.mem_one hQ))) (hLN.trans_eq (by ring))
   have hQ2 : (col2Of b S c r c2.total).Q2.Mem (Q2 s) :=
     mem_widen (Ival.memAt_sub Ival.mem_one (forall₂_nth m3 4 _ rfl)) mem_t1 hLG
   have hkp : (col2Of b S c r c2.total).kperp.Mem (kperp s) := by

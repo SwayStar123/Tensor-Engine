@@ -96,7 +96,8 @@ def test_every_lean_file_has_an_area():
     # the non-default TwoStepCert library (imported by no area until its certificate lands)
     known |= {f"TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.{m}"
               for m in ("Quadrature", "Tilt", "Ledger", "Approx", "Check.Jet4", "Check.Quad4", "Check.Programs",
-                        "Check.Nodes", "Check.Jet4Sound", "Check.Sound")}
+                        "Check.Nodes", "Check.Jet4Sound", "Check.Sound", "Check.Bridge", "Check.Regular",
+                        "Check.Gates", "Check.Final")}
     known |= {m for m in unattributed if ".Instance.TwoStep.Cert." in m}
     assert set(unattributed) <= known, unattributed
     assert areas["TensorEngine.Proofs.SchedulesNoise"] == "Schedules"
