@@ -33,7 +33,7 @@ every line as predicted).
 | #40, #41 | 15, 16 | Newton–Schulz linear branch; precision theory | tasks still running |
 | #59 | 8 | lint part 2 (gauge, starvation, fading; per-entry liveness; identical-writes engine fix) | self-check done (head 2f3fe63e); train 5; resolve with #57: router flagged starved under `norm_topk_prob=False` |
 | #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | self-check done (head 9f3254af); 4 tradeoffs accepted as recommended; train 5 |
-| #58 | 18 | remove the lr-free research (coverage-checked; a kept rule regained a direct test) | self-check done (head 3c4bea04); lands after trains 5a and 5b: merge master, then the full suite once (it deletes widely) and the Windows golden (−sf=False ×304, two lr-free blocks deleted) |
+| #58 | 18 | remove the lr-free research (coverage-checked; a kept rule regained a direct test) | trains 5a, 5b and 6 have landed. Round `task18-lrfree-land` is running: merge master (122 commits), re-audit the whole tree for re-added lr-free code and wording, full suite, golden prediction, reviews. Then the Windows golden and merge |
 | #61 | 28 | library silent failures | train 5b |
 | #62 | 41 | TP universality (iid every degree, three classes; square Haar layered; rectangular open) | self-check done (head 2f04a8f9); train 6 |
 | #63 | 39 | TP almost-sure convergence (rank-free for `StableLipAt` nonlinearities; in-probability chain now a special case, −660 lines) | self-check done (head 89b955f); train 6 |
