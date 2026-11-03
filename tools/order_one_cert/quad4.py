@@ -1,5 +1,5 @@
-"""Bit-exact mirror of formal/.../Instance/TwoStep/Check/Quad4.lean: the two-point Gauss–Legendre rule with a 4-jet error
-on cells of [0, 8] and its tensor product on cells of [0, 8] × [−8, 8] (the flat rule beside both), each with the
+"""Bit-exact mirror of formal/.../Instance/TwoStep/Check/Quad4.lean: the two-point Gauss–Legendre rule with a 4-jet
+error on cells of [0, 8] and its tensor product on cells of [0, 8] × [−8, 8] (the flat rule beside both), each with the
 parameter-only prelude of its program evaluated once per chunk; chunks of cells with claimed sums, split trees, and the
 refinement that builds them (untrusted: it proposes, the checks decide)."""
 from fractions import Fraction

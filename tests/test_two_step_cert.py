@@ -2,13 +2,15 @@
 the shipped run contains the float oracle's value (tools/order_one_cert/two_step_reference.py, Gauss-Hermite
 quadrature of the integrals as defined in TwoStep.lean), at both ends of each check and the midpoint of J, and every
 gate passes; the forward- and reverse-mode derivative programs compute the parameter derivatives, the 4-jets the Taylor
-coefficients, and the prelude split changes no enclosure. The shipped run takes about 1.5 minutes."""
+coefficients, the prelude split changes no enclosure, and Check/Programs.lean is current. The shipped run takes about
+1 minute."""
 from fractions import Fraction
 
 import pytest
 
 from tools.order_one_cert import dyadic as dy
 from tools.order_one_cert import two_step as ts
+from tools.order_one_cert import two_step_cert as cert
 from tools.order_one_cert.program import ALL_PROGRAMS as PROGRAMS, adjoint_prog, deriv_prog, eval_ival, eval_jet4, \
     eval_jxy, hoist
 from tools.order_one_cert.two_step_reference import moments
@@ -122,3 +124,8 @@ def test_jets_are_the_taylor_coefficients(prog, wide, params, x):
         swap = {"var": ("param", len(box) - 1)}
         q = ([swap.get(i[0], ("var",) if i == ("param", len(box) - 1) else i) for i in p[0]], p[1])
         assert [jy for _, jy in pair] == eval_jet4(q, box[:-1] + [xi], yi)
+
+
+def test_programs_file_is_current():
+    """formal/.../Instance/TwoStep/Check/Programs.lean is what `two_step_cert --programs` emits."""
+    assert (cert.ROOT / "Check/Programs.lean").read_text(encoding="utf-8") == cert.programs_file()

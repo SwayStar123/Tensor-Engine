@@ -415,7 +415,8 @@ def hoist(prog: Program, fixed: int) -> tuple[Program, Program]:
     pre_val: dict = {}
     for k, ins in enumerate(prog[0]):
         if not dep[k]:
-            pre_val[k] = pre.emit(ins[0], *(pre_val[a] for a in ins[1:])) if ins[0] in UNARY + BINARY else pre.emit(*ins)
+            op = ins[0] in UNARY + BINARY
+            pre_val[k] = pre.emit(ins[0], *(pre_val[a] for a in ins[1:])) if op else pre.emit(*ins)
     n = len(used)
     main = Builder()
     slot: dict = {k: main.param(j) for j, k in enumerate(used)}

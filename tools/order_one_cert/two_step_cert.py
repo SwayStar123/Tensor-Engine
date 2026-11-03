@@ -32,7 +32,8 @@ def splits() -> dict:
     out = {}
     for prog, (name, fixed, wide) in SPLITS.items():
         p = ALL_PROGRAMS[prog]
-        out[f"{name}Split"] = (f"`{prog}`, its slots on the first {fixed} parameters only in the prelude.", hoist(p, fixed))
+        doc = f"`{prog}`, its slots on the first {fixed} parameters only in the prelude."
+        out[f"{name}Split"] = (doc, hoist(p, fixed))
         if wide is not None:
             out[f"{name}DSplit"] = (f"The derivatives of `{prog}` in its parameters {wide}, split likewise.",
                                     hoist(sens_prog(p, wide), fixed))
@@ -78,7 +79,7 @@ def lean_box(name: str, box: list) -> str:
 
 def lean_tree(nd: q4.Node) -> str:
     if nd.dir is None:
-        return f".cell {str(nd.flat).lower()}"
+        return f"(.cell {str(nd.flat).lower()})"
     return f"(.split {str(nd.dir == 'x').lower()} {lean_tree(nd.kids[0])} {lean_tree(nd.kids[1])})"
 
 
@@ -138,7 +139,8 @@ class Part:
         return (chunk2 if self.two else chunk1)(self.name(j), self.chunks[j])
 
     def check(self, j: int) -> str:
-        return theorem(f"{self.name(j)}_ok", f"chunkOk{2 if self.two else 1} {self.split} {self.box} {self.name(j)} = true")
+        stmt = f"chunkOk{2 if self.two else 1} {self.split} {self.box} {self.name(j)} = true"
+        return theorem(f"{self.name(j)}_ok", stmt)
 
 
 def parts_of(ch) -> list[Part]:
@@ -223,9 +225,10 @@ def files(bs, checks) -> dict[str, str]:
     return out
 
 
-def sample(bs, checks, every: int) -> dict[str, str]:
+def sample(bs, checks, every: int) -> tuple[dict, dict]:
     """Cert/Sample/<part>.lean: every `every`-th chunk of every part from chunk every // 2 on (so neither end is
-    favoured; the middle one of a part with fewer), with the profiler on; and their modelled seconds."""
+    favoured; the middle one of a part with fewer), and Cert/Sample/<ch>_chain.lean: all chunks of a channel and its
+    chain check, with the profiler on; and per part the modelled seconds of the sample and of all its chunks."""
     progs = f"{MODULE}.Check.Programs"
     out, model = {}, {}
     opts = "set_option Elab.async false\nset_option profiler true\nset_option profiler.threshold 50\n\n"
@@ -233,14 +236,14 @@ def sample(bs, checks, every: int) -> dict[str, str]:
         for p in parts_of(ch):
             js = list(range(every // 2, len(p.chunks), every)) or [len(p.chunks) // 2]
             body = boxes(ch) + "\n" + "\n".join(p.data(j) + "\n" + p.check(j) for j in js)
-            out[p.tag] = header([progs], f"a {len(js)}/{len(p.chunks)} sample of the chunks of {p.tag}", opts) + body \
-                + FOOTER
+            what = f"a {len(js)}/{len(p.chunks)} sample of the chunks of {p.tag}"
+            out[p.tag] = header([progs], what, opts) + body + FOOTER
             model[p.tag] = (sum(p.costs[j] for j in js), sum(p.costs), len(js), len(p.chunks))
         pts = parts_of(ch)
         data = "\n".join(p.data(j) for p in pts for j in range(len(p.chunks)))
         out[f"{ch.name}_chain"] = (header([progs], f"the chunks and the chain check of {ch.name}", opts) + boxes(ch)
-                                   + "\n" + data + "\n" + structure(ch, pts) + "\n" + theorem(f"{ch.name}_chain", chain(ch))
-                                   + FOOTER)
+                                   + "\n" + data + "\n" + structure(ch, pts) + "\n"
+                                   + theorem(f"{ch.name}_chain", chain(ch)) + FOOTER)
     return out, model
 
 

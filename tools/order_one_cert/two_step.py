@@ -121,7 +121,7 @@ def combine(pt: list[Ival], sens: list[Ival], deltas: list[Ival], tail: int) -> 
 
 
 def deriv_weights(deltas: list[Ival], n: int) -> list[list[float]]:
-    """Per output k the weights |δ_i| of S_ik: the derivative terms' quadrature half-width is Σ_i |δ_i|·width(S_ik)/2."""
+    """Per output k the weights |δ_i| of S_ik: its derivative terms' quadrature half-width is Σ_i |δ_i|·w(S_ik)/2."""
     return [[dy.mag(deltas[j]) / (1 << dy.P) if i == k else 0.0 for j in range(len(deltas)) for i in range(n)]
             for k in range(n)]
 
