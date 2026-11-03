@@ -17,7 +17,7 @@ UNIFORM_MOMENTS_PL = Claim(
     statement=(
         "p7c Theorem 1 on the shipped evaluator, for vector-only, moment-free programs with no initial arrays (the "
         "first input is the constant f0 1); empirical class-averaged moments, natural q: if the nonlinearities satisfy "
-        "|f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p sum_j |u_j - v_j| (products such as SiLU(a) b allowed), "
+        "p7c (1.1), |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such as SiLU(a) b allowed), "
         "with arbitrary matrix reuse and transposes and biases |f_k(0)| <= B, there are constants M k q such that at "
         "every width profile with class sizes in [nu, R nu] (nu >= 1, R >= 1) every instruction's empirical moment "
         "(1/n) sum_i |h_i^k|^q is integrable with mean <= M k q, for every order q. M does not depend on the widths. "

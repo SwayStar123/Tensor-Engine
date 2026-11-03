@@ -51,14 +51,6 @@ theorem silu_lipschitz (x y : ℝ) : |silu x - silu y| ≤ 2 * |x - y| := by
       (fun t (_ : t ∈ Set.univ) => hb t) (convex_univ : Convex ℝ (Set.univ : Set ℝ))
       (Set.mem_univ y) (Set.mem_univ x)
 
-/-- The first two coordinates' gaps are part of the full `ℓ¹` gap. -/
-theorem two_le_sum {m : ℕ} (u v : Fin (m + 2) → ℝ) :
-    |u 0 - v 0| + |u 1 - v 1| ≤ ∑ j, |u j - v j| := by
-  rw [Fin.sum_univ_succ, Fin.sum_univ_succ]
-  have := Finset.sum_nonneg fun (j : Fin m) (_ : j ∈ univ) => abs_nonneg (u j.succ.succ - v j.succ.succ)
-  simp only [Fin.succ_zero_eq_one]
-  linarith
-
 /-- `|SiLU(a) b - SiLU(a') b'| ≤ |a| |b - b'| + 2 |b'| |a - a'|`. -/
 theorem silu_mul_le (a b a' b' : ℝ) :
     |silu a * b - silu a' * b'| ≤ |a| * |b - b'| + 2 * |b'| * |a - a'| := by
@@ -122,39 +114,28 @@ theorem swigluSpec_bias (k : ℕ) : |swigluSpec.σ k * swigluSpec.φ k 0 0| ≤ 
   | 3 => simp [swigluSpec, swigluGate]
   | _ + 4 => simp [swigluSpec, swigluGate]
 
-/-- The product gate reading `u 0, u 1` is pseudo-Lipschitz with `L = 2`, degree 1. -/
-private theorem silu_gate_pl {m : ℕ} (u v : Fin (m + 2) → ℝ) :
-    |silu (u 0) * u 1 - silu (v 0) * v 1| ≤ 2 * (1 + ‖u‖ + ‖v‖) * ∑ j, |u j - v j| := by
-  have hu : |u 0| ≤ ‖u‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm u 0
-  have hv : |v 1| ≤ ‖v‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm v 1
-  have hs := two_le_sum u v
-  have h := silu_mul_le (u 0) (u 1) (v 0) (v 1)
-  have h0 := abs_nonneg (u 0 - v 0)
-  have h1 := abs_nonneg (u 1 - v 1)
-  nlinarith [mul_le_mul_of_nonneg_right hu h1, mul_le_mul_of_nonneg_right hv h0, abs_nonneg (u 0),
-    abs_nonneg (v 1), mul_le_mul_of_nonneg_left hs (show 0 ≤ 1 + ‖u‖ + ‖v‖ by positivity)]
+/-- The product gate reading coordinates `a, b` is pseudo-Lipschitz with `L = 2`, degree 1. -/
+private theorem silu_gate_pl {m : ℕ} (a b : Fin m) (u v : Fin m → ℝ) :
+    |silu (u a) * u b - silu (v a) * v b| ≤ 2 * (1 + ‖u‖ + ‖v‖) * ‖u - v‖ := by
+  have hu : |u a| ≤ ‖u‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm u a
+  have hv : |v b| ≤ ‖v‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm v b
+  have ha : |u a - v a| ≤ ‖u - v‖ := norm_le_pi_norm (u - v) a
+  have hb : |u b - v b| ≤ ‖u - v‖ := norm_le_pi_norm (u - v) b
+  have h := silu_mul_le (u a) (u b) (v a) (v b)
+  nlinarith [mul_le_mul hu hb (abs_nonneg _) (norm_nonneg u), mul_le_mul hv ha (abs_nonneg _) (norm_nonneg v),
+    norm_nonneg (u - v), norm_nonneg u, norm_nonneg v]
 
 /-- The SwiGLU program is pseudo-Lipschitz with `L = 2`, degree 1. -/
 theorem swigluSpec_pl : PLProgram swigluSpec 5 2 1 := by
   refine ⟨by norm_num, fun _ _ _ _ _ => rfl, fun k _ u v => ?_⟩
   simp only [swigluSpec, one_mul, pow_one]
   match k, u, v with
-  | 0, _, _ => simp [swigluGate]
-  | 1, _, _ =>
+  | 0, _, _ | 1, _, _ =>
     simp only [swigluGate, sub_self, abs_zero]
     positivity
-  | 2, u, v => exact silu_gate_pl u v
-  | 3, u, v => exact silu_gate_pl u v
-  | m + 4, u, v =>
-    have hu : |u 3| ≤ ‖u‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm u 3
-    have hv : |v 3| ≤ ‖v‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm v 3
-    have hs : |u 3 - v 3| ≤ ∑ j, |u j - v j| :=
-      Finset.single_le_sum (f := fun j => |u j - v j|) (fun j _ => abs_nonneg _) (mem_univ 3)
-    have h := silu_mul_le (u 3) (u 3) (v 3) (v 3)
-    have h0 := abs_nonneg (u 3 - v 3)
-    simp only [swigluGate]
-    nlinarith [mul_le_mul_of_nonneg_right hu h0, mul_le_mul_of_nonneg_right hv h0, abs_nonneg (u 3),
-      abs_nonneg (v 3), mul_le_mul_of_nonneg_left hs (show 0 ≤ 1 + ‖u‖ + ‖v‖ by positivity)]
+  | 2, u, v => exact silu_gate_pl 0 1 u v
+  | 3, u, v => exact silu_gate_pl 0 1 u v
+  | m + 4, u, v => exact silu_gate_pl 3 3 u v
 
 /-- The SwiGLU program is not Lipschitz for any constant: at `h²`, `u = (t, 1)`, `v = (t, 0)` have gap
     `|SiLU t| ≥ t / 2` at `ℓ¹` distance 1. -/
@@ -201,10 +182,13 @@ theorem reluGramSpec_lipschitz : LipschitzProgram reluGramSpec 2 1 := by
     simp only [reluGate]
     linarith
 
-/-- The ReLU-Gram program is pseudo-Lipschitz of degree zero. -/
-theorem reluGramSpec_pl : PLProgram reluGramSpec 2 1 0 :=
-  ⟨zero_le_one, reluGramSpec_lipschitz.momentFree, fun k hk u v => by
-    simpa only [pow_zero, mul_one] using reluGramSpec_lipschitz.lipschitz k hk u v⟩
+/-- The ReLU-Gram program is pseudo-Lipschitz of degree zero with `L = 1`. -/
+theorem reluGramSpec_pl : PLProgram reluGramSpec 2 1 0 := by
+  refine ⟨zero_le_one, reluGramSpec_lipschitz.momentFree, fun k _ u v => ?_⟩
+  simp only [reluGramSpec, one_mul, pow_zero, mul_one]
+  match k, u, v with
+  | 0, _, _ => simp [reluGate]
+  | m + 1, u, v => exact (abs_max_sub_max_le_abs (u 0) (v 0) 0).trans (norm_le_pi_norm (u - v) 0)
 
 #print axioms swigluSpec_classes
 #print axioms swigluSpec_bias

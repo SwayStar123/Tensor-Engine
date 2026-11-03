@@ -49,6 +49,12 @@ private theorem norm_clip_le {k : ℕ} {K : ℝ} (hK : 0 ≤ K) (u : Fin k → �
     ‖fun j => clip K (u j)‖ ≤ K :=
   (pi_norm_le_iff_of_nonneg hK).2 fun j => by simpa [Real.norm_eq_abs] using abs_clip_le hK (u j)
 
+/-- The sup norm is at most the `ℓ¹` norm. -/
+private theorem norm_le_sum_abs {k : ℕ} (u : Fin k → ℝ) : ‖u‖ ≤ ∑ j, |u j| :=
+  (pi_norm_le_iff_of_nonneg (sum_nonneg fun j _ => abs_nonneg _)).2 fun j => by
+    rw [Real.norm_eq_abs]
+    exact single_le_sum (f := fun j => |u j|) (fun j _ => abs_nonneg _) (mem_univ j)
+
 /-! ### The clipped program (p7c (5.2)-(5.3)) -/
 
 variable {C : Type} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
@@ -61,8 +67,8 @@ theorem PLProgram.clipped (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) :
   lipschitz k hk u v := by
     have hn : (1 + ‖fun j => clip K (u j)‖ + ‖fun j => clip K (v j)‖) ^ p ≤ (1 + 2 * K) ^ p :=
       pow_le_pow_left₀ (by positivity) (by linarith [norm_clip_le hK u, norm_clip_le hK v]) p
-    have hs : ∑ j, |clip K (u j) - clip K (v j)| ≤ ∑ j, |u j - v j| :=
-      sum_le_sum fun j _ => clip_lipschitz K _ _
+    have hs : ‖(fun j => clip K (u j)) - fun j => clip K (v j)‖ ≤ ∑ j, |u j - v j| :=
+      (norm_le_sum_abs _).trans (sum_le_sum fun j _ => clip_lipschitz K _ _)
     refine (P.pl k hk _ _).trans ?_
     have := P.L_nonneg
     gcongr
@@ -74,9 +80,17 @@ theorem clipped_bias {K : ℝ} (hK : 0 ≤ K) (k : ℕ) :
   rw [clip_zero hK]
   rfl
 
-/-- A Lipschitz program is pseudo-Lipschitz of degree zero. -/
-theorem LipschitzProgram.toPL (P : LipschitzProgram S T L) : PLProgram S T L 0 :=
-  ⟨P.L_nonneg, P.momentFree, fun k hk u v => by simpa using P.lipschitz k hk u v⟩
+/-- A Lipschitz program is pseudo-Lipschitz of degree zero; the `ℓ¹` gap costs a factor `T` in the sup norm. -/
+theorem LipschitzProgram.toPL (P : LipschitzProgram S T L) : PLProgram S T (L * T) 0 := by
+  refine ⟨mul_nonneg P.L_nonneg T.cast_nonneg, P.momentFree, fun k hk u v => ?_⟩
+  have hs : ∑ j, |u j - v j| ≤ T * ‖u - v‖ := by
+    refine (sum_le_sum fun j _ => (norm_le_pi_norm (u - v) j : |u j - v j| ≤ ‖u - v‖)).trans ?_
+    rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
+    gcongr
+  have := P.L_nonneg
+  calc _ ≤ L * ∑ j, |u j - v j| := P.lipschitz k hk u v
+    _ ≤ L * (T * ‖u - v‖) := by gcongr
+    _ = _ := by ring
 
 /-- A PL program has continuous nonlinearities: near `u₀` it agrees with its Lipschitz clipping. -/
 theorem PLProgram.continuous (P : PLProgram S T L p) :
@@ -105,18 +119,17 @@ theorem PLProgram.clip_defect_le (P : PLProgram S T L p) {k : ℕ} (hk : k < T) 
     rw [he, sub_self, abs_zero]
     positivity
   · rw [not_le] at hu
-    have hus : ‖u‖ ≤ s := (pi_norm_le_iff_of_nonneg hs).2 fun j => by
-      rw [Real.norm_eq_abs]
-      exact single_le_sum (f := fun j => |u j|) (fun j _ => abs_nonneg _) (mem_univ j)
+    have hus : ‖u‖ ≤ s := norm_le_sum_abs u
     have hcu : ‖fun j => clip K (u j)‖ ≤ ‖u‖ := (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun j => by
       rw [Real.norm_eq_abs]
       exact (abs_clip_le_abs (by linarith) (u j)).trans (by simpa using norm_le_pi_norm u j)
-    have hd : ∑ j, |u j - clip K (u j)| ≤ s := sum_le_sum fun j _ => abs_sub_clip_le (by linarith) (u j)
+    have hd : ‖u - fun j => clip K (u j)‖ ≤ s :=
+      (norm_le_sum_abs _).trans (sum_le_sum fun j _ => abs_sub_clip_le (by linarith) (u j))
     have hn : (1 + ‖u‖ + ‖fun j => clip K (u j)‖) ^ p ≤ (3 * (1 + s)) ^ p :=
       pow_le_pow_left₀ (by positivity) (by linarith) p
     have hKs : K ^ β ≤ (1 + s) ^ β := pow_le_pow_left₀ (by linarith) (by linarith) β
     calc
-      _ ≤ L * (1 + ‖u‖ + ‖fun j => clip K (u j)‖) ^ p * ∑ j, |u j - clip K (u j)| := P.pl k hk _ _
+      _ ≤ L * (1 + ‖u‖ + ‖fun j => clip K (u j)‖) ^ p * ‖u - fun j => clip K (u j)‖ := P.pl k hk _ _
       _ ≤ L * (3 * (1 + s)) ^ p * (1 + s) := by gcongr; linarith
       _ = L * 3 ^ p * (1 + s) ^ (p + 1 + β) / (1 + s) ^ β := by
         rw [pow_add _ (p + 1), mul_div_assoc, mul_div_cancel_right₀ _ (by positivity), mul_pow, pow_succ]

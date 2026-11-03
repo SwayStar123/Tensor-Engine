@@ -1,5 +1,6 @@
 /- p7c §§1, 5: pseudo-Lipschitz moment-free programs for the shipped evaluator, coordinate clipping, and the
    clipped program, which is Lipschitz with a constant polynomial in the clipping level. -/
+import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.VardimReal.Coupling
 
 open MeasureTheory Finset
@@ -10,12 +11,11 @@ namespace TensorEngine.VardimReal
 
 variable {C : Type} (S : Spec C)
 
-/-- p7c (1.1), moment-free: `|f(u) - f(v)| ≤ L (1 + ‖u‖∞ + ‖v‖∞)^p Σ_j |u_j - v_j|` for `f = σ_k φ_k`. -/
+/-- p7c (1.1), moment-free: every `σ_k φ_k` is pseudo-Lipschitz of degree `p` with constant `L`. -/
 structure PLProgram (T : ℕ) (L : ℝ) (p : ℕ) : Prop where
   L_nonneg : 0 ≤ L
   momentFree : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u
-  pl : ∀ k < T, ∀ u v : Fin k → ℝ,
-    |S.σ k * S.φ k 0 u - S.σ k * S.φ k 0 v| ≤ L * (1 + ‖u‖ + ‖v‖) ^ p * ∑ j, |u j - v j|
+  pl : ∀ k < T, Limits.PseudoLipschitz (fun u => S.σ k * S.φ k 0 u) L p
 
 /-- Clipping to `[-K, K]`. -/
 def clip (K x : ℝ) : ℝ := max (-K) (min K x)
