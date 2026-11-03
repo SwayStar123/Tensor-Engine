@@ -1,0 +1,132 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["5abc427c6928e968.olean"],
+  "m": false,
+  "i": "0688cfa2900ac323.ilean",
+  "c": "02ca1661bae8d971.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/Blocks/RandGen.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/Blocks/RandGen.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/Blocks/RandGen.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/Blocks/RandGen.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/Blocks/RandGen.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:67:9: Variable name `k` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _k\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:76:15: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:78:13: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:80:15: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:85:13: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:87:15: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:94:13: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:113:8: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:113:27: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:115:8: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:115:27: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:115:46: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:116:8: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:116:27: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:116:46: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:116:65: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:134:8: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:140:6: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:163:8: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:169:8: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:184:6: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:184:25: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:186:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:191:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:191:26: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:371:45: This simp argument is unused:\n  Finset.sum_div\n\nHint: Omit it from the simp argument list.\n  [apply] simp only [Finset.mul_sum, Finset.sum_mul, div_eq_mul_inv, one_mul]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:381:2: Try this: \n  haveI̵\n\nThe goal is a proposition, so `have` is preferred over `haveI`.\nThe difference between `have` and `haveI` is that `haveI` inlines the value.\nBut this is not relevant for proofs because of proof irrelevance.\n\nNote: This linter can be disabled with `set_option linter.style.haveILetI false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:382:2: Try this: \n  haveI̵\n\nThe goal is a proposition, so `have` is preferred over `haveI`.\nThe difference between `have` and `haveI` is that `haveI` inlines the value.\nBut this is not relevant for proofs because of proof irrelevance.\n\nNote: This linter can be disabled with `set_option linter.style.haveILetI false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/RandGen.lean:420:2: Try this: \n  haveI̵\n\nThe goal is a proposition, so `have` is preferred over `haveI`.\nThe difference between `have` and `haveI` is that `haveI` inlines the value.\nBut this is not relevant for proofs because of proof irrelevance.\n\nNote: This linter can be disabled with `set_option linter.style.haveILetI false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["Mathlib.Analysis.Matrix.Order transitive imports (legacy)",
+       "08d992748c5b2a1c"],
+      ["Mathlib.Analysis.Matrix.Order:importAllArts", "6b8f32e7e593779b"],
+      ["TensorEngine.Proofs.Blocks.CondGauss transitive imports (legacy)",
+       "2c9b34613382f254"],
+      ["TensorEngine.Proofs.Blocks.CondGauss:importAllArts",
+       "c272e465521160ba"],
+      ["TensorEngine.Proofs.Blocks.TrainExec transitive imports (legacy)",
+       "8fc8f5b70bf37104"],
+      ["TensorEngine.Proofs.Blocks.TrainExec:importAllArts",
+       "4939da4502ebf53a"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/Blocks/RandGen.lean",
+   "ceea2ee786156a6f"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.Blocks.RandGen", "e2194db3b093bd85"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "777a8565a5842cfa"}

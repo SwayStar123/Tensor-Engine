@@ -1,0 +1,58 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["00583519e9c9f6c1.olean"],
+  "m": false,
+  "i": "c8ec886b2fd92537.ilean",
+  "c": "8439614ad5b5264d.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/Programs/Degenerate/FrozenRows.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/Programs/Degenerate/FrozenRows.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/Programs/Degenerate/FrozenRows.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/Programs/Degenerate/FrozenRows.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/Programs/Degenerate/FrozenRows.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Degenerate/FrozenRows.lean:59:17: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Degenerate/FrozenRows.lean:89:19: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Degenerate/FrozenRows.lean:92:19: `dif_neg` has been deprecated: Use `dite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Degenerate/FrozenRows.lean:112:19: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Degenerate/FrozenRows.lean:143:21: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Degenerate/FrozenRows.lean:145:21: `dif_neg` has been deprecated: Use `dite_eq_right` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Programs.Degenerate.Frozen transitive imports (legacy)",
+       "be10a0b0d45df239"],
+      ["TensorEngine.Proofs.Programs.Degenerate.Frozen:importAllArts",
+       "7af949cf4dba7ea2"],
+      ["TensorEngine.Proofs.Programs.InProb.Prob transitive imports (legacy)",
+       "8ca9c120b0f22c97"],
+      ["TensorEngine.Proofs.Programs.InProb.Prob:importAllArts",
+       "af5c289fc54bd7f6"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/Programs/Degenerate/FrozenRows.lean",
+   "7cb04e1e45893a0a"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.Programs.Degenerate.FrozenRows",
+   "98a9eb07d353c30b"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "0e9168808ce7fc83"}

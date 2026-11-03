@@ -1,0 +1,150 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["71d4a7e3c9ef45f7.olean"],
+  "m": false,
+  "i": "c266da74ed04ce66.ilean",
+  "c": "60c91f73c1e2ba8f.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/ProgramsAS/StableMlp.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/ProgramsAS/StableMlp.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/ProgramsAS/StableMlp.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/ProgramsAS/StableMlp.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/ProgramsAS/StableMlp.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:45:107: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:47:93: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:47:104: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:50:25: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:50:36: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:50:47: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:52:25: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:52:36: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:52:47: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:58:39: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:61:39: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:61:50: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:65:27: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:65:38: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:65:49: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:77:25: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:77:36: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:77:47: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:77:58: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:79:25: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:79:36: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:79:47: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:79:58: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:150:23: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:153:23: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:153:34: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:154:81: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:154:92: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:162:25: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:166:25: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:166:36: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:170:37: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:170:48: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:170:59: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:172:23: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:172:34: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/ProgramsAS/StableMlp.lean:172:45: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Programs.General.X.MlpTDefs transitive imports (legacy)",
+       "bb38e9bcf18980ec"],
+      ["TensorEngine.Proofs.Programs.General.X.MlpTDefs:importAllArts",
+       "f1daa812e9f2f8a9"],
+      ["TensorEngine.Proofs.ProgramsAS.StableCalc transitive imports (legacy)",
+       "d29912362fbb90a1"],
+      ["TensorEngine.Proofs.ProgramsAS.StableCalc:importAllArts",
+       "d01ef32f7e38d20e"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/ProgramsAS/StableMlp.lean",
+   "0d4728f43c75684f"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.ProgramsAS.StableMlp", "5b65a1e535d264ae"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "643f727a889f379a"}

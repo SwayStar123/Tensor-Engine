@@ -1,0 +1,47 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["7692c059aa469d1b.olean"],
+  "m": false,
+  "i": "ddba61db1ea8d673.ilean",
+  "c": "08f9f771a9e013ed.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/TrainedRules/Mlp2.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/TrainedRules/Mlp2.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/TrainedRules/Mlp2.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/TrainedRules/Mlp2.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/TrainedRules/Mlp2.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/TrainedRules/Mlp2.lean:38:0: automatically included section variable(s) unused in theorem `TensorEngine.Rules.Trained.linear_chg_zero`:\n  [∀ (N : ℝ), IsProbabilityMeasure ℙ]\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit [∀ (N : ℝ), IsProbabilityMeasure ℙ] in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/TrainedRules/Mlp2.lean:46:0: automatically included section variable(s) unused in theorem `TensorEngine.Rules.Trained.bias_chg_zero`:\n  [∀ (N : ℝ), IsProbabilityMeasure ℙ]\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit [∀ (N : ℝ), IsProbabilityMeasure ℙ] in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/TrainedRules/Mlp2.lean:53:0: automatically included section variable(s) unused in theorem `TensorEngine.Rules.Trained.relu_chg_zero`:\n  [∀ (N : ℝ), IsProbabilityMeasure ℙ]\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit [∀ (N : ℝ), IsProbabilityMeasure ℙ] in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["TensorEngine.Proofs.RuleCheck.LinkMlp2Basic transitive imports (legacy)",
+       "83912a96080472e5"],
+      ["TensorEngine.Proofs.RuleCheck.LinkMlp2Basic:importAllArts",
+       "8aea4386413041b8"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/TrainedRules/Mlp2.lean",
+   "eccdb567cca674bf"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.TrainedRules.Mlp2", "4c67b9bba3034a38"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "fc7031035592fc05"}

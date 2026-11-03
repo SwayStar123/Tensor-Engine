@@ -1,0 +1,117 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["db13e6973972dcf3.olean"],
+  "m": false,
+  "i": "1bec69702e5b7496.ilean",
+  "c": "1fdffb3e83d520ee.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/Compression.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/Compression.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/Compression.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/Compression.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/Compression.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:26:24: Variable name `i` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _i\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:29:22: Variable name `i` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _i\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:37:15: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:40:19: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:71:99: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:156:19: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:159:23: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:162:80: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:327:8: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:329:8: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:332:10: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:332:21: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:333:10: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:333:21: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:342:27: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:344:27: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:348:21: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Compression.lean:350:21: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["Mathlib.Algebra.BigOperators.Ring.Finset transitive imports (legacy)",
+       "74e77f98feec9755"],
+      ["Mathlib.Algebra.BigOperators.Ring.Finset:importAllArts",
+       "582d7ee3da6d0506"],
+      ["Mathlib.Algebra.Order.Chebyshev transitive imports (legacy)",
+       "03f9753f7f62cc96"],
+      ["Mathlib.Algebra.Order.Chebyshev:importAllArts", "7a94367d48eef6c6"],
+      ["Mathlib.Analysis.Calculus.Deriv.Add transitive imports (legacy)",
+       "7a9caedcbc20b070"],
+      ["Mathlib.Analysis.Calculus.Deriv.Add:importAllArts", "ed264acd365b2fc5"],
+      ["Mathlib.Analysis.Calculus.Deriv.Inv transitive imports (legacy)",
+       "6b9ccdc94bebdb51"],
+      ["Mathlib.Analysis.Calculus.Deriv.Inv:importAllArts", "1cae260634a2a0ff"],
+      ["Mathlib.Analysis.Calculus.Deriv.Mul transitive imports (legacy)",
+       "cc3aa15fb4461ae6"],
+      ["Mathlib.Analysis.Calculus.Deriv.Mul:importAllArts", "e9c084a5ef4ea597"],
+      ["Mathlib.Analysis.SpecialFunctions.ExpDeriv transitive imports (legacy)",
+       "cc23bca9bda85cae"],
+      ["Mathlib.Analysis.SpecialFunctions.ExpDeriv:importAllArts",
+       "2b9f800073f2f951"],
+      ["TensorEngine.Generated.Compression transitive imports (legacy)",
+       "52dc715deb75c406"],
+      ["TensorEngine.Generated.Compression:importAllArts", "00c81b003ef0516f"],
+      ["TensorEngine.Proofs.Common transitive imports (legacy)",
+       "a620403b37878c14"],
+      ["TensorEngine.Proofs.Common:importAllArts", "8ef9d3f2c8486a5a"],
+      ["TensorEngine.Proofs.SumsBasic transitive imports (legacy)",
+       "29418f90bff9e2aa"],
+      ["TensorEngine.Proofs.SumsBasic:importAllArts", "f099dd7ba36f2cab"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/Compression.lean",
+   "3296a7e7e0523a74"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.Compression", "71fa55ebdcb29962"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "21aae3eb8fb8483c"}

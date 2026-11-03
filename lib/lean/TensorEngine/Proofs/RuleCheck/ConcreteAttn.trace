@@ -1,0 +1,90 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["36449d95ddb77022.olean"],
+  "m": false,
+  "i": "9b415a44d09d11f5.ilean",
+  "c": "dc3d9eff3793f56e.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/RuleCheck/ConcreteAttn.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/RuleCheck/ConcreteAttn.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/RuleCheck/ConcreteAttn.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/RuleCheck/ConcreteAttn.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:152:58: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:152:87: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:153:27: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:158:59: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:158:89: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:159:27: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:159:54: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:152:58: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:152:87: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:153:27: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:158:59: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:158:89: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:159:27: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean:159:54: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Probability.Independence.Basic transitive imports (legacy)",
+       "588552db9a4a734f"],
+      ["Mathlib.Probability.Independence.Basic:importAllArts",
+       "a36c3a088c60665a"],
+      ["TensorEngine.Proofs.RuleCheck.ConcreteAttnBasic transitive imports (legacy)",
+       "f57b2c90d534f822"],
+      ["TensorEngine.Proofs.RuleCheck.ConcreteAttnBasic:importAllArts",
+       "db1400b454cc1bcb"],
+      ["TensorEngine.Proofs.RuleCheck.ConcreteModel transitive imports (legacy)",
+       "9384306b273b7853"],
+      ["TensorEngine.Proofs.RuleCheck.ConcreteModel:importAllArts",
+       "974b0e289cb24f63"],
+      ["TensorEngine.Proofs.RuleCheck.Lower transitive imports (legacy)",
+       "9e792e358eb0d534"],
+      ["TensorEngine.Proofs.RuleCheck.Lower:importAllArts",
+       "bc19f402f5973ce5"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/RuleCheck/ConcreteAttn.lean",
+   "c450699add323f0a"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.RuleCheck.ConcreteAttn",
+   "6b787db3881320e9"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "f1e3f5639928dc00"}

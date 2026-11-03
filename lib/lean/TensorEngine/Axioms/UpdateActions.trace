@@ -1,0 +1,137 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["787585cf0a0f9ffc.olean"],
+  "m": false,
+  "i": "73b77109823a5f4f.ilean",
+  "c": "7b331569e32da2b3.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/UpdateActions.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/UpdateActions.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/UpdateActions.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/UpdateActions.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/UpdateActions.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:9:0: 'TensorEngine.bounded_matrix_action_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:10:0: 'TensorEngine.muon_operator_norm_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:11:0: 'TensorEngine.adam_direction_bound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:12:0: 'TensorEngine.sign_row_action_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:13:0: 'TensorEngine.sign_gaussian_model_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:14:0: 'TensorEngine.update_gains_cover_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:15:0: 'TensorEngine.adam_actions_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:16:0: 'TensorEngine.sign_coherent_actions_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:17:0: 'TensorEngine.muon_actions_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:18:0: 'TensorEngine.sgd_actions_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:19:0: 'TensorEngine.Rules.Actions.nsIter_opBound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:20:0: 'TensorEngine.Rules.Actions.exists_orth_diag' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:21:0: 'TensorEngine.Rules.Actions.actions_of_opBound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:22:0: 'TensorEngine.Rules.Actions.actions_of_frobenius' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:23:0: 'TensorEngine.Rules.Actions.actions_of_directions' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:24:0: 'TensorEngine.Rules.Actions.actions_of_adam' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:25:0: 'TensorEngine.Rules.Actions.actions_of_lion' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:26:0: 'TensorEngine.Rules.Actions.actions_of_muon' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:27:0: 'TensorEngine.Rules.Actions.actions_of_sgd' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:28:0: 'TensorEngine.Rules.Actions.actions_of_sign_coherent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:29:0: 'TensorEngine.Rules.Actions.EQ_linRV_coherent_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:30:0: 'TensorEngine.Rules.Actions.upperSum_sq_aligned' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:31:0: 'TensorEngine.Rules.Actions.upperSum_sq_sign' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:32:0: 'TensorEngine.Rules.Actions.upperSum_sq_signGain' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:33:0: 'TensorEngine.Rules.Actions.upperSum_flat' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:34:0: 'TensorEngine.Rules.Actions.upper_flatEntry' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:35:0: 'TensorEngine.Rules.Actions.actions_field' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:36:0: 'TensorEngine.Rules.Actions.Witness.actions_of_adam_witness' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:37:0: 'TensorEngine.Rules.Actions.Witness.actions_of_muon_witness' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:38:0: 'TensorEngine.Rules.Actions.actions_of_adam_cs' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:39:0: 'TensorEngine.Rules.Actions.actions_of_adam_const' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:40:0: 'TensorEngine.Rules.Actions.adamCS_self' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:41:0: 'TensorEngine.Rules.Actions.abs_adamDir_le_one_of_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateActions.lean:42:0: 'TensorEngine.Rules.Actions.sign_gaussian_row_action' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.UpdateActions transitive imports (legacy)",
+       "3c71422c435d8d8a"],
+      ["TensorEngine.Proofs.UpdateActions:importAllArts",
+       "c9b9ab711b447332"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/UpdateActions.lean",
+   "fb8d2d04c447d338"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.UpdateActions", "3384ff11d3c3df0e"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "53007285bb154a06"}

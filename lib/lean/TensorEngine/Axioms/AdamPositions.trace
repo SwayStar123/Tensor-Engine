@@ -1,0 +1,92 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["0aceb69b01d6003e.olean"],
+  "m": false,
+  "i": "ad2739fc3e21cf35.ilean",
+  "c": "00be3abdfeee2d26.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/AdamPositions.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/AdamPositions.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/AdamPositions.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/AdamPositions.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/AdamPositions.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:9:0: 'TensorEngine.positions_stein_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:10:0: 'TensorEngine.positions_sign_action_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:11:0: 'TensorEngine.positions_step_bound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:12:0: 'TensorEngine.positions_linear_step_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:13:0: 'TensorEngine.positions_effective_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:14:0: 'TensorEngine.positions_witness_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:15:0: 'TensorEngine.AdamPositions.stein_lin' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:16:0: 'TensorEngine.AdamPositions.stein_sign' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:17:0: 'TensorEngine.AdamPositions.sign_positions_second_moment' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:18:0: 'TensorEngine.AdamPositions.sign_positions_lln' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:19:0: 'TensorEngine.AdamPositions.positions_second_moment' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:20:0: 'TensorEngine.AdamPositions.positions_second_moment_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:21:0: 'TensorEngine.AdamPositions.sign_gain_theta' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:22:0: 'TensorEngine.AdamPositions.witness_two_positions' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:23:0: 'TensorEngine.AdamPositions.sum_abs_sub_card_mul_eps_le_sum_mul_adamFirst' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:24:0: 'TensorEngine.AdamPositions.StdNoise.integral_sq_lin_mul_lin' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:25:0: 'TensorEngine.AdamPositions.linear_positions' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:26:0: 'TensorEngine.AdamPositions.witness_two_positions_linear' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamPositions.lean:27:0: 'TensorEngine.AdamPositions.tested_use_action_cancellation' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.AdamPositions transitive imports (legacy)",
+       "cc908ae194714ceb"],
+      ["TensorEngine.Proofs.AdamPositions:importAllArts",
+       "a24bab83516c3964"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/AdamPositions.lean",
+   "0f2b23f0cff520af"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.AdamPositions", "0b34793a90c884fa"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "8ac065b293dd6cd9"}

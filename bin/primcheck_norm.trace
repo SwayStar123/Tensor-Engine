@@ -1,0 +1,25 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs": "ee83fd0ef434d49f",
+ "log":
+ [{"message":
+   ".> /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/clang -o /workspace/Tensor-Engine/formal/.lake/build/bin/primcheck_norm @/workspace/Tensor-Engine/formal/.lake/build/bin/primcheck_norm.rsp",
+   "level": "trace"}],
+ "inputs":
+ [["PrimCheck.Norm:linkInfo",
+   [["Module.moreLinkObjs",
+     [["/workspace/Tensor-Engine/formal/.lake/build/ir/PrimCheck/Norm.c.o.export",
+       "3f54bf4e0bf7e2d3"],
+      ["/workspace/Tensor-Engine/formal/.lake/build/ir/PrimCheck/Parse.c.o.export",
+       "033c2b3e6a3c9ec0"],
+      ["/workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Ops.c.o.export",
+       "7896f5b65ab26de0"],
+      ["/workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Ops/Norm.c.o.export",
+       "c1d607b69312c26e"]]],
+    ["Module.moreLinkLibs", "00000000000006bb"],
+    ["Module.moreLinkArgs: #[]", "00000000000006bb"]]],
+  ["LeanExe.exeOnlyLinkArgs: #[]", "00000000000006bb"],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["x86_64-unknown-linux-gnu", "53a0e8937c307c28"]],
+ "depHash": "bcd7f24f768d60a9"}

@@ -1,0 +1,82 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["5b1bb4b3b49bfeb3.olean"],
+  "m": false,
+  "i": "eac83f5961cb3ea9.ilean",
+  "c": "a0666caf14fd5fc1.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/RatesGeneral/ParamStep.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/RatesGeneral/ParamStep.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/RatesGeneral/ParamStep.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/RatesGeneral/ParamStep.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/RatesGeneral/ParamStep.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:295:13: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:297:59: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:299:13: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:300:59: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:302:13: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:303:59: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:305:13: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:314:12: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:316:82: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:317:57: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:319:82: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:320:57: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:322:82: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RatesGeneral/ParamStep.lean:323:57: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.RatesGeneral.Param transitive imports (legacy)",
+       "7edd81e05b76534f"],
+      ["TensorEngine.Proofs.RatesGeneral.Param:importAllArts",
+       "39d044b83e00cc54"],
+      ["TensorEngine.Proofs.RatesGeneral.TailRank transitive imports (legacy)",
+       "b59f7a7affafdc7e"],
+      ["TensorEngine.Proofs.RatesGeneral.TailRank:importAllArts",
+       "aacf29a70fcb3ee2"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/RatesGeneral/ParamStep.lean",
+   "6ebb75969a5f19ce"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.RatesGeneral.ParamStep",
+   "23190f9c8c5bf1de"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "dfba655b9bcb51f8"}

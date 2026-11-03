@@ -1,0 +1,100 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["293f63246de2face.olean"],
+  "m": false,
+  "i": "4a4e52e4eef7d548.ilean",
+  "c": "20cd9b891d48484c.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Axioms/Recurrence.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/Recurrence.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/Recurrence.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/Recurrence.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Axioms/Recurrence.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:9:0: 'TensorEngine.delta_rule_unroll_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:10:0: 'TensorEngine.delta_rule_unroll_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:11:0: 'TensorEngine.delta_rule_contraction_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:12:0: 'TensorEngine.delta_rule_contraction_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:13:0: 'TensorEngine.delta_rule_state_bound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:14:0: 'TensorEngine.delta_rule_state_bound_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:15:0: 'TensorEngine.delta_rule_readout_moment_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:16:0: 'TensorEngine.delta_rule_readout_moment_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:17:0: 'TensorEngine.delta_rule_backward_query_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:18:0: 'TensorEngine.delta_rule_backward_query_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:19:0: 'TensorEngine.delta_rule_backward_value_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:20:0: 'TensorEngine.delta_rule_backward_value_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:21:0: 'TensorEngine.delta_rule_backward_key_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:22:0: 'TensorEngine.delta_rule_backward_key_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:23:0: 'TensorEngine.delta_rule_backward_beta_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:24:0: 'TensorEngine.delta_rule_backward_beta_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:25:0: 'TensorEngine.delta_rule_backward_decay_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:26:0: 'TensorEngine.delta_rule_backward_decay_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:27:0: 'TensorEngine.shortconv_window_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:28:0: 'TensorEngine.shortconv_window_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:29:0: 'TensorEngine.bounded_decay_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Recurrence.lean:30:0: 'TensorEngine.bounded_decay_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Recurrence transitive imports (legacy)",
+       "69418d98aa5d970d"],
+      ["TensorEngine.Proofs.Recurrence:importAllArts", "46a51756601cd801"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Axioms/Recurrence.lean",
+   "4bf72d4d414913e6"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.Recurrence", "0765e1dbf9a1cd1a"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "cf0db5003d69f4c7"}

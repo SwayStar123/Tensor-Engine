@@ -1,0 +1,113 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["56540d626a77510c.olean"],
+  "m": false,
+  "i": "61f5e784cfba6a5f.ilean",
+  "c": "bc09b1b5b9aa85c2.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/Programs/General/X/MRowCvp.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/Programs/General/X/MRowCvp.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/Programs/General/X/MRowCvp.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/Programs/General/X/MRowCvp.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/Programs/General/X/MRowCvp.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:30:31: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:38:12: `tendsto_finset_sum` has been deprecated: Use `tendsto_finsetSum` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:68:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:68:42: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:92:6: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:145:71: Variable name `j` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _j\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:220:27: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:234:27: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:252:39: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:258:29: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:261:29: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:263:39: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:270:49: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:274:39: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:281:39: `if_true` has been deprecated: Use `ite_true` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:284:39: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:160:11: Variable name `n` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _n\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:327:13: `Set.preimage_setOf_eq` has been deprecated: Use `Set.preimage_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:338:8: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:338:20: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:348:13: `Set.preimage_setOf_eq` has been deprecated: Use `Set.preimage_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/General/X/MRowCvp.lean:373:13: `Set.preimage_setOf_eq` has been deprecated: Use `Set.preimage_ofPred_eq` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["TensorEngine.Proofs.Programs.General.X.LawG transitive imports (legacy)",
+       "39e93e73db9e5b47"],
+      ["TensorEngine.Proofs.Programs.General.X.LawG:importAllArts",
+       "e2417f8e6314e9fb"],
+      ["TensorEngine.Proofs.Programs.General.X.MRowAlg transitive imports (legacy)",
+       "18439809a2c42557"],
+      ["TensorEngine.Proofs.Programs.General.X.MRowAlg:importAllArts",
+       "7e95f6e09b613b1e"],
+      ["TensorEngine.Proofs.Programs.General.X.MRowLoc transitive imports (legacy)",
+       "6fc0e5aa0ac28ed7"],
+      ["TensorEngine.Proofs.Programs.General.X.MRowLoc:importAllArts",
+       "aae0c207fe775a2d"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/Programs/General/X/MRowCvp.lean",
+   "6bf89d47d2b82794"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.Programs.General.X.MRowCvp",
+   "7394a12f7a1977d0"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "2abcaef297de2f9c"}

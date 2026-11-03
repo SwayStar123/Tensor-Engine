@@ -1,0 +1,64 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["486140af06913129.olean"],
+  "m": false,
+  "i": "9dc9e3f61996d673.ilean",
+  "c": "da77999cb301a0ee.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/Programs/Resample.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/Programs/Resample.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/Programs/Resample.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/Programs/Resample.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/Programs/Resample.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Resample.lean:66:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Resample.lean:66:42: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Resample.lean:75:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Resample.lean:166:44: `Fin.coe_castSucc` has been deprecated: Use `Fin.val_castSucc` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Resample.lean:193:59: `Fin.coe_castSucc` has been deprecated: Use `Fin.val_castSucc` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Resample.lean:256:10: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/Resample.lean:258:10: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["TensorEngine.OpsReal transitive imports (legacy)", "65612290b61906a9"],
+      ["TensorEngine.OpsReal:importAllArts", "42d3a8dd336df926"],
+      ["TensorEngine.Proofs.Programs.GS transitive imports (legacy)",
+       "ec1834f060a2ada4"],
+      ["TensorEngine.Proofs.Programs.GS:importAllArts", "8eec2874fd804c41"],
+      ["TensorEngine.Proofs.Programs.Plumbing transitive imports (legacy)",
+       "6a36f9bc29e7860a"],
+      ["TensorEngine.Proofs.Programs.Plumbing:importAllArts",
+       "53ef0be0de946c84"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/Programs/Resample.lean",
+   "63b980e8a982d8f0"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.Programs.Resample", "ffde94abd85e7983"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "088345dde192f1e7"}

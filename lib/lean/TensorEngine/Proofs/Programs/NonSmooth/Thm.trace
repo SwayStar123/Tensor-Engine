@@ -1,0 +1,51 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["3d1b90164e312601.olean"],
+  "m": false,
+  "i": "a77c69e852c27e19.ilean",
+  "c": "22120d3ae873746b.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/Programs/NonSmooth/Thm.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/Programs/NonSmooth/Thm.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/Programs/NonSmooth/Thm.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/Programs/NonSmooth/Thm.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/Programs/NonSmooth/Thm.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/Programs/NonSmooth/Thm.lean:83:8: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/NonSmooth/Thm.lean:83:20: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/NonSmooth/Thm.lean:93:13: `Set.preimage_setOf_eq` has been deprecated: Use `Set.preimage_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Programs/NonSmooth/Thm.lean:120:13: `Set.preimage_setOf_eq` has been deprecated: Use `Set.preimage_ofPred_eq` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["TensorEngine.Proofs.Programs.NonSmooth.Master transitive imports (legacy)",
+       "6a88444898de7594"],
+      ["TensorEngine.Proofs.Programs.NonSmooth.Master:importAllArts",
+       "bbc2bf93fb4263cb"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/Programs/NonSmooth/Thm.lean",
+   "6c326b62a3785f08"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.Programs.NonSmooth.Thm",
+   "c8222a4e425df21e"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "414c024269f3f5e2"}

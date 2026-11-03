@@ -1,0 +1,25 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs": "d9aa9160228d0073",
+ "log":
+ [{"message":
+   ".> /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/clang -o /workspace/Tensor-Engine/formal/.lake/build/bin/primcheck_recurrence @/workspace/Tensor-Engine/formal/.lake/build/bin/primcheck_recurrence.rsp",
+   "level": "trace"}],
+ "inputs":
+ [["PrimCheck.Recurrence:linkInfo",
+   [["Module.moreLinkObjs",
+     [["/workspace/Tensor-Engine/formal/.lake/build/ir/PrimCheck/Recurrence.c.o.export",
+       "fa53f463bf45847c"],
+      ["/workspace/Tensor-Engine/formal/.lake/build/ir/PrimCheck/Parse.c.o.export",
+       "033c2b3e6a3c9ec0"],
+      ["/workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Ops.c.o.export",
+       "7896f5b65ab26de0"],
+      ["/workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Ops/Recurrence.c.o.export",
+       "e721f3b509114f52"]]],
+    ["Module.moreLinkLibs", "00000000000006bb"],
+    ["Module.moreLinkArgs: #[]", "00000000000006bb"]]],
+  ["LeanExe.exeOnlyLinkArgs: #[]", "00000000000006bb"],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["x86_64-unknown-linux-gnu", "53a0e8937c307c28"]],
+ "depHash": "cd46d961eaad8fd9"}

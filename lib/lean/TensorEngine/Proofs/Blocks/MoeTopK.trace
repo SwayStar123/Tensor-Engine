@@ -1,0 +1,147 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["e1db2ae41f2f231b.olean"],
+  "m": false,
+  "i": "3403b2aee3ce855a.ilean",
+  "c": "685c162c64a5c475.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/Blocks/MoeTopK.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/Blocks/MoeTopK.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/Blocks/MoeTopK.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/Blocks/MoeTopK.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/Blocks/MoeTopK.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:111:10: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:114:10: `dif_neg` has been deprecated: Use `dite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:154:62: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:164:12: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:165:20: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:165:32: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:171:10: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:171:29: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:172:64: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:182:10: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:185:15: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:186:53: `if_false` has been deprecated: Use `ite_false` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:236:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:236:18: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:343:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:343:29: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:358:8: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:359:10: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:362:10: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:367:8: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:369:8: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:383:9: `continuous_finset_sum` has been deprecated: Use `continuous_finsetSum` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:432:8: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:432:90: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:432:126: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:436:8: `Set.mem_setOf_eq` has been deprecated: Use `Set.mem_ofPred_eq` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:436:90: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/Blocks/MoeTopK.lean:436:126: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Analysis.Real.Sqrt transitive imports (legacy)",
+       "a623e2bfde30f510"],
+      ["Mathlib.Analysis.Real.Sqrt:importAllArts", "a4bd5433c6ae2795"],
+      ["Mathlib.MeasureTheory.Integral.Bochner.Basic transitive imports (legacy)",
+       "0f11f7939bbbb777"],
+      ["Mathlib.MeasureTheory.Integral.Bochner.Basic:importAllArts",
+       "0d266056d73efde1"],
+      ["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["Mathlib.Algebra.BigOperators.Ring.Finset transitive imports (legacy)",
+       "74e77f98feec9755"],
+      ["Mathlib.Algebra.BigOperators.Ring.Finset:importAllArts",
+       "582d7ee3da6d0506"],
+      ["TensorEngine.Proofs.Blocks.AttnWitness transitive imports (legacy)",
+       "9e50e3ff203d7871"],
+      ["TensorEngine.Proofs.Blocks.AttnWitness:importAllArts",
+       "ae10bbbcc2935a5e"],
+      ["TensorEngine.Proofs.Blocks.MoeGroup transitive imports (legacy)",
+       "a78e5b334bdd8c12"],
+      ["TensorEngine.Proofs.Blocks.MoeGroup:importAllArts", "6d125c191949e5be"],
+      ["TensorEngine.Proofs.Blocks.SingleUse transitive imports (legacy)",
+       "a3b903f870303ee3"],
+      ["TensorEngine.Proofs.Blocks.SingleUse:importAllArts",
+       "81cf61df7bb7ab49"],
+      ["TensorEngine.Proofs.Blocks.TopK transitive imports (legacy)",
+       "7a1ab388ed941ad4"],
+      ["TensorEngine.Proofs.Blocks.TopK:importAllArts", "cac32964c0969fd0"],
+      ["TensorEngine.Proofs.Programs.NonSmooth.MlpInit transitive imports (legacy)",
+       "eeb88d8f9aad22f3"],
+      ["TensorEngine.Proofs.Programs.NonSmooth.MlpInit:importAllArts",
+       "065c340752e8da00"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/Blocks/MoeTopK.lean",
+   "0e41e4b8e8342303"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.Blocks.MoeTopK", "40b38fc17a9af61b"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "20bc33fcdb55a3b9"}

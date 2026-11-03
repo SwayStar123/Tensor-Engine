@@ -1,0 +1,128 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["794424d41a0c5637.olean"],
+  "m": false,
+  "i": "cce3027f0dc193b2.ilean",
+  "c": "dd08e1c8d1e9c308.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/AttentionLimit.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/AttentionLimit.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/AttentionLimit.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/AttentionLimit.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/AttentionLimit.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:9:0: 'TensorEngine.attention_t_steps_executed_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:10:0: 'TensorEngine.attention_backward_is_gradient_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:11:0: 'TensorEngine.attention_limit_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:12:0: 'TensorEngine.attention_t_steps_limit_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:13:0: 'TensorEngine.attention_init_uniform_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:14:0: 'TensorEngine.attention_step2_closed_form_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:15:0: 'TensorEngine.attention_step2_limit_general_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:16:0: 'TensorEngine.attention_step2_tokens_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:17:0: 'TensorEngine.attention_step2_limit_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:18:0: 'TensorEngine.attention_step2_general_closed_form_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:19:0: 'TensorEngine.attention_adam_first_step_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:20:0: 'TensorEngine.Programs.AttnNet.Step2.score2_closed' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:21:0: 'TensorEngine.Programs.AttnNet.Step2.score2_ne_zero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:22:0: 'TensorEngine.Programs.AttnNet.Step2.score2_leading' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:23:0: 'TensorEngine.Programs.AttnNet.Step2.score2_example' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:24:0: 'TensorEngine.Rules.Actions.adamDir_one_step' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:25:0: 'TensorEngine.Rules.Actions.row_sign' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:26:0: 'TensorEngine.Rules.Actions.row_small' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:27:0: 'TensorEngine.Programs.AttnNet.linprog_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:28:0: 'TensorEngine.Programs.AttnNet.attn_wellOrdered' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:29:0: 'TensorEngine.Programs.AttnNet.attn_regular' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:30:0: 'TensorEngine.Programs.AttnNet.softmaxRow_lip' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:31:0: 'TensorEngine.Programs.AttnNet.net_hasDerivAt_dir' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:32:0: 'TensorEngine.Programs.AttnNet.cvp_zero_of_odd' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:33:0: 'TensorEngine.Programs.AttnNet.inv_all' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:34:0: 'TensorEngine.Programs.AttnNet.gen_isq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:35:0: 'TensorEngine.Programs.AttnNet.gen_invn' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:36:0: 'TensorEngine.Programs.AttnNet.gen_forward' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:37:0: 'TensorEngine.Programs.AttnNet.gen_backward' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:38:0: 'TensorEngine.Programs.AttnNet.gen_step' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionLimit.lean:39:0: 'TensorEngine.Programs.AttnNet.Step2G.score2_rep' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.AttentionLimit transitive imports (legacy)",
+       "b8c456cede24d200"],
+      ["TensorEngine.Proofs.AttentionLimit:importAllArts",
+       "772a9e6f94d28d5f"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/AttentionLimit.lean",
+   "d58918e5df5d1c38"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.AttentionLimit", "3be072c22468151d"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "7bea2e8c08cdb4fe"}

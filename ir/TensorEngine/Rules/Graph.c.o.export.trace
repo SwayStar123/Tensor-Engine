@@ -1,0 +1,18 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs": "4fe4ffce164c6a87.o",
+ "log":
+ [{"message":
+   ".> /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/clang -c -o /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Rules/Graph.c.o.export /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Rules/Graph.c -I /root/.elan/toolchains/leanprover--lean4---v4.34.1/include -fstack-clash-protection -ffp-contract=off -fdata-sections -ffunction-sections -fPIC -fvisibility=hidden -Wno-unused-command-line-argument --sysroot /root/.elan/toolchains/leanprover--lean4---v4.34.1 -nostdinc -isystem /root/.elan/toolchains/leanprover--lean4---v4.34.1/include/clang -O3 -DNDEBUG -DLEAN_EXPORTING",
+   "level": "trace"}],
+ "inputs":
+ [["TensorEngine.Rules.Graph:c",
+   [["/workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Rules/Graph.c",
+     "74a025cf8a5dbe6e"],
+    ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+     "e9f3658beb070375"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["traceArgs: #[-O3, -DNDEBUG, -DLEAN_EXPORTING]", "c1efb66122fb2b9a"],
+  ["x86_64-unknown-linux-gnu", "53a0e8937c307c28"]],
+ "depHash": "c77b9e445f3d944e"}

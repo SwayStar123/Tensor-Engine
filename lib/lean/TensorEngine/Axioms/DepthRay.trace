@@ -1,0 +1,214 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["370f74ddb5231354.olean"],
+  "m": false,
+  "i": "35b9fece09eebc28.ilean",
+  "c": "eeb428cc9c3822fc.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/DepthRay.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/DepthRay.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/DepthRay.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/DepthRay.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/DepthRay.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:9:0: 'TensorEngine.depth_ray_sgd_exponents_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:10:0: 'TensorEngine.avg_opnorm_event_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:11:0: 'TensorEngine.prenorm_sgd_t_steps_alpha_one_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:12:0: 'TensorEngine.prenorm_sgd_t_steps_alpha_one_rho_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:13:0: 'TensorEngine.prenorm_one_step_lower_alpha_one_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:14:0: 'TensorEngine.prenorm_one_step_lower_alpha_one_small_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:15:0: 'TensorEngine.depth_coherence_slack_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:16:0: 'TensorEngine.prefix_l2_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:17:0: 'TensorEngine.prefix_max_slack_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:18:0: 'TensorEngine.stream_min_ms_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:19:0: 'TensorEngine.init_backward_alpha_half_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:20:0: 'TensorEngine.init_stream_ms_joint_ray_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:21:0: 'TensorEngine.prenorm_mlp_trained_alpha_one_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:22:0: 'TensorEngine.ngpt_mlp_transport_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:23:0: 'TensorEngine.ngpt_mlp_transport_init_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:24:0: 'TensorEngine.init_stream_limit_alpha_one_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:25:0: 'TensorEngine.backward_leave_one_out_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:26:0: 'TensorEngine.trained_limit_one_step_alpha_one_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:27:0: 'TensorEngine.zero_branch_ode_alpha_one_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:28:0: 'TensorEngine.trained_limit_joint_ray_alpha_one_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:29:0: 'TensorEngine.trained_limit_joint_ray_nondegenerate_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:30:0: 'TensorEngine.prefix_linear_one_step_alpha_half_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:31:0: 'TensorEngine.DepthRay.sgd_core' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:32:0: 'TensorEngine.DepthRay.inv_run' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:33:0: 'TensorEngine.DepthRay.rr_run' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:34:0: 'TensorEngine.DepthRay.nrm_netX_le_avg' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:35:0: 'TensorEngine.DepthRay.nrm_netDk_le_avg' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:36:0: 'TensorEngine.DepthRay.align_of_small' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:37:0: 'TensorEngine.DepthRay.nrm_vjp_le_sharp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:38:0: 'TensorEngine.Rules.TrainedDeep.prefix_slack_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:39:0: 'TensorEngine.DepthRay.kolmogorov_orth' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:40:0: 'TensorEngine.DepthRay.kolmogorov_orth_vec' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:41:0: 'TensorEngine.DepthRay.netX_min_ms' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:42:0: 'TensorEngine.DepthRay.init_suffix_bound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:43:0: 'TensorEngine.DepthRay.stream_ms_init_limit_gap' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:44:0: 'TensorEngine.DepthRay.qseq_euler' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:45:0: 'TensorEngine.DepthRay.two_matrix_init_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:46:0: 'TensorEngine.DepthRay.ngpt_transport' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:47:0: 'TensorEngine.DepthRay.ngpt_transport_init_bf' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:48:0: 'TensorEngine.DepthRay.ngpt_transport_expanding' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:49:0: 'TensorEngine.DepthRay.stream_init_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:50:0: 'TensorEngine.DepthRay.flip_sum_ms' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:51:0: 'TensorEngine.DepthRay.hadamard_transpose' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:52:0: 'TensorEngine.Rules.TrainedDeep.PMStack.of_ptAdamW' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:53:0: 'TensorEngine.DepthRay.loo_core' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:54:0: 'TensorEngine.DepthRay.hadamard_loo' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:55:0: 'TensorEngine.DepthRay.init_fwd_L2' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:56:0: 'TensorEngine.DepthRay.init_bwd_L2' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:57:0: 'TensorEngine.DepthRay.x1_loo_L2' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:58:0: 'TensorEngine.DepthRay.noise_L2' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:59:0: 'TensorEngine.DepthRay.stream1_L2' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:60:0: 'TensorEngine.DepthRay.ode_exists' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:61:0: 'TensorEngine.DepthRay.lln_L2' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:62:0: 'TensorEngine.DepthRay.DriftHalf.prefix_iso' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:63:0: 'TensorEngine.DepthRay.DriftHalf.prefix_tangent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:64:0: 'TensorEngine.DepthRay.euler_path' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:65:0: 'TensorEngine.DepthRay.zbeta_limit_pw' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:66:0: 'TensorEngine.DepthRay.event_compl_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:67:0: 'TensorEngine.DepthRay.prob_joint_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/DepthRay.lean:68:0: 'TensorEngine.DepthRay.prob_zero_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.DepthRay transitive imports (legacy)",
+       "2521d122c970c2ce"],
+      ["TensorEngine.Proofs.DepthRay:importAllArts", "a282c45405ad5fd8"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/DepthRay.lean",
+   "00745d6e01f70c41"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.DepthRay", "6504a5bc001902c0"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "50af9240c1b735b3"}

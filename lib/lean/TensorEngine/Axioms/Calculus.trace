@@ -1,0 +1,130 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["54f3e94d9373ace7.olean"],
+  "m": false,
+  "i": "edda72a31b66e3bf.ilean",
+  "c": "22a14eb6a1eceee2.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/Calculus.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/Calculus.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/Calculus.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/Calculus.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/Calculus.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:9:0: 'TensorEngine.rank_one_frobenius_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:10:0: 'TensorEngine.rank_one_frobenius_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:11:0: 'TensorEngine.spectral_entry_scale_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:12:0: 'TensorEngine.spectral_entry_scale_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:13:0: 'TensorEngine.dual_step_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:14:0: 'TensorEngine.dual_step_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:15:0: 'TensorEngine.flat_singular_value_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:16:0: 'TensorEngine.flat_singular_value_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:17:0: 'TensorEngine.gram_eigenvalue_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:18:0: 'TensorEngine.gram_eigenvalue_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:19:0: 'TensorEngine.kronecker_rank_one_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:20:0: 'TensorEngine.kronecker_rank_one_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:21:0: 'TensorEngine.kronecker_singular_map_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:22:0: 'TensorEngine.kronecker_singular_map_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:23:0: 'TensorEngine.adam_step_bound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:24:0: 'TensorEngine.adam_step_bound_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:25:0: 'TensorEngine.sign_step_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:26:0: 'TensorEngine.sign_step_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:27:0: 'TensorEngine.sgd_momentum_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:28:0: 'TensorEngine.sgd_momentum_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:29:0: 'TensorEngine.adam_damping_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:30:0: 'TensorEngine.adam_damping_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:31:0: 'TensorEngine.orthogonal_damping_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:32:0: 'TensorEngine.orthogonal_damping_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:33:0: 'TensorEngine.kronecker_damping_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:34:0: 'TensorEngine.kronecker_damping_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:35:0: 'TensorEngine.graft_norm_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:36:0: 'TensorEngine.graft_norm_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:37:0: 'TensorEngine.rotated_rank_one_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:38:0: 'TensorEngine.rotated_rank_one_own_eigenbasis_sign_step_is_unit_rank_one_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:39:0: 'TensorEngine.rotated_damping_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Calculus.lean:40:0: 'TensorEngine.rotated_damping_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Calculus transitive imports (legacy)",
+       "2280811856964948"],
+      ["TensorEngine.Proofs.Calculus:importAllArts", "ebd40dd7d388f023"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/Calculus.lean",
+   "6b9cc130c2d42475"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.Calculus", "6376a55c4cb4a7e5"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "e3f84e37677d1875"}

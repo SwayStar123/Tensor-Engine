@@ -1,0 +1,46 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["59162dfc83acbdea.olean"],
+  "m": false,
+  "i": "c19be91954c78729.ilean",
+  "c": "03c8d527588803ba.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/Soundness.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/Soundness.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/Soundness.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/Soundness.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/Soundness.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/Soundness.lean:9:0: 'TensorEngine.soundness_stage1_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Soundness.lean:10:0: 'TensorEngine.soundness_init_facts_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Soundness.lean:11:0: 'TensorEngine.soundness_hyp_witness_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Soundness.lean:12:0: 'TensorEngine.soundness_shipped_xstar_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Soundness transitive imports (legacy)",
+       "774603163bfb29cd"],
+      ["TensorEngine.Proofs.Soundness:importAllArts", "fa78a247250a528d"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/Soundness.lean",
+   "d9fc7f4cb1a2cdf0"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.Soundness", "12f670485d956f48"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "b4bb20ba51bb27cd"}

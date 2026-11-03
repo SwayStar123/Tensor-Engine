@@ -1,0 +1,94 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["c7cbf09df68e24e3.olean"],
+  "m": false,
+  "i": "69fbc5d8df11056e.ilean",
+  "c": "4f3d6c2a95b8ab0e.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/Composition.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/Composition.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/Composition.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/Composition.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/Composition.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:9:0: 'TensorEngine.mlp_init_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:10:0: 'TensorEngine.mlp_init_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:11:0: 'TensorEngine.mlp_init_backward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:12:0: 'TensorEngine.mlp_init_backward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:13:0: 'TensorEngine.residual_depth_bound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:14:0: 'TensorEngine.residual_depth_bound_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:15:0: 'TensorEngine.residual_stream_filtration_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:16:0: 'TensorEngine.residual_stream_filtration_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:17:0: 'TensorEngine.deep_mlp_init_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:18:0: 'TensorEngine.residual_mlp_stream_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:19:0: 'TensorEngine.residual_attention_stream_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:20:0: 'TensorEngine.gaussian_row_hypotheses' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:21:0: 'TensorEngine.mlp_init_forward_gaussian' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:22:0: 'TensorEngine.mlp_init_backward_gaussian' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:23:0: 'TensorEngine.residual_stream_filtration_gaussian' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:24:0: 'TensorEngine.deep_mlp_init_gaussian' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:25:0: 'TensorEngine.residual_mlp_stream_gaussian' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:26:0: 'TensorEngine.residual_attention_stream_gaussian' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:27:0: 'TensorEngine.residual_mlp_stream_gaussian_exact' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Composition.lean:28:0: 'TensorEngine.residual_mlp_stream_gaussian_diverges' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Composition transitive imports (legacy)",
+       "5194fbeb20dda2fc"],
+      ["TensorEngine.Proofs.Composition:importAllArts", "ca644db8e4583d88"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/Composition.lean",
+   "234de94770864569"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.Composition", "4187fb6fdc92e7c3"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "1618aea4dbc2d6be"}

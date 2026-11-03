@@ -1,0 +1,57 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["573c5e725569260b.olean"],
+  "m": false,
+  "i": "92bf4d0241d453d0.ilean",
+  "c": "3c2c67a2a018fadf.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/Tensor-Engine/formal/TensorEngine/Proofs/RuleCheck/ConcreteRule.lean -o /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/RuleCheck/ConcreteRule.olean -i /workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Proofs/RuleCheck/ConcreteRule.ilean -c /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/RuleCheck/ConcreteRule.c --setup /workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Proofs/RuleCheck/ConcreteRule.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteRule.lean:25:2: Unused tactic linter: `all_goals exact this _ _` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteRule.lean:25:12: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteRule.lean:31:2: Unused tactic linter: `all_goals exact this _ _ _` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteRule.lean:31:12: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteRule.lean:38:2: Unused tactic linter: `all_goals exact this _ _ _` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteRule.lean:38:12: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.RuleCheck.Concrete transitive imports (legacy)",
+       "8ee6132047976c4d"],
+      ["TensorEngine.Proofs.RuleCheck.Concrete:importAllArts",
+       "8d6875a2a322b19b"],
+      ["TensorEngine.Rules.Gains transitive imports (legacy)",
+       "88942ef5cbf1ab8d"],
+      ["TensorEngine.Rules.Gains:importAllArts", "be1bb852c425c35e"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/Tensor-Engine/formal/TensorEngine/Proofs/RuleCheck/ConcreteRule.lean",
+   "a012d81709c86459"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.RuleCheck.ConcreteRule",
+   "30153abef753971b"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "4b7328f04f7f159b"}

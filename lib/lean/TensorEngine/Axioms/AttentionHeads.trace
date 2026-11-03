@@ -1,0 +1,116 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["41539e19695ab0a5.olean"],
+  "m": false,
+  "i": "97f96f8854e442ce.ilean",
+  "c": "ebb44f4bfb4d87e5.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/AttentionHeads.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/AttentionHeads.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/AttentionHeads.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/AttentionHeads.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/AttentionHeads.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:9:0: 'TensorEngine.heads_merge_projection_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:10:0: 'TensorEngine.heads_t_steps_executed_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:11:0: 'TensorEngine.heads_backward_is_gradient_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:12:0: 'TensorEngine.heads_limit_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:13:0: 'TensorEngine.heads_t_steps_limit_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:14:0: 'TensorEngine.heads_init_uniform_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:15:0: 'TensorEngine.heads_first_step_attention_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:16:0: 'TensorEngine.heads_onehot_embedding_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:17:0: 'TensorEngine.heads_step2_limit_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:18:0: 'TensorEngine.heads_step2_tokens_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:19:0: 'TensorEngine.Programs.Heads.attn_wellOrdered' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:20:0: 'TensorEngine.Programs.Heads.attn_regular' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:21:0: 'TensorEngine.Programs.Heads.inv_all' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:22:0: 'TensorEngine.Programs.Heads.net_hasDerivAt_dir' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:23:0: 'TensorEngine.Programs.Heads.merge_linear' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:24:0: 'TensorEngine.Programs.Heads.hdMomStar_sc_zero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:25:0: 'TensorEngine.Programs.Heads.inv_E_oneHot' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:26:0: 'TensorEngine.Programs.Heads.E_unseen' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:27:0: 'TensorEngine.Programs.Heads.heads_limit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:28:0: 'TensorEngine.Programs.Heads.Fz.momStar_cvp_frozen' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:29:0: 'TensorEngine.Programs.Heads.hdMomStar_dp_zero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:30:0: 'TensorEngine.Programs.Heads.hdMomStar_sc_one_zero' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:31:0: 'TensorEngine.Programs.Heads.Step2H.score2_witness' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:32:0: 'TensorEngine.Programs.Heads.Step2H.score2_rep' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:33:0: 'TensorEngine.Programs.AttnNet.Gm.gs_horizon' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:34:0: 'TensorEngine.Programs.AttnNet.Gm.Z_gauss' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AttentionHeads.lean:35:0: 'TensorEngine.Programs.AttnNet.Gm.lin_gauss_cls_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.AttentionHeads transitive imports (legacy)",
+       "b69a40377a99c6d4"],
+      ["TensorEngine.Proofs.AttentionHeads:importAllArts",
+       "c9dc48d4bfb6d6bf"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/AttentionHeads.lean",
+   "6cb6205ba6e2918b"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.AttentionHeads", "89e8648550cc92f4"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "6869cf0de614e3e9"}

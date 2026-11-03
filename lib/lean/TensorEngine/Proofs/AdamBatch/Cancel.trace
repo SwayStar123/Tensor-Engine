@@ -1,0 +1,78 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["e5956f6952635436.olean"],
+  "m": false,
+  "i": "173b44ec2f148554.ilean",
+  "c": "15b61bac6a456f6b.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/AdamBatch/Cancel.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/AdamBatch/Cancel.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/AdamBatch/Cancel.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/AdamBatch/Cancel.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/AdamBatch/Cancel.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/Cancel.lean:35:6: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/Cancel.lean:48:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/Cancel.lean:55:36: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/Cancel.lean:56:17: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/Cancel.lean:56:30: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/Cancel.lean:72:65: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/Cancel.lean:93:17: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/Cancel.lean:101:19: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/AdamBatch/Cancel.lean:257:11: Variable name `n` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _n\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Analysis.Complex.ExponentialBounds transitive imports (legacy)",
+       "a9b1cb2dc60f2bb5"],
+      ["Mathlib.Analysis.Complex.ExponentialBounds:importAllArts",
+       "c2feb415aa1d6d91"],
+      ["TensorEngine.Proofs.AdamBatch.DedupThm transitive imports (legacy)",
+       "cbc5e69237021520"],
+      ["TensorEngine.Proofs.AdamBatch.DedupThm:importAllArts",
+       "508073fbd31d52b2"],
+      ["TensorEngine.Proofs.AdamBatch.LimOut transitive imports (legacy)",
+       "47a39da2874df819"],
+      ["TensorEngine.Proofs.AdamBatch.LimOut:importAllArts",
+       "f294743caa912eb4"],
+      ["TensorEngine.Proofs.AdamBatch.SepThm transitive imports (legacy)",
+       "e8b36af73973479f"],
+      ["TensorEngine.Proofs.AdamBatch.SepThm:importAllArts",
+       "5de269083349047e"],
+      ["TensorEngine.Proofs.Programs.General.RowBasic transitive imports (legacy)",
+       "c96a2d0606a9158f"],
+      ["TensorEngine.Proofs.Programs.General.RowBasic:importAllArts",
+       "c14be360d460f640"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/AdamBatch/Cancel.lean",
+   "50d99bd2b43c2ac4"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.AdamBatch.Cancel", "aff1bc82f068696f"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "156ec90f1ec8ca20"}

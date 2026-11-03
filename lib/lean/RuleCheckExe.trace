@@ -1,0 +1,33 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["5608c01197d52a3a.olean"],
+  "m": false,
+  "i": "7509d1c83c655ed7.ilean",
+  "c": "b78ddf517c94bc69.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/RuleCheckExe.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/RuleCheckExe.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/RuleCheckExe.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/RuleCheckExe.c --setup /workspace/wt/fast2/formal/.lake/build/ir/RuleCheckExe.setup.json --json",
+   "level": "trace"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/rulecheck:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Rules.Protocol transitive imports (legacy)",
+       "de7b3f4e334b8dc2"],
+      ["TensorEngine.Rules.Protocol:importAllArts", "65b0637bbd455c52"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/RuleCheckExe.lean", "906f3d59db3830bc"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: RuleCheckExe", "70c92bb1830f6a1b"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "862a65a62421b69c"}

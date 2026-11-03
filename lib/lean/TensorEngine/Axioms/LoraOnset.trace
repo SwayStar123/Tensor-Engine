@@ -1,0 +1,43 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["46692d3e4b743058.olean"],
+  "m": false,
+  "i": "e83b7d5486be310a.ilean",
+  "c": "10abad5dfc375f42.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/LoraOnset.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/LoraOnset.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/LoraOnset.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/LoraOnset.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/LoraOnset.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/LoraOnset.lean:9:0: 'TensorEngine.lora_gaussian_projection_law_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/LoraOnset.lean:10:0: 'TensorEngine.lora_structural_onset_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/LoraOnset.lean:11:0: 'TensorEngine.lora_fixed_gradient_history_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.LoraOnset transitive imports (legacy)",
+       "26ed8acb22e4e1c6"],
+      ["TensorEngine.Proofs.LoraOnset:importAllArts", "afe7eea628120d4f"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/LoraOnset.lean",
+   "bc6a97c217000b4f"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.LoraOnset", "9dcb2283527017eb"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "4085a7bb70b1c42a"}

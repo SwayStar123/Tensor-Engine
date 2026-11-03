@@ -1,0 +1,100 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["e13c93601c91bfe3.olean"],
+  "m": false,
+  "i": "6d837918e94aa68d.ilean",
+  "c": "0d54a62cc5ca2066.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/AdamSde.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/AdamSde.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/AdamSde.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/AdamSde.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/AdamSde.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:9:0: 'TensorEngine.adam_sde_scale_invariance_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:10:0: 'TensorEngine.adam_sde_centring_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:11:0: 'TensorEngine.adam_sde_cross_covariance_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:12:0: 'TensorEngine.adam_sde_susceptibility_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:13:0: 'TensorEngine.adam_sde_linear_response_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:14:0: 'TensorEngine.adam_sde_susceptibility_bounds_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:15:0: 'TensorEngine.adam_sde_denominator_second_moment_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:16:0: 'TensorEngine.adam_sde_denominator_fourth_moment_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:17:0: 'TensorEngine.adam_sde_denominator_window_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:18:0: 'TensorEngine.adam_sde_integrated_covariance_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:19:0: 'TensorEngine.adam_sde_executed_tie_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:20:0: 'TensorEngine.adam_sde_ema_rho_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:21:0: 'TensorEngine.adam_sde_ema_lambda_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:22:0: 'TensorEngine.adam_sde_var_m_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:23:0: 'TensorEngine.adam_sde_neg_moment_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:24:0: 'TensorEngine.adam_sde_linear_response_uniform_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:25:0: 'TensorEngine.adam_sde_ema_linear_response_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:26:0: 'TensorEngine.adam_sde_ema_neg_moment_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:27:0: 'TensorEngine.adam_sde_linear_response_efree_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:28:0: 'TensorEngine.adam_sde_ema_linear_response_efree_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:29:0: 'TensorEngine.adam_sde_integrated_covariance_efree_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSde.lean:30:0: 'TensorEngine.adam_sde_ema_integrated_covariance_efree_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.AdamSde transitive imports (legacy)",
+       "f699da626b0fbe8b"],
+      ["TensorEngine.Proofs.AdamSde:importAllArts", "c4bf03425a3cc187"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/AdamSde.lean",
+   "7b1171106c92f69b"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.AdamSde", "66cb6f08ea7cd40f"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "264425d6f6653dea"}

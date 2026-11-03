@@ -1,0 +1,55 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["de4d79675a0059ff.olean"],
+  "m": false,
+  "i": "803094b5a9a85eab.ilean",
+  "c": "589fe7f063954d0d.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/NoRank.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/NoRank.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/NoRank.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/NoRank.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/NoRank.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/NoRank.lean:9:0: 'TensorEngine.netsor_moment_master_moments_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/NoRank.lean:10:0: 'TensorEngine.netsor_moment_master_rank_opp_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/NoRank.lean:11:0: 'TensorEngine.netsor_moment_master_zdot_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/NoRank.lean:12:0: 'TensorEngine.netsor_moment_rank_unstable_witness_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/NoRank.lean:13:0: 'TensorEngine.netsor_moment_stable_all_degrees_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/NoRank.lean:14:0: 'TensorEngine.netsor_moment_factor_rewrite_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/NoRank.lean:15:0: 'TensorEngine.netsor_mlp_sgd_step_all_degrees_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.NoRank transitive imports (legacy)",
+       "179233940ff3a6c5"],
+      ["TensorEngine.Proofs.NoRank:importAllArts", "59a14f8a97e2699e"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/NoRank.lean",
+   "77ed9356e4e783fa"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.NoRank", "b5e12e109fdacd12"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "86bf497dd208ff12"}

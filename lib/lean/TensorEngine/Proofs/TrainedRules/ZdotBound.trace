@@ -1,0 +1,68 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["9c0e49760361c105.olean"],
+  "m": false,
+  "i": "75800825ae0045ce.ilean",
+  "c": "286f25e81d9f9a43.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/TrainedRules/ZdotBound.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/TrainedRules/ZdotBound.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/TrainedRules/ZdotBound.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/TrainedRules/ZdotBound.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/TrainedRules/ZdotBound.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/TrainedRules/ZdotBound.lean:47:4: `MeasureTheory.integrable_finset_sum` has been deprecated: Use `MeasureTheory.integrable_finsetSum` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/TrainedRules/ZdotBound.lean:50:4: `MeasureTheory.integrable_finset_sum` has been deprecated: Use `MeasureTheory.integrable_finsetSum` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/TrainedRules/ZdotBound.lean:50:39: `MeasureTheory.integrable_finset_sum` has been deprecated: Use `MeasureTheory.integrable_finsetSum` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/TrainedRules/ZdotBound.lean:56:4: `MeasureTheory.integral_finset_sum` has been deprecated: Use `MeasureTheory.integral_finsetSum` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/TrainedRules/ZdotBound.lean:57:4: `MeasureTheory.integral_finset_sum` has been deprecated: Use `MeasureTheory.integral_finsetSum` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/TrainedRules/ZdotBound.lean:57:37: `MeasureTheory.integrable_finset_sum` has been deprecated: Use `MeasureTheory.integrable_finsetSum` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/TrainedRules/ZdotBound.lean:64:10: `MeasureTheory.integral_finset_sum` has been deprecated: Use `MeasureTheory.integral_finsetSum` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.MeasureTheory.Integral.Bochner.Basic transitive imports (legacy)",
+       "0f11f7939bbbb777"],
+      ["Mathlib.MeasureTheory.Integral.Bochner.Basic:importAllArts",
+       "0d266056d73efde1"],
+      ["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["Mathlib.Algebra.BigOperators.Ring.Finset transitive imports (legacy)",
+       "74e77f98feec9755"],
+      ["Mathlib.Algebra.BigOperators.Ring.Finset:importAllArts",
+       "582d7ee3da6d0506"],
+      ["TensorEngine.Proofs.Programs.General.X.MStein transitive imports (legacy)",
+       "e703fcd46630f985"],
+      ["TensorEngine.Proofs.Programs.General.X.MStein:importAllArts",
+       "efe1e0c212e4023e"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/TrainedRules/ZdotBound.lean",
+   "e766997ccb4ab4d3"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.TrainedRules.ZdotBound",
+   "abcaf9f75f40f460"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "b287a16fd673757f"}

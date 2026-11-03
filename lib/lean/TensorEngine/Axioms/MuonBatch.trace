@@ -1,0 +1,67 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["6f386b41850ef151.olean"],
+  "m": false,
+  "i": "1a11f3628d1cf613.ilean",
+  "c": "d26a23cf79e76bf4.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/MuonBatch.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/MuonBatch.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/MuonBatch.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/MuonBatch.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/MuonBatch.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/MuonBatch.lean:9:0: 'TensorEngine.muon_batch_gradient_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/MuonBatch.lean:10:0: 'TensorEngine.muon_batch_executed_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/MuonBatch.lean:11:0: 'TensorEngine.muon_batch_limit_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/MuonBatch.lean:12:0: 'TensorEngine.muon_batch_pivots_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/MuonBatch.lean:13:0: 'TensorEngine.muon_batch_trained_averages_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/MuonBatch.lean:14:0: 'TensorEngine.muon_batch_witness_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/MuonBatch.lean:15:0: 'TensorEngine.muon_rank_cap_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/MuonBatch.lean:16:0: 'TensorEngine.muon_batch_repeated_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/MuonBatch.lean:17:0: 'TensorEngine.muon_batch_tanh_weighted_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/MuonBatch.lean:18:0: 'TensorEngine.Rules.Actions.RankCap.nsIter_frobenius_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/MuonBatch.lean:19:0: 'TensorEngine.Rules.Actions.RankCap.card_nonzero_le_rank' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.MuonBatch transitive imports (legacy)",
+       "a4eb6576db6b0e89"],
+      ["TensorEngine.Proofs.MuonBatch:importAllArts", "00b7c38df3e988c7"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/MuonBatch.lean",
+   "9b0285502a1c31e9"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.MuonBatch", "0f55a66ddfdef43e"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "e82fb7dd6524cf10"}

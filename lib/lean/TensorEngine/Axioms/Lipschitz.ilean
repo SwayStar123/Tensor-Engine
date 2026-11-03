@@ -1,0 +1,1 @@
+{"decls":{},"directImports":[["TensorEngine.Proofs.Lipschitz",false,false,false]],"module":"TensorEngine.Axioms.Lipschitz","references":{"{\"c\":{\"m\":\"TensorEngine.Proofs.Lipschitz\",\"n\":\"TensorEngine.lipschitz_composition_identity_holds\"}}":{"definition":null,"usages":[[8,14,8,50]]}},"version":5}

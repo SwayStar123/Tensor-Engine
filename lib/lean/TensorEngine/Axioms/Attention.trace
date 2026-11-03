@@ -1,0 +1,163 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["139b7b6a1a6c0ab4.olean"],
+  "m": false,
+  "i": "80384aca4f6c599e.ilean",
+  "c": "9ed3769846c5d778.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/Attention.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/Attention.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/Attention.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/Attention.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/Attention.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:9:0: 'TensorEngine.rope_rotation_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:10:0: 'TensorEngine.rope_rotation_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:11:0: 'TensorEngine.attend_mean_plus_noise_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:12:0: 'TensorEngine.attend_mean_plus_noise_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:13:0: 'TensorEngine.contract_init_forward_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:14:0: 'TensorEngine.contract_init_forward_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:15:0: 'TensorEngine.contract_self_diagonal_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:16:0: 'TensorEngine.contract_self_diagonal_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:17:0: 'TensorEngine.contract_backward_keys_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:18:0: 'TensorEngine.contract_backward_keys_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:19:0: 'TensorEngine.contract_backward_queries_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:20:0: 'TensorEngine.contract_backward_queries_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:21:0: 'TensorEngine.softmax_uniform_init_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:22:0: 'TensorEngine.softmax_uniform_init_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:23:0: 'TensorEngine.softmax_derivative_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:24:0: 'TensorEngine.softmax_derivative_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:25:0: 'TensorEngine.attend_backward_values_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:26:0: 'TensorEngine.attend_backward_values_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:27:0: 'TensorEngine.attend_backward_probs_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:28:0: 'TensorEngine.attend_backward_probs_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:29:0: 'TensorEngine.Ops.causalSoftmaxRow_eq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:30:0: 'TensorEngine.Ops.causalSoftmaxRow_sum' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:31:0: 'TensorEngine.contract_vjp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:32:0: 'TensorEngine.causalSoftmaxRow_hasDerivAt' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:33:0: 'TensorEngine.causalSoftmax_vjp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:34:0: 'TensorEngine.attend_vjp' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:35:0: 'TensorEngine.attend_mean_plus_noise_independent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:36:0: 'TensorEngine.contract_init_forward_independent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:37:0: 'TensorEngine.contract_backward_keys_independent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:38:0: 'TensorEngine.contract_backward_queries_independent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:39:0: 'TensorEngine.attend_backward_values_independent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:40:0: 'TensorEngine.attend_backward_probs_independent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:41:0: 'TensorEngine.contract_init_forward_unconditional' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:42:0: 'TensorEngine.rope_isotropy' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:43:0: 'TensorEngine.rope_trace' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:44:0: 'TensorEngine.contract_init_forward_gaussian' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:45:0: 'TensorEngine.contract_init_forward_gaussian_scale' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:46:0: 'TensorEngine.contract_gaussian_rows_not_independent' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:47:0: 'TensorEngine.gaussian_equivariant_isotropy' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:48:0: 'TensorEngine.rmsnormGain_equivariant' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:49:0: 'TensorEngine.rms_gaussian_row_isotropy' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:50:0: 'TensorEngine.qknorm_row_isotropy' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/Attention.lean:51:0: 'TensorEngine.AttnCond.contract_init_forward_of_indep' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.Attention transitive imports (legacy)",
+       "4bf12df937494fa7"],
+      ["TensorEngine.Proofs.Attention:importAllArts", "d1afe2fbb4f8d844"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/Attention.lean",
+   "cb068097ced8b552"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.Attention", "e83d221010e9da00"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "eb9c828b8594c6a9"}

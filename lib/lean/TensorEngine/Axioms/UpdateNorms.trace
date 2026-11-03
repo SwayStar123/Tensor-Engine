@@ -1,0 +1,67 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["0ca2de67f07e954d.olean"],
+  "m": false,
+  "i": "bef4a92e63ecd4a2.ilean",
+  "c": "4543bdf5d62a6295.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/master/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/master/formal/TensorEngine/Axioms/UpdateNorms.lean -o /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/UpdateNorms.olean -i /workspace/wt/master/formal/.lake/build/lib/lean/TensorEngine/Axioms/UpdateNorms.ilean -c /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/UpdateNorms.c --setup /workspace/wt/master/formal/.lake/build/ir/TensorEngine/Axioms/UpdateNorms.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/UpdateNorms.lean:9:0: 'TensorEngine.unit_rms_rescale_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateNorms.lean:10:0: 'TensorEngine.unit_rms_rescale_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateNorms.lean:11:0: 'TensorEngine.orthogonal_full_rank_rms_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateNorms.lean:12:0: 'TensorEngine.balanced_unit_rows_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateNorms.lean:13:0: 'TensorEngine.balanced_unit_rows_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateNorms.lean:14:0: 'TensorEngine.balanced_diagonal_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateNorms.lean:15:0: 'TensorEngine.balanced_diagonal_step_rank_at_most_gradient_rank_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateNorms.lean:16:0: 'TensorEngine.balanced_rank_one_sign_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateNorms.lean:17:0: 'TensorEngine.balanced_rank_one_sign_rank_one_step_is_sign_outer_product_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateNorms.lean:18:0: 'TensorEngine.qk_clip_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/UpdateNorms.lean:19:0: 'TensorEngine.qk_clip_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.UpdateNorms transitive imports (legacy)",
+       "11874a33e2aba2d5"],
+      ["TensorEngine.Proofs.UpdateNorms:importAllArts", "1148e3b840b316ae"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/master/formal/TensorEngine/Axioms/UpdateNorms.lean",
+   "7c359d0e1d898514"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.UpdateNorms", "c75150b5ca7c120b"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "bfdb684b7d0e42a5"}

@@ -1,0 +1,671 @@
+// Lean compiler output
+// Module: TensorEngine.Proofs.Programs.Univ.Layered.Reorder
+// Imports: public import Init public meta import Init public import TensorEngine.Proofs.Blocks.PL public import TensorEngine.Proofs.NetLaw.Sym public import TensorEngine.Proofs.Programs.Degenerate.Special public import TensorEngine.Proofs.Programs.Univ.Layered.Defs
+#include <lean/lean.h>
+#if defined(__clang__)
+#pragma clang diagnostic ignored "-Wunused-parameter"
+#pragma clang diagnostic ignored "-Wunused-label"
+#elif defined(__GNUC__) && !defined(__CLANG__)
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#pragma GCC diagnostic ignored "-Wunused-label"
+#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
+#endif
+#ifdef __cplusplus
+extern "C" {
+#endif
+lean_object* l_Nat_decEq___boxed(lean_object*, lean_object*);
+uint8_t l_instDecidableEqProd___redArg(lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* l_Fin_decLt___boxed(lean_object*, lean_object*, lean_object*);
+lean_object* lp_mathlib_Prod_Lex_decidable___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* l_Fin_decLe___boxed(lean_object*, lean_object*, lean_object*);
+uint8_t lp_mathlib_Prod_Lex_decidable___redArg(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* l_List_MergeSort_Internal_mergeSortTR_u2082___redArg(lean_object*, lean_object*);
+lean_object* l_List_lengthTR___redArg(lean_object*);
+lean_object* lp_mathlib_Fin_castOrderIso(lean_object*, lean_object*, lean_object*);
+lean_object* lp_mathlib_List_Nodup_getEquiv___redArg(lean_object*, lean_object*);
+lean_object* lp_mathlib_Equiv_subtypeEquivProp(lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* lp_mathlib_Equiv_trans___redArg(lean_object*, lean_object*);
+uint8_t lean_nat_dec_lt(lean_object*, lean_object*);
+lean_object* lp_mathlib_Equiv_refl(lean_object*);
+lean_object* l_instDecidableEqFin___boxed(lean_object*, lean_object*, lean_object*);
+lean_object* l_List_finRange(lean_object*);
+lean_object* lp_mathlib_Finset_image___redArg(lean_object*, lean_object*, lean_object*);
+lean_object* lp_mathlib_Equiv_symm___redArg(lean_object*);
+extern lean_object* lp_mathlib_Real_definition_00___x40_Mathlib_Basic_Real_Basic_3335671075____hygCtx___hyg_2_;
+static lean_once_cell_t lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm___lam__0___closed__0_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm___lam__0___closed__0;
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm___lam__0(lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___lam__1(lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___lam__1___boxed(lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___lam__0(lean_object*, lean_object*);
+static const lean_closure_object lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_closure_object) + sizeof(void*)*0, .m_other = 0, .m_tag = 245}, .m_fun = (void*)lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___lam__1___boxed, .m_arity = 1, .m_num_fixed = 0, .m_objs = {} };
+static const lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___closed__0 = (const lean_object*)&lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___closed__0_value;
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg(lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___lam__1(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___lam__1___boxed(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___lam__0(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___lam__0___boxed(lean_object*, lean_object*, lean_object*, lean_object*);
+static const lean_closure_object lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_closure_object) + sizeof(void*)*0, .m_other = 0, .m_tag = 245}, .m_fun = (void*)l_Nat_decEq___boxed, .m_arity = 2, .m_num_fixed = 0, .m_objs = {} };
+static const lean_object* lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__0 = (const lean_object*)&lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__0_value;
+static const lean_closure_object lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__1_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_closure_object) + sizeof(void*)*2, .m_other = 0, .m_tag = 245}, .m_fun = (void*)lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___lam__0___boxed, .m_arity = 4, .m_num_fixed = 2, .m_objs = {((lean_object*)&lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__0_value),((lean_object*)&lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__0_value)} };
+static const lean_object* lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__1 = (const lean_object*)&lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__1_value;
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg(lean_object*, lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg___lam__1(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg___lam__1___boxed(lean_object*, lean_object*, lean_object*, lean_object*);
+static const lean_closure_object lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_closure_object) + sizeof(void*)*2, .m_other = 0, .m_tag = 245}, .m_fun = (void*)lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg___lam__1___boxed, .m_arity = 4, .m_num_fixed = 2, .m_objs = {((lean_object*)&lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__1_value),((lean_object*)&lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__0_value)} };
+static const lean_object* lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg___closed__0 = (const lean_object*)&lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg___closed__0_value;
+LEAN_EXPORT lean_object* lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg(lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5___redArg___lam__1(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5___redArg___lam__1___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5___redArg(lean_object*, lean_object*, lean_object*, lean_object*);
+static lean_once_cell_t lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6___closed__0_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6___closed__0;
+LEAN_EXPORT lean_object* lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2___redArg(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2___redArg___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___boxed(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___boxed(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4___redArg(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_pullRow___redArg(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_pullRow___redArg___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_pullRow(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_pullRow___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_sortMat(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_sort_u03c3(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_sort_u03c6(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_unsortTest___lam__0(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_unsortTest(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+static lean_object* _init_lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm___lam__0___closed__0(void){
+_start:
+{
+lean_object* v___x_1_; 
+v___x_1_ = lp_mathlib_Equiv_refl(lean_box(0));
+return v___x_1_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm___lam__0(lean_object* v_mat_2_, lean_object* v_k_3_){
+_start:
+{
+lean_object* v___x_4_; lean_object* v_toFun_5_; lean_object* v___x_6_; lean_object* v___x_7_; lean_object* v___x_8_; 
+v___x_4_ = lean_obj_once(&lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm___lam__0___closed__0, &lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm___lam__0___closed__0_once, _init_lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm___lam__0___closed__0);
+v_toFun_5_ = lean_ctor_get(v___x_4_, 0);
+lean_inc(v_k_3_);
+v___x_6_ = lean_apply_1(v_mat_2_, v_k_3_);
+v___x_7_ = lean_alloc_ctor(0, 2, 0);
+lean_ctor_set(v___x_7_, 0, v___x_6_);
+lean_ctor_set(v___x_7_, 1, v_k_3_);
+lean_inc(v_toFun_5_);
+v___x_8_ = lean_apply_1(v_toFun_5_, v___x_7_);
+return v___x_8_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___lam__1(lean_object* v_p_9_){
+_start:
+{
+lean_object* v_snd_10_; 
+v_snd_10_ = lean_ctor_get(v_p_9_, 1);
+lean_inc(v_snd_10_);
+return v_snd_10_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___lam__1___boxed(lean_object* v_p_11_){
+_start:
+{
+lean_object* v_res_12_; 
+v_res_12_ = lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___lam__1(v_p_11_);
+lean_dec_ref(v_p_11_);
+return v_res_12_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___lam__0(lean_object* v_f_13_, lean_object* v_i_14_){
+_start:
+{
+lean_object* v___x_15_; lean_object* v___x_16_; 
+lean_inc(v_i_14_);
+v___x_15_ = lean_apply_1(v_f_13_, v_i_14_);
+v___x_16_ = lean_alloc_ctor(0, 2, 0);
+lean_ctor_set(v___x_16_, 0, v___x_15_);
+lean_ctor_set(v___x_16_, 1, v_i_14_);
+return v___x_16_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg(lean_object* v_f_18_){
+_start:
+{
+lean_object* v___f_19_; lean_object* v___f_20_; lean_object* v___x_21_; 
+v___f_19_ = lean_alloc_closure((void*)(lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___lam__0), 2, 1);
+lean_closure_set(v___f_19_, 0, v_f_18_);
+v___f_20_ = ((lean_object*)(lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___closed__0));
+v___x_21_ = lean_alloc_ctor(0, 2, 0);
+lean_ctor_set(v___x_21_, 0, v___f_19_);
+lean_ctor_set(v___x_21_, 1, v___f_20_);
+return v___x_21_;
+}
+}
+LEAN_EXPORT uint8_t lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___lam__1(lean_object* v_n_22_, lean_object* v___f_23_, lean_object* v_a_24_, lean_object* v_b_25_){
+_start:
+{
+lean_object* v___x_26_; uint8_t v___x_27_; 
+v___x_26_ = lean_alloc_closure((void*)(l_instDecidableEqFin___boxed), 3, 1);
+lean_closure_set(v___x_26_, 0, v_n_22_);
+v___x_27_ = l_instDecidableEqProd___redArg(v___f_23_, v___x_26_, v_a_24_, v_b_25_);
+return v___x_27_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___lam__1___boxed(lean_object* v_n_28_, lean_object* v___f_29_, lean_object* v_a_30_, lean_object* v_b_31_){
+_start:
+{
+uint8_t v_res_32_; lean_object* v_r_33_; 
+v_res_32_ = lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___lam__1(v_n_28_, v___f_29_, v_a_30_, v_b_31_);
+v_r_33_ = lean_box(v_res_32_);
+return v_r_33_;
+}
+}
+LEAN_EXPORT uint8_t lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___lam__0(lean_object* v___f_34_, lean_object* v___f_35_, lean_object* v_a_36_, lean_object* v_b_37_){
+_start:
+{
+uint8_t v___x_38_; 
+v___x_38_ = l_instDecidableEqProd___redArg(v___f_34_, v___f_35_, v_a_36_, v_b_37_);
+return v___x_38_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___lam__0___boxed(lean_object* v___f_39_, lean_object* v___f_40_, lean_object* v_a_41_, lean_object* v_b_42_){
+_start:
+{
+uint8_t v_res_43_; lean_object* v_r_44_; 
+v_res_43_ = lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___lam__0(v___f_39_, v___f_40_, v_a_41_, v_b_42_);
+v_r_44_ = lean_box(v_res_43_);
+return v_r_44_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg(lean_object* v_n_48_, lean_object* v_f_49_){
+_start:
+{
+lean_object* v___f_50_; lean_object* v___f_51_; lean_object* v___f_52_; lean_object* v___x_53_; lean_object* v___x_54_; 
+v___f_50_ = ((lean_object*)(lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__1));
+lean_inc(v_n_48_);
+v___f_51_ = lean_alloc_closure((void*)(lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___lam__1___boxed), 4, 2);
+lean_closure_set(v___f_51_, 0, v_n_48_);
+lean_closure_set(v___f_51_, 1, v___f_50_);
+v___f_52_ = lean_alloc_closure((void*)(lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg___lam__0), 2, 1);
+lean_closure_set(v___f_52_, 0, v_f_49_);
+v___x_53_ = l_List_finRange(v_n_48_);
+v___x_54_ = lp_mathlib_Finset_image___redArg(v___f_51_, v___f_52_, v___x_53_);
+return v___x_54_;
+}
+}
+LEAN_EXPORT uint8_t lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg___lam__1(lean_object* v___f_55_, lean_object* v___f_56_, lean_object* v_a_57_, lean_object* v_b_58_){
+_start:
+{
+uint8_t v___x_59_; 
+v___x_59_ = l_instDecidableEqProd___redArg(v___f_55_, v___f_56_, v_a_57_, v_b_58_);
+return v___x_59_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg___lam__1___boxed(lean_object* v___f_60_, lean_object* v___f_61_, lean_object* v_a_62_, lean_object* v_b_63_){
+_start:
+{
+uint8_t v_res_64_; lean_object* v_r_65_; 
+v_res_64_ = lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg___lam__1(v___f_60_, v___f_61_, v_a_62_, v_b_63_);
+v_r_65_ = lean_box(v_res_64_);
+return v_r_65_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg(lean_object* v_l_69_){
+_start:
+{
+lean_object* v___f_70_; lean_object* v___x_71_; 
+v___f_70_ = ((lean_object*)(lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg___closed__0));
+v___x_71_ = lp_mathlib_List_Nodup_getEquiv___redArg(v___f_70_, v_l_69_);
+return v___x_71_;
+}
+}
+LEAN_EXPORT uint8_t lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5___redArg___lam__1(lean_object* v___f_72_, lean_object* v___x_73_, lean_object* v___x_74_, lean_object* v_x1_75_, lean_object* v_x2_76_){
+_start:
+{
+uint8_t v___x_77_; 
+v___x_77_ = lp_mathlib_Prod_Lex_decidable___redArg(v___f_72_, v___x_73_, v___x_74_, v_x1_75_, v_x2_76_);
+return v___x_77_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5___redArg___lam__1___boxed(lean_object* v___f_78_, lean_object* v___x_79_, lean_object* v___x_80_, lean_object* v_x1_81_, lean_object* v_x2_82_){
+_start:
+{
+uint8_t v_res_83_; lean_object* v_r_84_; 
+v_res_83_ = lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5___redArg___lam__1(v___f_78_, v___x_79_, v___x_80_, v_x1_81_, v_x2_82_);
+v_r_84_ = lean_box(v_res_83_);
+return v_r_84_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5___redArg(lean_object* v_M_85_, lean_object* v_K_86_, lean_object* v_n_87_, lean_object* v_s_88_){
+_start:
+{
+lean_object* v___f_89_; lean_object* v___f_90_; lean_object* v___x_91_; lean_object* v___x_92_; lean_object* v___x_93_; lean_object* v___x_94_; lean_object* v___f_95_; lean_object* v___x_96_; 
+v___f_89_ = ((lean_object*)(lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__0));
+v___f_90_ = ((lean_object*)(lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg___closed__1));
+v___x_91_ = lean_alloc_closure((void*)(l_Fin_decLt___boxed), 3, 1);
+lean_closure_set(v___x_91_, 0, v_M_85_);
+v___x_92_ = lean_alloc_closure((void*)(l_Fin_decLt___boxed), 3, 1);
+lean_closure_set(v___x_92_, 0, v_K_86_);
+v___x_93_ = lean_alloc_closure((void*)(lp_mathlib_Prod_Lex_decidable___boxed), 9, 7);
+lean_closure_set(v___x_93_, 0, lean_box(0));
+lean_closure_set(v___x_93_, 1, lean_box(0));
+lean_closure_set(v___x_93_, 2, v___f_89_);
+lean_closure_set(v___x_93_, 3, lean_box(0));
+lean_closure_set(v___x_93_, 4, lean_box(0));
+lean_closure_set(v___x_93_, 5, v___x_91_);
+lean_closure_set(v___x_93_, 6, v___x_92_);
+v___x_94_ = lean_alloc_closure((void*)(l_Fin_decLe___boxed), 3, 1);
+lean_closure_set(v___x_94_, 0, v_n_87_);
+v___f_95_ = lean_alloc_closure((void*)(lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5___redArg___lam__1___boxed), 5, 3);
+lean_closure_set(v___f_95_, 0, v___f_90_);
+lean_closure_set(v___f_95_, 1, v___x_93_);
+lean_closure_set(v___f_95_, 2, v___x_94_);
+v___x_96_ = l_List_MergeSort_Internal_mergeSortTR_u2082___redArg(v_s_88_, v___f_95_);
+return v___x_96_;
+}
+}
+static lean_object* _init_lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6___closed__0(void){
+_start:
+{
+lean_object* v___x_97_; 
+v___x_97_ = lp_mathlib_Equiv_subtypeEquivProp(lean_box(0), lean_box(0), lean_box(0), lean_box(0));
+return v___x_97_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6(lean_object* v_M_98_, lean_object* v_K_99_, lean_object* v_n_100_, lean_object* v_s_101_, lean_object* v_t_102_, lean_object* v_h_103_){
+_start:
+{
+lean_object* v___x_104_; 
+v___x_104_ = lean_obj_once(&lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6___closed__0, &lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6___closed__0_once, _init_lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6___closed__0);
+return v___x_104_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6___boxed(lean_object* v_M_105_, lean_object* v_K_106_, lean_object* v_n_107_, lean_object* v_s_108_, lean_object* v_t_109_, lean_object* v_h_110_){
+_start:
+{
+lean_object* v_res_111_; 
+v_res_111_ = lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6(v_M_105_, v_K_106_, v_n_107_, v_s_108_, v_t_109_, v_h_110_);
+lean_dec(v_n_107_);
+lean_dec(v_K_106_);
+lean_dec(v_M_105_);
+return v_res_111_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2___redArg(lean_object* v_M_112_, lean_object* v_K_113_, lean_object* v_n_114_, lean_object* v_s_115_, lean_object* v_k_116_){
+_start:
+{
+lean_object* v___x_117_; lean_object* v___x_118_; lean_object* v___x_119_; lean_object* v___x_120_; lean_object* v___x_121_; lean_object* v___x_122_; lean_object* v___x_123_; 
+v___x_117_ = lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5___redArg(v_M_112_, v_K_113_, v_n_114_, v_s_115_);
+v___x_118_ = l_List_lengthTR___redArg(v___x_117_);
+v___x_119_ = lp_mathlib_Fin_castOrderIso(v___x_118_, v_k_116_, lean_box(0));
+lean_dec(v___x_118_);
+v___x_120_ = lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg(v___x_117_);
+v___x_121_ = lean_obj_once(&lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6___closed__0, &lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6___closed__0_once, _init_lp_TensorEngine_Set_orderIsoOfEq___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__6___closed__0);
+v___x_122_ = lp_mathlib_Equiv_trans___redArg(v___x_120_, v___x_121_);
+v___x_123_ = lp_mathlib_Equiv_trans___redArg(v___x_119_, v___x_122_);
+return v___x_123_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2___redArg___boxed(lean_object* v_M_124_, lean_object* v_K_125_, lean_object* v_n_126_, lean_object* v_s_127_, lean_object* v_k_128_){
+_start:
+{
+lean_object* v_res_129_; 
+v_res_129_ = lp_TensorEngine_Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2___redArg(v_M_124_, v_K_125_, v_n_126_, v_s_127_, v_k_128_);
+lean_dec(v_k_128_);
+return v_res_129_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0(lean_object* v_M_130_, lean_object* v_K_131_, lean_object* v_n_132_, lean_object* v_f_133_){
+_start:
+{
+lean_object* v___x_134_; lean_object* v___x_135_; 
+lean_inc_n(v_n_132_, 2);
+v___x_134_ = lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg(v_n_132_, v_f_133_);
+v___x_135_ = lp_TensorEngine_Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2___redArg(v_M_130_, v_K_131_, v_n_132_, v___x_134_, v_n_132_);
+lean_dec(v_n_132_);
+return v___x_135_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0(lean_object* v_M_136_, lean_object* v_K_137_, lean_object* v_n_138_, lean_object* v_f_139_){
+_start:
+{
+lean_object* v___x_140_; lean_object* v___x_141_; lean_object* v___x_142_; lean_object* v___x_143_; 
+lean_inc_ref(v_f_139_);
+v___x_140_ = lp_TensorEngine_Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0(v_M_136_, v_K_137_, v_n_138_, v_f_139_);
+v___x_141_ = lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg(v_f_139_);
+v___x_142_ = lp_mathlib_Equiv_symm___redArg(v___x_141_);
+v___x_143_ = lp_mathlib_Equiv_trans___redArg(v___x_140_, v___x_142_);
+return v___x_143_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm(lean_object* v_M_144_, lean_object* v_mat_145_, lean_object* v_K_146_){
+_start:
+{
+lean_object* v___f_147_; lean_object* v___x_148_; 
+v___f_147_ = lean_alloc_closure((void*)(lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm___lam__0), 2, 1);
+lean_closure_set(v___f_147_, 0, v_mat_145_);
+lean_inc(v_K_146_);
+v___x_148_ = lp_TensorEngine_Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0(v_M_144_, v_K_146_, v_K_146_, v___f_147_);
+return v___x_148_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1(lean_object* v_M_149_, lean_object* v_K_150_, lean_object* v_n_151_, lean_object* v_f_152_){
+_start:
+{
+lean_object* v___x_153_; 
+v___x_153_ = lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___redArg(v_f_152_);
+return v___x_153_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1___boxed(lean_object* v_M_154_, lean_object* v_K_155_, lean_object* v_n_156_, lean_object* v_f_157_){
+_start:
+{
+lean_object* v_res_158_; 
+v_res_158_ = lp_TensorEngine_Tuple_graphEquiv_u2081___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__1(v_M_154_, v_K_155_, v_n_156_, v_f_157_);
+lean_dec(v_n_156_);
+lean_dec(v_K_155_);
+lean_dec(v_M_154_);
+return v_res_158_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1(lean_object* v_M_159_, lean_object* v_K_160_, lean_object* v_n_161_, lean_object* v_f_162_){
+_start:
+{
+lean_object* v___x_163_; 
+v___x_163_ = lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___redArg(v_n_161_, v_f_162_);
+return v___x_163_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1___boxed(lean_object* v_M_164_, lean_object* v_K_165_, lean_object* v_n_166_, lean_object* v_f_167_){
+_start:
+{
+lean_object* v_res_168_; 
+v_res_168_ = lp_TensorEngine_Tuple_graph___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__1(v_M_164_, v_K_165_, v_n_166_, v_f_167_);
+lean_dec(v_K_165_);
+lean_dec(v_M_164_);
+return v_res_168_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5(lean_object* v_M_169_, lean_object* v_K_170_, lean_object* v_n_171_, lean_object* v_l_172_, lean_object* v_H_173_){
+_start:
+{
+lean_object* v___x_174_; 
+v___x_174_ = lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___redArg(v_l_172_);
+return v___x_174_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5___boxed(lean_object* v_M_175_, lean_object* v_K_176_, lean_object* v_n_177_, lean_object* v_l_178_, lean_object* v_H_179_){
+_start:
+{
+lean_object* v_res_180_; 
+v_res_180_ = lp_TensorEngine_List_SortedLT_getIso___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__5(v_M_175_, v_K_176_, v_n_177_, v_l_178_, v_H_179_);
+lean_dec(v_n_177_);
+lean_dec(v_K_176_);
+lean_dec(v_M_175_);
+return v_res_180_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2(lean_object* v_M_181_, lean_object* v_K_182_, lean_object* v_n_183_, lean_object* v_s_184_, lean_object* v_k_185_, lean_object* v_h_186_){
+_start:
+{
+lean_object* v___x_187_; 
+v___x_187_ = lp_TensorEngine_Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2___redArg(v_M_181_, v_K_182_, v_n_183_, v_s_184_, v_k_185_);
+return v___x_187_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2___boxed(lean_object* v_M_188_, lean_object* v_K_189_, lean_object* v_n_190_, lean_object* v_s_191_, lean_object* v_k_192_, lean_object* v_h_193_){
+_start:
+{
+lean_object* v_res_194_; 
+v_res_194_ = lp_TensorEngine_Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2(v_M_188_, v_K_189_, v_n_190_, v_s_191_, v_k_192_, v_h_193_);
+lean_dec(v_k_192_);
+return v_res_194_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5(lean_object* v_M_195_, lean_object* v_K_196_, lean_object* v_n_197_, lean_object* v_s_198_, lean_object* v_r_199_, lean_object* v_inst_200_, lean_object* v_inst_201_, lean_object* v_inst_202_){
+_start:
+{
+lean_object* v___x_203_; 
+v___x_203_ = lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5___redArg(v_M_195_, v_K_196_, v_n_197_, v_s_198_);
+return v___x_203_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4___redArg(lean_object* v_M_204_, lean_object* v_K_205_, lean_object* v_n_206_, lean_object* v_s_207_){
+_start:
+{
+lean_object* v___x_208_; 
+v___x_208_ = lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5___redArg(v_M_204_, v_K_205_, v_n_206_, v_s_207_);
+return v___x_208_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4(lean_object* v_M_209_, lean_object* v_K_210_, lean_object* v_n_211_, lean_object* v_s_212_, lean_object* v_r_213_, lean_object* v_inst_214_, lean_object* v_inst_215_, lean_object* v_inst_216_){
+_start:
+{
+lean_object* v___x_217_; 
+v___x_217_ = lp_TensorEngine_Multiset_sort___at___00Finset_sort___at___00Finset_orderIsoOfFin___at___00Tuple_graphEquiv_u2082___at___00Tuple_sort___at___00TensorEngine_Programs_Univ_sortPerm_spec__0_spec__0_spec__2_spec__4_spec__5___redArg(v_M_209_, v_K_210_, v_n_211_, v_s_212_);
+return v___x_217_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_pullRow___redArg(lean_object* v_M_218_, lean_object* v_mat_219_, lean_object* v_K_220_, lean_object* v_j_221_, lean_object* v_u_222_, lean_object* v_s_223_){
+_start:
+{
+lean_object* v___x_224_; lean_object* v___x_225_; lean_object* v_toFun_226_; lean_object* v___x_227_; uint8_t v___x_228_; 
+v___x_224_ = lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm(v_M_218_, v_mat_219_, v_K_220_);
+v___x_225_ = lp_mathlib_Equiv_symm___redArg(v___x_224_);
+v_toFun_226_ = lean_ctor_get(v___x_225_, 0);
+lean_inc(v_toFun_226_);
+lean_dec_ref(v___x_225_);
+v___x_227_ = lean_apply_1(v_toFun_226_, v_s_223_);
+v___x_228_ = lean_nat_dec_lt(v___x_227_, v_j_221_);
+if (v___x_228_ == 0)
+{
+lean_object* v___x_229_; 
+lean_dec(v___x_227_);
+lean_dec(v_u_222_);
+v___x_229_ = lp_mathlib_Real_definition_00___x40_Mathlib_Basic_Real_Basic_3335671075____hygCtx___hyg_2_;
+return v___x_229_;
+}
+else
+{
+lean_object* v___x_230_; 
+v___x_230_ = lean_apply_1(v_u_222_, v___x_227_);
+return v___x_230_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_pullRow___redArg___boxed(lean_object* v_M_231_, lean_object* v_mat_232_, lean_object* v_K_233_, lean_object* v_j_234_, lean_object* v_u_235_, lean_object* v_s_236_){
+_start:
+{
+lean_object* v_res_237_; 
+v_res_237_ = lp_TensorEngine_TensorEngine_Programs_Univ_pullRow___redArg(v_M_231_, v_mat_232_, v_K_233_, v_j_234_, v_u_235_, v_s_236_);
+lean_dec(v_j_234_);
+return v_res_237_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_pullRow(lean_object* v_M_238_, lean_object* v_mat_239_, lean_object* v_K_240_, lean_object* v_j_241_, lean_object* v_k_242_, lean_object* v_u_243_, lean_object* v_s_244_){
+_start:
+{
+lean_object* v___x_245_; 
+v___x_245_ = lp_TensorEngine_TensorEngine_Programs_Univ_pullRow___redArg(v_M_238_, v_mat_239_, v_K_240_, v_j_241_, v_u_243_, v_s_244_);
+return v___x_245_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_pullRow___boxed(lean_object* v_M_246_, lean_object* v_mat_247_, lean_object* v_K_248_, lean_object* v_j_249_, lean_object* v_k_250_, lean_object* v_u_251_, lean_object* v_s_252_){
+_start:
+{
+lean_object* v_res_253_; 
+v_res_253_ = lp_TensorEngine_TensorEngine_Programs_Univ_pullRow(v_M_246_, v_mat_247_, v_K_248_, v_j_249_, v_k_250_, v_u_251_, v_s_252_);
+lean_dec(v_k_250_);
+lean_dec(v_j_249_);
+return v_res_253_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_sortMat(lean_object* v_M_254_, lean_object* v_mat_255_, lean_object* v_K_256_, lean_object* v_j_257_){
+_start:
+{
+uint8_t v___x_258_; 
+v___x_258_ = lean_nat_dec_lt(v_j_257_, v_K_256_);
+if (v___x_258_ == 0)
+{
+lean_object* v___x_259_; 
+lean_dec(v_K_256_);
+lean_dec(v_M_254_);
+v___x_259_ = lean_apply_1(v_mat_255_, v_j_257_);
+return v___x_259_;
+}
+else
+{
+lean_object* v___x_260_; lean_object* v_toFun_261_; lean_object* v___x_262_; lean_object* v___x_263_; 
+lean_inc_ref(v_mat_255_);
+v___x_260_ = lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm(v_M_254_, v_mat_255_, v_K_256_);
+v_toFun_261_ = lean_ctor_get(v___x_260_, 0);
+lean_inc(v_toFun_261_);
+lean_dec_ref(v___x_260_);
+v___x_262_ = lean_apply_1(v_toFun_261_, v_j_257_);
+v___x_263_ = lean_apply_1(v_mat_255_, v___x_262_);
+return v___x_263_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_sort_u03c3(lean_object* v_M_264_, lean_object* v_mat_265_, lean_object* v_00_u03c3_266_, lean_object* v_K_267_, lean_object* v_j_268_){
+_start:
+{
+uint8_t v___x_269_; 
+v___x_269_ = lean_nat_dec_lt(v_j_268_, v_K_267_);
+if (v___x_269_ == 0)
+{
+lean_object* v___x_270_; 
+lean_dec(v_K_267_);
+lean_dec_ref(v_mat_265_);
+lean_dec(v_M_264_);
+v___x_270_ = lean_apply_1(v_00_u03c3_266_, v_j_268_);
+return v___x_270_;
+}
+else
+{
+lean_object* v___x_271_; lean_object* v_toFun_272_; lean_object* v___x_273_; lean_object* v___x_274_; 
+v___x_271_ = lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm(v_M_264_, v_mat_265_, v_K_267_);
+v_toFun_272_ = lean_ctor_get(v___x_271_, 0);
+lean_inc(v_toFun_272_);
+lean_dec_ref(v___x_271_);
+v___x_273_ = lean_apply_1(v_toFun_272_, v_j_268_);
+v___x_274_ = lean_apply_1(v_00_u03c3_266_, v___x_273_);
+return v___x_274_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_sort_u03c6(lean_object* v_M_275_, lean_object* v_mat_276_, lean_object* v_00_u03c6_277_, lean_object* v_K_278_, lean_object* v_j_279_, lean_object* v_u_280_){
+_start:
+{
+uint8_t v___x_281_; 
+v___x_281_ = lean_nat_dec_lt(v_j_279_, v_K_278_);
+if (v___x_281_ == 0)
+{
+lean_object* v___x_282_; 
+lean_dec(v_K_278_);
+lean_dec_ref(v_mat_276_);
+lean_dec(v_M_275_);
+v___x_282_ = lean_apply_2(v_00_u03c6_277_, v_j_279_, v_u_280_);
+return v___x_282_;
+}
+else
+{
+lean_object* v___x_283_; lean_object* v_toFun_284_; lean_object* v___x_285_; lean_object* v___x_286_; lean_object* v___x_287_; 
+lean_inc(v_K_278_);
+lean_inc_ref(v_mat_276_);
+lean_inc(v_M_275_);
+v___x_283_ = lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm(v_M_275_, v_mat_276_, v_K_278_);
+v_toFun_284_ = lean_ctor_get(v___x_283_, 0);
+lean_inc(v_toFun_284_);
+lean_dec_ref(v___x_283_);
+lean_inc(v_j_279_);
+v___x_285_ = lean_apply_1(v_toFun_284_, v_j_279_);
+lean_inc(v___x_285_);
+v___x_286_ = lean_alloc_closure((void*)(lp_TensorEngine_TensorEngine_Programs_Univ_pullRow___boxed), 7, 6);
+lean_closure_set(v___x_286_, 0, v_M_275_);
+lean_closure_set(v___x_286_, 1, v_mat_276_);
+lean_closure_set(v___x_286_, 2, v_K_278_);
+lean_closure_set(v___x_286_, 3, v_j_279_);
+lean_closure_set(v___x_286_, 4, v___x_285_);
+lean_closure_set(v___x_286_, 5, v_u_280_);
+v___x_287_ = lean_apply_2(v_00_u03c6_277_, v___x_285_, v___x_286_);
+return v___x_287_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_unsortTest___lam__0(lean_object* v_M_288_, lean_object* v_mat_289_, lean_object* v_K_290_, lean_object* v_u_291_, lean_object* v_s_292_){
+_start:
+{
+lean_object* v___x_293_; lean_object* v___x_294_; lean_object* v_toFun_295_; lean_object* v___x_296_; lean_object* v___x_297_; 
+v___x_293_ = lp_TensorEngine_TensorEngine_Programs_Univ_sortPerm(v_M_288_, v_mat_289_, v_K_290_);
+v___x_294_ = lp_mathlib_Equiv_symm___redArg(v___x_293_);
+v_toFun_295_ = lean_ctor_get(v___x_294_, 0);
+lean_inc(v_toFun_295_);
+lean_dec_ref(v___x_294_);
+v___x_296_ = lean_apply_1(v_toFun_295_, v_s_292_);
+v___x_297_ = lean_apply_1(v_u_291_, v___x_296_);
+return v___x_297_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Univ_unsortTest(lean_object* v_M_298_, lean_object* v_mat_299_, lean_object* v_K_300_, lean_object* v_00_u03c8_301_, lean_object* v_u_302_){
+_start:
+{
+lean_object* v___f_303_; lean_object* v___x_304_; 
+v___f_303_ = lean_alloc_closure((void*)(lp_TensorEngine_TensorEngine_Programs_Univ_unsortTest___lam__0), 5, 4);
+lean_closure_set(v___f_303_, 0, v_M_298_);
+lean_closure_set(v___f_303_, 1, v_mat_299_);
+lean_closure_set(v___f_303_, 2, v_K_300_);
+lean_closure_set(v___f_303_, 3, v_u_302_);
+v___x_304_ = lean_apply_1(v_00_u03c8_301_, v___f_303_);
+return v___x_304_;
+}
+}
+lean_object* initialize_Init(uint8_t builtin);
+lean_object* initialize_Init(uint8_t builtin);
+lean_object* initialize_TensorEngine_TensorEngine_Proofs_Blocks_PL(uint8_t builtin);
+lean_object* initialize_TensorEngine_TensorEngine_Proofs_NetLaw_Sym(uint8_t builtin);
+lean_object* initialize_TensorEngine_TensorEngine_Proofs_Programs_Degenerate_Special(uint8_t builtin);
+lean_object* initialize_TensorEngine_TensorEngine_Proofs_Programs_Univ_Layered_Defs(uint8_t builtin);
+void lean_initialize();
+static bool _G_initialized = false;
+LEAN_EXPORT lean_object* initialize_TensorEngine_TensorEngine_Proofs_Programs_Univ_Layered_Reorder(uint8_t builtin) {
+lean_object * res;
+if (_G_initialized) return lean_io_result_mk_ok(lean_box(0));
+_G_initialized = true;
+lean_initialize();
+res = initialize_Init(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_Init(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_TensorEngine_TensorEngine_Proofs_Blocks_PL(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_TensorEngine_TensorEngine_Proofs_NetLaw_Sym(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_TensorEngine_TensorEngine_Proofs_Programs_Degenerate_Special(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_TensorEngine_TensorEngine_Proofs_Programs_Univ_Layered_Defs(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+return lean_io_result_mk_ok(lean_box(0));
+}
+#ifdef __cplusplus
+}
+#endif

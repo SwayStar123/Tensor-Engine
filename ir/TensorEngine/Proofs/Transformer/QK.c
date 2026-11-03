@@ -1,0 +1,3604 @@
+// Lean compiler output
+// Module: TensorEngine.Proofs.Transformer.QK
+// Imports: public import Init public meta import Init public import TensorEngine.Proofs.AdamNet.Parity public import TensorEngine.Proofs.Transformer.Spec public import TensorEngine.Proofs.AttentionLimit.Limit
+#include <lean/lean.h>
+#if defined(__clang__)
+#pragma clang diagnostic ignored "-Wunused-parameter"
+#pragma clang diagnostic ignored "-Wunused-label"
+#elif defined(__GNUC__) && !defined(__CLANG__)
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#pragma GCC diagnostic ignored "-Wunused-label"
+#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
+#endif
+#ifdef __cplusplus
+extern "C" {
+#endif
+lean_object* l_Lean_Name_mkStr4(lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* l_Lean_Name_str___override(lean_object*, lean_object*);
+lean_object* l_Lean_Name_num___override(lean_object*, lean_object*);
+lean_object* l_Lean_Name_mkStr5(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* l_Lean_Name_mkStr1(lean_object*);
+lean_object* l_Array_mkArray0(lean_object*);
+lean_object* l_String_toRawSubstring_x27(lean_object*);
+lean_object* l_Lean_Name_mkStr2(lean_object*, lean_object*);
+uint8_t lean_nat_dec_eq(lean_object*, lean_object*);
+lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_instFintypeVec(lean_object*, lean_object*, lean_object*);
+lean_object* l_List_lengthTR___redArg(lean_object*);
+lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_instFintypeTag(lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* lean_nat_add(lean_object*, lean_object*);
+uint8_t l_Lean_Syntax_isOfKind(lean_object*, lean_object*);
+lean_object* l_Lean_SourceInfo_fromRef(lean_object*, uint8_t);
+lean_object* l_Lean_addMacroScope(lean_object*, lean_object*, lean_object*);
+lean_object* l_Lean_Syntax_node2(lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* l_Lean_Syntax_node3(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* l_Lean_Syntax_node1(lean_object*, lean_object*, lean_object*);
+lean_object* l_Lean_Syntax_node6(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* l_Lean_Syntax_node5(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+lean_object* lean_mk_empty_array_with_capacity(lean_object*);
+lean_object* lean_array_push(lean_object*, lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_rhoR___redArg(lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_rhoR___redArg___boxed(lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_rhoR(lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_rhoR___boxed(lean_object*, lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_rhoRv___redArg(lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_rhoRv___redArg___boxed(lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_rhoRv(lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_rhoRv___boxed(lean_object*, lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_flipR___redArg(lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_flipR___redArg___boxed(lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_flipR(lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_flipR___boxed(lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_J0(lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_rhoQ___redArg(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_rhoQ___redArg___boxed(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_rhoQ(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_rhoQ___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 9, .m_capacity = 9, .m_length = 8, .m_data = "_private"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__0 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__0_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__1_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__0_value),LEAN_SCALAR_PTR_LITERAL(103, 214, 75, 80, 34, 198, 193, 153)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__1 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__1_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 13, .m_capacity = 13, .m_length = 12, .m_data = "TensorEngine"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__3_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__1_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(60, 86, 75, 104, 125, 210, 160, 179)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__3 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__3_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__4_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "Proofs"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__4 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__4_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__5_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__3_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__4_value),LEAN_SCALAR_PTR_LITERAL(83, 3, 10, 103, 110, 218, 85, 76)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__5 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__5_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 12, .m_capacity = 12, .m_length = 11, .m_data = "Transformer"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__7_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__5_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(79, 42, 105, 108, 12, 224, 142, 169)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__7 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__7_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__8_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 2, .m_data = "QK"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__8 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__8_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__9_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__7_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__8_value),LEAN_SCALAR_PTR_LITERAL(147, 166, 214, 117, 58, 155, 82, 157)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__9 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__9_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__10_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 2}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__9_value),((lean_object*)(((size_t)(0) << 1) | 1)),LEAN_SCALAR_PTR_LITERAL(126, 116, 19, 23, 221, 192, 153, 195)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__10 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__10_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__11_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__10_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(121, 130, 9, 125, 140, 177, 92, 212)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__11 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__11_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 9, .m_capacity = 9, .m_length = 8, .m_data = "Programs"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__13_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__11_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(50, 92, 87, 37, 137, 118, 180, 42)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__13 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__13_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__14_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__13_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(26, 187, 194, 131, 1, 228, 133, 132)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__14 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__14_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__15_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 14, .m_capacity = 14, .m_length = 13, .m_data = "tacticPar_tac"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__15 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__15_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__16_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__14_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__15_value),LEAN_SCALAR_PTR_LITERAL(39, 252, 80, 116, 85, 226, 149, 133)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__16 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__16_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__17_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 8, .m_capacity = 8, .m_length = 7, .m_data = "par_tac"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__17 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__17_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__18_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 8, .m_other = 1, .m_tag = 6}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__17_value),LEAN_SCALAR_PTR_LITERAL(0, 0, 0, 0, 0, 0, 0, 0)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__18 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__18_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__19_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*3 + 0, .m_other = 3, .m_tag = 3}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__16_value),((lean_object*)(((size_t)(1024) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__18_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__19 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__19_value;
+LEAN_EXPORT const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__19_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "Lean"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "Parser"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__2_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "Tactic"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__2 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__2_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__3_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 6, .m_capacity = 6, .m_length = 5, .m_data = "paren"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__3 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__3_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__4_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__4_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__4_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__4_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__4_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__2_value),LEAN_SCALAR_PTR_LITERAL(166, 58, 35, 182, 187, 130, 147, 254)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__4_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__4_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__3_value),LEAN_SCALAR_PTR_LITERAL(117, 253, 122, 28, 77, 248, 149, 120)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__4 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__4_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__5_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 2, .m_capacity = 2, .m_length = 1, .m_data = "("};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__5 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__5_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__6_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 10, .m_capacity = 10, .m_length = 9, .m_data = "tacticSeq"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__6 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__6_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__7_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__7_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__7_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__7_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__7_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__2_value),LEAN_SCALAR_PTR_LITERAL(166, 58, 35, 182, 187, 130, 147, 254)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__7_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__7_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__6_value),LEAN_SCALAR_PTR_LITERAL(212, 140, 85, 215, 241, 69, 7, 118)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__7 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__7_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__8_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 19, .m_capacity = 19, .m_length = 18, .m_data = "tacticSeq1Indented"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__8 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__8_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__9_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__9_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__9_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__9_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__9_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__2_value),LEAN_SCALAR_PTR_LITERAL(166, 58, 35, 182, 187, 130, 147, 254)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__9_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__9_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__8_value),LEAN_SCALAR_PTR_LITERAL(223, 90, 160, 238, 133, 180, 23, 239)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__9 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__9_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__10_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "null"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__10 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__10_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__11_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__10_value),LEAN_SCALAR_PTR_LITERAL(24, 58, 49, 223, 146, 207, 197, 136)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__11 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__11_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__12_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "simp"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__12 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__12_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__13_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__13_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__13_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__13_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__13_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__2_value),LEAN_SCALAR_PTR_LITERAL(166, 58, 35, 182, 187, 130, 147, 254)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__13_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__13_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__12_value),LEAN_SCALAR_PTR_LITERAL(50, 13, 241, 145, 67, 153, 105, 177)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__13 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__13_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__14_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 10, .m_capacity = 10, .m_length = 9, .m_data = "optConfig"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__14 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__14_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__15_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__15_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__15_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__15_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__15_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__2_value),LEAN_SCALAR_PTR_LITERAL(166, 58, 35, 182, 187, 130, 147, 254)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__15_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__15_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__14_value),LEAN_SCALAR_PTR_LITERAL(137, 208, 10, 74, 108, 50, 106, 48)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__15 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__15_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__16_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 11, .m_capacity = 11, .m_length = 10, .m_data = "configItem"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__16 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__16_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__17_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__17_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__17_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__17_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__17_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__2_value),LEAN_SCALAR_PTR_LITERAL(166, 58, 35, 182, 187, 130, 147, 254)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__17_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__17_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__16_value),LEAN_SCALAR_PTR_LITERAL(205, 9, 236, 192, 59, 252, 178, 140)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__17 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__17_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__18_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 14, .m_capacity = 14, .m_length = 13, .m_data = "valConfigItem"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__18 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__18_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__19_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__19_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__19_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__19_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__19_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__2_value),LEAN_SCALAR_PTR_LITERAL(166, 58, 35, 182, 187, 130, 147, 254)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__19_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__19_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__18_value),LEAN_SCALAR_PTR_LITERAL(135, 67, 19, 169, 17, 95, 109, 188)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__19 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__19_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__20_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "config"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__20 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__20_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__21_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__21;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__22_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__20_value),LEAN_SCALAR_PTR_LITERAL(207, 146, 87, 28, 198, 178, 209, 199)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__22 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__22_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__23_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 2, .m_data = ":="};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__23 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__23_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__24_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "Term"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__24 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__24_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__25_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 11, .m_capacity = 11, .m_length = 10, .m_data = "structInst"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__25 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__25_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__26_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__26_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__26_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__26_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__26_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__24_value),LEAN_SCALAR_PTR_LITERAL(75, 170, 162, 138, 136, 204, 251, 229)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__26_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__26_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__25_value),LEAN_SCALAR_PTR_LITERAL(50, 43, 73, 62, 118, 124, 31, 28)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__26 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__26_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__27_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 2, .m_capacity = 2, .m_length = 1, .m_data = "{"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__27 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__27_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__28_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__28;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__29_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 17, .m_capacity = 17, .m_length = 16, .m_data = "structInstFields"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__29 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__29_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__30_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__30_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__30_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__30_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__30_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__24_value),LEAN_SCALAR_PTR_LITERAL(75, 170, 162, 138, 136, 204, 251, 229)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__30_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__30_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__29_value),LEAN_SCALAR_PTR_LITERAL(0, 82, 141, 43, 62, 171, 163, 69)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__30 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__30_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__31_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 16, .m_capacity = 16, .m_length = 15, .m_data = "structInstField"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__31 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__31_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__32_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__32_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__32_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__32_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__32_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__24_value),LEAN_SCALAR_PTR_LITERAL(75, 170, 162, 138, 136, 204, 251, 229)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__32_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__32_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__31_value),LEAN_SCALAR_PTR_LITERAL(50, 77, 20, 88, 28, 210, 230, 84)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__32 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__32_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__33_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 15, .m_capacity = 15, .m_length = 14, .m_data = "structInstLVal"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__33 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__33_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__34_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__34_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__34_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__34_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__34_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__24_value),LEAN_SCALAR_PTR_LITERAL(75, 170, 162, 138, 136, 204, 251, 229)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__34_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__34_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__33_value),LEAN_SCALAR_PTR_LITERAL(185, 133, 6, 147, 6, 183, 100, 198)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__34 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__34_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__35_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 11, .m_capacity = 11, .m_length = 10, .m_data = "contextual"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__35 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__35_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__36_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__36;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__37_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__35_value),LEAN_SCALAR_PTR_LITERAL(229, 190, 84, 18, 151, 13, 33, 25)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__37 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__37_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__38_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 19, .m_capacity = 19, .m_length = 18, .m_data = "structInstFieldDef"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__38 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__38_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__39_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__39_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__39_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__39_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__39_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__24_value),LEAN_SCALAR_PTR_LITERAL(75, 170, 162, 138, 136, 204, 251, 229)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__39_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__39_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__38_value),LEAN_SCALAR_PTR_LITERAL(81, 102, 39, 227, 176, 252, 65, 103)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__39 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__39_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__40_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "true"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__40 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__40_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__41_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__41;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__42_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__40_value),LEAN_SCALAR_PTR_LITERAL(235, 97, 249, 134, 197, 220, 12, 91)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__42 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__42_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__43_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "Bool"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__43 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__43_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__44_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__43_value),LEAN_SCALAR_PTR_LITERAL(250, 44, 198, 216, 184, 195, 199, 178)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__44_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__44_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__40_value),LEAN_SCALAR_PTR_LITERAL(22, 245, 194, 28, 184, 9, 113, 128)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__44 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__44_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__45_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__44_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__45 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__45_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__46_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__45_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__46 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__46_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__47_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 12, .m_capacity = 12, .m_length = 11, .m_data = "optEllipsis"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__47 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__47_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__48_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__48_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__48_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__48_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__48_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__24_value),LEAN_SCALAR_PTR_LITERAL(75, 170, 162, 138, 136, 204, 251, 229)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__48_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__48_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__47_value),LEAN_SCALAR_PTR_LITERAL(13, 1, 242, 203, 207, 188, 181, 160)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__48 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__48_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__49_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 2, .m_capacity = 2, .m_length = 1, .m_data = "}"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__49 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__49_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__50_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 2, .m_capacity = 2, .m_length = 1, .m_data = ")"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__50 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__50_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__51_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 2, .m_capacity = 2, .m_length = 1, .m_data = "["};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__51 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__51_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__52_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 10, .m_capacity = 10, .m_length = 9, .m_data = "simpLemma"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__52 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__52_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__53_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__0_value),LEAN_SCALAR_PTR_LITERAL(70, 193, 83, 126, 233, 67, 208, 165)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__53_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__53_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__1_value),LEAN_SCALAR_PTR_LITERAL(103, 136, 125, 166, 167, 98, 71, 111)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__53_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__53_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__2_value),LEAN_SCALAR_PTR_LITERAL(166, 58, 35, 182, 187, 130, 147, 254)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__53_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__53_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__52_value),LEAN_SCALAR_PTR_LITERAL(38, 215, 101, 250, 181, 108, 118, 102)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__53 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__53_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__54_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 11, .m_capacity = 11, .m_length = 10, .m_data = "Net.InsPar"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__54 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__54_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__55_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__55;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 3, .m_data = "Net"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__57_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "InsPar"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__57 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__57_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__58_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56_value),LEAN_SCALAR_PTR_LITERAL(2, 72, 229, 156, 224, 77, 131, 251)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__58_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__58_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__57_value),LEAN_SCALAR_PTR_LITERAL(108, 136, 217, 39, 192, 32, 106, 151)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__58 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__58_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 8, .m_capacity = 8, .m_length = 7, .m_data = "AdamNet"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59_value),LEAN_SCALAR_PTR_LITERAL(73, 113, 134, 191, 159, 85, 20, 78)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60_value_aux_3 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56_value),LEAN_SCALAR_PTR_LITERAL(40, 179, 211, 13, 255, 140, 75, 142)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60_value_aux_3),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__57_value),LEAN_SCALAR_PTR_LITERAL(78, 245, 63, 36, 129, 96, 19, 39)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__61_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__61 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__61_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__62_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 0}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__60_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__62 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__62_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__63_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__62_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__63 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__63_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__64_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__61_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__63_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__64 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__64_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__65_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 2, .m_capacity = 2, .m_length = 1, .m_data = ","};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__65 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__65_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__66_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 11, .m_capacity = 11, .m_length = 10, .m_data = "Net.UsePar"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__66 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__66_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__67_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__67;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__68_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "UsePar"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__68 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__68_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__69_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56_value),LEAN_SCALAR_PTR_LITERAL(2, 72, 229, 156, 224, 77, 131, 251)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__69_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__69_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__68_value),LEAN_SCALAR_PTR_LITERAL(164, 239, 216, 99, 178, 242, 13, 215)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__69 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__69_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__70_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__70_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__70_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__70_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__70_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59_value),LEAN_SCALAR_PTR_LITERAL(73, 113, 134, 191, 159, 85, 20, 78)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__70_value_aux_3 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__70_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56_value),LEAN_SCALAR_PTR_LITERAL(40, 179, 211, 13, 255, 140, 75, 142)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__70_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__70_value_aux_3),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__68_value),LEAN_SCALAR_PTR_LITERAL(22, 249, 208, 223, 19, 254, 55, 3)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__70 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__70_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__71_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__70_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__71 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__71_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__72_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__71_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__72 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__72_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__73_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 11, .m_capacity = 11, .m_length = 10, .m_data = "Net.OwnPar"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__73 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__73_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__74_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__74;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__75_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "OwnPar"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__75 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__75_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__76_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56_value),LEAN_SCALAR_PTR_LITERAL(2, 72, 229, 156, 224, 77, 131, 251)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__76_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__76_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__75_value),LEAN_SCALAR_PTR_LITERAL(66, 183, 220, 18, 94, 38, 50, 224)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__76 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__76_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__77_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__77_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__77_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__77_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__77_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59_value),LEAN_SCALAR_PTR_LITERAL(73, 113, 134, 191, 159, 85, 20, 78)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__77_value_aux_3 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__77_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56_value),LEAN_SCALAR_PTR_LITERAL(40, 179, 211, 13, 255, 140, 75, 142)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__77_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__77_value_aux_3),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__75_value),LEAN_SCALAR_PTR_LITERAL(208, 33, 74, 92, 161, 155, 231, 103)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__77 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__77_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__78_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__77_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__78 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__78_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__79_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__78_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__79 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__79_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__80_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 11, .m_capacity = 11, .m_length = 10, .m_data = "Net.VecPar"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__80 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__80_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__81_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__81;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__82_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "VecPar"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__82 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__82_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__83_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56_value),LEAN_SCALAR_PTR_LITERAL(2, 72, 229, 156, 224, 77, 131, 251)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__83_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__83_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__82_value),LEAN_SCALAR_PTR_LITERAL(56, 64, 121, 39, 110, 150, 186, 49)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__83 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__83_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__84_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__84_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__84_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__84_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__84_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59_value),LEAN_SCALAR_PTR_LITERAL(73, 113, 134, 191, 159, 85, 20, 78)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__84_value_aux_3 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__84_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56_value),LEAN_SCALAR_PTR_LITERAL(40, 179, 211, 13, 255, 140, 75, 142)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__84_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__84_value_aux_3),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__82_value),LEAN_SCALAR_PTR_LITERAL(90, 38, 198, 150, 136, 177, 188, 181)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__84 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__84_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__85_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__84_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__85 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__85_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__86_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__85_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__86 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__86_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__87_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 13, .m_capacity = 13, .m_length = 12, .m_data = "Net.initSign"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__87 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__87_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__88_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__88;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__89_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 9, .m_capacity = 9, .m_length = 8, .m_data = "initSign"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__89 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__89_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__90_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56_value),LEAN_SCALAR_PTR_LITERAL(2, 72, 229, 156, 224, 77, 131, 251)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__90_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__90_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__89_value),LEAN_SCALAR_PTR_LITERAL(82, 33, 247, 129, 225, 51, 112, 166)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__90 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__90_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59_value),LEAN_SCALAR_PTR_LITERAL(73, 113, 134, 191, 159, 85, 20, 78)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91_value_aux_3 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__56_value),LEAN_SCALAR_PTR_LITERAL(40, 179, 211, 13, 255, 140, 75, 142)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91_value_aux_3),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__89_value),LEAN_SCALAR_PTR_LITERAL(32, 221, 165, 54, 71, 134, 145, 18)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__92_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__92 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__92_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__93_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 0}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__91_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__93 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__93_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__94_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__93_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__94 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__94_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__95_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__92_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__94_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__95 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__95_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__96_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 6, .m_capacity = 6, .m_length = 5, .m_data = "tfNet"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__96 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__96_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__97_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__97;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__98_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__96_value),LEAN_SCALAR_PTR_LITERAL(245, 144, 91, 47, 252, 25, 138, 117)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__98 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__98_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__99_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__99_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__99_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__99_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__99_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__99_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__99_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__96_value),LEAN_SCALAR_PTR_LITERAL(133, 171, 214, 174, 146, 136, 7, 209)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__99 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__99_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__100_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__99_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__100 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__100_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__101_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 0}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__99_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__101 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__101_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__102_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__101_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__102 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__102_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__103_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__100_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__102_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__103 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__103_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__104_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 6, .m_capacity = 6, .m_length = 5, .m_data = "tfIns"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__104 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__104_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__105_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__105;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__106_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__104_value),LEAN_SCALAR_PTR_LITERAL(29, 222, 57, 229, 104, 129, 33, 198)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__106 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__106_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__107_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__107_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__107_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__107_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__107_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__107_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__107_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__104_value),LEAN_SCALAR_PTR_LITERAL(173, 247, 86, 165, 97, 107, 198, 21)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__107 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__107_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__108_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__107_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__108 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__108_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__109_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 0}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__107_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__109 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__109_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__110_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__109_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__110 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__110_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__111_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__108_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__110_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__111 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__111_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__112_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 8, .m_capacity = 8, .m_length = 7, .m_data = "tfMgrad"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__112 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__112_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__113_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__113;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__114_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__112_value),LEAN_SCALAR_PTR_LITERAL(87, 189, 66, 23, 101, 97, 188, 228)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__114 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__114_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__115_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__115_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__115_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__115_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__115_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__115_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__115_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__112_value),LEAN_SCALAR_PTR_LITERAL(199, 30, 206, 165, 132, 242, 92, 226)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__115 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__115_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__116_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__115_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__116 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__116_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__117_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 0}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__115_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__117 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__117_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__118_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__117_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__118 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__118_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__119_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__116_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__118_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__119 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__119_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__120_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 8, .m_capacity = 8, .m_length = 7, .m_data = "tfVgrad"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__120 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__120_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__121_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__121;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__122_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__120_value),LEAN_SCALAR_PTR_LITERAL(57, 201, 240, 66, 33, 22, 57, 28)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__122 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__122_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__123_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__123_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__123_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__123_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__123_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__123_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__123_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__120_value),LEAN_SCALAR_PTR_LITERAL(169, 186, 118, 200, 31, 85, 129, 8)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__123 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__123_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__124_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__123_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__124 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__124_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__125_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__124_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__125 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__125_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__126_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 10, .m_capacity = 10, .m_length = 9, .m_data = "RE.HasPar"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__126 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__126_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__127_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__127;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__128_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 3, .m_capacity = 3, .m_length = 2, .m_data = "RE"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__128 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__128_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__129_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 7, .m_capacity = 7, .m_length = 6, .m_data = "HasPar"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__129 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__129_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__130_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__128_value),LEAN_SCALAR_PTR_LITERAL(177, 106, 226, 56, 127, 160, 220, 114)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__130_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__130_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__129_value),LEAN_SCALAR_PTR_LITERAL(175, 128, 54, 137, 182, 152, 238, 153)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__130 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__130_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59_value),LEAN_SCALAR_PTR_LITERAL(73, 113, 134, 191, 159, 85, 20, 78)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131_value_aux_3 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__128_value),LEAN_SCALAR_PTR_LITERAL(75, 176, 99, 12, 28, 96, 244, 119)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131_value_aux_3),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__129_value),LEAN_SCALAR_PTR_LITERAL(253, 79, 61, 3, 149, 33, 168, 25)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__132_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__132 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__132_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__133_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 0}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__131_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__133 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__133_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__134_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__133_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__134 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__134_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__135_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__132_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__134_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__135 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__135_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__136_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 6, .m_capacity = 6, .m_length = 5, .m_data = "gnorm"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__136 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__136_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__137_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__137;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__138_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__136_value),LEAN_SCALAR_PTR_LITERAL(89, 66, 237, 13, 68, 142, 189, 3)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__138 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__138_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__139_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__139_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__139_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__139_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__139_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__139_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__139_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__136_value),LEAN_SCALAR_PTR_LITERAL(201, 166, 73, 84, 129, 98, 43, 185)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__139 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__139_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__140_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__139_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__140 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__140_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__141_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__140_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__141 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__141_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__142_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 3, .m_data = "nrm"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__142 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__142_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__143_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__143;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__144_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__142_value),LEAN_SCALAR_PTR_LITERAL(150, 219, 142, 171, 213, 246, 136, 181)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__144 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__144_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__145_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__145_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__145_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__145_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__145_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__145_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__145_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__142_value),LEAN_SCALAR_PTR_LITERAL(6, 122, 2, 110, 207, 1, 60, 154)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__145 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__145_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__146_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__145_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__146 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__146_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__147_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__146_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__147 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__147_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__148_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 9, .m_capacity = 9, .m_length = 8, .m_data = "normBack"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__148 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__148_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__149_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__149;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__150_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__148_value),LEAN_SCALAR_PTR_LITERAL(224, 60, 107, 69, 138, 144, 116, 23)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__150 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__150_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__151_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__151_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__151_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__151_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__151_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__151_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__151_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__148_value),LEAN_SCALAR_PTR_LITERAL(112, 44, 11, 169, 77, 168, 184, 42)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__151 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__151_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__152_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__151_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__152 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__152_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__153_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__152_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__153 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__153_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__154_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 8, .m_capacity = 8, .m_length = 7, .m_data = "nbScale"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__154 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__154_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__155_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__155;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__156_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__154_value),LEAN_SCALAR_PTR_LITERAL(40, 151, 113, 42, 187, 99, 158, 185)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__156 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__156_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__157_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__157_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__157_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__157_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__157_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__157_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__157_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__154_value),LEAN_SCALAR_PTR_LITERAL(56, 102, 54, 22, 194, 38, 48, 184)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__157 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__157_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__158_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__157_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__158 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__158_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__159_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__158_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__159 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__159_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__160_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "smul"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__160 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__160_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__161_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__161;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__162_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__160_value),LEAN_SCALAR_PTR_LITERAL(188, 184, 63, 130, 70, 4, 8, 237)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__162 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__162_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__163_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__163_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__163_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__163_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__163_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__163_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__163_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__160_value),LEAN_SCALAR_PTR_LITERAL(76, 49, 194, 164, 45, 193, 39, 86)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__163 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__163_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__164_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__163_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__164 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__164_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__165_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__164_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__165 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__165_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__166_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "rhoR"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__166 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__166_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__167_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__167;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__168_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__166_value),LEAN_SCALAR_PTR_LITERAL(95, 107, 62, 127, 54, 149, 35, 139)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__168 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__168_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__169_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__169_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__169_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__169_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__169_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__169_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__169_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__166_value),LEAN_SCALAR_PTR_LITERAL(111, 215, 176, 17, 79, 170, 108, 93)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__169 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__169_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__170_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__169_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__170 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__170_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__171_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 0}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__169_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__171 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__171_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__172_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__171_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__172 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__172_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__173_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__170_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__172_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__173 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__173_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__174_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 6, .m_capacity = 6, .m_length = 5, .m_data = "rhoRv"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__174 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__174_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__175_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__175;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__176_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__174_value),LEAN_SCALAR_PTR_LITERAL(216, 240, 208, 126, 150, 96, 122, 165)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__176 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__176_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__177_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__177_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__177_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__177_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__177_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__177_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__177_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__174_value),LEAN_SCALAR_PTR_LITERAL(200, 113, 81, 118, 195, 74, 21, 120)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__177 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__177_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__178_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__177_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__178 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__178_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__179_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 0}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__177_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__179 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__179_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__180_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__179_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__180 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__180_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__181_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__178_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__180_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__181 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__181_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__182_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 6, .m_capacity = 6, .m_length = 5, .m_data = "flipR"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__182 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__182_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__183_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__183;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__184_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__182_value),LEAN_SCALAR_PTR_LITERAL(60, 4, 154, 95, 192, 236, 157, 182)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__184 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__184_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__185_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__185_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__185_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__185_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__185_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__185_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__185_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__182_value),LEAN_SCALAR_PTR_LITERAL(204, 229, 103, 127, 201, 234, 172, 37)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__185 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__185_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__186_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__185_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__186 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__186_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__187_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__186_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__187 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__187_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__188_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "rhoQ"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__188 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__188_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__189_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__189;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__190_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__188_value),LEAN_SCALAR_PTR_LITERAL(92, 8, 157, 170, 210, 116, 189, 191)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__190 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__190_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__191_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__191_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__191_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__191_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__191_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__191_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__191_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__188_value),LEAN_SCALAR_PTR_LITERAL(236, 166, 191, 22, 182, 49, 88, 78)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__191 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__191_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__192_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__191_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__192 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__192_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__193_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*1 + 0, .m_other = 1, .m_tag = 0}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__191_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__193 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__193_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__194_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__193_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__194 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__194_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__195_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__192_value),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__194_value)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__195 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__195_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__196_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 9, .m_capacity = 9, .m_length = 8, .m_data = "flipSign"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__196 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__196_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__197_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__197;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__198_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__196_value),LEAN_SCALAR_PTR_LITERAL(84, 173, 246, 25, 191, 245, 25, 40)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__198 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__198_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__199_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__199_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__199_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__199_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__199_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59_value),LEAN_SCALAR_PTR_LITERAL(73, 113, 134, 191, 159, 85, 20, 78)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__199_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__199_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__196_value),LEAN_SCALAR_PTR_LITERAL(46, 1, 29, 53, 163, 135, 47, 227)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__199 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__199_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__200_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__199_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__200 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__200_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__201_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__200_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__201 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__201_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__202_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 8, .m_capacity = 8, .m_length = 7, .m_data = "Refines"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__202 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__202_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__203_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__203;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__204_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__202_value),LEAN_SCALAR_PTR_LITERAL(88, 24, 250, 156, 127, 138, 160, 225)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__204 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__204_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__205_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__205_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__205_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__205_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__205_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59_value),LEAN_SCALAR_PTR_LITERAL(73, 113, 134, 191, 159, 85, 20, 78)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__205_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__205_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__202_value),LEAN_SCALAR_PTR_LITERAL(210, 146, 138, 188, 82, 81, 169, 206)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__205 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__205_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__206_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__205_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__206 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__206_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__207_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__206_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__207 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__207_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__208_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 12, .m_capacity = 12, .m_length = 11, .m_data = "exists_sign"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__208 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__208_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__209_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__209;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__210_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__208_value),LEAN_SCALAR_PTR_LITERAL(168, 109, 171, 85, 144, 54, 56, 231)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__210 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__210_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__211_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__211_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__211_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__211_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__211_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59_value),LEAN_SCALAR_PTR_LITERAL(73, 113, 134, 191, 159, 85, 20, 78)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__211_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__211_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__208_value),LEAN_SCALAR_PTR_LITERAL(130, 141, 231, 35, 62, 151, 237, 135)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__211 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__211_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__212_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__211_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__212 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__212_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__213_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__212_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__213 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__213_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__214_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 10, .m_capacity = 10, .m_length = 9, .m_data = "gpar_smul"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__214 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__214_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__215_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__215;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__216_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__214_value),LEAN_SCALAR_PTR_LITERAL(160, 132, 121, 53, 168, 243, 180, 165)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__216 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__216_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__217_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__217_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__217_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__217_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__217_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__6_value),LEAN_SCALAR_PTR_LITERAL(107, 105, 219, 8, 53, 110, 30, 162)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__217_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__217_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__214_value),LEAN_SCALAR_PTR_LITERAL(176, 68, 226, 19, 231, 135, 133, 176)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__217 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__217_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__218_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__217_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__218 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__218_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__219_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__218_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__219 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__219_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__220_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 9, .m_capacity = 9, .m_length = 8, .m_data = "GPar.one"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__220 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__220_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__221_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__221;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__222_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 5, .m_capacity = 5, .m_length = 4, .m_data = "GPar"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__222 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__222_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__223_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 3, .m_data = "one"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__223 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__223_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__224_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__222_value),LEAN_SCALAR_PTR_LITERAL(17, 65, 108, 87, 104, 99, 231, 195)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__224_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__224_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__223_value),LEAN_SCALAR_PTR_LITERAL(245, 86, 72, 221, 253, 212, 244, 101)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__224 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__224_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__225_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__2_value),LEAN_SCALAR_PTR_LITERAL(208, 113, 196, 196, 144, 25, 2, 3)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__225_value_aux_1 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__225_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__12_value),LEAN_SCALAR_PTR_LITERAL(255, 182, 129, 114, 73, 80, 30, 27)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__225_value_aux_2 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__225_value_aux_1),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__59_value),LEAN_SCALAR_PTR_LITERAL(73, 113, 134, 191, 159, 85, 20, 78)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__225_value_aux_3 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__225_value_aux_2),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__222_value),LEAN_SCALAR_PTR_LITERAL(235, 137, 69, 186, 174, 17, 38, 110)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__225_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__225_value_aux_3),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__223_value),LEAN_SCALAR_PTR_LITERAL(183, 197, 243, 8, 23, 96, 128, 125)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__225 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__225_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__226_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__225_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__226 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__226_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__227_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__226_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__227 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__227_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__228_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 20, .m_capacity = 20, .m_length = 19, .m_data = "Fin.forall_fin_succ"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__228 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__228_value;
+static lean_once_cell_t lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__229_once = LEAN_ONCE_CELL_INITIALIZER;
+static lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__229;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__230_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 4, .m_capacity = 4, .m_length = 3, .m_data = "Fin"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__230 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__230_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__231_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 16, .m_capacity = 16, .m_length = 15, .m_data = "forall_fin_succ"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__231 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__231_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__232_value_aux_0 = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)(((size_t)(0) << 1) | 1)),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__230_value),LEAN_SCALAR_PTR_LITERAL(62, 91, 162, 2, 110, 238, 123, 219)}};
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__232_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 8, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__232_value_aux_0),((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__231_value),LEAN_SCALAR_PTR_LITERAL(131, 121, 34, 133, 164, 109, 164, 141)}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__232 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__232_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__233_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__232_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__233 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__233_value;
+static const lean_ctor_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__234_value = {.m_header = {.m_rc = 0, .m_cs_sz = sizeof(lean_ctor_object) + sizeof(void*)*2 + 0, .m_other = 2, .m_tag = 1}, .m_objs = {((lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__233_value),((lean_object*)(((size_t)(0) << 1) | 1))}};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__234 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__234_value;
+static const lean_string_object lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__235_value = {.m_header = {.m_rc = 0, .m_cs_sz = 0, .m_other = 0, .m_tag = 249}, .m_size = 2, .m_capacity = 2, .m_length = 1, .m_data = "]"};
+static const lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__235 = (const lean_object*)&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__235_value;
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___boxed(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_AdamNet_RE_HasPar_match__1_splitter___redArg(lean_object*, uint8_t, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_AdamNet_RE_HasPar_match__1_splitter___redArg___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_AdamNet_RE_HasPar_match__1_splitter(lean_object*, lean_object*, lean_object*, lean_object*, uint8_t, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_AdamNet_RE_HasPar_match__1_splitter___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoR_match__1_splitter___redArg(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoR_match__1_splitter___redArg___boxed(lean_object**);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoR_match__1_splitter(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoR_match__1_splitter___boxed(lean_object**);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoRv_match__1_splitter___redArg(lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoRv_match__1_splitter(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoRv_match__1_splitter___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoQ_match__1_splitter___redArg(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoQ_match__1_splitter(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoQ_match__1_splitter___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tfNet_match__1_splitter___redArg(lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tfNet_match__1_splitter(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tfNet_match__1_splitter___boxed(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*);
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_rhoR___redArg(lean_object* v_x_1_){
+_start:
+{
+switch(lean_obj_tag(v_x_1_))
+{
+case 0:
+{
+uint8_t v___x_2_; 
+v___x_2_ = 2;
+return v___x_2_;
+}
+case 1:
+{
+uint8_t v___x_3_; 
+v___x_3_ = 2;
+return v___x_3_;
+}
+case 2:
+{
+uint8_t v___x_4_; 
+v___x_4_ = 2;
+return v___x_4_;
+}
+case 3:
+{
+uint8_t v___x_5_; 
+v___x_5_ = 2;
+return v___x_5_;
+}
+case 4:
+{
+uint8_t v___x_6_; 
+v___x_6_ = 2;
+return v___x_6_;
+}
+case 5:
+{
+uint8_t v___x_7_; 
+v___x_7_ = 2;
+return v___x_7_;
+}
+case 6:
+{
+uint8_t v___x_8_; 
+v___x_8_ = 2;
+return v___x_8_;
+}
+case 7:
+{
+uint8_t v___x_9_; 
+v___x_9_ = 2;
+return v___x_9_;
+}
+case 8:
+{
+uint8_t v___x_10_; 
+v___x_10_ = 2;
+return v___x_10_;
+}
+case 9:
+{
+uint8_t v___x_11_; 
+v___x_11_ = 2;
+return v___x_11_;
+}
+case 10:
+{
+uint8_t v___x_12_; 
+v___x_12_ = 2;
+return v___x_12_;
+}
+case 11:
+{
+uint8_t v___x_13_; 
+v___x_13_ = 2;
+return v___x_13_;
+}
+case 12:
+{
+uint8_t v___x_14_; 
+v___x_14_ = 2;
+return v___x_14_;
+}
+case 13:
+{
+uint8_t v___x_15_; 
+v___x_15_ = 2;
+return v___x_15_;
+}
+case 14:
+{
+uint8_t v___x_16_; 
+v___x_16_ = 2;
+return v___x_16_;
+}
+default: 
+{
+uint8_t v___x_17_; 
+v___x_17_ = 1;
+return v___x_17_;
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_rhoR___redArg___boxed(lean_object* v_x_18_){
+_start:
+{
+uint8_t v_res_19_; lean_object* v_r_20_; 
+v_res_19_ = lp_TensorEngine_TensorEngine_Programs_Transformer_rhoR___redArg(v_x_18_);
+lean_dec_ref(v_x_18_);
+v_r_20_ = lean_box(v_res_19_);
+return v_r_20_;
+}
+}
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_rhoR(lean_object* v_c_21_, lean_object* v_x_22_){
+_start:
+{
+uint8_t v___x_23_; 
+v___x_23_ = lp_TensorEngine_TensorEngine_Programs_Transformer_rhoR___redArg(v_x_22_);
+return v___x_23_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_rhoR___boxed(lean_object* v_c_24_, lean_object* v_x_25_){
+_start:
+{
+uint8_t v_res_26_; lean_object* v_r_27_; 
+v_res_26_ = lp_TensorEngine_TensorEngine_Programs_Transformer_rhoR(v_c_24_, v_x_25_);
+lean_dec_ref(v_x_25_);
+lean_dec_ref(v_c_24_);
+v_r_27_ = lean_box(v_res_26_);
+return v_r_27_;
+}
+}
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_rhoRv___redArg(lean_object* v_x_28_){
+_start:
+{
+if (lean_obj_tag(v_x_28_) == 1)
+{
+uint8_t v___x_29_; 
+v___x_29_ = 1;
+return v___x_29_;
+}
+else
+{
+uint8_t v___x_30_; 
+v___x_30_ = 2;
+return v___x_30_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_rhoRv___redArg___boxed(lean_object* v_x_31_){
+_start:
+{
+uint8_t v_res_32_; lean_object* v_r_33_; 
+v_res_32_ = lp_TensorEngine_TensorEngine_Programs_Transformer_rhoRv___redArg(v_x_31_);
+lean_dec(v_x_31_);
+v_r_33_ = lean_box(v_res_32_);
+return v_r_33_;
+}
+}
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_rhoRv(lean_object* v_c_34_, lean_object* v_x_35_){
+_start:
+{
+uint8_t v___x_36_; 
+v___x_36_ = lp_TensorEngine_TensorEngine_Programs_Transformer_rhoRv___redArg(v_x_35_);
+return v___x_36_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_rhoRv___boxed(lean_object* v_c_37_, lean_object* v_x_38_){
+_start:
+{
+uint8_t v_res_39_; lean_object* v_r_40_; 
+v_res_39_ = lp_TensorEngine_TensorEngine_Programs_Transformer_rhoRv(v_c_37_, v_x_38_);
+lean_dec(v_x_38_);
+lean_dec_ref(v_c_37_);
+v_r_40_ = lean_box(v_res_39_);
+return v_r_40_;
+}
+}
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_flipR___redArg(lean_object* v_x_41_){
+_start:
+{
+if (lean_obj_tag(v_x_41_) == 1)
+{
+uint8_t v___x_42_; 
+v___x_42_ = 1;
+return v___x_42_;
+}
+else
+{
+uint8_t v___x_43_; 
+v___x_43_ = 0;
+return v___x_43_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_flipR___redArg___boxed(lean_object* v_x_44_){
+_start:
+{
+uint8_t v_res_45_; lean_object* v_r_46_; 
+v_res_45_ = lp_TensorEngine_TensorEngine_Programs_Transformer_flipR___redArg(v_x_44_);
+lean_dec(v_x_44_);
+v_r_46_ = lean_box(v_res_45_);
+return v_r_46_;
+}
+}
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_flipR(lean_object* v_c_47_, lean_object* v_x_48_){
+_start:
+{
+uint8_t v___x_49_; 
+v___x_49_ = lp_TensorEngine_TensorEngine_Programs_Transformer_flipR___redArg(v_x_48_);
+return v___x_49_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_flipR___boxed(lean_object* v_c_50_, lean_object* v_x_51_){
+_start:
+{
+uint8_t v_res_52_; lean_object* v_r_53_; 
+v_res_52_ = lp_TensorEngine_TensorEngine_Programs_Transformer_flipR(v_c_50_, v_x_51_);
+lean_dec(v_x_51_);
+lean_dec_ref(v_c_50_);
+v_r_53_ = lean_box(v_res_52_);
+return v_r_53_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_J0(lean_object* v_c_54_){
+_start:
+{
+lean_object* v_L_55_; lean_object* v_H_56_; lean_object* v_S_57_; lean_object* v_d_58_; lean_object* v_O_59_; lean_object* v___x_60_; lean_object* v___x_61_; lean_object* v___x_62_; lean_object* v___x_63_; lean_object* v___x_64_; 
+v_L_55_ = lean_ctor_get(v_c_54_, 0);
+lean_inc_n(v_L_55_, 2);
+v_H_56_ = lean_ctor_get(v_c_54_, 1);
+lean_inc(v_H_56_);
+v_S_57_ = lean_ctor_get(v_c_54_, 2);
+lean_inc(v_S_57_);
+v_d_58_ = lean_ctor_get(v_c_54_, 3);
+lean_inc(v_d_58_);
+v_O_59_ = lean_ctor_get(v_c_54_, 4);
+lean_inc_n(v_O_59_, 2);
+lean_dec_ref(v_c_54_);
+v___x_60_ = lp_TensorEngine_TensorEngine_Programs_Transformer_instFintypeVec(v_L_55_, v_d_58_, v_O_59_);
+v___x_61_ = l_List_lengthTR___redArg(v___x_60_);
+lean_dec(v___x_60_);
+v___x_62_ = lp_TensorEngine_TensorEngine_Programs_Transformer_instFintypeTag(v_L_55_, v_H_56_, v_S_57_, v_O_59_);
+v___x_63_ = l_List_lengthTR___redArg(v___x_62_);
+lean_dec(v___x_62_);
+v___x_64_ = lean_nat_add(v___x_61_, v___x_63_);
+lean_dec(v___x_63_);
+lean_dec(v___x_61_);
+return v___x_64_;
+}
+}
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_rhoQ___redArg(lean_object* v_l_u2080_65_, lean_object* v_h_u2080_66_, lean_object* v_t_67_, lean_object* v_x_68_){
+_start:
+{
+switch(lean_obj_tag(v_x_68_))
+{
+case 3:
+{
+lean_object* v_l_74_; lean_object* v_h_75_; uint8_t v___x_76_; 
+v_l_74_ = lean_ctor_get(v_x_68_, 0);
+v_h_75_ = lean_ctor_get(v_x_68_, 1);
+v___x_76_ = lean_nat_dec_eq(v_l_74_, v_l_u2080_65_);
+if (v___x_76_ == 0)
+{
+uint8_t v___x_77_; 
+v___x_77_ = 2;
+return v___x_77_;
+}
+else
+{
+uint8_t v___x_78_; 
+v___x_78_ = lean_nat_dec_eq(v_h_75_, v_h_u2080_66_);
+if (v___x_78_ == 0)
+{
+uint8_t v___x_79_; 
+v___x_79_ = 2;
+return v___x_79_;
+}
+else
+{
+uint8_t v___x_80_; 
+v___x_80_ = 1;
+return v___x_80_;
+}
+}
+}
+case 6:
+{
+lean_object* v_l_81_; lean_object* v_h_82_; uint8_t v___x_83_; 
+v_l_81_ = lean_ctor_get(v_x_68_, 0);
+v_h_82_ = lean_ctor_get(v_x_68_, 1);
+v___x_83_ = lean_nat_dec_eq(v_l_81_, v_l_u2080_65_);
+if (v___x_83_ == 0)
+{
+uint8_t v___x_84_; 
+v___x_84_ = 2;
+return v___x_84_;
+}
+else
+{
+uint8_t v___x_85_; 
+v___x_85_ = lean_nat_dec_eq(v_h_82_, v_h_u2080_66_);
+if (v___x_85_ == 0)
+{
+uint8_t v___x_86_; 
+v___x_86_ = 2;
+return v___x_86_;
+}
+else
+{
+uint8_t v___x_87_; 
+v___x_87_ = 1;
+return v___x_87_;
+}
+}
+}
+case 27:
+{
+goto v___jp_69_;
+}
+case 28:
+{
+goto v___jp_69_;
+}
+case 29:
+{
+goto v___jp_69_;
+}
+case 30:
+{
+goto v___jp_69_;
+}
+case 25:
+{
+lean_object* v___x_88_; uint8_t v___x_89_; 
+v___x_88_ = lean_unsigned_to_nat(0u);
+v___x_89_ = lean_nat_dec_eq(v_t_67_, v___x_88_);
+if (v___x_89_ == 0)
+{
+uint8_t v___x_90_; 
+v___x_90_ = 2;
+return v___x_90_;
+}
+else
+{
+uint8_t v___x_91_; 
+v___x_91_ = 0;
+return v___x_91_;
+}
+}
+default: 
+{
+uint8_t v___x_92_; 
+v___x_92_ = 2;
+return v___x_92_;
+}
+}
+v___jp_69_:
+{
+lean_object* v___x_70_; uint8_t v___x_71_; 
+v___x_70_ = lean_unsigned_to_nat(0u);
+v___x_71_ = lean_nat_dec_eq(v_t_67_, v___x_70_);
+if (v___x_71_ == 0)
+{
+uint8_t v___x_72_; 
+v___x_72_ = 2;
+return v___x_72_;
+}
+else
+{
+uint8_t v___x_73_; 
+v___x_73_ = 0;
+return v___x_73_;
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_rhoQ___redArg___boxed(lean_object* v_l_u2080_93_, lean_object* v_h_u2080_94_, lean_object* v_t_95_, lean_object* v_x_96_){
+_start:
+{
+uint8_t v_res_97_; lean_object* v_r_98_; 
+v_res_97_ = lp_TensorEngine_TensorEngine_Programs_Transformer_rhoQ___redArg(v_l_u2080_93_, v_h_u2080_94_, v_t_95_, v_x_96_);
+lean_dec_ref(v_x_96_);
+lean_dec(v_t_95_);
+lean_dec(v_h_u2080_94_);
+lean_dec(v_l_u2080_93_);
+v_r_98_ = lean_box(v_res_97_);
+return v_r_98_;
+}
+}
+LEAN_EXPORT uint8_t lp_TensorEngine_TensorEngine_Programs_Transformer_rhoQ(lean_object* v_c_99_, lean_object* v_l_u2080_100_, lean_object* v_h_u2080_101_, lean_object* v_t_102_, lean_object* v_x_103_){
+_start:
+{
+uint8_t v___x_104_; 
+v___x_104_ = lp_TensorEngine_TensorEngine_Programs_Transformer_rhoQ___redArg(v_l_u2080_100_, v_h_u2080_101_, v_t_102_, v_x_103_);
+return v___x_104_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine_TensorEngine_Programs_Transformer_rhoQ___boxed(lean_object* v_c_105_, lean_object* v_l_u2080_106_, lean_object* v_h_u2080_107_, lean_object* v_t_108_, lean_object* v_x_109_){
+_start:
+{
+uint8_t v_res_110_; lean_object* v_r_111_; 
+v_res_110_ = lp_TensorEngine_TensorEngine_Programs_Transformer_rhoQ(v_c_105_, v_l_u2080_106_, v_h_u2080_107_, v_t_108_, v_x_109_);
+lean_dec_ref(v_x_109_);
+lean_dec(v_t_108_);
+lean_dec(v_h_u2080_107_);
+lean_dec(v_l_u2080_106_);
+lean_dec_ref(v_c_105_);
+v_r_111_ = lean_box(v_res_110_);
+return v_r_111_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__21(void){
+_start:
+{
+lean_object* v___x_208_; lean_object* v___x_209_; 
+v___x_208_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__20));
+v___x_209_ = l_String_toRawSubstring_x27(v___x_208_);
+return v___x_209_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__28(void){
+_start:
+{
+lean_object* v___x_221_; 
+v___x_221_ = l_Array_mkArray0(lean_box(0));
+return v___x_221_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__36(void){
+_start:
+{
+lean_object* v___x_241_; lean_object* v___x_242_; 
+v___x_241_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__35));
+v___x_242_ = l_String_toRawSubstring_x27(v___x_241_);
+return v___x_242_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__41(void){
+_start:
+{
+lean_object* v___x_252_; lean_object* v___x_253_; 
+v___x_252_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__40));
+v___x_253_ = l_String_toRawSubstring_x27(v___x_252_);
+return v___x_253_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__55(void){
+_start:
+{
+lean_object* v___x_282_; lean_object* v___x_283_; 
+v___x_282_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__54));
+v___x_283_ = l_String_toRawSubstring_x27(v___x_282_);
+return v___x_283_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__67(void){
+_start:
+{
+lean_object* v___x_309_; lean_object* v___x_310_; 
+v___x_309_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__66));
+v___x_310_ = l_String_toRawSubstring_x27(v___x_309_);
+return v___x_310_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__74(void){
+_start:
+{
+lean_object* v___x_328_; lean_object* v___x_329_; 
+v___x_328_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__73));
+v___x_329_ = l_String_toRawSubstring_x27(v___x_328_);
+return v___x_329_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__81(void){
+_start:
+{
+lean_object* v___x_347_; lean_object* v___x_348_; 
+v___x_347_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__80));
+v___x_348_ = l_String_toRawSubstring_x27(v___x_347_);
+return v___x_348_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__88(void){
+_start:
+{
+lean_object* v___x_366_; lean_object* v___x_367_; 
+v___x_366_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__87));
+v___x_367_ = l_String_toRawSubstring_x27(v___x_366_);
+return v___x_367_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__97(void){
+_start:
+{
+lean_object* v___x_390_; lean_object* v___x_391_; 
+v___x_390_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__96));
+v___x_391_ = l_String_toRawSubstring_x27(v___x_390_);
+return v___x_391_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__105(void){
+_start:
+{
+lean_object* v___x_411_; lean_object* v___x_412_; 
+v___x_411_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__104));
+v___x_412_ = l_String_toRawSubstring_x27(v___x_411_);
+return v___x_412_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__113(void){
+_start:
+{
+lean_object* v___x_432_; lean_object* v___x_433_; 
+v___x_432_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__112));
+v___x_433_ = l_String_toRawSubstring_x27(v___x_432_);
+return v___x_433_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__121(void){
+_start:
+{
+lean_object* v___x_453_; lean_object* v___x_454_; 
+v___x_453_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__120));
+v___x_454_ = l_String_toRawSubstring_x27(v___x_453_);
+return v___x_454_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__127(void){
+_start:
+{
+lean_object* v___x_469_; lean_object* v___x_470_; 
+v___x_469_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__126));
+v___x_470_ = l_String_toRawSubstring_x27(v___x_469_);
+return v___x_470_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__137(void){
+_start:
+{
+lean_object* v___x_494_; lean_object* v___x_495_; 
+v___x_494_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__136));
+v___x_495_ = l_String_toRawSubstring_x27(v___x_494_);
+return v___x_495_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__143(void){
+_start:
+{
+lean_object* v___x_510_; lean_object* v___x_511_; 
+v___x_510_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__142));
+v___x_511_ = l_String_toRawSubstring_x27(v___x_510_);
+return v___x_511_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__149(void){
+_start:
+{
+lean_object* v___x_526_; lean_object* v___x_527_; 
+v___x_526_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__148));
+v___x_527_ = l_String_toRawSubstring_x27(v___x_526_);
+return v___x_527_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__155(void){
+_start:
+{
+lean_object* v___x_542_; lean_object* v___x_543_; 
+v___x_542_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__154));
+v___x_543_ = l_String_toRawSubstring_x27(v___x_542_);
+return v___x_543_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__161(void){
+_start:
+{
+lean_object* v___x_558_; lean_object* v___x_559_; 
+v___x_558_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__160));
+v___x_559_ = l_String_toRawSubstring_x27(v___x_558_);
+return v___x_559_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__167(void){
+_start:
+{
+lean_object* v___x_574_; lean_object* v___x_575_; 
+v___x_574_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__166));
+v___x_575_ = l_String_toRawSubstring_x27(v___x_574_);
+return v___x_575_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__175(void){
+_start:
+{
+lean_object* v___x_595_; lean_object* v___x_596_; 
+v___x_595_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__174));
+v___x_596_ = l_String_toRawSubstring_x27(v___x_595_);
+return v___x_596_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__183(void){
+_start:
+{
+lean_object* v___x_616_; lean_object* v___x_617_; 
+v___x_616_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__182));
+v___x_617_ = l_String_toRawSubstring_x27(v___x_616_);
+return v___x_617_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__189(void){
+_start:
+{
+lean_object* v___x_632_; lean_object* v___x_633_; 
+v___x_632_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__188));
+v___x_633_ = l_String_toRawSubstring_x27(v___x_632_);
+return v___x_633_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__197(void){
+_start:
+{
+lean_object* v___x_653_; lean_object* v___x_654_; 
+v___x_653_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__196));
+v___x_654_ = l_String_toRawSubstring_x27(v___x_653_);
+return v___x_654_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__203(void){
+_start:
+{
+lean_object* v___x_669_; lean_object* v___x_670_; 
+v___x_669_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__202));
+v___x_670_ = l_String_toRawSubstring_x27(v___x_669_);
+return v___x_670_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__209(void){
+_start:
+{
+lean_object* v___x_685_; lean_object* v___x_686_; 
+v___x_685_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__208));
+v___x_686_ = l_String_toRawSubstring_x27(v___x_685_);
+return v___x_686_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__215(void){
+_start:
+{
+lean_object* v___x_701_; lean_object* v___x_702_; 
+v___x_701_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__214));
+v___x_702_ = l_String_toRawSubstring_x27(v___x_701_);
+return v___x_702_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__221(void){
+_start:
+{
+lean_object* v___x_717_; lean_object* v___x_718_; 
+v___x_717_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__220));
+v___x_718_ = l_String_toRawSubstring_x27(v___x_717_);
+return v___x_718_;
+}
+}
+static lean_object* _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__229(void){
+_start:
+{
+lean_object* v___x_737_; lean_object* v___x_738_; 
+v___x_737_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__228));
+v___x_738_ = l_String_toRawSubstring_x27(v___x_737_);
+return v___x_738_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1(lean_object* v_x_751_, lean_object* v_a_752_, lean_object* v_a_753_){
+_start:
+{
+lean_object* v___x_754_; uint8_t v___x_755_; 
+v___x_754_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tacticPar__tac___closed__16));
+v___x_755_ = l_Lean_Syntax_isOfKind(v_x_751_, v___x_754_);
+if (v___x_755_ == 0)
+{
+lean_object* v___x_756_; lean_object* v___x_757_; 
+v___x_756_ = lean_box(1);
+v___x_757_ = lean_alloc_ctor(1, 2, 0);
+lean_ctor_set(v___x_757_, 0, v___x_756_);
+lean_ctor_set(v___x_757_, 1, v_a_753_);
+return v___x_757_;
+}
+else
+{
+lean_object* v_quotContext_758_; lean_object* v_currMacroScope_759_; lean_object* v_ref_760_; uint8_t v___x_761_; lean_object* v___x_762_; lean_object* v___x_763_; lean_object* v___x_764_; lean_object* v___x_765_; lean_object* v___x_766_; lean_object* v___x_767_; lean_object* v___x_768_; lean_object* v___x_769_; lean_object* v___x_770_; lean_object* v___x_771_; lean_object* v___x_772_; lean_object* v___x_773_; lean_object* v___x_774_; lean_object* v___x_775_; lean_object* v___x_776_; lean_object* v___x_777_; lean_object* v___x_778_; lean_object* v___x_779_; lean_object* v___x_780_; lean_object* v___x_781_; lean_object* v___x_782_; lean_object* v___x_783_; lean_object* v___x_784_; lean_object* v___x_785_; lean_object* v___x_786_; lean_object* v___x_787_; lean_object* v___x_788_; lean_object* v___x_789_; lean_object* v___x_790_; lean_object* v___x_791_; lean_object* v___x_792_; lean_object* v___x_793_; lean_object* v___x_794_; lean_object* v___x_795_; lean_object* v___x_796_; lean_object* v___x_797_; lean_object* v___x_798_; lean_object* v___x_799_; lean_object* v___x_800_; lean_object* v___x_801_; lean_object* v___x_802_; lean_object* v___x_803_; lean_object* v___x_804_; lean_object* v___x_805_; lean_object* v___x_806_; lean_object* v___x_807_; lean_object* v___x_808_; lean_object* v___x_809_; lean_object* v___x_810_; lean_object* v___x_811_; lean_object* v___x_812_; lean_object* v___x_813_; lean_object* v___x_814_; lean_object* v___x_815_; lean_object* v___x_816_; lean_object* v___x_817_; lean_object* v___x_818_; lean_object* v___x_819_; lean_object* v___x_820_; lean_object* v___x_821_; lean_object* v___x_822_; lean_object* v___x_823_; lean_object* v___x_824_; lean_object* v___x_825_; lean_object* v___x_826_; lean_object* v___x_827_; lean_object* v___x_828_; lean_object* v___x_829_; lean_object* v___x_830_; lean_object* v___x_831_; lean_object* v___x_832_; lean_object* v___x_833_; lean_object* v___x_834_; lean_object* v___x_835_; lean_object* v___x_836_; lean_object* v___x_837_; lean_object* v___x_838_; lean_object* v___x_839_; lean_object* v___x_840_; lean_object* v___x_841_; lean_object* v___x_842_; lean_object* v___x_843_; lean_object* v___x_844_; lean_object* v___x_845_; lean_object* v___x_846_; lean_object* v___x_847_; lean_object* v___x_848_; lean_object* v___x_849_; lean_object* v___x_850_; lean_object* v___x_851_; lean_object* v___x_852_; lean_object* v___x_853_; lean_object* v___x_854_; lean_object* v___x_855_; lean_object* v___x_856_; lean_object* v___x_857_; lean_object* v___x_858_; lean_object* v___x_859_; lean_object* v___x_860_; lean_object* v___x_861_; lean_object* v___x_862_; lean_object* v___x_863_; lean_object* v___x_864_; lean_object* v___x_865_; lean_object* v___x_866_; lean_object* v___x_867_; lean_object* v___x_868_; lean_object* v___x_869_; lean_object* v___x_870_; lean_object* v___x_871_; lean_object* v___x_872_; lean_object* v___x_873_; lean_object* v___x_874_; lean_object* v___x_875_; lean_object* v___x_876_; lean_object* v___x_877_; lean_object* v___x_878_; lean_object* v___x_879_; lean_object* v___x_880_; lean_object* v___x_881_; lean_object* v___x_882_; lean_object* v___x_883_; lean_object* v___x_884_; lean_object* v___x_885_; lean_object* v___x_886_; lean_object* v___x_887_; lean_object* v___x_888_; lean_object* v___x_889_; lean_object* v___x_890_; lean_object* v___x_891_; lean_object* v___x_892_; lean_object* v___x_893_; lean_object* v___x_894_; lean_object* v___x_895_; lean_object* v___x_896_; lean_object* v___x_897_; lean_object* v___x_898_; lean_object* v___x_899_; lean_object* v___x_900_; lean_object* v___x_901_; lean_object* v___x_902_; lean_object* v___x_903_; lean_object* v___x_904_; lean_object* v___x_905_; lean_object* v___x_906_; lean_object* v___x_907_; lean_object* v___x_908_; lean_object* v___x_909_; lean_object* v___x_910_; lean_object* v___x_911_; lean_object* v___x_912_; lean_object* v___x_913_; lean_object* v___x_914_; lean_object* v___x_915_; lean_object* v___x_916_; lean_object* v___x_917_; lean_object* v___x_918_; lean_object* v___x_919_; lean_object* v___x_920_; lean_object* v___x_921_; lean_object* v___x_922_; lean_object* v___x_923_; lean_object* v___x_924_; lean_object* v___x_925_; lean_object* v___x_926_; lean_object* v___x_927_; lean_object* v___x_928_; lean_object* v___x_929_; lean_object* v___x_930_; lean_object* v___x_931_; lean_object* v___x_932_; lean_object* v___x_933_; lean_object* v___x_934_; lean_object* v___x_935_; lean_object* v___x_936_; lean_object* v___x_937_; lean_object* v___x_938_; lean_object* v___x_939_; lean_object* v___x_940_; lean_object* v___x_941_; lean_object* v___x_942_; lean_object* v___x_943_; lean_object* v___x_944_; lean_object* v___x_945_; lean_object* v___x_946_; lean_object* v___x_947_; lean_object* v___x_948_; lean_object* v___x_949_; lean_object* v___x_950_; lean_object* v___x_951_; lean_object* v___x_952_; lean_object* v___x_953_; lean_object* v___x_954_; lean_object* v___x_955_; lean_object* v___x_956_; lean_object* v___x_957_; lean_object* v___x_958_; lean_object* v___x_959_; lean_object* v___x_960_; lean_object* v___x_961_; lean_object* v___x_962_; lean_object* v___x_963_; lean_object* v___x_964_; lean_object* v___x_965_; lean_object* v___x_966_; lean_object* v___x_967_; lean_object* v___x_968_; lean_object* v___x_969_; lean_object* v___x_970_; lean_object* v___x_971_; lean_object* v___x_972_; lean_object* v___x_973_; lean_object* v___x_974_; lean_object* v___x_975_; lean_object* v___x_976_; lean_object* v___x_977_; lean_object* v___x_978_; lean_object* v___x_979_; lean_object* v___x_980_; lean_object* v___x_981_; lean_object* v___x_982_; lean_object* v___x_983_; lean_object* v___x_984_; lean_object* v___x_985_; lean_object* v___x_986_; lean_object* v___x_987_; lean_object* v___x_988_; lean_object* v___x_989_; lean_object* v___x_990_; lean_object* v___x_991_; lean_object* v___x_992_; lean_object* v___x_993_; lean_object* v___x_994_; lean_object* v___x_995_; lean_object* v___x_996_; lean_object* v___x_997_; lean_object* v___x_998_; lean_object* v___x_999_; lean_object* v___x_1000_; lean_object* v___x_1001_; lean_object* v___x_1002_; lean_object* v___x_1003_; lean_object* v___x_1004_; lean_object* v___x_1005_; lean_object* v___x_1006_; lean_object* v___x_1007_; lean_object* v___x_1008_; lean_object* v___x_1009_; lean_object* v___x_1010_; lean_object* v___x_1011_; lean_object* v___x_1012_; lean_object* v___x_1013_; lean_object* v___x_1014_; lean_object* v___x_1015_; lean_object* v___x_1016_; lean_object* v___x_1017_; lean_object* v___x_1018_; lean_object* v___x_1019_; lean_object* v___x_1020_; lean_object* v___x_1021_; lean_object* v___x_1022_; lean_object* v___x_1023_; lean_object* v___x_1024_; lean_object* v___x_1025_; lean_object* v___x_1026_; lean_object* v___x_1027_; lean_object* v___x_1028_; lean_object* v___x_1029_; lean_object* v___x_1030_; lean_object* v___x_1031_; lean_object* v___x_1032_; 
+v_quotContext_758_ = lean_ctor_get(v_a_752_, 1);
+v_currMacroScope_759_ = lean_ctor_get(v_a_752_, 2);
+v_ref_760_ = lean_ctor_get(v_a_752_, 5);
+v___x_761_ = 0;
+v___x_762_ = l_Lean_SourceInfo_fromRef(v_ref_760_, v___x_761_);
+v___x_763_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__4));
+v___x_764_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__5));
+lean_inc_n(v___x_762_, 81);
+v___x_765_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_765_, 0, v___x_762_);
+lean_ctor_set(v___x_765_, 1, v___x_764_);
+v___x_766_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__7));
+v___x_767_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__9));
+v___x_768_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__11));
+v___x_769_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__12));
+v___x_770_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__13));
+v___x_771_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_771_, 0, v___x_762_);
+lean_ctor_set(v___x_771_, 1, v___x_769_);
+v___x_772_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__15));
+v___x_773_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__17));
+v___x_774_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__19));
+v___x_775_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__21, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__21_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__21);
+v___x_776_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__22));
+lean_inc_n(v_currMacroScope_759_, 28);
+lean_inc_n(v_quotContext_758_, 28);
+v___x_777_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_776_, v_currMacroScope_759_);
+v___x_778_ = lean_box(0);
+v___x_779_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_779_, 0, v___x_762_);
+lean_ctor_set(v___x_779_, 1, v___x_775_);
+lean_ctor_set(v___x_779_, 2, v___x_777_);
+lean_ctor_set(v___x_779_, 3, v___x_778_);
+v___x_780_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__23));
+v___x_781_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_781_, 0, v___x_762_);
+lean_ctor_set(v___x_781_, 1, v___x_780_);
+v___x_782_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__26));
+v___x_783_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__27));
+v___x_784_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_784_, 0, v___x_762_);
+lean_ctor_set(v___x_784_, 1, v___x_783_);
+v___x_785_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__28, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__28_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__28);
+v___x_786_ = lean_alloc_ctor(1, 3, 0);
+lean_ctor_set(v___x_786_, 0, v___x_762_);
+lean_ctor_set(v___x_786_, 1, v___x_768_);
+lean_ctor_set(v___x_786_, 2, v___x_785_);
+v___x_787_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__30));
+v___x_788_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__32));
+v___x_789_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__34));
+v___x_790_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__36, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__36_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__36);
+v___x_791_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__37));
+v___x_792_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_791_, v_currMacroScope_759_);
+v___x_793_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_793_, 0, v___x_762_);
+lean_ctor_set(v___x_793_, 1, v___x_790_);
+lean_ctor_set(v___x_793_, 2, v___x_792_);
+lean_ctor_set(v___x_793_, 3, v___x_778_);
+lean_inc_ref_n(v___x_786_, 59);
+v___x_794_ = l_Lean_Syntax_node2(v___x_762_, v___x_789_, v___x_793_, v___x_786_);
+v___x_795_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__39));
+v___x_796_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__41, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__41_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__41);
+v___x_797_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__42));
+v___x_798_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_797_, v_currMacroScope_759_);
+v___x_799_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__46));
+v___x_800_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_800_, 0, v___x_762_);
+lean_ctor_set(v___x_800_, 1, v___x_796_);
+lean_ctor_set(v___x_800_, 2, v___x_798_);
+lean_ctor_set(v___x_800_, 3, v___x_799_);
+lean_inc_ref(v___x_781_);
+v___x_801_ = l_Lean_Syntax_node3(v___x_762_, v___x_795_, v___x_781_, v___x_786_, v___x_800_);
+v___x_802_ = l_Lean_Syntax_node3(v___x_762_, v___x_768_, v___x_786_, v___x_786_, v___x_801_);
+v___x_803_ = l_Lean_Syntax_node2(v___x_762_, v___x_788_, v___x_794_, v___x_802_);
+v___x_804_ = l_Lean_Syntax_node1(v___x_762_, v___x_768_, v___x_803_);
+v___x_805_ = l_Lean_Syntax_node1(v___x_762_, v___x_787_, v___x_804_);
+v___x_806_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__48));
+v___x_807_ = l_Lean_Syntax_node1(v___x_762_, v___x_806_, v___x_786_);
+v___x_808_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__49));
+v___x_809_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_809_, 0, v___x_762_);
+lean_ctor_set(v___x_809_, 1, v___x_808_);
+v___x_810_ = l_Lean_Syntax_node6(v___x_762_, v___x_782_, v___x_784_, v___x_786_, v___x_805_, v___x_807_, v___x_786_, v___x_809_);
+v___x_811_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__50));
+v___x_812_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_812_, 0, v___x_762_);
+lean_ctor_set(v___x_812_, 1, v___x_811_);
+lean_inc_ref(v___x_812_);
+lean_inc_ref(v___x_765_);
+v___x_813_ = l_Lean_Syntax_node5(v___x_762_, v___x_774_, v___x_765_, v___x_779_, v___x_781_, v___x_810_, v___x_812_);
+v___x_814_ = l_Lean_Syntax_node1(v___x_762_, v___x_773_, v___x_813_);
+v___x_815_ = l_Lean_Syntax_node1(v___x_762_, v___x_768_, v___x_814_);
+v___x_816_ = l_Lean_Syntax_node1(v___x_762_, v___x_772_, v___x_815_);
+v___x_817_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__51));
+v___x_818_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_818_, 0, v___x_762_);
+lean_ctor_set(v___x_818_, 1, v___x_817_);
+v___x_819_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__53));
+v___x_820_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__55, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__55_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__55);
+v___x_821_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__58));
+v___x_822_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_821_, v_currMacroScope_759_);
+v___x_823_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__64));
+v___x_824_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_824_, 0, v___x_762_);
+lean_ctor_set(v___x_824_, 1, v___x_820_);
+lean_ctor_set(v___x_824_, 2, v___x_822_);
+lean_ctor_set(v___x_824_, 3, v___x_823_);
+v___x_825_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_824_);
+v___x_826_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__65));
+v___x_827_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_827_, 0, v___x_762_);
+lean_ctor_set(v___x_827_, 1, v___x_826_);
+v___x_828_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__67, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__67_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__67);
+v___x_829_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__69));
+v___x_830_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_829_, v_currMacroScope_759_);
+v___x_831_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__72));
+v___x_832_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_832_, 0, v___x_762_);
+lean_ctor_set(v___x_832_, 1, v___x_828_);
+lean_ctor_set(v___x_832_, 2, v___x_830_);
+lean_ctor_set(v___x_832_, 3, v___x_831_);
+v___x_833_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_832_);
+v___x_834_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__74, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__74_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__74);
+v___x_835_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__76));
+v___x_836_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_835_, v_currMacroScope_759_);
+v___x_837_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__79));
+v___x_838_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_838_, 0, v___x_762_);
+lean_ctor_set(v___x_838_, 1, v___x_834_);
+lean_ctor_set(v___x_838_, 2, v___x_836_);
+lean_ctor_set(v___x_838_, 3, v___x_837_);
+v___x_839_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_838_);
+v___x_840_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__81, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__81_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__81);
+v___x_841_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__83));
+v___x_842_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_841_, v_currMacroScope_759_);
+v___x_843_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__86));
+v___x_844_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_844_, 0, v___x_762_);
+lean_ctor_set(v___x_844_, 1, v___x_840_);
+lean_ctor_set(v___x_844_, 2, v___x_842_);
+lean_ctor_set(v___x_844_, 3, v___x_843_);
+v___x_845_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_844_);
+v___x_846_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__88, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__88_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__88);
+v___x_847_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__90));
+v___x_848_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_847_, v_currMacroScope_759_);
+v___x_849_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__95));
+v___x_850_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_850_, 0, v___x_762_);
+lean_ctor_set(v___x_850_, 1, v___x_846_);
+lean_ctor_set(v___x_850_, 2, v___x_848_);
+lean_ctor_set(v___x_850_, 3, v___x_849_);
+v___x_851_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_850_);
+v___x_852_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__97, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__97_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__97);
+v___x_853_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__98));
+v___x_854_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_853_, v_currMacroScope_759_);
+v___x_855_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__103));
+v___x_856_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_856_, 0, v___x_762_);
+lean_ctor_set(v___x_856_, 1, v___x_852_);
+lean_ctor_set(v___x_856_, 2, v___x_854_);
+lean_ctor_set(v___x_856_, 3, v___x_855_);
+v___x_857_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_856_);
+v___x_858_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__105, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__105_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__105);
+v___x_859_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__106));
+v___x_860_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_859_, v_currMacroScope_759_);
+v___x_861_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__111));
+v___x_862_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_862_, 0, v___x_762_);
+lean_ctor_set(v___x_862_, 1, v___x_858_);
+lean_ctor_set(v___x_862_, 2, v___x_860_);
+lean_ctor_set(v___x_862_, 3, v___x_861_);
+v___x_863_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_862_);
+v___x_864_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__113, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__113_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__113);
+v___x_865_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__114));
+v___x_866_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_865_, v_currMacroScope_759_);
+v___x_867_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__119));
+v___x_868_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_868_, 0, v___x_762_);
+lean_ctor_set(v___x_868_, 1, v___x_864_);
+lean_ctor_set(v___x_868_, 2, v___x_866_);
+lean_ctor_set(v___x_868_, 3, v___x_867_);
+v___x_869_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_868_);
+v___x_870_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__121, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__121_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__121);
+v___x_871_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__122));
+v___x_872_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_871_, v_currMacroScope_759_);
+v___x_873_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__125));
+v___x_874_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_874_, 0, v___x_762_);
+lean_ctor_set(v___x_874_, 1, v___x_870_);
+lean_ctor_set(v___x_874_, 2, v___x_872_);
+lean_ctor_set(v___x_874_, 3, v___x_873_);
+v___x_875_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_874_);
+v___x_876_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__127, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__127_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__127);
+v___x_877_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__130));
+v___x_878_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_877_, v_currMacroScope_759_);
+v___x_879_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__135));
+v___x_880_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_880_, 0, v___x_762_);
+lean_ctor_set(v___x_880_, 1, v___x_876_);
+lean_ctor_set(v___x_880_, 2, v___x_878_);
+lean_ctor_set(v___x_880_, 3, v___x_879_);
+v___x_881_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_880_);
+v___x_882_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__137, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__137_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__137);
+v___x_883_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__138));
+v___x_884_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_883_, v_currMacroScope_759_);
+v___x_885_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__141));
+v___x_886_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_886_, 0, v___x_762_);
+lean_ctor_set(v___x_886_, 1, v___x_882_);
+lean_ctor_set(v___x_886_, 2, v___x_884_);
+lean_ctor_set(v___x_886_, 3, v___x_885_);
+v___x_887_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_886_);
+v___x_888_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__143, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__143_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__143);
+v___x_889_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__144));
+v___x_890_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_889_, v_currMacroScope_759_);
+v___x_891_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__147));
+v___x_892_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_892_, 0, v___x_762_);
+lean_ctor_set(v___x_892_, 1, v___x_888_);
+lean_ctor_set(v___x_892_, 2, v___x_890_);
+lean_ctor_set(v___x_892_, 3, v___x_891_);
+v___x_893_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_892_);
+v___x_894_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__149, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__149_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__149);
+v___x_895_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__150));
+v___x_896_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_895_, v_currMacroScope_759_);
+v___x_897_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__153));
+v___x_898_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_898_, 0, v___x_762_);
+lean_ctor_set(v___x_898_, 1, v___x_894_);
+lean_ctor_set(v___x_898_, 2, v___x_896_);
+lean_ctor_set(v___x_898_, 3, v___x_897_);
+v___x_899_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_898_);
+v___x_900_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__155, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__155_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__155);
+v___x_901_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__156));
+v___x_902_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_901_, v_currMacroScope_759_);
+v___x_903_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__159));
+v___x_904_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_904_, 0, v___x_762_);
+lean_ctor_set(v___x_904_, 1, v___x_900_);
+lean_ctor_set(v___x_904_, 2, v___x_902_);
+lean_ctor_set(v___x_904_, 3, v___x_903_);
+v___x_905_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_904_);
+v___x_906_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__161, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__161_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__161);
+v___x_907_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__162));
+v___x_908_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_907_, v_currMacroScope_759_);
+v___x_909_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__165));
+v___x_910_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_910_, 0, v___x_762_);
+lean_ctor_set(v___x_910_, 1, v___x_906_);
+lean_ctor_set(v___x_910_, 2, v___x_908_);
+lean_ctor_set(v___x_910_, 3, v___x_909_);
+v___x_911_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_910_);
+v___x_912_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__167, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__167_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__167);
+v___x_913_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__168));
+v___x_914_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_913_, v_currMacroScope_759_);
+v___x_915_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__173));
+v___x_916_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_916_, 0, v___x_762_);
+lean_ctor_set(v___x_916_, 1, v___x_912_);
+lean_ctor_set(v___x_916_, 2, v___x_914_);
+lean_ctor_set(v___x_916_, 3, v___x_915_);
+v___x_917_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_916_);
+v___x_918_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__175, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__175_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__175);
+v___x_919_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__176));
+v___x_920_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_919_, v_currMacroScope_759_);
+v___x_921_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__181));
+v___x_922_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_922_, 0, v___x_762_);
+lean_ctor_set(v___x_922_, 1, v___x_918_);
+lean_ctor_set(v___x_922_, 2, v___x_920_);
+lean_ctor_set(v___x_922_, 3, v___x_921_);
+v___x_923_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_922_);
+v___x_924_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__183, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__183_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__183);
+v___x_925_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__184));
+v___x_926_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_925_, v_currMacroScope_759_);
+v___x_927_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__187));
+v___x_928_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_928_, 0, v___x_762_);
+lean_ctor_set(v___x_928_, 1, v___x_924_);
+lean_ctor_set(v___x_928_, 2, v___x_926_);
+lean_ctor_set(v___x_928_, 3, v___x_927_);
+v___x_929_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_928_);
+v___x_930_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__189, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__189_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__189);
+v___x_931_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__190));
+v___x_932_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_931_, v_currMacroScope_759_);
+v___x_933_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__195));
+v___x_934_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_934_, 0, v___x_762_);
+lean_ctor_set(v___x_934_, 1, v___x_930_);
+lean_ctor_set(v___x_934_, 2, v___x_932_);
+lean_ctor_set(v___x_934_, 3, v___x_933_);
+v___x_935_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_934_);
+v___x_936_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__197, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__197_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__197);
+v___x_937_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__198));
+v___x_938_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_937_, v_currMacroScope_759_);
+v___x_939_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__201));
+v___x_940_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_940_, 0, v___x_762_);
+lean_ctor_set(v___x_940_, 1, v___x_936_);
+lean_ctor_set(v___x_940_, 2, v___x_938_);
+lean_ctor_set(v___x_940_, 3, v___x_939_);
+v___x_941_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_940_);
+v___x_942_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__203, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__203_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__203);
+v___x_943_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__204));
+v___x_944_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_943_, v_currMacroScope_759_);
+v___x_945_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__207));
+v___x_946_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_946_, 0, v___x_762_);
+lean_ctor_set(v___x_946_, 1, v___x_942_);
+lean_ctor_set(v___x_946_, 2, v___x_944_);
+lean_ctor_set(v___x_946_, 3, v___x_945_);
+v___x_947_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_946_);
+v___x_948_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__209, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__209_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__209);
+v___x_949_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__210));
+v___x_950_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_949_, v_currMacroScope_759_);
+v___x_951_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__213));
+v___x_952_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_952_, 0, v___x_762_);
+lean_ctor_set(v___x_952_, 1, v___x_948_);
+lean_ctor_set(v___x_952_, 2, v___x_950_);
+lean_ctor_set(v___x_952_, 3, v___x_951_);
+v___x_953_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_952_);
+v___x_954_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__215, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__215_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__215);
+v___x_955_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__216));
+v___x_956_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_955_, v_currMacroScope_759_);
+v___x_957_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__219));
+v___x_958_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_958_, 0, v___x_762_);
+lean_ctor_set(v___x_958_, 1, v___x_954_);
+lean_ctor_set(v___x_958_, 2, v___x_956_);
+lean_ctor_set(v___x_958_, 3, v___x_957_);
+v___x_959_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_958_);
+v___x_960_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__221, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__221_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__221);
+v___x_961_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__224));
+v___x_962_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_961_, v_currMacroScope_759_);
+v___x_963_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__227));
+v___x_964_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_964_, 0, v___x_762_);
+lean_ctor_set(v___x_964_, 1, v___x_960_);
+lean_ctor_set(v___x_964_, 2, v___x_962_);
+lean_ctor_set(v___x_964_, 3, v___x_963_);
+v___x_965_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_964_);
+v___x_966_ = lean_obj_once(&lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__229, &lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__229_once, _init_lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__229);
+v___x_967_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__232));
+v___x_968_ = l_Lean_addMacroScope(v_quotContext_758_, v___x_967_, v_currMacroScope_759_);
+v___x_969_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__234));
+v___x_970_ = lean_alloc_ctor(3, 4, 0);
+lean_ctor_set(v___x_970_, 0, v___x_762_);
+lean_ctor_set(v___x_970_, 1, v___x_966_);
+lean_ctor_set(v___x_970_, 2, v___x_968_);
+lean_ctor_set(v___x_970_, 3, v___x_969_);
+v___x_971_ = l_Lean_Syntax_node3(v___x_762_, v___x_819_, v___x_786_, v___x_786_, v___x_970_);
+v___x_972_ = lean_unsigned_to_nat(49u);
+v___x_973_ = lean_mk_empty_array_with_capacity(v___x_972_);
+v___x_974_ = lean_array_push(v___x_973_, v___x_825_);
+lean_inc_ref_n(v___x_827_, 23);
+v___x_975_ = lean_array_push(v___x_974_, v___x_827_);
+v___x_976_ = lean_array_push(v___x_975_, v___x_833_);
+v___x_977_ = lean_array_push(v___x_976_, v___x_827_);
+v___x_978_ = lean_array_push(v___x_977_, v___x_839_);
+v___x_979_ = lean_array_push(v___x_978_, v___x_827_);
+v___x_980_ = lean_array_push(v___x_979_, v___x_845_);
+v___x_981_ = lean_array_push(v___x_980_, v___x_827_);
+v___x_982_ = lean_array_push(v___x_981_, v___x_851_);
+v___x_983_ = lean_array_push(v___x_982_, v___x_827_);
+v___x_984_ = lean_array_push(v___x_983_, v___x_857_);
+v___x_985_ = lean_array_push(v___x_984_, v___x_827_);
+v___x_986_ = lean_array_push(v___x_985_, v___x_863_);
+v___x_987_ = lean_array_push(v___x_986_, v___x_827_);
+v___x_988_ = lean_array_push(v___x_987_, v___x_869_);
+v___x_989_ = lean_array_push(v___x_988_, v___x_827_);
+v___x_990_ = lean_array_push(v___x_989_, v___x_875_);
+v___x_991_ = lean_array_push(v___x_990_, v___x_827_);
+v___x_992_ = lean_array_push(v___x_991_, v___x_881_);
+v___x_993_ = lean_array_push(v___x_992_, v___x_827_);
+v___x_994_ = lean_array_push(v___x_993_, v___x_887_);
+v___x_995_ = lean_array_push(v___x_994_, v___x_827_);
+v___x_996_ = lean_array_push(v___x_995_, v___x_893_);
+v___x_997_ = lean_array_push(v___x_996_, v___x_827_);
+v___x_998_ = lean_array_push(v___x_997_, v___x_899_);
+v___x_999_ = lean_array_push(v___x_998_, v___x_827_);
+v___x_1000_ = lean_array_push(v___x_999_, v___x_905_);
+v___x_1001_ = lean_array_push(v___x_1000_, v___x_827_);
+v___x_1002_ = lean_array_push(v___x_1001_, v___x_911_);
+v___x_1003_ = lean_array_push(v___x_1002_, v___x_827_);
+v___x_1004_ = lean_array_push(v___x_1003_, v___x_917_);
+v___x_1005_ = lean_array_push(v___x_1004_, v___x_827_);
+v___x_1006_ = lean_array_push(v___x_1005_, v___x_923_);
+v___x_1007_ = lean_array_push(v___x_1006_, v___x_827_);
+v___x_1008_ = lean_array_push(v___x_1007_, v___x_929_);
+v___x_1009_ = lean_array_push(v___x_1008_, v___x_827_);
+v___x_1010_ = lean_array_push(v___x_1009_, v___x_935_);
+v___x_1011_ = lean_array_push(v___x_1010_, v___x_827_);
+v___x_1012_ = lean_array_push(v___x_1011_, v___x_941_);
+v___x_1013_ = lean_array_push(v___x_1012_, v___x_827_);
+v___x_1014_ = lean_array_push(v___x_1013_, v___x_947_);
+v___x_1015_ = lean_array_push(v___x_1014_, v___x_827_);
+v___x_1016_ = lean_array_push(v___x_1015_, v___x_953_);
+v___x_1017_ = lean_array_push(v___x_1016_, v___x_827_);
+v___x_1018_ = lean_array_push(v___x_1017_, v___x_959_);
+v___x_1019_ = lean_array_push(v___x_1018_, v___x_827_);
+v___x_1020_ = lean_array_push(v___x_1019_, v___x_965_);
+v___x_1021_ = lean_array_push(v___x_1020_, v___x_827_);
+v___x_1022_ = lean_array_push(v___x_1021_, v___x_971_);
+v___x_1023_ = lean_alloc_ctor(1, 3, 0);
+lean_ctor_set(v___x_1023_, 0, v___x_762_);
+lean_ctor_set(v___x_1023_, 1, v___x_768_);
+lean_ctor_set(v___x_1023_, 2, v___x_1022_);
+v___x_1024_ = ((lean_object*)(lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___closed__235));
+v___x_1025_ = lean_alloc_ctor(2, 2, 0);
+lean_ctor_set(v___x_1025_, 0, v___x_762_);
+lean_ctor_set(v___x_1025_, 1, v___x_1024_);
+v___x_1026_ = l_Lean_Syntax_node3(v___x_762_, v___x_768_, v___x_818_, v___x_1023_, v___x_1025_);
+v___x_1027_ = l_Lean_Syntax_node6(v___x_762_, v___x_770_, v___x_771_, v___x_816_, v___x_786_, v___x_786_, v___x_1026_, v___x_786_);
+v___x_1028_ = l_Lean_Syntax_node1(v___x_762_, v___x_768_, v___x_1027_);
+v___x_1029_ = l_Lean_Syntax_node1(v___x_762_, v___x_767_, v___x_1028_);
+v___x_1030_ = l_Lean_Syntax_node1(v___x_762_, v___x_766_, v___x_1029_);
+v___x_1031_ = l_Lean_Syntax_node3(v___x_762_, v___x_763_, v___x_765_, v___x_1030_, v___x_812_);
+v___x_1032_ = lean_alloc_ctor(0, 2, 0);
+lean_ctor_set(v___x_1032_, 0, v___x_1031_);
+lean_ctor_set(v___x_1032_, 1, v_a_753_);
+return v___x_1032_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1___boxed(lean_object* v_x_1033_, lean_object* v_a_1034_, lean_object* v_a_1035_){
+_start:
+{
+lean_object* v_res_1036_; 
+v_res_1036_ = lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer___aux__TensorEngine__Proofs__Transformer__QK______macroRules____private__TensorEngine__Proofs__Transformer__QK__0__TensorEngine__Programs__Transformer__tacticPar__tac__1(v_x_1033_, v_a_1034_, v_a_1035_);
+lean_dec_ref(v_a_1034_);
+return v_res_1036_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_AdamNet_RE_HasPar_match__1_splitter___redArg(lean_object* v_x_1037_, uint8_t v_x_1038_, lean_object* v_h__1_1039_, lean_object* v_h__2_1040_, lean_object* v_h__3_1041_, lean_object* v_h__4_1042_, lean_object* v_h__5_1043_, lean_object* v_h__6_1044_, lean_object* v_h__7_1045_, lean_object* v_h__8_1046_){
+_start:
+{
+switch(lean_obj_tag(v_x_1037_))
+{
+case 0:
+{
+lean_object* v_a_1047_; lean_object* v___x_1048_; lean_object* v___x_1049_; 
+lean_dec(v_h__8_1046_);
+lean_dec(v_h__7_1045_);
+lean_dec(v_h__6_1044_);
+lean_dec(v_h__5_1043_);
+lean_dec(v_h__4_1042_);
+lean_dec(v_h__3_1041_);
+lean_dec(v_h__2_1040_);
+v_a_1047_ = lean_ctor_get(v_x_1037_, 0);
+lean_inc(v_a_1047_);
+lean_dec_ref_known(v_x_1037_, 1);
+v___x_1048_ = lean_box(v_x_1038_);
+v___x_1049_ = lean_apply_2(v_h__1_1039_, v_a_1047_, v___x_1048_);
+return v___x_1049_;
+}
+case 1:
+{
+lean_object* v_v_1050_; lean_object* v___x_1051_; lean_object* v___x_1052_; 
+lean_dec(v_h__8_1046_);
+lean_dec(v_h__7_1045_);
+lean_dec(v_h__6_1044_);
+lean_dec(v_h__5_1043_);
+lean_dec(v_h__4_1042_);
+lean_dec(v_h__3_1041_);
+lean_dec(v_h__1_1039_);
+v_v_1050_ = lean_ctor_get(v_x_1037_, 0);
+lean_inc(v_v_1050_);
+lean_dec_ref_known(v_x_1037_, 1);
+v___x_1051_ = lean_box(v_x_1038_);
+v___x_1052_ = lean_apply_2(v_h__2_1040_, v_v_1050_, v___x_1051_);
+return v___x_1052_;
+}
+case 2:
+{
+lean_object* v_c_1053_; lean_object* v___x_1054_; lean_object* v___x_1055_; 
+lean_dec(v_h__8_1046_);
+lean_dec(v_h__7_1045_);
+lean_dec(v_h__6_1044_);
+lean_dec(v_h__5_1043_);
+lean_dec(v_h__4_1042_);
+lean_dec(v_h__2_1040_);
+lean_dec(v_h__1_1039_);
+v_c_1053_ = lean_ctor_get(v_x_1037_, 0);
+lean_inc(v_c_1053_);
+lean_dec_ref_known(v_x_1037_, 1);
+v___x_1054_ = lean_box(v_x_1038_);
+v___x_1055_ = lean_apply_2(v_h__3_1041_, v_c_1053_, v___x_1054_);
+return v___x_1055_;
+}
+case 3:
+{
+lean_object* v_k_1056_; lean_object* v_es_1057_; lean_object* v___x_1058_; lean_object* v___x_1059_; 
+lean_dec(v_h__8_1046_);
+lean_dec(v_h__7_1045_);
+lean_dec(v_h__6_1044_);
+lean_dec(v_h__5_1043_);
+lean_dec(v_h__3_1041_);
+lean_dec(v_h__2_1040_);
+lean_dec(v_h__1_1039_);
+v_k_1056_ = lean_ctor_get(v_x_1037_, 0);
+lean_inc(v_k_1056_);
+v_es_1057_ = lean_ctor_get(v_x_1037_, 1);
+lean_inc_ref(v_es_1057_);
+lean_dec_ref_known(v_x_1037_, 2);
+v___x_1058_ = lean_box(v_x_1038_);
+v___x_1059_ = lean_apply_3(v_h__4_1042_, v_k_1056_, v_es_1057_, v___x_1058_);
+return v___x_1059_;
+}
+case 4:
+{
+lean_object* v_k_1060_; lean_object* v_00_u03c3_1061_; lean_object* v_ms_1062_; lean_object* v_e_1063_; lean_object* v___x_1064_; lean_object* v___x_1065_; 
+lean_dec(v_h__8_1046_);
+lean_dec(v_h__7_1045_);
+lean_dec(v_h__6_1044_);
+lean_dec(v_h__4_1042_);
+lean_dec(v_h__3_1041_);
+lean_dec(v_h__2_1040_);
+lean_dec(v_h__1_1039_);
+v_k_1060_ = lean_ctor_get(v_x_1037_, 0);
+lean_inc(v_k_1060_);
+v_00_u03c3_1061_ = lean_ctor_get(v_x_1037_, 1);
+lean_inc(v_00_u03c3_1061_);
+v_ms_1062_ = lean_ctor_get(v_x_1037_, 2);
+lean_inc(v_ms_1062_);
+v_e_1063_ = lean_ctor_get(v_x_1037_, 3);
+lean_inc_ref(v_e_1063_);
+lean_dec_ref_known(v_x_1037_, 4);
+v___x_1064_ = lean_box(v_x_1038_);
+v___x_1065_ = lean_apply_5(v_h__5_1043_, v_k_1060_, v_00_u03c3_1061_, v_ms_1062_, v_e_1063_, v___x_1064_);
+return v___x_1065_;
+}
+case 5:
+{
+lean_object* v_g_1066_; lean_object* v_e_1067_; lean_object* v___x_1068_; lean_object* v___x_1069_; 
+lean_dec(v_h__8_1046_);
+lean_dec(v_h__7_1045_);
+lean_dec(v_h__5_1043_);
+lean_dec(v_h__4_1042_);
+lean_dec(v_h__3_1041_);
+lean_dec(v_h__2_1040_);
+lean_dec(v_h__1_1039_);
+v_g_1066_ = lean_ctor_get(v_x_1037_, 0);
+lean_inc(v_g_1066_);
+v_e_1067_ = lean_ctor_get(v_x_1037_, 1);
+lean_inc_ref(v_e_1067_);
+lean_dec_ref_known(v_x_1037_, 2);
+v___x_1068_ = lean_box(v_x_1038_);
+v___x_1069_ = lean_apply_3(v_h__6_1044_, v_g_1066_, v_e_1067_, v___x_1068_);
+return v___x_1069_;
+}
+case 6:
+{
+lean_object* v_g_1070_; lean_object* v_e_1071_; lean_object* v_e_x27_1072_; lean_object* v___x_1073_; lean_object* v___x_1074_; 
+lean_dec(v_h__8_1046_);
+lean_dec(v_h__6_1044_);
+lean_dec(v_h__5_1043_);
+lean_dec(v_h__4_1042_);
+lean_dec(v_h__3_1041_);
+lean_dec(v_h__2_1040_);
+lean_dec(v_h__1_1039_);
+v_g_1070_ = lean_ctor_get(v_x_1037_, 0);
+lean_inc(v_g_1070_);
+v_e_1071_ = lean_ctor_get(v_x_1037_, 1);
+lean_inc_ref(v_e_1071_);
+v_e_x27_1072_ = lean_ctor_get(v_x_1037_, 2);
+lean_inc_ref(v_e_x27_1072_);
+lean_dec_ref_known(v_x_1037_, 3);
+v___x_1073_ = lean_box(v_x_1038_);
+v___x_1074_ = lean_apply_4(v_h__7_1045_, v_g_1070_, v_e_1071_, v_e_x27_1072_, v___x_1073_);
+return v___x_1074_;
+}
+default: 
+{
+lean_object* v_v_1075_; lean_object* v_e_1076_; lean_object* v___x_1077_; lean_object* v___x_1078_; 
+lean_dec(v_h__7_1045_);
+lean_dec(v_h__6_1044_);
+lean_dec(v_h__5_1043_);
+lean_dec(v_h__4_1042_);
+lean_dec(v_h__3_1041_);
+lean_dec(v_h__2_1040_);
+lean_dec(v_h__1_1039_);
+v_v_1075_ = lean_ctor_get(v_x_1037_, 0);
+lean_inc(v_v_1075_);
+v_e_1076_ = lean_ctor_get(v_x_1037_, 1);
+lean_inc_ref(v_e_1076_);
+lean_dec_ref_known(v_x_1037_, 2);
+v___x_1077_ = lean_box(v_x_1038_);
+v___x_1078_ = lean_apply_3(v_h__8_1046_, v_v_1075_, v_e_1076_, v___x_1077_);
+return v___x_1078_;
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_AdamNet_RE_HasPar_match__1_splitter___redArg___boxed(lean_object* v_x_1079_, lean_object* v_x_1080_, lean_object* v_h__1_1081_, lean_object* v_h__2_1082_, lean_object* v_h__3_1083_, lean_object* v_h__4_1084_, lean_object* v_h__5_1085_, lean_object* v_h__6_1086_, lean_object* v_h__7_1087_, lean_object* v_h__8_1088_){
+_start:
+{
+uint8_t v_x_91__boxed_1089_; lean_object* v_res_1090_; 
+v_x_91__boxed_1089_ = lean_unbox(v_x_1080_);
+v_res_1090_ = lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_AdamNet_RE_HasPar_match__1_splitter___redArg(v_x_1079_, v_x_91__boxed_1089_, v_h__1_1081_, v_h__2_1082_, v_h__3_1083_, v_h__4_1084_, v_h__5_1085_, v_h__6_1086_, v_h__7_1087_, v_h__8_1088_);
+return v_res_1090_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_AdamNet_RE_HasPar_match__1_splitter(lean_object* v_Tag_1091_, lean_object* v_Vec_1092_, lean_object* v_motive_1093_, lean_object* v_x_1094_, uint8_t v_x_1095_, lean_object* v_h__1_1096_, lean_object* v_h__2_1097_, lean_object* v_h__3_1098_, lean_object* v_h__4_1099_, lean_object* v_h__5_1100_, lean_object* v_h__6_1101_, lean_object* v_h__7_1102_, lean_object* v_h__8_1103_){
+_start:
+{
+switch(lean_obj_tag(v_x_1094_))
+{
+case 0:
+{
+lean_object* v_a_1104_; lean_object* v___x_1105_; lean_object* v___x_1106_; 
+lean_dec(v_h__8_1103_);
+lean_dec(v_h__7_1102_);
+lean_dec(v_h__6_1101_);
+lean_dec(v_h__5_1100_);
+lean_dec(v_h__4_1099_);
+lean_dec(v_h__3_1098_);
+lean_dec(v_h__2_1097_);
+v_a_1104_ = lean_ctor_get(v_x_1094_, 0);
+lean_inc(v_a_1104_);
+lean_dec_ref_known(v_x_1094_, 1);
+v___x_1105_ = lean_box(v_x_1095_);
+v___x_1106_ = lean_apply_2(v_h__1_1096_, v_a_1104_, v___x_1105_);
+return v___x_1106_;
+}
+case 1:
+{
+lean_object* v_v_1107_; lean_object* v___x_1108_; lean_object* v___x_1109_; 
+lean_dec(v_h__8_1103_);
+lean_dec(v_h__7_1102_);
+lean_dec(v_h__6_1101_);
+lean_dec(v_h__5_1100_);
+lean_dec(v_h__4_1099_);
+lean_dec(v_h__3_1098_);
+lean_dec(v_h__1_1096_);
+v_v_1107_ = lean_ctor_get(v_x_1094_, 0);
+lean_inc(v_v_1107_);
+lean_dec_ref_known(v_x_1094_, 1);
+v___x_1108_ = lean_box(v_x_1095_);
+v___x_1109_ = lean_apply_2(v_h__2_1097_, v_v_1107_, v___x_1108_);
+return v___x_1109_;
+}
+case 2:
+{
+lean_object* v_c_1110_; lean_object* v___x_1111_; lean_object* v___x_1112_; 
+lean_dec(v_h__8_1103_);
+lean_dec(v_h__7_1102_);
+lean_dec(v_h__6_1101_);
+lean_dec(v_h__5_1100_);
+lean_dec(v_h__4_1099_);
+lean_dec(v_h__2_1097_);
+lean_dec(v_h__1_1096_);
+v_c_1110_ = lean_ctor_get(v_x_1094_, 0);
+lean_inc(v_c_1110_);
+lean_dec_ref_known(v_x_1094_, 1);
+v___x_1111_ = lean_box(v_x_1095_);
+v___x_1112_ = lean_apply_2(v_h__3_1098_, v_c_1110_, v___x_1111_);
+return v___x_1112_;
+}
+case 3:
+{
+lean_object* v_k_1113_; lean_object* v_es_1114_; lean_object* v___x_1115_; lean_object* v___x_1116_; 
+lean_dec(v_h__8_1103_);
+lean_dec(v_h__7_1102_);
+lean_dec(v_h__6_1101_);
+lean_dec(v_h__5_1100_);
+lean_dec(v_h__3_1098_);
+lean_dec(v_h__2_1097_);
+lean_dec(v_h__1_1096_);
+v_k_1113_ = lean_ctor_get(v_x_1094_, 0);
+lean_inc(v_k_1113_);
+v_es_1114_ = lean_ctor_get(v_x_1094_, 1);
+lean_inc_ref(v_es_1114_);
+lean_dec_ref_known(v_x_1094_, 2);
+v___x_1115_ = lean_box(v_x_1095_);
+v___x_1116_ = lean_apply_3(v_h__4_1099_, v_k_1113_, v_es_1114_, v___x_1115_);
+return v___x_1116_;
+}
+case 4:
+{
+lean_object* v_k_1117_; lean_object* v_00_u03c3_1118_; lean_object* v_ms_1119_; lean_object* v_e_1120_; lean_object* v___x_1121_; lean_object* v___x_1122_; 
+lean_dec(v_h__8_1103_);
+lean_dec(v_h__7_1102_);
+lean_dec(v_h__6_1101_);
+lean_dec(v_h__4_1099_);
+lean_dec(v_h__3_1098_);
+lean_dec(v_h__2_1097_);
+lean_dec(v_h__1_1096_);
+v_k_1117_ = lean_ctor_get(v_x_1094_, 0);
+lean_inc(v_k_1117_);
+v_00_u03c3_1118_ = lean_ctor_get(v_x_1094_, 1);
+lean_inc(v_00_u03c3_1118_);
+v_ms_1119_ = lean_ctor_get(v_x_1094_, 2);
+lean_inc(v_ms_1119_);
+v_e_1120_ = lean_ctor_get(v_x_1094_, 3);
+lean_inc_ref(v_e_1120_);
+lean_dec_ref_known(v_x_1094_, 4);
+v___x_1121_ = lean_box(v_x_1095_);
+v___x_1122_ = lean_apply_5(v_h__5_1100_, v_k_1117_, v_00_u03c3_1118_, v_ms_1119_, v_e_1120_, v___x_1121_);
+return v___x_1122_;
+}
+case 5:
+{
+lean_object* v_g_1123_; lean_object* v_e_1124_; lean_object* v___x_1125_; lean_object* v___x_1126_; 
+lean_dec(v_h__8_1103_);
+lean_dec(v_h__7_1102_);
+lean_dec(v_h__5_1100_);
+lean_dec(v_h__4_1099_);
+lean_dec(v_h__3_1098_);
+lean_dec(v_h__2_1097_);
+lean_dec(v_h__1_1096_);
+v_g_1123_ = lean_ctor_get(v_x_1094_, 0);
+lean_inc(v_g_1123_);
+v_e_1124_ = lean_ctor_get(v_x_1094_, 1);
+lean_inc_ref(v_e_1124_);
+lean_dec_ref_known(v_x_1094_, 2);
+v___x_1125_ = lean_box(v_x_1095_);
+v___x_1126_ = lean_apply_3(v_h__6_1101_, v_g_1123_, v_e_1124_, v___x_1125_);
+return v___x_1126_;
+}
+case 6:
+{
+lean_object* v_g_1127_; lean_object* v_e_1128_; lean_object* v_e_x27_1129_; lean_object* v___x_1130_; lean_object* v___x_1131_; 
+lean_dec(v_h__8_1103_);
+lean_dec(v_h__6_1101_);
+lean_dec(v_h__5_1100_);
+lean_dec(v_h__4_1099_);
+lean_dec(v_h__3_1098_);
+lean_dec(v_h__2_1097_);
+lean_dec(v_h__1_1096_);
+v_g_1127_ = lean_ctor_get(v_x_1094_, 0);
+lean_inc(v_g_1127_);
+v_e_1128_ = lean_ctor_get(v_x_1094_, 1);
+lean_inc_ref(v_e_1128_);
+v_e_x27_1129_ = lean_ctor_get(v_x_1094_, 2);
+lean_inc_ref(v_e_x27_1129_);
+lean_dec_ref_known(v_x_1094_, 3);
+v___x_1130_ = lean_box(v_x_1095_);
+v___x_1131_ = lean_apply_4(v_h__7_1102_, v_g_1127_, v_e_1128_, v_e_x27_1129_, v___x_1130_);
+return v___x_1131_;
+}
+default: 
+{
+lean_object* v_v_1132_; lean_object* v_e_1133_; lean_object* v___x_1134_; lean_object* v___x_1135_; 
+lean_dec(v_h__7_1102_);
+lean_dec(v_h__6_1101_);
+lean_dec(v_h__5_1100_);
+lean_dec(v_h__4_1099_);
+lean_dec(v_h__3_1098_);
+lean_dec(v_h__2_1097_);
+lean_dec(v_h__1_1096_);
+v_v_1132_ = lean_ctor_get(v_x_1094_, 0);
+lean_inc(v_v_1132_);
+v_e_1133_ = lean_ctor_get(v_x_1094_, 1);
+lean_inc_ref(v_e_1133_);
+lean_dec_ref_known(v_x_1094_, 2);
+v___x_1134_ = lean_box(v_x_1095_);
+v___x_1135_ = lean_apply_3(v_h__8_1103_, v_v_1132_, v_e_1133_, v___x_1134_);
+return v___x_1135_;
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_AdamNet_RE_HasPar_match__1_splitter___boxed(lean_object* v_Tag_1136_, lean_object* v_Vec_1137_, lean_object* v_motive_1138_, lean_object* v_x_1139_, lean_object* v_x_1140_, lean_object* v_h__1_1141_, lean_object* v_h__2_1142_, lean_object* v_h__3_1143_, lean_object* v_h__4_1144_, lean_object* v_h__5_1145_, lean_object* v_h__6_1146_, lean_object* v_h__7_1147_, lean_object* v_h__8_1148_){
+_start:
+{
+uint8_t v_x_161__boxed_1149_; lean_object* v_res_1150_; 
+v_x_161__boxed_1149_ = lean_unbox(v_x_1140_);
+v_res_1150_ = lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_AdamNet_RE_HasPar_match__1_splitter(v_Tag_1136_, v_Vec_1137_, v_motive_1138_, v_x_1139_, v_x_161__boxed_1149_, v_h__1_1141_, v_h__2_1142_, v_h__3_1143_, v_h__4_1144_, v_h__5_1145_, v_h__6_1146_, v_h__7_1147_, v_h__8_1148_);
+return v_res_1150_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoR_match__1_splitter___redArg(lean_object* v_x_1151_, lean_object* v_h__1_1152_, lean_object* v_h__2_1153_, lean_object* v_h__3_1154_, lean_object* v_h__4_1155_, lean_object* v_h__5_1156_, lean_object* v_h__6_1157_, lean_object* v_h__7_1158_, lean_object* v_h__8_1159_, lean_object* v_h__9_1160_, lean_object* v_h__10_1161_, lean_object* v_h__11_1162_, lean_object* v_h__12_1163_, lean_object* v_h__13_1164_, lean_object* v_h__14_1165_, lean_object* v_h__15_1166_, lean_object* v_h__16_1167_){
+_start:
+{
+switch(lean_obj_tag(v_x_1151_))
+{
+case 0:
+{
+lean_object* v_l_1168_; lean_object* v_p_1169_; lean_object* v___x_1170_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+v_l_1168_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1168_);
+v_p_1169_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_p_1169_);
+lean_dec_ref_known(v_x_1151_, 2);
+v___x_1170_ = lean_apply_2(v_h__1_1152_, v_l_1168_, v_p_1169_);
+return v___x_1170_;
+}
+case 1:
+{
+lean_object* v_l_1171_; lean_object* v_p_1172_; lean_object* v___x_1173_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__1_1152_);
+v_l_1171_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1171_);
+v_p_1172_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_p_1172_);
+lean_dec_ref_known(v_x_1151_, 2);
+v___x_1173_ = lean_apply_2(v_h__2_1153_, v_l_1171_, v_p_1172_);
+return v___x_1173_;
+}
+case 2:
+{
+lean_object* v_l_1174_; lean_object* v_p_1175_; lean_object* v___x_1176_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_l_1174_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1174_);
+v_p_1175_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_p_1175_);
+lean_dec_ref_known(v_x_1151_, 2);
+v___x_1176_ = lean_apply_2(v_h__3_1154_, v_l_1174_, v_p_1175_);
+return v___x_1176_;
+}
+case 3:
+{
+lean_object* v_l_1177_; lean_object* v_h_1178_; lean_object* v_p_1179_; lean_object* v___x_1180_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_l_1177_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1177_);
+v_h_1178_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_h_1178_);
+v_p_1179_ = lean_ctor_get(v_x_1151_, 2);
+lean_inc(v_p_1179_);
+lean_dec_ref_known(v_x_1151_, 3);
+v___x_1180_ = lean_apply_3(v_h__4_1155_, v_l_1177_, v_h_1178_, v_p_1179_);
+return v___x_1180_;
+}
+case 4:
+{
+lean_object* v_l_1181_; lean_object* v_h_1182_; lean_object* v_p_1183_; lean_object* v___x_1184_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_l_1181_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1181_);
+v_h_1182_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_h_1182_);
+v_p_1183_ = lean_ctor_get(v_x_1151_, 2);
+lean_inc(v_p_1183_);
+lean_dec_ref_known(v_x_1151_, 3);
+v___x_1184_ = lean_apply_3(v_h__5_1156_, v_l_1181_, v_h_1182_, v_p_1183_);
+return v___x_1184_;
+}
+case 5:
+{
+lean_object* v_l_1185_; lean_object* v_h_1186_; lean_object* v_p_1187_; lean_object* v___x_1188_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_l_1185_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1185_);
+v_h_1186_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_h_1186_);
+v_p_1187_ = lean_ctor_get(v_x_1151_, 2);
+lean_inc(v_p_1187_);
+lean_dec_ref_known(v_x_1151_, 3);
+v___x_1188_ = lean_apply_3(v_h__6_1157_, v_l_1185_, v_h_1186_, v_p_1187_);
+return v___x_1188_;
+}
+case 6:
+{
+lean_object* v_l_1189_; lean_object* v_h_1190_; lean_object* v_p_1191_; lean_object* v_r_1192_; lean_object* v___x_1193_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_l_1189_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1189_);
+v_h_1190_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_h_1190_);
+v_p_1191_ = lean_ctor_get(v_x_1151_, 2);
+lean_inc(v_p_1191_);
+v_r_1192_ = lean_ctor_get(v_x_1151_, 3);
+lean_inc(v_r_1192_);
+lean_dec_ref_known(v_x_1151_, 4);
+v___x_1193_ = lean_apply_4(v_h__7_1158_, v_l_1189_, v_h_1190_, v_p_1191_, v_r_1192_);
+return v___x_1193_;
+}
+case 7:
+{
+lean_object* v_l_1194_; lean_object* v_h_1195_; lean_object* v_p_1196_; lean_object* v___x_1197_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_l_1194_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1194_);
+v_h_1195_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_h_1195_);
+v_p_1196_ = lean_ctor_get(v_x_1151_, 2);
+lean_inc(v_p_1196_);
+lean_dec_ref_known(v_x_1151_, 3);
+v___x_1197_ = lean_apply_3(v_h__8_1159_, v_l_1194_, v_h_1195_, v_p_1196_);
+return v___x_1197_;
+}
+case 8:
+{
+lean_object* v_l_1198_; lean_object* v_h_1199_; lean_object* v_p_1200_; lean_object* v___x_1201_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_l_1198_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1198_);
+v_h_1199_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_h_1199_);
+v_p_1200_ = lean_ctor_get(v_x_1151_, 2);
+lean_inc(v_p_1200_);
+lean_dec_ref_known(v_x_1151_, 3);
+v___x_1201_ = lean_apply_3(v_h__9_1160_, v_l_1198_, v_h_1199_, v_p_1200_);
+return v___x_1201_;
+}
+case 9:
+{
+lean_object* v_l_1202_; lean_object* v_p_1203_; lean_object* v___x_1204_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_l_1202_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1202_);
+v_p_1203_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_p_1203_);
+lean_dec_ref_known(v_x_1151_, 2);
+v___x_1204_ = lean_apply_2(v_h__10_1161_, v_l_1202_, v_p_1203_);
+return v___x_1204_;
+}
+case 10:
+{
+lean_object* v_l_1205_; lean_object* v_p_1206_; lean_object* v___x_1207_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_l_1205_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1205_);
+v_p_1206_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_p_1206_);
+lean_dec_ref_known(v_x_1151_, 2);
+v___x_1207_ = lean_apply_2(v_h__11_1162_, v_l_1205_, v_p_1206_);
+return v___x_1207_;
+}
+case 11:
+{
+lean_object* v_l_1208_; lean_object* v_p_1209_; lean_object* v___x_1210_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_l_1208_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1208_);
+v_p_1209_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_p_1209_);
+lean_dec_ref_known(v_x_1151_, 2);
+v___x_1210_ = lean_apply_2(v_h__12_1163_, v_l_1208_, v_p_1209_);
+return v___x_1210_;
+}
+case 12:
+{
+lean_object* v_l_1211_; lean_object* v_p_1212_; lean_object* v___x_1213_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_l_1211_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1211_);
+v_p_1212_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_p_1212_);
+lean_dec_ref_known(v_x_1151_, 2);
+v___x_1213_ = lean_apply_2(v_h__13_1164_, v_l_1211_, v_p_1212_);
+return v___x_1213_;
+}
+case 13:
+{
+lean_object* v_l_1214_; lean_object* v_p_1215_; lean_object* v___x_1216_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_l_1214_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_l_1214_);
+v_p_1215_ = lean_ctor_get(v_x_1151_, 1);
+lean_inc(v_p_1215_);
+lean_dec_ref_known(v_x_1151_, 2);
+v___x_1216_ = lean_apply_2(v_h__14_1165_, v_l_1214_, v_p_1215_);
+return v___x_1216_;
+}
+case 14:
+{
+lean_object* v_p_1217_; lean_object* v___x_1218_; 
+lean_dec(v_h__16_1167_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v_p_1217_ = lean_ctor_get(v_x_1151_, 0);
+lean_inc(v_p_1217_);
+lean_dec_ref_known(v_x_1151_, 1);
+v___x_1218_ = lean_apply_1(v_h__15_1166_, v_p_1217_);
+return v___x_1218_;
+}
+default: 
+{
+lean_object* v___x_1219_; 
+lean_dec(v_h__15_1166_);
+lean_dec(v_h__14_1165_);
+lean_dec(v_h__13_1164_);
+lean_dec(v_h__12_1163_);
+lean_dec(v_h__11_1162_);
+lean_dec(v_h__10_1161_);
+lean_dec(v_h__9_1160_);
+lean_dec(v_h__8_1159_);
+lean_dec(v_h__7_1158_);
+lean_dec(v_h__6_1157_);
+lean_dec(v_h__5_1156_);
+lean_dec(v_h__4_1155_);
+lean_dec(v_h__3_1154_);
+lean_dec(v_h__2_1153_);
+lean_dec(v_h__1_1152_);
+v___x_1219_ = lean_apply_16(v_h__16_1167_, v_x_1151_, lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0));
+return v___x_1219_;
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoR_match__1_splitter___redArg___boxed(lean_object** _args){
+lean_object* v_x_1220_ = _args[0];
+lean_object* v_h__1_1221_ = _args[1];
+lean_object* v_h__2_1222_ = _args[2];
+lean_object* v_h__3_1223_ = _args[3];
+lean_object* v_h__4_1224_ = _args[4];
+lean_object* v_h__5_1225_ = _args[5];
+lean_object* v_h__6_1226_ = _args[6];
+lean_object* v_h__7_1227_ = _args[7];
+lean_object* v_h__8_1228_ = _args[8];
+lean_object* v_h__9_1229_ = _args[9];
+lean_object* v_h__10_1230_ = _args[10];
+lean_object* v_h__11_1231_ = _args[11];
+lean_object* v_h__12_1232_ = _args[12];
+lean_object* v_h__13_1233_ = _args[13];
+lean_object* v_h__14_1234_ = _args[14];
+lean_object* v_h__15_1235_ = _args[15];
+lean_object* v_h__16_1236_ = _args[16];
+_start:
+{
+lean_object* v_res_1237_; 
+v_res_1237_ = lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoR_match__1_splitter___redArg(v_x_1220_, v_h__1_1221_, v_h__2_1222_, v_h__3_1223_, v_h__4_1224_, v_h__5_1225_, v_h__6_1226_, v_h__7_1227_, v_h__8_1228_, v_h__9_1229_, v_h__10_1230_, v_h__11_1231_, v_h__12_1232_, v_h__13_1233_, v_h__14_1234_, v_h__15_1235_, v_h__16_1236_);
+return v_res_1237_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoR_match__1_splitter(lean_object* v_c_1238_, lean_object* v_motive_1239_, lean_object* v_x_1240_, lean_object* v_h__1_1241_, lean_object* v_h__2_1242_, lean_object* v_h__3_1243_, lean_object* v_h__4_1244_, lean_object* v_h__5_1245_, lean_object* v_h__6_1246_, lean_object* v_h__7_1247_, lean_object* v_h__8_1248_, lean_object* v_h__9_1249_, lean_object* v_h__10_1250_, lean_object* v_h__11_1251_, lean_object* v_h__12_1252_, lean_object* v_h__13_1253_, lean_object* v_h__14_1254_, lean_object* v_h__15_1255_, lean_object* v_h__16_1256_){
+_start:
+{
+switch(lean_obj_tag(v_x_1240_))
+{
+case 0:
+{
+lean_object* v_l_1257_; lean_object* v_p_1258_; lean_object* v___x_1259_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+v_l_1257_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1257_);
+v_p_1258_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_p_1258_);
+lean_dec_ref_known(v_x_1240_, 2);
+v___x_1259_ = lean_apply_2(v_h__1_1241_, v_l_1257_, v_p_1258_);
+return v___x_1259_;
+}
+case 1:
+{
+lean_object* v_l_1260_; lean_object* v_p_1261_; lean_object* v___x_1262_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__1_1241_);
+v_l_1260_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1260_);
+v_p_1261_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_p_1261_);
+lean_dec_ref_known(v_x_1240_, 2);
+v___x_1262_ = lean_apply_2(v_h__2_1242_, v_l_1260_, v_p_1261_);
+return v___x_1262_;
+}
+case 2:
+{
+lean_object* v_l_1263_; lean_object* v_p_1264_; lean_object* v___x_1265_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_l_1263_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1263_);
+v_p_1264_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_p_1264_);
+lean_dec_ref_known(v_x_1240_, 2);
+v___x_1265_ = lean_apply_2(v_h__3_1243_, v_l_1263_, v_p_1264_);
+return v___x_1265_;
+}
+case 3:
+{
+lean_object* v_l_1266_; lean_object* v_h_1267_; lean_object* v_p_1268_; lean_object* v___x_1269_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_l_1266_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1266_);
+v_h_1267_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_h_1267_);
+v_p_1268_ = lean_ctor_get(v_x_1240_, 2);
+lean_inc(v_p_1268_);
+lean_dec_ref_known(v_x_1240_, 3);
+v___x_1269_ = lean_apply_3(v_h__4_1244_, v_l_1266_, v_h_1267_, v_p_1268_);
+return v___x_1269_;
+}
+case 4:
+{
+lean_object* v_l_1270_; lean_object* v_h_1271_; lean_object* v_p_1272_; lean_object* v___x_1273_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_l_1270_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1270_);
+v_h_1271_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_h_1271_);
+v_p_1272_ = lean_ctor_get(v_x_1240_, 2);
+lean_inc(v_p_1272_);
+lean_dec_ref_known(v_x_1240_, 3);
+v___x_1273_ = lean_apply_3(v_h__5_1245_, v_l_1270_, v_h_1271_, v_p_1272_);
+return v___x_1273_;
+}
+case 5:
+{
+lean_object* v_l_1274_; lean_object* v_h_1275_; lean_object* v_p_1276_; lean_object* v___x_1277_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_l_1274_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1274_);
+v_h_1275_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_h_1275_);
+v_p_1276_ = lean_ctor_get(v_x_1240_, 2);
+lean_inc(v_p_1276_);
+lean_dec_ref_known(v_x_1240_, 3);
+v___x_1277_ = lean_apply_3(v_h__6_1246_, v_l_1274_, v_h_1275_, v_p_1276_);
+return v___x_1277_;
+}
+case 6:
+{
+lean_object* v_l_1278_; lean_object* v_h_1279_; lean_object* v_p_1280_; lean_object* v_r_1281_; lean_object* v___x_1282_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_l_1278_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1278_);
+v_h_1279_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_h_1279_);
+v_p_1280_ = lean_ctor_get(v_x_1240_, 2);
+lean_inc(v_p_1280_);
+v_r_1281_ = lean_ctor_get(v_x_1240_, 3);
+lean_inc(v_r_1281_);
+lean_dec_ref_known(v_x_1240_, 4);
+v___x_1282_ = lean_apply_4(v_h__7_1247_, v_l_1278_, v_h_1279_, v_p_1280_, v_r_1281_);
+return v___x_1282_;
+}
+case 7:
+{
+lean_object* v_l_1283_; lean_object* v_h_1284_; lean_object* v_p_1285_; lean_object* v___x_1286_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_l_1283_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1283_);
+v_h_1284_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_h_1284_);
+v_p_1285_ = lean_ctor_get(v_x_1240_, 2);
+lean_inc(v_p_1285_);
+lean_dec_ref_known(v_x_1240_, 3);
+v___x_1286_ = lean_apply_3(v_h__8_1248_, v_l_1283_, v_h_1284_, v_p_1285_);
+return v___x_1286_;
+}
+case 8:
+{
+lean_object* v_l_1287_; lean_object* v_h_1288_; lean_object* v_p_1289_; lean_object* v___x_1290_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_l_1287_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1287_);
+v_h_1288_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_h_1288_);
+v_p_1289_ = lean_ctor_get(v_x_1240_, 2);
+lean_inc(v_p_1289_);
+lean_dec_ref_known(v_x_1240_, 3);
+v___x_1290_ = lean_apply_3(v_h__9_1249_, v_l_1287_, v_h_1288_, v_p_1289_);
+return v___x_1290_;
+}
+case 9:
+{
+lean_object* v_l_1291_; lean_object* v_p_1292_; lean_object* v___x_1293_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_l_1291_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1291_);
+v_p_1292_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_p_1292_);
+lean_dec_ref_known(v_x_1240_, 2);
+v___x_1293_ = lean_apply_2(v_h__10_1250_, v_l_1291_, v_p_1292_);
+return v___x_1293_;
+}
+case 10:
+{
+lean_object* v_l_1294_; lean_object* v_p_1295_; lean_object* v___x_1296_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_l_1294_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1294_);
+v_p_1295_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_p_1295_);
+lean_dec_ref_known(v_x_1240_, 2);
+v___x_1296_ = lean_apply_2(v_h__11_1251_, v_l_1294_, v_p_1295_);
+return v___x_1296_;
+}
+case 11:
+{
+lean_object* v_l_1297_; lean_object* v_p_1298_; lean_object* v___x_1299_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_l_1297_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1297_);
+v_p_1298_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_p_1298_);
+lean_dec_ref_known(v_x_1240_, 2);
+v___x_1299_ = lean_apply_2(v_h__12_1252_, v_l_1297_, v_p_1298_);
+return v___x_1299_;
+}
+case 12:
+{
+lean_object* v_l_1300_; lean_object* v_p_1301_; lean_object* v___x_1302_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_l_1300_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1300_);
+v_p_1301_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_p_1301_);
+lean_dec_ref_known(v_x_1240_, 2);
+v___x_1302_ = lean_apply_2(v_h__13_1253_, v_l_1300_, v_p_1301_);
+return v___x_1302_;
+}
+case 13:
+{
+lean_object* v_l_1303_; lean_object* v_p_1304_; lean_object* v___x_1305_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_l_1303_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_l_1303_);
+v_p_1304_ = lean_ctor_get(v_x_1240_, 1);
+lean_inc(v_p_1304_);
+lean_dec_ref_known(v_x_1240_, 2);
+v___x_1305_ = lean_apply_2(v_h__14_1254_, v_l_1303_, v_p_1304_);
+return v___x_1305_;
+}
+case 14:
+{
+lean_object* v_p_1306_; lean_object* v___x_1307_; 
+lean_dec(v_h__16_1256_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v_p_1306_ = lean_ctor_get(v_x_1240_, 0);
+lean_inc(v_p_1306_);
+lean_dec_ref_known(v_x_1240_, 1);
+v___x_1307_ = lean_apply_1(v_h__15_1255_, v_p_1306_);
+return v___x_1307_;
+}
+default: 
+{
+lean_object* v___x_1308_; 
+lean_dec(v_h__15_1255_);
+lean_dec(v_h__14_1254_);
+lean_dec(v_h__13_1253_);
+lean_dec(v_h__12_1252_);
+lean_dec(v_h__11_1251_);
+lean_dec(v_h__10_1250_);
+lean_dec(v_h__9_1249_);
+lean_dec(v_h__8_1248_);
+lean_dec(v_h__7_1247_);
+lean_dec(v_h__6_1246_);
+lean_dec(v_h__5_1245_);
+lean_dec(v_h__4_1244_);
+lean_dec(v_h__3_1243_);
+lean_dec(v_h__2_1242_);
+lean_dec(v_h__1_1241_);
+v___x_1308_ = lean_apply_16(v_h__16_1256_, v_x_1240_, lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0));
+return v___x_1308_;
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoR_match__1_splitter___boxed(lean_object** _args){
+lean_object* v_c_1309_ = _args[0];
+lean_object* v_motive_1310_ = _args[1];
+lean_object* v_x_1311_ = _args[2];
+lean_object* v_h__1_1312_ = _args[3];
+lean_object* v_h__2_1313_ = _args[4];
+lean_object* v_h__3_1314_ = _args[5];
+lean_object* v_h__4_1315_ = _args[6];
+lean_object* v_h__5_1316_ = _args[7];
+lean_object* v_h__6_1317_ = _args[8];
+lean_object* v_h__7_1318_ = _args[9];
+lean_object* v_h__8_1319_ = _args[10];
+lean_object* v_h__9_1320_ = _args[11];
+lean_object* v_h__10_1321_ = _args[12];
+lean_object* v_h__11_1322_ = _args[13];
+lean_object* v_h__12_1323_ = _args[14];
+lean_object* v_h__13_1324_ = _args[15];
+lean_object* v_h__14_1325_ = _args[16];
+lean_object* v_h__15_1326_ = _args[17];
+lean_object* v_h__16_1327_ = _args[18];
+_start:
+{
+lean_object* v_res_1328_; 
+v_res_1328_ = lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoR_match__1_splitter(v_c_1309_, v_motive_1310_, v_x_1311_, v_h__1_1312_, v_h__2_1313_, v_h__3_1314_, v_h__4_1315_, v_h__5_1316_, v_h__6_1317_, v_h__7_1318_, v_h__8_1319_, v_h__9_1320_, v_h__10_1321_, v_h__11_1322_, v_h__12_1323_, v_h__13_1324_, v_h__14_1325_, v_h__15_1326_, v_h__16_1327_);
+lean_dec_ref(v_c_1309_);
+return v_res_1328_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoRv_match__1_splitter___redArg(lean_object* v_x_1329_, lean_object* v_h__1_1330_, lean_object* v_h__2_1331_){
+_start:
+{
+if (lean_obj_tag(v_x_1329_) == 1)
+{
+lean_object* v_o_1332_; lean_object* v___x_1333_; 
+lean_dec(v_h__2_1331_);
+v_o_1332_ = lean_ctor_get(v_x_1329_, 0);
+lean_inc(v_o_1332_);
+lean_dec_ref_known(v_x_1329_, 1);
+v___x_1333_ = lean_apply_1(v_h__1_1330_, v_o_1332_);
+return v___x_1333_;
+}
+else
+{
+lean_object* v___x_1334_; 
+lean_dec(v_h__1_1330_);
+v___x_1334_ = lean_apply_2(v_h__2_1331_, v_x_1329_, lean_box(0));
+return v___x_1334_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoRv_match__1_splitter(lean_object* v_c_1335_, lean_object* v_motive_1336_, lean_object* v_x_1337_, lean_object* v_h__1_1338_, lean_object* v_h__2_1339_){
+_start:
+{
+if (lean_obj_tag(v_x_1337_) == 1)
+{
+lean_object* v_o_1340_; lean_object* v___x_1341_; 
+lean_dec(v_h__2_1339_);
+v_o_1340_ = lean_ctor_get(v_x_1337_, 0);
+lean_inc(v_o_1340_);
+lean_dec_ref_known(v_x_1337_, 1);
+v___x_1341_ = lean_apply_1(v_h__1_1338_, v_o_1340_);
+return v___x_1341_;
+}
+else
+{
+lean_object* v___x_1342_; 
+lean_dec(v_h__1_1338_);
+v___x_1342_ = lean_apply_2(v_h__2_1339_, v_x_1337_, lean_box(0));
+return v___x_1342_;
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoRv_match__1_splitter___boxed(lean_object* v_c_1343_, lean_object* v_motive_1344_, lean_object* v_x_1345_, lean_object* v_h__1_1346_, lean_object* v_h__2_1347_){
+_start:
+{
+lean_object* v_res_1348_; 
+v_res_1348_ = lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoRv_match__1_splitter(v_c_1343_, v_motive_1344_, v_x_1345_, v_h__1_1346_, v_h__2_1347_);
+lean_dec_ref(v_c_1343_);
+return v_res_1348_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoQ_match__1_splitter___redArg(lean_object* v_x_1349_, lean_object* v_h__1_1350_, lean_object* v_h__2_1351_, lean_object* v_h__3_1352_, lean_object* v_h__4_1353_, lean_object* v_h__5_1354_, lean_object* v_h__6_1355_, lean_object* v_h__7_1356_, lean_object* v_h__8_1357_){
+_start:
+{
+switch(lean_obj_tag(v_x_1349_))
+{
+case 3:
+{
+lean_object* v_l_1358_; lean_object* v_h_1359_; lean_object* v_p_1360_; lean_object* v___x_1361_; 
+lean_dec(v_h__8_1357_);
+lean_dec(v_h__7_1356_);
+lean_dec(v_h__6_1355_);
+lean_dec(v_h__5_1354_);
+lean_dec(v_h__4_1353_);
+lean_dec(v_h__3_1352_);
+lean_dec(v_h__2_1351_);
+v_l_1358_ = lean_ctor_get(v_x_1349_, 0);
+lean_inc(v_l_1358_);
+v_h_1359_ = lean_ctor_get(v_x_1349_, 1);
+lean_inc(v_h_1359_);
+v_p_1360_ = lean_ctor_get(v_x_1349_, 2);
+lean_inc(v_p_1360_);
+lean_dec_ref_known(v_x_1349_, 3);
+v___x_1361_ = lean_apply_3(v_h__1_1350_, v_l_1358_, v_h_1359_, v_p_1360_);
+return v___x_1361_;
+}
+case 6:
+{
+lean_object* v_l_1362_; lean_object* v_h_1363_; lean_object* v_p_1364_; lean_object* v_r_1365_; lean_object* v___x_1366_; 
+lean_dec(v_h__8_1357_);
+lean_dec(v_h__7_1356_);
+lean_dec(v_h__6_1355_);
+lean_dec(v_h__5_1354_);
+lean_dec(v_h__4_1353_);
+lean_dec(v_h__3_1352_);
+lean_dec(v_h__1_1350_);
+v_l_1362_ = lean_ctor_get(v_x_1349_, 0);
+lean_inc(v_l_1362_);
+v_h_1363_ = lean_ctor_get(v_x_1349_, 1);
+lean_inc(v_h_1363_);
+v_p_1364_ = lean_ctor_get(v_x_1349_, 2);
+lean_inc(v_p_1364_);
+v_r_1365_ = lean_ctor_get(v_x_1349_, 3);
+lean_inc(v_r_1365_);
+lean_dec_ref_known(v_x_1349_, 4);
+v___x_1366_ = lean_apply_4(v_h__2_1351_, v_l_1362_, v_h_1363_, v_p_1364_, v_r_1365_);
+return v___x_1366_;
+}
+case 27:
+{
+lean_object* v_l_1367_; lean_object* v_h_1368_; lean_object* v_p_1369_; lean_object* v___x_1370_; 
+lean_dec(v_h__8_1357_);
+lean_dec(v_h__7_1356_);
+lean_dec(v_h__6_1355_);
+lean_dec(v_h__5_1354_);
+lean_dec(v_h__4_1353_);
+lean_dec(v_h__2_1351_);
+lean_dec(v_h__1_1350_);
+v_l_1367_ = lean_ctor_get(v_x_1349_, 0);
+lean_inc(v_l_1367_);
+v_h_1368_ = lean_ctor_get(v_x_1349_, 1);
+lean_inc(v_h_1368_);
+v_p_1369_ = lean_ctor_get(v_x_1349_, 2);
+lean_inc(v_p_1369_);
+lean_dec_ref_known(v_x_1349_, 3);
+v___x_1370_ = lean_apply_3(v_h__3_1352_, v_l_1367_, v_h_1368_, v_p_1369_);
+return v___x_1370_;
+}
+case 28:
+{
+lean_object* v_l_1371_; lean_object* v_h_1372_; lean_object* v_p_1373_; lean_object* v___x_1374_; 
+lean_dec(v_h__8_1357_);
+lean_dec(v_h__7_1356_);
+lean_dec(v_h__6_1355_);
+lean_dec(v_h__5_1354_);
+lean_dec(v_h__3_1352_);
+lean_dec(v_h__2_1351_);
+lean_dec(v_h__1_1350_);
+v_l_1371_ = lean_ctor_get(v_x_1349_, 0);
+lean_inc(v_l_1371_);
+v_h_1372_ = lean_ctor_get(v_x_1349_, 1);
+lean_inc(v_h_1372_);
+v_p_1373_ = lean_ctor_get(v_x_1349_, 2);
+lean_inc(v_p_1373_);
+lean_dec_ref_known(v_x_1349_, 3);
+v___x_1374_ = lean_apply_3(v_h__4_1353_, v_l_1371_, v_h_1372_, v_p_1373_);
+return v___x_1374_;
+}
+case 29:
+{
+lean_object* v_l_1375_; lean_object* v_h_1376_; lean_object* v_p_1377_; lean_object* v___x_1378_; 
+lean_dec(v_h__8_1357_);
+lean_dec(v_h__7_1356_);
+lean_dec(v_h__6_1355_);
+lean_dec(v_h__4_1353_);
+lean_dec(v_h__3_1352_);
+lean_dec(v_h__2_1351_);
+lean_dec(v_h__1_1350_);
+v_l_1375_ = lean_ctor_get(v_x_1349_, 0);
+lean_inc(v_l_1375_);
+v_h_1376_ = lean_ctor_get(v_x_1349_, 1);
+lean_inc(v_h_1376_);
+v_p_1377_ = lean_ctor_get(v_x_1349_, 2);
+lean_inc(v_p_1377_);
+lean_dec_ref_known(v_x_1349_, 3);
+v___x_1378_ = lean_apply_3(v_h__5_1354_, v_l_1375_, v_h_1376_, v_p_1377_);
+return v___x_1378_;
+}
+case 30:
+{
+lean_object* v_l_1379_; lean_object* v_h_1380_; lean_object* v_p_1381_; lean_object* v___x_1382_; 
+lean_dec(v_h__8_1357_);
+lean_dec(v_h__7_1356_);
+lean_dec(v_h__5_1354_);
+lean_dec(v_h__4_1353_);
+lean_dec(v_h__3_1352_);
+lean_dec(v_h__2_1351_);
+lean_dec(v_h__1_1350_);
+v_l_1379_ = lean_ctor_get(v_x_1349_, 0);
+lean_inc(v_l_1379_);
+v_h_1380_ = lean_ctor_get(v_x_1349_, 1);
+lean_inc(v_h_1380_);
+v_p_1381_ = lean_ctor_get(v_x_1349_, 2);
+lean_inc(v_p_1381_);
+lean_dec_ref_known(v_x_1349_, 3);
+v___x_1382_ = lean_apply_3(v_h__6_1355_, v_l_1379_, v_h_1380_, v_p_1381_);
+return v___x_1382_;
+}
+case 25:
+{
+lean_object* v_l_1383_; lean_object* v_h_1384_; lean_object* v_p_1385_; lean_object* v_r_1386_; lean_object* v___x_1387_; 
+lean_dec(v_h__8_1357_);
+lean_dec(v_h__6_1355_);
+lean_dec(v_h__5_1354_);
+lean_dec(v_h__4_1353_);
+lean_dec(v_h__3_1352_);
+lean_dec(v_h__2_1351_);
+lean_dec(v_h__1_1350_);
+v_l_1383_ = lean_ctor_get(v_x_1349_, 0);
+lean_inc(v_l_1383_);
+v_h_1384_ = lean_ctor_get(v_x_1349_, 1);
+lean_inc(v_h_1384_);
+v_p_1385_ = lean_ctor_get(v_x_1349_, 2);
+lean_inc(v_p_1385_);
+v_r_1386_ = lean_ctor_get(v_x_1349_, 3);
+lean_inc(v_r_1386_);
+lean_dec_ref_known(v_x_1349_, 4);
+v___x_1387_ = lean_apply_4(v_h__7_1356_, v_l_1383_, v_h_1384_, v_p_1385_, v_r_1386_);
+return v___x_1387_;
+}
+default: 
+{
+lean_object* v___x_1388_; 
+lean_dec(v_h__7_1356_);
+lean_dec(v_h__6_1355_);
+lean_dec(v_h__5_1354_);
+lean_dec(v_h__4_1353_);
+lean_dec(v_h__3_1352_);
+lean_dec(v_h__2_1351_);
+lean_dec(v_h__1_1350_);
+v___x_1388_ = lean_apply_8(v_h__8_1357_, v_x_1349_, lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0));
+return v___x_1388_;
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoQ_match__1_splitter(lean_object* v_c_1389_, lean_object* v_motive_1390_, lean_object* v_x_1391_, lean_object* v_h__1_1392_, lean_object* v_h__2_1393_, lean_object* v_h__3_1394_, lean_object* v_h__4_1395_, lean_object* v_h__5_1396_, lean_object* v_h__6_1397_, lean_object* v_h__7_1398_, lean_object* v_h__8_1399_){
+_start:
+{
+switch(lean_obj_tag(v_x_1391_))
+{
+case 3:
+{
+lean_object* v_l_1400_; lean_object* v_h_1401_; lean_object* v_p_1402_; lean_object* v___x_1403_; 
+lean_dec(v_h__8_1399_);
+lean_dec(v_h__7_1398_);
+lean_dec(v_h__6_1397_);
+lean_dec(v_h__5_1396_);
+lean_dec(v_h__4_1395_);
+lean_dec(v_h__3_1394_);
+lean_dec(v_h__2_1393_);
+v_l_1400_ = lean_ctor_get(v_x_1391_, 0);
+lean_inc(v_l_1400_);
+v_h_1401_ = lean_ctor_get(v_x_1391_, 1);
+lean_inc(v_h_1401_);
+v_p_1402_ = lean_ctor_get(v_x_1391_, 2);
+lean_inc(v_p_1402_);
+lean_dec_ref_known(v_x_1391_, 3);
+v___x_1403_ = lean_apply_3(v_h__1_1392_, v_l_1400_, v_h_1401_, v_p_1402_);
+return v___x_1403_;
+}
+case 6:
+{
+lean_object* v_l_1404_; lean_object* v_h_1405_; lean_object* v_p_1406_; lean_object* v_r_1407_; lean_object* v___x_1408_; 
+lean_dec(v_h__8_1399_);
+lean_dec(v_h__7_1398_);
+lean_dec(v_h__6_1397_);
+lean_dec(v_h__5_1396_);
+lean_dec(v_h__4_1395_);
+lean_dec(v_h__3_1394_);
+lean_dec(v_h__1_1392_);
+v_l_1404_ = lean_ctor_get(v_x_1391_, 0);
+lean_inc(v_l_1404_);
+v_h_1405_ = lean_ctor_get(v_x_1391_, 1);
+lean_inc(v_h_1405_);
+v_p_1406_ = lean_ctor_get(v_x_1391_, 2);
+lean_inc(v_p_1406_);
+v_r_1407_ = lean_ctor_get(v_x_1391_, 3);
+lean_inc(v_r_1407_);
+lean_dec_ref_known(v_x_1391_, 4);
+v___x_1408_ = lean_apply_4(v_h__2_1393_, v_l_1404_, v_h_1405_, v_p_1406_, v_r_1407_);
+return v___x_1408_;
+}
+case 27:
+{
+lean_object* v_l_1409_; lean_object* v_h_1410_; lean_object* v_p_1411_; lean_object* v___x_1412_; 
+lean_dec(v_h__8_1399_);
+lean_dec(v_h__7_1398_);
+lean_dec(v_h__6_1397_);
+lean_dec(v_h__5_1396_);
+lean_dec(v_h__4_1395_);
+lean_dec(v_h__2_1393_);
+lean_dec(v_h__1_1392_);
+v_l_1409_ = lean_ctor_get(v_x_1391_, 0);
+lean_inc(v_l_1409_);
+v_h_1410_ = lean_ctor_get(v_x_1391_, 1);
+lean_inc(v_h_1410_);
+v_p_1411_ = lean_ctor_get(v_x_1391_, 2);
+lean_inc(v_p_1411_);
+lean_dec_ref_known(v_x_1391_, 3);
+v___x_1412_ = lean_apply_3(v_h__3_1394_, v_l_1409_, v_h_1410_, v_p_1411_);
+return v___x_1412_;
+}
+case 28:
+{
+lean_object* v_l_1413_; lean_object* v_h_1414_; lean_object* v_p_1415_; lean_object* v___x_1416_; 
+lean_dec(v_h__8_1399_);
+lean_dec(v_h__7_1398_);
+lean_dec(v_h__6_1397_);
+lean_dec(v_h__5_1396_);
+lean_dec(v_h__3_1394_);
+lean_dec(v_h__2_1393_);
+lean_dec(v_h__1_1392_);
+v_l_1413_ = lean_ctor_get(v_x_1391_, 0);
+lean_inc(v_l_1413_);
+v_h_1414_ = lean_ctor_get(v_x_1391_, 1);
+lean_inc(v_h_1414_);
+v_p_1415_ = lean_ctor_get(v_x_1391_, 2);
+lean_inc(v_p_1415_);
+lean_dec_ref_known(v_x_1391_, 3);
+v___x_1416_ = lean_apply_3(v_h__4_1395_, v_l_1413_, v_h_1414_, v_p_1415_);
+return v___x_1416_;
+}
+case 29:
+{
+lean_object* v_l_1417_; lean_object* v_h_1418_; lean_object* v_p_1419_; lean_object* v___x_1420_; 
+lean_dec(v_h__8_1399_);
+lean_dec(v_h__7_1398_);
+lean_dec(v_h__6_1397_);
+lean_dec(v_h__4_1395_);
+lean_dec(v_h__3_1394_);
+lean_dec(v_h__2_1393_);
+lean_dec(v_h__1_1392_);
+v_l_1417_ = lean_ctor_get(v_x_1391_, 0);
+lean_inc(v_l_1417_);
+v_h_1418_ = lean_ctor_get(v_x_1391_, 1);
+lean_inc(v_h_1418_);
+v_p_1419_ = lean_ctor_get(v_x_1391_, 2);
+lean_inc(v_p_1419_);
+lean_dec_ref_known(v_x_1391_, 3);
+v___x_1420_ = lean_apply_3(v_h__5_1396_, v_l_1417_, v_h_1418_, v_p_1419_);
+return v___x_1420_;
+}
+case 30:
+{
+lean_object* v_l_1421_; lean_object* v_h_1422_; lean_object* v_p_1423_; lean_object* v___x_1424_; 
+lean_dec(v_h__8_1399_);
+lean_dec(v_h__7_1398_);
+lean_dec(v_h__5_1396_);
+lean_dec(v_h__4_1395_);
+lean_dec(v_h__3_1394_);
+lean_dec(v_h__2_1393_);
+lean_dec(v_h__1_1392_);
+v_l_1421_ = lean_ctor_get(v_x_1391_, 0);
+lean_inc(v_l_1421_);
+v_h_1422_ = lean_ctor_get(v_x_1391_, 1);
+lean_inc(v_h_1422_);
+v_p_1423_ = lean_ctor_get(v_x_1391_, 2);
+lean_inc(v_p_1423_);
+lean_dec_ref_known(v_x_1391_, 3);
+v___x_1424_ = lean_apply_3(v_h__6_1397_, v_l_1421_, v_h_1422_, v_p_1423_);
+return v___x_1424_;
+}
+case 25:
+{
+lean_object* v_l_1425_; lean_object* v_h_1426_; lean_object* v_p_1427_; lean_object* v_r_1428_; lean_object* v___x_1429_; 
+lean_dec(v_h__8_1399_);
+lean_dec(v_h__6_1397_);
+lean_dec(v_h__5_1396_);
+lean_dec(v_h__4_1395_);
+lean_dec(v_h__3_1394_);
+lean_dec(v_h__2_1393_);
+lean_dec(v_h__1_1392_);
+v_l_1425_ = lean_ctor_get(v_x_1391_, 0);
+lean_inc(v_l_1425_);
+v_h_1426_ = lean_ctor_get(v_x_1391_, 1);
+lean_inc(v_h_1426_);
+v_p_1427_ = lean_ctor_get(v_x_1391_, 2);
+lean_inc(v_p_1427_);
+v_r_1428_ = lean_ctor_get(v_x_1391_, 3);
+lean_inc(v_r_1428_);
+lean_dec_ref_known(v_x_1391_, 4);
+v___x_1429_ = lean_apply_4(v_h__7_1398_, v_l_1425_, v_h_1426_, v_p_1427_, v_r_1428_);
+return v___x_1429_;
+}
+default: 
+{
+lean_object* v___x_1430_; 
+lean_dec(v_h__7_1398_);
+lean_dec(v_h__6_1397_);
+lean_dec(v_h__5_1396_);
+lean_dec(v_h__4_1395_);
+lean_dec(v_h__3_1394_);
+lean_dec(v_h__2_1393_);
+lean_dec(v_h__1_1392_);
+v___x_1430_ = lean_apply_8(v_h__8_1399_, v_x_1391_, lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0), lean_box(0));
+return v___x_1430_;
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoQ_match__1_splitter___boxed(lean_object* v_c_1431_, lean_object* v_motive_1432_, lean_object* v_x_1433_, lean_object* v_h__1_1434_, lean_object* v_h__2_1435_, lean_object* v_h__3_1436_, lean_object* v_h__4_1437_, lean_object* v_h__5_1438_, lean_object* v_h__6_1439_, lean_object* v_h__7_1440_, lean_object* v_h__8_1441_){
+_start:
+{
+lean_object* v_res_1442_; 
+v_res_1442_ = lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_rhoQ_match__1_splitter(v_c_1431_, v_motive_1432_, v_x_1433_, v_h__1_1434_, v_h__2_1435_, v_h__3_1436_, v_h__4_1437_, v_h__5_1438_, v_h__6_1439_, v_h__7_1440_, v_h__8_1441_);
+lean_dec_ref(v_c_1431_);
+return v_res_1442_;
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tfNet_match__1_splitter___redArg(lean_object* v_x_1443_, lean_object* v_h__1_1444_, lean_object* v_h__2_1445_, lean_object* v_h__3_1446_){
+_start:
+{
+switch(lean_obj_tag(v_x_1443_))
+{
+case 0:
+{
+lean_object* v_a_1447_; lean_object* v___x_1448_; 
+lean_dec(v_h__3_1446_);
+lean_dec(v_h__2_1445_);
+v_a_1447_ = lean_ctor_get(v_x_1443_, 0);
+lean_inc(v_a_1447_);
+lean_dec_ref_known(v_x_1443_, 1);
+v___x_1448_ = lean_apply_1(v_h__1_1444_, v_a_1447_);
+return v___x_1448_;
+}
+case 1:
+{
+lean_object* v_o_1449_; lean_object* v___x_1450_; 
+lean_dec(v_h__3_1446_);
+lean_dec(v_h__1_1444_);
+v_o_1449_ = lean_ctor_get(v_x_1443_, 0);
+lean_inc(v_o_1449_);
+lean_dec_ref_known(v_x_1443_, 1);
+v___x_1450_ = lean_apply_1(v_h__2_1445_, v_o_1449_);
+return v___x_1450_;
+}
+default: 
+{
+lean_object* v___x_1451_; 
+lean_dec(v_h__2_1445_);
+lean_dec(v_h__1_1444_);
+v___x_1451_ = lean_apply_3(v_h__3_1446_, v_x_1443_, lean_box(0), lean_box(0));
+return v___x_1451_;
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tfNet_match__1_splitter(lean_object* v_c_1452_, lean_object* v_motive_1453_, lean_object* v_x_1454_, lean_object* v_h__1_1455_, lean_object* v_h__2_1456_, lean_object* v_h__3_1457_){
+_start:
+{
+switch(lean_obj_tag(v_x_1454_))
+{
+case 0:
+{
+lean_object* v_a_1458_; lean_object* v___x_1459_; 
+lean_dec(v_h__3_1457_);
+lean_dec(v_h__2_1456_);
+v_a_1458_ = lean_ctor_get(v_x_1454_, 0);
+lean_inc(v_a_1458_);
+lean_dec_ref_known(v_x_1454_, 1);
+v___x_1459_ = lean_apply_1(v_h__1_1455_, v_a_1458_);
+return v___x_1459_;
+}
+case 1:
+{
+lean_object* v_o_1460_; lean_object* v___x_1461_; 
+lean_dec(v_h__3_1457_);
+lean_dec(v_h__1_1455_);
+v_o_1460_ = lean_ctor_get(v_x_1454_, 0);
+lean_inc(v_o_1460_);
+lean_dec_ref_known(v_x_1454_, 1);
+v___x_1461_ = lean_apply_1(v_h__2_1456_, v_o_1460_);
+return v___x_1461_;
+}
+default: 
+{
+lean_object* v___x_1462_; 
+lean_dec(v_h__2_1456_);
+lean_dec(v_h__1_1455_);
+v___x_1462_ = lean_apply_3(v_h__3_1457_, v_x_1454_, lean_box(0), lean_box(0));
+return v___x_1462_;
+}
+}
+}
+}
+LEAN_EXPORT lean_object* lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tfNet_match__1_splitter___boxed(lean_object* v_c_1463_, lean_object* v_motive_1464_, lean_object* v_x_1465_, lean_object* v_h__1_1466_, lean_object* v_h__2_1467_, lean_object* v_h__3_1468_){
+_start:
+{
+lean_object* v_res_1469_; 
+v_res_1469_ = lp_TensorEngine___private_TensorEngine_Proofs_Transformer_QK_0__TensorEngine_Programs_Transformer_tfNet_match__1_splitter(v_c_1463_, v_motive_1464_, v_x_1465_, v_h__1_1466_, v_h__2_1467_, v_h__3_1468_);
+lean_dec_ref(v_c_1463_);
+return v_res_1469_;
+}
+}
+lean_object* initialize_Init(uint8_t builtin);
+lean_object* initialize_Init(uint8_t builtin);
+lean_object* initialize_TensorEngine_TensorEngine_Proofs_AdamNet_Parity(uint8_t builtin);
+lean_object* initialize_TensorEngine_TensorEngine_Proofs_Transformer_Spec(uint8_t builtin);
+lean_object* initialize_TensorEngine_TensorEngine_Proofs_AttentionLimit_Limit(uint8_t builtin);
+void lean_initialize();
+static bool _G_initialized = false;
+LEAN_EXPORT lean_object* initialize_TensorEngine_TensorEngine_Proofs_Transformer_QK(uint8_t builtin) {
+lean_object * res;
+if (_G_initialized) return lean_io_result_mk_ok(lean_box(0));
+_G_initialized = true;
+lean_initialize();
+res = initialize_Init(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_Init(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_TensorEngine_TensorEngine_Proofs_AdamNet_Parity(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_TensorEngine_TensorEngine_Proofs_Transformer_Spec(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+res = initialize_TensorEngine_TensorEngine_Proofs_AttentionLimit_Limit(builtin);
+if (lean_io_result_is_error(res)) return res;
+lean_dec_ref(res);
+return lean_io_result_mk_ok(lean_box(0));
+}
+#ifdef __cplusplus
+}
+#endif

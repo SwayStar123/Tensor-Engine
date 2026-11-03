@@ -1,0 +1,55 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["79c228354b0e6f4e.olean"],
+  "m": false,
+  "i": "60f74d1b33611a78.ilean",
+  "c": "c16c430260ebf78d.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/TrainedDeep/Ray.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/TrainedDeep/Ray.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/TrainedDeep/Ray.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/TrainedDeep/Ray.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/TrainedDeep/Ray.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/TrainedDeep/Ray.lean:31:26: Variable name `N` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _N\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/TrainedDeep/Ray.lean:38:73: Variable name `n1` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _n1\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/TrainedDeep/Ray.lean:142:42: Variable name `ω` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _ω\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/TrainedDeep/Ray.lean:154:0: automatically included section variable(s) unused in theorem `TensorEngine.Rules.TrainedDeep.EQT_zero`:\n  [∀ (N : ℝ), IsProbabilityMeasure ℙ]\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit [∀ (N : ℝ), IsProbabilityMeasure ℙ] in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/TrainedDeep/Ray.lean:158:0: automatically included section variable(s) unused in theorem `TensorEngine.Rules.TrainedDeep.avgT_zero`:\n  [∀ (N : ℝ), IsProbabilityMeasure ℙ]\nconsider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:\n  omit [∀ (N : ℝ), IsProbabilityMeasure ℙ] in theorem ...\n\nNote: This linter can be disabled with `set_option linter.unusedSectionVars false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Mathlib.Probability.Moments.Basic transitive imports (legacy)",
+       "4b1802f5e9e980a7"],
+      ["Mathlib.Probability.Moments.Basic:importAllArts", "88d001b9948af787"],
+      ["TensorEngine.Proofs.TrainedDeep.Net transitive imports (legacy)",
+       "96b85cd7c43d843b"],
+      ["TensorEngine.Proofs.TrainedDeep.Net:importAllArts", "88d6b8e7d97c5a76"],
+      ["TensorEngine.Rules.PreNormStack transitive imports (legacy)",
+       "8795555a1fdd7034"],
+      ["TensorEngine.Rules.PreNormStack:importAllArts", "b70d11b6057d7acc"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/TrainedDeep/Ray.lean",
+   "9a549ff4c134d2c7"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.TrainedDeep.Ray", "cd0c4c755739a52f"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "cd5992578b3e0c1a"}

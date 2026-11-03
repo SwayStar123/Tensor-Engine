@@ -1,0 +1,79 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["0b97d21d51272973.olean"],
+  "m": false,
+  "i": "6ddc8534475eca56.ilean",
+  "c": "2d67db85abbaa185.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/RuleCheck/Delta.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/RuleCheck/Delta.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/RuleCheck/Delta.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/RuleCheck/Delta.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/RuleCheck/Delta.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/Delta.lean:33:53: Unused tactic linter: `(intro N hN; simp [hx N hN])` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/Delta.lean:33:84: Unused tactic linter: `(intro N hN; simp [hy N hN])` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/Delta.lean:33:115: Unused tactic linter: `skip` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/Delta.lean:33:53: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/Delta.lean:33:84: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/Delta.lean:33:115: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/Delta.lean:68:55: Unused tactic linter: `(intro N hN; simp [hx N hN])` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/Delta.lean:68:86: Unused tactic linter: `(intro N hN; simp [hmu N hN])` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/Delta.lean:68:118: Unused tactic linter: `skip` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/Delta.lean:68:55: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/Delta.lean:68:86: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/Delta.lean:68:118: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.RuleCheck.DeltaBasic transitive imports (legacy)",
+       "54f0848e51729f5b"],
+      ["TensorEngine.Proofs.RuleCheck.DeltaBasic:importAllArts",
+       "3f35cb161c86b77e"],
+      ["TensorEngine.Proofs.RuleCheck.ForwardBasic transitive imports (legacy)",
+       "54f0848e51729f5b"],
+      ["TensorEngine.Proofs.RuleCheck.ForwardBasic:importAllArts",
+       "ac91efe5ee63d5d4"],
+      ["TensorEngine.Proofs.RuleCheck.GenRulesDelta transitive imports (legacy)",
+       "91947021b646476b"],
+      ["TensorEngine.Proofs.RuleCheck.GenRulesDelta:importAllArts",
+       "223ce06905a161bf"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/RuleCheck/Delta.lean",
+   "d8bc95309b049b0e"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.RuleCheck.Delta", "ada51cd8693579ef"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "e95a39ccf164e7c4"}

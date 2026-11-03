@@ -1,0 +1,25 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs": "c82a5daab3bf0325",
+ "log":
+ [{"message":
+   ".> /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/clang -o /workspace/Tensor-Engine/formal/.lake/build/bin/primcheck_hyper_residual @/workspace/Tensor-Engine/formal/.lake/build/bin/primcheck_hyper_residual.rsp",
+   "level": "trace"}],
+ "inputs":
+ [["PrimCheck.HyperResidual:linkInfo",
+   [["Module.moreLinkObjs",
+     [["/workspace/Tensor-Engine/formal/.lake/build/ir/PrimCheck/HyperResidual.c.o.export",
+       "e718f3ea66ba9b12"],
+      ["/workspace/Tensor-Engine/formal/.lake/build/ir/PrimCheck/Parse.c.o.export",
+       "033c2b3e6a3c9ec0"],
+      ["/workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Ops.c.o.export",
+       "7896f5b65ab26de0"],
+      ["/workspace/Tensor-Engine/formal/.lake/build/ir/TensorEngine/Ops/HyperResidual.c.o.export",
+       "f68dcb00aa7f381c"]]],
+    ["Module.moreLinkLibs", "00000000000006bb"],
+    ["Module.moreLinkArgs: #[]", "00000000000006bb"]]],
+  ["LeanExe.exeOnlyLinkArgs: #[]", "00000000000006bb"],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["x86_64-unknown-linux-gnu", "53a0e8937c307c28"]],
+ "depHash": "525294aacda054d3"}

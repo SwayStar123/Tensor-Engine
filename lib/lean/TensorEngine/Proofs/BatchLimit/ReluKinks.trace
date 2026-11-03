@@ -1,0 +1,60 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["6f8e56aff2ccefaa.olean"],
+  "m": false,
+  "i": "c829d20494c9ecb8.ilean",
+  "c": "938f7e17ef6b02a8.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/BatchLimit/ReluKinks.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/BatchLimit/ReluKinks.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/BatchLimit/ReluKinks.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/BatchLimit/ReluKinks.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/BatchLimit/ReluKinks.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluKinks.lean:74:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluKinks.lean:74:39: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluKinks.lean:79:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluKinks.lean:79:39: `dif_pos` has been deprecated: Use `dite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluKinks.lean:123:20: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluKinks.lean:140:6: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluKinks.lean:140:17: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.BatchLimit.Congr transitive imports (legacy)",
+       "cf23bf7b4e681d97"],
+      ["TensorEngine.Proofs.BatchLimit.Congr:importAllArts",
+       "b8a5bbb2cc280c58"],
+      ["TensorEngine.Proofs.BatchLimit.ReluStab transitive imports (legacy)",
+       "fe5347ecdafda5eb"],
+      ["TensorEngine.Proofs.BatchLimit.ReluStab:importAllArts",
+       "89385b3f0ea145a4"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/BatchLimit/ReluKinks.lean",
+   "841407aa932e0b2f"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.BatchLimit.ReluKinks", "ea93f4963b24ac58"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "a89829df62b45f6a"}

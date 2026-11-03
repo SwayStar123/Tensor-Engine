@@ -1,0 +1,50 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["0089f45d416e48d8.olean"],
+  "m": false,
+  "i": "f981a27d451c01e8.ilean",
+  "c": "17a27929d9e228cb.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/AdamSdeLimit.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/AdamSdeLimit.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/AdamSdeLimit.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/AdamSdeLimit.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/AdamSdeLimit.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/AdamSdeLimit.lean:9:0: 'TensorEngine.adam_sde_limit_column_sums_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSdeLimit.lean:10:0: 'TensorEngine.adam_sde_limit_classes_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSdeLimit.lean:11:0: 'TensorEngine.adam_sde_limit_classes_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSdeLimit.lean:12:0: 'TensorEngine.adam_sde_limit_decay_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/AdamSdeLimit.lean:13:0: 'TensorEngine.adam_sde_limit_decay_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.AdamSdeLimit transitive imports (legacy)",
+       "00f1a7a8e9b193f7"],
+      ["TensorEngine.Proofs.AdamSdeLimit:importAllArts",
+       "42f78123582f052f"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/AdamSdeLimit.lean",
+   "8afde62426bef692"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.AdamSdeLimit", "440c273980dbfe63"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "00fc3c52aac024a0"}

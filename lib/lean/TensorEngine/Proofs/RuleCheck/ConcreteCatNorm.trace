@@ -1,0 +1,82 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["5b7ae8609cdb0a68.olean"],
+  "m": false,
+  "i": "05e0c22d1157e830.ilean",
+  "c": "0fe7502e9c523393.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:119:62: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:119:94: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:120:30: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:125:62: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:125:94: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:126:30: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:126:59: this tactic is never executed\n\nNote: This linter can be disabled with `set_option linter.unreachableTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:119:62: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:119:94: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:120:30: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:125:62: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:125:94: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:126:30: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean:126:59: Unused tactic linter: `decide` does nothing\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.RuleCheck.ConcreteNgpt transitive imports (legacy)",
+       "1b1434ea736edcde"],
+      ["TensorEngine.Proofs.RuleCheck.ConcreteNgpt:importAllArts",
+       "a941203aa5bf48e3"],
+      ["TensorEngine.Proofs.RuleCheck.LowerConcat transitive imports (legacy)",
+       "b58d5b16aebe7970"],
+      ["TensorEngine.Proofs.RuleCheck.LowerConcat:importAllArts",
+       "a7da1dc14dd8b1d9"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/RuleCheck/ConcreteCatNorm.lean",
+   "eb07a9a63d8674ae"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.RuleCheck.ConcreteCatNorm",
+   "30e671a688512b95"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "9b25f09313ea0ba5"}

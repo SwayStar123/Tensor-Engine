@@ -1,0 +1,62 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["670d305c7c4f0a6d.olean"],
+  "m": false,
+  "i": "0e26502b66bcc4ee.ilean",
+  "c": "3fb9df52ef4395cb.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/StableDegree.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/StableDegree.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/StableDegree.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/StableDegree.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/StableDegree.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/StableDegree.lean:9:0: 'TensorEngine.degree_transfer_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StableDegree.lean:10:0: 'TensorEngine.degree_upgrade_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StableDegree.lean:11:0: 'TensorEngine.stable_master_degree_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StableDegree.lean:12:0: 'TensorEngine.mlp_t_steps_degree_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StableDegree.lean:13:0: 'TensorEngine.adam_net_avg_degree_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StableDegree.lean:14:0: 'TensorEngine.adam_init_gvars_tailui_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StableDegree.lean:15:0: 'TensorEngine.adam_net_avg_all_degrees_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StableDegree.lean:16:0: 'TensorEngine.adam_loss_scalar_bound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StableDegree.lean:17:0: 'TensorEngine.tailui_algebra_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.StableDegree transitive imports (legacy)",
+       "4fbc44e1b061d01c"],
+      ["TensorEngine.Proofs.StableDegree:importAllArts",
+       "70b78ae7639e9450"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/StableDegree.lean",
+   "131515176a4b75b7"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.StableDegree", "33da4a205e305161"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "dda9d7f319512635"}

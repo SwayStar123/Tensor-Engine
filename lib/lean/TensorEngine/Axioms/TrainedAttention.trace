@@ -1,0 +1,272 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["5ed30007ccd0a7cb.olean"],
+  "m": false,
+  "i": "714d6d848c319a44.ilean",
+  "c": "f0ce0d633b983fd3.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/TrainedAttention.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/TrainedAttention.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/TrainedAttention.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/TrainedAttention.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/TrainedAttention.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:9:0: 'TensorEngine.trained_attention_adam_entries_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:10:0: 'TensorEngine.trained_attention_score_consts_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:11:0: 'TensorEngine.trained_attention_heads_finding_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:12:0: 'TensorEngine.rule_model_attn_hd_adam_trained_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:13:0: 'TensorEngine.rule_model_attn_hd_adam_trained_natural_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:14:0: 'TensorEngine.trained_attention_gaussian_event_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:15:0: 'TensorEngine.rule_model_attn_plain_adam_trained_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:16:0: 'TensorEngine.rule_model_attn_plain_adam_trained_natural_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:17:0: 'TensorEngine.trained_attention_nonvacuous_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:18:0: 'TensorEngine.trained_attention_chi_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:19:0: 'TensorEngine.trained_attention_glin_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:20:0: 'TensorEngine.trained_attention_gaussian_witness_identity_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:21:0: 'TensorEngine.trained_attention_lower_event_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:22:0: 'TensorEngine.Rules.TrainedAttn.attnHd_trained_core' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:23:0: 'TensorEngine.Rules.TrainedAttn.attn_plain_trained_core' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:24:0: 'TensorEngine.Rules.TrainedAttn.head_energy_concentration' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:25:0: 'TensorEngine.Rules.TrainedAttn.headSq_concentration' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:26:0: 'TensorEngine.Rules.TrainedAttn.realised_of' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:27:0: 'TensorEngine.Rules.TrainedAttn.baseFwd_of' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:28:0: 'TensorEngine.Rules.TrainedAttn.cond_of_natural' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:29:0: 'TensorEngine.Rules.TrainedAttn.adamMat_entries' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:30:0: 'TensorEngine.Rules.TrainedAttn.adamVec_entries' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:31:0: 'TensorEngine.Rules.TrainedAttn.headSup_of_heads_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:32:0: 'TensorEngine.Rules.TrainedAttn.prefix_chain' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:33:0: 'TensorEngine.Rules.TrainedAttn.attn_chain' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:34:0: 'TensorEngine.Rules.TrainedAttn.softmax_change_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:35:0: 'TensorEngine.Rules.TrainedAttn.contract_change_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:36:0: 'TensorEngine.Rules.TrainedAttn.ms_linear_entry' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:37:0: 'TensorEngine.Rules.TrainedAttn.norm_change_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:38:0: 'TensorEngine.Rules.TrainedAttn.attend_local' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:39:0: 'TensorEngine.Rules.TrainedAttn.softmax_local' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:40:0: 'TensorEngine.Rules.TrainedAttn.prefix_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:41:0: 'TensorEngine.Rules.TrainedAttn.contract_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:42:0: 'TensorEngine.Rules.TrainedAttn.softmax_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:43:0: 'TensorEngine.Rules.TrainedAttn.attend_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:44:0: 'TensorEngine.Rules.TrainedAttn.wo_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:45:0: 'TensorEngine.Rules.TrainedAttn.res_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:46:0: 'TensorEngine.Rules.TrainedAttn.lnf_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:47:0: 'TensorEngine.Rules.TrainedAttn.unembed_claims' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:48:0: 'TensorEngine.Rules.TrainedAttn.prefix_uppers' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:49:0: 'TensorEngine.Rules.attnHd_adam_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:50:0: 'TensorEngine.Rules.attn_prefix_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:51:0: 'TensorEngine.Rules.TrainedAttn.Witness.cond' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:52:0: 'TensorEngine.Rules.TrainedAttn.Witness.randBase' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:53:0: 'TensorEngine.Rules.TrainedAttn.Witness.adamNet' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:54:0: 'TensorEngine.Rules.TrainedAttn.Witness.struct' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:55:0: 'TensorEngine.Rules.TrainedAttn.Witness.scales' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:56:0: 'TensorEngine.Rules.TrainedAttn.Witness.witness_conclusion' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:57:0: 'TensorEngine.Rules.TrainedAttn.Chi.chi_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:58:0: 'TensorEngine.Rules.TrainedAttn.Gw.glin' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:59:0: 'TensorEngine.Rules.TrainedAttn.Gw.q_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:60:0: 'TensorEngine.Rules.TrainedAttn.Gw.S_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:61:0: 'TensorEngine.Rules.TrainedAttn.Gw.lg_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:62:0: 'TensorEngine.Rules.TrainedAttn.Gw.fS_ok' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:63:0: 'TensorEngine.Rules.TrainedAttn.Gw.fZ_ok' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:64:0: 'TensorEngine.Rules.TrainedAttn.Gw.fU_ok' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:65:0: 'TensorEngine.Rules.TrainedAttn.Gw.baseOnly' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:66:0: 'TensorEngine.Rules.TrainedAttn.Gw.scales' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:67:0: 'TensorEngine.Rules.TrainedAttn.Gw.struct' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:68:0: 'TensorEngine.Rules.TrainedAttn.Gw.adamNet' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:69:0: 'TensorEngine.Rules.TrainedAttn.Gw.gaussInit' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:70:0: 'TensorEngine.Rules.TrainedAttn.Gw.witness_natural' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:71:0: 'TensorEngine.Rules.TrainedAttn.Gw.chi_event' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:72:0: 'TensorEngine.Rules.TrainedAttn.Gw.res_event' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:73:0: 'TensorEngine.Rules.TrainedAttn.Gw.ev_compl_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:74:0: 'TensorEngine.Rules.TrainedAttn.Gw.probBound_tendsto' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:75:0: 'TensorEngine.Rules.TrainedAttn.Gw.ev_prob_pos' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:76:0: 'TensorEngine.Rules.TrainedAttn.Gw.P_le_exp2' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:77:0: 'TensorEngine.Rules.TrainedAttn.Gw.W_sq_le' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:78:0: 'TensorEngine.Rules.TrainedAttn.Gw.Z_sumsq_le_T' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:79:0: 'TensorEngine.Rules.TrainedAttn.Gw.Z_ms_le_T' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:80:0: 'TensorEngine.Rules.TrainedAttn.Gw.hv_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:81:0: 'TensorEngine.Rules.TrainedAttn.Gw.ho_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:82:0: 'TensorEngine.Rules.TrainedAttn.Gw.score_tail' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:83:0: 'TensorEngine.Rules.TrainedAttn.Gw.score_compl' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:84:0: 'TensorEngine.Rules.TrainedAttn.Gw.gaussAll_compl_real' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:85:0: 'TensorEngine.Rules.TrainedAttn.Gw.q_ge_n' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:86:0: 'TensorEngine.Rules.TrainedAttn.Gw.probBound_le_half' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/TrainedAttention.lean:87:0: 'TensorEngine.Rules.TrainedAttn.Gw.ev_prob_half' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.TrainedAttention transitive imports (legacy)",
+       "4f6c79eec8b891e7"],
+      ["TensorEngine.Proofs.TrainedAttention:importAllArts",
+       "7246a152b674920b"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/TrainedAttention.lean",
+   "1fd150af889fa518"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.TrainedAttention", "305afe09df3955f5"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "eee7391c694d938c"}

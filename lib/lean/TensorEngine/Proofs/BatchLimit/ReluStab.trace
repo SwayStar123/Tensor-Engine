@@ -1,0 +1,112 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["76d3df16d6ffbc6f.olean"],
+  "m": false,
+  "i": "cc76eb7d8270c74f.ilean",
+  "c": "b7af9ccb94362e3a.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Proofs/BatchLimit/ReluStab.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/BatchLimit/ReluStab.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Proofs/BatchLimit/ReluStab.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/BatchLimit/ReluStab.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Proofs/BatchLimit/ReluStab.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:192:22: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:194:37: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:196:22: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:196:33: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:198:23: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:198:34: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:200:23: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:200:34: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:206:22: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:216:37: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:218:22: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:218:33: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:226:37: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:226:48: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:229:22: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:229:33: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:229:44: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:236:37: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:236:48: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:236:59: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:237:84: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:237:95: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"},
+  {"message":
+   "TensorEngine/Proofs/BatchLimit/ReluStab.lean:237:106: `if_neg` has been deprecated: Use `ite_eq_right` instead",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.BatchLimit.ReluEval transitive imports (legacy)",
+       "b38d7d6b4911f71c"],
+      ["TensorEngine.Proofs.BatchLimit.ReluEval:importAllArts",
+       "633c4ac980c56ce1"],
+      ["TensorEngine.Proofs.Programs.General.RowBasic transitive imports (legacy)",
+       "c96a2d0606a9158f"],
+      ["TensorEngine.Proofs.Programs.General.RowBasic:importAllArts",
+       "c14be360d460f640"],
+      ["TensorEngine.Proofs.Programs.NonSmooth.FrozenPW transitive imports (legacy)",
+       "9ccdee20a450765e"],
+      ["TensorEngine.Proofs.Programs.NonSmooth.FrozenPW:importAllArts",
+       "e2fe6143de9335ce"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Proofs/BatchLimit/ReluStab.lean",
+   "6d6ba3c0f40cbec5"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Proofs.BatchLimit.ReluStab", "716d0863b11b7b98"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "3e30ebfbad4f0b66"}

@@ -1,0 +1,97 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["af6f8fb6528369fb.olean"],
+  "m": false,
+  "i": "d42c02bba8fab2cd.ilean",
+  "c": "73a55f64a15d8e61.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/StreamMix.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/StreamMix.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/StreamMix.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/StreamMix.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/StreamMix.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:9:0: 'TensorEngine.weighted_sum_coherent_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:10:0: 'TensorEngine.weighted_sum_coherent_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:11:0: 'TensorEngine.weighted_sum_orthogonal_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:12:0: 'TensorEngine.weighted_sum_orthogonal_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:13:0: 'TensorEngine.coefficient_gradient_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:14:0: 'TensorEngine.coefficient_gradient_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:15:0: 'TensorEngine.weighted_sum_vjp_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:16:0: 'TensorEngine.weighted_sum_vjp_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:17:0: 'TensorEngine.sinkhorn_step_derivative_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:18:0: 'TensorEngine.sinkhorn_step_derivative_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:19:0: 'TensorEngine.sinkhorn_executed_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:20:0: 'TensorEngine.sinkhorn_executed_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:21:0: 'TensorEngine.sinkhorn_executed_eps_zero_column_sums_one_holds' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:22:0: 'TensorEngine.fixed_sum_annihilation_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:23:0: 'TensorEngine.fixed_sum_annihilation_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:24:0: 'TensorEngine.hyper_stream_deviation_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:25:0: 'TensorEngine.hyper_stream_deviation_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:26:0: 'TensorEngine.column_substochastic_transport_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:27:0: 'TensorEngine.column_substochastic_transport_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:28:0: 'TensorEngine.hyper_depth_bound_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/StreamMix.lean:29:0: 'TensorEngine.hyper_depth_bound_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.StreamMix transitive imports (legacy)",
+       "9f1bf10d345e06a6"],
+      ["TensorEngine.Proofs.StreamMix:importAllArts", "55990c2ca6195bf5"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/StreamMix.lean",
+   "a4b2a396e705abf1"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.StreamMix", "727491ed82d02e0d"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "7dcfd0017739ec50"}

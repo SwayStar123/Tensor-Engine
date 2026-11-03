@@ -1,0 +1,145 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["076869a25367465a.olean"],
+  "m": false,
+  "i": "a5615fefa1ec9b69.ilean",
+  "c": "d452ec4bb21241ef.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=/workspace/Tensor-Engine/formal/.lake/packages/Cli/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/batteries/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/Qq/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/aesop/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/proofwidgets/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/importGraph/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/LeanSearchClient/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/plausible/.lake/build/lib/lean:/workspace/Tensor-Engine/formal/.lake/packages/mathlib/.lake/build/lib/lean:/workspace/wt/fast2/formal/.lake/build/lib/lean /root/.elan/toolchains/leanprover--lean4---v4.34.1/bin/lean /workspace/wt/fast2/formal/TensorEngine/Axioms/ActLower.lean -o /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/ActLower.olean -i /workspace/wt/fast2/formal/.lake/build/lib/lean/TensorEngine/Axioms/ActLower.ilean -c /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/ActLower.c --setup /workspace/wt/fast2/formal/.lake/build/ir/TensorEngine/Axioms/ActLower.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:9:0: 'TensorEngine.act_tanh_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:10:0: 'TensorEngine.act_tanh_lower_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:11:0: 'TensorEngine.act_silu_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:12:0: 'TensorEngine.act_silu_lower_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:13:0: 'TensorEngine.act_backward_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:14:0: 'TensorEngine.act_backward_lower_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:15:0: 'TensorEngine.act_gelu_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:16:0: 'TensorEngine.act_gelu_lower_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:17:0: 'TensorEngine.act_gelu_backward_lower_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:18:0: 'TensorEngine.act_gelu_backward_lower_scaling_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:19:0: 'TensorEngine.act_abs_mean_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:20:0: 'TensorEngine.act_gaussian_brackets_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:21:0: 'TensorEngine.normal_cdf_brackets_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:22:0: 'TensorEngine.act_kernel_pos_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:23:0: 'TensorEngine.ActLower.tanh_sq_lower_moments' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:24:0: 'TensorEngine.ActLower.silu_sq_lower_moments' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:25:0: 'TensorEngine.ActLower.tanhVjp_sq_lower_moments' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:26:0: 'TensorEngine.ActLower.sigmoidVjp_sq_lower_moments' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:27:0: 'TensorEngine.ActLower.gauss_tanh_sq_lower' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:28:0: 'TensorEngine.ActLower.gauss_tanh_sq_upper' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:29:0: 'TensorEngine.ActLower.gauss_silu_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:30:0: 'TensorEngine.ActLower.gauss_sigmoid_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:31:0: 'TensorEngine.ActLower.gauss_reluVjp_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:32:0: 'TensorEngine.ActLower.gauss_tanhVjp_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:33:0: 'TensorEngine.ActLower.gauss_sigmoidVjp_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:34:0: 'TensorEngine.ActLower.gauss_siluVjp_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:35:0: 'TensorEngine.ActLower.integral_exp_neg_mul_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:36:0: 'TensorEngine.ActLower.bracketOk_sound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:37:0: 'TensorEngine.ActLower.vjp_sq_indep' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:38:0: 'TensorEngine.ActLower.kernel_pos' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:39:0: 'TensorEngine.Gelu.gauss_gelu_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:40:0: 'TensorEngine.Gelu.gauss_geluVjp_sq' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:41:0: 'TensorEngine.Gelu.gelu_sq_lower_moments' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:42:0: 'TensorEngine.Gelu.geluVjp_sq_indep' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:43:0: 'TensorEngine.Gelu.kernel_pos_gelu' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:44:0: 'TensorEngine.ActLower.alt_bound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"},
+  {"message":
+   "TensorEngine/Axioms/ActLower.lean:45:0: 'TensorEngine.ActLower.integral_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]",
+   "level": "info"}],
+ "inputs":
+ [["deps",
+   [["TensorEngine/TensorEngine:extraDep",
+     [["@TensorEngine:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["TensorEngine.Proofs.ActLower transitive imports (legacy)",
+       "714c92ce545ffc40"],
+      ["TensorEngine.Proofs.ActLower:importAllArts", "9f0562b101e9d41c"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.34.1, commit 5045d0056413266e57c625dcd7c365b10e377c52",
+   "e9f3658beb070375"],
+  ["/workspace/wt/fast2/formal/TensorEngine/Axioms/ActLower.lean",
+   "1b283b16b489fcf1"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: TensorEngine.Axioms.ActLower", "7ce1b7954662d582"],
+  ["Package.id?: (some TensorEngine)", "6226020fef087e87"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "ae22183419e3692f"}
