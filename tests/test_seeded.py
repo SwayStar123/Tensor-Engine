@@ -408,17 +408,20 @@ def test_coupling_on_a_stream_loop_without_a_random_matrix():
 
 def test_gradient_linearity_is_declared_not_read_from_the_degree():
     """SGD#Muon has output homogeneity degree 1 (the norm's) but is not linear in the gradient; a wrapper is linear
-    only where its own map is (a prefilter, a constant or weight-set scale) and its inner is."""
+    only where its own map is (a prefilter, a constant or weight-set scale) and its inner is. A shape-RMS scale of a
+    step whose RMS the shape does not fix (Identity's) is refused."""
     d = derive_for(_linear_chain(), SGD)
     r = d.params["W_1"]
     fixed = Identity(memory_class=MemoryClass.FIXED)
     for transform, linear in ((Identity(), True), (Grafted(Identity(), Identity()), True),
                               (Grafted(Identity(), Orthogonal()), False), (Orthogonal(), False),
-                              (UnitRMS(Identity()), True), (UnitRMS(fixed, by="actual"), False),
+                              (UnitRMS(fixed, by="actual"), False),
                               (Corrected(Identity()), True), (Corrected(), False),
                               (Relative(Identity(), normalised=False), True), (Relative(fixed), False),
                               (Clipped(Identity()), False)):
         assert Chain(transform).gradient_linear(r.param, r.geometry) == linear, transform
+    with pytest.raises(DerivationError, match="not fixed by the shape"):
+        Chain(UnitRMS(Identity())).gradient_linear(r.param, r.geometry)
     assert sum(Grafted(Identity(), Orthogonal()).output_homogeneity) == 1
     assert not ADAM.gradient_linear(r.param, r.geometry)
     # a normalised sphere step rescales the update to lr * radius; a raw one keeps it to first order
