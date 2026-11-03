@@ -165,7 +165,7 @@ def _batch_loss(fs):
 def _train(U, W, v, group_list, act=torch.tanh):
     """T steps of the shipped optimizer on the batch-mean loss; returns f_(t,b), h1_(t,b) and v_t for t = 0..T."""
     params = [p.clone().requires_grad_(True) for p in (U, W, v)]
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(group_list, params)], betas=BETAS)
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS) for g, p in zip(group_list, params)])
     fs, h1s, vs = [], [], []
     for t in range(T + 1):
         h1, f = _net(*params, act)
@@ -208,8 +208,8 @@ def _weighted_init(n):
 def _run(init, loss, steps):
     """`steps` shipped Adam steps on `loss` (a function of the weights U, W, v)."""
     params = [p.clone().requires_grad_(True) for p in init]
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(init[2].shape[0]), params)],
-                          betas=BETAS)
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS)
+                           for g, p in zip(groups(init[2].shape[0]), params)])
     for _ in range(steps):
         opt.zero_grad()
         loss(*params).backward()
@@ -336,7 +336,7 @@ def test_engine_adam_rules_are_this_network():
               (v / n).reshape(1, n).requires_grad_(True)]
     engine_groups = [{"params": [params[i]], "lr": ETA * val(rules[name].lr, n), "eps": EPS0 * val(rules[name].eps, n)}
                      for i, name in enumerate(("W_in", "W_h1", "W_out"))]
-    opt = EngineOptimizer([dict(g, direction="adam") for g in engine_groups], betas=BETAS)
+    opt = EngineOptimizer([dict(g, direction="adam", betas=BETAS) for g in engine_groups])
     for t in range(T + 1):
         fs = []
         for x in XS:
@@ -374,8 +374,8 @@ def test_adam_batch_limit():
 
 def _rms_outputs(n, seeds):
     """Root mean square over seeds of the executed outputs f_(t,b), t = 1, 2, at width n."""
-    outs = [[_run_exec(n, torch.Generator().manual_seed(1000 * n + seed))[1][_o(t * B + b)]
-             for t in (1, 2) for b in range(B)] for seed in range(seeds)]
+    runs = [_run_exec(n, torch.Generator().manual_seed(1000 * n + seed))[1] for seed in range(seeds)]
+    outs = [[m[_o(t * B + b)] for t in (1, 2) for b in range(B)] for m in runs]
     return np.sqrt(np.mean(np.square(outs), axis=0))
 
 
@@ -488,7 +488,7 @@ def test_cancelling_class_kills_the_transposed_pivot(monkeypatch):
     cancel = _bI0_pivots(monkeypatch, one, (_cancel,), 0)
     consistent = _bI0_pivots(monkeypatch, one, (lambda f: _ylog(1.0, f),), 0)
     unequal = _bI0_pivots(monkeypatch, one, (lambda f: (2 * _ylog(1.0, f) + _ylog(-1.0, f)) / 3,), 0)
-    f00 = np.array([_outputs(0, seed)[0][0][0] for seed in (3, 4)])
+    f00 = np.array([_outputs(seed)[0][0][0][0] for seed in (3, 4)])
     null = np.abs([_cancel(f) / _ylog(1.0, f) for f in f00]) * consistent
     assert np.allclose(cancel, null, rtol=1e-6, atol=1e-12), (cancel, null)
     noise = max(abs(consistent[0] - consistent[1]), abs(unequal[0] - unequal[1]))
@@ -496,12 +496,13 @@ def test_cancelling_class_kills_the_transposed_pivot(monkeypatch):
     assert np.all(consistent > 10 * noise) and np.all(unequal > 10 * noise), (consistent, unequal, noise)
 
 
-def _outputs(t, seed):
-    """The Monte Carlo limit outputs f̂_(t,b) (b < B) of the current batch and their standard errors."""
+def _outputs(seed):
+    """The Monte Carlo limit outputs f̂_(t,b) (b < B) of the current batch and their standard errors, for each step
+    t = 0..T, and the limit rows."""
     prog = _prog()
     _, _, z, m = _limit_m(prog, samples=3000, seed=seed)
-    ks = [_o(t * B + b) for b in range(B)]
-    return [(m[k], float(np.std(prog[4](z[:k], m[:k], k, np))) / math.sqrt(3000)) for k in ks], z
+    return [[(m[k], float(np.std(prog[4](z[:k], m[:k], k, np))) / math.sqrt(3000))
+             for k in (_o(t * B + b) for b in range(B))] for t in range(T + 1)], z
 
 
 def test_step0_outputs_vanish(monkeypatch):
@@ -512,9 +513,8 @@ def test_step0_outputs_vanish(monkeypatch):
     for xs, ys in ((XS, YS), (((1.0, 0.5), (0.5, -1.0)), (1.0, 1.0))):
         _set_batch(monkeypatch, xs, ys)
         for seed in (3, 4):
-            out0, z = _outputs(0, seed)
+            (out0, out1, *_), z = _outputs(seed)
             assert all(abs(f) < 4 * se for f, se in out0), out0
-            out1, _ = _outputs(1, seed)
             assert all(abs(f) > 10 * se for f, se in out1), out1
             for b in range(B):
                 w = (z[DIM] + 0.5) * np.tanh(z[_f(b)] + 0.5)
@@ -529,7 +529,7 @@ def test_cancelling_class_in_place(monkeypatch):
     two = ((1.0, 0.5), (0.5, -1.0))
     cancel = _bI0_pivots(monkeypatch, two, (lambda f: _ylog(1.0, f), _cancel), 1)
     consistent = _bI0_pivots(monkeypatch, two, (lambda f: _ylog(1.0, f), lambda f: _ylog(1.0, f)), 1)
-    f01 = np.array([_outputs(0, seed)[0][1][0] for seed in (3, 4)])
+    f01 = np.array([_outputs(seed)[0][0][1][0] for seed in (3, 4)])
     null = np.abs([_cancel(f) / _ylog(1.0, f) for f in f01]) * consistent
     assert np.allclose(cancel, null, rtol=1e-6, atol=1e-12), (cancel, null)
     assert np.all(consistent > 0.1) and np.all(cancel < 0.01 * consistent), (cancel, consistent)

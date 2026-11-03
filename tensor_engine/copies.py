@@ -4,11 +4,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from . import rules
-from .assumptions import Stated
+from .assumptions import EXACT_COPIES, Stated
 from .exponents import Mono, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
-from .primitives import of
+from .primitives import differs_at_init, of
 from .rules import Channel, ParamScales
 
 COPY_DEVIATION = Stated(
@@ -38,6 +38,24 @@ def exact_axes(graph: Graph) -> dict[str, frozenset[str]]:
     return exact
 
 
+def computed(graph: Graph) -> dict[str, frozenset[str]]:
+    """The exact copy axes of each tensor an op computed from copies, not created (an expand's new axes are a broadcast:
+    bitwise identical whatever the arithmetic, `assumptions.EXACT_COPIES`)."""
+    exact = exact_axes(graph)
+    out = {}
+    for op in graph.ops:
+        axes = exact[op.output.name] - {op.output.dims[j].name for j in of(op).copy_axes(op)}
+        if axes:
+            out[op.output.name] = axes
+    return out
+
+
+def exact_copies(graph: Graph) -> tuple[Stated, ...]:
+    """The exact-arithmetic assumption on copies computed from copies (`computed`). Cancellations (`onset.cancelled`)
+    are stated per parameter by `solve.derive_for`, where the optimizer says whether a residue acts."""
+    return (EXACT_COPIES,) if computed(graph) else ()
+
+
 def flows(graph: Graph) -> tuple[Flow, ...]:
     """The flows of the graph's copy axes with a tensor off the exact copies (nothing to propagate otherwise)."""
     names = dict.fromkeys(op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op))
@@ -52,8 +70,7 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
         for op in graph.ops:
             near = op.output.name in tensors or any(t.name in tensors for t in op.inputs)
             if op.param is not None and near and any(d.name == axis for d in op.param.shape):
-                random = not op.param.zero_init and not of(op).constant_param
-                per_copy[op.param.name] = per_copy.get(op.param.name, False) or random
+                per_copy[op.param.name] = per_copy.get(op.param.name, False) or differs_at_init(op)
         for op in graph.ops:
             name = op.output.name
             carried = any(t.name in tensors for t in op.inputs) or axis in {op.output.dims[j].name
@@ -112,14 +129,15 @@ def deviation_terms(op: Op, xs: list, devs: list, p: ParamScales | None, update,
     """Return primitive deviation terms for one copy flow."""
     per_copy = op.param is not None and op.param.name in flow.per_copy
     none = [None] * len(devs)
-    parts = [(ctx.assumptions, devs, update if per_copy else None),
-             (rules.noise_assumptions(ctx.assumptions, Channel.NOISE), none,
-              p.sigma if per_copy and flow.per_copy[op.param.name] else None)]
+    # (the noise channel whose assumptions the part reads, or None for the context's own)
+    parts = [(None, devs, update if per_copy else None),
+             (Channel.NOISE, none, p.sigma if per_copy and flow.per_copy[op.param.name] else None)]
     saved, terms = (ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted), []
     try:
-        for assumptions, ins, deviation in parts:
+        for noise, ins, deviation in parts:
             if deviation is None and all(d is None for d in ins):
                 continue
+            assumptions = saved[0] if noise is None else rules.noise_assumptions(saved[0], noise)
             ctx.assumptions, ctx.channel, ctx.deviation_axis = assumptions, Channel.DEVIATION, flow.axis
             ctx.emitted = {c: [] for c in Channel}
             q = None if p is None else ParamScales(p.sigma, deviation, p.grown)

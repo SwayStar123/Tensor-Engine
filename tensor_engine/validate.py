@@ -11,9 +11,13 @@ of
 and reports where the measured slope and the engine's exponent disagree. It is a validation of the
 theory (an experiment), never an input to a derivation.
 
-Conventions matching the engine's: the loss gradient w.r.t. each output entry is O(1), so the loss is
-summed over positions (mean over the batch); block tensors are averaged over layers. Finite sizes
-bias slopes towards zero; compare with a tolerance.
+Conventions matching the engine's: the step is the mean loss's (over the batch and the loss's positions,
+`torch_model.loss_fn`; on a user's module, `_ModuleRecorder.loss`), the mean over a parameter's uses the rules assume
+(`rules.param_activation`) wherever a parameter is used once per loss position; tensor gradients are reported on the
+loss summed over the batch and positions (`Derivation.grad`, O(1) per output entry); base_eps is relative to the
+position-summed loss's gradient at the run's base seq (`BASE_EPS`, held as positions grow), so the step runs
+base_eps / seq; block tensors are averaged over layers.
+Finite sizes bias slopes towards zero; compare with a tolerance.
 """
 from __future__ import annotations
 
@@ -29,11 +33,12 @@ from .assumptions import GradientScale
 from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
+from .parameterize import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .primitives.keymask import objective, topk_chooser
 from .solve import Derivation, derive_for
-from .torch_model import GraphModel, Shape, param_groups
-from .torch_optim import EngineOptimizer
+from .torch_model import GraphModel, Shape, _Params, param_groups
+from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
 
 
@@ -43,7 +48,8 @@ class UnsupportedMeasurementError(RuntimeError):
 
 @dataclass(frozen=True)
 class Unobservable:
-    """A quantity of a fused op's internals (``Traced.unobservable``) that ``allow_unobservable`` reports, not raises."""
+    """A quantity of a fused op's internals (``Traced.unobservable``) that ``allow_unobservable`` reports, not
+    raises."""
     axis: str
     quantity: str
     name: str
@@ -120,7 +126,8 @@ class ConformanceCase:
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
     holds no torch objects), with a tolerance on |measured - engine| and the known, explained deviations
     (``expected``: {(quantity, tensor or parameter name): reason}, or {(axis, quantity, name): reason} for a deviation
-    along one axis only). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
+    along one axis only). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale,
+    ...)."""
     graph: object                                   # () -> Graph
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
@@ -152,11 +159,12 @@ def _ratios(axis: str, ratio: float) -> dict:
     return _Ones({axis: float(ratio)})
 
 
-# The base eps of the measured step (times each rule's eps exponent). Small enough to leave every rule's damped
-# quantity alone, but well above float32's unit roundoff (1.2e-7) relative to it: a damping below the arithmetic's
-# noise is not resolved. SOAP at a rank-one gradient needs it (findings 2026-10-02): the float32 gradient is rank
-# one only to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F per coordinate; Adam in the rotated basis makes
-# every such noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
+# The base eps relative to the position-summed loss's gradient at the run's base seq (calibrated at batch 1 x 1
+# position, findings 2026-10-02), i.e. base_eps / seq on the mean loss, times each rule's eps exponent. Small enough to
+# leave every rule's damped quantity alone, but well above float32's unit roundoff (1.2e-7) relative to it: a damping
+# below the arithmetic's noise is not resolved. SOAP at a rank-one gradient needs it: the float32 gradient is rank one
+# only to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F per coordinate; Adam in the rotated basis makes every such
+# noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
 BASE_EPS = 1e-4
 
 
@@ -231,29 +239,57 @@ def _objective(t, y, targets, batch: int):
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
 
 
+def _loss_positions(t, y, batch: int) -> int:
+    """The positions T of loss input ``t`` (executed value ``y``) the mean runs over: a pairwise input's queries, else
+    its lead (non-feature) entries per sequence (1 without a position axis, e.g. after a `position_reduce`)."""
+    lead = y.dim() - len(t.dims)
+    return y.shape[1] if lead == 3 else math.prod(y.shape[:lead]) // batch
+
+
+def _mean_loss(graph, logits, targets, batch: int):
+    """The mean loss: the sum of every loss input's `_objective` over the loss inputs' common position count T
+    (`_loss_positions`), so the step averages each parameter's uses (`rules.param_activation`). Loss inputs of different
+    position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
+    counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
+    if len(counts) != 1:
+        raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
+                                  "the count rescaling tensor gradients to the summed loss is ambiguous")
+    return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
+
+
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
-            base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, assumptions=None,
+            base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
+            seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
-            rules: dict | None = None, step: int = 1, seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
+            gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
+            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """Per ratio along ``axis``: RMS of every quantity, averaged over seeds. Returns
     (derivation, rules, {ratio: {(quantity, name): value}}).
 
-    ``rules``: the rendered parameterization to run instead of the derivation's own (e.g. one weight's init changed to
-    test a rule against the derived one).
+    ``gauge``: how the derivation is rendered (`parameterize`). ``edit_rules``: maps the rendered rules to the ones run
+    (e.g. one weight's init changed to test a rule against the derived one).
 
     ``positions``: how the number of positions executed grows with the axes (``seq`` at the base), e.g.
     ``Mono.of(seq=1)`` along a sequence-length axis; default fixed. Every graph input is drawn from its encoding
-    (`_inputs`) and the loss is cross-entropy against uniform random classes of the loss input (`_classes`); with
-    several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each one's (`_objective`). ``step`` selects
-    the optimizer update to measure: preceding updates use deterministic fresh batches, and the reported forward,
-    gradients and delta use one fresh batch immediately before and after the selected update. ``init_law``: how the
-    random parameters are drawn (`init_law`)."""
+    (`_inputs`) and the loss is cross-entropy against uniform random classes of the loss input (`_classes`), averaged
+    over the batch and positions; with several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each
+    one's (`_mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
+    batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
+    selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
+    docstring's; ``base_betas``: the optimizer's (`param_groups`)."""
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
-    from .parameterize import parameterize
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
-    rules = rules or parameterize(d, optimizer)
+    rules = parameterize(d, optimizer, gauge)
+    if edit_rules is not None:
+        rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
+        rules = edit_rules(rules)
+        if not isinstance(rules, dict):
+            raise ValueError(f"edit_rules must return the rules dict, got {type(rules).__name__}")
+        if rules.keys() != rendered:
+            raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
+                             f"added {sorted(map(str, rules.keys() - rendered))}")
     out = {}
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
@@ -263,7 +299,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            opt = EngineOptimizer(param_groups(model, base_lr, base_eps, optimizer=optimizer))
+            opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
+                                               base_betas=base_betas))
 
             def batch_and_targets():
                 inputs = _inputs(graph, shape, batch, T)
@@ -274,17 +311,19 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 inputs, targets = batch_and_targets()
                 opt.zero_grad()
                 logits, _ = model(None, inputs=inputs)
-                sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)).backward()
+                _mean_loss(graph, logits, targets, batch).backward()
                 opt.step()
 
             inputs, targets = batch_and_targets()
             opt.zero_grad()
             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-            sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)).backward()
+            _mean_loss(graph, logits, targets, batch).backward()
+            # the mean's batch x T, rescaling tensor gradients to the summed loss's
+            count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
             for name, xs in rec.items():
                 acc.setdefault(("forward", name), []).append(_rms(xs))
                 if all(x.grad is not None for x in xs):
-                    acc.setdefault(("grad", name), []).append(_rms([x.grad for x in xs], xs))
+                    acc.setdefault(("grad", name), []).append(count * _rms([x.grad for x in xs], xs))
             for key, p in model.params.items():
                 name = key.rsplit("__", 1)[0]
                 if p.grad is not None:
@@ -303,7 +342,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
 
 def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None = None,
-                base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING, **kwargs) -> list[Check]:
+                base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
+                **kwargs) -> list[Check]:
     """Compare engine exponents with measured GraphModel slopes along one axis.
 
     Args:
@@ -393,25 +433,51 @@ class _ModuleRecorder(torch.fx.Interpreter):
     def __init__(self, model, stacks):
         super().__init__(_symbolic_trace(model))
         self.values = {}
-        self.objectives = []        # values marked `objective`: auxiliary loss terms (the graph's loss inputs)
+        self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
+        self.returned = []          # the nodes the module returns
         self.positions = _node_positions(self.module, stacks)
         self.streams = {prefix: [] for prefix in stacks}
         self.stream_ends = {prefix: max(position[2] for position in self.positions.values()
                                        if position[0] == "stack" and position[1] == prefix)
                             for prefix in stacks}
 
-    def loss(self, output):
-        """The summed outputs plus every auxiliary objective's visible entries (O(1) sensitivity each, as the graph
-        puts them among its loss inputs); a mask's -inf scores carry no loss."""
-        tensors = [output] if isinstance(output, torch.Tensor) else list(output)
-        if not tensors or not all(isinstance(x, torch.Tensor) for x in tensors):
-            raise ValueError("the user's module must return a tensor or a sequence of tensors")
-        return sum(x.sum() for x in tensors) + sum(x[~torch.isneginf(x)].sum() for x in self.objectives)
+    def rows(self, roles_at) -> tuple[int, int]:
+        """(batch, positions) of the loss values (``roles_at``: a structural position's `Traced.loss_roles`); a
+        pairwise input's positions are its queries."""
+        rows = set()
+        for name in self.returned + self.objectives:
+            roles = roles_at.get(self.positions[name])
+            x = self.values[name]
+            if roles is None or len(roles) != x.dim():
+                raise ValueError(f"{name}: no traced axis roles for its {x.dim()} axes (pairwise scores in a recorded "
+                                 "executor order or with flattened keys, or a tuple / duplicate return)")
+            rows.add(tuple(math.prod(size for size, r in zip(x.shape, roles) if r == role)
+                           for role in ("batch", "pos")))
+        if len(rows) != 1:
+            raise NotImplementedError(f"a mean loss over loss values of different (batch, positions) {sorted(rows)}: "
+                                      "the count rescaling tensor gradients to the summed loss is ambiguous")
+        return rows.pop()
+
+    def loss(self, roles_at):
+        """The mean loss (`_mean_loss`'s convention) over the batch and positions (`rows`) of the summed returned values
+        plus every auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss
+        inputs); a mask's -inf scores carry no loss."""
+        batch, positions = self.rows(roles_at)
+        total = (sum(self.values[name].sum() for name in self.returned)
+                 + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
+        return total / (batch * positions)
 
     def run_node(self, node):
         value = super().run_node(node)
         if node.target is objective:
-            self.objectives.append(value)
+            self.objectives.append(node.name)
+        if node.op == "output":
+            out = node.args[0]
+            items = list(out) if isinstance(out, (tuple, list)) else [out]
+            if not items or not all(isinstance(n, torch.fx.Node) and n.name in self.values for n in items):
+                raise ValueError("the user's module must return a tensor or a sequence of tensors")
+            self.returned = [n.name for n in items]
+            return value
         position = self.positions[node.name]
         if (position[0] == "stack" and position[2] == self.stream_ends[position[1]]
                 and isinstance(value, torch.Tensor) and value.is_floating_point()):
@@ -473,7 +539,8 @@ def _recorded_values(recorder, name, position):
 
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
-                    ratios, *, base_lr: float, base_eps: float, seeds: int, steps: int, device,
+                    ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
+                    steps: int, device,
                     init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """Measure one scaling axis on fresh instances of the user's module."""
     base = {name: traced.bases[name] for name in traced.build_axes}
@@ -493,6 +560,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         stream = f"{prefix}.stream"
         if stream in traced.graph.tensors:
             positions[stream] = ("stream", prefix)
+    roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+    eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out = {}
     previous_multipliers = dict(_MULTIPLIERS)
     try:
@@ -514,7 +583,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                     model.eval()
                     recorder = _ModuleRecorder(model, traced.stacks)
-                    recorder.loss(recorder.run(*inputs)).backward()
+                    recorder.run(*inputs)
+                    recorder.loss(roles_at).backward()
+                    batch, T = recorder.rows(roles_at)
+                    eps = base_eps / T if eps is None else eps
                     recorded = {}
                     for name, position in positions.items():
                         xs = _recorded_values(recorder, name, position)
@@ -522,16 +594,18 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         if ("forward", name) not in traced.unobservable:
                             acc.setdefault(("forward", name), []).append(_rms(xs))
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
-                            acc.setdefault(("grad", name), []).append(_rms([x.grad for x in xs], xs))
+                            acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
-                    groups = traced.param_groups(model, rules, scale, base_lr, base_eps, optimizer=optimizer)
+                    groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                 base_betas=base_betas)
                     opt = EngineOptimizer(groups)
                     for step in range(steps):
                         opt.zero_grad()
                         held.rewind()
                         model.train()
                         stepper = _ModuleRecorder(model, traced.stacks)
-                        stepper.loss(stepper.run(*inputs)).backward()
+                        stepper.run(*inputs)
+                        stepper.loss(roles_at).backward()
                         if step == 0:
                             for torch_name, p in model.named_parameters():
                                 if p.grad is not None:
@@ -560,7 +634,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios=(1, 2, 4), *, base_lr: float = 1e-3, base_eps: float = BASE_EPS,
-                       seeds: int = 3, steps: int = 1, device="cpu",
+                       base_betas: tuple[float, float] = DEFAULT_BETAS, seeds: int = 3, steps: int = 1, device="cpu",
                        gradient_scale: GradientScale | str = GradientScale.TRAINING,
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN) -> ModuleConformance:
@@ -571,7 +645,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     (`keymask.SELECTION_FIXED`). Quantities no FX node observes (``Traced.unobservable``: a fused op's internals, e.g.
     ``F.scaled_dot_product_attention``'s scores) fail explicitly, or with ``allow_unobservable`` are listed in the
     result's ``unobservable``; any other missing quantity always fails. ``init_law``: how `Traced.init_` draws the
-    random parameters.
+    random parameters. ``base_betas``: the executed steps' (`Traced.param_groups`).
     """
     if len(ratios) < 3:
         raise ValueError("module conformance requires at least three size ratios")
@@ -593,8 +667,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             raise ValueError(f"{axis}: ratios produce fractional dimensions {sizes}")
         executed = tuple(size / base_size for size in rounded)
         data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
-                               base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device,
-                               init_law=init_law)
+                               base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds, steps=steps,
+                               device=device, init_law=init_law)
         result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, executed, data, gradient_scale,
                                init_independent_of=("depth",), positions=ONE, seq=16)
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
@@ -616,7 +690,8 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
 
     Autograd tracks an output only if a differentiable path connects it to a trainable parameter.
     Primitive backward-zero rules with nonzero inputs identify those paths without naming op kinds.
-    ``tracks`` is forward requires_grad reachability from trainable parameters, distinct from onset's loss-side ``grad``.
+    ``tracks`` is forward requires_grad reachability from trainable parameters, distinct from onset's loss-side
+    ``grad``.
     Stream starts stand for a typical layer in onset, but are recorded literally: a frozen stream input
     can therefore be expected to change yet have zero measured delta, making conformance fail loudly.
     """
@@ -651,7 +726,8 @@ def _structural_zeros(graph):
     return lambda quantity, name: first[quantity](name)
 
 
-def measure_noise_layers(model: GraphModel, inputs: dict, names=None, pairs: int = 2) -> dict[str, list[tuple[float, float]]]:
+def measure_noise_layers(model: GraphModel, inputs: dict, names=None,
+                         pairs: int = 2) -> dict[str, list[tuple[float, float]]]:
     """Mask noise and signal of every recorded tensor, per layer (a block's tensors have one entry per layer, any other
     tensor one): ``{name: [(noise_rms, signal_rms), ...]}``.
 
@@ -696,15 +772,15 @@ def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
     return out
 
 
-# ----- first-step response: the measured counterpart of `step_constants` ------------------------------------------------
+# ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------
 
 @dataclass
 class StepMeasure:
     """One seed's first step, measured: per parameter use (name, layer) the first-order loss decrease per unit base lr
-    (``gain`` = <G, -dW> / eta, exact), the gradient's l1 norm and squared Frobenius norm, the step's Frobenius norm per unit lr;
-    per group of parameters the function-space change of the logits for a step of that group alone: ``aligned`` (the part
-    along -dL/df, per unit lr, divided by |dL/df|), ``rms`` (RMS of the whole change over positions and logits, per unit lr);
-    and the loss gradient's mean square per logit."""
+    (``gain`` = <G, -dW> / eta, exact), the gradient's l1 norm and squared Frobenius norm, the step's Frobenius norm
+    per unit lr; per group of parameters the function-space change of the logits for a step of that group alone:
+    ``aligned`` (the part along -dL/df, per unit lr, divided by |dL/df|), ``rms`` (RMS of the whole change over
+    positions and logits, per unit lr); and the loss gradient's mean square per logit."""
     gain: dict
     grad_l1: dict
     grad_f2: dict
@@ -715,9 +791,9 @@ class StepMeasure:
 
 
 def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
-    """A random batch of ``model``'s graph inputs (float64) at its shape: dense inputs standard normal, token inputs i.i.d.
-    from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis each, of
-    its recorded extent at the shape (`Context.input_extents`), else ``T``."""
+    """A random batch of ``model``'s graph inputs (float64) at its shape: dense inputs standard normal, token inputs
+    i.i.d. from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis
+    each, of its recorded extent at the shape (`Context.input_extents`), else ``T``."""
     from .torch_ops import ENCODINGS
     graph, shape, ctx = model.graph, model.shape, model.ctx
     inputs = {}
@@ -729,7 +805,8 @@ def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
             raise ValueError(f"{t.name}: drawn inputs have one position axis, not {len(extents)} ({extents})")
         positions = extents[0] if extents else T
         if enc.build is None:
-            inputs[t.name] = torch.randn(batch, positions, *(shape.size(graph, dim.name) for dim in t.dims), dtype=torch.float64)
+            inputs[t.name] = torch.randn(batch, positions, *(shape.size(graph, dim.name) for dim in t.dims),
+                                         dtype=torch.float64)
         elif enc.from_ids:
             p = None if data is None or data.tokens is None else torch.as_tensor(data.tokens, dtype=torch.float64)
             ids = (torch.randint(0, size, (batch, positions)) if p is None else
@@ -743,23 +820,26 @@ def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
 def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
                    init_law: InitLaw | str = InitLaw.GAUSSIAN):
-    """One forward and backward pass of the shipped model (`GraphModel`, float64) on a random batch against random targets
-    (``data``'s laws; the loss of `_objective`): (model, inputs, logits, recording, loss input), the recording holding every
-    activation with its gradient."""
-    from .parameterize import parameterize
+    """One forward and backward pass of the shipped model (`GraphModel`, float64) on a random batch against random
+    targets (``data``'s laws; the mean loss, `_mean_loss`): (model, inputs, logits, recording, loss input), the
+    recording holding every activation with its gradient."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
-    torch.manual_seed(seed)
+    torch.manual_seed(int(seed))
     model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
     inputs = _draw_inputs(model, batch, seq, data)
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
-    if data is None or data.targets is None:
-        targets = torch.randint(0, logits.shape[-1], (batch, seq))
-    else:
-        targets = torch.multinomial(torch.as_tensor(data.targets, dtype=torch.float64), batch * seq, True).view(batch, seq)
-    _objective(t_out, logits, targets, batch).backward()
+    _mean_loss(graph, [logits], _draw_targets(data, batch, seq, logits.shape[-1]), batch).backward()
     return model, inputs, logits, rec, t_out
+
+
+def _draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
+    """Random (batch, seq) targets from ``data.targets`` (uniform over ``classes`` by default)."""
+    if data is None or data.targets is None:
+        return torch.randint(0, classes, (batch, seq))
+    law = torch.as_tensor(data.targets, dtype=torch.float64)
+    return torch.multinomial(law, batch * seq, True).view(batch, seq)
 
 
 def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
@@ -770,17 +850,63 @@ def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                      base_depth=base_depth, data=data, derivation=derivation,
                                      init_independent_of=init_independent_of)
-    return {name: [x.grad.detach().numpy() for x in values if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
+    return {name: [x.grad.detach().numpy() for x in values
+                   if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
             for name, values in rec.items()}
+
+
+def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int,
+                            seeds: Sequence[int], base_depth: dict | None = None, data=None,
+                            derivation: Derivation | None = None,
+                            init_independent_of=("depth",)) -> dict[str, list[np.ndarray]]:
+    """`measure_signals` at every seed of ``seeds`` in one forward and backward vectorised over the seeds
+    (`torch.func.vmap` of the shipped `GraphModel`, its parameters, inputs and targets stacked): per name and layer a
+    (seed, batch, positions, features) array. Seed s's parameters, inputs and targets are drawn exactly as
+    `measure_signals` draws them at seed s; only the batched arithmetic differs (float64 round-off). A forward that
+    draws (dropout) raises (vmap's randomness="error"), as does a loss that draws its targets (`_objective`'s pairwise
+    inputs)."""
+    d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
+    # one pass: which outputs `measure_signals` reports, their shapes and the class count
+    _, _, logits, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
+                                          base_depth=base_depth, data=data, derivation=d,
+                                          init_independent_of=init_independent_of)
+    signals = [(name, layer, x.shape) for name, values in rec.items() for layer, x in enumerate(values)
+               if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
+    model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
+    drawn = []
+    for seed in seeds:                              # `_backward_pass`'s draws, in its order
+        torch.manual_seed(int(seed))
+        params = model.initial_params()
+        inputs = _draw_inputs(model, batch, seq, data)
+        drawn.append((params, inputs, _draw_targets(data, batch, seq, logits.shape[-1])))
+    model.double()
+    params = {f"params.{key.replace('.', _Params.DOT)}": torch.stack([p[key] for p, _, _ in drawn]).detach().double()
+              for key in drawn[0][0]}
+    inputs = {name: torch.stack([x[name] for _, x, _ in drawn]) for name in drawn[0][1]}
+    targets = torch.stack([t for _, _, t in drawn])
+    probes = {(name, layer): torch.zeros(len(drawn), *shape, dtype=torch.float64) for name, layer, shape in signals}
+
+    def loss(params, inputs, targets, probes):
+        model.probes = probes
+        (logits,), _ = torch.func.functional_call(model, params, (None,), {"inputs": inputs})
+        return _mean_loss(graph, [logits], targets, batch)
+    try:
+        grads = torch.func.vmap(torch.func.grad(loss, argnums=3))(params, inputs, targets, probes)
+    finally:
+        model.probes = {}
+    out = {name: [] for name in rec}
+    for name, layer, _ in signals:
+        out[name].append(grads[name, layer].numpy())
+    return out
 
 
 def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                     base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
                     init_independent_of=("depth",)):
-    """The probe of `assumptions.SpectralProbe`: one forward and backward pass of the shipped model (`GraphModel`, float64, the
-    loss of `measure_first_step`), recording for every tensor with a position axis the eigenvalues of the second-moment matrix
-    of its feature vectors over the batch's uses (activations, and loss gradients with respect to them), for the tensors with
-    at most as many features as the batch has uses."""
+    """The probe of `assumptions.SpectralProbe`: one forward and backward pass of the shipped model (`GraphModel`,
+    float64, the loss of `measure_first_step`), recording for every tensor with a position axis the eigenvalues of the
+    second-moment matrix of its feature vectors over the batch's uses (activations, and loss gradients with respect to
+    them), for the tensors with at most as many features as the batch has uses."""
     from .assumptions import SpectralProbe
     _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                      base_depth=base_depth, data=data, derivation=derivation,
@@ -808,14 +934,16 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
 
 def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                        base_depth: dict | None = None, groups: Mapping[str, Sequence[str]] | None = None,
-                       eta: float = 1e-6, data=None, derivation: Derivation | None = None,
+                       eta: float = 1e-6, base_eps: float = DEFAULT_EPS,
+                       base_betas: tuple[float, float] = DEFAULT_BETAS, data=None, derivation: Derivation | None = None,
                        init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> StepMeasure:
-    """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`, `EngineOptimizer`), in
-    float64 with the loss summed over positions and averaged over the batch (as `measure`). ``data``: the data's laws
-    (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name -> engine parameter names, whose
-    function-space steps are measured (one group stepped at a time). ``eta``: the base lr of the measured steps, small
-    enough that the loss is linear in it (the gains are then its first-order coefficients). ``init_law``: as
-    `measure`'s."""
+    """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`,
+    `EngineOptimizer`), in float64 on the mean loss (as `measure`'s step). ``data``: the data's laws
+    (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name ->
+    engine parameter names, whose function-space steps are measured (one group stepped at a time). ``eta``: the base
+    lr of the measured steps, small enough that the loss is linear in it (the gains are then its first-order
+    coefficients). ``base_eps``: the optimizer's damping (times each rule's eps exponent); ``base_betas``: its betas
+    (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s."""
     model, inputs, logits, rec, t_out = _backward_pass(
         graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed, base_depth=base_depth, data=data,
         derivation=derivation, init_independent_of=init_independent_of, init_law=init_law)
@@ -825,7 +953,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
 
     def step(active):
         saved = {key: p.detach().clone() for key, p in keys.items()}
-        pgroups = param_groups(model, eta, None, optimizer=optimizer)
+        pgroups = param_groups(model, eta, base_eps, optimizer=optimizer, base_betas=base_betas)
         for g in pgroups:
             if g["name"] not in active:
                 g["lr"] = 0.0

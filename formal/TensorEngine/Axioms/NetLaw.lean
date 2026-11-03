@@ -6,14 +6,7 @@ import TensorEngine.Proofs.NetLaw
 
 namespace TensorEngine
 
-#print axioms network_unused_input_column_identity_holds
-#print axioms network_unused_input_column_run_identity_holds
 #print axioms adam_network_unused_input_column_run_identity_holds
-#print axioms network_initial_weights_joint_law_identity_holds
-#print axioms network_program_initial_columns_identity_holds
-#print axioms network_law_event_transport_identity_holds
-#print axioms network_sgd_bad_event_measurable_identity_holds
-#print axioms network_initial_weights_with_unused_column_identity_holds
 #print axioms netsor_mlp_t_steps_network_law_identity_holds
 #print axioms adam_mlp_t_steps_network_law_identity_holds
 #print axioms adam_net_avg_all_degrees_network_law_identity_holds
@@ -36,5 +29,13 @@ namespace TensorEngine
 #print axioms muon_eps0_network_law_identity_holds
 #print axioms netsor_relu_mlp_t_steps_network_law_identity_holds
 #print axioms attention_adam_network_law_identity_holds
+#print axioms Programs.GenX.netOut_replace_second
+#print axioms Programs.GenX.sgdRun_replace_second
+#print axioms Programs.GenX.sgdRun_out_replace_second
+#print axioms Programs.GenX.matsLaw_map_two_columns_blk
+#print axioms Programs.GenX.matsLaw_map_three_columns_blk
+#print axioms Programs.GenX.tG_zero_eq_gaussianColumn
+#print axioms Programs.GenX.tG_one_eq_gaussianColumn
+#print axioms Programs.GenX.measurableSet_sgdRun_bad
 
 end TensorEngine

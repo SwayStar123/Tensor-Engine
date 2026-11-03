@@ -12,7 +12,6 @@
    Then every G-var column is close (`gvars_close`). act need not be bounded. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormAdam.CloseBase
-import TensorEngine.Proofs.Programs.InProb.Trunc
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 

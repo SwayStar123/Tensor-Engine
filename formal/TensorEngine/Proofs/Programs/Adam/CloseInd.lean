@@ -1,7 +1,7 @@
 /- Closeness of the executed and the ideal Adam programs: the induction over the training steps.
 
    With all G-var columns below an instruction close (the hypothesis of the program stability theorem
-   `Stab.gvars_msClose'`), every row quantity of the steps it reads is close, and so is its input
+   `Stab.gvars_msClose`), every row quantity of the steps it reads is close, and so is its input
    (`input_close`). Step t: h1_t (Adam on U: products d1_r act'(h1_r) of a G-var-like factor with the bounded act'
    of a close pre-activation without atoms at the kinks, `CQ_dact`, the Lipschitz Adam map), x1_t, the forward outer
    event (`close_fwd_event`), h2_t, v_t, the output f_t (an average of a product of two unbounded close factors,

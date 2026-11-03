@@ -20,7 +20,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Mono
 from tensor_engine.validate import measure
 from tensor_engine.model_zoo import models as M
 
@@ -37,12 +37,12 @@ def base(d_model: int) -> dict:
 def slopes(optimizer, widen: int, seeds: int, d_model: int, ratios, depth: int = 2, graph=None):
     """``widen``: powers of n^1/2 added to the K / V init over the derived one (1: n^-1 -> n^-1/2)."""
     graph = graph or M.deep_transformer(kv_groups=True)
-    d = derive_for(graph, optimizer, init_independent_of=("depth",))
-    rules = parameterize(d, optimizer)
-    for name in ("W_k", "W_v"):
-        rules[name] = replace(rules[name], init_std=rules[name].init_std + Mono.of(width=Fraction(widen, 2)))
+    def widen_kv(rules):
+        for name in ("W_k", "W_v"):
+            rules[name] = replace(rules[name], init_std=rules[name].init_std + Mono.of(width=Fraction(widen, 2)))
+        return rules
     d, _, data = measure(graph, optimizer, "width", ratios, base(d_model), {"stream": depth}, batch=2, seq=8,
-                         seeds=seeds, derivation=d, rules=rules)
+                         seeds=seeds, init_independent_of=("depth",), edit_rules=widen_kv)
     x = np.log(np.array(ratios, dtype=float))
     out = {}
     for key in data[ratios[0]]:

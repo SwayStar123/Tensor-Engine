@@ -726,6 +726,20 @@ def test_repeated_block_is_unrolled_layer_by_layer():
     assert one.layer == 0 and one.width == unrolled["W0"]["init"].width <= cert.width
 
 
+def test_a_matrix_tied_across_depth_has_no_init_prediction():
+    """The stream already holds the tied W's earlier writes, so the residual sum's operands both read W at init
+    (findings 2026-10-31 'Writes identical in every block add coherently'): `predicted_rms` has no rule for that op and
+    refuses the whole graph, so even the embedding upstream of the stream has no prediction to certify (a limit of
+    `predicted_rms`, not a fact about the embedding)."""
+    refusal = ("res_add: residual reads res and W as independent at init, but both read 'W' at the same coordinates: "
+               "its init moment has no rule for correlated operands")
+    with pytest.raises(NotImplementedError, match=refusal):
+        stream_model(4, tie=True).predicted_rms(1)
+    embed = min_width.min_widths(stream_model(4, tie=True), 2.0, 0.25)["embed"]["init"]
+    assert isinstance(embed, Undetermined) and refusal in embed.reason
+    assert stream_model(4).predicted_rms(1)["W"][3] > 0
+
+
 def test_every_parameter_and_coefficient_has_an_entry_or_a_reason():
     """The residual MLP under Adam: each parameter has `init` and the fields its rule has; the matrices of the stream
     are certified, the head (a fixed output dim) and every training coefficient say why not."""

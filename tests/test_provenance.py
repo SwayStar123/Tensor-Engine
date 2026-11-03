@@ -1,14 +1,13 @@
 """Alignment derived from the graph (Tensor Programs bookkeeping) vs the engine's configured defaults."""
 import math
-import subprocess
 from dataclasses import replace
 from fractions import Fraction
-import sys
 
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, rules
 from tensor_engine.assumptions import BroadcastMean, GradientScale
+from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, _evaluate
 from tensor_engine.onset import (invariances, linearized_log_growth_factor, linearized_logarithmic_onset, onset,
@@ -18,6 +17,7 @@ from tensor_engine.provenance import (change_coherence, coherence_disagreements,
                                       odd_product, par_merge, par_mul, update_structures)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
+from tests.cached import copied
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
 n = Mono.of
@@ -139,7 +139,9 @@ def test_nonbroadcast_bias_needs_no_mean_assumption():
     assert not any(item.name.startswith(BROADCAST_MEAN_PREFIX) for item in derivation.stated)
 
 
-def test_softmax_shift_forces_zero_broadcast_mean():
+@pytest.mark.parametrize("mask", ["causal", "none"])
+def test_softmax_shift_forces_zero_broadcast_mean(mask):
+    """The zero is the softmax's shift invariance, proved for both masks (claims.KEY_POSITION_NULL)."""
     graph = Graph()
     features = graph.dim("features")
     heads = graph.dim("heads", width=1)
@@ -147,7 +149,7 @@ def test_softmax_shift_forces_zero_broadcast_mean():
     hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
     scores = graph.contract(hidden, hidden, over=head_dim, name="scores")
     shifted = graph.bias(scores, "score_shift", dims=(heads,))
-    graph.loss(graph.softmax(shifted, "probabilities"))
+    graph.loss(graph.softmax(shifted, "probabilities", mask=mask))
     means = dict(broadcast_parameter_means(graph))
     assert means[shifted.name].exponent is None
     assert means[shifted.name].statistic is None
@@ -502,14 +504,30 @@ def test_censored_recurrence_detector_has_calibrated_size_and_power():
     assert power_interval[0] > 0.9
 
 
-@pytest.mark.parametrize("build", [lambda: mlp(depth=3), transformer, deep_transformer],
-                         ids=["mlp", "transformer", "deep"])
+MODELS = {"mlp": lambda: mlp(depth=3), "transformer": transformer, "deep": deep_transformer}
+
+
+@copied
+def derived(model, opt):
+    """`derive_for` of the named `MODELS` graph, a fresh copy per call."""
+    return derive_for(MODELS[model](), opt)
+
+
+def test_the_shared_derivation_equals_a_fresh_one_and_follows_every_argument():
+    hit, fresh = derived("mlp", SGD), derive_for(MODELS["mlp"](), SGD)
+    observed = lambda d: repr((d.params, d.scales, d.delta, d.grad))  # noqa: E731
+    assert observed(hit) == observed(fresh)
+    assert repr(derived("mlp", ADAM).params) != repr(hit.params)
+    assert repr(derived("transformer", SGD).params) != repr(hit.params)
+
+
+@pytest.mark.parametrize("build", MODELS, ids=list)
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
 @pytest.mark.parametrize("damping", [False, True])
 def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
     """At the derivation's own scales a state is the derivation (`solve.state`), and without a zero-init bottleneck
     every order reaches it at a fixed step."""
-    d = derive_for(build(), opt)
+    d = derived(build, opt)
     o = orders(d, opt, damping=damping)
     assert o.steady["delta"] == d.delta and o.steady["tensor_grad"] == d.grad
     assert o.steady["grad"] == {p: r.grad for p, r in d.params.items() if r.param.trainable}
@@ -544,47 +562,31 @@ def test_orders_follow_structural_onset_past_sixteen_steps():
     assert len(o.update) > 18
 
 
-def test_orders_reject_an_increasing_order_recurrence():
-    code = r'''
-from dataclasses import replace
-import importlib
+def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
+    d = derive_for(mlp(depth=2, biases=False), SGD)
+    real_state = onset_module.state
+    training = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))[2]
+    at_init = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT))[2]
+    calls = 0
 
-from tensor_engine import Mono, SGD, derive_for
-from tensor_engine.assumptions import GradientScale
-from tensor_engine.model_zoo.models import mlp
-
-module = importlib.import_module("tensor_engine.onset")
-d = derive_for(mlp(depth=2, biases=False), SGD)
-real_state = module.state
-training = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))[2]
-at_init = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT))[2]
-calls = 0
-
-def increasing_state(derivation, scales, assumptions):
-    global calls
-    calls += 1
-    change, tensor_grad, grads = real_state(derivation, scales, assumptions)
-    if calls <= 2:
+    def increasing_state(derivation, scales, assumptions):
+        nonlocal calls
+        calls += 1
+        assert calls < 1000, "orders did not terminate on a strictly increasing recurrence"
+        change, tensor_grad, grads = real_state(derivation, scales, assumptions)
+        if calls <= 2:
+            return change, tensor_grad, grads
+        for p in training:
+            grown = scales[p].grown
+            steady = d.scales[p].mu
+            target = steady - Mono.of(width=1) if grown is None else (grown + steady) / 2
+            grads[p] = target - d.scales[p].mu + training[p].max(at_init[p])
         return change, tensor_grad, grads
-    for p in training:
-        grown = scales[p].grown
-        steady = d.scales[p].mu
-        target = steady - Mono.of(width=1) if grown is None else (grown + steady) / 2
-        grads[p] = target - d.scales[p].mu + training[p].max(at_init[p])
-    return change, tensor_grad, grads
 
-module.state = increasing_state
-try:
-    module.orders(d, SGD, damping=False)
-except RuntimeError as error:
-    print(error)
-else:
-    raise AssertionError("strictly increasing recurrence was accepted")
-'''
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=5)
-    assert result.returncode == 0, result.stderr
-    assert "max-plus recurrence did not reach a fixed point within" in result.stdout
-    assert "changing quantities: update W_" in result.stdout
+    monkeypatch.setattr(onset_module, "state", increasing_state)
+    with pytest.raises(RuntimeError, match="max-plus recurrence did not reach a fixed point within") as error:
+        onset_module.orders(d, SGD, damping=False)
+    assert "changing quantities: update W_" in str(error.value)
 
 
 def test_orders_skip_parameters_the_loss_ignores():
@@ -604,7 +606,6 @@ def test_a_sphere_step_breaks_the_saddle():
 def test_zero_init_attention_output_delays_qkv():
     f = first_steps(attention_graph(zero_out=True))
     assert {n: f["update"][n] for n in ("W_q", "W_k", "W_v", "W_o")} == {"W_q": 2, "W_k": 2, "W_v": 2, "W_o": 1}
-
 
 
 def test_gaussian_product_resets_own_parities():
@@ -661,3 +662,34 @@ def test_coherence_diagnostic_accepts_resolved_and_explicit_tensors():
     assert coherence_disagreements(deepcopy(graph), resolved) == []
     foreign = deep_transformer(tied=True).tensors["unembed"]
     assert [(c.op, c.engine) for c in coherence_disagreements(graph, (foreign,))] == [("unembed", False)]
+
+
+def _readout_logits():
+    """Router-style logits W_r h, h = W_in x a fixed fan-in projection: an independent sum (W_r's flip zeroes it)."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), g.dim("d", width=1), "W_in")
+    g.loss(g.linear(h, g.dim("experts", base_size=4), "W_r"))
+    return g, "W_r"
+
+
+def _delta_rule_of_relu_values():
+    """delta_rule(q, k, v) with v = relu(q * k): its q . k scores are an independent sum, but its output ~ sum (q . k) v
+    has E >= E[relu(q_j k_j) q_j k_j] > 0."""
+    g = Graph()
+    heads, dk = g.dim("heads", base_size=2), g.dim("dk", width=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), g.dim("d", width=1), "W_in")
+    q, k = g.linear(h, (heads, dk), "W_q"), g.linear(h, (heads, dk), "W_k")
+    out = g.delta_rule(q, k, g.act(g.mul(q, k, "qk"), "relu", "v"), None, None, "dr")
+    g.loss(g.linear(out, g.dim("classes"), "W_o"))
+    return g, "dr"
+
+
+@pytest.mark.parametrize("build, expected", [(_readout_logits, True), (_delta_rule_of_relu_values, False)])
+def test_zero_mean_reads_only_the_independent_sums_that_are_the_output(build, expected):
+    """`provenance.zero_mean` reads a `Contraction` read independent as the op's output having mean zero only where
+    that sum is the output (`Contraction.of_output`), not an intermediate such as delta_rule's scores."""
+    from tensor_engine.provenance import zero_mean
+    graph, name = build()
+    prov = init_provenance(graph)
+    assert [c.coherent for c in prov.contractions if c.op == name] == [False]
+    assert zero_mean(name, prov) is expected

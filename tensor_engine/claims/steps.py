@@ -279,7 +279,7 @@ TRANSPOSE_REUSE_SPECTRAL = Claim(
                "sits in the factor k; fan_in m, fan_out p): (1) except on an event of probability at most "
                "(9 e^-8)^(m+p), |W u|^2 <= 64 (m + p) |u|^2 for EVERY u (1/4-nets of both unit balls with at most "
                "9^m and 9^p points, the Gaussian tail of u^T W v, a union bound; generalises the square case of area "
-               "Stability, `opNormBound_holds`); (2) hence for an input change dx with ANY dependence on W (no "
+               "Stability, `opNormBoundC_eight`); (2) hence for an input change dx with ANY dependence on W (no "
                "hypothesis on dx at all), the executed z = `Ops.linear` k W dx has |z|^2 <= 64 k^2 (m + p) |dx|^2 "
                "except with probability at most (9 e^-8)^(m+p); (3) 9 e^-8 < 1, so the failure probability decays "
                "exponentially in m + p. Reading: ms(z)/ms(dx) = (m/p) |z|^2/|dx|^2 <= 64 k^2 (m^2/p + m), so the "

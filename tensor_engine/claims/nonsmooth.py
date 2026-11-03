@@ -10,7 +10,7 @@ from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "NonSmooth"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                                 "TensorEngine.Proofs.Programs.Degenerate.Frozen",
+                                 "TensorEngine.Proofs.Programs.Degenerate.FrozenLimit",
                                  "TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs",
                                  "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs")
 LEAN_OPENS = ("MeasureTheory",)

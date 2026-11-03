@@ -26,8 +26,9 @@ _HYP = ("Hypotheses: (i) every input and moment nonlinearity is regular in (mome
         "not checked by any code. Gaussian weights, square n x n matrices, every n >= 1. ")
 
 _FORM = ("Every bound has the form P(|X − x*| >= t) <= A/(n t²) + B/n (`RatesGen.CvR`), so n >= (A/ε² + B)/δ gives "
-         "probability <= δ (`rate_to_width`). No mean-square bound is claimed: the empirical parameters contain "
-         "inverse empirical pivots, which have no finite-n moment. ")
+         "probability <= δ (`rate_to_width`); by the separate lemmas `RatesGen.CvR.cvI` / `RatesGen.CvR.cvP`, each such "
+         "bound puts its bad events in the O(1/n) rate ideal (`Rate.CvI Rate.InvRate`), hence in probability. No mean-square "
+         "bound is claimed: the empirical parameters contain inverse empirical pivots, which have no finite-n moment. ")
 
 
 _PIVOTS = """(∀ u < K, RatesGen.PivotOK lam (Programs.cholRec (Programs.cls mat tr)
@@ -256,6 +257,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "RatesGen.lln_rate", "RatesGen.cholRec_cvr_rank", "RatesGen.pivot_cvr_last",
     "RatesGen.diag_cvr", "RatesGen.param_step", "RatesGen.thetaHat_cvr", "RatesGen.exec_agree",
     "RatesGen.master_test", "RatesGen.master_mom_lt", "RatesGen.master_mom_top", "RatesGen.thetaStar_le_thBd",
-    "RatesGen.phiReg_tPhi", "RatesGen.phiReg_tPsi", "RatesGen.netsor_mlp_t_steps_rate_witness_pivotOK")
+    "RatesGen.phiReg_tPhi", "RatesGen.phiReg_tPsi", "RatesGen.netsor_mlp_t_steps_rate_witness_pivotOK",
+    "RatesGen.CvR.cvI", "RatesGen.CvR.cvP", "Rate.rateIdeal_invRate")
 
 __all__ = claim_exports(globals())

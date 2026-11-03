@@ -27,5 +27,8 @@ namespace TensorEngine
 #print axioms RatesGen.phiReg_tPhi
 #print axioms RatesGen.phiReg_tPsi
 #print axioms RatesGen.netsor_mlp_t_steps_rate_witness_pivotOK
+#print axioms RatesGen.CvR.cvI
+#print axioms RatesGen.CvR.cvP
+#print axioms Rate.rateIdeal_invRate
 
 end TensorEngine

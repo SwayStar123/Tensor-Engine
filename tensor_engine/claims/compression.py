@@ -23,6 +23,7 @@ mask / sink ops are torch functions of their primitive modules)."""
 from __future__ import annotations
 
 from .core import F, Claim, PROBABILITY, claim_exports
+from .positivity import VALUE_CHANGE_READING
 
 AREA = "Compression"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic")
@@ -34,8 +35,9 @@ _D = "(v k - ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * v j)"
 
 BLOCK_SOFTMAX_WEIGHTS = Claim(
     name="block_softmax_weights",
-    used_by=("the pool primitive (its per-channel weights over a block of r, or 2r with overlap, entries) and the "
-             "sink_softmax primitive (a softmax over the keys plus one sink slot): each weight is ~ 1/size"),
+    used_by=("the pool primitive (its per-channel weights over a block of r, or 2r with overlap, entries), the "
+             "sink_softmax primitive (a softmax over the keys plus one sink slot) and the feature_softmax primitive (a "
+             "softmax over a feature dim of size entries): each weight is ~ 1/size"),
     statement=("A softmax over n slots p_k = exp(z_k) / sum_j exp(z_j): every weight is in (0, 1]; for n >= 1 they sum "
                "to 1; at constant logits each is exactly 1/n; and logits whose range is at most 2M (z_j - z_k <= 2M "
                "for all j, k) give every weight in [e^{-2M}/n, e^{2M}/n]. Exponent reading with n = N^size: each "
@@ -58,8 +60,9 @@ BLOCK_SOFTMAX_WEIGHTS = Claim(
 BLOCK_SOFTMAX_DERIVATIVE = Claim(
     name="block_softmax_derivative",
     used_by=("the pool primitive (the logits' gradient dz_k = p_k (v_k - out) g, the weights' change from a logit or "
-             "positional-bias change) and the sink_softmax primitive (the scores' gradient and the weights' change "
-             "from a score change: the same map over the keys and the sink slot)"),
+             "positional-bias change), the sink_softmax primitive (the scores' gradient and the weights' change from a "
+             "score change: the same map over the keys and the sink slot) and the feature_softmax primitive (the same "
+             "map over its dim)"),
     statement=("For the softmax weights p over n slots and any values v, the weighted sum f(z) = sum_j p_j(z) v_j has "
                "derivative p_k (v_k - sum_j p_j v_j) in z_k (a softmax-weighted sum's logit gradient; with v = e_m "
                "this is the weights' Jacobian p_k (delta_km - p_m), so the same map sends a logit change to the "
@@ -241,7 +244,8 @@ ATTAINS_ENTRIES = {
     ('pool', 'param_activation', 'block_softmax_derivative', 0, 'x0'):
         "upper_only: the bias gradient is the logits' " + _SPREAD,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): 'upper_only: ' + _ALIGNED,
-    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'):
+        'upper_only: ' + VALUE_CHANGE_READING,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+mu'): 'upper_only: ' + _ALIGNED,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'): 'upper_only: ' + _ALIGNED,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'): 'upper_only: ' + _ALIGNED,

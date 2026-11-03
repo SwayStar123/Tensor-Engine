@@ -1,6 +1,8 @@
 """Exact exploration and factorisation of parametric linear programs."""
 from __future__ import annotations
 
+import heapq
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
 from fractions import Fraction
@@ -11,9 +13,8 @@ from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          ParameterRegion, ParametricAtlas, ParametricBranch, ParametricFamily,
                          RegionalCertificate, UnboundedCertificate)
 from ._parametric_affine import (_affine_add, _affine_scale, _affine_zero, _charge_work,
-                                 _feasibility_cache, _has_symbolic_bounds, _linear_cell,
-                                 _parameter_point, _primitive, _region_failures, _strict_feasible,
-                                 _work_budget)
+                                 _has_symbolic_bounds, _linear_cell, _memoised_feasibility,
+                                 _parameter_point, _primitive, _region_failures, _strict_feasible, _work_budget)
 from .parametric_verify import (_branch_family, _certificate_outcome, _certificate_stage_values,
                                 _verify_status, certificate_primal, verify_atlas)
 
@@ -30,19 +31,27 @@ class _SparseFactorization:
         self.k = k
         self.column_weight = column_weight
         self.rows: list[tuple[int, dict[int, Fraction], Affine]] = []
+        self.pivots: dict[int, int] = {}        # pivot column -> its row's index
 
     def add(self, form: dict[int, Fraction], right: Affine, *, required: bool = False) -> bool:
         row = {column: value for column, value in form.items() if value}
         rhs = right
-        for pivot, existing, existing_rhs in self.rows:
-            factor = row.pop(pivot, Fraction(0))
-            if not factor:
+        # the rows whose pivot the row holds, in row order: a row holds no earlier row's pivot, so eliminating one
+        # brings in only later rows' pivots
+        pending = [self.pivots[column] for column in row if column in self.pivots]
+        heapq.heapify(pending)
+        while pending:
+            pivot, existing, existing_rhs = self.rows[heapq.heappop(pending)]
+            factor = row.pop(pivot, None)
+            if factor is None:              # the row holds only nonzero entries
                 continue
             for column, value in existing.items():
                 if column == pivot:
                     continue
                 updated = row.get(column, Fraction(0)) - factor * value
                 if updated:
+                    if column not in row and column in self.pivots:
+                        heapq.heappush(pending, self.pivots[column])
                     row[column] = updated
                 else:
                     row.pop(column, None)
@@ -55,6 +64,7 @@ class _SparseFactorization:
         scale = row[pivot]
         row = {column: value / scale for column, value in row.items()}
         rhs = _affine_scale(Fraction(1, 1) / scale, rhs)
+        self.pivots[pivot] = len(self.rows)
         self.rows.append((pivot, row, rhs))
         return True
 
@@ -85,8 +95,9 @@ def _regional_map(family: ParametricFamily, parameter: tuple[Fraction, ...],
     equations = [({pin.variable: Fraction(1)}, pin.value) for pin in family.pins]
     fixed_forms = {pin.variable: pin.value for pin in family.pins}
     stage_values = []
+    row_forms = [(row.form, Fraction(0)) for row in family.rows]
     for target, dual in zip(family.order, duals):
-        combined = combination([(row.form, Fraction(0)) for row in family.rows], dual)
+        combined = combination(row_forms, dual)
         combined[target] = combined.get(target, Fraction(0)) - 1
         value = _affine_zero(len(parameter))
         for row, multiplier in dual.items():
@@ -102,8 +113,8 @@ def _regional_map(family: ParametricFamily, parameter: tuple[Fraction, ...],
     tight = [index for index, (form, bound) in enumerate(rows)
              if sum(value * point[i] for i, value in form.items()) == bound]
     candidate_forms = [form for form, _ in equations] + [rows[index][0] for index in tight]
-    column_weight = {column: sum(column in form for form in candidate_forms)
-                     for column in range(len(family.names))}
+    uses = Counter(column for form in candidate_forms for column in form)
+    column_weight = {column: uses[column] for column in range(len(family.names))}
     factorization = _SparseFactorization(len(family.names), len(parameter), column_weight)
     for form, bound in equations:
         factorization.add(form, bound, required=True)
@@ -440,13 +451,8 @@ def explore(family: ParametricFamily, max_regions: int | None = None) -> Paramet
             return explore(family)
         finally:
             _work_budget.reset(token)
-    if _feasibility_cache.get() is not None:
+    with _memoised_feasibility():
         return _explore(family)
-    token = _feasibility_cache.set({})
-    try:
-        return _explore(family)
-    finally:
-        _feasibility_cache.reset(token)
 
 
 def _explore(family: ParametricFamily) -> ParametricAtlas:

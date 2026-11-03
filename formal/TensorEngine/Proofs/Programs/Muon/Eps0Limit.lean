@@ -207,7 +207,7 @@ end Degenerate
 
 lemma nsPoly_iter_pos : 0 < Updates.nsPoly^[ks] 1 :=
   lt_of_lt_of_le (lt_min (by positivity) (by norm_num))
-    (Updates.nsPoly_iterate (t := 1) zero_le_one (by norm_num) ks).1
+    (Updates.nsPoly_iterate_growth (t := 1) zero_le_one (by norm_num) ks).1
 
 lemma VH_nonneg (n : ℕ) (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
     0 ≤ (∑ i, θ.2.2 i ^ 2) / n * ((∑ i, θ.1 i 0 ^ 2) / n) :=

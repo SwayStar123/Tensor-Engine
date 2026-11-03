@@ -11,6 +11,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.GS
+import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Finset
 

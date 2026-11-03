@@ -8,6 +8,7 @@
    `TensorEngine.Proofs.Norm`). -/
 import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.TrainedAttention.Det
+import TensorEngine.Proofs.TrainedDeep.Basic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -68,13 +69,6 @@ theorem sqrt_ms_diff_sq_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n
   calc _ = |Real.sqrt (meanSquare n u + eps) - Real.sqrt (meanSquare n v + eps)| ^ 2 := (sq_abs _).symm
     _ ≤ Real.sqrt (meanSquare n (fun i => u i - v i)) ^ 2 := pow_le_pow_left₀ (abs_nonneg _) habs 2
     _ = _ := Real.sq_sqrt (meanSquare_nonneg _ _)
-
-/-- ms(rmsnorm x) ≤ 1 (claims.RMS_NORM_OUTPUT with gain 1). -/
-theorem ms_rmsnorm_le_one' (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (x : Fin n → ℝ) :
-    meanSquare n (rmsnorm eps x) ≤ 1 := by
-  have h := (rms_norm_output_identity_holds n eps 1 x heps).2
-  have hgn : rmsnormGain eps (fun _ => (1 : ℝ)) x = rmsnorm eps x := by funext i; simp [rmsnormGain]
-  rw [hgn] at h; simpa using h
 
 /-- The relative change of the RMS norm: ms(N(u) − N(v)) ≤ 4 ms(u − v) / (ms v + ε) (NormLip.lean's lemma). -/
 theorem rmsnorm_change_le' (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n → ℝ)
@@ -163,7 +157,7 @@ theorem ms_rmsnormGain_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (G x : Fin n 
   rw [e]
   calc meanSquare n (fun i => rmsnorm eps x i * G i) ≤ γ ^ 2 * meanSquare n (rmsnorm eps x) :=
         ms_mul_le n _ G γ hG
-    _ ≤ γ ^ 2 * 1 := mul_le_mul_of_nonneg_left (ms_rmsnorm_le_one' n eps heps x) (sq_nonneg γ)
+    _ ≤ γ ^ 2 * 1 := mul_le_mul_of_nonneg_left (TrainedDeep.ms_rmsnorm_le n eps heps x) (sq_nonneg γ)
     _ = γ ^ 2 := mul_one _
 
 /-- **The norm's change**: the input moves by dh, the gain G (|G| ≤ γ) by dG (|dG| ≤ a); with ms(h) ≥ xl > 0,
@@ -182,7 +176,7 @@ theorem norm_change_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (G dG h dh : Fin
   have h2 : meanSquare n (fun i => (r' i - r i) * G i) ≤ γ ^ 2 * meanSquare n (fun i => r' i - r i) :=
     ms_mul_le n _ G γ hG
   have h3 : meanSquare n (fun i => r' i * dG i) ≤ a ^ 2 * meanSquare n r' := ms_mul_le n _ dG a hdG
-  have h4 : meanSquare n r' ≤ 1 := ms_rmsnorm_le_one' n eps heps _
+  have h4 : meanSquare n r' ≤ 1 := TrainedDeep.ms_rmsnorm_le n eps heps _
   have hrel : meanSquare n (fun i => r' i - r i) ≤ 4 * meanSquare n dh / xl := by
     have hv : 0 < meanSquare n h + eps := by linarith
     have := rmsnorm_change_le' n eps heps (fun j => h j + dh j) h hv
@@ -192,7 +186,7 @@ theorem norm_change_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (G dG h dh : Fin
     apply div_le_div_of_nonneg_left (by positivity [meanSquare_nonneg n dh]) hxl (by linarith)
   have hsat : meanSquare n (fun i => r' i - r i) ≤ 4 := by
     have := ms_sub n r' r
-    have h5 : meanSquare n r ≤ 1 := ms_rmsnorm_le_one' n eps heps _
+    have h5 : meanSquare n r ≤ 1 := TrainedDeep.ms_rmsnorm_le n eps heps _
     linarith
   have hmin : meanSquare n (fun i => r' i - r i) ≤ min (4 * meanSquare n dh / xl) 4 := le_min hrel hsat
   have ha2 : 0 ≤ a ^ 2 := sq_nonneg a

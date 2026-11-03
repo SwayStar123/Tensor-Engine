@@ -87,7 +87,7 @@ def _outcome(derivation) -> dict:
     return {
         "enforced": tuple(derivation.enforced),
         "coupled_unmet": dict(derivation.coupled_unmet),
-        "conflicts": dict(derivation.desiderata_conflicts),
+        "conflicts": {ray: str(conflict) for ray, conflict in derivation.desiderata_conflicts.items()},
     }
 
 

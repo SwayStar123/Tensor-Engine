@@ -204,9 +204,9 @@ def _converge(T: str) -> str:
 
 ATTENTION_ADAM_LIMIT = Claim(
     name="attention_adam_limit",
-    used_by="the infinite-width limit of the attention Adam program (every S, T and Lipschitz loss)",
+    used_by="the infinite-width limit of the attention Adam program (every S, T and loss with Lipschitz ℓ')",
     statement=("Probabilistic. Under `Prog.Reg` only (every ℓ_p' Lipschitz, 0 < β₂ < 1, ε > 0), for every S, d, T, "
-               "tokens x_p and Lipschitz loss, " + _converge("T") + ". No pivot or rank hypothesis: the executed "
+               "tokens x_p and loss with Lipschitz ℓ', " + _converge("T") + ". No pivot or rank hypothesis: the executed "
                "program is compared with the frozen ideal program, whose inputs read the limit moments m* "
                "(`Prog.mStar`) in place of its own (`GenX.phiFrozen`), so it is moment-free and obeys the master "
                "theorem with no rank hypothesis (`GenX.good_frozen_of_jointPL`), with the same limit rows; every "
@@ -224,7 +224,7 @@ ATTENTION_ADAM_AVG_LIMIT = Claim(
     name="attention_adam_avg_limit",
     used_by="the infinite-width limit of the attention Adam program: the trained rows, not only the moments",
     statement=("Probabilistic. Under `Prog.Reg` only (every ℓ_p' Lipschitz, 0 < β₂ < 1, ε > 0), for every S, d, T, "
-               "tokens x_p and Lipschitz loss: every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of the "
+               "tokens x_p and loss with Lipschitz ℓ': every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of the "
                "executed NETWORK's fields (`Prog.netFld`: Q_tp, K_tp, V_tp, A_tp, Y_tp and v_t for t ≤ T, and n times "
                "the backward signals ∂L/∂Y_tp, ∂L/∂A_tp, ∂L/∂V_tp, ∂L/∂Q_tp, ∂L/∂K_tp for t < T, `Prog.Fld.InRange`; "
                "same run as `attention_adam_t_steps_executed`) converges in probability (n → ∞, the program's arrays "
@@ -247,7 +247,7 @@ ATTENTION_ADAM_AVG_LIMIT = Claim(
 ATTENTION_ADAM_STEP1_OUTPUT_SIGN = Claim(
     name="attention_adam_step1_output_sign",
     used_by="a sign law of the limit of `attention_adam_limit` (the step-1 output at position 0)",
-    statement=("For every S ≥ 1, d, T ≥ 1 and every Lipschitz loss, under `Prog.Reg`, linearly independent tokens, "
+    statement=("For every S ≥ 1, d, T ≥ 1 and every loss with Lipschitz ℓ', under `Prog.Reg`, linearly independent tokens, "
                "0 ≤ β₁ < 1 and η⟨x_0, k_0⟩ ≠ 0 (k_0 = Σ_q κ_0,q x_q, κ_0,q = Σ_p P_0,pq ℓ'_p(f_0p) at the limit "
                "moments `Prog.mStar`: `Prog.kTok`, `Prog.kapW`), the "
                "step-1 limit output at position 0 has the sign of −η⟨x_0, k_0⟩: η⟨x_0, k_0⟩ f*_10 < 0. "

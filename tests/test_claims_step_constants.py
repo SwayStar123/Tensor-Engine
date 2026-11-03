@@ -29,6 +29,8 @@ from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _ratios_of
 
+BETAS = (0.9, 0.99)    # a param group's (no first step these tests take reads them)
+
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 
 D = torch.float64
@@ -73,10 +75,10 @@ def test_rules_compute_from_their_claims(monkeypatch):
     column = sc.Column(4, 1.0, 1.0)
     law = sc.GradientLaw(3, (column,), 1.0, sc.Stat(1.0), 5.0, True, sc.Stat(1.0))
     from tensor_engine.calculus import Elementwise
-    base = Elementwise().first_step(law).gain
+    base = Elementwise().first_step(law, BETAS).gain
     twice = ConstClaim(**{**STEP_GAIN_GAUSSIAN.__dict__, "exact": (("sign_mean", Exact("2 * x", 2 * SIGN_MEAN.value)),)})
     patch_claim(monkeypatch, sc, "STEP_GAIN_GAUSSIAN", twice)
-    assert Elementwise().first_step(law).gain == pytest.approx(2 * base, rel=1e-12)
+    assert Elementwise().first_step(law, BETAS).gain == pytest.approx(2 * base, rel=1e-12)
     changed = ConstClaim(**{**STEP_FIRST_ORDER_GAIN.__dict__, "constants": (
         ("ns_a", Fraction(3)), ("ns_b", STEP_FIRST_ORDER_GAIN.value("ns_b")), ("ns_c", STEP_FIRST_ORDER_GAIN.value("ns_c")),
         ("ns_lo", Fraction(0)), ("ns_hi", Fraction(0)))})
@@ -94,7 +96,7 @@ def test_the_engine_functions_read_the_claims_they_apply():
     assert "step_constants.sign_function_space" in found["step_function_space_sign"]
     assert "step_constants.chi_mean" in found["step_norm_mean"]
     assert any(label.startswith("primitives.softmax") for label in found["softmax_backward_second_moment"])
-    assert "step_constants._rank_cap_constants" in found["muon_rank_cap"]
+    assert "step_constants.muon_rank_cap_range" in found["muon_rank_cap"]
     assert "step_constants.shared_factor" in found["step_function_space_coherent"]
 
 
@@ -224,33 +226,32 @@ def test_softmax_backward_second_moment_against_autograd():
 def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     formula = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
     # exact cases: one key, uniform weights (sigma^2 (K - 1) / K^2, matching softmax_derivative in expectation)
-    assert build_score_rows(1, 0.7, formula) is None                     # one key: no score gradient
+    assert build_score_rows(np.ones((1, 1), dtype=bool), 0.7, formula) is None     # one key: no score gradient
     assert float(formula(np.full(8, 1 / 8))) == pytest.approx(7 / 64)
-    assert build_score_rows(8, 0.0, formula, "none").energy == pytest.approx(7 / 64)
+    assert build_score_rows(np.ones((8, 8), dtype=bool), 0.0, formula).energy == pytest.approx(7 / 64)
     # averaged over Gaussian scores: against an independent draw
     rng = np.random.default_rng(7)
     s = rng.standard_normal((200_000, 8))
     p = np.exp(s) / np.exp(s).sum(1, keepdims=True)
-    assert build_score_rows(8, 1.0, formula, "none").energy == pytest.approx(
+    assert build_score_rows(np.ones((8, 8), dtype=bool), 1.0, formula).energy == pytest.approx(
         float((p ** 2 * (1 - 2 * p + (p ** 2).sum(1, keepdims=True))).sum(1).mean()), rel=0.02)
     assert mean_sum_p2(8, 1.0) == pytest.approx(float((p ** 2).sum(1).mean()), rel=0.02)
     assert mean_sum_p2(1, 0.7) == 1.0
     # the primitive reads the claim: a changed formula changes its backward rule
     from tensor_engine import claims as claims_package
     from tensor_engine.primitives import softmax as softmax_module
-    from tensor_engine.step_constants import Stat
+    from types import SimpleNamespace
 
-    class Context:
-        class ctx:
-            notes = {"out": (1.0, "causal")}
-            position_count = staticmethod(lambda expr: 8)       # the op has no key count: the 8 query positions
-        seq_len = 8
+    from tensor_engine.primitives.keymask import Visibility
+    from tensor_engine.step_constants import Stat, StepContext
 
+    # the op has no key count: the 8 query positions
+    context = StepContext(SimpleNamespace(notes={"out": (1.0, Visibility("causal"))}, position_count=lambda expr: 8), 1, 8)
     op = type("Op", (), {"output": "out", "attrs": {}})()
-    before = softmax_module.Softmax().first_step(op, [], None, Context).backward(Stat(1.0))[0].rms
+    before = softmax_module.Softmax().first_step(op, [Stat(1.0)], None, context).backward(Stat(1.0))[0].rms
     doubled = ConstClaim(**{**SOFTMAX_BACKWARD_SECOND_MOMENT.__dict__, "formula": lambda p: 4 * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)})
     patch_claim(monkeypatch, claims_package, "SOFTMAX_BACKWARD_SECOND_MOMENT", doubled)
-    after = softmax_module.Softmax().first_step(op, [], None, Context).backward(Stat(1.0))[0].rms
+    after = softmax_module.Softmax().first_step(op, [Stat(1.0)], None, context).backward(Stat(1.0))[0].rms
     assert after == pytest.approx(2 * before, rel=1e-9)
 
 
@@ -465,15 +466,3 @@ def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
                             )})
     patch_claim(monkeypatch, sc, "QUINTIC_DIVIDED_DIFFERENCE", changed)
     assert error() > 1e-3
-
-
-def test_a_markov_data_law_samples_its_chain():
-    import torch
-    from tensor_engine.assumptions import DataLaw
-    law = DataLaw.markov([[9, 1], [1, 9]])
-    tokens, targets = law.sample(2, 64, 50, torch.Generator().manual_seed(0))
-    assert torch.equal(tokens[:, 1:], targets[:, :-1])                  # the target is the next token of the chain
-    stay = float((tokens == targets).double().mean())
-    assert stay == pytest.approx(0.9, abs=0.03)
-    assert law.entropy() == pytest.approx(-(0.9 * np.log(0.9) + 0.1 * np.log(0.1)))
-    assert "Markov chain" in law.statements()[0].statement

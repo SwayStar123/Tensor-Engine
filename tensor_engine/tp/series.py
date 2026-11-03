@@ -23,9 +23,12 @@ flip; absent means even. A moment E[a b] whose integrand is odd under some sourc
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import itertools
 import math
+import threading
+from collections.abc import Set
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
@@ -40,8 +43,60 @@ DIRECTIONAL_JVP_DEGREE = 12  # Nested directional JVPs cost exponentially many e
 
 # ----- parity (shared with the symbolic bookkeeping) ---------------------------------------------
 
-from ..provenance import (without_own, odd_product, par_even, par_generic, par_merge, par_mul, source,  # noqa: E402,F401
-                          zdot_parity)
+from ..provenance import Parity, odd_product, par_even, par_generic, par_merge, par_mul  # noqa: E402,F401
+from ..bitmask import Registry  # noqa: E402
+
+_FAMILIES = Registry()
+
+
+class Families(Set):
+    """An immutable set of Gaussian families (`GaussianMatrix.family`) a term depends on, held as a bit mask
+    (`bitmask.Registry`): a deep network's terms depend on O(depth) families each. Built from any iterable by `of`;
+    equal only to `Families` (compare ``frozenset(f)`` with a frozenset); pickled by its members."""
+    __slots__ = ("mask",)
+
+    def __init__(self, mask: int = 0):
+        self.mask = mask
+
+    @classmethod
+    def of(cls, families) -> "Families":
+        return families if isinstance(families, Families) else cls(_FAMILIES.mask(families))
+
+    _from_iterable = of
+
+    def __contains__(self, family) -> bool:
+        return _FAMILIES.has(self.mask, family)
+
+    def __iter__(self):
+        return iter(_FAMILIES.members(self.mask))
+
+    def __len__(self) -> int:
+        return self.mask.bit_count()
+
+    def __eq__(self, other) -> bool:
+        if not isinstance(other, Families):
+            return NotImplemented
+        return self.mask == other.mask
+
+    def __hash__(self) -> int:
+        return hash(self.mask)
+
+    def __reduce__(self):
+        return Families.of, (frozenset(self),)
+
+    def __or__(self, other) -> "Families":
+        return Families(self.mask | Families.of(other).mask)
+
+    __ror__ = __or__
+
+    def union(self, *others) -> "Families":
+        mask = self.mask
+        for other in others:
+            mask |= Families.of(other).mask
+        return Families(mask)
+
+    def __repr__(self) -> str:
+        return f"Families({sorted(self, key=repr)})"
 
 
 # ----- terms and series -------------------------------------------------------------------------
@@ -75,28 +130,30 @@ class Term:
     """One coefficient order, retaining distinct parity/dependency components for structural-zero checks; weak
     components are conservatively merged above ``MAX_PARTS``."""
     coef: torch.Tensor
-    parity: dict
+    parity: Parity
     comps: tuple | None = None
-    component_dependencies: frozenset = frozenset()
+    component_dependencies: Families = Families()
     origin: Origin = Origin.ALGEBRAIC
 
-    @property
-    def dependencies(self) -> frozenset:
-        """All Gaussian families on which any component depends."""
-        return frozenset().union(*(d for _, _, d in self.parts()))
+    def __post_init__(self):
+        self.parity = Parity.of(self.parity)
+        self.component_dependencies = Families.of(self.component_dependencies)
 
-    def parts(self) -> list[tuple[torch.Tensor, dict, frozenset]]:
+    @property
+    def dependencies(self) -> Families:
+        """All Gaussian families on which any component depends."""
+        return Families().union(*(d for _, _, d in self.parts()))
+
+    def parts(self) -> list[tuple[torch.Tensor, Parity, Families]]:
         return list(self.comps) if self.comps else [(self.coef, self.parity, self.component_dependencies)]
 
     @staticmethod
-    def of(parts: list[tuple[torch.Tensor, dict, frozenset]], origin=Origin.ALGEBRAIC) -> "Term":
+    def of(parts: list[tuple[torch.Tensor, dict, Families]], origin=Origin.ALGEBRAIC) -> "Term":
         """Build a term from coefficient, parity, and dependency parts."""
         merged: dict = {}
         for c, p, dependencies in parts:
-            dependencies = frozenset(dependencies)
-            key = frozenset(p.items()), dependencies
-            merged[key] = ((merged[key][0] + c, merged[key][1], dependencies)
-                           if key in merged else (c, dict(p), dependencies))
+            key = Parity.of(p), Families.of(dependencies)
+            merged[key] = (merged[key][0] + c, *key) if key in merged else (c, *key)
         comps = list(merged.values())
         # Bound provenance storage by conservatively merging the weakest components.
         while len(comps) > MAX_PARTS:
@@ -132,8 +189,8 @@ class Series:
 
     @staticmethod
     def of(coef: torch.Tensor, exp=0, parity: dict | None = None, origin=Origin.ALGEBRAIC, *,
-           dependencies=frozenset()) -> "Series":
-        return Series({Fraction(exp): Term(coef, dict(parity or {}), component_dependencies=frozenset(dependencies),
+           dependencies=Families()) -> "Series":
+        return Series({Fraction(exp): Term(coef, parity or {}, component_dependencies=dependencies,
                                            origin=origin)})
 
     @property
@@ -155,8 +212,8 @@ class Series:
         return sorted(self.terms.items(), key=lambda kv: -kv[0])
 
     def add_term(self, e, coef: torch.Tensor, parity: dict, origin=Origin.ALGEBRAIC, *,
-                 dependencies=frozenset()) -> None:
-        self.add_parts(e, [(coef, parity, frozenset(dependencies))], origin)
+                 dependencies=Families()) -> None:
+        self.add_parts(e, [(coef, parity, dependencies)], origin)
 
     def add_parts(self, e, parts: list, origin=Origin.ALGEBRAIC) -> None:
         """Add ``parts`` ((coef, parity, dependencies) each) to order ``e``; parts of equal parity and dependencies
@@ -164,7 +221,7 @@ class Series:
         e = Fraction(e)
         existing = self.terms[e].parts() if e in self.terms else []
         if not existing and len(parts) == 1:
-            self.terms[e] = Term(parts[0][0], dict(parts[0][1]), component_dependencies=frozenset(parts[0][2]),
+            self.terms[e] = Term(parts[0][0], parts[0][1], component_dependencies=parts[0][2],
                                  origin=origin)
         else:
             combined = sum_origin(self.terms[e].origin, origin) if e in self.terms else origin
@@ -332,7 +389,7 @@ def _directional_coefficients(fn, arrays, corrections, powers, roles, max_degree
     derivative = curve
     zero = arrays[0].new_zeros(())
     one = arrays[0].new_ones(())
-    metadata = [{(tuple(() for _ in arrays), Origin.ALGEBRAIC, frozenset())}] + [set() for _ in range(max_degree)]
+    metadata = [{(tuple(() for _ in arrays), Origin.ALGEBRAIC, Families())}] + [set() for _ in range(max_degree)]
     result = []
     for degree in range(1, max_degree + 1):
         previous = derivative
@@ -351,13 +408,74 @@ def _directional_coefficients(fn, arrays, corrections, powers, roles, max_degree
                 if roles[i] == "linear" and tangent_groups[i]:
                     continue
                 groups = [list(group) for group in tangent_groups]
-                groups[i].append(frozenset(part.items()))
+                groups[i].append(Parity.of(part))
                 metadata[degree].add((tuple(tuple(group) for group in groups),
                                       product_origin(origin, tangent_origin), tangent_dependencies | dependencies))
         result.append((degree, coefficient, metadata[degree]))
     return result
 
 
+def _broadcast_shape(a: torch.Tensor, b: torch.Tensor) -> tuple | None:
+    """The broadcast shape of ``a`` and ``b`` (None if they do not broadcast)."""
+    n = max(a.dim(), b.dim())
+    x, y = (1,) * (n - a.dim()) + tuple(a.shape), (1,) * (n - b.dim()) + tuple(b.shape)
+    if any(p != q and 1 not in (p, q) for p, q in zip(x, y)):
+        return None
+    return tuple(q if p == 1 else p for p, q in zip(x, y))
+
+
+def _shape_kernel(reference):
+    """A Meta kernel of a binary op: the broadcast shape for contiguous same-device, same-dtype tensors (and a unit or
+    absent integer ``alpha``), ``reference`` otherwise."""
+    def kernel(a, b, **kwargs):
+        alpha = kwargs.get("alpha", 1)
+        if (isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor) and a.device == b.device
+                and a.dtype == b.dtype and a.is_contiguous() and b.is_contiguous()
+                and type(alpha) is int and alpha == 1):
+            shape = a.shape if a.shape == b.shape else _broadcast_shape(a, b)
+            if shape is not None:
+                return torch.empty(shape, dtype=a.dtype, device=a.device)
+        return reference(a, b, **kwargs)
+    return kernel
+
+
+_FAST_ZERO = {"depth": 0, "library": None}
+_FAST_ZERO_LOCK = threading.Lock()
+
+
+def _register_shape_kernels() -> "torch.library.Library":
+    library = torch.library.Library("aten", "IMPL", "Meta")
+    try:
+        for op in (torch.ops.aten.add.Tensor, torch.ops.aten.mul.Tensor):
+            reference = op.py_kernels.get(torch._C.DispatchKey.Meta)
+            if reference is None:
+                raise RuntimeError(f"torch {torch.__version__} has no Python Meta kernel for {op}")
+            library.impl(op, _shape_kernel(reference))
+    except BaseException:
+        library._destroy()
+        raise
+    return library
+
+
+@contextlib.contextmanager
+def _fast_zero_tangents():
+    """Forward-mode AD pads a missing tangent with a zero tensor: a shape-only Meta add / mul kernel replaces torch's
+    slow Python one where it is equivalent. Process-global while active, so no other thread may run torch ops."""
+    with _FAST_ZERO_LOCK:
+        if _FAST_ZERO["depth"] == 0:
+            _FAST_ZERO["library"] = _register_shape_kernels()
+        _FAST_ZERO["depth"] += 1
+    try:
+        yield
+    finally:
+        with _FAST_ZERO_LOCK:
+            _FAST_ZERO["depth"] -= 1
+            if _FAST_ZERO["depth"] == 0:
+                _FAST_ZERO["library"]._destroy()
+                _FAST_ZERO["library"] = None
+
+
+@_fast_zero_tangents()
 def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = None,
            window: Fraction = WINDOW, roles: list[str | None] | None = None, all_orders: bool = False,
            name: str | None = None, active: list[bool] | None = None) -> Series:
@@ -373,7 +491,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None), Fraction(0))
     pars = [t.parity if t is not None else {} for _, t in bases]
     active = [True] * len(xs) if active is None else active
-    base_dependencies = frozenset().union(
+    base_dependencies = Families().union(
         *(t.dependencies for (_, t), is_active in zip(bases, active) if t is not None and is_active))
     roles = list(roles or [None] * len(xs))
     if len(roles) != len(xs) or any(role not in (None, "odd", "even", "linear", "independent") for role in roles):
@@ -420,11 +538,11 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         steps = [numerator * scale // denominator for numerator, denominator in zip(numerators, denominators)]
         divisor = math.gcd(*steps)
         gap = min_gap * Fraction(divisor, scale)
-        max_degree = int(window / gap)
+        powers = [int(-delta / gap) for delta, *_ in corrections]
+        budget = max_degree = int(window / gap)
         varying = {i for _, i, *_ in corrections}
         if all(degrees[i] is not None and degrees[i] > 0 for i in varying):
-            input_powers = {i: max(int(-delta / gap) for delta, j, *_ in corrections if j == i)
-                            for i in varying}
+            input_powers = {i: max(p for p, (_, j, *_) in zip(powers, corrections) if j == i) for i in varying}
             max_degree = min(max_degree, sum(max(0, int(degrees[i])) * input_powers[i] for i in varying))
 
     operation = name or getattr(fn, "__name__", "smooth map")
@@ -432,7 +550,6 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     base_origin = product_origin(*(t.origin for _, t in bases if t is not None))
     out.add_term(out_e, fn(*arrays), parity({}), base_origin, dependencies=base_dependencies)
     if all_orders and corrections and max_degree > ENUMERATED_DEGREE:
-        powers = [int(-delta / gap) for delta, *_ in corrections]
         if max_degree > DIRECTIONAL_JVP_DEGREE:
             raise NotImplementedError(
                 f"{operation}: exact Taylor degree {max_degree} for window {window} and gap {gap} exceeds "
@@ -443,7 +560,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
                 fn, arrays, corrections, powers, roles, max_degree, operation):
             if not degree_metadata:
                 continue
-            parities = [parity({i: [dict(item) for item in group] for i, group in enumerate(groups) if group})
+            parities = [parity({i: list(group) for i, group in enumerate(groups) if group})
                         for groups, _, _ in degree_metadata]
             combined_parity = functools.reduce(par_merge, parities)
             origins = [origin for _, origin, _ in degree_metadata]
@@ -481,10 +598,11 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
 
         for degree in range(3, max_degree + 1):
             for chosen in itertools.combinations_with_replacement(range(len(corrections)), degree):
-                selected = [corrections[k] for k in chosen]
-                delta = sum((d for d, *_ in selected), Fraction(0))
-                if delta < -window:
+                power = sum(powers[k] for k in chosen)
+                if power > budget:
                     continue
+                selected = [corrections[k] for k in chosen]
+                delta = -power * gap
                 inputs = [i for _, i, *_ in selected]
                 if any(role == "linear" and inputs.count(i) > 1 for i, role in enumerate(roles)):
                     continue

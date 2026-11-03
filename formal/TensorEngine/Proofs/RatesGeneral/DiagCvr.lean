@@ -4,7 +4,6 @@
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.RatesGeneral.Gauss
 import TensorEngine.Proofs.RatesGeneral.Tail
-import TensorEngine.Proofs.Programs.General.X.MlpStep
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -49,7 +48,7 @@ lemma eq_zero_of_integral_sq {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : Conti
   have hsq : ∀ e, |f e ^ 2| ≤ C ^ 2 * (1 + ‖e‖) ^ (2 * g) := fun e => by
     rw [abs_pow, mul_comm 2 g, pow_mul, ← mul_pow]
     exact pow_le_pow_left₀ (abs_nonneg _) (h e) 2
-  have := Programs.GenX.isOpenPosMeasure_stdPi m
+  have := Programs.isOpenPosMeasure_stdPi m
   have hae : (fun ξ => f ξ ^ 2) =ᵐ[stdPi m] 0 :=
     (integral_eq_zero_iff_of_nonneg (fun ξ => sq_nonneg _) (integrable_of_bound (hf.pow 2) hsq)).1 h0
   have hz : f ^ 2 = 0 := (Continuous.ae_eq_iff_eq (stdPi m) (hf.pow 2) continuous_zero).1 hae

@@ -1,8 +1,7 @@
-/- The Cholesky / Gram-Schmidt coefficient map `cholRec`: unfolding equations, measurability in the Gram
-   matrix, and continuity in probability at a Gram matrix whose relevant pivots are nonzero (the only place
-   where the nondegeneracy hypothesis enters). -/
+/- The Cholesky / Gram-Schmidt coefficient map `cholRec`: unfolding equations and measurability in the Gram
+   matrix. Its continuity in probability (`cholRec_cvp`, `cholRec_cvp_deg`) is in `Rate/Param.lean`. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Plumbing
+import TensorEngine.Proofs.Programs.Defs
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -62,55 +61,5 @@ theorem measurable_cholRec {Ω : Type*} [MeasurableSpace Ω] {Γ : Ω → ℕ �
       exact measurable_const
   · simp_rw [cholRec_gt mat _ h]
     exact measurable_const
-
-/-- Continuity of `cholRec` in probability: if every Gram entry converges in probability, and every pivot
-    of the same matrix before instruction k is nonzero in the limit, then row k of the Cholesky coefficients
-    converges in probability to the row of the limit. -/
-theorem cholRec_cvp {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-    (Γ : ∀ n, Ω n → ℕ → ℕ → ℝ) (Γs : ℕ → ℕ → ℝ) (hΓ : ∀ a b, CvP μ (fun n ω => Γ n ω a b) (Γs a b))
-    (k : ℕ) (hpiv : ∀ u < k, mat u = mat k → cholRec mat Γs u u ≠ 0) :
-    ∀ s, CvP μ (fun n ω => cholRec mat (Γ n ω) k s) (cholRec mat Γs k s) := by
-  have key : ∀ a, a ≤ k → mat a = mat k →
-      ∀ b, CvP μ (fun n ω => cholRec mat (Γ n ω) a b) (cholRec mat Γs a b) := by
-    intro a
-    induction a using Nat.strong_induction_on with
-    | _ a iha =>
-    intro ha hma b
-    induction b using Nat.strong_induction_on with
-    | _ b ihb =>
-    rcases lt_trichotomy b a with hba | rfl | hab
-    · by_cases hm : mat b = mat a
-      · have hmb : mat b = mat k := hm.trans hma
-        refine CvP.congr (fun n ω => (cholRec_lt_same mat (Γ n ω) hba hm).symm) ?_
-        rw [cholRec_lt_same mat Γs hba hm]
-        refine CvP.div (CvP.sub (hΓ a b) ?_) (iha b hba (by omega) hmb b) (hpiv b (by omega) hmb)
-        refine CvP.finset_sum (X := fun (t : Fin b) n ω => if mat (t : ℕ) = mat a then
-            cholRec mat (Γ n ω) b t * cholRec mat (Γ n ω) a t else 0)
-          (a := fun (t : Fin b) => if mat (t : ℕ) = mat a then cholRec mat Γs b t * cholRec mat Γs a t else 0)
-          Finset.univ fun t _ => ?_
-        by_cases ht : mat (t : ℕ) = mat a
-        · simp only [ht, ite_true]
-          exact (iha b hba (by omega) hmb t).mul (ihb t t.isLt)
-        · simp only [ht, ite_false]
-          exact CvP.const 0
-      · refine CvP.congr (fun n ω => (cholRec_lt_ne mat (Γ n ω) hba hm).symm) ?_
-        rw [cholRec_lt_ne mat Γs hba hm]
-        exact CvP.const 0
-    · refine CvP.congr (fun n ω => (cholRec_diag mat (Γ n ω) b).symm) ?_
-      rw [cholRec_diag mat Γs b]
-      refine CvP.sqrt (CvP.sub (hΓ b b) ?_)
-      refine CvP.finset_sum (X := fun (t : Fin b) n ω => if mat (t : ℕ) = mat b then
-          cholRec mat (Γ n ω) b t ^ 2 else 0)
-        (a := fun (t : Fin b) => if mat (t : ℕ) = mat b then cholRec mat Γs b t ^ 2 else 0)
-        Finset.univ fun t _ => ?_
-      by_cases ht : mat (t : ℕ) = mat b
-      · simp only [ht, ite_true]
-        exact (ihb t t.isLt).comp (fun x => x ^ 2) (continuous_pow 2).continuousAt
-      · simp only [ht, ite_false]
-        exact CvP.const 0
-    · refine CvP.congr (fun n ω => (cholRec_gt mat (Γ n ω) hab).symm) ?_
-      rw [cholRec_gt mat Γs hab]
-      exact CvP.const 0
-  exact key k le_rfl rfl
 
 end TensorEngine.Programs

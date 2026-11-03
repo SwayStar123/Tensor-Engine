@@ -6,7 +6,6 @@
    gradient-independence (GIA) prediction (`limit_gia`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Kernel
-import TensorEngine.Proofs.Programs.Transpose.LocPL
 import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

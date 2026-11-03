@@ -13,10 +13,9 @@ import torch
 
 from tensor_engine import MUON, Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sampled_map import map_error, null_correlation_map
+from tensor_engine.step_correlation import measured_map, step_gram
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.walk import step_gram
 
 GRAPH = mlp(biases=False)
 DERIVATION = derive_for(GRAPH, MUON)
@@ -56,7 +55,8 @@ def _condition(batch: int, tokens: int, old_beta_rule: bool = False) -> Executed
     rules = parameterize(DERIVATION, MUON, training=FIXED_SCALE)
     shape = Shape(BASE, {"width": 1, "batch": batch / BASE_BATCH, "tokens": tokens / BASE_TOKENS}, {})
     model = GraphModel(GRAPH, DERIVATION, rules, shape).double()
-    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=MUON, base_weight_decay=BASE_WEIGHT_DECAY)
+    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=MUON, base_weight_decay=BASE_WEIGHT_DECAY,
+                          base_betas=(0.9, 0.99))
     selected = []
     for group in groups:
         parameter = group["params"][0]
@@ -105,15 +105,16 @@ def paired_log_effect(reference, transfer) -> float:
 def predicted_tail_energy(batch: int, tokens: int) -> tuple[float, float, float]:
     """(low, central, high) tail energy from the filter/map/decay covariance recursion.
 
-    low / high shift every off-diagonal step correlation by minus / plus the sampled map's standard error plus its
-    interpolation estimate (`sampled_map.map_error`): a first-order band on the map's own error, not a bound.
+    low / high shift every off-diagonal step correlation by minus / plus the measured map's standard error plus its
+    interpolation estimate (`step_correlation.MeasuredMapView.interpolation_error`): a first-order band on the map's
+    own error, not a bound.
     """
     condition = _condition(batch, tokens)
     group = condition.group
     transform = group["transform"]
     steps = tokens // batch
-    response_map = null_correlation_map(transform, *condition.weight.shape).refine(MAP_ERROR)
-    band = response_map.standard_error + map_error(response_map)
+    response_map = measured_map(transform, *condition.weight.shape).refine(MAP_ERROR)
+    band = response_map.standard_error + response_map.interpolation_error
     direction_correlation = step_gram(transform.momentum_filter(group["betas"]), response_map, 0, steps)
     retain = 1 - group["lr"] * group["weight_decay"]
     powers = retain ** np.arange(steps)[::-1]

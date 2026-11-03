@@ -12,6 +12,9 @@ namespace TensorEngine
 #print axioms spectral_entry_scale_scaling_holds
 #print axioms dual_step_identity_holds
 #print axioms dual_step_scaling_holds
+#print axioms max_norm_step_identity_holds
+#print axioms max_norm_step_scaling_holds
+#print axioms tangent_duality_identity_holds
 #print axioms flat_singular_value_identity_holds
 #print axioms flat_singular_value_scaling_holds
 #print axioms gram_eigenvalue_identity_holds
@@ -35,6 +38,7 @@ namespace TensorEngine
 #print axioms graft_norm_identity_holds
 #print axioms graft_norm_scaling_holds
 #print axioms rotated_rank_one_identity_holds
+#print axioms rotated_rank_one_own_eigenbasis_sign_step_is_unit_rank_one_holds
 #print axioms rotated_damping_identity_holds
 #print axioms rotated_damping_scaling_holds
 

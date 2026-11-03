@@ -46,6 +46,10 @@ namespace TensorEngine
 #print axioms block_moe_train_step_identity_holds
 #print axioms block_moe_train_exec_identity_holds
 #print axioms block_moe_train_grad_identity_holds
+#print axioms block_rect_zdot_identity_holds
+#print axioms block_rect_zdot_witness_identity_holds
+#print axioms block_ray_witness_identity_holds
+#print axioms block_ray_transfer_identity_holds
 #print axioms Blocks.emb_eq_dense
 #print axioms Blocks.momF_asm
 #print axioms Blocks.contract_channels
@@ -225,7 +229,7 @@ namespace TensorEngine
 #print axioms Blocks.normGate_hasDerivAt
 #print axioms Blocks.adjointM
 #print axioms Blocks.mxStep_grad
-#print axioms Blocks.pi_null_of_sections
+#print axioms Programs.GenX.NonSmooth.pi_null_of_sections
 #print axioms Blocks.mt_tie_null
 #print axioms Blocks.mt_preact_null
 #print axioms Blocks.moe_step_grad_ae

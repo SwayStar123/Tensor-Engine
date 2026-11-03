@@ -6,7 +6,7 @@
    (`NonSmooth.eval_step_var`), so the row functions of the ideal program are piecewise (`NonSmooth.PExpr`), not
    pseudo-Lipschitz, and act is unbounded: the act-generic limit (`AdamMlp.RegA`, `RegR.regA`). -/
 import TensorEngine.Proofs.Programs.Adam.IdealPL
-import TensorEngine.Proofs.Programs.NonSmooth.TrainEval
+import TensorEngine.Proofs.Programs.NonSmooth.Reg
 
 open Finset
 

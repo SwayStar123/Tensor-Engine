@@ -8,8 +8,8 @@ open ProbabilityTheory
 namespace TensorEngine
 
 /-- A softmax over n slots p_k = exp(z_k) / sum_j exp(z_j): every weight is in (0, 1]; for n >= 1 they sum to 1; at constant logits each is exactly 1/n; and logits whose range is at most 2M (z_j - z_k <= 2M for all j, k) give every weight in [e^{-2M}/n, e^{2M}/n]. Exponent reading with n = N^size: each weight is N^-size, two-sided with constants e^{+-2M} when M is bounded independently of the scaling axes (spread weights, the rules' assumption; a sharp softmax concentrates on O(1) slots).
-    Used by: the pool primitive (its per-channel weights over a block of r, or 2r with overlap, entries) and the sink_softmax primitive (a softmax over the keys plus one sink slot): each weight is ~ 1/size.
-    Read by (generated): primitives.pool.Pool.delta, primitives.pool.Pool.backward. -/
+    Used by: the pool primitive (its per-channel weights over a block of r, or 2r with overlap, entries), the sink_softmax primitive (a softmax over the keys plus one sink slot) and the feature_softmax primitive (a softmax over a feature dim of size entries): each weight is ~ 1/size.
+    Read by (generated): primitives.pool.Pool.delta, primitives.pool.Pool.backward, primitives.feature_softmax.FeatureSoftmax.rule_set.forward. -/
 def block_softmax_weights_identity : Prop :=
   (∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n), 0 < Real.exp (z k) / (∑ i, Real.exp (z i)) ∧ Real.exp (z k) / (∑ i, Real.exp (z i)) ≤ 1) ∧
     (∀ (n : ℕ) (z : Fin n → ℝ), 0 < n → ∑ k, Real.exp (z k) / (∑ i, Real.exp (z i)) = 1) ∧
@@ -23,8 +23,8 @@ def block_softmax_weights_scaling : Prop :=
     (N ^ t)⁻¹ = N ^ ((-1 : ℝ) * t)
 
 /-- For the softmax weights p over n slots and any values v, the weighted sum f(z) = sum_j p_j(z) v_j has derivative p_k (v_k - sum_j p_j v_j) in z_k (a softmax-weighted sum's logit gradient; with v = e_m this is the weights' Jacobian p_k (delta_km - p_m), so the same map sends a logit change to the weights' change) and derivative p_k in v_k (the values' gradient is the weight times the output gradient). The logit gradient sums to 0 over k; at constant logits it is (v_k - mean v)/n; and if every weight is at most pmax, sum_k (p_k (v_k - sum_j p_j v_j))^2 <= pmax^2 sum_k v_k^2 (weighted variance <= weighted second moment). Exponent reading with n = N^size slots, v = N^v and spread weights (pmax = e^{2M}/n, `block_softmax_weights`): v - size (an upper bound; attained at constant logits for v not concentrated on its mean).
-    Used by: the pool primitive (the logits' gradient dz_k = p_k (v_k - out) g, the weights' change from a logit or positional-bias change) and the sink_softmax primitive (the scores' gradient and the weights' change from a score change: the same map over the keys and the sink slot).
-    Read by (generated): primitives.pool.Pool.delta, primitives.pool.Pool.backward, primitives.pool.Pool.param_activation, primitives.sink_softmax.SinkSoftmax.delta, primitives.sink_softmax.SinkSoftmax.backward. -/
+    Used by: the pool primitive (the logits' gradient dz_k = p_k (v_k - out) g, the weights' change from a logit or positional-bias change), the sink_softmax primitive (the scores' gradient and the weights' change from a score change: the same map over the keys and the sink slot) and the feature_softmax primitive (the same map over its dim).
+    Read by (generated): primitives.pool.Pool.delta, primitives.pool.Pool.backward, primitives.pool.Pool.param_activation, primitives.sink_softmax.SinkSoftmax.delta, primitives.sink_softmax.SinkSoftmax.backward, primitives.feature_softmax.FeatureSoftmax.rule_set.delta, primitives.feature_softmax.FeatureSoftmax.rule_set.backward. -/
 def block_softmax_derivative_identity : Prop :=
   (∀ (n : ℕ) (z v : Fin n → ℝ) (k : Fin n),
       HasDerivAt (fun t => ∑ j, Real.exp (z j + if j = k then t else 0)

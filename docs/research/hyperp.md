@@ -179,8 +179,7 @@ global-batch statistics; gamma = 0.1 chosen (larger than typical). MaxVio = (max
    sum w_i^2 = 1" => sqrt(g) gate, 1/sqrt(2) for adding shared expert. This is the unit-scaling
    "sum of independent terms" rule, and generalizes to any add/concat/mixture node.
 9. **Empirical-law slot**: token horizon eta ~ T^-0.32 and batch eta ~ B^0.56 are not derivable here;
-   engine should expose them as calibrated exponents (or replace with a principled/parameter-free
-   mechanism such as Prodigy-style distance estimation or schedule-free averaging).
+   engine should expose them as calibrated exponents.
 
 ## Empirical claims / validation targets
 - MuonH (lambda=0) matches/beats tuned Muon at d=8, 10.4B: loss 2.475 vs 2.479; eta* 0.0155 vs 0.0222

@@ -45,9 +45,13 @@ def OuterPL (Fs : OuterFns) : Prop := ∀ t, ∃ L, PseudoLipschitz (Fs t) L 0
 
 variable {c : Cfg}
 
-lemma adS_pl (hc : RegA c) (t : ℕ) : ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => adS c g) L 0 := by
-  obtain ⟨L, -, hL⟩ := adS_lip hc.β₂pos hc.β₂lt hc.εpos t
+lemma adS_plip (hβ₂ : 0 < c.β₂) (hβ₂' : c.β₂ < 1) (hε : 0 < c.ε) (t : ℕ) :
+    ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => adS c g) L 0 := by
+  obtain ⟨L, -, hL⟩ := adS_lip hβ₂ hβ₂' hε t
   exact ⟨L, fun g g' => by simpa using hL g g'⟩
+
+lemma adS_pl (hc : RegA c) (t : ℕ) : ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => adS c g) L 0 :=
+  adS_plip hc.β₂pos hc.β₂lt hc.εpos t
 
 section Plx
 

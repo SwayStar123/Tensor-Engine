@@ -3,11 +3,13 @@
    * `measurePreserving_snocCol`, `weightLaw_map_init`: an n × (k+1) iid N(0, 1) array is an n × k array and
      an independent fresh column;
    * `lln_pi_gen`: the weak law of large numbers with Chebyshev's rate for iid samples in any space;
-   * `CvP`: convergence in probability to a constant (over a sequence of probability spaces), with the
-     continuous-mapping lemmas (`CvP.comp`, `CvP.comp₂`), sums, and transport along measure-preserving maps. -/
+   * `CvP`: convergence in probability to a constant (over a sequence of measure spaces), with the
+     continuous-mapping lemmas (`CvP.comp`, `CvP.comp₂`), sums, and transport along measure-preserving maps: the
+     instances I = `ProbRate` of the calculus of `CvI` (`Rate/CvI.lean`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Gauss
+import TensorEngine.Proofs.Programs.Rate.CvI
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -160,7 +162,7 @@ lemma lln_pi_gen {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbability
 
 /-! ### Convergence in probability to a constant -/
 
-/-- X n → c in probability under μ n (a sequence of probability spaces, e.g. width n). -/
+/-- X n → c in probability under μ n (a sequence of measures, e.g. probability laws at width n). -/
 def CvP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ)
     (c : ℝ) : Prop :=
   ∀ ε > 0, Tendsto (fun n => μ n {ω | ε ≤ |X n ω - c|}) atTop (𝓝 0)
@@ -175,13 +177,7 @@ lemma CvP.of_le {X : ∀ n, Ω n → ℝ} {c : ℝ} (b : ℝ → ℕ → ENNReal
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (hb ε hε)
     (Eventually.of_forall fun n => zero_le) (h ε hε)
 
-lemma CvP.const (c : ℝ) : CvP μ (fun _ _ => c) c := by
-  intro ε hε
-  have : ∀ n, {ω : Ω n | ε ≤ |c - c|} = ∅ := fun n => by
-    ext ω
-    simp [not_le.mpr hε]
-  simp_rw [this, measure_empty]
-  exact tendsto_const_nhds
+lemma CvP.const (c : ℝ) : CvP μ (fun _ _ => c) c := Rate.CvI.const Rate.rateIdeal_probRate c
 
 /-- LLN for iid samples: (1/n) Σ_i ψ(y i) → E ψ in probability under the product law (Chebyshev, ψ ∈ L²). -/
 lemma CvP.pi_mean {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbabilityMeasure ν] {ψ : X → ℝ}
@@ -198,9 +194,7 @@ lemma CvP.pi_mean {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbabilit
     exact lln_pi_gen ν hψ hn hε
 
 lemma CvP.congr {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (hXY : ∀ n ω, X n ω = Y n ω) (h : CvP μ X c) :
-    CvP μ Y c := by
-  intro ε hε
-  simpa [hXY] using h ε hε
+    CvP μ Y c := Rate.CvI.congr (I := Rate.ProbRate) hXY h
 
 /-- Observables that agree almost surely (eventually in n) have the same limit in probability. -/
 lemma CvP.congr_ae {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : ∀ᶠ n in atTop, ∀ᵐ ω ∂(μ n), X n ω = Y n ω)
@@ -211,77 +205,54 @@ lemma CvP.congr_ae {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : ∀ᶠ n in atTop,
 lemma CvP.congr_lim {X : ∀ n, Ω n → ℝ} {c d : ℝ} (hcd : c = d) (h : CvP μ X c) : CvP μ X d :=
   hcd ▸ h
 
-/-- Continuous mapping in two variables. -/
-lemma CvP.comp₂ {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) (F : ℝ → ℝ → ℝ)
-    (hF : ContinuousAt (fun p : ℝ × ℝ => F p.1 p.2) (a, b)) :
-    CvP μ (fun n ω => F (X n ω) (Y n ω)) (F a b) := by
-  intro ε hε
-  obtain ⟨δ, hδ, hball⟩ := Metric.continuousAt_iff.mp hF ε hε
-  have hsub : ∀ n, {ω : Ω n | ε ≤ |F (X n ω) (Y n ω) - F a b|}
-      ⊆ {ω | δ ≤ |X n ω - a|} ∪ {ω | δ ≤ |Y n ω - b|} := by
-    intro n ω hω
-    by_contra hc
-    simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_le] at hc
-    have hd : dist (X n ω, Y n ω) (a, b) < δ := by
-      rw [Prod.dist_eq, Real.dist_eq, Real.dist_eq]
-      exact max_lt hc.1 hc.2
-    have := hball hd
-    rw [Real.dist_eq] at this
-    exact absurd hω (not_le.mpr this)
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
-    (by simpa using (hX δ hδ).add (hY δ hδ)) (Eventually.of_forall fun n => zero_le)
-    (Eventually.of_forall fun n => (measure_mono (hsub n)).trans (measure_union_le _ _))
-
-/-- Continuous mapping in one variable. -/
-lemma CvP.comp {X : ∀ n, Ω n → ℝ} {a : ℝ} (hX : CvP μ X a) (F : ℝ → ℝ) (hF : ContinuousAt F a) :
-    CvP μ (fun n ω => F (X n ω)) (F a) := by
-  have h := CvP.comp₂ hX hX (fun x _ => F x) (hF.comp continuousAt_fst)
-  exact h
-
-lemma CvP.add {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) :
-    CvP μ (fun n ω => X n ω + Y n ω) (a + b) :=
-  hX.comp₂ hY (· + ·) (continuous_add.continuousAt)
-
-lemma CvP.sub {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) :
-    CvP μ (fun n ω => X n ω - Y n ω) (a - b) :=
-  hX.comp₂ hY (· - ·) (continuous_sub.continuousAt)
-
-lemma CvP.mul {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) :
-    CvP μ (fun n ω => X n ω * Y n ω) (a * b) :=
-  hX.comp₂ hY (· * ·) (continuous_mul.continuousAt)
-
-lemma CvP.div {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) (hb : b ≠ 0) :
-    CvP μ (fun n ω => X n ω / Y n ω) (a / b) :=
-  hX.comp₂ hY (· / ·) (continuousAt_fst.div continuousAt_snd hb)
-
-lemma CvP.sqrt {X : ∀ n, Ω n → ℝ} {a : ℝ} (hX : CvP μ X a) :
-    CvP μ (fun n ω => Real.sqrt (X n ω)) (Real.sqrt a) :=
-  hX.comp Real.sqrt Real.continuous_sqrt.continuousAt
-
-lemma CvP.finset_sum {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → ℝ} {a : ι → ℝ}
-    (h : ∀ i ∈ s, CvP μ (X i) (a i)) :
-    CvP μ (fun n ω => ∑ i ∈ s, X i n ω) (∑ i ∈ s, a i) := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => simpa using CvP.const (μ := μ) 0
-  | insert j s hj ih =>
-      simp_rw [Finset.sum_insert hj]
-      exact (h j (Finset.mem_insert_self j s)).add (ih fun i hi => h i (Finset.mem_insert_of_mem hi))
-
 /-- Transport along measure-preserving maps: if μ' n maps to μ n under f n, a limit under μ n holds for the
     composed variables under μ' n. -/
 lemma CvP.transport {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' : ∀ n, Measure (Ω' n)}
-    {f : ∀ n, Ω' n → Ω n} (hf : ∀ n, Measurable (f n)) (hmap : ∀ n, (μ' n).map (f n) = μ n)
-    {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) : CvP μ' (fun n ω => X n (f n ω)) c := by
-  intro ε hε
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (h ε hε)
-    (Eventually.of_forall fun n => zero_le) (Eventually.of_forall fun n => ?_)
-  have := Measure.le_map_apply (μ := μ' n) (hf n).aemeasurable {ω | ε ≤ |X n ω - c|}
-  rw [hmap n] at this
-  exact this
+    {f : ∀ n, Ω' n → Ω n} (hf : ∀ n, Measurable (f n))
+    (hmap : ∀ n, (μ' n).map (f n) = μ n) {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) :
+    CvP μ' (fun n ω => X n (f n ω)) c :=
+  Rate.CvI.transport Rate.rateIdeal_probRate hf hmap h
+
+/-- Continuous mapping in two variables. -/
+lemma CvP.comp₂ {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) (F : ℝ → ℝ → ℝ)
+    (hF : ContinuousAt (fun p : ℝ × ℝ => F p.1 p.2) (a, b)) :
+    CvP μ (fun n ω => F (X n ω) (Y n ω)) (F a b) :=
+  Rate.CvI.comp₂ Rate.rateIdeal_probRate hX hY F hF
+
+/-- Continuous mapping in one variable. -/
+lemma CvP.comp {X : ∀ n, Ω n → ℝ} {a : ℝ} (hX : CvP μ X a) (F : ℝ → ℝ) (hF : ContinuousAt F a) :
+    CvP μ (fun n ω => F (X n ω)) (F a) :=
+  Rate.CvI.comp Rate.rateIdeal_probRate hX F hF
+
+lemma CvP.add {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) :
+    CvP μ (fun n ω => X n ω + Y n ω) (a + b) :=
+  Rate.CvI.add Rate.rateIdeal_probRate hX hY
+
+lemma CvP.sub {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) :
+    CvP μ (fun n ω => X n ω - Y n ω) (a - b) :=
+  Rate.CvI.sub Rate.rateIdeal_probRate hX hY
+
+lemma CvP.mul {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) :
+    CvP μ (fun n ω => X n ω * Y n ω) (a * b) :=
+  Rate.CvI.mul Rate.rateIdeal_probRate hX hY
+
+lemma CvP.div {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) (hb : b ≠ 0) :
+    CvP μ (fun n ω => X n ω / Y n ω) (a / b) :=
+  Rate.CvI.div Rate.rateIdeal_probRate hX hY hb
+
+lemma CvP.sqrt {X : ∀ n, Ω n → ℝ} {a : ℝ} (hX : CvP μ X a) :
+    CvP μ (fun n ω => Real.sqrt (X n ω)) (Real.sqrt a) :=
+  Rate.CvI.sqrt Rate.rateIdeal_probRate hX
+
+lemma CvP.finset_sum {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → ℝ} {a : ι → ℝ}
+    (h : ∀ i ∈ s, CvP μ (X i) (a i)) :
+    CvP μ (fun n ω => ∑ i ∈ s, X i n ω) (∑ i ∈ s, a i) :=
+  Rate.CvI.finset_sum Rate.rateIdeal_probRate s h
+
+variable [∀ n, IsProbabilityMeasure (μ n)]
 
 /-- Two families of events that cover everything and whose probabilities tend to 0 are impossible. -/
-lemma CvP.false_of_cover [∀ n, IsProbabilityMeasure (μ n)] {A B : ∀ n, Set (Ω n)}
+lemma CvP.false_of_cover {A B : ∀ n, Set (Ω n)}
     (hA : Tendsto (fun n => μ n (A n)) atTop (𝓝 0)) (hB : Tendsto (fun n => μ n (B n)) atTop (𝓝 0))
     (hcov : ∀ n ω, ω ∈ A n ∨ ω ∈ B n) : False := by
   have hone : ∀ n, 1 ≤ μ n (A n) + μ n (B n) := fun n =>
@@ -292,8 +263,7 @@ lemma CvP.false_of_cover [∀ n, IsProbabilityMeasure (μ n)] {A B : ∀ n, Set 
   simp at this
 
 /-- A limit in probability of nonnegative variables is nonnegative. -/
-lemma CvP.nonneg [∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → ℝ} {a : ℝ} (h : CvP μ X a)
-    (hX : ∀ n ω, 0 ≤ X n ω) : 0 ≤ a := by
+lemma CvP.nonneg {X : ∀ n, Ω n → ℝ} {a : ℝ} (h : CvP μ X a) (hX : ∀ n ω, 0 ≤ X n ω) : 0 ≤ a := by
   by_contra ha
   rw [not_le] at ha
   refine CvP.false_of_cover (A := fun n => {ω | -a / 2 ≤ |X n ω - a|}) (B := fun _ => ∅)

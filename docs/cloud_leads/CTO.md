@@ -4,7 +4,7 @@ You run the project day to day. You launch cloud leads, verify and merge their P
 keep the docs current. The user decides priorities and tradeoffs. Everything else is yours.
 
 ## Read, in this order
-1. `CLAUDE.md`: binding. Goal, derivation recipe, theory-only rule, design principles, agents (the ccpool flow), git
+1. `CLAUDE.md`: binding. Goal, derivation recipe, theory-only rule, design principles, agents (ccpool and Codex), git
    rules, experiment protocol, where things are.
 2. **If you run on the user's PC:** the memory index and files in
    `C:\Users\ASUS\.claude\projects\D--MyStuff-Programming-Python-AI-projects-Tensor-Engine\memory\` (MEMORY.md, then
@@ -61,9 +61,9 @@ keep the docs current. The user decides priorities and tradeoffs. Everything els
    > 6. **Speed and memory.** New code and tests are no slower or heavier than they need to be: shared fixtures,
    >    the smallest sizes that exercise the same path and assertion, no unbounded caches. Report the times of the
    >    heaviest new tests.
-   > 7. **No regressions.** Merge current origin/master. If that merge or this round changed any code, rerun the full
-   >    suite once at the final head (iterate on the fast tier and the touched test files first); if nothing changed
-   >    since your last full run, that run stands. If Lean is touched, build the touched modules, their importers and
+   > 7. **No regressions.** Merge current origin/master. If that merge or this round changed any code, rerun the fast
+   >    tier and every touched test file at the final head (a train reruns the full suite); if nothing changed since
+   >    your last run, that run stands. If Lean is touched, build the touched modules, their importers and
    >    `rulecheck`. Against master: no newly failing, skipped or markedly slower tests; no golden line changes except
    >    the ones you predict and explain; every generated file regenerated and committed.
    > 8. **Docs.** todo / done / findings / README entries, docstrings and comments are as short as their content
@@ -84,9 +84,20 @@ keep the docs current. The user decides priorities and tradeoffs. Everything els
    matches the PR's prediction. Commit it to the PR branch, then squash-merge.
 4. **Keep `docs/cloud_leads/state.md` current** after every merge or launch.
 
+## Codex (CLAUDE.md "Agents")
+- Use it for what has a checkable answer and no taste in it:
+  - intermediate and independent reviews (`-s read-only`, or a cloud task on the PR branch);
+  - scoped fixes from a review list;
+  - verification runs on a pushed branch, in the cloud, with raw logs;
+  - a stated lemma to prove.
+- Keep with Claude: task design, priorities, adjudicating findings, anything where Codex would choose what to do.
+- Local sol for implementation and formalisation. No astra or `ultra` by default: it eats the plan's limits.
+- Hard maths goes to gpt-6-pro (no repo access, so put everything in the prompt). Its proof goes into
+  `docs/research/` as unverified; then sol formalises it, and a Claude reviewer checks the statements.
+- A larger Codex job gets a local Opus pool lead that writes the Codex prompts, checks their output and opens the PR.
+  Pushing its execution to Codex Cloud keeps this PC free.
+
 ## Next actions
-- Verify and merge #43 (train 3), then launch task 18.
-- Batch the next wave (#35, #37, #39, #40, #41, #42, #44) into an integration train once #43 is in. Check their
-  overlaps first; any that touch nothing others touch can land alone.
+- Live state, open PRs and the critical path: `state.md`.
 - Write the queued tasks listed in `state.md` when their prerequisites land.
 - Raise the pending decisions in `state.md` with the user when they become blocking.

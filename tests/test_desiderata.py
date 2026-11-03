@@ -12,6 +12,7 @@ from unittest import mock
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
+from tensor_engine import desiderata as desiderata_module
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
@@ -216,6 +217,18 @@ def test_pruning_drops_only_what_changes_no_feasible_point():
     assert [step.kind for step in pruning.steps] == ["alternative", "always", "desideratum"]
 
 
+def test_pruning_steps_are_the_alternative_always_and_implied_removals():
+    from tensor_engine.solve import _pruned
+    mu, sigma, change = (Affine.var(Var(k, "p")) for k in ("mu", "sigma", "Dshared"))
+    weaker = mu - Mono.of(width=1)
+    items = [solve.Desideratum("non_lazy", (mu, weaker, sigma), "first"),
+             solve.Desideratum("non_lazy", (sigma, change - Mono.of(width=1)), "always"),
+             solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first"),
+             solve.Desideratum("non_lazy", (mu, sigma), "mixed"), solve.Desideratum("non_lazy", (sigma, mu), "mixed")]
+    kinds = ["alternative", "always", "desideratum", "desideratum", "desideratum"]
+    assert [step.kind for step in _pruned(items).steps] == kinds
+
+
 def test_duplicate_pruning_is_an_ordered_replay_of_single_removals():
     """Adjacent and interleaved duplicates are each removed by one indexed rewrite."""
     from tensor_engine.solve import _pruned
@@ -250,6 +263,18 @@ def test_a_case_split_abandoned_at_its_limit_keeps_the_order_and_says_so(monkeyp
     d = derive_for(dropout_mlp(p=0.2), ADAM, init=sp)
     assert d.enforced == () and set(d.lazy()) >= {"W_in", "h0", "W_h1", "h1"}
     assert d.unmet()["coupled"]["width=1"].startswith("order solution kept: the case split over the desiderata")
+
+
+def test_an_enforced_axis_failing_the_exact_check_keeps_the_order_and_says_so(monkeypatch):
+    """An enforced maximum (over a relaxation) that the exact check rejects falls back to the order, reported per
+    axis with the desiderata it still violates."""
+    from tensor_engine.model_zoo.models import dropout_mlp
+    monkeypatch.setattr(solve, "_violates", lambda *args: ("non_lazy",))
+    sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
+    d = derive_for(dropout_mlp(p=0.2), ADAM, init=sp)
+    assert d.enforced == () and "conflict" not in d.unmet()
+    assert d.unmet()["coupled"] == {"width=1": "order solution kept: the enforced solution still violates non_lazy "
+                                               "(the desiderata are not shown unattainable)"}
 
 
 def test_an_unbounded_desiderata_solve_is_not_reported_as_infeasible(monkeypatch):
@@ -288,13 +313,23 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         (Mono.of(width=-1), Mono.of(depth=-1, width=-1)),
     ]
     assert any(issue.startswith("degenerate: softmax probs reads its input scores") for issue in derived.issues)
-    conflict = {"depth=1": f"{CONFLICT} ([depth] no alternative of the stability case split "
-                           "'saturated change of res_attn_norm' is attainable)"}
+    # the canonical conflict: W_v's non-laziness against the saturated res_attn_norm change and the imposed step
+    rows = ("term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is O(1) per step; "
+            "term of Dshared[W_v]; term of F[probs]; term of Dshared[attn]; term of Dshared[merge]; "
+            "term of Dlocal[W_o]; term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: "
+            "saturated change of res_attn_norm; ")
+    every_case = ("no stable parameterization exists: every case of the stability and desiderata constraints is "
+                  "infeasible; conflicting rows: ")
+    conflict = {"depth=1": f"{CONFLICT} ({every_case}{rows}residual op 'res_attn' has imposed scale on input 1 "
+                           "(parameter 'step_attn'); W_v's own change is not below its init scale)"}
     assert set(derived.unmet()["conflict"]) == {"depth=1", "depth=1, width=1"}
     sampled = derived.unmet()["conflict"]["depth=1, width=1"]
-    assert sampled == (f"{CONFLICT} ([depth=1, width=1] no alternative of the stability case split "
-                       "'saturated change of res_attn_norm' is attainable)")
-    assert derived.unmet()["conflict"]["depth=1"] == conflict["depth=1"]
+    assert sampled == (f"{CONFLICT} ({every_case}{rows}W_v's own change is not below its init scale, under the pinned "
+                       "values of sigma[step_attn])")
+    assert derived.unmet()["conflict"]["depth=1"] == conflict["depth=1"] == str(derived.desiderata_conflicts["depth=1"])
+    recorded = derived.desiderata_conflicts["depth=1"].conflict     # structured: no prose to parse
+    assert "W_v's own change is not below its init scale" in {item.why for item in recorded.desiderata}
+    assert "term of Dshared[W_v]" in recorded.rows
     assert not any(CONFLICT in issue for issue in derived.issues)
 
     depth = next(c for c in derived.certificates if c.label == "depth" and c.point)
@@ -310,7 +345,15 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
 
     unit_gains = derive_for(graph, ADAM, init={"q_norm": Mono.of(), "k_norm": Mono.of()})
     assert unit_gains.forward["scores"] == Mono.of()
-    assert unit_gains.unmet()["conflict"]["depth=1"] == conflict["depth=1"]
+    assert unit_gains.unmet()["conflict"]["depth=1"] == (     # now W_q's non-laziness, through the unit gains
+        f"{CONFLICT} ({every_case}term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is O(1) "
+        "per step; term of Dshared[W_q]; term of F[W_v]; term of Dshared[q_norm]; term of F[k_norm]; "
+        "term of Dshared[scores]; term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; "
+        "term of Dlocal[W_o]; term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: "
+        "saturated change of q_norm; "
+        "saturated change of res_attn_norm; residual op 'res_attn' has imposed scale on input 1 (parameter "
+        "'step_attn'); W_q's own change is not below its init scale, under the pinned values of alpha[scores], "
+        "sigma[k_norm], sigma[q_norm])")
     assert unit_gains.unmet()["non_lazy"] == unit_gains.lazy()
     assert not any(CONFLICT in issue for issue in unit_gains.issues)
     half = Mono.of(depth=F(-1, 2))
@@ -318,6 +361,98 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         "W_q", "W_k", "W_v", "q_norm", "k_norm", "scores", "probs", "attn", "merge", "W_o",
         "res_attn_norm", "W_up", "act", "W_down", "res_mlp_norm",
     )}
+
+
+@pytest.mark.parametrize("stream", ["normalized", "prenorm"])
+def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it(stream):
+    """Unit q / k gains make the scores read nondegenerate here; its change alternatives read the norms' change bound
+    variables, which the desiderata solve holds at the terms they bound (`solve._term_splits`): left loose, they met
+    every alternative in the relaxation and the solver fell back to the degenerate order point."""
+    graph = deep_transformer(stream=stream, branch_scale=Mono.of(depth=F(-1, 2)))
+    nondegenerate = Assumptions(desiderata=("nondegenerate",))
+    derived = derive_for(graph, ADAM, nondegenerate)
+    assert derived.issues == []
+    assert derived.unmet() == {}
+    assert derived.enforced == ("depth",)
+    assert all(regime is None for regime in derived.regimes().values())
+    assert derived.forward["scores"] == Mono.of()
+    assert _same_rules(derived, derive_for(graph, ADAM, nondegenerate, init={"q_norm": Mono.of(), "k_norm": Mono.of()}))
+
+
+def test_term_splits_record_which_rest_on_frozen_term_rows():
+    graph = transformer(qk_norm=True)     # its norms divide by multi-term scales: `Frozen` change rows
+    built = solve._build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}, True)
+    frozen_terms = {why.removeprefix("term of ") for _, why in built.rows
+                    if isinstance(why, solve.Frozen) and why.startswith("term of ")}
+    split_variable = {split.why: split.why.removesuffix(" attains one of its terms") for split in built.splits}
+    assert {split_variable[split.why] for split in built.frozen_splits} == (set(split_variable.values()) & frozen_terms)
+    assert {"Dshared[q_norm1]", "Dshared[k_norm1]"} <= {split_variable[split.why] for split in built.frozen_splits}
+    assert set(built.frozen_splits) < set(built.splits)
+
+
+T = Var("Dshared", "t")
+
+
+def _named_row(coefs, bound, why):
+    return _row(coefs, bound)[0], why
+
+
+def _frozen_case(*extra):
+    """The split t <= a - 1 against a <= t: infeasible only with the split."""
+    rows = [_named_row({A: 1, T: -1}, 0, "a <= t"), _named_row({T: 1}, 0, "t <= 0"), _named_row({A: 1}, 0, "a <= 0")]
+    wanted = solve.Desideratum("nondegenerate", (_alt({T: -1}),), "t >= 0")
+    split = solve.Desideratum("stability", (_alt({T: 1, A: -1}, -1),), "t attains one of its terms")
+    requested = (wanted, *extra, split)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A, T], [A], "width", {}, requested)
+    return raised.value, requested, split
+
+
+def test_a_conflict_resting_on_a_frozen_split_is_qualified():
+    error, requested, split = _frozen_case()
+    assert error.conflict == solve.Conflict(("a <= t",), (split,))
+    assert solve._frozen_note(error, requested, (split,)) == solve.FROZEN_CONFLICT
+    assert solve._frozen_note(error, requested, ()) == ""
+    recorded = solve._conflict(error, solve.FROZEN_CONFLICT)
+    assert (recorded.conflict, recorded.unnamed, recorded.frozen) == (error.conflict, None, solve.FROZEN_CONFLICT)
+    assert str(recorded) == f"{CONFLICT} ({error.reason}){solve.FROZEN_CONFLICT}"
+    assert str(recorded).endswith(
+        "; conflicting rows: a <= t, with desiderata: t attains one of its terms)" + solve.FROZEN_CONFLICT)
+
+
+def test_a_conflict_that_also_holds_without_the_frozen_splits_is_not_qualified():
+    """Frozen splits come last, so the canonical conflict drops them whenever the rest conflict without them."""
+    error, requested, split = _frozen_case(solve.Desideratum("non_lazy", (_alt({A: -1}, -1),), "a >= 1"))
+    assert error.conflict == solve.Conflict(("a <= t", "t <= 0"), (requested[1],))
+    assert solve._frozen_note(error, requested, (split,)) == ""
+
+
+def test_a_frozen_conflict_that_is_not_named_says_may_rest(monkeypatch):
+    monkeypatch.setattr(solve, "MAX_CASES", 0)
+    error, requested, split = _frozen_case()
+    assert error.conflict is None
+    assert error.reason.endswith("; no conflict is named: the conflict search is too large")
+    assert solve._frozen_note(error, requested, (split,)) == solve.FROZEN_MAYBE_CONFLICT
+    recorded = solve._conflict(error, solve.FROZEN_MAYBE_CONFLICT)
+    assert recorded.conflict is None and recorded.unnamed == "the conflict search is too large"
+    assert str(recorded) == f"{CONFLICT} ({error.reason}){solve.FROZEN_MAYBE_CONFLICT}"
+    assert "may rest" in solve.FROZEN_MAYBE_CONFLICT
+
+
+def test_a_case_split_conflict_names_its_deciding_cases():
+    """Each alternative of 'a or b reaches 1' conflicts with a row; so does each of the later 'a reaches 2 or b
+    reaches 3', which the canonical conflict (reverse order deletion) drops first; the plain b <= 1 is not needed."""
+    rows = [_named_row({A: 1}, 0, "a <= 0"), _named_row({B: 1}, 0, "b <= 0"), _named_row({A: -1}, 5, "a >= -5")]
+    plain = solve.Desideratum("non_lazy", (_alt({B: 1}, 1),), "b <= 1")
+    first = solve.Desideratum("non_lazy", (_alt({A: -1}, -1), _alt({B: -1}, -1)), "a or b reaches 1")
+    second = solve.Desideratum("non_lazy", (_alt({A: -1}, -2), _alt({B: -1}, -3)), "a reaches 2 or b reaches 3")
+    for requested, named in (((plain, first, second), first), ((plain, second, first), second)):
+        with pytest.raises(solve.Infeasible) as raised:
+            solve._solve_axis(rows, [A, B], [A, B], "width", {}, requested)
+        assert raised.value.conflict == solve.Conflict(("a <= 0", "b <= 0"), (named,))
+        assert str(raised.value) == (
+            "[width] no stable parameterization exists: every case of the stability and desiderata constraints is "
+            f"infeasible; conflicting rows: a <= 0; b <= 0, with desiderata: {named.why}")
 
 
 def _search_leaves(node):
@@ -401,8 +536,14 @@ def test_half_depth_attention_result_does_not_depend_on_names():
     assert _renamed(expected.factors, tensors) == actual.factors
     assert _renamed(expected.issues, tensors) == actual.issues
     assert expected.unmet().keys() == actual.unmet().keys()
-    for family, found in expected.unmet().items():
-        assert _renamed(found, tensors) == actual.unmet()[family], family
+    original_names = {new: old for old, new in [*params.items(), *tensors.items()]}   # conflicts name parameters too
+    for family, found in expected.unmet().items():      # renamed back: "stream stream" reads a kind and a name
+        assert found == _renamed(actual.unmet()[family], original_names), family
+    # no original name leaks into the renamed run: the only one left is the template's stream kind before a name
+    text = repr(actual.unmet())
+    leaked = [(name, text[m.end():m.end() + 7]) for name in original_names.values()
+              for m in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
+    assert leaked and all(item == ("stream", " value_") for item in leaked), leaked
     assert expected.unmet()["conflict"]
     rules, rules_renamed = parameterize(expected, ADAM), parameterize(actual, ADAM)
     assert {params[n]: _rule_renamed(dataclasses.replace(r, param=params[n]), tensors, params)
@@ -701,9 +842,10 @@ def test_relaxed_maximum_has_a_verified_union_membership_witness(monkeypatch):
 
     def relaxed(*args, **kwargs):
         result = original(*args, **kwargs)
-        certificate = solve._solve_certificates.get()[-1]
-        certificate.point[1] = F(-1)           # feasible relaxation, outside the union
-        assert verify_certificate(certificate) == []
+        certificates = solve._solve_certificates.get()
+        assert certificates is not None
+        certificates[-1].point[1] = F(-1)     # feasible relaxation, outside the union
+        assert verify_certificate(certificates[-1]) == []
         if len(args) > 5:
             args[5][:] = [1.0, -1.0]
         return result
@@ -767,3 +909,215 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
     for m in minimums:
         assert sum(1 for expr, why in rows if str(why).startswith("saturated change")
                    and any(v.kind == "M" and v.owner == m for v, _ in expr.coeffs)) == 2
+
+
+def test_plain_attention_under_independent_activations_is_non_lazy():
+    assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
+    d = derive_for(attention_block(), ADAM, assumptions)
+    assert d.lazy() == {} and d.unmet() == {}
+
+
+def _random_affine(rng, variables):
+    const = Mono.of(width=F(rng.randint(-9, 9), rng.choice([1, 2, 7])), depth=F(rng.randint(-3, 3), rng.choice([1, 3])))
+    return Affine(const, tuple((v, F(rng.randint(-5, 5), rng.choice([1, 3, 1000])))
+                               for v in rng.sample(variables, rng.randint(0, 3))))
+
+
+def test_the_case_split_reads_alternatives_as_the_expressions_do():
+    """`desiderata._value` (a row form's float value) and `solve._desideratum_level` (exact) equal the values read off
+    the expressions themselves: bit for bit, and as the same Fraction."""
+    import random
+    from tensor_engine.desiderata import _value
+    rng = random.Random(0)
+    variables = [Var("mu", str(k)) for k in range(5)]
+    index = {v: i for i, v in enumerate(variables)}
+    for weights in ({"width": F(1)}, {"width": F(1), "depth": F(2, 3)}):
+        for _ in range(300):
+            alternatives = tuple(_random_affine(rng, variables) for _ in range(rng.randint(1, 3)))
+            point = [rng.uniform(-9, 9) for _ in variables]
+            exact = [F(rng.randint(-50, 50), rng.choice([1, 4, 1000])) for _ in variables]
+            for alt, form in zip(alternatives, solve._row_forms(alternatives, index, weights)):
+                expected = float(alt.const.at(weights)) + sum(c.numerator / c.denominator * point[index[v]]
+                                                              for v, c in alt.coeffs)
+                assert _value(form, point) == expected
+            level = solve._desideratum_level(solve._exact_rows(alternatives, index, weights), exact)
+            expected = max(-alt.const.at(weights) - sum(c * exact[index[v]] for v, c in alt.coeffs)
+                           for alt in alternatives)
+            assert type(level) is F and level == expected
+
+
+def test_complete_is_the_completion_read_off_the_expressions():
+    """`desiderata.complete` (row forms, the base rows checked once, the feasibility LP from the forms' floats) returns
+    the completion of the reference that reads every alternative off its expression and checks every selected row, on
+    random case-split pieces, at the solver's float point and at an exact one (as `_certify_branches` passes), inside
+    `derive`'s memo and outside it, on each of its paths (a failed exact reconstruction raises as the reference does)."""
+    import random
+    from tensor_engine.desiderata import complete
+    from tensor_engine.lp import rational
+    from tensor_engine.lp import Polyhedron, rational_point, satisfies
+
+    def reference(rows, index, weights, order, pinned, choices, solution, point):
+        value = lambda alt: float(alt.const.at(weights)) + sum(c.numerator / c.denominator * point[index[v]]
+                                                                for v, c in alt.coeffs)
+        active = [min(d.alternatives, key=value) for d in choices]
+        selected = rows + [(alt, d.why) for d, alt in zip(choices, active)]
+        exact = [({index[v]: F(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr, _ in selected]
+        fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
+        pins = {index[v]: value for v, value in pinned.items() if v in index}
+        candidate = rational_point(exact[:len(rows)], pins, point)
+        if all(candidate[i] == value for i, value in fixed.items()) and satisfies(exact, candidate):
+            return "rounded", candidate
+        feasibility = Polyhedron(exact, len(index)).maximize({}, fixed)
+        return ("solved", rational_point(exact, fixed, feasibility.x)) if feasibility.optimal else ("declined", None)
+
+    rng = random.Random(1)
+    variables = [Var("mu", str(k)) for k in range(5)]
+    index = {v: i for i, v in enumerate(variables)}
+    weights = {"width": F(1)}
+    outcomes = set()
+    for scoped in (False, True):
+        for _ in range(150):
+            rows = [(Affine(Mono.of(width=-4), ((v, F(sign)),)), "box") for v in variables for sign in (1, -1)]
+            rows += [(_random_affine(rng, variables), f"row {k}") for k in range(rng.randint(0, 6))]
+            choices = [solve.Desideratum("non_lazy", tuple(_random_affine(rng, variables) for _ in range(rng.randint(2, 3))),
+                                         f"choice {k}") for k in range(rng.randint(1, 4))]
+            order = rng.sample(variables, rng.randint(1, 5))
+            pinned = {v: F(rng.randint(-2, 2)) for v in rng.sample([v for v in variables if v not in order],
+                                                                    rng.randint(0, 5 - len(order)))}
+            token = solve._solve_memo.set({} if scoped else None)
+            try:
+                point = []
+                try:
+                    solution = solve._lexicographic_max(rows, variables, order, "width", pinned, point)
+                except (solve.Infeasible, solve.Unbounded):
+                    continue
+                for at in (point, [rational(x) for x in point]):
+                    args = rows, index, weights, order, pinned, choices, solution, at
+                    try:
+                        outcome, expected = reference(*args)
+                    except ValueError as error:          # no exact point: the same error
+                        outcome = "raised"
+                        with pytest.raises(ValueError, match=re.escape(str(error))):
+                            complete(*args)
+                    else:
+                        assert complete(*args) == expected
+                    outcomes.add(outcome)
+            finally:
+                solve._solve_memo.reset(token)
+    assert {"declined", "solved", "rounded"} <= outcomes
+
+
+def _family(terms, shifts):
+    """Desiderata whose k-th alternatives are terms[k] + shift (one per shift), as `lp.merged` groups."""
+    return [solve.Desideratum("non_lazy", tuple(term + shift for term in terms), f"shifted by {shift}") for shift in shifts]
+
+
+def _merge_case(rng):
+    """Rows bounding four variables, and desiderata: shifted families (merged), a family with one alternative off the
+    shift, and lone ones (left unmerged); the expected groups by desideratum."""
+    variables = [Var("mu", str(k)) for k in range(4)]
+    rows = [(Affine(Mono.of(width=-3), ((v, F(sign)),)), "box") for v in variables for sign in (1, -1)]
+    rows += [(_random_affine(rng, variables), f"row {k}") for k in range(rng.randint(0, 3))]
+    desiderata, expected = [], []
+    for _ in range(rng.randint(1, 3)):
+        terms = [_random_affine(rng, variables) for _ in range(rng.randint(2, 3))]
+        family = _family(terms, [_random_affine(rng, variables) for _ in range(rng.randint(1, 3))])
+        if rng.random() < 0.3:      # one alternative off the shift: a desideratum of its own
+            off = family[-1].alternatives
+            family[-1] = replace(family[-1], alternatives=(off[0] + Mono.of(width=1),) + off[1:])
+            expected += [family[:-1], family[-1:]] if len(family) > 1 else [family]
+        else:
+            expected.append(family)
+        desiderata += family
+    for _ in range(rng.randint(0, 2)):
+        lone = solve.Desideratum("non_lazy", tuple(_random_affine(rng, variables) for _ in range(2)), "lone")
+        desiderata.append(lone)
+        expected.append([lone])
+    order = rng.sample(desiderata, len(desiderata))
+    return rows, variables, rng.sample(variables, 4), tuple(order), expected
+
+
+def test_merged_groups_are_exactly_the_shifted_families():
+    import random
+    rng = random.Random(3)
+    variables = [Var("mu", str(k)) for k in range(4)]
+    index = {v: i for i, v in enumerate(variables)}
+    for _ in range(200):
+        *_, desiderata, expected = _merge_case(rng)
+        groups = desiderata_module.split_groups(list(desiderata), index, {"width": F(1)})
+        got = {frozenset(id(d) for d, _ in group) for group in groups}
+        assert got == {frozenset(map(id, family)) for family in expected if family}
+        assert all(group == sorted(group, key=lambda item: desiderata.index(item[0])) for group in groups)
+
+
+def test_the_merged_case_split_finds_the_unmerged_maximum_and_certifies_it(monkeypatch):
+    """A split on each group of shifted desiderata (`lp.merged`) returns what the split on one desideratum at a time
+    returns (the same maximum, or the same failure) on random families, merged and unmerged ones mixed; its certified
+    search passes `verify` and the transcription of Lean's checker, and splits on merged groups."""
+    import random
+    from tensor_engine import lp
+    from tensor_engine.lp import search_check
+    rng = random.Random(4)
+    merged_splits = 0
+
+    def solved(case):
+        rows, variables, order, desiderata, _ = case
+        token, request_token = solve._solve_certificates.set([]), solve._branch_requests.set([])
+        try:
+            try:
+                result = solve._solve_axis(rows, variables, order, "width", {}, desiderata)
+            except (solve.Infeasible, solve.Unbounded) as error:
+                return type(error).__name__, None
+            (request,) = solve._branch_requests.get()
+            return result, solve._certify_branches(*request)
+        finally:
+            solve._branch_requests.reset(request_token)
+            solve._solve_certificates.reset(token)
+
+    def splits(node):
+        return ([] if node.split is None else [node.split]) + [s for child in node.children for s in splits(child)]
+
+    for _ in range(80):
+        case = _merge_case(rng)
+        merged_result, search = solved(case)
+        with monkeypatch.context() as patch:
+            patch.setattr(lp, "merged", lambda disjunctions: [[k] for k in range(len(disjunctions))])
+            unmerged_result, unmerged_search = solved(case)
+        assert merged_result == unmerged_result
+        if search is not None:
+            assert verify_certificate(search) == [] and search_check(search)
+            assert search.result == unmerged_search.result
+            merged_splits += sum(len(split) > 1 for split in splits(search.tree))
+    assert merged_splits
+
+
+def test_a_search_split_merging_unshifted_disjunctions_is_rejected(monkeypatch):
+    """Lean's `unshiftedSearch`: `x <= 0 or y <= 0`, `y <= 1/2 or x <= 1/2` over the unit box split as one group with
+    consistent leaves claims max y = 1/2, but (0, 1) is feasible; only `_shifted_group` rejects it."""
+    from tensor_engine import lp
+    half = F(1, 2)
+    x, y = ({0: F(1)}, F(0)), ({1: F(1)}, F(0))
+    box = [({0: F(1)}, F(1)), ({1: F(1)}, F(1)), ({0: F(-1)}, F(0)), ({1: F(-1)}, F(0))]
+    disjunctions = [[x, y], [({1: F(1)}, half), ({0: F(1)}, half)]]
+
+    def leaf(k, point, steps):
+        rows = box + [d[k] for d in disjunctions]
+        return SearchNode(leaf=lp.Certificate(f"leaf {k}", ["x", "y"], ["row"] * len(rows), rows, [], point, steps))
+
+    forged = SearchCertificate(
+        "unshifted", ["x", "y"], ["box"] * 4, box, [1, 0], {}, disjunctions, ["d0", "d1"],
+        SearchNode(split=(0, 1), children=[leaf(0, [F(0), half], [(1, {5: F(1)}), (0, {4: F(1)})]),
+                                           leaf(1, [half, F(0)], [(1, {4: F(1)}), (0, {5: F(1)})])]),
+        [F(0), half], levels=[F(0), half])
+    assert lp.satisfies(box, [F(0), F(1)]) and all(any(lp.satisfies([row], [F(0), F(1)]) for row in d)
+                                                   for d in disjunctions)
+    assert any("not shifted" in problem for problem in verify_certificate(forged))
+    assert not lp.search_check(forged)
+    monkeypatch.setattr(lp, "_shifted_group", lambda disjunctions, group: True)
+    assert verify_certificate(forged) == [] and lp.search_check(forged)
+
+
+def test_shifted_group_rejects_a_repeated_member():
+    from tensor_engine import lp
+    disjunctions = [[({0: F(1)}, F(0)), ({1: F(1)}, F(0))]]
+    assert lp._shifted_group(disjunctions, (0,)) and not lp._shifted_group(disjunctions, (0, 0))

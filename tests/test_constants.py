@@ -1,5 +1,6 @@
 """Unit-scaling constants from the assumed input distribution, and the init RMS / correlation pass."""
 from tensor_engine.primitives.attend import attend_out
+from tensor_engine.primitives.keymask import Visibility
 
 import math
 import numpy as np
@@ -15,6 +16,9 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.activations import ACTIVATIONS, resolve
 
 from tensor_engine.model_zoo.models import deep_transformer
+
+
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def test_attention_math_is_owned_by_its_primitives():
@@ -38,20 +42,20 @@ def test_attention_prediction_does_not_cache_softmax_draws(monkeypatch):
         retained.append(weakref.ref(weights))
         return weights
 
-    softmax.mean_sum_p2.cache_clear()
+    softmax.row_moments.cache_clear()
     attend_moments.cache_clear()
     monkeypatch.setattr(softmax, "softmax_draws", track_draws)
     try:
-        energy, overlap = attend_moments(16, 1.0)
-        assert len(retained) == 15
+        energy, overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
+        assert len(retained) == 16                          # one row composition per visible-key count
         assert all(weights() is None for weights in retained)
-        assert softmax.mean_sum_p2.cache_info().currsize == 16
-        repeated_energy, repeated_overlap = attend_moments(16, 1.0)
+        assert softmax.row_moments.cache_info().currsize == 16
+        repeated_energy, repeated_overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
         np.testing.assert_array_equal(repeated_energy, energy)
         np.testing.assert_array_equal(repeated_overlap, overlap)
-        assert len(retained) == 15
+        assert len(retained) == 16
     finally:
-        softmax.mean_sum_p2.cache_clear()
+        softmax.row_moments.cache_clear()
         attend_moments.cache_clear()
 
 
@@ -154,7 +158,7 @@ def test_act_rms_sin_has_a_closed_form_at_every_scale():
 
 
 def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
-    """A nested adaptive QUADPACK calculation checks the 2-D panel rule by a different quadrature algorithm."""
+    """An adaptive, nested QUADPACK calculation checks the 2-D panel rule by a different quadrature algorithm."""
     from scipy.integrate import quad
     r, rho = 10.0, 0.37
     conditional = math.sqrt(1 - rho ** 2)
@@ -315,20 +319,21 @@ def test_gaussian_mean_moments():
 
 
 def test_attention_output_scale_and_correlation():
-    rms, rho = attend_out(1, 1.0, 2.0, 0.0)
+    causal = Visibility("causal")
+    rms, rho = attend_out(1, 1, 1.0, 2.0, 0.0, causal)
     assert rms == 2.0 and rho == 1.0                       # a single key: the value itself
-    rms, rho = attend_out(64, 1.0, 1.0, 1.0)
+    rms, rho = attend_out(64, 64, 1.0, 1.0, 1.0, causal)
     assert abs(rms - 1.0) < 1e-9 and abs(rho - 1.0) < 1e-9  # identical values: averaging changes nothing
-    rms, rho = attend_out(64, 1.0, 1.0, 0.0)
+    rms, rho = attend_out(64, 64, 1.0, 1.0, 0.0, causal)
     assert rms < 0.5 and 0 < rho < 1                        # independent values: shrinks, and correlates
 
 
 def test_unmasked_attention_averages_every_key():
     # uniform weights (zero scores) over all T keys: RMS 1/sqrt(T), and every query's output is the same
-    rms, rho = attend_out(16, 0.0, 1.0, 0.0, mask="none")
+    rms, rho = attend_out(16, 16, 0.0, 1.0, 0.0, Visibility("none"))
     assert abs(rms - 0.25) < 1e-12 and abs(rho - 1.0) < 1e-12
     # with random scores, every query sees the same number of keys, unlike the causal mask
-    causal, unmasked = attend_out(16, 1.0, 1.0, 0.0), attend_out(16, 1.0, 1.0, 0.0, mask="none")
+    causal, unmasked = (attend_out(16, 16, 1.0, 1.0, 0.0, Visibility(mask)) for mask in ("causal", "none"))
     assert unmasked[0] < causal[0]
 
 
@@ -388,3 +393,51 @@ def test_act_corr_large_nonzero_correlation_has_bounded_working_state(monkeypatc
     assert actual == pytest.approx(limiting_value, abs=3e-4)
     assert largest <= constants.GL_ORDER * 4096
     assert calls < 1_200_000
+
+
+def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monkeypatch):
+    """`constants._CORRELATIONS`: a repeated reading returns the fresh value without integrating again; a change of any
+    input it reads (activation, derivative, input RMS, correlation, the executed function, its breakpoints, a
+    quadrature constant) integrates again."""
+    from dataclasses import replace
+
+    from tensor_engine.activations import ACTIVATIONS as REGISTRY
+    monkeypatch.setattr(constants, "_CORRELATIONS", {})
+    computed = []
+    correlation = constants._act_corr_value
+    monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
+
+    def reading(fn="gelu", r=1.3, rho=0.4, derivative=False):
+        return constants.act_corr_map(fn, r, derivative)(rho)
+
+    fresh = {derivative: reading(derivative=derivative) for derivative in (False, True)}
+    assert len(computed) == 2
+    for derivative, value in fresh.items():
+        assert reading(derivative=derivative) == value
+    assert len(computed) == 2
+    monkeypatch.setattr(constants, "_CORRELATIONS", {})
+    assert {derivative: reading(derivative=derivative) for derivative in (False, True)} == fresh
+
+    def misses(**changed):
+        before = len(computed)
+        reading(**changed)
+        reading(derivative=True, **changed)
+        return len(computed) == before + 2
+
+    assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
+    gelu = constants.ACTIVATIONS["gelu"]
+    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", lambda x: 2 * gelu(x))
+    assert misses()
+    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", gelu)
+    assert not misses()
+    declared = REGISTRY["gelu"]
+    monkeypatch.setitem(REGISTRY, "gelu", replace(declared, breakpoints=(0.5,)))
+    assert misses()
+    monkeypatch.setitem(REGISTRY, "gelu", declared)
+    for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
+                        ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
+                        ("_GL_WEIGHTS", constants._GL_WEIGHTS.copy())):
+        with monkeypatch.context() as patched:
+            patched.setattr(constants, name, value)
+            assert misses(), name
+    assert not misses()

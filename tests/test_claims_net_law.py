@@ -1,8 +1,7 @@
 """Area NetLaw (tensor_engine/claims/net_law.py): the limit theorems under the iid network law.
 
-The Lean runs that the network-law claims start from iid N(0, 1) weights (`AdamMlp.run` from `networkState`,
-`Muon.muRun`) are transcribed here step by step and checked against the shipped `EngineOptimizer` from iid weights:
-the claims are about the optimizer users run, not only about the program's arrays.
+Only the Adam MLP (`AdamMlp.run` from `networkState`) and the Muon MLP (`Muon.muRun`) transcriptions are compared
+with the shipped `EngineOptimizer` from iid N(0, 1) weights; the other network-law claims are not checked against it.
 """
 import math
 
@@ -11,10 +10,12 @@ import torch
 from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ADAM_NET_AVG_ALL_DEGREES, ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW,
                                   ATTENTION_ADAM_NETWORK_LAW,
                                   ADAM_BATCH_NETWORK_LAW, ADAM_BATCH_RELU_LIMIT_NETWORK_LAW, ADAM_BATCH_RELU_NETWORK_LAW,
-                                  ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
+                                  ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN, ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
                                   BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
                                   BATCH_RELU_NETWORK_LAW_FRESH, BATCH_RELU_NETWORK_LAW_ONE_STEP, MUON_BATCH_NETWORK_LAW,
-                                  MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
+                                  MUON_EPS0_NETWORK_LAW, MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_MLP_T_STEPS_NETWORK_LAW,
+                                  NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_ADAM_EPS0_NETWORK_LAW,
+                                  NORM_MLP_ADAM_RELU_EPS0_NETWORK_LAW, NORM_MLP_ADAM_RELU_NETWORK_LAW,
                                   NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
                                   NORM_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_TANH_NETWORK_LAW)
 from tensor_engine.torch_optim import EngineOptimizer
@@ -42,21 +43,23 @@ def _iid(n, seed):
     return [torch.randn(*s, generator=gen, dtype=D) for s in ((n, 2), (n, n), (n,))]
 
 
-def test_claims_registered():
+def test_network_law_claims_state_the_iid_network_law():
+    """Every claim of the area is stated under the iid network law (`netLawD`, `attnLawD`), not the program-array law,
+    except the plumbing claim about the unused input column, which states no limit."""
     two_column = (ADAM_MLP_T_STEPS_NETWORK_LAW, MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
                   NORM_MLP_ADAM_T_STEPS_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW, NORM_MLP_T_STEPS_NETWORK_LAW,
-                  NORM_MLP_TANH_NETWORK_LAW)
+                  NORM_MLP_TANH_NETWORK_LAW, NETSOR_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_ADAM_EPS0_NETWORK_LAW,
+                  ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW, NORM_MLP_ADAM_RELU_NETWORK_LAW, NORM_MLP_ADAM_RELU_EPS0_NETWORK_LAW,
+                  MUON_EPS0_NETWORK_LAW)
     d_column = (BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_NETWORK_LAW_FRESH,
                 BATCH_RELU_NETWORK_LAW_ONE_STEP, ADAM_BATCH_NETWORK_LAW, ADAM_BATCH_RELU_NETWORK_LAW,
                 ADAM_BATCH_RELU_LIMIT_NETWORK_LAW, MUON_BATCH_NETWORK_LAW)
-    for claim in two_column + d_column:
-        assert claim in AREAS["NetLaw"].CLAIMS
+    assert {*two_column, *d_column, ATTENTION_ADAM_NETWORK_LAW, ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN} == set(
+        AREAS["NetLaw"].CLAIMS)
     for claim in two_column:
         assert "Programs.GenX.netLawD 2 n" in claim.lean_identity
     for claim in d_column:
         assert "Programs.GenX.netLawD" in claim.lean_identity and "Programs.matsLaw" not in claim.lean_identity
-    assert ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW in AREAS["NetLaw"].CLAIMS
-    assert ATTENTION_ADAM_NETWORK_LAW in AREAS["NetLaw"].CLAIMS
     assert "Programs.GenX.attnLawD" in ATTENTION_ADAM_NETWORK_LAW.lean_identity
     assert "Programs.matsLaw" not in ATTENTION_ADAM_NETWORK_LAW.lean_identity
 
@@ -94,8 +97,8 @@ def test_adam_run_from_iid_weights_is_the_shipped_optimizer():
     lean = [p.clone() for p in theta]
     m, w = [torch.zeros_like(p) for p in lean], [torch.zeros_like(p) for p in lean]
     shipped = [p.clone().requires_grad_(True) for p in theta]
-    opt = EngineOptimizer([dict(params=[p], lr=lr, eps=e, direction="adam") for p, lr, e in zip(shipped, lrs, epss)],
-                          betas=(b1, b2))
+    opt = EngineOptimizer([dict(params=[p], lr=lr, eps=e, direction="adam", betas=(b1, b2))
+                           for p, lr, e in zip(shipped, lrs, epss)])
     for t in range(1, T + 1):
         for k, g in enumerate(_grads(*lean)):
             m[k] = b1 * m[k] + (1 - b1) * g
@@ -118,7 +121,8 @@ def test_muon_run_from_iid_weights_is_the_shipped_optimizer():
     M = torch.zeros_like(W)
     shipped = [p.clone().requires_grad_(True) for p in theta]
     opt = EngineOptimizer([
-        dict(params=[shipped[1]], lr=lam * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=mu),
+        dict(params=[shipped[1]], lr=lam * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=mu,
+             betas=(0.9, 0.99)),
         dict(params=[shipped[0], shipped[2]], lr=eta * n, direction="sgd", betas=(0.0, 0.0))])
     for _ in range(T):
         gU, gW, gv = _grads(U, W, v)

@@ -350,16 +350,35 @@ lemma l2Form_apply {u : ℕ} (f g : plSub u) :
 
 variable (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {φ}
 
+/-- A limit parameter of instruction k read from any later stage m: the row `newRowStar` created at stage k. -/
+lemma pg_star_new {K k m t : ℕ} (hkm : k < m) (ht : t < k + 1) (q : Fin 5) :
+    pg (thetaStarG mat tr σ φ ψ K m) q k t
+      = newRowStar mat tr σ φ ψ K k (thetaStarG mat tr σ φ ψ K k) ⟨t, ht⟩ q := by
+  rw [pg_thetaStarGM_stage mat tr σ φ ψ (Nat.succ_le_of_lt hkm) q (Nat.lt_succ_self k) ht]
+  show pg (growP (thetaStarG mat tr σ φ ψ K k) _) q k t = _
+  rw [pg_growP_new _ _ q ht]
+
+/-- The Cholesky coefficients of the stage-k limit Gram matrix are the limit parameters `pg θ 0`, read at any later
+    stage. -/
+lemma pg_star_own_chol {K k m t : ℕ} (hkm : k < m) (ht : t ≤ k) :
+    pg (thetaStarG mat tr σ φ ψ K m) 0 k t
+      = cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k t := by
+  rw [pg_star_new mat tr σ ψ hkm (Nat.lt_succ_of_le ht)]
+  rfl
+
+/-- A pivot of a use whose matrix is used again is inverted in the limit parameters `pg θ 3`. -/
+lemma pg_star_own_inv {K k m : ℕ} (hkm : k < m) (hl : usedLater mat K k) :
+    pg (thetaStarG mat tr σ φ ψ K m) 3 k k
+      = (cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k)⁻¹ := by
+  rw [pg_star_new mat tr σ ψ hkm (Nat.lt_succ_self k)]
+  simp [newRowStar, hl]
+
 /-- The limit parameters of the earlier stages, read at stage u, are the stage-u Cholesky quantities. -/
 lemma pg_star_chol_of_cont {K u s t : ℕ} (hGC : GramCont mat tr σ φ ψ K u) (hs : s < u) (ht : t ≤ s) :
     pg (thetaStarG mat tr σ φ ψ K u) 0 s t
-      = cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s t := by
-  rw [pg_thetaStarGM_stage mat tr σ φ ψ (Nat.succ_le_of_lt hs) 0 (Nat.lt_succ_self s)
-    (Nat.lt_succ_of_le ht)]
-  show pg (growP (thetaStarG mat tr σ φ ψ K s) _) 0 s t = _
-  rw [pg_growP_new _ _ 0 (Nat.lt_succ_of_le ht)]
-  show cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ ψ K s)) s t = _
-  exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gramGM_stage_of_cont mat tr σ hGC hs.le hc hd).symm) t
+      = cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s t :=
+  (pg_star_own_chol mat tr σ ψ hs ht).trans
+    (cholRec_congr (cls mat tr) s (fun c d hc hd => (gramGM_stage_of_cont mat tr σ hGC hs.le hc hd).symm) t)
 
 lemma pg_star_chol (hφ : JointPL φ) {K u s t : ℕ} (hs : s < u) (ht : t ≤ s) :
     pg (thetaStarG mat tr σ φ ψ K u) 0 s t
@@ -369,15 +388,10 @@ lemma pg_star_chol (hφ : JointPL φ) {K u s t : ℕ} (hs : s < u) (ht : t ≤ s
 lemma pg_star_inv_of_cont {K u s : ℕ} (hGC : GramCont mat tr σ φ ψ K u) (hs : s < u) (hu : u < K)
     (hm : mat u = mat s) :
     pg (thetaStarG mat tr σ φ ψ K u) 3 s s
-      = (cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s s)⁻¹ := by
-  rw [pg_thetaStarGM_stage mat tr σ φ ψ (Nat.succ_le_of_lt hs) 3 (Nat.lt_succ_self s) (Nat.lt_succ_self s)]
-  show pg (growP (thetaStarG mat tr σ φ ψ K s) _) 3 s s = _
-  rw [pg_growP_new _ _ 3 (Nat.lt_succ_self s)]
-  show (if s = s ∧ usedLater mat K s then
-    (cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ ψ K s)) s s)⁻¹ else 0) = _
-  rw [if_pos ⟨rfl, ⟨u, Finset.mem_Ioo.2 ⟨hs, hu⟩, hm⟩⟩]
-  congr 1
-  exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gramGM_stage_of_cont mat tr σ hGC hs.le hc hd).symm) s
+      = (cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s s)⁻¹ :=
+  (pg_star_own_inv mat tr σ ψ hs ⟨u, Finset.mem_Ioo.2 ⟨hs, hu⟩, hm⟩).trans
+    (congrArg _ (cholRec_congr (cls mat tr) s
+      (fun c d hc hd => (gramGM_stage_of_cont mat tr σ hGC hs.le hc hd).symm) s))
 
 lemma pg_star_inv (hφ : JointPL φ) {K u s : ℕ} (hs : s < u) (hu : u < K) (hm : mat u = mat s) :
     pg (thetaStarG mat tr σ φ ψ K u) 3 s s
