@@ -150,6 +150,161 @@ lemma back_one (ζ : Fin 19 → ℝ) :
   field_simp
   ring
 
+/-! ### Instructions 16–18: the overlaps with h1_2 and the final forward use -/
+
+lemma preact_first (ζ : Fin 19 → ℝ) :
+    eg (rowZ η ζ) 0 - η * eg (rowZ η ζ) 8 * d (eg (rowZ η ζ) 0) = u η (eg ζ 0, -eg ζ 8) := by
+  rw [row_placeholder η (show 0 < 19 by norm_num) (by decide), row_eight]
+  unfold u
+  ring
+
+/-- h1_2 = u₁ + α d(u₁) b₁. -/
+lemma preact_second (ζ : Fin 19 → ℝ) :
+    u η (eg ζ 0, -eg ζ 8) - η * (eg (rowZ η ζ) 15 - η * (mom η 13 * Real.tanh (eg (rowZ η ζ) 0))) *
+      d (u η (eg ζ 0, -eg ζ 8)) = u2 η (colPt η ζ) := by
+  rw [back_one]
+  unfold u2 disp2
+  ring
+
+lemma inp_eighteen (ζ : Fin 19 → ℝ) : inp η ζ 18 = Real.tanh (u2 η (colPt η ζ)) := by
+  rw [inp_eq η (by norm_num), phi_eighteen _ _ rfl]
+  simp (disch := norm_num) only [eg_row_fin, eg_mom_fin]
+  simp only [preact_first, preact_second]
+
+lemma measurable_tanh_u2 : Measurable fun w => Real.tanh (u2 η w) :=
+  (continuous_tanh.comp (continuous_u2 η)).measurable
+
+lemma mom_sixteen : mom η 16 = k0 η := by
+  rw [mom_eq η (by norm_num)]
+  simp only [psi_sixteen _ _ rfl]
+  simp (disch := norm_num) only [eg_row_fin, eg_mom_fin]
+  simp only [preact_first, preact_second]
+  have he : ∀ ζ : Fin 19 → ℝ, Real.tanh (eg (rowZ η ζ) 0) * Real.tanh (u2 η (colPt η ζ)) =
+      Real.tanh (colPt η ζ).1.1 * Real.tanh (u2 η (colPt η ζ)) := by
+    intro ζ
+    rw [row_placeholder η (show 0 < 19 by norm_num) (by decide)]
+  simp only [he]
+  exact integral_col η ((continuous_tanh.measurable.comp (measurable_fst.comp measurable_fst)).mul
+    (measurable_tanh_u2 η))
+
+lemma mom_seventeen : mom η 17 = kh η := by
+  rw [mom_eq η (by norm_num)]
+  simp only [psi_seventeen _ _ rfl]
+  simp (disch := norm_num) only [eg_row_fin, eg_mom_fin]
+  simp only [preact_first, preact_second]
+  exact integral_col η (f := fun w => X η w.1 * Real.tanh (u2 η w))
+    (((continuous_X η).measurable.comp measurable_fst).mul (measurable_tanh_u2 η))
+
+lemma gram_eighteen : gram η 18 4 = k0 η ∧ gram η 18 11 = kh η ∧ gram η 18 18 = Q2 η := by
+  refine ⟨?_, ?_, ?_⟩
+  · change ∫ ζ, inp η ζ 18 * inp η ζ 4 ∂stdPi 19 = _
+    simp only [inp_eighteen, inp_four, mul_comm (Real.tanh (u2 η _))]
+    exact integral_col η (f := fun w => Real.tanh w.1.1 * Real.tanh (u2 η w))
+      ((continuous_tanh.measurable.comp (measurable_fst.comp measurable_fst)).mul (measurable_tanh_u2 η))
+  · change ∫ ζ, inp η ζ 18 * inp η ζ 11 ∂stdPi 19 = _
+    simp only [inp_eighteen, inp_eleven, mul_comm (Real.tanh (u2 η _))]
+    exact integral_col η (f := fun w => X η w.1 * Real.tanh (u2 η w))
+      (((continuous_X η).measurable.comp measurable_fst).mul (measurable_tanh_u2 η))
+  · change ∫ ζ, inp η ζ 18 * inp η ζ 18 ∂stdPi 19 = _
+    simp only [inp_eighteen, ← sq]
+    exact integral_col η (f := fun w => Real.tanh (u2 η w) ^ 2) ((measurable_tanh_u2 η).pow_const 2)
+
+lemma chol_eighteen_four : chol η 18 4 = k0 η / Real.sqrt q := by
+  have hc : ∀ t : Fin 4, cls (tMat 2) (tTr 2) t ≠ cls (tMat 2) (tTr 2) 18 := by decide
+  rw [chol_eq η (by norm_num) (by norm_num), cholRec_lt_same _ _ (by norm_num) (by decide), sum_ite_none _ _ hc,
+    sub_zero, cholRec_four, (gram_eighteen η).1]
+
+lemma chol_eighteen_eleven : chol η 18 11 = kperp η / Real.sqrt (sigmaSq η) := by
+  have hs : ∀ t : Fin 11, cls (tMat 2) (tTr 2) t = cls (tMat 2) (tTr 2) 18 ↔ (t : ℕ) = 4 := by decide
+  rw [chol_eq η (by norm_num) (by norm_num), cholRec_lt_same _ _ (by norm_num) (by decide),
+    sum_ite_one (by norm_num) _ (fun t => cholRec (cls (tMat 2) (tTr 2)) (gram η) 11 t *
+      cholRec (cls (tMat 2) (tTr 2)) (gram η) 18 t) hs, ← chol_eq η (by norm_num) (by norm_num),
+    ← chol_eq η (by norm_num) (by norm_num), ← chol_eq η (by norm_num) le_rfl, (chol_eleven η).1,
+    (chol_eleven η).2, chol_eighteen_four, (gram_eighteen η).2.1, div_mul_div_comm, Real.mul_self_sqrt q_pos.le]
+  unfold kperp
+  ring
+
+lemma chol_eighteen : chol η 18 18 = Real.sqrt (v2 η) := by
+  have hs : ∀ t : Fin 18, cls (tMat 2) (tTr 2) t = cls (tMat 2) (tTr 2) 18 ↔ (t : ℕ) = 4 ∨ (t : ℕ) = 11 := by
+    decide
+  rw [chol_eq η (by norm_num) le_rfl, cholRec_diag,
+    sum_ite_two (by norm_num) (by norm_num) (by norm_num) _
+      (fun t => cholRec (cls (tMat 2) (tTr 2)) (gram η) 18 t ^ 2) hs,
+    ← chol_eq η (by norm_num) (by norm_num), ← chol_eq η (by norm_num) (by norm_num), chol_eighteen_four,
+    chol_eighteen_eleven, (gram_eighteen η).2.2, div_pow, div_pow, Real.sq_sqrt q_pos.le,
+    Real.sq_sqrt (Window.sigmaSq_nonneg η)]
+  unfold v2
+  ring_nf
+
+lemma cx_eighteen : cx η 18 8 = -(mB η / Real.sqrt beta) ∧ cx η 18 15 = sgnF η * mN η := by
+  have hm : Measurable fun w : (ℝ × ℝ) × ℝ => w.1.2 * Real.tanh (u2 η w) :=
+    (measurable_snd.comp measurable_fst).mul (measurable_tanh_u2 η)
+  constructor
+  · change ∫ ζ, eg ζ 8 * inp η ζ 18 ∂stdPi 19 = _
+    have he : ∀ ζ : Fin 19 → ℝ, eg ζ 8 * inp η ζ 18 =
+        -((colPt η ζ).1.2 * Real.tanh (u2 η (colPt η ζ))) := by
+      intro ζ
+      rw [inp_eighteen]
+      ring
+    have hB : mB η = Real.sqrt beta * ∫ w, w.1.2 * Real.tanh (u2 η w) ∂columnLaw3 := by
+      rw [mB, ← integral_const_mul]
+      congr 1
+      funext w
+      ring
+    simp only [he, integral_neg]
+    rw [integral_col η hm, hB]
+    field_simp [(Real.sqrt_pos.mpr beta_pos).ne']
+  · change ∫ ζ, eg ζ 15 * inp η ζ 18 ∂stdPi 19 = _
+    have he : ∀ ζ : Fin 19 → ℝ, eg ζ 15 * inp η ζ 18 =
+        sgnF η * ((colPt η ζ).2 * Real.tanh (u2 η (colPt η ζ))) := by
+      intro ζ
+      rw [inp_eighteen]
+      linear_combination (-(eg ζ 15 * Real.tanh (u2 η (colPt η ζ)))) * sgnF_sq η
+    simp only [he]
+    rw [integral_const_mul, integral_col η (f := fun w => w.2 * Real.tanh (u2 η w))
+      (measurable_snd.mul (measurable_tanh_u2 η))]
+    rfl
+
+lemma dir_fifteen (ζ : Fin 19 → ℝ) : dirZ η ζ 15 = (|1 - F η| * Real.sqrt (omega η))⁻¹ *
+    ((F η - 1) * p1 η (rowPt ζ) - (1 - F η) * rho η / Real.sqrt beta *
+      ((Real.sqrt beta)⁻¹ * -(eg ζ 1 * d (H (eg ζ 4))))) := by
+  have hs : ∀ t : Fin 15, cls (tMat 2) (tTr 2) t = cls (tMat 2) (tTr 2) 15 ↔ (t : ℕ) = 8 := by decide
+  rw [dir_rec η (by norm_num), sum_ite_one (by norm_num) _ (fun t => chol η 15 t * dirZ η ζ t) hs,
+    lam_eq η (by norm_num), ite_eq_left (by decide), chol_fifteen, chol_fifteen_eight, inp_fifteen, dir_eight]
+
+/-- The final row coordinates (((x, E), V), Z). -/
+abbrev rowPt4 (ζ : Fin 19 → ℝ) : ((ℝ × ℝ) × ℝ) × ℝ := (rowPt ζ, eg ζ 18)
+
+variable {η}
+
+/-- h2_2 = H₂ (P5e (27), (28)). -/
+lemma preact_final (hF : F η ≠ 1) (hω : 0 < omega η) (ζ : Fin 19 → ℝ) :
+    eg (rowZ η ζ) 18 - η * (mom η 16 * ((mom η 5 - 1) * eg (rowZ η ζ) 1 * d (eg (rowZ η ζ) 4)) +
+      mom η 17 * ((mom η 12 - 1) * (eg (rowZ η ζ) 1 - η * ((mom η 5 - 1) * Real.tanh (eg (rowZ η ζ) 4))) *
+        d (eg (rowZ η ζ) 11 - η * (mom η 9 * ((mom η 5 - 1) * eg (rowZ η ζ) 1 * d (eg (rowZ η ζ) 4)))))) =
+      H2 η (rowPt4 ζ) := by
+  have hs : ∀ t : Fin 18, cls (tMat 2) (tTr 2) t = cls (tMat 2) (tTr 2) 18 ↔ (t : ℕ) = 4 ∨ (t : ℕ) = 11 := by
+    decide
+  have ho : ∀ t : Fin 18, cls (tMat 2) (tTr 2) t = oppClass (tMat 2) (tTr 2) 18 ↔ (t : ℕ) = 8 ∨ (t : ℕ) = 15 := by
+    decide
+  rw [readout_one, preact_one, row_decomp η (by norm_num),
+    sum_ite_two (by norm_num) (by norm_num) (by norm_num) _ (fun t => chol η 18 t * eg ζ t) hs,
+    sum_ite_two (by norm_num) (by norm_num) (by norm_num) _ (fun t => cx η 18 t * dirZ η ζ t) ho,
+    chol_eighteen_four, chol_eighteen_eleven, chol_eighteen, (cx_eighteen η).1, (cx_eighteen η).2, dir_eight,
+    dir_fifteen, mom_sixteen, mom_seventeen, mom_twelve, mom_five,
+    row_placeholder η (show 1 < 19 by norm_num) (by decide), row_four, abs_one_sub_F]
+  unfold H2 ell0 ell1 p1 disp2 H
+  have hb := (Real.sqrt_pos.mpr beta_pos).ne'
+  have hq := (Real.sqrt_pos.mpr q_pos).ne'
+  have hw := (Real.sqrt_pos.mpr hω).ne'
+  have hF1 : F η - 1 ≠ 0 := sub_ne_zero.mpr hF
+  have hb2 := Real.sq_sqrt beta_pos.le
+  have hq2 := Real.sq_sqrt q_pos.le
+  set b := Real.sqrt beta
+  set r := Real.sqrt q
+  rw [← hb2, ← hq2]
+  rcases sgnF_cases η with h | h <;> rw [h] <;> field_simp <;> ring
+
 end IdentifyTwo
 
 end TensorEngine.LearningRateTransfer.Instance
