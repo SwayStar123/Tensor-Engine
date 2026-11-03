@@ -283,7 +283,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
-        rules = edit_rules(rules)
+        edited = edit_rules(rules)
+        if edited.keys() != rules.keys():
+            raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rules.keys() - edited.keys()))}, "
+                             f"added {sorted(map(str, edited.keys() - rules.keys()))}")
+        rules = edited
     out = {}
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)

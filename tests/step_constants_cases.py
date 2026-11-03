@@ -664,8 +664,7 @@ SIGNAL_CASES = {
 # W_q 0.85 dense at T = 4, 0.91 lookup; W_k 0.95-1.16 and W_v 0.86-1.00 below T = 16 (`test_attention_mask_signals`,
 # 10,000 seeds: W_q 0.82 for a window over 8 keys, the slots 0.82-1.00). Shipped values outside it are pinned two-sided
 # instead of passing through the three-standard-error term: T = 8 (W_q 0.799), the second layer's and the random key
-# bias's W_q (`OPEN_RMS`), and in `test_attention_mask_signals` T = 16's W_q / W_v and W_q of every other rectangle and
-# slot case (0.76-0.80). Open: W_q is low (0.75-0.85; dense 0.85 / 0.80 / 0.77 at T = 4 / 8 / 16), W_v falls with T
+# bias's W_q (`OPEN_RMS`), and in `test_attention_mask_signals` the cells of its `OPEN_RMS` (0.76-0.80). Open: W_q is low (0.75-0.85; dense 0.85 / 0.80 / 0.77 at T = 4 / 8 / 16), W_v falls with T
 # (0.90 / 0.85 / 0.78).
 RMS_MODEL_ERROR = 0.20
 

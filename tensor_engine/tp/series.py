@@ -27,6 +27,7 @@ import contextlib
 import functools
 import itertools
 import math
+import threading
 from collections.abc import Set
 from dataclasses import dataclass
 from enum import Enum
@@ -439,6 +440,7 @@ def _shape_kernel(reference):
 
 
 _FAST_ZERO = {"depth": 0, "library": None}
+_FAST_ZERO_LOCK = threading.Lock()
 
 
 def _register_shape_kernels() -> "torch.library.Library":
@@ -459,16 +461,18 @@ def _register_shape_kernels() -> "torch.library.Library":
 def _fast_zero_tangents():
     """Forward-mode AD pads a missing tangent with a zero tensor: a shape-only Meta add / mul kernel replaces torch's
     slow Python one where it is equivalent. Process-global while active, so no other thread may run torch ops."""
-    if _FAST_ZERO["depth"] == 0:
-        _FAST_ZERO["library"] = _register_shape_kernels()
-    _FAST_ZERO["depth"] += 1
+    with _FAST_ZERO_LOCK:
+        if _FAST_ZERO["depth"] == 0:
+            _FAST_ZERO["library"] = _register_shape_kernels()
+        _FAST_ZERO["depth"] += 1
     try:
         yield
     finally:
-        _FAST_ZERO["depth"] -= 1
-        if _FAST_ZERO["depth"] == 0:
-            _FAST_ZERO["library"]._destroy()
-            _FAST_ZERO["library"] = None
+        with _FAST_ZERO_LOCK:
+            _FAST_ZERO["depth"] -= 1
+            if _FAST_ZERO["depth"] == 0:
+                _FAST_ZERO["library"]._destroy()
+                _FAST_ZERO["library"] = None
 
 
 @_fast_zero_tangents()
@@ -535,9 +539,6 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         divisor = math.gcd(*steps)
         gap = min_gap * Fraction(divisor, scale)
         powers = [int(-delta / gap) for delta, *_ in corrections]
-        for power, (delta, *_) in zip(powers, corrections):
-            if power * gap != -delta:
-                raise ValueError(f"the gap {gap} does not divide the correction order {delta}")
         budget = max_degree = int(window / gap)
         varying = {i for _, i, *_ in corrections}
         if all(degrees[i] is not None and degrees[i] > 0 for i in varying):

@@ -70,7 +70,9 @@ keys. Open (todo P0.10.3; numbers and pins in the log):
 the query side on correlated operands (realised position correlations; the values' shared part is not centred); W_q's
 RMS is low and W_v's falls with T; at T = 16 W_v's and W_q's within-sequence kernels are 15% and 20% off (the 10% budget;
 hidden by the old three-SE term, [log](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds));
-W_q's and W_k's between-sequence parts at a skewed law (W_q's a 1/width term; W_k's 0.4-0.5% of the kernel); the key
+W_q's and W_k's between-sequence parts at a skewed law and W_v's at i.i.d. targets (W_q's a 1/width term; the others,
+predicted zero, 0.3-1.5% of the kernel, pinned where not consistent with zero,
+[log](findings_log.md#2026-11-03--attention-mask-zero-parts-not-consistent-with-zero-w_vs-between-sequence-part-at-iid-targets)); the key
 slot's gradient; plain forward `predict` reads zero positions as Gaussian keys. Every auxiliary first-step statistic inherits
 its tensor's position extent; the loss/query length is not a default for source-axis offset, interpolation,
 normalization, or exact-zero paths.
@@ -465,6 +467,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets](findings_log.md#2026-11-03--attention-mask-zero-parts-not-consistent-with-zero-w_vs-between-sequence-part-at-iid-targets)
 - [Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds)
 - [A tied head's own-row term is derived; its coherent exponent holds only once d ≳ V](findings_log.md#2026-11-03--a-tied-heads-own-row-term-is-derived-its-coherent-exponent-holds-only-once-d--v)
 - [An average over a growing count whose operands meet is a coherent sum](findings_log.md#2026-11-03--an-average-over-a-growing-count-whose-operands-meet-is-a-coherent-sum)

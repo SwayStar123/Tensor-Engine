@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-03 — Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets
+
+`test_attention_mask_signals` now decides its pins by rule from the calibration block (10,000 hashed seeds), checked on
+the independent test block. A part the engine predicts exactly zero is open where max |entry| / sd has a Bonferroni
+p-value under `_open_level` (1.0-1.6% for 3-136 entries: the level equalising the two misclassifications, an exact zero
+called open and a nonzero part passing calibration then failing the zero check). Open (p calibration / test block):
+- W_v's between-sequence part at i.i.d. targets: T = 16 (3.2e-3 / 4.7e-3; 1.5% of the within-sequence norm), a window
+  of 3 over 8 keys (1.9e-3 / 2.9e-2; 0.7%) and the 4 x 6 window (7.4e-3 / 0.68: not confirmed; may be an exact zero the
+  rule pins). Its norm over the within part is 2.6-6.8 sd in most W_v cases on both blocks, against 2.5 at most for W_k's
+  i.i.d. parts (the jackknifed norm is not a calibrated test at zero): a hint, not a claim, that W_v's part is
+  generically nonzero, like W_k's at the skewed law.
+- W_k's at the skewed law for the window over 8 keys (7.7e-6 / 5.9e-6), as before; T = 16's stays checked (0.28 / 0.013).
+A d or r is open where it is over its budget (`_over`: equal worst-case misclassification 2.2e-5); pinning only cells
+failing the budget check at z = 5.2 would leave cross 4 x 6's and its zero slot's W_q RMS checked, and the test block
+fails them (z 5.59, 5.20). Budget-checked on the calibration / test block: 91 d parts z <= -1.6 / -1.3, 23 RMS z <=
+-0.10 / 1.78, 45 coherences z <= -19.0 / -17.2. Nulls tested at calibration z >= 9.57 (predictive power 0.999): kernels
+99 / 102 (z >= 28.6), RMS 16 / 18 (13.7), coherence 18 / 30 (9.75, power 0.9994), slot 5 / 10 (11.0), centring 18 / 18
+(48), scale 12 / 12 (20.0); the rest skip, naming their z (`POWERLESS`).
 ## 2026-11-02 — Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds
 
 `test_attention_mask_signals` now runs one batched block of 10,000 seeds per (case, law) on the shipped model
@@ -18,9 +36,8 @@ jackknife SE at 1,800 seeds, three blocks) hid:
 - At the budget's edge (calibration / test block; pinned where over it on the calibration block): W_v's between-sequence
   kernel for 6 x 4 causal (d 0.117 / 0.101, pinned) and 4 x 6 with a zero slot (0.089 / 0.080); W_q's RMS ratio 0.76-0.80
   in every rectangle and slot case (pinned except the 6 x 4 window, 0.801 / 0.781); T = 4's key slot 0.81 / 0.86. The
-  1,800-seed pins of these moved by up to 0.03. W_k's between-sequence part above sits 0.76 / 0.71 sd under its Sidak
-  limit for the window: an open model error, pinned at 0.004591 of the within-sequence norm (T = 16's, 3.1 sd under, stays
-  checked as zero).
+  1,800-seed pins of these moved by up to 0.03. W_k's between-sequence part above sits 0.76 / 0.71 sd under its
+  Bonferroni limit for the window (pinned since, 2026-11-03).
 - Consecutive integer seeds of torch's CPU generator (`manual_seed(s)`, s = 0, 1, ...) give first-step statistics
   correlated over thousands of seeds: the variance of a block mean of T = 16 W_v's linearised d is 2.3-2.7x the
   independent value at 4,000-seed blocks (40k and 80k seeds, about 4 sd), 1.0 with hashed seeds (`SeedSequence`, a

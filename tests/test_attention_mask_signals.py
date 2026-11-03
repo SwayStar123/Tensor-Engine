@@ -2,72 +2,44 @@
 
 Rectangular causal (torch's top-left tril), unequal-length cross-attention, sliding windows, an appended zero key /
 value slot (add_zero_attn: a constant key of the score rows, `softmax.ScoreClasses`) and a longer sequence, on the
-square cases' model-error budgets (`step_constants_cases`: `SIGNAL_MODEL_ERROR` on the normalised covariances,
-`RMS_MODEL_ERROR` on the per-entry mean square).
+square cases' model-error budgets (`step_constants_cases`: `SIGNAL_MODEL_ERROR`, `RMS_MODEL_ERROR`).
 
-Sampling. Each (case, target law) runs `SEEDS` seeds of the shipped model in one batched pass
-(`validate.measure_signals_batched`) on the checked block `TEST_SEEDS`; pins, the sets of powerless nulls and the table
-below come from the independent block `CALIBRATION_SEEDS`. Every statistic is a smooth function of per-seed moments; its
-value and standard deviation sd are the delete-a-group jackknife's over `GROUPS` equal groups of seeds (`_jackknife`).
-The hashed seeds are i.i.d. (consecutive integer seeds are not: findings 2026-11-02), so for a mean the jackknife variance
-is the batch-means one, unbiased; for a smooth statistic it is unbiased to first order (biased upwards at second,
-Efron-Stein), and the bias-corrected value removes the O(1/n) bias (a norm's noise inflation, a ratio's). A check is
-z = (statistic - its limit) / sd against `Z`:
+Method. Each (case, law) runs `SEEDS` hashed seeds of the shipped model in one batched pass
+(`validate.measure_signals_batched`) on the checked block `TEST_SEEDS`; pins and powerless nulls come from the
+independent block `CALIBRATION_SEEDS`. A statistic's value and sd are the delete-a-group jackknife's over `GROUPS`
+groups (`_jackknife`). A check is z = (statistic - its limit) / sd against `Z`:
 
   kernel    d = |engine - executed|_F / |executed|_F per part: d - SIGNAL_MODEL_ERROR <= Z sd. A part the engine
-            predicts exactly zero (between sequences, independent targets) is checked entry by entry: max |entry| / sd
-            <= the Sidak limit of its m distinct entries at the same per-check rate (5.7 for m = 10, 6.2 for 136);
-            entries of zero sd (keys no query sees) must be exactly zero.
+            predicts exactly zero is checked entry by entry: max |entry| / sd <= the Bonferroni limit of its m distinct
+            entries at the per-check rate; entries of zero sd (keys no query sees) must be exactly zero.
   rms       r = engine / executed per-entry gradient mean square: |r - 1| - RMS_MODEL_ERROR <= Z sd.
-  coherence c = the coherence formula on the executed covariances: |shared - c| - SIGNAL_MODEL_ERROR c <= Z sd.
-  pins      cells over their budget on the calibration block (d > SIGNAL_MODEL_ERROR, |r - 1| > RMS_MODEL_ERROR, a zero
-            part failing its check), keyed on the statistic's kind (`OPEN_KERNELS`, `OPEN_RMS`; each open in todo
-            P0.10.3): |stat - pin| <= Z sqrt(2) sd (the pin an independent estimate of the same mean); those over it at
-            calibration z >= Z (`OVER_THE_BUDGET`) must also stay over, d > SIGNAL_MODEL_ERROR. Every other cell, also
-            one just inside its budget, gets the budget's check.
-  nulls     a wrong prediction must fail the check the shipped rule passes. Tested where its calibration z - limit >=
-            norm.ppf(POWER) = 3.09 (z >= 8.3 against Z), so it fails on the test block with probability >= 0.999; the
-            others are powerless (`POWERLESS`).
-`python -m tests.test_attention_mask_signals` reruns `_checks` and `_nulls` on `CALIBRATION_SEEDS` and prints the pins and
-powerless sets to paste (2-3 min).
+  coherence the coherence formula on the executed covariances: |shared - c| - SIGNAL_MODEL_ERROR c <= Z sd.
+  pins      open cells on the calibration block (`OPEN_KERNELS`, `OPEN_RMS`; todo P0.10.3): a d or r over its budget
+            (`_over`), a zero part not consistent with zero (`_open_level`); each rule equalises its two misclassification
+            rates. Checked |stat - pin| <= Z sqrt(2) sd (the pin an independent estimate of the same mean); a pinned d or
+            r must also not be inside its budget by Z sd, so a fix fails. Every pin must key a check.
+  nulls     a wrong prediction must fail the check the shipped rule passes; tested where its calibration z - limit >=
+            norm.ppf(POWER) sqrt(2) (predictive power POWER on an independent block), skipped as powerless otherwise.
+`python -m tests.test_attention_mask_signals` prints every pin and powerless null from `CALIBRATION_SEEDS` (~4 min); the
+dicts below are its output.
 
-False failures (normal tails throughout; the sd's 499 jackknife degrees of freedom would raise them by at most 1.5x). Per
-check: 1.0e-7 at the budget's edge and per zero part (Sidak), 2.0e-7 per pin, < 1e-80 for the over-budget checks
-(calibration z >= 20.7). File-wide (plug-in sum): 7.7e-6, from the 45 zero parts (4.5e-6) and the 16 pins (3.2e-6). The
-exception is W_k's between-sequence part at the skewed law, predicted zero and measured nonzero (open, todo P0.10.3):
-for a window of 3 over 8 keys it is 0.76 / 0.71 sd under its Sidak limit (calibration / test block), so it is pinned
-like the open kernels (measured 0.4591% of the within-sequence part's norm); at T = 16 it is 3.1 / 2.3 sd under and stays
-budget-checked (0.4-0.5% nonzero).
-
-Calibration (n = 10,000 per (case, law); z = (statistic - limit) / sd, calibration / test block):
-  shipped: kernels 91 budget d parts (z <= -1.6 / -1.3), 45 zero parts, 8 pinned (T = 16's six over at z >= 20.7; 6 x 4
-           causal W_v between sequences, d 0.117 / 0.101); RMS 23 budget (z <= -0.10 / 1.78, 6 x 4 window W_q), 8 pinned
-           (W_q in six rectangle and slot cases, T = 16's W_q and W_v); coherence 45, z <= -19.0 / -17.2.
-  nulls (tested / candidates, smallest calibration z, the weakest one's power):
-           kernels with the mask ignored or the identity covariance 99 / 102, z >= 28.6, 1 - 1e-120; powerless: the
-             identity at i.i.d. targets for W_q of cross_4q_6k, zero_slot_T4, zero_slot_cross_4q_6k (z 1.4 / 1.5 / 1.3:
-             not a null).
-           RMS with the mask ignored 16 / 18, z >= 13.7, 1 - 1e-17; powerless: causal_6q_4k W_k 7.8 (tested before the
-             10,000-seed blocks), window3_T8 W_q 4.7.
-           coherence with the mask ignored 18 / 30: window3_4q_6k W_q i.i.d. z 9.75 (1 - 2.6e-6), causal_6q_4k W_v
-             i.i.d. 10.1 (1 - 5e-7), causal_4q_6k W_q i.i.d. 11.3 (1 - 6e-10), the others z >= 12.6 (1 - 1e-13);
-             powerless: causal_6q_4k W_v skewed 7.7 (tested before the 10,000-seed blocks), 11 more at z <= -35.8.
-           slot read as a Gaussian key 5 / 10, z >= 11.0, 1 - 3e-9; powerless: T = 4's key slot -1.8 (within its
-             budget now, so unpinned), W_v 7.5 / -0.5, W_k -10.9 / -12.9.
-           uncentred score rows (key centring) 18 / 18, z >= 48 (W_q's kernels are blind to it at the unmasked
-             rectangles, z 1.4; its RMS is not); an RMS scale error of (T_k / T_q)^1/2 6 / 6, z >= 20.0, and of T_k / T_q
-             6 / 6, z >= 74.9.
+False failures on a fresh block (normal tails, the calibration block's values as the means; findings 2026-11-03): at
+most 1.0e-7 per budget check, 2.0e-7 per pin (2.9e-7 at the RMS pin nearest the budget), 8.4e-6 file-wide, provided
+the 40 zero parts kept checked are exact zeros. Read as means, their calibration entries give up to 6e-3 per part and
+3.6e-2 file-wide: an upper estimate (an exact zero's noise read as signal); a nonzero part the calibration passed
+fails with probability at most `_open_level` (1.0-1.6%), by construction.
 """
 import functools
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy.optimize import brentq
 from scipy.stats import norm
 
 from tensor_engine import ADAM, derive_for
 from tensor_engine.primitives import contract, softmax
-from tensor_engine.validate import measure_signals, measure_signals_batched
+from tensor_engine.validate import measure_signals_batched
 from tests import step_constants_cases
 from tests.step_constants_cases import (ATTENTION_BASE, RMS_MODEL_ERROR, SIGNAL_CASES, SIGNAL_MODEL_ERROR, SKEWED_TARGETS,
                                         _attention_graph, _executed_covariances, _fresh_predictions,
@@ -86,8 +58,8 @@ TEST_SEEDS = _seed_block(0)
 CALIBRATION_SEEDS = _seed_block(1)
 GROUPS = 500                    # of 20 seeds
 Z = 5.2
-FALSE_FAILURE = norm.sf(Z)      # per check (the Sidak limits keep it for the zero parts)
-POWER = 0.999                   # a null is tested where its calibration z - limit >= norm.ppf(POWER)
+FALSE_FAILURE = norm.sf(Z)      # per check (the Bonferroni limits keep it for the zero parts)
+POWER = 0.999                   # a null is tested where its calibration z - limit >= norm.ppf(POWER) sqrt(2)
 # case -> the graph keywords that ignore its mask's structure at the same extents: causal -> unmasked, unmasked -> causal,
 # window -> unmasked
 MASK_CASES = {
@@ -115,21 +87,31 @@ NAMES = ["W_q", "W_k", "W_v"]
 PARTS = ("within", "across")
 RMS_TARGETS = [*((c, n) for c in CASES for n in NAMES), *((c, x) for c in SLOT_CASES for x in "kv")]
 
-# Pins: the cells over their budget on the calibration block (todo P0.10.3; findings 2026-10-24, 2026-10-29, 2026-10-31,
-# 2026-11-02), printed by the module's `__main__`.
+# Pins: the open cells of the calibration block (todo P0.10.3; findings 2026-11-02, 2026-11-03), `__main__`'s output.
 # (case, target) -> the engine-over-executed per-entry mean square of a projection's (W_*) or a slot's ("k") gradient
-OPEN_RMS = {("causal_4q_6k", "W_q"): 0.7973, ("causal_6q_4k", "W_q"): 0.7979, ("cross_4q_6k", "W_q"): 0.7815,
-            ("window3_4q_6k", "W_q"): 0.7999, ("zero_slot_T4", "W_q"): 0.7873, ("zero_slot_cross_4q_6k", "W_q"): 0.7853,
-            ("T16", "W_q"): 0.7593, ("T16", "W_v"): 0.7776}
+OPEN_RMS = {("causal_4q_6k", "W_q"): 0.7973,
+            ("causal_6q_4k", "W_q"): 0.7979,
+            ("cross_4q_6k", "W_q"): 0.7815,
+            ("window3_4q_6k", "W_q"): 0.7999,
+            ("zero_slot_T4", "W_q"): 0.7873,
+            ("zero_slot_cross_4q_6k", "W_q"): 0.7853,
+            ("T16", "W_q"): 0.7593,
+            ("T16", "W_v"): 0.7776}
 # (case, name, law, part, kind) -> `_statistic` of a kernel part: d ("d"), or for a part predicted exactly zero ("zero")
 # the measured part's norm over the within-sequence part's
-OPEN_KERNELS = {(case, name, law, part, "d"): d for case, name, part, d in [
-    ("causal_6q_4k", "W_v", "across", 0.1173), ("T16", "W_q", "within", 0.2001), ("T16", "W_v", "within", 0.1509),
-    ("T16", "W_v", "across", 0.2189)] for law in ("uses-skewed", "loss_kernel-skewed")}
-# W_k's between-sequence part at the skewed law, predicted zero and measured nonzero, under its Sidak limit (z - limit
-# -0.76 at calibration) but pinned: a window of 3 over 8 keys; T16's (-3.1) keeps the zero check (`__main__` omits this)
-OPEN_KERNELS |= {("window3_T8", "W_k", law, "across", "zero"): 0.004591 for law in ("uses-skewed", "loss_kernel-skewed")}
-OVER_THE_BUDGET = [key for key in OPEN_KERNELS if key[0] == "T16"]      # the pinned d parts at calibration z >= Z
+OPEN_KERNELS = {("causal_6q_4k", "W_v", "uses-skewed", "across", "d"): 0.1173,
+                ("causal_6q_4k", "W_v", "loss_kernel-skewed", "across", "d"): 0.1173,
+                ("window3_T8", "W_k", "uses-skewed", "across", "zero"): 0.004591,
+                ("window3_T8", "W_k", "loss_kernel-skewed", "across", "zero"): 0.004591,
+                ("window3_T8", "W_v", "uses-iid", "across", "zero"): 0.006981,
+                ("window3_4q_6k", "W_v", "uses-iid", "across", "zero"): 0.009516,
+                ("T16", "W_q", "uses-skewed", "within", "d"): 0.2001,
+                ("T16", "W_q", "loss_kernel-skewed", "within", "d"): 0.2001,
+                ("T16", "W_v", "uses-iid", "across", "zero"): 0.01456,
+                ("T16", "W_v", "uses-skewed", "within", "d"): 0.1509,
+                ("T16", "W_v", "uses-skewed", "across", "d"): 0.2189,
+                ("T16", "W_v", "loss_kernel-skewed", "within", "d"): 0.1509,
+                ("T16", "W_v", "loss_kernel-skewed", "across", "d"): 0.2189}
 
 
 @functools.lru_cache(maxsize=1)
@@ -211,11 +193,24 @@ def _statistic(predicted, part):
     return lambda *kernels: np.linalg.norm(kernels[part]) / np.linalg.norm(kernels[0])
 
 
+@functools.cache
+def _open_level(m):
+    """The p-value under which a predicted-zero part of ``m`` entries is open: where its two errors are equal, an exact zero
+    called open and a nonzero part passing the calibration (max |entry| / sd < x) then failing the zero check (limit L);
+    the latter, for one dominant entry of mean mu, Phi(x - mu) Phi(mu - L), is largest at mu = (x + L) / 2."""
+    limit = norm.isf(FALSE_FAILURE / (2 * m))
+
+    def gap(log_level):
+        return log_level - 2 * norm.logcdf((norm.isf(np.exp(log_level) / (2 * m)) - limit) / 2)
+    return float(np.exp(brentq(gap, np.log(FALSE_FAILURE), np.log(0.5))))
+
+
 def _kernel_checks(engine, case, name, field, data, seeds):
-    """{part: (pin key, statistic, sd, the budget's z - limit)} of a predicted kernel (``engine``: within, across_matrix)
-    against the executed one: d against `SIGNAL_MODEL_ERROR`; a predicted zero matrix, its largest measured entry over its
-    sd against the Sidak limit of its distinct entries of nonzero sd (those of zero sd, keys no query sees, must be exactly
-    zero)."""
+    """{part: (pin key, statistic, sd, the budget's z - limit, open)} of a predicted kernel (``engine``: within,
+    across_matrix) against the executed one: d against `SIGNAL_MODEL_ERROR`, open over it (`_over`); a predicted zero
+    matrix, its largest measured entry over its sd against the Bonferroni limit of its distinct entries of nonzero sd
+    (those of zero sd, keys no query sees, must be exactly zero), open where that maximum's p-value is under
+    `_open_level`."""
     jackknife = _kernels(name, (data,), case, seeds)
     out = {}
     for part in _parts(name, data):
@@ -224,25 +219,40 @@ def _kernel_checks(engine, case, name, field, data, seeds):
         value, sd = jackknife(_statistic(predicted, index))
         if predicted.any():
             kind, budget = "d", (value - SIGNAL_MODEL_ERROR) / sd - Z
+            is_open = _over(budget)
         else:
             measured, sds = jackknife(lambda *kernels: kernels[index])
             upper = np.triu(np.ones(measured.shape, dtype=bool))
             live = upper & (sds > 0)
             assert not measured[upper & ~live].any(), measured
-            kind, budget = "zero", np.max(np.abs(measured[live]) / sds[live]) - norm.isf(FALSE_FAILURE / (2 * live.sum()))
-        out[part] = (case, name, _law_id(field, data), part, kind), value, sd, budget
+            m, largest = live.sum(), np.max(np.abs(measured[live]) / sds[live])
+            kind, budget = "zero", largest - norm.isf(FALSE_FAILURE / (2 * m))
+            is_open = 2 * m * norm.sf(largest) < _open_level(m)
+        out[part] = (case, name, _law_id(field, data), part, kind), value, sd, budget, is_open
     return out
 
 
-def _excess(pin, value, sd, budget):
-    """z - limit: a pin's two-sided check (the pin an independent estimate of the same mean), else ``budget``."""
-    return budget if pin is None else abs(value - pin) / (np.sqrt(2) * sd) - Z
+def _over(budget):
+    """A d or r is open where it is over its budget (z_b = budget + Z > 0), and a pinned one must keep z_b >= -Z (not
+    inside the budget by Z sd, so a fix fails). Deciding at z_b = t, a cell of mean mu wrongly passes the calibration and
+    then fails the test block with probability Phi(t - mu) sf(Z - mu) unpinned, sf(t - mu) Phi(-Z - mu) pinned, at most
+    sf((Z - t) / 2)^2 and sf((Z + t) / 2)^2: equal, 2.2e-5, at t = 0."""
+    return budget + Z > 0
+
+
+def _excess(pin, value, sd, budget, over=True):
+    """z - limit: unpinned, ``budget``; pinned, the pin's two-sided check (the pin an independent estimate of the same
+    mean) and, where ``over``, z_b >= -Z (`_over`)."""
+    if pin is None:
+        return budget
+    excess = abs(value - pin) / (np.sqrt(2) * sd) - Z
+    return max(excess, -(budget + 2 * Z)) if over else excess
 
 
 def _kernel_excess(engine, case, name, field, data, seeds=TEST_SEEDS):
     """{part: z - limit} of `_kernel_checks`, a part pinned in `OPEN_KERNELS` checked against its pin."""
-    return {part: _excess(OPEN_KERNELS.get(key), value, sd, budget)
-            for part, (key, value, sd, budget) in _kernel_checks(engine, case, name, field, data, seeds).items()}
+    return {part: _excess(OPEN_KERNELS.get(key), value, sd, budget, key[-1] == "d")
+            for part, (key, value, sd, budget, _) in _kernel_checks(engine, case, name, field, data, seeds).items()}
 
 
 def _rms(case, target, seeds=TEST_SEEDS, keywords=None):
@@ -256,9 +266,13 @@ def _rms(case, target, seeds=TEST_SEEDS, keywords=None):
     return _jackknife(lambda ms: engine / ms, moments[target])
 
 
+def _rms_budget(r, sd):
+    return (abs(r - 1) - RMS_MODEL_ERROR) / sd - Z
+
+
 def _rms_excess(case, target, r, sd):
     """z - limit of a ratio ``r`` (sd ``sd``): its pin's check (`OPEN_RMS`), else the budget's around one."""
-    return _excess(OPEN_RMS.get((case, target)), r, sd, (abs(r - 1) - RMS_MODEL_ERROR) / sd - Z)
+    return _excess(OPEN_RMS.get((case, target)), r, sd, _rms_budget(r, sd))
 
 
 def _coherence_excess(shared, case, name, data, seeds=TEST_SEEDS):
@@ -372,13 +386,19 @@ def test_signal_kernels_match_the_executed_backward_signals(case, name, field, d
     assert max(excess.values()) <= 0, excess
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("case,name,law,part,kind", OVER_THE_BUDGET)
-def test_the_open_kernels_are_over_the_budget(case, name, law, part, kind):
-    """An open kernel (todo P0.10.3) that came within the budget is a fix: the test demands its move out of `OPEN_KERNELS`."""
-    field, data = LAWS[LAW_IDS.index(law)]
-    _, d, sd, _ = _kernel_checks(getattr(_delta(case, data, name), field), case, name, field, data, TEST_SEEDS)[part]
-    assert d > SIGNAL_MODEL_ERROR, (d, sd)
+def test_every_pin_keys_a_shipped_check():
+    """A pin or powerless null no check reads (an engine fix that changed a part's kind, a renamed case) fails instead of
+    vanishing."""
+    kernel_keys = set()
+    for case in CASES:
+        for name in NAMES:
+            for field, data in LAWS:
+                kernel = getattr(_delta(case, data, name), field)
+                for part in _parts(name, data):
+                    predicted = (kernel.within, kernel.across_matrix)[PARTS.index(part)]
+                    kernel_keys.add((case, name, _law_id(field, data), part, "d" if predicted.any() else "zero"))
+    assert set(OPEN_KERNELS) <= kernel_keys and set(OPEN_RMS) <= set(RMS_TARGETS)
+    assert all(set(POWERLESS[family]) <= set(candidates) for family, (_, candidates) in NULLS.items())
 
 
 @pytest.mark.slow
@@ -483,22 +503,48 @@ NULLS = {
     "centring": (_centring_null, [(c, n) for c in CASES for n in ("W_q", "W_k")]),
     "scale": (_scale_null, [(c, p) for c in RECTANGLES for p in ("sqrt", "linear")]),
 }
-# family -> the candidates powerless on the calibration block (`calibrate`): z - limit < norm.ppf(POWER)
-POWERLESS = {
-    "kernel": {(case, "W_q", "uses-iid", "identity") for case in ("cross_4q_6k", "zero_slot_T4", "zero_slot_cross_4q_6k")},
-    "rms": {("causal_6q_4k", "W_k"), ("window3_T8", "W_q")},
-    "coherence": ({("window3_T8", law) for law in COHERENCE_IDS} | {("window3_6q_4k", law) for law in COHERENCE_IDS[:3]}
-                  | {("causal_6q_4k", law) for law in ("W_k-skewed", "W_v-skewed", "W_q-skewed", "W_q-iid")}),
-    "slot": {("zero_slot_T4", "k"), *((case, name) for case in SLOT_CASES for name in ("W_k", "W_v"))},
-    "centring": set(),
-    "scale": set(),
-}
+# family -> {candidate: its calibration z}, the candidates powerless on the calibration block (`__main__`)
+POWERLESS = {"kernel": {("cross_4q_6k", "W_q", "uses-iid", "identity"): 1.4,
+                        ("zero_slot_T4", "W_q", "uses-iid", "identity"): 1.53,
+                        ("zero_slot_cross_4q_6k", "W_q", "uses-iid", "identity"): 1.32},
+             "rms": {("causal_6q_4k", "W_k"): 7.81, ("window3_T8", "W_q"): 4.74},
+             "coherence": {("causal_6q_4k", "W_k-skewed"): -36.04,
+                           ("causal_6q_4k", "W_v-skewed"): 7.7,
+                           ("causal_6q_4k", "W_q-skewed"): -57.21,
+                           ("causal_6q_4k", "W_q-iid"): -73.18,
+                           ("window3_T8", "W_k-skewed"): -44.42,
+                           ("window3_T8", "W_v-skewed"): -51.88,
+                           ("window3_T8", "W_v-iid"): -73.34,
+                           ("window3_T8", "W_q-skewed"): -244.94,
+                           ("window3_T8", "W_q-iid"): -233.55,
+                           ("window3_6q_4k", "W_k-skewed"): -35.83,
+                           ("window3_6q_4k", "W_v-skewed"): -38.05,
+                           ("window3_6q_4k", "W_v-iid"): -129.83},
+             "slot": {("zero_slot_T4", "k"): -1.83,
+                      ("zero_slot_T4", "W_k"): -10.9,
+                      ("zero_slot_T4", "W_v"): 7.53,
+                      ("zero_slot_cross_4q_6k", "W_k"): -12.88,
+                      ("zero_slot_cross_4q_6k", "W_v"): -0.49},
+             "centring": {},
+             "scale": {}}
 # family -> the engine patch its null runs under, after executing the signals
 PATCHES = {"slot": (contract, "_score_classes", lambda *args: None), "centring": (softmax, "_SANDWICH", softmax._SANDWICH[:1])}
 
 
+def _powerless(excess):
+    """A null whose calibration z - limit is under norm.ppf(POWER) sqrt(2): its test-block z, an independent estimate of
+    the same mean, fails with probability under POWER."""
+    return excess < norm.ppf(POWER) * np.sqrt(2)
+
+
 def _tested(family):
-    return pytest.mark.parametrize("candidate", [c for c in NULLS[family][1] if c not in POWERLESS[family]], ids="-".join)
+    """Every candidate; the powerless ones skipped, naming their calibration z."""
+    def param(c):
+        z = POWERLESS.get(family, {}).get(c)
+        marks = () if z is None else pytest.mark.skip(
+            reason=f"powerless: calibration z {z} < {Z + norm.ppf(POWER) * np.sqrt(2):.2f}")
+        return pytest.param(c, marks=marks, id="-".join(c))
+    return pytest.mark.parametrize("candidate", [param(c) for c in NULLS[family][1]])
 
 
 def _patch(monkeypatch, family, cases, seeds):
@@ -558,11 +604,11 @@ def test_a_key_over_query_length_scale_error_fails_the_executed_rms(candidate):
 
 
 def _checks(seeds):
-    """On ``seeds``: every shipped kernel part's and RMS ratio's (pin key, statistic, sd, the budget's z - limit), and every
-    coherence's z - limit."""
+    """On ``seeds``: every shipped kernel part's and RMS ratio's (pin key, statistic, sd, the budget's z - limit, open), and
+    every coherence's z - limit."""
     kernels = [check for case in CASES for name in NAMES for field, data in LAWS
                for check in _kernel_checks(getattr(_delta(case, data, name), field), case, name, field, data, seeds).values()]
-    rms = [((case, target), r, sd, (abs(r - 1) - RMS_MODEL_ERROR) / sd - Z)
+    rms = [((case, target), r, sd, _rms_budget(r, sd), _over(_rms_budget(r, sd)))
            for case, target in RMS_TARGETS for r, sd in [_rms(case, target, seeds)]]
     coherence = {(case, law): _coherence_excess(_law(case, data, name).coherence.shared, case, name, data, seeds)
                  for case in CASES for law, (name, data) in zip(COHERENCE_IDS, COHERENCE_LAWS)}
@@ -579,16 +625,13 @@ def _nulls(seeds):
     return out
 
 
-if __name__ == "__main__":      # python -m tests.test_attention_mask_signals: the pins and powerless sets to paste
+if __name__ == "__main__":      # python -m tests.test_attention_mask_signals: every pin and powerless null, to paste
     kernels, rms, coherence = _checks(CALIBRATION_SEEDS)
-    assert max(coherence.values()) <= -Z, coherence                 # no coherence over its budget: no pins
-    over = [(key, value, budget) for key, value, _, budget in kernels
-            if (value > SIGNAL_MODEL_ERROR if key[-1] == "d" else budget > 0)]
-    OPEN_KERNELS = {key: float(f"{value:.4g}") for key, value, _ in over}
-    OPEN_RMS = {key: float(f"{r:.4g}") for key, r, _, _ in rms if abs(r - 1) > RMS_MODEL_ERROR}
-    OVER_THE_BUDGET = [key for key, _, budget in over if key[-1] == "d" and budget >= 0]
+    assert max(coherence.values()) <= -Z, coherence                 # no coherence over its budget (`_over`): no pins
+    OPEN_KERNELS = {key: float(f"{value:.4g}") for key, value, _, _, is_open in kernels if is_open}
+    OPEN_RMS = {key: float(f"{r:.4g}") for key, r, _, _, is_open in rms if is_open}
     nulls = _nulls(CALIBRATION_SEEDS)
-    POWERLESS = {family: {c for c, z in zs.items() if z < norm.ppf(POWER)} for family, zs in nulls.items()}
-    print(f"{OPEN_RMS = }\n{OPEN_KERNELS = }\n{OVER_THE_BUDGET = }\n{POWERLESS = }")
+    POWERLESS = {family: {c: round(float(z + Z), 2) for c, z in zs.items() if _powerless(z)} for family, zs in nulls.items()}
+    print(f"{OPEN_RMS = }\n{OPEN_KERNELS = }\n{POWERLESS = }")
     for family, zs in nulls.items():
         print(family, "z:", {c: round(float(z + Z), 2) for c, z in zs.items()})

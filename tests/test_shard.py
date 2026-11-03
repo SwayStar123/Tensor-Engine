@@ -51,6 +51,7 @@ def test_shards_partition_the_collection_into_whole_files(collect, count, select
 
 
 def test_the_shared_build_files_exist_and_are_one_unit_with_their_total_weight():
+    assert SHARED_BUILD
     assert SHARED_BUILD <= set(suite_files())
     weights = {"a": 5.0, **{file: 2.0 for file in SHARED_BUILD}}
     assert shard_units(weights) == {"a": 5.0, SHARED_BUILD_UNIT: 2.0 * len(SHARED_BUILD)}
@@ -280,6 +281,13 @@ def test_a_failure_refuses_the_write_without_expectations(times_run):
     _, table, out = times_run("--write-file-times")
     assert table == {"tests/other.py": 7.0}
     assert "unexpected failures" in out
+
+
+def test_write_file_times_refuses_reduced_replicas(times_run):
+    code, table, out = times_run("--write-file-times", "--replicas", "reduced")
+    assert code == pytest.ExitCode.USAGE_ERROR
+    assert "--write-file-times needs a complete run, not --replicas reduced" in out
+    assert table == {"tests/other.py": 7.0}
 
 
 def test_expect_failure_without_write_file_times_is_a_usage_error(times_run):

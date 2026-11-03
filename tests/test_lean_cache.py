@@ -31,13 +31,17 @@ def configured_repo(path: Path) -> Path:
     return path
 
 
+class LakeCalls(list):
+    no_build_status = 0         # exit code of `lake build --no-build`: LAKE_NEEDS_BUILD makes a local build stale
+
+
 @pytest.fixture
 def lake_calls(monkeypatch):
-    calls = []
+    calls = LakeCalls()
 
     def fake(*args, **kwargs):
         calls.append(args)
-        return subprocess.CompletedProcess(args, 0)
+        return subprocess.CompletedProcess(args, calls.no_build_status if args[:2] == ("build", "--no-build") else 0)
 
     monkeypatch.setattr(lean_cache, "lake", fake)
     return calls
@@ -148,13 +152,15 @@ def test_fetch_restores_the_nearest_builds_tree_replacing_the_old_build(project,
     run(repo, "checkout", "-q", "master")
     write_build(repo, {"stale": "x"})
     (repo / "formal" / ".lake" / "build" / "gone").unlink()
+    lake_calls.no_build_status = lean_cache.LAKE_NEEDS_BUILD
     lean_cache.fetch("origin")
     build = repo / "formal" / ".lake" / "build"
-    assert lake_calls[-1] == ("exe", "cache", "get")
+    assert ("exe", "cache", "get") in lake_calls
     assert sorted(p.relative_to(build).as_posix() for p in build.rglob("*") if p.is_file()) == ["gone", "x/a.olean"]
     assert (build / "x" / "a.olean").read_text() == "1"
     assert not build.with_name("build.restoring").exists()
-    assert f"restored the build of {older[:12]} (1 commits behind HEAD)" in capsys.readouterr().out
+    assert f"restored the build of {older[:12]} (1 commits behind HEAD), replacing the local build" in (
+        capsys.readouterr().out)
 
 
 def test_fetch_without_a_cached_ancestor_leaves_the_build_and_says_so(project, capsys):
@@ -221,19 +227,20 @@ def test_git_failures_report_the_command_and_its_stderr(project):
         lean_cache.git("rev-parse", "--verify", "nonexistent")
 
 
-def test_fetching_the_cache_does_not_make_a_full_clone_shallow(project):
+def test_fetching_the_cache_does_not_make_a_full_clone_shallow(project, lake_calls):
     repo, remote, (_, older, _) = project
     write_build(repo, {"x/a.olean": "1"})
     run(repo, "checkout", "-q", older)
     lean_cache.publish("origin")
     run(repo, "checkout", "-q", "master")
+    lake_calls.no_build_status = lean_cache.LAKE_NEEDS_BUILD
     lean_cache.fetch("origin")
     assert run(repo, "rev-parse", "--is-shallow-repository") == "false"
     lean_cache.fetch("origin")                                  # a second lookup still takes the complete-history path
     assert run(repo, "rev-parse", "--is-shallow-repository") == "false"
 
 
-def test_a_failing_extraction_keeps_the_old_build_and_leaves_no_staging_dir(project, monkeypatch):
+def test_a_failing_extraction_keeps_the_old_build_and_leaves_no_staging_dir(project, lake_calls, monkeypatch):
     repo, _, (_, older, _) = project
     write_build(repo, {"x/a.olean": "1" * (1 << 20)})          # larger than a pipe: git archive must not block
     run(repo, "checkout", "-q", older)
@@ -246,6 +253,7 @@ def test_a_failing_extraction_keeps_the_old_build_and_leaves_no_staging_dir(proj
     def failing_tar(args, *a, **k):
         return subprocess.CompletedProcess(args, 2) if args[0] == "tar" else real(args, *a, **k)
 
+    lake_calls.no_build_status = lean_cache.LAKE_NEEDS_BUILD
     monkeypatch.setattr(subprocess, "run", failing_tar)
     with pytest.raises(SystemExit, match="old build is unchanged"):
         lean_cache.fetch("origin")
@@ -254,7 +262,7 @@ def test_a_failing_extraction_keeps_the_old_build_and_leaves_no_staging_dir(proj
     assert not build.with_name("build.restoring").exists() and not build.with_name("build.old").exists()
 
 
-def test_a_failing_swap_puts_the_old_build_back(project, monkeypatch):
+def test_a_failing_swap_puts_the_old_build_back(project, lake_calls, monkeypatch):
     repo, _, (_, older, _) = project
     write_build(repo, {"x/a.olean": "1"})
     run(repo, "checkout", "-q", older)
@@ -270,6 +278,7 @@ def test_a_failing_swap_puts_the_old_build_back(project, monkeypatch):
             raise PermissionError("in use")
         return real(self, target)
 
+    lake_calls.no_build_status = lean_cache.LAKE_NEEDS_BUILD
     monkeypatch.setattr(Path, "rename", locked)
     with pytest.raises(PermissionError):
         lean_cache.fetch("origin")
@@ -309,3 +318,78 @@ def test_a_build_published_for_another_platform_is_not_restored(project, monkeyp
     assert published(remote, "lean-cache/other-arch/") == [older]
     assert not (repo / "formal" / ".lake" / "build" / "x").exists()
     assert "from scratch" in capsys.readouterr().out
+
+
+def published_older_with_local_build(repo, local: dict[str, str]):
+    """Publish the build of the middle commit, then leave only a local build of ``local`` at master."""
+    older = run(repo, "rev-parse", "HEAD~1")
+    write_build(repo, {"x/a.olean": "1"})
+    run(repo, "checkout", "-q", older)
+    lean_cache.publish("origin")
+    run(repo, "checkout", "-q", "master")
+    shutil.rmtree(repo / "formal" / ".lake" / "build")
+    write_build(repo, local)
+    return repo / "formal" / ".lake" / "build"
+
+
+def test_an_up_to_date_local_build_is_kept_and_nothing_is_restored(project, capsys):
+    build = published_older_with_local_build(project[0], {"mine": "1"})
+    lean_cache.fetch("origin")
+    assert (build / "mine").read_text() == "1" and not (build / "x").exists()
+    assert "the local build is up to date for HEAD: kept" in capsys.readouterr().out
+
+
+def test_a_stale_local_build_is_replaced_and_the_message_says_so(project, lake_calls, capsys):
+    build = published_older_with_local_build(project[0], {"mine": "1"})
+    lake_calls.no_build_status = lean_cache.LAKE_NEEDS_BUILD
+    lean_cache.fetch("origin")
+    assert (build / "x" / "a.olean").exists() and not (build / "mine").exists()
+    assert "replacing the local build, which was not up to date for HEAD" in capsys.readouterr().out
+
+
+def test_fetch_reports_a_failing_currency_check_instead_of_replacing(project, lake_calls):
+    build = published_older_with_local_build(project[0], {"mine": "1"})
+    lake_calls.no_build_status = 1
+    with pytest.raises(SystemExit, match="failed \\(1\\)"):
+        lean_cache.fetch("origin")
+    assert (build / "mine").exists()
+
+
+@pytest.mark.parametrize("interrupted", ["build", "build.restoring"])
+def test_an_interrupt_in_either_rename_leaves_the_old_build_in_place(project, lake_calls, monkeypatch, interrupted):
+    """Interrupted right after the first rename (only `build.old` left) or before the second."""
+    build = published_older_with_local_build(project[0], {"mine": "1"})
+    lake_calls.no_build_status = lean_cache.LAKE_NEEDS_BUILD
+    real = Path.rename
+
+    def interrupt(self, target):
+        if self.name == interrupted == "build.restoring":
+            raise KeyboardInterrupt
+        done = real(self, target)
+        if self.name == interrupted == "build":
+            raise KeyboardInterrupt
+        return done
+
+    monkeypatch.setattr(Path, "rename", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        lean_cache.fetch("origin")
+    assert (build / "mine").read_text() == "1" and not build.with_name("build.old").exists()
+
+
+def test_a_leftover_old_build_without_a_build_is_restored_and_next_to_a_build_deleted(project, lake_calls):
+    build = published_older_with_local_build(project[0], {"mine": "1"})
+    old = build.with_name("build.old")
+    build.rename(old)                                           # an interrupted swap of an earlier run
+    lean_cache.recover_swap()
+    assert (build / "mine").exists() and not old.exists()
+    old.mkdir()
+    (old / "stale").write_text("x")
+    lean_cache.recover_swap()
+    assert (build / "mine").exists() and not old.exists()
+
+
+def test_fetch_restores_a_leftover_old_build_before_anything_else(project):
+    build = published_older_with_local_build(project[0], {"mine": "1"})
+    build.rename(build.with_name("build.old"))
+    lean_cache.fetch("origin")                                  # up to date once restored: kept
+    assert (build / "mine").read_text() == "1" and not build.with_name("build.old").exists()

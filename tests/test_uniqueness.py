@@ -15,7 +15,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, solve
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
 from tensor_engine import primitives
 from tensor_engine.primitives.base import RegimeRead
 from tensor_engine import uniqueness as uq
@@ -713,3 +713,9 @@ def test_the_derivation_reports_its_uniqueness():
     assert "2 gauge directions" in d.uniqueness().summary()[0]
     d = _pure_order_transformer()
     assert {(str(t.objective), str(t.partner)) for t in d.undetermined()} >= {("mu[ln_attn]", "alpha[res_attn]")}
+
+
+def test_the_cached_pure_order_transformer_equals_a_fresh_derivation():
+    for stream in ("prenorm", "normalized"):
+        cached, fresh = _pure_order_transformer(stream), _pure_order_transformer.__wrapped__(stream)
+        assert parameterize(cached, ADAM) == parameterize(fresh, ADAM)      # graphs compare by identity

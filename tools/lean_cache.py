@@ -101,27 +101,49 @@ def fetch_build(remote: str, commit: str) -> str:
     return ref
 
 
-def swap_in(staging: Path) -> None:
-    """Put ``staging`` in place of the build; if that fails, the old build is put back."""
+def recover_swap() -> None:
+    """After an interrupted swap only `build.old` may remain: it is the build, put back; next to a build it is stale."""
     old = BUILD.with_name("build.old")
-    if old.exists():
-        shutil.rmtree(old)
+    if not old.exists():
+        return
     if BUILD.exists():
-        BUILD.rename(old)
+        shutil.rmtree(old)
+    else:
+        old.rename(BUILD)
+
+
+def swap_in(staging: Path) -> None:
+    """Put ``staging`` in place of the build; if that fails or is interrupted, the old build is put back."""
+    old = BUILD.with_name("build.old")
     try:
+        if BUILD.exists():
+            BUILD.rename(old)
         staging.rename(BUILD)
     except BaseException:
-        if old.exists():
+        if old.exists() and not BUILD.exists():
             old.rename(BUILD)
         raise
     shutil.rmtree(old, ignore_errors=True)
 
 
+def build_is_current() -> bool:
+    """Whether `lake build --no-build` has nothing to build for HEAD."""
+    check = lake("build", "--no-build", *TARGETS, capture_output=True, text=True)
+    if check.returncode not in (0, LAKE_NEEDS_BUILD):
+        raise SystemExit(f"`lake build --no-build` failed ({check.returncode}):\n{check.stdout}{check.stderr}")
+    return check.returncode == 0
+
+
 def fetch(remote: str) -> None:
+    recover_swap()
     lake("exe", "cache", "get", check=True)
     commit = nearest_cached(remote, git("rev-parse", "HEAD"))
     if commit is None:
         print("no published build is an ancestor of HEAD: `lake build` builds the project from scratch")
+        return
+    replacing = BUILD.exists()
+    if replacing and build_is_current():
+        print("the local build is up to date for HEAD: kept")
         return
     ref = fetch_build(remote, commit)
     staging = BUILD.with_name("build.restoring")
@@ -136,17 +158,15 @@ def fetch(remote: str) -> None:
         swap_in(staging)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-    print(f"restored the build of {commit[:12]} ({git('rev-list', '--count', f'{commit}..HEAD')} commits behind HEAD)")
+    print(f"restored the build of {commit[:12]} ({git('rev-list', '--count', f'{commit}..HEAD')} commits behind HEAD)"
+          + (", replacing the local build, which was not up to date for HEAD" if replacing else ""))
 
 
 def publish(remote: str) -> None:
     if git("status", "--porcelain", "--", "formal"):
         raise SystemExit("formal/ has uncommitted changes: commit them, rebuild, then publish")
-    check = lake("build", "--no-build", *TARGETS, capture_output=True, text=True)
-    if check.returncode == LAKE_NEEDS_BUILD:
+    if not build_is_current():
         raise SystemExit(f"the build is not up to date: run `lake build {' '.join(TARGETS)}` in formal/ first")
-    if check.returncode:
-        raise SystemExit(f"`lake build --no-build` failed ({check.returncode}):\n{check.stdout}{check.stderr}")
     head = git("rev-parse", "HEAD")
     git("fetch", remote, "master")
     if subprocess.run(["git", "merge-base", "--is-ancestor", head, "FETCH_HEAD"], cwd=ROOT).returncode:

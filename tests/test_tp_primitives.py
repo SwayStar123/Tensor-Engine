@@ -490,6 +490,13 @@ def _mhc_compare():
     return derivation, rows
 
 
+def test_the_cached_mhc_comparison_equals_a_fresh_one():
+    cached = _mhc_compare()
+    fresh = _mhc_compare.__wrapped__()
+    assert parameterize(cached[0], ADAM) == parameterize(fresh[0], ADAM)      # graphs compare by identity
+    assert repr(cached[1]) == repr(fresh[1])        # rows carry NaNs, which are unequal to themselves
+
+
 def test_ready_copy_deviation_orders_are_reported():
     """Ready copy deviations agree with the engine except the stream-fed `xh`, whose first-step TP order is smaller."""
     _, rows = _mhc_compare()

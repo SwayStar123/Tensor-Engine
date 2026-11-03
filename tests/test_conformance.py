@@ -7,6 +7,7 @@ rule, a missing sum, or drift between the rules and the executor shows up here.
 """
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -580,3 +581,30 @@ def test_a_quantity_present_only_at_one_ratio_raises(monkeypatch, ratio):
     monkeypatch.setattr(validate, "measure", measure)
     with pytest.raises(ValueError, match="not measured at every ratio"):
         conformance(mlp(), ADAM, "width", **MLP)
+
+
+def _measure_with_edit(edit):
+    return validate.measure(mlp(1), ADAM, "width", (1,), {"in": 4, "hidden": 8, "out": 4}, {}, batch=2, seq=2,
+                            seeds=1, init_independent_of=("depth",), edit_rules=edit)
+
+
+def test_measure_refuses_edited_rules_with_dropped_or_extra_keys():
+    def drop(rules):
+        return {k: v for k, v in rules.items() if k != "W_out"}
+
+    def add(rules):
+        return {**rules, "W_extra": rules["W_out"]}
+
+    with pytest.raises(ValueError, match=r"dropped \['W_out'\]"):
+        _measure_with_edit(drop)
+    with pytest.raises(ValueError, match=r"added \['W_extra'\]"):
+        _measure_with_edit(add)
+
+
+def test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule():
+    def widen(rules):
+        rules["W_in"] = replace(rules["W_in"], init_std=rules["W_in"].init_std + Mono.of(width=Fraction(1, 2)))
+        return rules
+
+    _, rules, _ = _measure_with_edit(widen)
+    assert rules["W_in"].init_std == Mono.of(width=Fraction(1, 2))

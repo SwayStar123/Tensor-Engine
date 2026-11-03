@@ -248,9 +248,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-vit]",
 ))
 
-# files whose own-process peak RSS exceeds 2 GB (measured in PRs #46, #60): two overlapping ones were OOM-killed
-# (workers of 4.6 and 4.5 GB in a 14 GB cgroup at -n 4), so under `--dist loadfile` they share one scope. The attribute
-# files are not listed: streaming the corpus peaks at <= 1.65 GB own-process (worker VmHWM up to 2.0 GB at -n 4)
+# files whose own-process peak RSS exceeds 2 GB: overlapping ones were OOM-killed, so under `--dist loadfile` they
+# share one scope
 HEAVY = frozenset(f"tests/{name}" for name in (
     "test_claims_blocks.py",
     "test_copy_sum.py",
@@ -259,8 +258,8 @@ HEAVY = frozenset(f"tests/{name}" for name in (
 ))
 HEAVY_SCOPE = "heavy files"
 
-# files that read the disk-cached rulecheck corpus (`tests.disk_cache`, ~480 s to build): every shard that runs one of
-# them builds it again (measured: +480 s in each of 4 shards), so `--shard` puts them all in one shard
+# files that read the disk-cached rulecheck corpus (`tests.disk_cache`): every shard running one builds it again, so
+# `--shard` puts them all in one shard
 SHARED_BUILD = frozenset(file.relative_to(ROOT).as_posix()
                          for file in ROOT.glob("tests/test_rulecheck_differential_attributes_*.py"))
 SHARED_BUILD_UNIT = "shared build"
@@ -368,6 +367,8 @@ def pytest_configure(config):
     if config.getoption("write_file_times"):
         partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(config.option, dest, None)]
         partial += [arg for arg in config.args if "::" in arg]      # a node id runs part of its file
+        if config.getoption("replicas") != "full":      # the full-replica tests would record near-zero times
+            partial.append("--replicas " + config.getoption("replicas"))
         if partial:
             raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
         if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
