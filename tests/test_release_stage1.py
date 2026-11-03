@@ -208,8 +208,6 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
         assert row["undetermined"] is None and math.isfinite(row["predicted"])
         found = derivations[row["arm"]].crossovers_along("width").get((row["quantity"], row["tensor"]), ())
         assert row["one_sided"] is bool(found) and row["crossovers"] == [str(c) for c in found]
-        assert row["passed"] is (row["measured"] <= row["predicted"] + coord.SLOPE_TOLERANCE if found
-                                 else abs(row["measured"] - row["predicted"]) <= coord.SLOPE_TOLERANCE)
     for arm in ("engine", "mup"):    # the logits' init scale and one-step change derived for the μP family
         assert _row(result, arm, "forward", "out.weight")["predicted"] == pytest.approx(-0.5)
         assert _derivation(arm)[1].delta["out.weight"] == Mono()
@@ -299,10 +297,9 @@ def test_coord_compares_a_row_resting_on_crossovers_one_sided():
     assert {(c.claim, c.base[0].base) for c in found if c.tensor == "out.weight"} == {
         ("sign_update_coherence", arms.TRACE_BATCH * cfg.seq), ("propagation_split", cfg.vocab)}
     assert all(c.kind == "identity" and c.crossover is not None for c in found)
-    exponent = _slope_criteria("mup", derivation, key, 1.0)["predicted"]
+    assert _slope_criteria("mup", derivation, key, 1.0)["predicted"] == pytest.approx(0.0) and coord.SLOPE_TOLERANCE == 0.15
     tolerance = coord.SLOPE_TOLERANCE
-    for slope, passes in ((exponent + tolerance - 0.01, True), (exponent + tolerance + 0.01, False),
-                          (exponent - tolerance - 1.0, True)):
+    for slope, passes in ((0.14, True), (0.16, False), (-1.15, True)):
         row = _slope_criteria("mup", derivation, key, slope)
         assert row["measured"] == pytest.approx(slope) and row["undetermined"] is None
         assert row["one_sided"] is True and row["passed"] is passes
@@ -313,26 +310,49 @@ def test_coord_compares_a_row_resting_on_crossovers_one_sided():
 def test_coord_keeps_the_two_sided_check_for_a_row_without_crossovers():
     derivation = _derivation("mup")[1]
     key = ("forward", "out.weight")
-    exponent = _slope_criteria("mup", derivation, key, 1.0)["predicted"]
+    assert _slope_criteria("mup", derivation, key, 1.0)["predicted"] == pytest.approx(-0.5) and coord.SLOPE_TOLERANCE == 0.15
     assert key not in derivation.crossovers_along("width")
-    for slope, passes in ((exponent - coord.SLOPE_TOLERANCE + 0.01, True), (exponent - coord.SLOPE_TOLERANCE - 0.01, False),
-                          (exponent + coord.SLOPE_TOLERANCE - 0.01, True), (exponent + coord.SLOPE_TOLERANCE + 0.01, False)):
+    for slope, passes in ((-0.64, True), (-0.66, False), (-0.36, True), (-0.34, False)):
         row = _slope_criteria("mup", derivation, key, slope)
         assert row["one_sided"] is False and row["crossovers"] == [] and row["passed"] is passes
 
 
-@pytest.mark.parametrize("change", [{"kind": "bound"}, {"kind": "alternatives"}, {"kind": "lower"},
-                                    {"crossover": None}])
-def test_coord_reads_a_row_resting_on_a_crossover_not_read_one_sided_as_undetermined(change):
-    """One of the logits' change crossovers from a claim that is not an identity, or of unknown base: the one-sided
-    reading is not derived, so the row is undetermined, naming it."""
+@pytest.mark.parametrize("kind", ["bound", "alternatives", "lower"])
+def test_coord_reads_a_row_resting_on_a_crossover_of_a_claim_not_an_identity_as_undetermined(kind):
+    """The one-sided reading is derived only for identities: one crossover of another kind makes the row undetermined,
+    naming it."""
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     first, *rest = derivation.crossovers[key]
-    changed = replace(first, **change)
+    changed = replace(first, kind=kind)
     derivation.crossovers[key] = (changed, *rest)
     row = _slope_criteria("mup", derivation, key, 1.0)
     assert row["passed"] is False and row["predicted"] is None and str(changed) in row["undetermined"]
+
+
+def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_minimum_width():
+    """The one-sided argument does not depend on where the crossover is."""
+    derivation = _derivation("mup")[1]
+    key = ("delta", "out.weight")
+    first, *rest = derivation.crossovers[key]
+    derivation.crossovers[key] = (replace(first, crossover=None), *rest)
+    row = _slope_criteria("mup", derivation, key, -1.0)
+    assert row["undetermined"] is None and row["one_sided"] is True and row["passed"] is True
+    assert row["local_min_widths"][0] is None
+
+
+@pytest.mark.parametrize("key", [("forward", "out.weight"), ("delta", "out.weight")])
+def test_coord_reads_a_row_resting_on_a_forward_rules_crossover_as_undetermined(key):
+    """No forward rule records a crossover today (every reference graph and the llama arms were scanned), so the
+    derivation is given one: a row whose closure includes it, a forward row or a change reading it, is undetermined, as
+    a forward scale may be read inversely and the crossover's sign is not derived."""
+    derivation = _derivation("mup")[1]
+    (first, *_) = derivation.crossovers[("delta", "out.weight")]
+    forward = replace(first, quantity="forward")
+    derivation.crossovers[key] = (*derivation.crossovers.get(key, ()), forward)
+    row = _slope_criteria("mup", derivation, key, 1.0)
+    assert row["passed"] is False and row["predicted"] is None
+    assert "a forward scale may be read inversely" in row["undetermined"] and str(forward) in row["undetermined"]
 
 
 GATE_WIDTHS = (128, 256, 512, 1024)

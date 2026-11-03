@@ -203,11 +203,11 @@ def criteria(arm, derivation, widths, rms):
     along width passes within SLOPE_TOLERANCE of e; one resting on crossovers (`Derivation.crossovers_along`) is
     one-sided, passing at most SLOPE_TOLERANCE above e, since its identity claims' dropped terms only lower the local
     slope. A quantity without a single derived exponent (missing, an Envelope, Undetermined, not finitely evaluable,
-    resting on a rule requirement violated along width, `Derivation.unsound_along`, or on a crossover whose one-sided
-    reading is not derived: a claim not an identity, or a base unknown) is undetermined: it does not pass, and its
-    measured slope is still reported (None only where the RMS is zero). Each crossover's own minimum width
-    (`Crossover.min_ratio` at SLOPE_TOLERANCE times ``widths[0]``, the traced base width) is reported, not gated: it
-    bounds nothing about the row."""
+    resting on a rule requirement violated along width, `Derivation.unsound_along`, on a crossover of a forward rule
+    (a forward scale may be read inversely, so the crossover's sign is not derived), or on one of a claim that is not an
+    identity) is undetermined: it does not pass, and its measured slope is still reported (None only where the RMS is
+    zero). Each crossover's own minimum width (`Crossover.min_ratio` at SLOPE_TOLERANCE times ``widths[0]``, the traced
+    base width) is reported, not gated: it bounds nothing about the row."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     reasons, comparable, violations = {}, [], {}
@@ -216,7 +216,9 @@ def criteria(arm, derivation, widths, rms):
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
-        underived = [str(c) for c in resting.get((quantity, name), ()) if c.kind != "identity" or c.crossover is None]
+        found = resting.get((quantity, name), ())
+        inverse = [str(c) for c in found if c.quantity == "forward"]
+        not_identity = [str(c) for c in found if c.kind != "identity"]
         if unsound:
             violations[quantity, name] = _violations(unsound)
             reasons[quantity, name] = _unsound_reason(quantity, unsound)
@@ -225,9 +227,12 @@ def criteria(arm, derivation, widths, rms):
                                        "measured widths (an unconverged evaluation; see the arm's issues)")
         elif not isinstance(exponent, Mono):
             reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
-        elif underived:
-            reasons[quantity, name] = ("it rests on crossovers whose one-sided reading is not derived (a claim not an "
-                                       "identity, or an unknown base): " + "; ".join(underived))
+        elif inverse:
+            reasons[quantity, name] = ("it rests on a crossover of a forward rule, and a forward scale may be read "
+                                       "inversely, so the crossover's sign is not derived: " + "; ".join(inverse))
+        elif not_identity:
+            reasons[quantity, name] = ("it rests on crossovers of claims that are not identities, whose one-sided "
+                                       "reading is not derived: " + "; ".join(not_identity))
         else:
             comparable.append((quantity, name))
     data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}

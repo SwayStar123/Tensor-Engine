@@ -108,6 +108,19 @@ def test_unsound_quantities_reach_the_export_and_load_back():
     assert load_rules(data).unsound == derivation.unsound
 
 
+def test_crossovers_reach_the_export_and_load_back():
+    from tests.test_crossovers import head
+    derivation = derive_for(head(), ADAM)
+    rules = parameterize(derivation, ADAM)
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    head_delta = next(e for e in data["crossovers"] if (e["quantity"], e["name"]) == ("delta", "head"))
+    split = next(c for c in head_delta["crossovers"] if c["claim"] == "propagation_split")
+    assert (split["leading"], split["dropped"], split["unit"]) == ("1", "1/2", ["share"])
+    assert split["crossover"] == pytest.approx(50 / 64)
+    assert [a["name"] for a in split["under"]] == ["canonical built part"]
+    assert load_rules(data).crossovers == derivation.crossovers
+
+
 def test_derivation_diagnostics_reach_the_export():
     graph = mlp(depth=2, biases=False)
     graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
@@ -285,7 +298,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 15
+    assert data["schema_version"] == 16
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

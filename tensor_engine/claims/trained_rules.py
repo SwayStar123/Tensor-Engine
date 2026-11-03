@@ -17,6 +17,7 @@ are the trained network's changes truncated to E (equivalently P(E) times the co
 from __future__ import annotations
 
 from . import linear as _linear
+from ..assumptions import Stated
 from .core import F, PROBABILITY, Claim  # noqa: F401
 
 AREA = "TrainedRules"
@@ -124,6 +125,12 @@ TRAINED_GAUSSIAN_EVENT = Claim(
     9 * Real.exp (-8) < 1""",
 )
 
+CANONICAL_BUILT_PART = Stated(
+    "canonical built part",
+    "The part of a change built through W^T is b = k W^T v and the rest is independent of W and mean zero, so the "
+    "propagation split's two terms add exactly (`transpose_reuse_mixed`); for any other built part the split is only an "
+    "upper bound.")
+
 PROPAGATION_SPLIT = Claim(
     name="propagation_split",
     used_by=("rules.propagation_gain: the exponent of a fixed init weight W acting on a change of its input, from the "
@@ -166,6 +173,7 @@ PROPAGATION_SPLIT = Claim(
            tuple(("dx" if n == "x" else n, c) for n, c in _linear.LINEAR_INIT_FORWARD.terms[0])),
     counts=("fan_in", "fan_out"),
     terms_kind="identity",
+    identity_under=CANONICAL_BUILT_PART,
     # `transpose_reuse_mixed`: k^2 s^2 ((m^2 / p) ms(b) + m ms(e)), the built part b of relative size share (read at 1)
     term_constants=(1.0, 1.0),
     lean_identity=PROBABILITY.replace("Type*", "Type") + """

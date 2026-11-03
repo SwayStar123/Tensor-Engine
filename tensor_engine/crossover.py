@@ -39,13 +39,11 @@ class BaseCount:
 @dataclass(frozen=True)
 class Crossover:
     """At op ``tensor``'s ``quantity`` rule, the claim term of exponent ``dropped`` along ``axis`` falls below the one
-    of exponent ``leading``, both read with the counts in ``base`` fixed along the axis. ``crossover``: the ratio along
-    the axis to the base build where the two are equal (None: a count's base value is unknown). ``kind``: the claim's
-    `Claim.terms_kind`. The terms add as their ``power``-th powers (`Claim.power`); ``constant``: the
-    leading-to-dropped ratio of their constants there (None: not derived, read as 1); ``unit``: the arguments other
-    than counts the two terms differ in, read at 1. Either reading at 1 is `UNIT_CROSSOVER_CONSTANT`.
-    ``conservative``: ``crossover`` is an upper bound (an identity claim, derived constants, no argument read at 1, a
-    bounded count only raising it)."""
+    of exponent ``leading`` while the counts in ``base`` are fixed along it. ``crossover``: the ratio to the base build
+    where they are equal (None: a base unknown); ``kind``: `Claim.terms_kind`; ``constant``: the terms' constants'
+    ratio there (None: not derived, read as 1); ``unit``: the non-count arguments the terms differ in, read at 1 (both
+    `UNIT_CROSSOVER_CONSTANT`); ``under``: the claim's `Claim.identity_under`; ``conservative``: ``crossover`` is an
+    upper bound."""
     tensor: str
     quantity: str
     axis: str
@@ -59,13 +57,7 @@ class Crossover:
     constant: float | None
     unit: tuple[str, ...]
     conservative: bool
-
-    def error(self, ratio: float) -> float:
-        """How much the dropped term alone lowers the local log-log slope below the leading exponent e0 at ``ratio``
-        along the axis: (e0 - e1) w, w = 1 / (1 + (ratio / crossover)^(power (e0 - e1))) its share of the terms' powers'
-        sum (inf: an unknown crossover)."""
-        gap = float(self.leading - self.dropped)
-        return math.inf if self.crossover is None else gap / (1 + (ratio / self.crossover) ** (self.power * gap))
+    under: tuple[Stated, ...] = ()
 
     def min_ratio(self, tolerance: float) -> float | None:
         """The ratio along the axis above which this crossover alone lowers the local slope by at most ``tolerance``
@@ -79,7 +71,7 @@ class Crossover:
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        return (UNIT_CROSSOVER_CONSTANT,) if self.constant is None or self.unit else ()
+        return self.under + ((UNIT_CROSSOVER_CONSTANT,) if self.constant is None or self.unit else ())
 
     def __str__(self) -> str:
         counts = ", ".join(f"{c.what} = {'unknown' if c.base is None else c.base}"
@@ -87,7 +79,8 @@ class Crossover:
         at = "unknown" if self.crossover is None else f"{self.crossover:.4g}x the base {self.axis}"
         constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
-        kind = "" if self.kind == "identity" else f"; its terms are {self.kind}"
+        kind = (f"; its terms are {self.kind}" if self.kind != "identity"
+                else "".join(f"; identity under {a.name}" for a in self.under))
         return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
                 f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
                 f"{'' if self.conservative else '; not an upper bound'})")
@@ -120,7 +113,8 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
                          if (p := _pair(claim, inputs, ray, j, k, top - rate, counts)) is not None]
                 if found:
                     out.append(Crossover(tensor, quantity, axis, claim.name, claim.terms_kind, top, rate,
-                                         *min(found, key=lambda p: math.inf if p[1] is None else p[1])))
+                                         *min(found, key=lambda p: math.inf if p[1] is None else p[1]),
+                                         under=(claim.identity_under,) if claim.identity_under else ()))
     return list(dict.fromkeys(out))
 
 

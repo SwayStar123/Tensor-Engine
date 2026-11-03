@@ -9,6 +9,7 @@ import pytest
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.core import TERMS_KINDS, Claim
+from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT, BaseCount, crossovers
 from tensor_engine.primitives.hyper_residual import conformance_graph
 
@@ -61,8 +62,10 @@ def test_a_fixed_fan_out_head_under_adam_has_the_sign_law_and_propagation_split_
     assert (split.quantity, split.leading, split.dropped, split.kind) == ("delta", 1, HALF, "identity")
     assert split.base == (BaseCount("fan_out", "fan-out vocab", Mono(), 50),)
     assert split.crossover == pytest.approx(50 / 64) and split.constant == 1.0 and split.unit == ("share",)
-    assert not split.conservative and split.stated == (UNIT_CROSSOVER_CONSTANT,)
-    assert UNIT_CROSSOVER_CONSTANT in d.stated
+    assert not split.conservative and split.under == (CANONICAL_BUILT_PART,)
+    assert split.stated == (CANONICAL_BUILT_PART, UNIT_CROSSOVER_CONSTANT)
+    assert {CANONICAL_BUILT_PART, UNIT_CROSSOVER_CONSTANT} <= set(d.stated)
+    assert CANONICAL_BUILT_PART.name in str(split)
     # local slope 1 - w/2, w = 1 / (1 + (n/n*)): within 0.15 once n >= n* (0.5/0.15 - 1)
     assert sign.min_ratio(TOLERANCE) == pytest.approx(sign.crossover * 7 / 3)
     assert sign.min_ratio(0.5) == 0.0
@@ -104,7 +107,6 @@ def test_an_unknown_base_leaves_the_crossover_unknown():
     d = derive_for(g, ADAM)
     (sign,) = [c for c in d.crossovers["delta", "head"] if (c.claim, c.tensor) == ("sign_update_coherence", "head")]
     assert sign.base[0].base is None and sign.crossover is None and sign.min_ratio(TOLERANCE) is None
-    assert math.isinf(sign.error(1.0))
 
 
 @pytest.mark.parametrize("optimizer, uses", [(SGD, 200), (ADAM, 1)])
@@ -132,3 +134,12 @@ def test_crossovers_refuse_a_sweep_that_read_its_init_scales():
     ctx, _, _, _ = solve._sweep(g, d.scales, d.assumptions, d.evaluated_factors, forward=d.forward)
     with pytest.raises(RuntimeError, match="crossovers would be dropped"):
         solve._crossovers(g, ctx, d.assumptions)
+
+
+def test_a_claim_states_the_assumption_its_identity_holds_under():
+    """Only an identity can hold under an assumption; every crossover of such a claim carries it."""
+    terms = ((("a", Fraction(1)),), (("b", Fraction(1)),))
+    with pytest.raises(ValueError, match="identity_under needs terms_kind 'identity'"):
+        Claim("two_terms", "a test", "x", terms, "True", counts=(), terms_kind="bound",
+              identity_under=CANONICAL_BUILT_PART)
+    assert [c.name for c in CLAIMS.values() if c.identity_under is not None] == ["propagation_split"]

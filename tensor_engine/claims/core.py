@@ -161,16 +161,12 @@ class Claim:
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
     Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.
-    ``counts``: the exponent arguments that are counts (sizes, numbers of terms), not scales; required, possibly empty,
-    of a claim with several terms (None: undeclared, refused). A count fixed along an axis with a base value other than
-    1 sets where a dropped term crosses the leading one (`crossover`); the other arguments are read at 1 there.
-    ``terms_kind``: required of a claim with several terms (`TERMS_KINDS`): "identity" (the output's ``power``-th
-    power is a sum of the terms' nonnegative ``power``-th powers, so a dropped term only lowers the local slope),
-    "bound" (a term is only an upper bound, e.g. Cauchy-Schwarz), "alternatives" (a max or min of the terms) or "lower"
-    (a lower bound); only an identity's crossovers are conservative (`crossover`).
-    ``power`` and ``term_constants``: how the terms add, read by `crossover` only: the output's ``power``-th power is
-    the sum of the terms' ``power``-th powers times ``term_constants`` (power 2: the terms add in squared RMS; None: the
-    constants are fixed only within the identity's bounds, not derived).
+    ``counts``: the exponent arguments that are counts, not scales; required (possibly empty) of a claim with several
+    terms. ``terms_kind``: required of such a claim (`TERMS_KINDS`): "identity" (the output's ``power``-th power is a
+    sum of the terms' nonnegative ``power``-th powers, so a dropped term only lowers the local slope), "bound",
+    "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
+    statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived).
+    ``crossover`` reads these.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -190,6 +186,7 @@ class Claim:
     terms_kind: str | None = None
     power: int = 2
     term_constants: tuple[float, ...] | None = None
+    identity_under: Stated | None = None
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
@@ -200,6 +197,8 @@ class Claim:
         if len(self.terms) > 1 and self.terms_kind not in TERMS_KINDS:
             raise ValueError(f"claim {self.name}: a claim with several terms declares its terms_kind, one of "
                              f"{TERMS_KINDS} (not {self.terms_kind!r})")
+        if self.identity_under is not None and self.terms_kind != "identity":
+            raise ValueError(f"claim {self.name}: identity_under needs terms_kind 'identity'")
         if set(self.counts or ()) - arguments:
             raise ValueError(f"claim {self.name}: counts {sorted(set(self.counts) - arguments)} are not exponent arguments")
         if self.term_constants is not None and len(self.term_constants) != len(self.terms):

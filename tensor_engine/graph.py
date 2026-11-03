@@ -518,6 +518,8 @@ class Graph:
             count += dim.size
         sizes = [dim.base_size for dim in broadcast]
         if base is not None and None not in sizes:
+            if name is None:
+                raise ValueError("a base use count is recorded under the parameter use's name")
             self.base_uses[name] = base * math.prod(sizes)
         return count
 

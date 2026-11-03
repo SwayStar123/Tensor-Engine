@@ -243,7 +243,7 @@ def _engine(cfg):
     return _cached_engine(_engine_key(cfg), cfg.gauge)
 
 
-TRACE_BATCH = 8    # sequences in the example the engine traces: the base build's uses per step (`Graph.base_uses`)
+TRACE_BATCH = 8    # the trace's per-step uses equal coord's run; other stages' base uses are not their run's, read only by coord
 
 
 def _builders(key):
