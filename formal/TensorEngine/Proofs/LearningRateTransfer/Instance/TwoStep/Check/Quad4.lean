@@ -6,8 +6,7 @@ two-point Gauss–Legendre rule on cells of [0, 8] (the values at enclosures of 
 h⁵·sup|f⁗|/4320 from a 4-jet over the cell) and its tensor product on cells of [0, 8] × [−8, 8] (four node values and
 the error hx·hy·(hx⁴·sup|f_xxxx| + hy⁴·sup|f_yyyy|)/4320 from the x- and y-jets over the cell), the flat rule beside
 both; every program split into a parameter-only prelude, evaluated once per check, and its main part; #90's chunks
-over [0, 8], split trees with claimed subtrees over the plane, and the channels' totals. Computable only; soundness is
-open. -/
+over [0, 8], split trees with claimed subtrees over the plane, and the channels' totals. Soundness: `Sound.lean`. -/
 
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 

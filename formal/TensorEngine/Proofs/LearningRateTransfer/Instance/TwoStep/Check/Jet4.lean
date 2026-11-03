@@ -2,7 +2,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Program
 
 /-! Interval 4-jets of #90's straight-line programs: enclosures of the Taylor coefficients f, f′, f″/2, f‴/6, f⁗/24 of
 every slot over an input interval, by Leibniz's rule for products and Faà di Bruno's formula for the unary operations
-(tanh and erf derivatives in closed form). Computable only; soundness is open. -/
+(tanh and erf derivatives in closed form). Soundness: `Jet4Sound.lean`. -/
 
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
