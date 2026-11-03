@@ -93,6 +93,9 @@ def test_every_lean_file_has_an_area():
     # standalone modules no area root uses (lake roots or unused helpers)
     known = {"TensorEngine.Proofs.AttentionLimit.NetFloat", "TensorEngine.Proofs.AttentionLimit.NetGenEq",
              "TensorEngine.Proofs.Sched3.LowerTail"}
+    # the non-default TwoStepCert library (imported by no area until its certificate lands)
+    known |= {f"TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.{m}"
+              for m in ("Quadrature", "Tilt", "Ledger", "Check.Jet4", "Check.Quad4", "Check.Programs")}
     assert set(unattributed) <= known, unattributed
     assert areas["TensorEngine.Proofs.SchedulesNoise"] == "Schedules"
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"
