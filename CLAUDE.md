@@ -43,7 +43,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
 - **Fully general, no special cases.** Nothing specific to an architecture, a layer role or an optimizer. Knowledge
   lives only in per-primitive rules and per-transform rules; roles are derived from graph structure, never from names.
   Presets and test models are data. Supporting a new architecture or optimizer = one small rule; a growing set of
-  base-class hooks for one family is the warning sign.
+  base-class hooks for one family is the warning sign. Derive everything the engine can derive: tests, gates and
+  experiments compare against the derivation's predictions, never hand-written exponents, constants or cases.
 - **Assumptions are explicit** (`assumptions.py`, `Derivation.stated`), derived from structure where possible.
 - **Formal work verifies the engine.** Each proof says what engine computation or assumption it verifies; a theorem
   about a separate model counts only as far as that model is tied to the shipped code.
