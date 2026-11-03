@@ -1,7 +1,7 @@
 # Done
-- **Suite speed (2026-11-03, task 52).** Engine output byte-identical; full suite 1:05 to 0:36, PR tier 15:48 to 11:36
-  on 4 cores. Shifted-equivalent desiderata split once per group (Lean `shiftedOk`); the rulecheck corpus built once
-  per run on every core (`tests/disk_cache.py`); LP, row, quadrature and rule memos within a derive;
+- **Suite speed (2026-11-03, task 52).** Engine output byte-identical; full suite 1:02 to 0:46, PR tier 16:08 to 12:57
+  on 4 cores (with train 6). Shifted-equivalent desiderata split once per group (Lean `shiftedOk`); the rulecheck corpus
+  built once per run on every core (`tests/disk_cache.py`); LP, row, quadrature and rule memos within a derive;
   `formalization_map --write` 100+ min to 45 s; `--replicas reduced` for task PRs; the attention-mask statistics
   recalibrated (findings 2026-11-02); `tools/lean_cache.py` shares master Lean builds.
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
