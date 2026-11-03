@@ -1,4 +1,4 @@
-"""The real-ratio VarDim limit certified by `cdc_master_real_ratios` against the TP calculator's GaussianMatrix.
+"""The real-ratio VarDim limit certified by `cdc_master_real_ratios` against the TP calculator's `LimitModel`.
 
 The Lean witness program `VardimReal.tanhSpec` extended by a third instruction, A from class false (columns) to class
 true (rows), at the irrational class ratio rho_false / rho_true = sqrt 2 (the Lean witness `tanhRatio`,

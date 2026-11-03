@@ -461,7 +461,7 @@ CDC_MASTER_REAL_RATIOS = Claim(
              "and gamma_B): its hat variances t_B E[X^2], Gram entries E[x x'] and the energies tp/series.py "
              "reads as RMS, checked at one three-instruction program at rho = (sqrt 2, 1) (float 1/sqrt 2) and "
              "(1, 1) against the claim's evaluator on the tanh, energy and cross-moment tests, with a wrong-ratio "
-             "control (tests/test_claims_vardim_real.py). No rule consumes this claim."),
+             "control (tests/test_claims_vardim_real.py). No rule consumes this claim"),
     statement=(
         "For an engine CDC program (VardimReal.execute) whose first T inputs ignore the moments, with "
         "sigma_k*phi_k(0,.) l1-Lipschitz and the test psi pseudo-Lipschitz of degree 1 (|psi u - psi v| <= "

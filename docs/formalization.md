@@ -251,8 +251,8 @@ Statement review (what each says; what it does not):
   the closed law F(ηy) (transpose correction included), which has a unique root η* ∈ (1/2, 2) with |F − y| ≥ (y/2)|η − η*|,
   hence quadratic loss growth; a measurable argmin selector exists and every selector → η* in probability.
   `test_learning_rate_transfer_instance.py` checks the engine's μP rules execute this network (not a Lean theorem
-  about `derive_for`). Open (`docs/research/lr_transfer_instance.md`): T ≥ 2 argmin-set transfer (§3; uniqueness
-  reported to fail at t = 2, unverified), the rate at y = 1/512 (proved at y = 1 below, O_P(n^(−1/3))).
+  about `derive_for`). Open (`docs/research/lr_transfer_instance.md`): the rate at y = 1/512 (proved at y = 1
+  below, O_P(n^(−1/3))).
 - [x] **Proved in Lean (claim `tanh_one_step_lr_transfer_order_one`, `Instance/Window/`):** the same transfer at the
   order-one target 1 on [1/4, 5], which contains the frozen-kernel optimum 1/K ∈ [1, 3/2] (at T = 1 also the root of the
   linearisation): a unique root η* ∈ (3, 5), |F − 1| ≥ |η − η*|/1024 on [3, 5], F ≤ 19/20 on [1/4, 3], η* − 1/K > 3/2,

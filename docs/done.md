@@ -1,4 +1,13 @@
 # Done
+- **Integration train 9 (2026-11-03).** #94 (Adam uniform in time), #90, #97, #93 (lr transfer), #95, #98, #96,
+  #101, #102 (VarDim pseudo-Lipschitz) landed together, merged on train 7's real history: stacks adapted to train 7's
+  helpers and renames, declarations train 7 dropped restored only where #90 uses them, one copy of shared helpers.
+- **p7c round D: real-ratio master theorem for pseudo-Lipschitz programs and tests (2026-11-03).**
+  `netsor_master_vardim_real_pl` (`claims/vardim_pl.py`): moment-free programs, pseudo-Lipschitz φ and tests of any
+  degree, real ratios, in probability and every Lʳ (r ∈ ℕ≥1), continuity in ρ; by truncation (`truncation_l1`) and law
+  stability (`vardim_pl_law_stability`). SwiGLU/GEGLU witnesses with Wᵀ reuse at (√2, 1), non-degenerate
+  (`pl_master_witnesses`). `LimitModel` from base sizes on these graphs matches the claim's evaluator; wrong ratios are
+  rejected. Open: moment feedback with uniform moments, initial arrays.
 - **Suite speed (2026-11-03, task 52).** Engine output byte-identical. Shifted-equivalent desiderata split once per group
   (Lean `shiftedOk`); the rulecheck corpus built once per run on every core (`tests/disk_cache.py`); LP, row, quadrature
   and rule memos within a derive; `lean_decl_deps` by hash table; `--replicas reduced` for task PRs; the attention-mask
@@ -24,6 +33,10 @@
 - **A softmax router's starvation from its gradient's support (2026-11-02).** `route.carried_selections` keeps a selection
   through an op the loss is invariant to (`Primitive.local_along`): raw top-k weights leave the router dense (findings
   2026-11-02).
+- **Adam uniform in time (2026-11-02, p8).** The executed μP tanh net under the engine's Adam (bias correction, μP ε)
+  converges to its fixed-time width limit uniformly over all steps for |y| ≤ Y, 0 < η ≤ η₀(ε, β₁, Y)
+  (`adam_uniform_in_time`, `Proofs/UniformInTime/Adam/`). Qualitative: η₀ ≈ 2⁻⁵³¹³ at ε = Y = 1, β₁ = 0.9, init
+  event bound below 1 only for n ≳ 2⁷³.
 - **Integration train 7 (2026-11-02).** #76, #89 (CLT), #77, #81 (block depth two), #78, #79, #86, #88 (VarDim real
   ratios), #83, #92 with its base `cl-astra-53` (lr transfer) landed together: stacks adapted to train 6's Programs API,
   one copy of the helpers they shared or re-proved, astra-53's dead code and dominated headlines removed, the SP
@@ -37,7 +50,7 @@
   `tanh_horizon_noncollapse` (slope tyK at η = 0 at every horizon, from a finite-width η^{3/2} expansion on an init
   event of probability ≥ 1/2 plus prefix consistency of the limit), `tanh_one_step_noncollapse` (optimum 1/K ± O(|y|)).
 - **LR transfer: order-one instance (2026-11-02).** `tanh_one_step_lr_transfer_order_one` (LrTransfer): one-step transfer at
-  y = 1 on [1, 5] ∋ 1/K, η* ∈ (3, 5), selectors O_P(n^(−1/3)), from p4b's monotonicity criterion and an exact dyadic
+  y = 1 on [1, 5] ∋ 1/K (widened to [1/4, 5] by #97), η* ∈ (3, 5), selectors O_P(n^(−1/3)), from p4b's monotonicity criterion and an exact dyadic
   certificate (`Instance/Window/`, `tools/order_one_cert/`).
 - **SP tanh smallest-argmin rate (2026-11-02).** `sp_tanh_min_argmin_rate`, `sp_tanh_no_uniform_transfer` (area
   LrTransfer, `LearningRateTransfer/SPTanh/`): p6 §3/§11 at every fixed T by high-probability events;
@@ -47,12 +60,6 @@
   `test_learning_rate_transfer_instance.py` checks the engine's μP SGD rules execute that network.
 - **TP limit at real base sizes (2026-11-02).** A growing dim's base size may be any positive real, so `LimitModel` runs
   irrational ratios; transposed-then-forward reuse (`shared=`) already worked (`tests/test_tp_transpose_reuse.py`).
-- **p7c round D: real-ratio master theorem for pseudo-Lipschitz programs and tests (2026-11-03).**
-  `netsor_master_vardim_real_pl` (`claims/vardim_pl.py`): moment-free programs, pseudo-Lipschitz φ and tests of any
-  degree, real ratios, in probability and every Lʳ (r ∈ ℕ≥1), continuity in ρ; by truncation (`truncation_l1`) and law
-  stability (`vardim_pl_law_stability`). SwiGLU/GEGLU witnesses with Wᵀ reuse at (√2, 1), non-degenerate
-  (`pl_master_witnesses`). `LimitModel` from base sizes on these graphs matches the claim's evaluator; wrong ratios are
-  rejected. Open: moment feedback with uniform moments, initial arrays.
 - **Task 56 real ratios, degree-1 tests and moment feedback (2026-11-02).** `netsor_master_vardim_real_deg1_test`:
   degree-1 pseudo-Lipschitz tests (energy x², cross moments) at real ratios, continuity in ρ included;
   `netsor_plus_master_vardim_real_pl`: pseudo-Lipschitz moment feedback by freezing, no rank hypothesis, with a
@@ -92,10 +99,6 @@
 - **Task 55 round 4 (2026-11-01).** One depth-l joint energy/next-statistic CLT (`layered_joint_energy_statistic_clt`;
   the two-layer theorem is its l = 1 instance) replaces the TwoStage / TwoLayer* stacks. Claim evaluators for the
   layered recursions, checked against the executed `GraphModel`'s seed variances and cross covariance.
-- **Adam uniform in time (2026-11-02, p8).** The executed μP tanh net under the engine's Adam (bias correction, μP ε)
-  converges to its fixed-time width limit uniformly over all steps for |y| ≤ Y, 0 < η ≤ η₀(ε, β₁, Y)
-  (`adam_uniform_in_time`, `Proofs/UniformInTime/Adam/`). Qualitative: η₀ ≈ 2⁻⁵³¹³ at ε = Y = 1, β₁ = 0.9, init
-  event bound below 1 only for n ≳ 2⁷³.
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
