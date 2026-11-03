@@ -571,12 +571,15 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 
 def test_assumptions_follow_the_rank_regime():
+    from tensor_engine.dual import Dual
     from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
                                         FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT,
                                         orthogonal_saturated_branch)
     common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == Orthogonal(rank=ONE).assumes == (RANK_ONE_GRADIENT, *common)
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
+    assert Dual(rank=ONE).rank == "one" and Dual(rank=ONE).assumes == Orthogonal(rank="one").assumes
+    assert Dual().assumes == Orthogonal().assumes
     full, grown = (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM), (FLAT_GRADIENT_SPECTRUM,)
     assert Kronecker(rank="full").assumes == Kronecker().assumes == full       # unresolved "auto" reads "full"
     assert Kronecker(rank=n(1)).assumes == grown
@@ -592,7 +595,7 @@ def test_assumptions_follow_the_rank_regime():
     for rank in ("full", n(1)):
         with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
             Rotated(False, True, rank=rank)
-    with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
+    with pytest.raises(ValueError, match="growing use count"):
         one_sided.resolved(grown)
     with pytest.raises(ValueError, match="only at rank 'one'"):
         Rotated(spread=Fraction(1, 2))

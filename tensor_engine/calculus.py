@@ -1669,7 +1669,11 @@ class Rotated(Transform):
     def resolved(self, geometry: ParamGeometry) -> Transform:
         if self.rank != "auto":
             return self
-        return dataclasses.replace(self, rank=_rank_from_uses(geometry, "full" if self.left and self.right else "one"))
+        rank = _rank_from_uses(geometry, "full" if self.left and self.right else "one")
+        if not (self.left and self.right) and rank != "one":
+            raise ValueError(f"Rotated rank 'auto' read a growing use count R = {rank}: one-sided SOAP has only the "
+                             "rank-one model")
+        return dataclasses.replace(self, rank=rank)
 
     @property
     def cap(self) -> Mono | None:

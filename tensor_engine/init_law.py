@@ -136,7 +136,7 @@ def plan_stated(plan) -> tuple[Stated, ...]:
     out = []
     if kept:
         out.append(Stated("module init kept", f"{kept}: the base init is not read as an i.i.d. zero-mean draw "
-                          "(deterministic, a detected mean, or dependent entries): the module's own tensor is kept, "
+                          "(deterministic, a detected mean, or detected dependence): the module's own tensor is kept, "
                           "rescaled as a whole to the rule's RMS; only fixed fan-in parameters reach this (the engine's "
                           "init claims, zero-mean i.i.d. entries, do not cover it)"))
     if redrawn:

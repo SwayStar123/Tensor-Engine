@@ -767,7 +767,7 @@ class Traced:
             elif kind == "rescaled" and engine in growing:
                 raise ValueError(f"{name}: a use sums over a growing fan-in, and the engine's init exponent for it is "
                                  "derived for zero-mean i.i.d. entries, but its base init is not read as one: "
-                                 "initialise it as a zero-mean draw, or freeze it")
+                                 "initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)")
             else:
                 plan.append((name, kind, scaled))
         return plan
