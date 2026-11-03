@@ -1159,6 +1159,12 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
+        if op.output.name in model.own_rows:
+            p = op.param.name
+            raise NotImplementedError(
+                f"first-step constants of {op.output.name}: it reads {p}'s own rows (`own_rows`); its init moment is "
+                f"derived, but not the first step's joint gradient law of {p}'s two uses (whose sum this use's input "
+                f"correlates with the rows) nor its backward through them: untie {p} for first-step constants")
         for c in model.correlated.get(op.output.name, ()):   # the rules' kurtosis and use mixing read independence
             c.reject("first-step constant")
         y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)

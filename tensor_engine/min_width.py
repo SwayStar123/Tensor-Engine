@@ -135,8 +135,8 @@ def _init(model, table, uses, factor, delta, stated, predict) -> MinWidth | Unde
         return Undetermined(outside.reason)
     if model.unpredicted:           # `predicted_rms` refuses the whole graph, not only the ops upstream of ``op``
         first = next(iter(model.unpredicted.values()))
-        return Undetermined(f"{first}: its init moment has no rule for correlated operands (`predicted_rms` predicts "
-                            "no init RMS for any parameter of a graph holding such an op)")
+        return Undetermined(f"{first} (`predicted_rms` predicts no init RMS for any parameter of a graph holding such "
+                            "an op)")
     found = [_at_layer(model, steps, op, layer, factor, delta, stated, predict) for layer, steps in programs]
     problems = [r for r in found if isinstance(r, Undetermined)]
     return problems[0] if problems else max(found, key=lambda r: r.width)

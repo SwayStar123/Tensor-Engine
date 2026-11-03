@@ -309,21 +309,87 @@ def test_graph_model_rejects_a_mismatched_feature_concat_extent():
         GraphModel(g, None, {}, shape)
 
 
-def test_a_tied_head_s_unit_scale_rejects_its_coherent_sum():
-    """A tied embedding and head: the head sums over a stream holding its own columns, coherently at init (its
-    own-row diagonal adds d / vocab to its mean square, which grows with width at a fixed vocab), while its init moment
-    is a CLT sum: unit scaling's op constants reject naming the head."""
+_TIED_BASE = {"heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
+
+
+def _tied_logits_rms(graph, deriv, rules, shape, unit, seeds=8, seq=16):
+    """The executed logits' RMS over ``seeds`` inits and random tokens, and the model of the last seed."""
+    ms = []
+    for seed in range(seeds):
+        torch.manual_seed(seed)
+        model = GraphModel(graph, deriv, rules, shape, unit=unit, seq_len=seq if unit else None)
+        tokens = torch.randint(0, shape.base["vocab"], (8, seq), generator=torch.Generator().manual_seed(100 + seed))
+        with torch.no_grad():
+            (logits,), _ = model(tokens)
+        ms.append(logits.pow(2).mean().item())
+    return (sum(ms) / len(ms)) ** 0.5, model
+
+
+@pytest.mark.parametrize("vocab, width", [(512, 32), (32, 64), (16, 128)])
+def test_a_tied_head_s_init_rms_adds_its_own_rows(vocab, width):
+    """A tied embedding and head: the head reads a stream holding its token's row, so the token's logit adds the own
+    term (`own_rows`: d / vocab of the mean square, dominant at d >= vocab) to the CLT sum. Predicted matches executed
+    at vocab >> d and d >= vocab; the CLT reading alone misses where the own term dominates."""
+    from tensor_engine.model_zoo.models import deep_transformer
+    graph = deep_transformer(tied=True)
+    deriv = derive_for(graph, ADAM)
+    assert "own-row readout" in {s.name for s in deriv.stated}
+    shape = Shape({**_TIED_BASE, "vocab": vocab, "d_model": 16}, {"width": width / 16, "depth": 1.0}, {"stream": 2})
+    measured, model = _tied_logits_rms(graph, deriv, parameterize(deriv, ADAM), shape, unit=False)
+    rms = model.predicted_rms(16)
+    predicted = rms["unembed"][0]
+    assert abs(measured / predicted - 1) < 0.05, (measured, predicted)
+    head = graph.tensors["unembed"].producer
+    clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
+    assert (abs(measured / clt - 1) > 0.3) == (width >= vocab), (measured, clt)
+
+
+def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
+    """With the vocabulary growing alongside d the embedding is a Gaussian matrix (its head a Z-dot product, no
+    coherent contraction), yet the own term stays d / V of the mean square: predicted, not the CLT sum alone."""
+    g = Graph()
+    vocab, d = g.dim("vocab", width=1), g.dim("d", width=1)
+    s = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "s", depth=Mono.of(depth=1))
+    h = g.residual(s, g.linear(g.act(g.linear(g.norm(s, "ln"), d, "W_up"), "relu", name="act"), d, "W_down"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "head", shared="embed", scale=None, free_axes=("width",)))
+    deriv = derive_for(g, ADAM)
+    shape = Shape({"vocab": 64, "d": 64}, {"width": 1.0, "depth": 1.0}, {"s": 2})
+    measured, model = _tied_logits_rms(g, deriv, parameterize(deriv, ADAM), shape, unit=False)
+    rms = model.predicted_rms(16)
+    head = g.tensors["head"].producer
+    clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
+    assert abs(measured / rms["head"][0] - 1) < 0.05 < abs(measured / clt - 1), (measured, rms["head"][0], clt)
+
+
+@pytest.mark.parametrize("vocab, width", [(512, 32), (16, 128)])
+def test_a_tied_head_s_unit_scale_divides_by_its_own_row_moment(vocab, width):
+    """Unit scaling's head constant is 1 / its predicted RMS (`own_rows`): the executed logits start at RMS 1."""
+    from tensor_engine import UnitInit
+    from tensor_engine.model_zoo.models import deep_transformer
+    graph = deep_transformer(tied=True)
+    deriv = derive_for(graph, ADAM)
+    shape = Shape({**_TIED_BASE, "vocab": vocab, "d_model": 16}, {"width": width / 16, "depth": 1.0}, {"stream": 2})
+    measured, model = _tied_logits_rms(graph, deriv, parameterize(deriv, ADAM, UnitInit()), shape, unit=True)
+    assert (graph.tensors["unembed"].producer, 0) in model.op_scale
+    assert abs(measured - 1) < 0.05, measured
+
+
+def test_a_tied_head_through_an_op_with_no_own_rule_refuses_naming_it():
+    """A tied head whose input reaches its embedding through an activation: its own-row coefficient has no rule, so
+    its init moment refuses, naming the op and what the user can do."""
     from tensor_engine import UnitInit
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
-    g.loss(g.linear(g.norm(h, "ln", gain=False), vocab, "head", shared="embed"))
+    g.loss(g.linear(g.act(h, "tanh", name="a"), vocab, "head", shared="embed"))
     deriv = derive_for(g, ADAM)
-    rules = parameterize(deriv, ADAM, UnitInit())
     with pytest.raises(NotImplementedError) as error:
-        GraphModel(g, deriv, rules, Shape({"vocab": 4096, "d": 64}, {"width": 1.0}, {}), unit=True, seq_len=16)
-    assert str(error.value) == ("head: linear reads its sum as a CLT sum, but it is coherent at init (input shares "
-                                "source embed): its init moment has no rule for correlated operands")
+        GraphModel(g, deriv, parameterize(deriv, ADAM, UnitInit()), Shape({"vocab": 64, "d": 32}, {"width": 1.0}, {}),
+                   unit=True, seq_len=16)
+    assert str(error.value) == (
+        "head: its init moment reads embed's own rows, but its input carries embed through act a, which has no "
+        "own-component rule (`Primitive.own_gains`): untie embed for init predictions and unit scaling (the derived "
+        "rules and the mup gauge's execution do not read it)")
 
 
 def test_a_size_changing_slice_is_not_executed():

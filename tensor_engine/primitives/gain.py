@@ -22,6 +22,15 @@ def aligned(op, w):
     return w.reshape([next(sizes) if axis in indexed else 1 for axis in range(len(dims))])
 
 
+def _init_value(op, ctx) -> float:
+    """The effective gain at init (every entry: gains start at their scale; 0 at a zero init)."""
+    value = ctx.init_scale(op)
+    value = None if value is None else value * ctx.multiplier(op)
+    if "parameter_map" in op.attrs:
+        value, _ = mapped_parameter(op.attrs["parameter_map"], value)
+    return 0.0 if value is None else value
+
+
 class Gain(Primitive):
     kind = "gain"
     elementwise = True
@@ -80,6 +89,9 @@ class Gain(Primitive):
         sigma = scales[op.param.name].sigma
         return None if sigma is None else ins[0] + sigma
 
+    def own_gains(self, op):
+        return lambda xs, y, ctx: (_init_value(op, ctx),)          # gains start at one value
+
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
@@ -123,12 +135,7 @@ class Gain(Primitive):
         return torch_ops.gain(xs[0], aligned(op, w))
 
     def predict(self, op, xs, ctx):
-        value = ctx.init_scale(op)
-        value = None if value is None else value * ctx.multiplier(op)
-        if "parameter_map" in op.attrs:
-            value, _ = mapped_parameter(op.attrs["parameter_map"], value)
-        value = 0.0 if value is None else value
-        return xs[0][0] * abs(value), xs[0][1]
+        return xs[0][0] * abs(_init_value(op, ctx)), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
         import torch

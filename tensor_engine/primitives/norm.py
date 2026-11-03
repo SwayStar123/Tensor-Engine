@@ -187,6 +187,13 @@ class Norm(Primitive):
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0] - fwd[op.inputs[0]] + fwd[op.output]          # divides by its input's scale
 
+    def own_gains(self, op):
+        # a statistic over a growing count of features concentrates: the norm scales its input by RMS(out) / RMS(in)
+        over = op.attrs["over"]
+        if _feature_group(op) != "growing" or over.axes is not None or over.groups != 1:
+            return None
+        return lambda xs, y, ctx: (y[0] / xs[0][0] if xs[0][0] else 0.0,)
+
     # ----- structural zeros: eps > 0, so a zero input gives a zero output and a finite Jacobian -------------------
     def forward_zero(self, op, z, pz):
         return z[0] or bool(pz)

@@ -44,6 +44,11 @@ LINEAR_INIT_FORWARD = Claim(
 """,
 )
 
+
+def _coherent_mean_square(constants, *, k: float, c: float, n: int, s: float, m4: float, z: float) -> float:
+    return k ** 2 * (c ** 2 * (n * m4 + n * (n - 1) * s ** 4) + s ** 2 * z)
+
+
 LINEAR_INIT_COHERENT = Claim(
     name="linear_init_coherent",
     used_by=("rules.forward (linear, random init, a contraction coherent at init: the input carries the weights' "
@@ -71,6 +76,7 @@ LINEAR_INIT_COHERENT = Claim(
                "in the wide limit, and the branches added to the stream are independent of the row only in the "
                "wide limit (Tensor Programs: a fresh Gaussian matrix's output): approximations."),
     terms=((("sigma", F(1)), ("fan_in", F(1)), ("x", F(1)), ("factor", F(1))),),
+    evaluator=_coherent_mean_square,
     lean_identity=PROBABILITY + """
   (m n : ℕ) (k c s m4 : ℝ) (W : Fin m → Fin n → Ω → ℝ) (z : Fin n → Ω → ℝ) (i : Fin m),
   (∀ j, MemLp (W i j) 4) →

@@ -72,6 +72,9 @@ class Add(Primitive):
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])
 
+    def own_gains(self, op):
+        return lambda xs, y, ctx: (1.0,) * len(xs)
+
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS)] * len(op.inputs)       # a shift of one summand is a shift of the sum
 

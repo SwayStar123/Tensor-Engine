@@ -228,6 +228,9 @@ class Residual(Primitive):
         stream, branch = ins
         return mono_max([v for v in (stream, None if branch is None else branch + ctx.factor(op)) if v is not None])
 
+    def own_gains(self, op):
+        return None if _normalized(op) else lambda xs, y, ctx: (1.0, ctx.factor(op))
+
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
     def invariance(self, op, out, copies):
         shift = () if _normalized(op) else {POSITION}        # s + f (b + c) = s + f b + f c

@@ -82,6 +82,9 @@ class Scale(Primitive):
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0] + ctx.factor(op)
 
+    def own_gains(self, op):
+        return None if "table_value" in op.attrs else lambda xs, y, ctx: (ctx.factor(op),)
+
     def invariance(self, op, out, copies):
         return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
 

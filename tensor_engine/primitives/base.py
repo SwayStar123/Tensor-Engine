@@ -635,6 +635,12 @@ class Primitive:
         random matrix, a contraction, softmax or attention mixes it with independent sources)."""
         return None
 
+    def own_gains(self, op: Op):
+        """The numeric twin of `own_through` (`own_rows`): None (no rule), or a map from the inputs' and the output's
+        predicted `Moments` and the context to each input's gain on an own component, c_out = sum_i gain_i c_i, a
+        deterministic coefficient in the width limit. A tensor even in the own key has c = 0 and needs no rule."""
+        return None
+
     # ----- structural zeros (`onset`) ----------------------------------------------------------------------------
     def forward_zero(self, op: Op, z: list[bool], pz: bool | None) -> bool:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
