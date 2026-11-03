@@ -179,7 +179,7 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
         assert _attained(small, optimizer) == set(), optimizer.name
     # grafts the rules accept: both parts damp alike, or one part is undamped
     for graft, attained in ((Grafted(FIXED_ADAM, Elementwise(moment="rows", memory_class="fixed")), every),
-                            (Grafted(FIXED_ADAM, Rotated(spread=1, memory_class="fixed")), every),
+                            (Grafted(FIXED_ADAM, Rotated(rank="one", spread=1, memory_class="fixed")), every),
                             (Grafted(FIXED_ADAM, Elementwise(damped=False)), every),
                             (Grafted(Orthogonal(), Orthogonal(rank="one")), every),
                             (Grafted(Orthogonal(), Identity(memory_class="fixed")), every),

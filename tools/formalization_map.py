@@ -221,6 +221,7 @@ ASSUMPTION_DISPOSITIONS = {
     "independent score rows": "conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only",
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
+    "full_rank_gradient": "conditional modelling assumption — whether per-step batch x positions exceed the fans at the trained sizes is a size the graph's use count does not fix",
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses",
@@ -281,6 +282,9 @@ ASSUMPTION_DISPOSITIONS = {
                           "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "
                           "`calculus.Transform.keeps_sign`) at every base constant, checked numerically on a grid; "
                           "batches, reused matrices and later steps are not covered"),
+    "module init kept": "conditional modelling assumption — a traced parameter whose base init is not a zero-mean draw keeps the module's own tensor; the engine's init claims assume zero-mean i.i.d. entries",
+    "module init redrawn": "conditional statistical model, not proved — the two-seed zero-mean test is calibrated under a Gaussian null; dependence between the module's entries is not kept",
+    "rank_one_gradient": "conditional modelling assumption — a step on O(1) examples is a choice of the training setup, not derived from the graph",
     "readout coherence, generic constants": ("conditional modelling assumption — no sign argument covers every base "
                                              "constant: the coherence coefficient is assumed nonzero for generic base "
                                              "constants only; where it vanishes a larger init is stable"),

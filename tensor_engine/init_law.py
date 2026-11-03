@@ -132,14 +132,13 @@ def plan_stated(plan) -> tuple[Stated, ...]:
         return ", ".join(sorted(name for name, kind, _ in plan if kind in kinds))
 
     kept, redrawn = names({"rescaled"}), names({"normal", "uniform", "orthogonal"})
-    return tuple(
-        Stated(name, f"{params}: {statement}") for name, params, statement in (
-            ("module init kept", kept,
-             "the base init is not a zero-mean random draw (deterministic, or a mean the two-seed test detects): the "
-             "module's own tensor is kept, rescaled as a whole to the rule's RMS; the engine's init claims (zero-mean "
-             "i.i.d. entries) do not cover it"),
-            ("module init redrawn", redrawn,
-             f"read as zero-mean random draws by the two-seed test (F test at {ZERO_MEAN_ALPHA:g}, Gaussian null); "
-             "redrawn from the init law at the rule's std, so dependence between the module's entries (e.g. torch's "
-             "orthogonal_) is not kept"))
-        if params)
+    out = []
+    if kept:
+        out.append(Stated("module init kept", f"{kept}: the base init is not a zero-mean random draw (deterministic, or "
+                          "a mean the two-seed test detects): the module's own tensor is kept, rescaled as a whole to "
+                          "the rule's RMS; the engine's init claims (zero-mean i.i.d. entries) do not cover it"))
+    if redrawn:
+        out.append(Stated("module init redrawn", f"{redrawn}: read as zero-mean random draws by the two-seed test (F "
+                          f"test at {ZERO_MEAN_ALPHA:g}, Gaussian null); redrawn from the init law at the rule's std, so "
+                          "dependence between the module's entries (e.g. torch's orthogonal_) is not kept"))
+    return tuple(out)
