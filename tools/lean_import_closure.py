@@ -93,12 +93,12 @@ def lake_roots(formal_root: Path) -> list[str]:
     return roots
 
 
-def reachable_project_modules(formal_root: Path) -> set[str]:
-    """Return project modules reachable through imports from a declared Lake root."""
+def reachable_project_modules(formal_root: Path, roots: list[str] | None = None) -> set[str]:
+    """Return project modules reachable through imports from ``roots`` (default: every declared Lake root)."""
     sources = module_sources(formal_root / "TensorEngine", "TensorEngine")
     sources["TensorEngine"] = formal_root / "TensorEngine.lean"
     seen: set[str] = set()
-    pending = lake_roots(formal_root)
+    pending = lake_roots(formal_root) if roots is None else list(roots)
     while pending:
         module = pending.pop()
         if module in seen or module not in sources:

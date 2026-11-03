@@ -16,10 +16,12 @@ roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsRea
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures",
          "TensorEngine.Rules.Protocol"]
 
-# The two-step certificate's analysis and checker (not a default target: `TensorEngine` does not import it).
+# The two-step certificate's analysis, checker and data, and the LrTransfer claim proved from it (its axiom check
+# `Axioms.LrTransferTwoStepCert`, from `Claim.library`). Not a default target: `TensorEngine` does not import it.
 [[lean_lib]]
 name = "TwoStepCert"
-roots = ["TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Quadrature",
+roots = ["TensorEngine.Axioms.LrTransferTwoStepCert",
+         "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Quadrature",
          "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Ledger",
          "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Programs",
          "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Sound",

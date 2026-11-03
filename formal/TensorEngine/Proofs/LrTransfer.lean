@@ -1,5 +1,6 @@
 /- Proofs of the generated claim statements of area LrTransfer (`TensorEngine/Generated/LrTransfer.lean`, generated
-   from `tensor_engine/claims/lr_transfer.py`); the work is in `LearningRateTransfer/`. -/
+   from `tensor_engine/claims/lr_transfer.py`) built by the default library (the TwoStepCert library's claim:
+   `LrTransferTwoStepCert.lean`); the work is in `LearningRateTransfer/`. -/
 import TensorEngine.Generated.LrTransfer
 import TensorEngine.Proofs.LearningRateTransfer.AdaptiveTrain
 import TensorEngine.Proofs.LearningRateTransfer.Crossing
@@ -18,9 +19,6 @@ theorem tanh_one_step_lr_transfer_order_one_identity_holds : tanh_one_step_lr_tr
 
 theorem tanh_lr_transfer_order_one_every_horizon_identity_holds : tanh_lr_transfer_order_one_every_horizon_identity :=
   LearningRateTransfer.Instance.tanh_lr_transfer_order_one_every_horizon
-
-theorem tanh_two_step_order_one_displacement_identity_holds : tanh_two_step_order_one_displacement_identity :=
-  LearningRateTransfer.Instance.tanh_two_step_order_one_displacement_of_bounds
 
 theorem tanh_argmin_set_transfer_identity_holds : tanh_argmin_set_transfer_identity :=
   fun y a b _ _ hab ht => ⟨LearningRateTransfer.tanh_argminSet_nonempty y hab ht,

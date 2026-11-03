@@ -582,7 +582,13 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
         a.write("\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n")
     env = dict(os.environ, TE_ROOTS=f.name, TE_OUT=str(out), TE_AREAS=a.name, TE_MODEL_ENTRY=" ".join(MODEL_EVALUATOR),
                TE_MODEL_ALGEBRA=MODEL_ALGEBRA, TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"))
-    proc = subprocess.run([lake, "env", "lean", str(ROOT / "tools" / "lean_decl_deps.lean")], cwd=FORMAL, env=env,
+    # the claims a non-default library proves are roots too: import its axiom checks (that library must be built)
+    from tensor_engine.claims import CLAIMS, DEFAULT_LIBRARY, axiom_modules
+    others = sorted({c.library for c in CLAIMS.values()} - {DEFAULT_LIBRARY})
+    with tempfile.NamedTemporaryFile("w", suffix=".lean", delete=False, encoding="utf-8", newline="\n") as deps:
+        deps.write("".join(f"import {m}\n" for library in others for m in axiom_modules(library))
+                   + (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8"))
+    proc = subprocess.run([lake, "env", "lean", deps.name], cwd=FORMAL, env=env,
                           capture_output=True, text=True, encoding="utf-8")
     if proc.returncode != 0 or not out.exists() or "missing root" in proc.stderr + proc.stdout:
         raise SystemExit(proc.stdout[-4000:] + proc.stderr[-4000:])
@@ -680,16 +686,18 @@ def is_generated(module: str) -> bool:
 
 
 def file_areas() -> dict[str, str]:
-    """Lean module -> the area it belongs to: Proofs/<A>.lean and Proofs/<A>/**, else the areas whose proof root
-    imports it (transitively, from the proof root; "shared" if several), Rules/** -> "RuleModel", Ops / OpsReal -> "Ops"."""
-    from tensor_engine.claims import AREAS
+    """Lean module -> the area it belongs to: Proofs/<A>.lean and Proofs/<A>/**, else the areas whose proof roots
+    (Proofs/<A>.lean, and Proofs/<A><L>.lean per non-default library L) import it (transitively; "shared" if several),
+    Rules/** -> "RuleModel", Ops / OpsReal -> "Ops"."""
+    from tensor_engine.claims import AREAS, libraries, proof_stem
     imports: dict[str, list[str]] = {}
     for path in (FORMAL / "TensorEngine").rglob("*.lean"):
         module = path.relative_to(FORMAL).with_suffix("").as_posix().replace("/", ".")
         imports[module] = re.findall(r"^import\s+(\S+)", path.read_text(encoding="utf-8"), re.M)
     owner: dict[str, set[str]] = defaultdict(set)
-    for area in AREAS:
-        todo, seen = [f"TensorEngine.Proofs.{area}"], set()
+    stems = {proof_stem(area, library): area for area in AREAS for library in libraries(area)}
+    for stem, area in stems.items():
+        todo, seen = [f"TensorEngine.Proofs.{stem}"], set()
         while todo:
             m = todo.pop()
             if m in seen or m not in imports:
@@ -701,13 +709,13 @@ def file_areas() -> dict[str, str]:
     for module in imports:
         parts = module.split(".")
         if parts[1] in ("Generated", "Axioms") and len(parts) > 2:
-            out[module] = parts[2]
+            out[module] = stems.get(parts[2], parts[2])
         elif parts[1] in ("Ops", "OpsReal"):
             out[module] = "Ops"
         elif parts[1] == "Rules":
             out[module] = "RuleModel"
-        elif parts[1] == "Proofs" and len(parts) > 2 and parts[2] in AREAS:
-            out[module] = parts[2]
+        elif parts[1] == "Proofs" and len(parts) > 2 and parts[2] in stems:
+            out[module] = stems[parts[2]]
         elif parts[1] == "Proofs" and parts[2:] == ["Common"]:
             out[module] = "Common"
         elif len(owner[module]) == 1:
