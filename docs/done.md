@@ -191,7 +191,7 @@
   the finite gradient's participation slope in r against the counted rank's exponent, null-calibrated); slow memory
   is refused for every counted rank; a fixed Muon rank, given or resolved, is polar; `Transform.input_law`, checked by
   `capture.require_input_laws` outside the certificates; `UnitRMS(by="shape")` without a shape-fixed RMS
-  (`full_rank_rms` None) is refused at derivation; tagged Gaussian parts with a finite check of unequal growing sides;
+  (`full_rank_rms` None) does not execute; tagged Gaussian parts with a finite check of unequal growing sides;
   derived-source dims carried in the key.
 - **Tied-head `k_norm` first step explained (2026-10-25).** Pre-asymptotic: an r^0 per-head Stein term through ln_f
   (findings 2026-10-25); the tied TP tests run at virtual 128 (seeds 0-3), where every row agrees. The INIT reading's

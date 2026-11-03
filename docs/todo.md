@@ -262,8 +262,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `parameterize`;
      - `Orthogonal(branch="linear")` (crossover r ~ a^(2K) ≈ 2.4e5, absolute) is validated on the executed map only:
        no dense run reaches it; at fixed K the polar default is a finite-range premise (exact only with
-       K >~ log r / (2 log a)); `UnitRMS(by="shape")` refuses it (executed polar below a^(2K)); no executed-optimizer
-       check that its lr gives a Theta(1) output change on an injected sub-a^-K spectrum; a spectral `Dual` meets the
+       K >~ log r / (2 log a)); `UnitRMS(by="shape")` over it derives but does not execute (executed polar below
+       a^(2K)); no executed-optimizer check that its lr gives a Theta(1) output change on an injected sub-a^-K spectrum; a spectral `Dual` meets the
        same crossover but has no linear branch (it states the polar premise);
    - r^-1/2 fluctuation corrections after init (zero-LLN forward moments keep their CLT term for growing outputs,
      findings 2026-10-25). Open:

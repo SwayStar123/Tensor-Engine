@@ -262,13 +262,8 @@ def test_wrappers_keep_a_weight_relative_step_only_where_its_scale_survives(make
 @pytest.mark.parametrize(("make", "relative"), CASES)
 def test_wrapping_adam_keeps_its_lr_eps_and_structure(make, relative):
     """Over Adam every wrapper keeps every parameter's lr (but a weight-relative one, mu - sigma), eps and update
-    structure: what it forwards is the inner's. A shape-RMS scale needs an inner whose RMS the shape fixes (Adam's
-    does not): refused."""
+    structure: what it forwards is the inner's."""
     wrapped = make(ADAM_FIXED)
-    if isinstance(wrapped, UnitRMS) and wrapped.by == "shape" and ADAM_FIXED.full_rank_rms(1, 1) is None:
-        with pytest.raises(DerivationError, match="not fixed by the shape"):
-            _rules(wrapped)
-        return
     d, rules = _rules(wrapped)
     d_adam, adam = _rules(ADAM_FIXED)
     for name, rule in rules.items():

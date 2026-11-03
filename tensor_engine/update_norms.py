@@ -38,7 +38,6 @@ from .assumptions import ATTAINED_STEP_MAGNITUDE, USES_RANK, Stated, Structure
 from .calculus import (ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, MemoryClass, Momentum, OneUseDirection, Orthogonal,
                        SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map, orthogonal_saturated_branch)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
-from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max, mono_min
 
 BALANCED_FLAT_SPECTRUM = Stated(
@@ -142,13 +141,6 @@ class UnitRMS(Wrapper):
 
     def vectors(self):
         return self.inner.vectors()
-
-    def resolved(self, geometry):
-        inner = self.inner.resolved(geometry)
-        if self.by == "shape" and inner.full_rank_rms(1, 1) is None:
-            raise DerivationError(f"transform {self.name}: the update RMS of {inner} is not fixed by the shape, so "
-                                  "by='shape' has nothing to divide by (use by='actual')")
-        return dataclasses.replace(self, inner=inner)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         u = self._inner_step(g, state, t, betas, eps, weight)

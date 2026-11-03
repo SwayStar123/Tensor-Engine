@@ -285,15 +285,17 @@ def test_linear_branch_entries_do_not_depend_on_the_rank(rho):
 
 def test_linear_branch_refuses_shape_matched_rms():
     """The linear rule's RMS a^K / sqrt(rows cols) is executed only for min(rows, cols) >> a^(2K): below it the
-    executed map is polar, ~sqrt(min(rows, cols)) / a^K away, so `UnitRMS(by="shape")` has nothing to divide by."""
+    executed map is polar, ~sqrt(min(rows, cols)) / a^K away, so `UnitRMS(by="shape")` has nothing to divide by and
+    does not execute (its exponents, read off `full_rank`'s entry under the linear premise, still derive)."""
     g = torch.randn(64, 64, generator=torch.Generator().manual_seed(0), dtype=D)
     executed = orthogonalise(g, eps=0.0).square().mean().sqrt().item()
     assert executed <= HI * Orthogonal().full_rank_rms(64, 64)    # muon_rank_cap (1): polar-sized
     assert executed < GAIN / 64 / 50                    # the linear rule's a^K / sqrt(rows cols) is ~60x it
     assert Orthogonal(branch="linear").full_rank_rms(64, 64) is None
     assert not UnitRMS(Orthogonal(branch="linear")).executable
-    with pytest.raises(DerivationError, match="not fixed by the shape"):        # refused at derivation
-        derive_for(dense_tanh_mlp(), Chain(UnitRMS(Orthogonal(branch="linear"))))
+    with pytest.raises(NotImplementedError, match="no torch execution"):        # refused at execution
+        UnitRMS(Orthogonal(branch="linear")).execute(g, {}, 1, None, 0.0)
+    assert derive_for(dense_tanh_mlp(), Chain(UnitRMS(Orthogonal(branch="linear")))).params
     actual = UnitRMS(Orthogonal(branch="linear"), by="actual").execute(g, {}, 1, None, 0.0)
     assert actual.square().mean().sqrt().item() == pytest.approx(0.2)
     # a counted rank that is fixed at these fans resolves to polar, whose RMS the shape fixes
