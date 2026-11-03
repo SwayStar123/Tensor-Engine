@@ -125,7 +125,10 @@ theorem forward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
   have heq : (forwardPrim op (w :: v :: rest) p ctx).run s
       = (prune <$> ATTEND_MEAN_PLUS_NOISE.exponent [("size", kx), ("weight", w), ("noise", v),
           ("mean", v.add (eff.smul (-1 / 2)))]).run s := by
-    simp [forwardPrim, hk, hkeys, heff, nth, need, Gen.softmaxVisible, Claim.coef, EQUICORRELATED_SUM]
+    by_cases hc : op.outputName ∈ ctx.assumptions.coherentAverages <;>
+      simp [averageCoherence, hc] at heff <;>
+      simp [forwardPrim, hk, hkeys, averageCoherence, hc, heff, nth, need, Gen.softmaxVisible, Claim.coef,
+        EQUICORRELATED_SUM]
   rw [heq] at h
   replace hm : Upper A r qm (v.add (eff.smul (-1 / 2))) := upper_of_val_eq hm (by simp; ring)
   obtain ⟨ts0, h0', rfl⟩ := run_map_ok _ _ _ _ _ h
