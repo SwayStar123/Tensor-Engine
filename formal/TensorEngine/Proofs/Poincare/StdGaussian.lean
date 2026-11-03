@@ -124,7 +124,7 @@ theorem integral_indicator_centered_pow_le_of_lipschitzOnWith {S : Set E} (hS : 
   have hc : |m - a| ≤ c := by
     refine abs_le_of_sq_le_sq ?_ (by positivity)
     rw [← hint, div_pow, Real.sq_sqrt hP.le]
-    exact (sq_integral_le hYν).trans hsq
+    exact (L2.sq_integral_le hYν).trans hsq
   have hpt : ∀ x, (S.indicator (fun x => f x - m) x) ^ (2 * r) ≤ (|F x - a| + c) ^ (2 * r) := by
     intro x
     by_cases hx : x ∈ S

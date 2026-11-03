@@ -483,10 +483,6 @@ lemma ker_eq (θ0 θ : St n) : kerOf θ0 θ - kerOf θ0 θ0 =
   linear_combination (G1b - G1a) / (n : ℝ) + (∑ i, pOf θ0 i * pOf θ i) / n * G3 / n +
     (∑ j, hOf θ0 j * hOf θ0 j) / n * G2 / n + G4 / n
 
-lemma abs_mul_le_mul {a b A B : ℝ} (ha : |a| ≤ A) (hb : |b| ≤ B) : |a * b| ≤ A * B := by
-  rw [abs_mul]
-  exact mul_le_mul ha hb (abs_nonneg _) ((abs_nonneg _).trans ha)
-
 lemma abs_sq_mul_le {a x m : ℝ} (h : |x| ≤ m) : |a ^ 2 * x| ≤ |a ^ 2 * m| := by
   rw [abs_mul, abs_mul, abs_sq]
   exact mul_le_mul_of_nonneg_left (h.trans (le_abs_self m)) (sq_nonneg a)

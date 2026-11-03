@@ -5,7 +5,8 @@ import Mathlib.MeasureTheory.Function.L2Space
 import Mathlib.MeasureTheory.Integral.Prod
 import Mathlib.Probability.Moments.Variance
 import Mathlib.MeasureTheory.Constructions.Pi
-import TensorEngine.Proofs.Programs.Defs
+import TensorEngine.Proofs.GaussPi
+import TensorEngine.Proofs.L2Basics
 
 open MeasureTheory ProbabilityTheory
 
@@ -14,6 +15,7 @@ noncomputable section
 namespace TensorEngine.Poincare
 
 open Programs (stdPi)
+open L2
 
 section L2
 
@@ -23,30 +25,6 @@ variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {f g : Ω → ℝ}
 lemma integral_centered_sq [IsProbabilityMeasure μ] (hf : MemLp f 2 μ) :
     ∫ x, (f x - ∫ y, f y ∂μ) ^ 2 ∂μ = ∫ x, f x ^ 2 ∂μ - (∫ x, f x ∂μ) ^ 2 := by
   simpa using (variance_eq_integral hf.aemeasurable).symm.trans (variance_eq_sub hf)
-
-/-- Jensen for the square: `(E f)² ≤ E f²`. -/
-lemma sq_integral_le [IsProbabilityMeasure μ] (hf : MemLp f 2 μ) :
-    (∫ x, f x ∂μ) ^ 2 ≤ ∫ x, f x ^ 2 ∂μ := by
-  have h := variance_eq_sub hf
-  simp only [Pi.pow_apply] at h
-  linarith [variance_nonneg f μ]
-
-lemma integral_add_sq (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
-    ∫ x, (f x + g x) ^ 2 ∂μ
-      = ∫ x, f x ^ 2 ∂μ + 2 * ∫ x, f x * g x ∂μ + ∫ x, g x ^ 2 ∂μ := by
-  have hfg : Integrable (fun x => f x * g x) μ := hf.integrable_mul hg
-  have h : ∀ x, (f x + g x) ^ 2 = f x ^ 2 + 2 * (f x * g x) + g x ^ 2 := fun x => by ring
-  simp only [h]
-  have i3 : Integrable (fun x => f x ^ 2 + 2 * (f x * g x)) μ :=
-    hf.integrable_sq.add (hfg.const_mul 2)
-  rw [integral_add i3 hg.integrable_sq, integral_add hf.integrable_sq (hfg.const_mul 2),
-    integral_const_mul]
-
-lemma integral_sub_sq (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
-    ∫ x, (f x - g x) ^ 2 ∂μ
-      = ∫ x, f x ^ 2 ∂μ - 2 * ∫ x, f x * g x ∂μ + ∫ x, g x ^ 2 ∂μ := by
-  have := integral_add_sq hf hg.neg
-  simpa [sub_eq_add_neg, integral_neg, mul_neg] using this
 
 /-- Bessel's inequality for two `L²` functions `A`, `B` with `⟨U, A⟩ = ‖A‖²`, `⟨U, B⟩ = ‖B‖²`,
 `⟨A, B⟩ = 0`. -/

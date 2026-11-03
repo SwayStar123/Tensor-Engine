@@ -14,7 +14,7 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FunProp
 import TensorEngine.Proofs.Elementwise
-import TensorEngine.Proofs.Poincare.EfronStein
+import TensorEngine.Proofs.L2Basics
 
 open MeasureTheory ProbabilityTheory
 
@@ -127,7 +127,7 @@ theorem glu_lower {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume :
   simp_rw [e1, e2, e3]
   rw [integral_const_mul, integral_const_mul, integral_const_mul]
   refine ⟨rfl, ?_⟩
-  have hj := Poincare.sq_integral_le hu
+  have hj := L2.sq_integral_le hu
   have hc : 0 ≤ k1 ^ 2 * s1 ^ 2 * (k2 ^ 2 * s2 ^ 2) := by positivity
   nlinarith [mul_le_mul_of_nonneg_left hj hc]
 

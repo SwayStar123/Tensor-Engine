@@ -5,7 +5,7 @@
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.Poincare.EfronStein
+import TensorEngine.Proofs.L2Basics
 
 open MeasureTheory ProbabilityTheory
 
@@ -157,7 +157,7 @@ lemma centred_sum {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume :
     (hsymm : ∫ ω, |A ω + B ω| = ∫ ω, |A ω - B ω|) :
     ∫ ω, (A ω + B ω) ^ 2 = (∫ ω, (A ω) ^ 2) + ∫ ω, (B ω) ^ 2 ∧ ∫ ω, |A ω| ≤ ∫ ω, |A ω + B ω| := by
   constructor
-  · rw [Poincare.integral_add_sq hA hB, hcross]
+  · rw [L2.integral_add_sq hA hB, hcross]
     ring
   · have hab : Integrable (fun ω => |A ω + B ω|) := (hA.add hB).integrable (by norm_num) |>.norm
     have hdiff : Integrable (fun ω => |A ω - B ω|) := (hA.sub hB).integrable (by norm_num) |>.norm

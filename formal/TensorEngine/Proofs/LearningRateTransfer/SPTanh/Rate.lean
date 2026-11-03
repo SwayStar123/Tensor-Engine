@@ -1,9 +1,9 @@
 /- Fixed-T smallest-argmin rate for the executed SP tanh MLP (all groups trained, one shared lr), and the
    absence of a positive learning rate that every measurable argmin selector converges to. -/
-import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Trajectory
+import TensorEngine.Proofs.LearningRateTransfer.MeasurableArgmin
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Events
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Executed
-import TensorEngine.Proofs.LearningRateTransfer.MeasurableArgmin
+import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Trajectory
 
 open MeasureTheory Set Filter Topology Finset
 

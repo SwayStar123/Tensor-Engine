@@ -16,7 +16,8 @@
    quantity is an average over rows of a function of the row and of the scalar χ: no Gaussian conditioning
    and no transposes are needed (the input weights have fixed fan-in d and there is no hidden n × n matrix). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Defs
+import TensorEngine.Ops
+import TensorEngine.Proofs.GaussPi
 
 open MeasureTheory ProbabilityTheory Finset
 

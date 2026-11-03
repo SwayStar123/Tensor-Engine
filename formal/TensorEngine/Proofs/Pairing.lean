@@ -9,7 +9,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Pairing
 import TensorEngine.Proofs.Pairing.Lemmas
-import TensorEngine.Proofs.Poincare.EfronStein
+import TensorEngine.Proofs.L2Basics
 import TensorEngine.Proofs.Updates
 
 open MeasureTheory ProbabilityTheory
@@ -100,7 +100,7 @@ theorem gain_sgd_step_identity_holds : gain_sgd_step_identity := by
       (hind i).comp (φ := fun t : ℝ => t ^ 2) (ψ := fun t : ℝ => (t ^ 2) ^ 2) (by fun_prop) (by fun_prop)
     have hprod := hind'.integral_fun_mul_eq_mul_integral ((hδ i).aestronglyMeasurable.pow 2)
       ((hx2 i).aestronglyMeasurable.pow 2)
-    have hjensen := Poincare.sq_integral_le (hx2 i)
+    have hjensen := L2.sq_integral_le (hx2 i)
     have hD : 0 ≤ ∫ ω, (δ i ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
     have hvv : v ^ 2 ≤ (∫ ω, (x i ω) ^ 2) ^ 2 := pow_le_pow_left₀ hv0 (hv i) 2
     have hdv : d * v ^ 2 ≤ (∫ ω, (δ i ω) ^ 2) * ∫ ω, (x i ω ^ 2) ^ 2 :=

@@ -11,7 +11,7 @@ import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.Poincare.EfronStein
+import TensorEngine.Proofs.L2Basics
 import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
@@ -32,7 +32,7 @@ lemma sqrt_mul_le_half_add {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) : Real.sqrt
 lemma correlated_lower (X Y : Ω → ℝ) (ρ : ℝ) (hX : MemLp X 2) (hY : MemLp Y 2) (hρ : 0 ≤ ρ)
     (hcorr : -(ρ * Real.sqrt ((∫ ω, (X ω) ^ 2) * ∫ ω, (Y ω) ^ 2)) ≤ ∫ ω, X ω * Y ω) :
     (1 - ρ) * ((∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ≤ ∫ ω, (X ω + Y ω) ^ 2 := by
-  rw [Poincare.integral_add_sq hX hY]
+  rw [L2.integral_add_sq hX hY]
   have ha : 0 ≤ ∫ ω, (X ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
   have hb : 0 ≤ ∫ ω, (Y ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
   have hs := sqrt_mul_le_half_add ha hb

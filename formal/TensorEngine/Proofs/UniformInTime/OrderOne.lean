@@ -135,11 +135,11 @@ private lemma signed_activation_alignment (hn : 0 < n) (θ : State n) {s : ℝ} 
     have halign : 0 ≤ (s * b θ i) * (x (θ + s • G θ) i - x θ i) := by
       rw [hx, x]
       by_cases hi : 0 ≤ s * b θ i
-      · exact mul_nonneg hi (sub_nonneg.mpr (tanh_monotone (by
+      · exact mul_nonneg hi (sub_nonneg.mpr (tanh_strictMono.monotone (by
           nlinarith [mul_nonneg (D_interval (u θ i)).1 hi])))
       · apply mul_nonneg_of_nonpos_of_nonpos (not_le.mp hi).le
         apply sub_nonpos.mpr
-        apply tanh_monotone
+        apply tanh_strictMono.monotone
         nlinarith [mul_nonpos_of_nonneg_of_nonpos (D_interval (u θ i)).1 (not_le.mp hi).le]
     have he : b θ i * (x (θ + s • G θ) i - x θ i) / s =
         ((s * b θ i) * (x (θ + s • G θ) i - x θ i)) / s ^ 2 := by

@@ -26,10 +26,6 @@ instance : IsProbabilityMeasure (stdG A) := by
   unfold stdG
   infer_instance
 
-instance (k : ℕ) : IsProbabilityMeasure (stdPi k) := by
-  unfold stdPi
-  infer_instance
-
 instance (M n : ℕ) : IsProbabilityMeasure (matsLaw M n) := by
   unfold matsLaw
   infer_instance

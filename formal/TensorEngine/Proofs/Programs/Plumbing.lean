@@ -7,8 +7,8 @@
      continuous-mapping lemmas (`CvP.comp`, `CvP.comp₂`), sums, and transport along measure-preserving maps: the
      instances I = `ProbRate` of the calculus of `CvI` (`Rate/CvI.lean`). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Limits.Defs
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Rate.CvI
 
 open MeasureTheory ProbabilityTheory Filter Topology

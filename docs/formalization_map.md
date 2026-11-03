@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (21155 of 290018 lines); **claim-count share: 20%** (189 of 923 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 10%** (29574 of 290018 lines).
+- **single-source (claims the engine reads): 7%** (21155 of 289992 lines); **claim-count share: 20%** (189 of 923 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 10%** (29574 of 289992 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 18%; 18% including TP. Generated Lean is not counted in those hand-written shares: 34758 lines, of which 19822 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -69,10 +69,10 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | ops | 62 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 248 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
-| cited | 27604 | 9.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 90062 | 31.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 118667 | 40.9% | none (research) |
-| unreached | 2646 | 0.9% | none (no root uses it) |
+| cited | 27606 | 9.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
+| extra | 90058 | 31.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 118663 | 40.9% | none (research) |
+| unreached | 2626 | 0.9% | none (no root uses it) |
 
 ### Per area
 
@@ -80,15 +80,15 @@ Lines are the lines hand-written declarations span (their doc comments included;
 
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |
 |---|---:|---:|---|---:|---|---:|
-| Programs | 48615 | 1% | research | 0 / 35 | - | 766 (0) |
+| Programs | 48610 | 1% | research | 0 / 35 | - | 766 (0) |
 | Blocks | 25710 | 0% | extra | 0 / 44 | - | 623 (0) |
-| LrTransfer | 20749 | 0% | research | 0 / 9 | - | 153 (0) |
+| LrTransfer | 20745 | 0% | research | 0 / 9 | - | 153 (0) |
 | RuleCheck | 14477 | 90% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11519 | 0% | extra | 0 / 22 | - | 359 (0) |
 | - | 10477 | 0% | research | - | - | 0 (0) |
 | BlockDepthTwo | 8122 | 0% | extra | 0 / 8 | - | 106 (0) |
 | CLT | 7622 | 0% | extra | 0 / 31 | - | 383 (0) |
-| UniformInTime | 6793 | 0% | cited | 0 / 4 | - | 30 (0) |
+| UniformInTime | 6791 | 0% | cited | 0 / 4 | - | 30 (0) |
 | TrainedAttention | 5877 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | AdamBatch | 5458 | 0% | research | 0 / 20 | - | 370 (0) |
 | AdamNet | 4799 | 0% | research | 0 / 11 | - | 107 (0) |
@@ -105,7 +105,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | AttentionHeads | 3596 | 0% | extra | 0 / 10 | - | 181 (0) |
 | AttentionAdam | 3504 | 0% | research | 0 / 11 | - | 145 (0) |
 | AdamSde | 3258 | 88% | rule | 15 / 22 | calculus, filter_transforms | 275 (0) |
-| shared: Vardim, VardimPL | 3219 | 0% | extra | - | - | 0 (0) |
+| shared: Vardim, VardimPL | 3195 | 0% | extra | - | - | 0 (0) |
 | TransformerAdam | 3171 | 0% | research | 0 / 10 | - | 101 (0) |
 | VardimPL | 2918 | 0% | research | 0 / 11 | - | 139 (0) |
 | RuleBundles | 2629 | 34% | extra | 1 / 13 | primitives | 179 (0) |
@@ -116,7 +116,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | NormLimit | 2124 | 0% | research | 0 / 9 | - | 173 (0) |
 | StableDegree | 2031 | 0% | research | 0 / 9 | - | 154 (0) |
 | AttnBall | 1913 | 6% | research | 2 / 24 | primitives | 252 (0) |
-| ProgramsAS | 1892 | 0% | research | 0 / 16 | - | 336 (0) |
+| ProgramsAS | 1889 | 0% | research | 0 / 16 | - | 336 (0) |
 | Solver | 1867 | 0% | extra | 0 / 3 | - | 18965 (18949) |
 | shared: Vardim, VardimPL, VardimUniform | 1791 | 0% | extra | - | - | 0 (0) |
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
@@ -133,9 +133,9 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Positivity | 1112 | 2% | extra | 0 / 19 | - | 272 (0) |
 | StepConstants | 1073 | 98% | rule | 9 / 9 | assumptions, primitives, step_constants | 124 (0) |
 | shared: Attention, AttnBall, Positivity, RuleBundles, RuleCheck, TrainedDeep, TrainedRules, TrainedStack | 1063 | 46% | extra | - | - | 0 (0) |
+| shared: VardimPL, VardimPoincare | 1040 | 0% | extra | - | - | 0 (0) |
 | AdamPositions | 877 | 32% | extra | 0 / 6 | - | 94 (0) |
 | Vardim | 870 | 0% | extra | 0 / 19 | - | 217 (0) |
-| shared: VardimPL, VardimPoincare | 822 | 0% | extra | - | - | 0 (0) |
 | AdamRelu | 789 | 0% | research | 0 / 9 | - | 97 (0) |
 | ErfBridge | 783 | 0% | research | 0 / 6 | - | 50 (0) |
 | Pairing | 779 | 0% | research | 0 / 14 | - | 172 (0) |
@@ -146,8 +146,8 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Gaussian | 523 | 0% | extra | 0 / 4 | - | 58 (0) |
 | Capture | 465 | 98% | rule | 6 / 7 | capture, primitives | 89 (0) |
 | Recurrence | 417 | 100% | rule | 11 / 11 | primitives | 181 (0) |
+| shared: ActLower, AdamBatch, AdamLimit, AdamRelu, Attention, AttnBall, BatchLimit, BlockDepthTwo, Blocks, CLT, Coefficients, DepthRay, Elementwise, LrTransfer, MuonLimit, NetLaw, NonSmooth, NormAdam, NormLimit, Positivity, PreNormLimit, Programs, ProgramsAS, RatesPair, ResidualLimit, Routing, RuleBundles, RuleCheck, ShiftExp, StableDegree, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, TrainingNoAtom, TransformerAdam, UniformInTime, Vardim, VardimPL, VardimUniform | 409 | 78% | rule | - | - | 0 (0) |
 | Lipschitz | 409 | 100% | rule | 4 / 4 | lipschitz, lipschitz_growth | 91 (0) |
-| shared: ActLower, AdamBatch, AdamLimit, AdamRelu, Attention, AttnBall, BatchLimit, BlockDepthTwo, Blocks, CLT, Coefficients, DepthRay, Elementwise, LrTransfer, MuonLimit, NetLaw, NonSmooth, NormAdam, NormLimit, Positivity, PreNormLimit, Programs, RatesPair, ResidualLimit, Routing, RuleBundles, RuleCheck, ShiftExp, StableDegree, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, TrainingNoAtom, TransformerAdam, UniformInTime, Vardim, VardimPL, VardimUniform | 402 | 80% | rule | - | - | 0 (0) |
 | AdamSdeVariants | 382 | 100% | rule | 7 / 7 | filter_transforms | 100 (0) |
 | Dropout | 379 | 36% | research | 2 / 4 | primitives | 79 (0) |
 | shared: AdamNet, Attention, AttentionAdam, AttentionHeads, AttentionLimit, AttnBall, Blocks, CLT, NetLaw, Positivity, RuleBundles, RuleCheck, TrainedDeep, TrainedRules, TrainedStack, TransformerAdam, Vardim, VardimPL | 368 | 58% | rule | - | - | 0 (0) |
@@ -164,7 +164,6 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: BlockDepthTwo, DepthRay, RuleBundles | 262 | 53% | rule | - | - | 0 (0) |
 | shared: Calculus, TrainedRules, UpdateActions | 259 | 100% | rule | - | - | 0 (0) |
 | Updates | 243 | 100% | rule | 5 / 6 | calculus, newton_schulz, rules | 104 (0) |
-| shared: AttnBall, Pairing, Positivity, RuleCheck, VardimPL, VardimPoincare | 239 | 0% | extra | - | - | 0 (0) |
 | Attention | 234 | 78% | rule | 10 / 10 | primitives | 244 (0) |
 | shared: Blocks, Steps, TrainedRules, Vardim | 229 | 0% | extra | - | - | 0 (0) |
 | shared: DepthRay, Steps, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, Vardim, VardimPL, VardimUniform | 192 | 90% | rule | - | - | 0 (0) |
@@ -188,10 +187,12 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | NonSmooth | 28 | 0% | research | 0 / 7 | - | 164 (0) |
 | shared: BlockDepthTwo, DepthRay, LrTransfer, RuleCheck, Universality | 25 | 0% | extra | - | - | 0 (0) |
 | MuonLimit | 23 | 0% | research | 0 / 9 | - | 134 (0) |
+| shared: AttnBall, Pairing, Positivity, RuleCheck, VardimPL, VardimPoincare | 21 | 0% | extra | - | - | 0 (0) |
 | Stability | 15 | 0% | research | 0 / 4 | - | 69 (0) |
 | shared: AttnBall, TrainedAttention | 15 | 60% | rule model | - | - | 0 (0) |
 | Soundness | 10 | 0% | research | 0 / 4 | - | 16 (0) |
 | VardimPoincare | 8 | 0% | research | 0 / 4 | - | 25 (0) |
+| shared: AdamBatch, AdamLimit, AdamNet, AdamPositions, AdamRelu, AdamSdeLimit, AttentionAdam, AttentionHeads, AttentionLimit, AttnBall, BatchLimit, BlockDepthTwo, Blocks, CLT, DepthRay, LrTransfer, MuonBatch, MuonLimit, NetLaw, NoRank, NonSmooth, NormAdam, NormLimit, PositionPairing, PreNormLimit, Programs, ProgramsAS, Rates, RatesGeneral, RatesPair, ResidualLimit, Stability, StableDegree, StepConstants, Steps, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, TrainingNoAtom, TransformerAdam, UniformInTime, Universality, Vardim, VardimPL, VardimPoincare, VardimUniform | 5 | 100% | rule | - | - | 0 (0) |
 
 ### Claims by bridge
 
@@ -217,7 +218,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedAttention | 6 / 13 | 0 / 66 |
 | TrainedStack | 7 / 22 | 0 / 133 |
 
-320 of 2907 theorem roots.
+320 of 2908 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 

@@ -4,6 +4,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Analysis.SpecialFunctions.Artanh
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.OpsReal.Elementwise
@@ -152,6 +153,15 @@ lemma sq_div_le_of {a b D : ℝ} (hD : 0 < D) (h : |b| / D ≤ |a|) : 1 / D ^ 2 
 lemma abs_tanh_facts (z : ℝ) : |Real.tanh z| ≤ |z| ∧ |Real.tanh z| ≤ 1 ∧ |z| / (1 + |z|) ≤ |Real.tanh z| := by
   rw [abs_tanh_eq]
   exact ⟨tanh_le_self (abs_nonneg z), (Real.tanh_lt_one |z|).le, self_div_le_tanh (abs_nonneg z)⟩
+
+lemma tanh_strictMono : StrictMono Real.tanh := fun x y hxy => lt_of_not_ge fun hle => by
+  have h := Real.artanh_le_artanh (Real.neg_one_lt_tanh y) (Real.tanh_lt_one x) hle
+  rw [Real.artanh_tanh, Real.artanh_tanh] at h
+  linarith
+
+lemma abs_mul_le_mul {a b A B : ℝ} (ha : |a| ≤ A) (hb : |b| ≤ B) : |a * b| ≤ A * B := by
+  rw [abs_mul]
+  exact mul_le_mul ha hb (abs_nonneg _) ((abs_nonneg _).trans ha)
 
 lemma abs_silu_facts (z : ℝ) : |Ops.silu z| ≤ |z| ∧ |z| / (1 + Real.exp |z|) ≤ |Ops.silu z| := by
   rw [silu_real, abs_mul, abs_of_pos (Real.sigmoid_pos z)]

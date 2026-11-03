@@ -13,11 +13,6 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
-theorem tanh_strictMono : StrictMono Real.tanh := fun x y hxy => lt_of_not_ge fun hle => by
-  have h := Real.artanh_le_artanh (Real.neg_one_lt_tanh y) (Real.tanh_lt_one x) hle
-  rw [Real.artanh_tanh, Real.artanh_tanh] at h
-  linarith
-
 theorem tanh_one_pos : 0 < Real.tanh 1 := by
   simpa using tanh_strictMono one_pos
 

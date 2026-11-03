@@ -19,7 +19,7 @@ lemma d_neg (x : ℝ) : d (-x) = d x := by
 /-- |d′| ≤ 2 for d′ = −2 tanh · d. -/
 lemma abs_d1_le (x : ℝ) : |-2 * Real.tanh x * d x| ≤ 2 := by
   rw [abs_mul, abs_mul, abs_of_nonneg (d_bounds x).1]
-  have := mul_le_mul ((abs_tanh_facts x).2.1) (d_bounds x).2 (d_bounds x).1 zero_le_one
+  have := mul_le_mul (Real.abs_tanh_lt_one x).le (d_bounds x).2 (d_bounds x).1 zero_le_one
   norm_num
   linarith
 

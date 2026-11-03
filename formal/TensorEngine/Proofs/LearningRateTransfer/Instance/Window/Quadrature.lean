@@ -1,6 +1,5 @@
 import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.ErfBridge.Total
-import TensorEngine.Proofs.LearningRateTransfer.Expansion.Taylor
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Basic
 
 /-! Quadrature inputs of the order-one window certificate: the midpoint rule (`midpoint_rule`), the Gaussian tail
@@ -13,7 +12,6 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window
 
-open Expansion (abs_mul_le_mul)
 
 /-! ### The midpoint rule -/
 
@@ -434,13 +432,13 @@ theorem integrand_regular : IntegrandRegular := by
       ⟨(hGv.mul (continuous_innerV' b s)).neg, fun u => ?_, fun u => ?_⟩,
       ⟨(continuous_d.mul hGv).mul (continuous_innerV' b s), fun u => ?_, fun u => ?_⟩⟩
     · simp [cInt, innerV_neg, mixM_neg, Real.tanh_neg]
-    · exact (abs_mul_le_mul ((abs_tanh_facts u).2.1) (abs_mixM_le _ _)).trans (by norm_num)
+    · exact (abs_mul_le_mul ((Real.abs_tanh_lt_one _).le) (abs_mixM_le _ _)).trans (by norm_num)
     · simp [qInt, innerV_neg, mixG_neg]
     · exact (abs_mixG_le (h0 u) u).trans (by norm_num)
     · simp [dInt, innerV_neg, mixG_neg, d_neg]
     · exact (abs_mul_le_mul (abs_d_le u) (abs_mixG_le (h0 u) u)).trans (by norm_num)
     · simp [cInt', innerV_neg, innerV'_neg, mixMv_neg, Real.tanh_neg]
-    · exact (abs_mul_le_mul (abs_mul_le_mul ((abs_tanh_facts u).2.1) (abs_mixMv_le (h0 u) u)) (hi u)).trans (by norm_num)
+    · exact (abs_mul_le_mul (abs_mul_le_mul ((Real.abs_tanh_lt_one _).le) (abs_mixMv_le (h0 u) u)) (hi u)).trans (by norm_num)
     · simp [qInt', innerV_neg, innerV'_neg, mixGv_neg]
     · unfold qInt'
       rw [abs_neg]
@@ -467,7 +465,7 @@ theorem integrand_regular : IntegrandRegular := by
     · unfold outerInt
       have h1 := abs_mul_le_mul (abs_mul_le_mul hJ (abs_d_le (Real.sqrt p * x)))
         (abs_mixG_le (h0 x) (c / p * (Real.sqrt p * x)))
-      have h2 := abs_mul_le_mul (abs_mul_le_mul hs ((abs_tanh_facts (Real.sqrt p * x)).2.1))
+      have h2 := abs_mul_le_mul (abs_mul_le_mul hs ((Real.abs_tanh_lt_one (Real.sqrt p * x)).le))
         (abs_mixM_le (c / p * (Real.sqrt p * x)) (e + (s * (c + dd)) ^ 2 * d (Real.sqrt p * x) ^ 2))
       refine (abs_add_le _ _).trans ?_
       have e1 : (10 : ℝ) * 1 * (3 / 2) = 15 := by norm_num

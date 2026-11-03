@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Stability.Tail
 
 /-! Exact Gaussian moments for the engine's backward-vector initialization estimate. -/

@@ -4,7 +4,6 @@ import Mathlib.Analysis.Calculus.Deriv.Pi
 import TensorEngine.Proofs.Poincare.Defs
 import TensorEngine.Proofs.Poincare.EfronStein
 import TensorEngine.Proofs.Poincare.Hoeffding
-import TensorEngine.Proofs.Programs.Gauss
 
 open MeasureTheory ProbabilityTheory
 

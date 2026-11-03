@@ -17,13 +17,12 @@ lemma sum_tanh_sq_le_sqrt {n : ℕ} (x : Fin n → ℝ) : ∑ i, Real.tanh (x i)
   (sum_tanh_sq_le x).trans_eq (Real.sq_sqrt (Nat.cast_nonneg n)).symm
 
 lemma abs_d_sub_le (x y : ℝ) : |d x - d y| ≤ |x - y| := by
-  rw [← one_mul |x - y|]
-  refine abs_sub_le_of_deriv (C := 1) hasDerivAt_dtanh (fun z => ?_) x y
-  have h1 := (Real.abs_tanh_lt_one z).le
-  set τ := Real.tanh z
-  rw [abs_neg, abs_le]
-  constructor <;> nlinarith [abs_le.1 h1, mul_nonneg (by linarith [(abs_le.1 h1).1] : (0 : ℝ) ≤ τ + 1)
-    (sq_nonneg (τ - 1 / 2)), mul_nonneg (by linarith [(abs_le.1 h1).2] : (0 : ℝ) ≤ 1 - τ) (sq_nonneg (τ + 1 / 2))]
+  simpa only [one_mul] using abs_sub_le_of_deriv (C := 1) hasDerivAt_dtanh (fun z => by
+    have h1 := (Real.abs_tanh_lt_one z).le
+    set τ := Real.tanh z
+    rw [abs_neg, abs_le]
+    constructor <;> nlinarith [abs_le.1 h1, mul_nonneg (by linarith [(abs_le.1 h1).1] : (0 : ℝ) ≤ τ + 1)
+      (sq_nonneg (τ - 1 / 2)), mul_nonneg (by linarith [(abs_le.1 h1).2] : (0 : ℝ) ≤ 1 - τ) (sq_nonneg (τ + 1 / 2))]) x y
 
 lemma abs_d_sq_sub_le (x y : ℝ) : |d x ^ 2 - d y ^ 2| ≤ 2 * |x - y| := by
   rw [sq_sub_sq, abs_mul]
