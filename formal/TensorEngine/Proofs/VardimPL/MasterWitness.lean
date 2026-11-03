@@ -4,7 +4,6 @@
    (ρ_true / ρ_false) E[f(g)²] > 0, g ~ N(0, 1). -/
 import TensorEngine.Proofs.Gelu.Pointwise
 import TensorEngine.Proofs.VardimPL.Master
-import TensorEngine.Proofs.VardimPL.Witness
 
 open Filter Topology MeasureTheory ProbabilityTheory
 

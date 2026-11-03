@@ -2,7 +2,6 @@
    Y' = Σ_j g'_j X'_j, the expectations of a C² test function with bounded derivatives satisfy
    |E f(Y) - E f(Y')| ≤ (C₂ / 2) Σ_ac |Γ_ac - Γ'_ac| (Γ, Γ' the Gram matrices of the arrays X, X'). The path
    cos θ Y + sin θ Y' has derivative sin θ cos θ Σ_ac (Γ'_ac - Γ_ac) E ∂_a∂_c f (Stein's identity). -/
-import TensorEngine.Proofs.Limits.PseudoLipschitz
 import TensorEngine.Proofs.Programs.Stein
 import TensorEngine.Proofs.Programs.Univ.Layered.Rows
 

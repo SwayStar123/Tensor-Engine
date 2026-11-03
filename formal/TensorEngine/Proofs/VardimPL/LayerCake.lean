@@ -1,7 +1,6 @@
 /- p7c Lemma `adaptive_clipping_closes_moments`, (5.12)-(5.17): `4q`-moments of clipped approximants growing like
    `K^(4qP)` and an `L²` error decaying like `K^(-2a(q+1))` bound the `q`-moment of `y`
    (layer-cake at `K = t^(1/(2a))`). -/
-import Mathlib.MeasureTheory.Integral.Layercake
 import Mathlib.Analysis.SpecialFunctions.Pow.Integral
 import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
 import Mathlib.Probability.Distributions.Uniform

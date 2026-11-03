@@ -7,10 +7,7 @@ from .core import Claim, claim_exports
 from .vardim_recursion import real_ratio_limit
 
 AREA = "VardimPL"
-LEAN_IMPORTS = ("TensorEngine.Proofs.VardimPL.Clip", "TensorEngine.Proofs.VardimPL.LipMoments",
-                "TensorEngine.Proofs.VardimPL.Witness", "TensorEngine.Proofs.VardimPL.LawStability",
-                "TensorEngine.Proofs.VardimPL.Truncation", "TensorEngine.Proofs.VardimPL.Master",
-                "TensorEngine.Proofs.VardimPL.MasterWitness")
+LEAN_IMPORTS = ("TensorEngine.Proofs.VardimPL.MasterWitness",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology")
 _USED = ("Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and "
          "tests; no engine rule consumes it.")

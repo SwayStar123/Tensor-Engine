@@ -2,7 +2,6 @@
    `inpFn b r = σ_(K0+b) φ_(K0+b) (r padded)` pseudo-Lipschitz in r (layeredness). Gives the Gram matrix of X as a row
    average of PL test functions, and the bound Σ_j ‖X_j‖³ ≤ C n^(-1/2) · avg (1 + ‖R_j‖)^e. -/
 import TensorEngine.Proofs.Blocks.PL
-import TensorEngine.Proofs.Limits.PseudoLipschitz
 import TensorEngine.Proofs.Programs.Univ.Layered.Decomp
 import TensorEngine.Proofs.Programs.Univ.Layered.Interp
 

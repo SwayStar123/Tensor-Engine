@@ -4,7 +4,6 @@
 import Mathlib.Analysis.SpecialFunctions.Artanh
 import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.VardimReal.CfcPinv
-import TensorEngine.Proofs.VardimReal.IdentifyLemmas
 import TensorEngine.Proofs.VardimReal.RealRecursionStep
 
 open MeasureTheory ProbabilityTheory

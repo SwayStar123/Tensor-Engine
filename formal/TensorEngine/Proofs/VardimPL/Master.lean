@@ -1,6 +1,5 @@
 /- p7c §9: the real-ratio VarDim master theorem for pseudo-Lipschitz programs and tests. The clipped program is
    Lipschitz, so the Lipschitz master theorem applies; the clipping error is O(1/K) in L¹, closing an ε/3 split. -/
-import TensorEngine.Proofs.Programs.Univ.Markov
 import TensorEngine.Proofs.VardimPL.Truncation
 import TensorEngine.Proofs.VardimReal.Identified
 
