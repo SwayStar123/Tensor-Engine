@@ -13,7 +13,8 @@ h3 only), so the joint law of the others is unchanged, and the Gauss-Hermite gri
 (`claims/vardim_recursion.py`) has one dimension per instruction. Four gates: `swiglu` (G = SiLU(a) b, the Lean one),
 `biased` (G = SiLU(a) (1 + b), a biased value branch), and `geglu` / `geglu_biased` (the same with the exact erf GELU,
 Lean `VardimPL.gegluSpec`); the last gate act(Z_2) Z_2 uses the same activation (Lean `gluSpec act`).
-The Lean gates are odd in b, so Z_2 is symmetric and the Z-dot coefficients of the transposed reuse vanish; the biased gates break the symmetry and exercise them.
+The Lean gates are odd in b, so Z_2 is symmetric and the Z-dot coefficients of the
+transposed reuse vanish; the biased gates break the symmetry and exercise them.
 
 `LimitModel` cannot express this program (see `test_claims_vardim_real.py`: a transposed forward reuse of a weight on
 its own output is not a graph), so the engine is `GaussianMatrix`, whose ratio convention is `rho = n_out / n_in`
