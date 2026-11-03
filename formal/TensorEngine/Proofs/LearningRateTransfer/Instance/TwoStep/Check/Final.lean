@@ -69,12 +69,14 @@ theorem two_step_bounds_of_sound (hS : ChannelSound) (hS2 : Channel2Sound) : Two
   simp only [certGates, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨hB, hK⟩, hlo⟩, hhi⟩, hJ⟩, hout⟩ := h
   have hb := base_sound hS q2Ch_ok beta2Ch_ok alphaCh_ok chiCh_ok hB
-  have hpt (q : ℚ) : (Ival.ofRat q q).Mem (q : ℝ) := Ival.mem_rat q
   refine bounds_of_checks hb hK
-    (check_sound hS hS2 hb lo_col1_ok lo_row_ok lo_col2_ok lo_fin_ok rfl rfl rfl hlo (by simpa using hpt (7 / 5)))
-    (check_sound hS hS2 hb hi_col1_ok hi_row_ok hi_col2_ok hi_fin_ok rfl rfl rfl hhi (by simpa using hpt (7 / 4)))
+    (check_sound hS hS2 hb lo_col1_ok lo_row_ok lo_col2_ok lo_fin_ok rfl rfl rfl hlo
+      (by simpa [sLo] using Ival.mem_rat (7 / 5)))
+    (check_sound hS hS2 hb hi_col1_ok hi_row_ok hi_col2_ok hi_fin_ok rfl rfl rfl hhi
+      (by simpa [sHi] using Ival.mem_rat (7 / 4)))
     (fun s hs => check_sound hS hS2 hb J_col1_ok J_row_ok J_col2_ok J_fin_ok rfl rfl rfl hJ
-      (Ival.mem_ofRat (by exact_mod_cast hs.1) (by exact_mod_cast hs.2))) hout
+      (Ival.mem_ofRat ((by norm_num : ((1250 / 979 : ℚ) : ℝ) = 1250 / 979).trans_le hs.1)
+        (hs.2.trans_eq (by norm_num)))) hout
 
 /-- The two-step certificate's bounds. -/
 theorem two_step_bounds : TwoStepBounds := two_step_bounds_of_sound channelSound channel2Sound
