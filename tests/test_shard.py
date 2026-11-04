@@ -19,25 +19,34 @@ from tests.conftest import (HEAVY, HEAVY_SCOPE, ROOT, SHARED_BUILD, SHARED_BUILD
 
 class Collector:
     def pytest_collection_finish(self, session):
-        self.config = session.config
-        self.items = list(session.items)
+        self.config, self.items = session.config, list(session.items)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def no_addopts():
+    """A user's PYTEST_ADDOPTS (xdist, say) must not reach the nested pytest runs of this module."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv("PYTEST_ADDOPTS", raising=False)
+        yield
+
+
+def real_collection(*args):
+    collector = Collector()
+    assert pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", *args],
+                       plugins=[collector]) == 0
+    return collector
 
 
 @pytest.fixture(scope="module")
-def collect():
+def collect(no_addopts):
     """`collect(*args, shard=(index, count))`: the node ids of a real collection. A selection is collected once; its
     shards apply the conftest's `select_shard` to the collected items under the shard option, as the collection hook
     does. `test_the_shard_option_collects_what_select_shard_selects` runs the real `--shard` command line."""
     collected = {}
-    patch = pytest.MonkeyPatch()
-    patch.delenv("PYTEST_ADDOPTS", raising=False)     # a user's addopts must not start a nested xdist run
 
     def run(*args, shard=None):
         if args not in collected:
-            collector = Collector()
-            assert pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", *args],
-                               plugins=[collector]) == 0
-            collected[args] = collector
+            collected[args] = real_collection(*args)
         collector = collected[args]
         if shard is None:
             return [item.nodeid for item in collector.items]
@@ -46,26 +55,23 @@ def collect():
         select_shard(collector.config, items)
         return [item.nodeid for item in items]
     yield run
-    patch.undo()
-
-
-def sharded_collection(*args, shard):
-    """The nodeids of a collection by the real command line, one process."""
-    collector = Collector()
-    assert pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", *args, "--shard",
-                        "{}/{}".format(*shard)], plugins=[collector]) == 0
-    return [item.nodeid for item in collector.items]
+    collected.clear()
 
 
 def files_of(nodeids):
     return {nodeid.split("::", 1)[0] for nodeid in nodeids}
 
 
-def test_the_shard_option_collects_what_select_shard_selects(collect):
-    assert sharded_collection("-m", "not slow", shard=(2, 3)) == collect("-m", "not slow", shard=(2, 3))
+SELECTIONS = [[], ["-m", "not slow"], ["-k", "limit"]]
 
 
-@pytest.mark.parametrize("count, selection", [(1, []), (3, []), (3, ["-m", "not slow"]), (3, ["-k", "limit"])])
+@pytest.mark.parametrize("selection", SELECTIONS)
+def test_the_shard_option_collects_what_select_shard_selects(collect, selection):
+    real = real_collection(*selection, "--shard", "2/3")
+    assert [item.nodeid for item in real.items] == collect(*selection, shard=(2, 3))
+
+
+@pytest.mark.parametrize("count, selection", [(1, SELECTIONS[0]), *((3, selection) for selection in SELECTIONS)])
 def test_shards_partition_the_collection_into_whole_files(collect, count, selection):
     full = collect(*selection)
     shards = [collect(*selection, shard=(index, count)) for index in range(1, count + 1)]
