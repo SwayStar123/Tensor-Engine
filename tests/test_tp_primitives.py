@@ -17,38 +17,11 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 
 from .cached import cache
-from .tp_checks import limit_vs_finite
+from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite
 from tensor_engine.model_zoo.models import dropout_mlp
 from .tp_models import lerp_offset, shared_kv_attention
 
 pytestmark = pytest.mark.slow
-
-
-def data(batch=2, positions=8, vocab=16, dense=None, seed=0):
-    gen = torch.Generator().manual_seed(seed)
-    tokens = torch.randint(0, vocab, (batch, positions), generator=gen)
-    targets = torch.randint(0, vocab if dense is None else dense, (batch, positions), generator=gen)
-    inputs = None if dense is None else {"x": torch.randn(batch, positions, 16, generator=gen)}
-    return tokens, targets, inputs
-
-
-def assert_matches(cmp, ratio, names=None, at_least=3, issues=(), slack: float = 0.0):
-    """No converged tensor differs from the limit by more than its sampling tolerance (+ ``slack``); enough tensors
-    were compared."""
-    assert len(cmp.errors(ratio, names)) >= at_least, "too few converged tensors compared"
-    assert [(key, round(err, 3), round(tol + slack, 3)) for key, err, tol in cmp.errors(ratio, names)
-            if abs(err) > tol + slack] == []
-    assert [i for i in cmp.issues if not any(s in i for s in issues)] == []
-
-
-def assert_converges(cmp, names=None):
-    """The finite network approaches the limit with the width: the larger width's mean |error| over the tensors
-    converged at both is no larger than the smaller one's (up to the sampling noise of a few entries)."""
-    small, large = cmp.ratios[0], cmp.ratios[-1]
-    both = {key: (a, b) for (key, a, _), (k2, b, _) in zip(cmp.errors(small, names), cmp.errors(large, names)) if key == k2}
-    if both:
-        mean = lambda i: sum(abs(v[i]) for v in both.values()) / len(both)      # noqa: E731
-        assert mean(1) <= mean(0) + 0.03
 
 
 # ----- one primitive per case: the repo's own conformance graphs, at small sizes ---------------------------------------
@@ -993,7 +966,7 @@ VALUE_CHECKED = {
     "keymask": "test_compressed_attention_limit", "pool": "test_compressed_attention_limit",
     "concat": "test_compressed_attention_limit", "stop_gradient": "test_compressed_attention_limit",
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
-    "route": "tests/test_tp_grouped.py", "grouped": "tests/test_tp_grouped.py", "dropout": "test_dropout_limit",
+    "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
     "feature_softmax": "test_feature_softmax_limit",
 }

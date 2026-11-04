@@ -1,26 +1,19 @@
 """The particle-noise test of the Tensor Programs limit (`tp.compare.particle_noise`, `tp.nulltest`): its power on a
-known residue (the dropout logits' fresh-mask noise), its level at the null's boundary and its false alarms."""
+known residue (the dropout logits' fresh-mask noise), its false alarms and the t test's level (its level on the shipped
+path: `test_tp_particle_level`)."""
 from fractions import Fraction
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import parameterize
 from tensor_engine.tp.compare import compare
 
-
-def _dropout_case(seed: int):
-    from tensor_engine.model_zoo.models import dropout_mlp
-    g = dropout_mlp(p=0.2)
-    d = derive_for(g, ADAM)
-    gen = torch.Generator().manual_seed(seed)
-    x = torch.randn(4, 1, 8, generator=gen)
-    return (g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 4}, torch.zeros(4, 1, dtype=torch.long),
-            torch.randint(0, 4, (4, 1), generator=gen), 2), {"x": x}
+from .tp_checks import dropout_case
 
 
 def _dropout_compare(robust: int, seed: int = 0):
-    case, inputs = _dropout_case(seed)
+    case, inputs = dropout_case(seed)
     return compare(*case, base_lr=0.02, virtual=64, sample=256, noise=True, robust=robust, inputs=inputs, seed=seed)
 
 

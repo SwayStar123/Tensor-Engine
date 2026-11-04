@@ -1,11 +1,11 @@
-"""The particle-noise test's level at the null's boundary on the shipped path (`nulltest.particle_dominated` at the
-dropout operating point of `test_tp_particle_noise`)."""
+"""The boundary-level calibration of the particle-noise null on the shipped path (5440 limit runs): a topic of its own,
+apart from the test's power and false alarms (`test_tp_particle_noise`)."""
 import pytest
 import torch
 
 from tensor_engine.tp.program import LimitModel
 
-from .test_tp_particle_noise import _dropout_case
+from .tp_checks import dropout_case
 
 
 @pytest.mark.slow
@@ -22,7 +22,7 @@ def test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row():
     from scipy.stats import binom
     from tensor_engine.tp.compare import FEWER, FEWER_SEEDS, by_tensor
     from tensor_engine.tp.nulltest import ALPHA, particle_dominated
-    case, inputs = _dropout_case(0)
+    case, inputs = dropout_case(0)
     graph, d, rules, opt, base, tokens, targets, steps = case
     seeds, trials, held = 16, 60, 320
     n, m = seeds * trials, FEWER_SEEDS * seeds * trials

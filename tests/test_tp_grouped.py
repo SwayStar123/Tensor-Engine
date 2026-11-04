@@ -4,8 +4,8 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, derive_for
 
-from .test_tp_primitives import assert_converges, assert_matches, data
-from .tp_checks import assert_engine_polar, assert_muon_spectra, flat_failures, limit_vs_finite, record_muon
+from .tp_checks import (assert_converges, assert_engine_polar, assert_matches, assert_muon_spectra, data, flat_failures,
+                        limit_vs_finite, record_muon)
 from .tp_models import grouped_heads
 
 pytestmark = pytest.mark.slow
