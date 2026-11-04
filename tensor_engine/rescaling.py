@@ -210,7 +210,8 @@ def _report(derivation, optimizer, fixed: dict[str, Mono], derived: dict[str, Mo
             ignored: Iterable[str]) -> list[Placement] | NoPlacement:
     """The difference's components along the loss's rescalings, each moving a fixed multiplier, as `Placement`s."""
     graph = derivation.graph
-    coordinates = [op for op in graph.canonical_ops() if (FACTOR, op.output.name) in difference and of(op).output_factor]
+    coordinates = [op for op in graph.canonical_ops()
+                   if (FACTOR, op.output.name) in difference and of(op).output_factor]
     names, constraints, forms, assumed = _sweep(graph, optimizer, coordinates)
     reduced, projected_out = _projected(graph, names, constraints, ignored)
     difference = {key: m for key, m in difference.items() if m != ONE and key not in projected_out}

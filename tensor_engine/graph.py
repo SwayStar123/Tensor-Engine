@@ -494,12 +494,12 @@ class Graph:
     @staticmethod
     def _untracked_position_reductions(inputs: tuple[Tensor, ...]) -> tuple[str, ...]:
         """Growing position reductions upstream of inputs, whose remaining use count is not yet represented."""
-        reductions = [op.output.name for op in Graph._upstream_ops(inputs)
+        reductions = [op.output.name for op in Graph.upstream_ops(inputs)
                       if (count := op.attrs.get("untracked_position_count")) is not None and count.powers]
         return tuple(sorted(reductions))
 
     @staticmethod
-    def _upstream_ops(inputs: tuple[Tensor, ...]):
+    def upstream_ops(inputs: tuple[Tensor, ...]):
         pending = list(inputs)
         seen = set()
         while pending:
@@ -515,7 +515,7 @@ class Graph:
 
     @staticmethod
     def _upstream_trainable_parameters(inputs: tuple[Tensor, ...]) -> tuple[str, ...]:
-        parameters = {op.param.name for op in Graph._upstream_ops(inputs)
+        parameters = {op.param.name for op in Graph.upstream_ops(inputs)
                       if op.param is not None and op.param.trainable}
         return tuple(sorted(parameters))
 
@@ -574,24 +574,25 @@ class Graph:
 
     def canonical_ops(self) -> list[Op]:
         """The ops in a topological order fixed by structure, not insertion: by depth (longest path from the graph's
-        inputs); at equal depth (no op upstream of another) the one whose scale more ops read first: its reach, the
-        ops downstream of it (of every use of its parameter), so a scale read twice is not sacrificed to a sibling read
-        once; then by a post-order walk from the loss, then returned, then unread tensors (by name) through each op's
-        operands in order."""
+        inputs); at equal depth (no op upstream of another) the one whose scale more regime reads need first, then the
+        one read more (`_scale_reads`), so a scale a read would vanish without, or read twice, is not sacrificed to a
+        sibling; then by a post-order walk from the loss, then returned, then unread tensors (by name) through each
+        op's operands in order. Cached until the graph changes."""
+        key = (tuple(map(id, self.ops)), tuple(id(t) for op in self.ops for t in op.inputs),
+               tuple(id(op.param) for op in self.ops), tuple(map(id, (*self.loss_inputs, *self.return_inputs))))
+        cached = getattr(self, "_canonical", None)
+        if cached is not None and cached[0] == key:
+            return list(cached[1])
         depth: dict[int, int] = {}
         for op in self.ops:
             depth[id(op)] = 1 + max((depth[id(t.producer)] for t in op.inputs if t.producer is not None), default=0)
-        bit = {id(op): 1 << i for i, op in enumerate(self.ops)}
-        below = {id(op): 0 for op in self.ops}          # bitmask of the ops downstream of each op
-        for op in reversed(self.ops):
-            for t in op.inputs:
-                if t.producer is not None:
-                    below[id(t.producer)] |= bit[id(op)] | below[id(op)]
-        shared: dict[str, int] = {}
+        reads = self._scale_reads()
+        shared: dict[str, frozenset] = {}
         for op in self.ops:
             if op.param is not None:
-                shared[op.param.name] = shared.get(op.param.name, 0) | below[id(op)]
-        reach = {id(op): (below[id(op)] if op.param is None else shared[op.param.name]).bit_count() for op in self.ops}
+                shared[op.param.name] = shared.get(op.param.name, frozenset()) | reads[id(op.output)]
+        found = {id(op): reads[id(op.output)] if op.param is None else shared[op.param.name] for op in self.ops}
+        count = {key: (sum(regime for *_, regime in found[key]), len(found[key])) for key in found}
         read = {id(t) for op in self.ops for t in op.inputs}
         unread = sorted((op.output for op in self.ops if id(op.output) not in read), key=lambda t: t.name)
         walk: dict[int, int] = {}
@@ -607,7 +608,29 @@ class Graph:
                     continue
                 todo.append((t, True))
                 todo.extend((x, False) for x in reversed(op.inputs))
-        return sorted(self.ops, key=lambda op: (depth[id(op)], -reach[id(op)], walk[id(op)]))
+        ordered = sorted(self.ops, key=lambda op: (depth[id(op)], -count[id(op)][0], -count[id(op)][1], walk[id(op)]))
+        self._canonical = (key, ordered)
+        return list(ordered)
+
+    def _scale_reads(self) -> dict[int, frozenset]:
+        """By tensor id, the reads of its scale, each (op id, operand, is a regime read): the operands of ops that read
+        it against an O(1) reference (`Primitive.regime_reads`) or combine it with another input, and the loss /
+        returned tensors, through every single-input op that only carries it (an identity, multiplier, reshape,
+        homogeneous act, linear map)."""
+        from .primitives import of
+        ends = {id(t) for t in (*self.loss_inputs, *self.return_inputs)}
+        consumers: dict[int, list[tuple[Op, int]]] = {}
+        for op in self.ops:
+            for i, t in enumerate(op.inputs):
+                consumers.setdefault(id(t), []).append((op, i))
+        reads: dict[int, frozenset] = {}
+        for op in reversed(self.ops):
+            found = {(id(op.output), None, False)} if id(op.output) in ends else set()
+            for c, i in consumers.get(id(op.output), ()):
+                regime = any(r.input_index == i for r in of(c).regime_reads(c))
+                found |= reads[id(c.output)] if len(c.inputs) == 1 and not regime else {(id(c), i, regime)}
+            reads[id(op.output)] = frozenset(found)
+        return reads
 
     @property
     def free_scales(self) -> list[Op]:

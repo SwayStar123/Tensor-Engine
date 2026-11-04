@@ -3784,7 +3784,7 @@ def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[st
         if not primitives.of(target).applies_matrix or not rules.init_coherent(target, ctx.assumptions):
             continue
         own: dict[Tensor, Mono] = {}
-        upstream = {id(op) for op in Graph._upstream_ops(target.inputs)}
+        upstream = {id(op) for op in Graph.upstream_ops(target.inputs)}
         for op in (op for op in ops if id(op) in upstream):
             if op.param is target.param:
                 own[op.output] = fwd[op.output]
