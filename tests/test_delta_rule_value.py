@@ -3,9 +3,10 @@
 The read o_t = sum_s beta_s (q_t . Phi(t, s) k_s) v_s is bilinear in (q, v): W_q c, W_v / c is an exact symmetry of
 the loss (`DeltaRule.rescaling`), so the engine's point (q hidden, v init n^-1 / lr n^-3/2 under Adam, against a
 normalised key's Theta(n^(1/2)) trained score) and the exchanged one (v hidden, q small) are one gauge orbit; the
-lexicographic solve picks the point by graph order. An erasing scan needs beta ||k||^2 = O(1) once trained as at init,
-so an unnormalised key gets a normalised key's scale, and reads it Theta(1) (a nondegeneracy desideratum): a key the
-order would shrink until the erasure vanishes keeps it in either projection order.
+lexicographic solve picks the point by the scan's operand order (`Graph.canonical_ops`), not by the order the
+projections run in. An erasing scan needs beta ||k||^2 = O(1) once trained as at init, so an unnormalised key gets a
+normalised key's scale, and reads it Theta(1) (a nondegeneracy desideratum): a key computed deeper than v, which the
+order alone would shrink until the erasure vanishes, keeps it.
 """
 import math
 from dataclasses import replace
@@ -30,12 +31,15 @@ BASE = 64       # widths 64..512 with one sequence of T tokens: n >> tokens, the
 
 
 class Mixer(nn.Module):
-    """Gated DeltaNet's read through the engine's `delta_rule` op; ``order``: the order the projections run in."""
+    """Gated DeltaNet's read through the engine's `delta_rule` op; ``order``: the order the projections run in;
+    ``deep_key``: the key through two projections."""
 
-    def __init__(self, w, erase=True, decay=True, normalize=True, order="qvk"):
+    def __init__(self, w, erase=True, decay=True, normalize=True, order="qvk", deep_key=False):
         super().__init__()
         self.erase, self.normalize, self.order = erase, normalize, order
         self.q, self.k, self.v, self.o = (nn.Linear(w, w, bias=False) for _ in range(4))
+        if deep_key:
+            self.k = nn.Sequential(nn.Linear(w, w, bias=False), nn.Linear(w, w, bias=False))
         self.b = nn.Linear(w, HEADS, bias=False) if erase else None
         self.g = nn.Linear(w, w, bias=False) if decay else None
 
@@ -144,15 +148,13 @@ def test_the_query_value_exchange_is_a_reported_exact_gauge(float64):
     assert torch.allclose(model(tokens), before, rtol=1e-12, atol=1e-14)
 
 
-def test_graph_order_picks_the_point_on_the_orbit(float64):
-    """Running v's projection first swaps q's and v's rules and changes no other: the solve's upstream-first order
-    breaks the tie between the two siblings, along the exchange gauge."""
+def test_the_projection_order_does_not_pick_the_point_on_the_orbit():
+    """Running v's projection first changes no rule: the solve's order is structural (q is the scan's first operand)
+    and breaks the tie between the two siblings, along the exchange gauge."""
     _, _, _, query_first = derived()
     _, _, _, value_first = derived(order="vqk")
-    swap = {Q: VALUE, VALUE: Q}
     for name, rule in query_first.items():
-        other = value_first[swap.get(name, name)]
-        assert [getattr(rule, f) for f in FIELDS] == [getattr(other, f) for f in FIELDS], name
+        assert [getattr(rule, f) for f in FIELDS] == [getattr(value_first[name], f) for f in FIELDS], name
     assert query_first[VALUE].init_std != query_first[Q].init_std
 
 
@@ -191,10 +193,10 @@ def test_a_hidden_value_rule_is_detected_and_the_exchanged_point_is_not(gated, f
 
 
 def test_an_unnormalised_erasing_key_is_kept_a_contraction_once_trained(float64):
-    """Erasure with an unnormalised key projected first (it takes the largest scale the contraction allows): the
-    derived key change keeps beta ||k + dk||^2 = O(1) (entries n^-1/2, as at init), measured within the band; the key
-    at q's (hidden) lr moves like n^0 and is detected."""
-    build, traced, d, rules = derived(normalize=False, order="kqv")
+    """Erasure with an unnormalised key, projected in either order (the scan reads k before v, so k takes the largest
+    scale the contraction allows): the derived key change keeps beta ||k + dk||^2 = O(1) (entries n^-1/2, as at init),
+    measured within the band; the key at q's (hidden) lr moves like n^0 and is detected."""
+    build, traced, d, rules = derived(normalize=False, order="qvk")
     result = measured(build, traced, d, rules)
     assert within(result, ("delta", K)), result["delta", K]
     fast = measured(build, traced, d, with_rule(rules, K, Q, "lr"))
@@ -202,36 +204,43 @@ def test_an_unnormalised_erasing_key_is_kept_a_contraction_once_trained(float64)
 
 
 def _without_desiderata(traced):
-    """The pure order's rules: the projection order's point before the erasure's reads are enforced."""
+    """The order's point alone, before the erasure's reads are enforced."""
     d = derive_for(traced.graph, ADAM, Assumptions(desiderata=()))
     return d, parameterize(d, ADAM)
 
 
-def test_an_unnormalised_erasing_key_keeps_its_erasure_in_either_order(float64):
-    """An unnormalised erasing key projected after q and v or before them: the erasure's reads (key length, write
-    strength) are nondegeneracy desiderata, so both orders derive the same rules, every read of the scan Theta(1)
-    and nothing reported. The pure order (no desiderata) shrinks the later key until beta ||k||^2 vanishes."""
-    _, late_traced, late, late_rules = derived(normalize=False, order="qvk")
-    _, _, early, early_rules = derived(normalize=False, order="kqv")
-    for d in (late, early):
-        assert not d.issues, d.issues
-        assert all(ray is None for read, ray in d.regimes().items() if read.kind == "delta_rule")
-    assert not [f for f in lint(late_traced, ADAM) if f.kind in ("vanishing", "conflict")]
-    for name, rule in late_rules.items():
-        assert [getattr(rule, f) for f in FIELDS] == [getattr(early_rules[name], f) for f in FIELDS], name
-    pure, _ = _without_desiderata(late_traced)
+DEEP_K = "mixer.k.1.weight"
+
+
+def test_a_deeper_unnormalised_erasing_key_keeps_its_erasure(float64):
+    """An unnormalised erasing key through two projections: the order alone shrinks it until beta ||k||^2 vanishes,
+    but the erasure's reads (key length, write strength) are nondegeneracy desiderata, so the derived rules keep every
+    read of the scan Theta(1), with nothing reported, and the key's last projection takes a one-projection key's rule
+    (in either run order) as every shared parameter does."""
+    _, traced, deep, deep_rules = derived(normalize=False, deep_key=True)
+    pure, _ = _without_desiderata(traced)
     assert any(read.what == "key length" and ray is not None for read, ray in pure.regimes().items())
+    assert not [f for f in lint(traced, ADAM) if f.kind in ("vanishing", "conflict")]
+    for order in ("qvk", "kqv"):
+        _, traced, d, rules = derived(normalize=False, order=order)
+        for derivation in (deep, d):
+            assert not derivation.issues, derivation.issues
+            assert all(ray is None for read, ray in derivation.regimes().items() if read.kind == "delta_rule")
+        assert not [f for f in lint(traced, ADAM) if f.kind in ("vanishing", "conflict")]
+        for name, rule in rules.items():
+            other = deep_rules[DEEP_K if name == K else name]
+            assert [getattr(rule, f) for f in FIELDS] == [getattr(other, f) for f in FIELDS], name
 
 
-def test_a_late_unnormalised_erasing_key_measures_its_derived_slopes(float64):
-    """Order q, v, k: the key's forward and change and the mixer output's measured within the band; under the pure
-    order's rules (the key shrunk) the key's forward and change leave it."""
-    build, traced, d, rules = derived(normalize=False, order="qvk")
-    keys = (("forward", K), ("delta", K), ("forward", OUT), ("delta", OUT))
+def test_a_deeper_unnormalised_erasing_key_measures_its_derived_slopes(float64):
+    """The two-projection key's forward and change and the mixer output's measured within the band; under the order's
+    rules alone (the key shrunk) the key's forward and change leave it."""
+    build, traced, d, rules = derived(normalize=False, deep_key=True)
+    keys = (("forward", DEEP_K), ("delta", DEEP_K), ("forward", OUT), ("delta", OUT))
     result = measured(build, traced, d, rules)
     for key in keys:
         assert within(result, key), (key, result[key])
     _, pure = _without_desiderata(traced)
-    shrunk = measured(build, traced, d, {**rules, K: pure[K], VALUE: pure[VALUE]})
+    shrunk = measured(build, traced, d, {**rules, **{name: pure[name] for name in ("mixer.k.0.weight", DEEP_K, VALUE)}})
     for key in keys[:2]:
         assert not within(shrunk, key), (key, shrunk[key])
