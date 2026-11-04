@@ -140,10 +140,10 @@ traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 checks = validate.module_conformance(
     MLP, example, traced, derivation, rules, ADAM,
-    ratios=(4, 8, 16), seeds=8, device="cpu",
+    ratios=(4, 8, 16), seeds=40, device="cpu",
 )
-failures = [check for axis_checks in checks.values() for check in axis_checks if check.exceeds(0.4)]
-assert not failures, "\n".join(map(str, failures))
+failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, validate.SMALL_SIZES)]
+assert not failures, "\n".join(failures)
 ```
 
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded

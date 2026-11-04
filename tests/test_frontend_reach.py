@@ -775,20 +775,47 @@ class _GroupedStack(nn.Module):
         return self.out(self.mix(F.silu(self.norm(self.conv(image)))).mean((2, 3)))
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("affine", [False, True])
-def test_group_norm_coefficients_conform_across_widths(affine):
+# Finite-size allowance (`validate.off`): widths 32-128 through a 3x3 conv, a group norm and a pooled head, the pooled
+# map's subleading terms; and the seeds giving every check k se within it (`validate.off`'s power rule)
+GROUP_NORM_SIZES, GROUP_NORM_SEEDS = 0.15, 48
+
+
+def _group_norm_checks(affine, seeds, edit=lambda rules: rules):
     from tensor_engine import ADAM, derive, parameterize, validate
     build = lambda width: _GroupedStack(width, affine)  # noqa: E731
     example = lambda m: (torch.randn(4, 3, 4, 4),)  # noqa: E731
     traced = trace(build, example, (8, 16), {"image": "BCHW"})
     derivation = derive(traced.graph)
-    checks = validate.module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                         ratios=(4, 8, 16), seeds=8, device="cpu")
+    return validate.module_conformance(build, example, traced, derivation, edit(parameterize(derivation, ADAM)), ADAM,
+                                       ratios=(4, 8, 16), seeds=seeds, device="cpu")
+
+
+@pytest.mark.slow
+def test_the_group_norm_gate_fires_on_a_mutated_init():
+    """The mixing conv's init raised by n^1/2: its forward scale leaves the engine's exponent."""
+    from dataclasses import replace
+
+    from tensor_engine import validate
+
+    def mutate(rules):
+        rule = rules["mix.weight"]
+        rules["mix.weight"] = replace(rule, init_std=rule.init_std + Mono.of(width=Fraction(1, 2)))
+        return rules
+
+    checks = _group_norm_checks(False, 8, mutate)
+    failing = [f for f in validate.off(checks["width"], GROUP_NORM_SIZES) if f.startswith("forward mix.weight ")]
+    assert failing and "underpowered" not in failing[0]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("affine", [False, True])
+def test_group_norm_coefficients_conform_across_widths(affine):
+    from tensor_engine import validate
+    checks = _group_norm_checks(affine, GROUP_NORM_SEEDS)
     norm = "norm.weight" if affine else "norm"
     assert {(check.quantity, check.name) for check in checks["width"]} >= {
         ("forward", norm), ("grad", norm), ("delta", norm), ("forward", "mix.weight")}
-    failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, 0.15)]
+    failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, GROUP_NORM_SIZES)]
     assert not failures, "\n".join(map(str, failures))
 
 

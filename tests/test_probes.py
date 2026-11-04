@@ -2,9 +2,11 @@ import math
 
 import pytest
 import torch
+from scipy import stats
 from torch import nn
 
 from tensor_engine.torch_optim import DEFAULT_EPS
+from tensor_engine.validate import ERROR_RATE
 from tensor_engine.assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
 from tensor_engine.calculus import Elementwise, Identity, transform_named
 from tensor_engine.probes import (
@@ -20,6 +22,11 @@ from tensor_engine.probes import (
     soap_rotated_spread,
 )
 from tensor_engine.torch_optim import EngineOptimizer
+
+
+def _z(comparisons: int) -> float:
+    """The Gaussian two-sided quantile at ERROR_RATE split over ``comparisons`` (one run's family-wise rate)."""
+    return float(stats.norm.isf(ERROR_RATE / (2 * comparisons)))
 
 
 def _mccandlish(gradients, diagonal, b=1):
@@ -72,13 +79,14 @@ def test_noise_scale_gaussian_known_covariance():
     model = nn.Linear(64, 1, bias=False).double()
     parameter = model.weight
     mean = torch.ones_like(parameter)
-    # tr(Sigma)/|G|^2 = 64/64 = 1.  Eighty independent microbatches
-    # give an estimator standard deviation of about 0.16 here.
+    # tr(Sigma)/|G|^2 = 64/64 = 1, |G|^2 = 64; each within z of its reported (jackknife) standard deviation, which
+    # `test_reported_variance_matches_the_estimators_spread` calibrates
     gradients = [{parameter: mean + torch.randn_like(mean)} for _ in range(80)]
     estimate = gradient_noise_scale(model, gradients)["all"]
-    assert estimate.noise_scale == pytest.approx(1.0, abs=0.32)
-    assert estimate.signal == pytest.approx(64.0, rel=0.08)
-    assert estimate.variance >= 0
+    z = _z(2)
+    assert abs(estimate.noise_scale - 1.0) < z * math.sqrt(estimate.variance)
+    assert abs(estimate.signal - 64.0) < z * math.sqrt(estimate.signal_variance)
+    assert estimate.variance > 0
 
 
 def test_reported_variance_matches_the_estimators_spread():
@@ -88,9 +96,30 @@ def test_reported_variance_matches_the_estimators_spread():
     mean = torch.ones_like(parameter)
     estimates = [gradient_noise_scale(model, [{parameter: mean + torch.randn_like(mean)} for _ in range(40)])["all"]
                  for _ in range(60)]
-    spread = torch.tensor([e.noise_scale for e in estimates], dtype=torch.float64).std()
-    reported = math.sqrt(sum(e.variance for e in estimates) / len(estimates))
-    assert 0.6 < reported / float(spread) < 1.6
+    _assert_variance_reported_matches_spread([e.noise_scale for e in estimates], [e.variance for e in estimates])
+
+
+def _assert_variance_reported_matches_spread(values, variances):
+    """The root mean reported variance within z standard errors of the replicates' standard deviation, relative errors
+    sqrt((kurtosis - 1) / (4 R)) for the spread of R replicates and sd(v) / (2 mean(v) sqrt(R)) for the reported root
+    mean variance, independent."""
+    x, v = torch.tensor(values, dtype=torch.float64), torch.tensor(variances, dtype=torch.float64)
+    count = len(x)
+    kurtosis = float(((x - x.mean()) ** 4).mean() / x.var(unbiased=False) ** 2)
+    spread_error = math.sqrt((kurtosis - 1) / (4 * count))
+    reported_error = float(v.std() / (2 * v.mean() * math.sqrt(count)))
+    reported = math.sqrt(float(v.mean()))
+    assert abs(reported / float(x.std()) - 1) < _z(1) * math.hypot(spread_error, reported_error)
+
+
+def test_the_variance_calibration_fires_on_a_misreported_variance():
+    """The same replicates with every reported variance doubled (a root-2 error in sd) fail the calibration."""
+    generator = torch.Generator().manual_seed(0)
+    values = torch.randn(60, generator=generator, dtype=torch.float64)
+    variances = torch.ones(60, dtype=torch.float64) + 0.05 * torch.randn(60, generator=generator, dtype=torch.float64)
+    _assert_variance_reported_matches_spread(values.tolist(), variances.tolist())
+    with pytest.raises(AssertionError):
+        _assert_variance_reported_matches_spread(values.tolist(), (2 * variances).tolist())
 
 
 def test_adam_metric_uses_second_moment_state():
@@ -323,15 +352,19 @@ def test_sign_transform_states_gaussian_coherence_assumption_at_first_update():
     assert Elementwise().assumptions_for(1) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
 
 
+STATES, WIDTHS, MIX = 512, 3, 0.1
+RESOLUTION = 0.35       # the relative error the incoherent response's band must resolve (its 1 / width, against 0.2)
+
+
 @pytest.mark.parametrize("width", [64, 256, 1024])
 def test_optimizer_response_detects_nonlinear_rademacher_incoherence(width):
     generator = torch.Generator().manual_seed(width)
     states = []
-    for _ in range(128):
+    for _ in range(STATES):
         draws = torch.randint(0, 2, (4, width), generator=generator).double().mul_(2).sub_(1)
         a, r, b, c = draws
-        values = torch.stack((a, (r + 0.1 * b) / math.sqrt(1.01),
-                              (r + 0.1 * c) / math.sqrt(1.01)))
+        values = torch.stack((a, (r + MIX * b) / math.sqrt(1 + MIX ** 2),
+                              (r + MIX * c) / math.sqrt(1 + MIX ** 2)))
         signals = torch.ones(3, 1, dtype=torch.float64)
         gradient = signals.T @ values
         assert torch.equal(gradient.sign().squeeze(), r)
@@ -342,9 +375,24 @@ def test_optimizer_response_detects_nonlinear_rademacher_incoherence(width):
         gradient = signals.T @ values
         gamma = (tested * gradient).mean()
         overlaps.append(gamma.square() / (tested.square().mean() * gradient.square().mean()))
-    covariance_prediction = torch.stack(overlaps).mean()
-    assert covariance_prediction == pytest.approx(0.2, abs=0.08)
-    assert response == pytest.approx(1 / width, rel=0.35)
+    overlaps = torch.stack(overlaps)
+    covariance_prediction = overlaps.mean()
+    # the gradient sums three unit rows, two of them r-correlated with mixing MIX; the tested row a is independent of it,
+    # so the overlap is a's mean square over the gradient's
+    gradient_ms = 1 + (4 + 2 * MIX ** 2) / (1 + MIX ** 2)
+    # allowance: the ratio's second-order bias, a's overlap with the gradient having variance (gradient_ms - 1) / width
+    finite_width = (gradient_ms - 1) / width / gradient_ms
+    band = _z(2 * WIDTHS) * overlaps.std() / math.sqrt(STATES)
+    assert abs(covariance_prediction - 1 / gradient_ms) < finite_width + band
+    # the response is the mean over states of each state's response: its standard error from their spread
+    each = torch.tensor([float(optimizer_response_fraction([state], Elementwise(), betas=(0.0, 0.0), eps=0.0))
+                         for state in states], dtype=torch.float64)
+    response_band = _z(2 * WIDTHS) * float(each.std()) / math.sqrt(STATES)
+    assert response_band < RESOLUTION / width, (response_band, width)
+    assert abs(response - 1 / width) < response_band
+    # the gate fires on a linear update, whose response is the covariance prediction
+    coherent = optimizer_response_fraction(states, Identity(), betas=(0.0, 0.0), eps=0.0)
+    assert abs(coherent - 1 / width) > response_band
     assert response / covariance_prediction < 8 / width
 
 
