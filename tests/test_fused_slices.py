@@ -19,7 +19,6 @@ from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for
 from tensor_engine import parts, solve
 from tensor_engine.assumptions import Assumptions, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Orthogonal, RowBlocks
-from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.geometry import ROW_SPHERE_RAW, SPHERE
@@ -476,9 +475,66 @@ def test_unit_row_muon_over_unequal_slices_is_bracketed():
     assert f"by its rule times {ratios[0]} to 1" in issue and f"by its rule times {ratios[1]} to 1" in issue
 
 
-def test_an_envelope_slice_gradient_is_refused():
-    with pytest.raises(DerivationError, match="envelope"):
-        parts._axiswise(max, ONE, Mono.of(width=1).max(Mono.of(depth=1)))
+def tied_halves():
+    """q and k: disjoint row halves of a depth-tied projection of the normalised stream (`test_lineage`'s CLT case):
+    the slices' gradients are max(1, L n^-1) and L, an envelope below a monomial on every ray."""
+    from fractions import Fraction
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, d2 = g.dim("vocab"), g.dim("d", width=1), g.dim("d2", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    hn = g.norm(h, "ln", gain=False)
+    p = g.linear(hn, d2, "W_p")
+    q = g.slice(p, (d,), "q", select={0: (Fraction(0), Fraction(1, 2))})
+    k = g.slice(p, (d,), "k", select={0: (Fraction(1, 2), Fraction(1))})
+    g.contract(g.add(q, hn, "qq"), k, (d,), "scores")
+    g.loss(g.linear(g.norm(g.residual(h, g.act(q, "tanh", name="w"), "res"), "ln_f"), vocab, "head"))
+    g.loss(g.softmax(g.tensors["scores"], "probs"))
+    g.tie_depth("W_p")
+    return g
+
+
+ENVELOPE, DEPTH = Mono().max(Mono.of(depth=1, width=-1)), Mono.of(depth=1)
+
+
+def tied_gradients(d, optimizer):
+    (blocks,) = [b for p, b in parts._slice_gradients(d, optimizer, parts.slices_of(d.graph), {"W_p"}) if p == "W_p"]
+    return {reader: g for reader, (g, _) in blocks.items()}
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=lambda o: o.name)
+def test_envelope_slice_gradients_ordered_on_every_ray_are_read_exactly(optimizer):
+    """An envelope's order on every ray is exact: Adam's eps sits at the smaller (an envelope) and both slices move
+    at the rule; SGD moves q by its gradient ratio (q - k, an envelope); Muon reports its bracket. The derivation
+    stands either way."""
+    d = derive_for(tied_halves(), optimizer)
+    assert tied_gradients(d, optimizer) == {"q": ENVELOPE, "k": DEPTH}
+    steps = parts.row_block_steps(d, optimizer)
+    if optimizer is ADAM:
+        assert (steps.shifts, steps.eps_gradients, steps.issues) == ({}, {"W_p": ENVELOPE}, [])
+        transform = optimizer.transform_for(d.params["W_p"].param, d.params["W_p"].geometry)
+        rule = parameterize(d, optimizer)["W_p"]
+        assert rule.eps == transform.eps(rule.multiplier + ENVELOPE, ONE, ONE)
+    elif optimizer is SGD:
+        assert steps.issues == [] and steps.shifts == {"W_p": {"q": ENVELOPE - DEPTH, "k": ONE}}
+    else:
+        (issue,) = steps.issues
+        assert f"q moves by its rule times {ENVELOPE - DEPTH} to 1" in issue
+
+
+def test_envelope_slice_gradients_not_ordered_are_reported_for_that_parameter(monkeypatch):
+    """Two envelopes neither below the other on every ray: the share is not derived, an issue on that parameter."""
+    d = derive_for(tied_halves(), SGD)
+    crossed = {"q": (Mono.of(width=2).max(Mono.of(depth=1)), Mono.of(width=1)),
+               "k": (Mono.of(width=1).max(Mono.of(depth=2)), Mono.of(width=1))}
+    monkeypatch.setattr(parts, "_slice_gradients", lambda *args: [("W_p", crossed)])
+    (issue,) = parts.row_block_steps(d, SGD).issues
+    assert issue.params == ("W_p",) and "not ordered on every ray" in issue
+
+
+def test_axiswise_reads_plain_exponents_only():
+    with pytest.raises(TypeError, match="envelopes"):
+        parts._axiswise(max, ONE, ENVELOPE)
 
 
 def test_a_shared_slices_unchecked_step_is_in_its_rule():
