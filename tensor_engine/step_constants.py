@@ -1011,7 +1011,7 @@ class StepConstants:
     validation_probe: bool = False
     theory: StepConstants | None = field(default=None, repr=False)
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
-    betas: tuple[float, float] = ()              # the betas the first steps were rendered at
+    betas: tuple[float, float] = field(kw_only=True)        # the betas the first steps were rendered at
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
 
@@ -1041,7 +1041,8 @@ class StepConstants:
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
         ratios = (FIRST_STEP_COHERENCE_RATIOS,) if any(p.ratio_closure for p in self.params.values()) else ()
-        betas = Stated("first-step betas", f"first steps rendered at betas={self.betas}; a momentum filter's first step reads them")
+        betas = Stated("first-step betas",
+                       f"first steps rendered at betas={self.betas}; a momentum filter's first step reads them")
         return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas,)
 
     @property
@@ -1102,8 +1103,8 @@ class StepConstants:
         return {g: gains[reference] / gains[g] for g in gains}
 
 
-def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int = 1, seq_len: int = 1, data: DataLaw | None = None,
-                   probe: SpectralProbe | None = None, base_lr: float = 1.0,
+def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int = 1, seq_len: int = 1,
+                   data: DataLaw | None = None, probe: SpectralProbe | None = None, base_lr: float = 1.0,
                    input_stats: Mapping[str, Stat] | None = None) -> StepConstants:
     """The first step of a `GraphModel`'s parameters under an engine optimizer descriptor, composed from the
     primitives' and transforms' rules (module docstring). ``betas``: the group betas the first steps are read at (a momentum
@@ -1259,7 +1260,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                                        data=data, base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
                          probe is not None, theory, overridden_inputs=frozenset(input_stats),
-                         init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated), betas=tuple(betas))
+                         init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
+                         betas=tuple(betas))
 
 
 def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_probs: Sequence[float] | None = None,
