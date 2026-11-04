@@ -1953,15 +1953,19 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
-            from .parts import check, row_block_steps      # (imports solve) slices, each held to maximality
-            steps = None if optimizer is None else row_block_steps(derivation, optimizer)
-            below, unchecked = check(derivation, steps and steps.shifts)
-            derivation.issues.extend(below + (steps.issues if steps else []))
-            derivation.stated += unchecked + (steps.stated if steps else ())
-            for name, gradient in (steps.eps_gradients if steps else {}).items():
+            from .parts import RowBlockSteps, check, row_block_steps, slices_of    # (imports solve) slices
+            slices = slices_of(graph)
+            steps = (RowBlockSteps({}, {}, [], ()) if optimizer is None
+                     else row_block_steps(derivation, optimizer, slices))
+            below, unchecked = check(derivation, slices, steps.shifts)
+            derivation.issues.extend(below + steps.issues)
+            derivation.stated += unchecked + steps.stated
+            for name, gradient in steps.eps_gradients.items():
                 derivation.params[name].eps_gradient = gradient
         _report_balls(graph, derivation)
         derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
+        for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         held, by_param = _held_stated(graph, derivation)
         derivation.stated = tuple(dict.fromkeys(
             derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))

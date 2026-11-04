@@ -6,15 +6,15 @@ from __future__ import annotations
 
 import copy
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from . import solve
 from .assumptions import Assumptions, GradientScale, NotDerived, NotMaximal, Stated
 from .calculus import ManifoldPer, RowBlocks
+from .errors import DerivationError
 from .exponents import ONE, Mono
 from .graph import Graph, Op, Tensor
-from .param_geometry import param_geometry
 from .primitives import of
 from .provenance import init_provenance
 
@@ -32,21 +32,36 @@ class Sliced:
     reason: str | None = None   # why it cannot be split (None: it can)
 
 
-def check(d, shifts: dict[str, dict[str, Mono]] | None = None) -> tuple[list[NotMaximal | NotDerived],
-                                                                          tuple[Stated, ...]]:
+@dataclass(frozen=True)
+class Slices:
+    """A graph's sliced parameters (`sliced`) and the split graph of the splittable ones (`split`; None: none)."""
+    found: list[Sliced]
+    graph: Graph | None = None
+    parts: dict[str, Part] = field(default_factory=dict)
+    copies: dict[str, list[str]] = field(default_factory=dict)
+
+
+def slices_of(graph: Graph) -> Slices:
+    found = sliced(graph)
+    splittable = [s for s in found if s.reason is None]
+    return Slices(found, *split(graph, splittable)) if splittable else Slices(found)
+
+
+def check(d, slices: Slices | None = None, shifts: dict[str, dict[str, Mono]] | None = None
+          ) -> tuple[list[NotMaximal | NotDerived], tuple[Stated, ...]]:
     """The issues of ``d``'s slices below their own maximum and the statement of the sliced parameters not checked.
     Unchecked is stated, not an issue: the rule stays maximal for its binding slice, only the others' bounds are
     unverified. ``shifts``: per parameter, each slice's update over its rule (`row_block_steps`; none: the rule)."""
     shifts = shifts or {}
-    found = sliced(d.graph)
-    unchecked = [s for s in found if s.reason is not None]
+    slices = slices or slices_of(d.graph)
+    unchecked = [s for s in slices.found if s.reason is not None]
     stated = (Stated("slice maximality unchecked", "Each row slice of " + "; ".join(
         f"{s.param} ({s.reason})" for s in unchecked) + " is read as maximal under the parameter's one rule; "
         "only its binding slice is known to be."),) if unchecked else ()
     try:
-        below = below_maximum(d, found, shifts)
+        below = below_maximum(d, slices.found, shifts, slices)
     except solve.Infeasible as error:
-        names = tuple(dict.fromkeys(s.param for s in found if s.reason is None))
+        names = tuple(dict.fromkeys(s.param for s in slices.found if s.reason is None))
         return [NotDerived(f"maximality check failed for the slices of {', '.join(names)}: {error}", names)], stated
     by_param: dict[str, list[str]] = {}
     for (part, kind, axis), (at, alone) in below.items():
@@ -80,31 +95,35 @@ class RowBlockSteps:
     eps_gradients: dict[str, Mono]        # parameter -> the gradient its damping is sized at, where not its own
     issues: list[NotDerived]              # the steps not derived, or moving a slice above its rule
     stated: tuple[Stated, ...]
+    param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)   # the statements each rests on
 
 
-def row_block_steps(d, optimizer) -> RowBlockSteps:
+def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps:
     """Each trained sliced parameter's one step over its row slices, from its transform's `RowBlocks` at the slices'
     own gradients (``d``'s point on the split graph). A damped own-row step's eps is a coefficient the engine owns: it
     tracks the quantity it is added to entry by entry, so it is sized at the smallest slice's gradient (axis by axis)
     and damps none; a slice moves off its rule only where no eps fixes it (SGD's step is its gradient)."""
-    geometry = param_geometry(d.graph)
-    trained = [s for s in sliced(d.graph) if d.params[s.param].mu is not None]
-    coupled = [s for s in trained if not _scale_free(optimizer, d.graph.params[s.param], geometry[s.param])]
+    slices = slices or slices_of(d.graph)
+    trained = [s for s in slices.found if d.params[s.param].mu is not None]
+    steps_of = {s.param: optimizer.transform_for(d.params[s.param].param, d.params[s.param].geometry) for s in trained}
+    coupled = [s for s in trained if not _scale_free(optimizer, d.params[s.param], steps_of[s.param])]
     # a step whose share reads the slices' gradients, which an unsplit parameter's slices do not give
     unchecked = [s for s in coupled if s.reason is not None]
-    stated = (Stated("row-block step unchecked", "The one step of " + "; ".join(
-        f"{s.param} ({s.reason})" for s in unchecked) + " is read as moving each of its row slices at the "
-        "parameter's rule, which holds when their gradients have one scale."),) if unchecked else ()
-    shared = [s for s in trained if _transform(optimizer, d, s.param).row_blocks is RowBlocks.EQUAL] + [
-        s for s in coupled if _transform(optimizer, d, s.param).row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)]
-    stated += (ROW_BLOCK_SPECTRA,) if shared else ()
-    steps = RowBlockSteps({}, {}, [], stated)
-    for name, by_reader in _slice_gradients(d, optimizer, [s for s in coupled if s.reason is None]).items():
-        r = d.params[name]
-        transform = _transform(optimizer, d, name)
-        g_fused = _axiswise(max, *(g for g, _ in by_reader.values()))
+    steps = RowBlockSteps({}, {}, [], ())
+    if unchecked:
+        statement = Stated("row-block step unchecked", "The one step of " + "; ".join(
+            f"{s.param} ({s.reason})" for s in unchecked) + " is read as moving each of its row slices at the "
+            "parameter's rule, which holds when their gradients have one scale.")
+        _state(steps, statement, [s.param for s in unchecked])
+    shared = [s.param for s in trained if steps_of[s.param].row_blocks is RowBlocks.EQUAL] + [
+        s.param for s in coupled if steps_of[s.param].row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)]
+    if shared:
+        _state(steps, ROW_BLOCK_SPECTRA, shared)
+    for name, by_reader in _slice_gradients(d, optimizer, slices, {s.param for s in coupled if s.reason is None}):
+        r, transform = d.params[name], steps_of[name]
         if len({g for g, _ in by_reader.values()}) == 1:
             continue
+        g_fused = _axiswise(max, *(g for g, _ in by_reader.values()))
         if _whole_matrix(optimizer.manifold_for(r.param, r.geometry)):
             why = "its manifold's retraction couples them (not declared)"
         elif transform.row_blocks in (RowBlocks.OWN, RowBlocks.POOLED):
@@ -128,38 +147,46 @@ def row_block_steps(d, optimizer) -> RowBlockSteps:
     return steps
 
 
-def _transform(optimizer, d, name: str):
-    r = d.params[name]
-    return optimizer.transform_for(r.param, r.geometry)
+def _state(steps: RowBlockSteps, statement: Stated, params: list[str]) -> None:
+    steps.stated += (statement,)
+    for name in dict.fromkeys(params):
+        steps.param_stated[name] = steps.param_stated.get(name, ()) + (statement,)
 
 
-def _slice_gradients(d, optimizer, splittable: list[Sliced]) -> dict[str, dict[str, tuple[Mono, Mono]]]:
-    """Parameter -> slice -> (its gradient, its rows), at ``d``'s point on the split graph; a step sized by the run's
-    largest gradient (`Optimizer.sized_by_peak`) reads each slice's largest, init or training scale."""
-    if not splittable:
-        return {}
-    g, parts, copies = split(d.graph, splittable)
-    assumptions = _aliased(d.assumptions, copies, originals=False)
-    at = solve.evaluated_copy(d, g, assumptions, copies)
-    peaked = d.assumptions.gradient_scale is GradientScale.TRAINING and any(
-        optimizer.sized_by_peak(d.params[s.param].param, d.params[s.param].geometry) for s in splittable)
-    at_init = solve.evaluated_copy(d, g, assumptions, copies, GradientScale.INIT) if peaked else None
-    roots = {s.param: d.graph.ops[s.root].output for s in splittable}
+def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str]):
+    """(parameter, {slice: (its gradient, its rows)}) of the ``coupled`` split parameters, at ``d``'s point on the
+    split graph; a step sized by the run's largest gradient (`Optimizer.sized_by_peak`) reads each slice's largest,
+    init or training scale."""
+    if not coupled:
+        return []
+    assumptions = _aliased(d.assumptions, slices.copies, originals=False)
+    at = solve.evaluated_copy(d, slices.graph, assumptions, slices.copies)
+    peaked = {name for name in coupled if optimizer.sized_by_peak(d.params[name].param, d.params[name].geometry)}
+    at_init = (solve.evaluated_copy(d, slices.graph, assumptions, slices.copies, GradientScale.INIT)
+               if peaked and d.assumptions.gradient_scale is GradientScale.TRAINING else None)
+    roots = {s.param: d.graph.ops[s.root].output for s in slices.found if s.param in coupled}
     blocks: dict[str, dict[str, tuple[Mono, Mono]]] = {}
-    for name, part in parts.items():
-        if part.param not in roots:         # a use split with its root's (a bias), not coupled
+    for name, part in slices.parts.items():
+        if part.param not in roots:         # not coupled, or a use split with its root's (a bias)
             continue
-        r = d.params[part.param]
-        grad = at.params[name].grad
-        if at_init is not None and optimizer.sized_by_peak(r.param, r.geometry):
-            grad = _axiswise(max, grad, at_init.params[name].grad)
-        rows = r.param.fan_out + d.graph.tensors[part.reader].size - roots[part.param].size
+        grad = _plain(at.params[name].grad, name)
+        if at_init is not None and part.param in peaked:
+            grad = _axiswise(max, grad, _plain(at_init.params[name].grad, name))
+        rows = d.params[part.param].param.fan_out + d.graph.tensors[part.reader].size - roots[part.param].size
         blocks.setdefault(part.param, {})[part.reader] = grad, rows
-    return blocks
+    return list(blocks.items())
+
+
+def _plain(scale, name: str) -> Mono:
+    if not isinstance(scale, Mono):
+        raise DerivationError(f"{name}: a slice's gradient {scale} is an envelope, which a step's share does not read")
+    return scale
 
 
 def _axiswise(pick, *monos: Mono) -> Mono:
     """``pick`` (min or max) of ``monos`` axis by axis: the scale the per-axis solves read."""
+    for m in monos:
+        _plain(m, "a row slice")
     return Mono.from_dict({axis: pick(m.get(axis) for m in monos) for axis in set().union(*(m.axes for m in monos))})
 
 
@@ -172,7 +199,9 @@ def _own_shifts(transform, g_fused: Mono, damped_at: Mono, fan_in: Mono, fan_out
     probe = Mono.of(gradient=1)
     fused = transform.entry(g_fused, fan_in, fan_out)
     eps = transform.eps(damped_at, fan_in, fan_out)
-    if transform.row_blocks is RowBlocks.POOLED:      # a column's mean square over every row: the largest rows' weight
+    # pooled: a column's mean square over every row (the heaviest rows'), so every slice's step divides by one
+    # statistic and keeps its gradient ratio whatever eps does; eps only decides whether that statistic is damped
+    if transform.row_blocks is RowBlocks.POOLED:
         root = (_axiswise(max, *(g * 2 + rows for g, rows in blocks.values())) - fan_out) / 2
         statistic = {reader: transform.eps(root, ONE, ONE) for reader in blocks}
         base = {reader: g - root - fused for reader, (g, _) in blocks.items()}      # g / sqrt(V), degree 0
@@ -202,6 +231,9 @@ def _spanned(transform, g_fused: Mono, r, blocks: dict[str, tuple[Mono, Mono]]) 
     bounds = "; ".join(f"{reader} moves by its rule times {lead + g - g_top - fused} to "
                        f"{transform.entry(g, fan_in, n) - fused}"
                        for reader, (g, n) in blocks.items() if reader not in top)
+    if transform.unit_rows(r.geometry):     # Q Q^T = I only where Newton-Schulz saturates every slice
+        return (f"{bounds}: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a "
+                "slice falls below its band (not derived)")
     return f"{bounds}, as far as {', '.join(top)}'s gradient spectrum covers the step's (not derived)"
 
 
@@ -210,33 +242,31 @@ def _whole_matrix(manifold) -> bool:
     return manifold is not None and manifold.per is not ManifoldPer.ROW
 
 
-def _scale_free(optimizer, param, geometry) -> bool:
-    """Whether every row slice of ``param`` moves at its rule whatever the slices' gradients: no whole-matrix manifold,
-    and a step that is the fused one's on each block (`RowBlocks.EQUAL`), one whose every row has a fixed norm
-    (`Transform.unit_rows`: Muon with fewer rows than columns and rank) or an undamped own-row one reading neither its
-    gradient nor its rows (sign descent)."""
-    if _whole_matrix(optimizer.manifold_for(param, geometry)):
+def _scale_free(optimizer, r, transform) -> bool:
+    """Whether every row slice of ``r``'s parameter moves at its rule whatever the slices' gradients: no whole-matrix
+    manifold, and a step that is the fused one's on each block (`RowBlocks.EQUAL`) or an undamped own-row one reading
+    neither its gradient nor its rows (sign descent)."""
+    if _whole_matrix(optimizer.manifold_for(r.param, r.geometry)):
         return False
-    transform = optimizer.transform_for(param, geometry)
-    if transform.row_blocks is RowBlocks.EQUAL or transform.unit_rows(geometry):
+    if transform.row_blocks is RowBlocks.EQUAL:
         return True
     probe = transform.entry(Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
     return (transform.row_blocks is RowBlocks.OWN and transform.eps(Mono.of(gradient=1), ONE, ONE) is None
             and not probe.get("gradient") and not probe.get("fan_out"))
 
 
-def below_maximum(d, found: list[Sliced], shifts: dict[str, dict[str, Mono]] | None = None
-                  ) -> dict[tuple[Part, str, str], tuple[Fraction, Fraction | None]]:
+def below_maximum(d, found: list[Sliced], shifts: dict[str, dict[str, Mono]] | None = None,
+                  slices: Slices | None = None) -> dict[tuple[Part, str, str], tuple[Fraction, Fraction | None]]:
     """(slice, "sigma" or "mu", axis) -> (its exponent in ``d``, its update moved by its ``shifts``; its maximum alone,
-    None: unbounded), for the slices of the splittable ``found`` (`sliced`) that could grow alone. Raises
-    `solve.Infeasible` if ``d``'s point is not."""
-    splittable = [s for s in found if s.reason is None]
-    if not splittable:
+    None: unbounded), for the slices of the splittable ``found`` (`sliced`) that could grow alone (``slices``: their
+    split graph, if made). Raises `solve.Infeasible` if ``d``'s point is not."""
+    if not any(s.reason is None for s in found):
         return {}
-    g, parts, copies = split(d.graph, splittable)
+    slices = slices or Slices(found, *split(d.graph, [s for s in found if s.reason is None]))
+    parts, copies = slices.parts, slices.copies
     moved = {name: shift for name, part in parts.items()
              if (shift := (shifts or {}).get(part.param, {}).get(part.reader)) is not None}
-    found = solve.maxima_alone(d, g, _aliased(d.assumptions, copies), copies, set(parts), moved)
+    found = solve.maxima_alone(d, slices.graph, _aliased(d.assumptions, copies), copies, set(parts), moved)
     return {(parts[v.owner], v.kind, axis): (at, alone) for (v, axis), (at, alone) in found.items()
             if alone is None or alone > at}
 
@@ -404,7 +434,8 @@ def _aliased(assumptions: Assumptions, copies: dict[str, list[str]], originals: 
         return kept + tuple((c, setting) for name, setting in value for c in copies.get(name, ()))
 
     changed = {f: pairs(getattr(assumptions, f)) for f in PAIRS if getattr(assumptions, f) is not None}
-    changed |= {f: tuple(n for n, _ in pairs(tuple((name, None) for name in value)))
+    changed |= {f: tuple(n for n in value if originals or n not in copies) + tuple(c for n in value
+                                                                         for c in copies.get(n, ()))
                 for f in NAMES if (value := getattr(assumptions, f)) is not None}
     if assumptions.propagation is not None:
         changed["propagation"] = replace(assumptions.propagation, shares=pairs(assumptions.propagation.shares))
