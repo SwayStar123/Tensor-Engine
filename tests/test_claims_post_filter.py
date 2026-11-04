@@ -8,8 +8,9 @@ from numpy.polynomial.legendre import leggauss
 from scipy.integrate import quad
 from scipy.special import ndtr
 
-from tensor_engine import newton_schulz, walk
+from tensor_engine import newton_schulz
 from tensor_engine.calculus import Orthogonal
+from tensor_engine.step_correlation import filter_gram
 
 
 def _closed_moments(mu: float) -> tuple[float, float, float]:
@@ -62,9 +63,9 @@ def test_gaussian_sign_response_and_covariance_exponents():
 
 @pytest.mark.parametrize("mu", [0.0, 0.5, 0.9, 0.99, 0.999])
 def test_muon_nesterov_filter_power_sums_match_executed_filter(mu, monkeypatch):
-    """Closed moments and walk correlations use the transform's complete taps."""
+    """Closed moments and lag correlations use the transform's complete taps."""
     transform = Orthogonal(momentum=mu)
-    filt = walk.momentum_filter(transform, None)
+    filt = transform.momentum_filter(None)
     captured = []
 
     def capture(value, *, eps):
@@ -101,4 +102,4 @@ def test_muon_nesterov_filter_power_sums_match_executed_filter(mu, monkeypatch):
     indices = np.arange(stop - start)
     distances = np.abs(np.subtract.outer(indices, indices))
     stationary = rho(distances)
-    np.testing.assert_allclose(walk.filter_gram(filt, start, stop), stationary, rtol=2e-12, atol=1e-15)
+    np.testing.assert_allclose(filter_gram(filt, start, stop), stationary, rtol=2e-12, atol=1e-15)

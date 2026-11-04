@@ -10,16 +10,17 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import USES_RANK, Assumptions, Structure
 from tensor_engine.calculus import (ADAM, MUON, Chain, Elementwise, OneUseDirection, Orthogonal, executed_transforms,
-                                   transform_named)
+                                    transform_named, transform_rule_data)
 from tensor_engine.claims import update_norms as update_norm_claims
 from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
 from tensor_engine.linear_filter import Filter
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.sde import schedule
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
 from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
                                         DENSE_RANK_ONE_FACTOR, ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON,
@@ -97,6 +98,15 @@ def test_unit_rms_settings_and_registry():
         UnitRMS(Elementwise(), by="actual")     # the measured RMS normalises after the filter: fixed memory
     with pytest.raises(ValueError, match="by="):
         UnitRMS(by="frobenius")
+
+
+@pytest.mark.parametrize("inner,normalised", [(Elementwise(memory_class="hybrid"), True), (Orthogonal(), False)])
+def test_unit_rms_rule_data_keeps_the_inners_second_moment(inner, normalised):
+    """The batch / duration rule reads the wrapped transform's running second moment (hybrid memory needs one)."""
+    data = transform_rule_data(UnitRMS(inner))
+    assert data.second_moment_normalised is normalised and data.memory_class == transform_rule_data(inner).memory_class
+    if normalised:
+        assert schedule(UnitRMS(inner), TrainingScale.weak_force()).one_minus_beta2 == Mono.of(batch=1, tokens=-1)
 
 
 # ----- UnitRMS: execution ----------------------------------------------------------------------------------------------
@@ -343,7 +353,7 @@ def test_balanced_rank_one_dilution_follows_the_last_normalised_side_and_the_tau
     assert out.pow(2).mean().item() == pytest.approx((other.numel() - 1) / other.numel())
 
 
-# ----- Balanced: execution and its walk pieces -------------------------------------------------------------------------
+# ----- Balanced: execution and its step correlation -------------------------------------------------------------------------
 
 def test_executed_balanced_momentum_is_its_stated_filter():
     """The executed Nesterov EMA is the filter h_0 = 1 - b^2, h_k = b (1 - b) b^k (`Balanced.momentum_filter`): fed an
@@ -359,12 +369,11 @@ def test_executed_balanced_momentum_is_its_stated_filter():
     assert out == pytest.approx(list(filt(np.arange(6))))
 
 
-def test_balanced_correlation_map_is_nearly_linear_and_measured_exactly_by_the_null():
+def test_balanced_correlation_map_is_nearly_linear():
     """On Gaussian noise the balancing is a near-scalar normalisation: the stated (linear) map is within ~1e-2 of the
-    executed one, and the confinement null measures the executed map itself (`null_map_sampler`)."""
-    from tensor_engine.sampled_map import SampledMap
-    t = Balanced()
-    f = SampledMap(t.null_map_sampler(), 32, 48, t.correlation_map(32, 48)).refine(3e-3)
+    executed one, measured from its stateless step (`step_correlation.measured_map`)."""
+    from tensor_engine.step_correlation import measured_map
+    f = measured_map(Balanced(), 32, 48).refine(3e-3)
     for rho in (0.3, 0.6, 0.9):
         assert abs(f(rho) - rho) < 0.02
 

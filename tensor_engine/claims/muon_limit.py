@@ -30,7 +30,7 @@ _NETWORK = ("Network (`Programs.GenX.netOut`, as in `netsor_mlp_sgd_step_execute
             "`Ops.linear` (U : n x 2, W : n x n with multiplier 1/√n, v : n), trained on x0 = (1, 0) (batch size 1) from "
             "the program's arrays (`Programs.GenX.Muon.muState`: U = [g0, 0], W = W_0, v = g1). U and v take μP SGD "
             "steps (lr η n). W takes executed Muon steps (`Programs.GenX.Muon.muonStep` = calculus.Orthogonal.execute "
-            "then `EngineOptimizer._step` on its free path: sphere=False, lr_free and anytime off): G = `netGradW`, "
+            "then `EngineOptimizer.step` on its free path: sphere=False): G = `netGradW`, "
             "M ← μ M + G (M_0 = 0), O = `Ops.orthogonalise ks (ε0/√n) (G + μ M)` (Nesterov; Frobenius normalisation "
             "1/(‖·‖_F + eps), ks Newton-Schulz steps), W ← W − λ√n O. In the multiplier-free gauge this is lr λ, eps ε0, "
             "both width-independent: the engine's Muon rules for a hidden n x n matrix (`calculus.MUON`: lr and eps "

@@ -119,7 +119,7 @@ abbrev muMo : ℕ → ℝ := fun b => momF (muPsi T μ ks nz act dact dl η lam)
 abbrev muRw (j : Fin n) : ℕ → ℝ := eg (muG T μ ks nz act dact dl η lam Ws j)
 
 /-- One executed Muon step on W from the gradient G and momentum buffer M (`calculus.Orthogonal.execute`, then
-    `EngineOptimizer._step` with lr λ√n): M' = μ M + G, W' = W − λ√n orthogonalise(G + μ M', ε0/√n). -/
+    `EngineOptimizer.step` with lr λ√n): M' = μ M + G, W' = W − λ√n orthogonalise(G + μ M', ε0/√n). -/
 def muonStep (ε0 : ℝ) (W G M : Fin n → Fin n → ℝ) : (Fin n → Fin n → ℝ) × (Fin n → Fin n → ℝ) :=
   (fun i j => W i j - lam * Real.sqrt n
       * Ops.orthogonalise ks (ε0 / Real.sqrt n) (fun i' j' => G i' j' + μ * (μ * M i' j' + G i' j')) i j,

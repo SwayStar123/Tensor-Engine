@@ -1,8 +1,8 @@
 /- Non-vacuity of `netsor_master_rate`: the program g0 = W 1, g1 = Wᵀ 1, g2 = W g1 (σ ≡ 1, φ_2(m; u) = u_1, every other
    input 1, no moments) has every limit pivot equal to 1, its inputs and moments are `PhiReg` (with `qCoord`), and the limit
    G-var Z2 = ξ2 + 1 has E Z2 = 1 (the Ż term c*_21 = 1 on dir_1 = 1; Gaussian independence would give 0). -/
-import TensorEngine.Proofs.RatesGeneral.Defs
 import TensorEngine.Proofs.Programs.General.X.MCalc
+import TensorEngine.Proofs.RatesGeneral.Defs
 
 open MeasureTheory Finset
 

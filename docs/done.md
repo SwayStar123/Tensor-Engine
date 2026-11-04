@@ -7,6 +7,21 @@
   shadowed torch, paths, disk, offline inputs), resumable download incl. the GPT-2 reference, gate 2.2 wired, a CPU
   dry run of every stage, engine `lint()` recorded, a guard against rule fields AdamW would drop, gate 1a.1 against the
   engine's exponents for every arm, and a per-stage checklist with GPU-hours.
+- **Integration train 9 (2026-11-03).** #94 (Adam uniform in time), #90, #97, #93 (lr transfer), #95, #98, #96,
+  #101, #102 (VarDim pseudo-Lipschitz) landed together, merged on train 7's real history: stacks adapted to train 7's
+  helpers and renames, declarations train 7 dropped restored only where #90 uses them, one copy of shared helpers.
+- **p7c round D: real-ratio master theorem for pseudo-Lipschitz programs and tests (2026-11-03).**
+  `netsor_master_vardim_real_pl` (`claims/vardim_pl.py`): moment-free programs, pseudo-Lipschitz φ and tests of any
+  degree, real ratios, in probability and every Lʳ (r ∈ ℕ≥1), continuity in ρ; by truncation (`truncation_l1`) and law
+  stability (`vardim_pl_law_stability`). SwiGLU/GEGLU witnesses with Wᵀ reuse at (√2, 1), non-degenerate
+  (`pl_master_witnesses`). `LimitModel` from base sizes on these graphs matches the claim's evaluator; wrong ratios are
+  rejected. Open: moment feedback with uniform moments, initial arrays.
+- **Suite speed (2026-11-03, task 52).** Engine output byte-identical. Shifted-equivalent desiderata split once per group
+  (Lean `shiftedOk`); the rulecheck corpus built once per run on every core (`tests/disk_cache.py`); LP, row, quadrature
+  and rule memos within a derive; `lean_decl_deps` by hash table; `--replicas reduced` for task PRs; the attention-mask
+  statistics recalibrated (findings 2026-11-02); `tools/lean_cache.py` shares master Lean builds.
+- **`step_correlation` (2026-11-03).** Lag correlations of executed steps on Gaussian gradients, for the weight-decay
+  equilibrium and the post-filter β-clock checks.
 - **Tied heads' init moment and unit scaling (2026-11-03).** A use reading its weight's own rows (`own_rows`) gets
   `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a base-shape unit constant; one `own_gains` rule per
   primitive serves exponents and coefficients, refusing without an exact rule (findings 2026-11-03).
@@ -26,6 +41,72 @@
 - **A softmax router's starvation from its gradient's support (2026-11-02).** `route.carried_selections` keeps a selection
   through an op the loss is invariant to (`Primitive.local_along`): raw top-k weights leave the router dense (findings
   2026-11-02).
+- **Adam uniform in time (2026-11-02, p8).** The executed μP tanh net under the engine's Adam (bias correction, μP ε)
+  converges to its fixed-time width limit uniformly over all steps for |y| ≤ Y, 0 < η ≤ η₀(ε, β₁, Y)
+  (`adam_uniform_in_time`, `Proofs/UniformInTime/Adam/`). Qualitative: η₀ ≈ 2⁻⁵³¹³ at ε = Y = 1, β₁ = 0.9, init
+  event bound below 1 only for n ≳ 2⁷³.
+- **Integration train 7 (2026-11-02).** #76, #89 (CLT), #77, #81 (block depth two), #78, #79, #86, #88 (VarDim real
+  ratios), #83, #92 with its base `cl-astra-53` (lr transfer) landed together: stacks adapted to train 6's Programs API,
+  one copy of the helpers they shared or re-proved, astra-53's dead code and dominated headlines removed, the SP
+  selection contrast states its selectors are the least / greatest measurable argmins (finding vs `thm:std-noHP`).
+- **LR transfer: order-one transfer at every horizon (2026-11-02).** `tanh_lr_transfer_order_one_every_horizon`: η*
+  is the unique T = 1 optimum and persists as a zero-loss optimum at every T ≥ 1, set transfer on [1/4, 5],
+  S_T ≠ {1/K} (`frozen_kernel_optimum`); measurable selector at every horizon. The one-step window widened from [1, 5]
+  to [1/4, 5] (three certificate slabs on [1/4, 1], +124 cells).
+- **LR transfer: argmin sets, crossings, non-collapse (2026-11-02).** Claims `tanh_argmin_set_transfer` (no
+  uniqueness, every T, t ≤ T), `tanh_crossing_zero_stability` (endpoint convergence suffices),
+  `tanh_horizon_noncollapse` (slope tyK at η = 0 at every horizon, from a finite-width η^{3/2} expansion on an init
+  event of probability ≥ 1/2 plus prefix consistency of the limit), `tanh_one_step_noncollapse` (optimum 1/K ± O(|y|)).
+- **LR transfer: order-one instance (2026-11-02).** `tanh_one_step_lr_transfer_order_one` (LrTransfer): one-step transfer at
+  y = 1 on [1, 5] ∋ 1/K (widened to [1/4, 5] by #97), η* ∈ (3, 5), selectors O_P(n^(−1/3)), from p4b's monotonicity criterion and an exact dyadic
+  certificate (`Instance/Window/`, `tools/order_one_cert/`).
+- **SP tanh smallest-argmin rate (2026-11-02).** `sp_tanh_min_argmin_rate`, `sp_tanh_no_uniform_transfer` (area
+  LrTransfer, `LearningRateTransfer/SPTanh/`): p6 §3/§11 at every fixed T by high-probability events;
+  `test_learning_rate_transfer_sp_tanh.py` ties GenX's SP step to the engine's `mlp` graph and hidden init.
+- **TP limit at real base sizes (2026-11-02).** A growing dim's base size may be any positive real, so `LimitModel` runs
+  irrational ratios; transposed-then-forward reuse (`shared=`) already worked (`tests/test_tp_transpose_reuse.py`).
+- **Task 56 real ratios, degree-1 tests and moment feedback (2026-11-02).** `netsor_master_vardim_real_deg1_test`:
+  degree-1 pseudo-Lipschitz tests (energy x², cross moments) at real ratios, continuity in ρ included;
+  `netsor_plus_master_vardim_real_pl`: pseudo-Lipschitz moment feedback by freezing, no rank hypothesis, with a
+  mean-square witness; class members proved (mean square, centred square, RMSNorm/LayerNorm with ε > 0, (1+μ)u:
+  `inputFeedback_*`, `momentFeedback_*`). `LimitModel` energies and a cross moment match the claim at
+  ρ = (√2, 1) and (1, 1); wrong ratios are rejected.
+- **p7c round A: Gaussian Lipschitz moment lemmas (2026-11-02).** Under Mathlib's `stdGaussian E` (any
+  finite-dimensional real inner product space, dimension-free constants): Var f ≤ K² for K-Lipschitz f, ‖f − Ef‖_q ≤
+  (q/2)K for even q, the restricted-event bound ‖1_S(f − E[f|S])‖_q ≤ (q/2 + P(S)^(-1/2))K for f Lipschitz on S
+  only (round C's form), and the attaining witness K⟨e, x⟩ (`claims/vardim_poincare.py`). No engine rule reads them.
+- **p7c round C: width-uniform moments for pseudo-Lipschitz programs (2026-11-02).** `uniform_moments_pl`
+  (`claims/vardim_pl.py`): for moment-free programs on the shipped evaluator with f_k pseudo-Lipschitz of degree p
+  (products such as SiLU(a)·b), arbitrary reuse and transposes, every instruction's empirical q-th moment is bounded
+  uniformly over class sizes in [ν, Rν], every q. Clipping induction: Lipschitz stage (Poincaré on the operator event
+  + complement), defect from earlier instructions' moments only, layer cake at K = t^(1/2a). Witnesses: a SwiGLU-type
+  program with Wᵀ reuse and AᵀReLU(A·1). #96's deterministic hypotheses are discharged for the evaluator.
+- **Pseudo-Lipschitz uniform-moment building blocks (2026-11-02).** Claim area `VardimUniform`: operator-event constants
+  K_* and Gaussian tail moments for the shipped `operatorEvent`, the complement-of-event moment bound, energy
+  polynomials, and the swap mean bound (equivariance + ξ-Lipschitz) with a hand-built AᵀAξ instance and the executed
+  evaluator's ξ-free case. Research infrastructure; no rule consumes it.
+- **Task 55, history and singular kernels (2026-11-02).** `netsor_clt` (history statistics of used-once NETSOR
+  programs, via `conditional_lyapunov_clt`), singular Gram kernels for C² maps (heat equation along the PSD cone); the
+  single-input stack is now the k = 1 case. Checked against the executed residual stack.
+- **Task 55, Gram CLT (2026-11-02).** Multi-input Gram fluctuations of layered programs jointly with the next layer's
+  statistics (`layered_gram_statistic_joint_clt`; MLP instance `mlp_gram_statistic_joint_clt`), from the Gaussian density,
+  the covariance gradient of a Gaussian mean and a vector delta method. Checked against the executed two-input MLP.
+- **Task 53 instance (2026-11-01).** `tanh_one_step_lr_transfer` (area LrTransfer): unconditional one-step lr
+  transfer for the executed Gaussian tanh MLP at y = 1/512, instantiating `tanh_argmin_transfer`;
+  `test_learning_rate_transfer_instance.py` checks the engine's μP SGD rules execute that network.
+- **Task 56 real-ratio limit (2026-11-01).** Engine programs at real width ratios n_c(m)/m → ρ_c > 0: for Lipschitz
+  moment-free programs and Lipschitz tests the class average converges to E ψ(Z_ρ) under the real-ratio Z_VarDim
+  recursion (`netsor_master_vardim_real_deg1_test`, claim `cdc_master_real_ratios`): the limit exists via the exact
+  `VardimReal.execute` ↔ `Blocks.bvars` bridge, commensurate limits equal the recursion at their profiles, and
+  ρ ↦ E ψ(Z_ρ) is continuous through rank changes. The Lean witness limit (`tanh_real_ratio_limit`) is proved positive
+  and ratio-dependent. The engine test runs the three-instruction program as an engine graph through `LimitModel` at
+  base sizes (√2, 1) and (1, 1) against a Python transcription of the claim's recursion at each ratio, both classes.
+- **Task 54 round 4: symmetric block-depth-two separation (2026-11-01).** The α=½ true first-order
+  term `|halfSecondLinear|` is ≥2⁻¹⁴c₀²η₀ with probability →1 on the matched n=L⁴ family, so the α=½ relative gap →0;
+  `secondSGD_depth_scale_separation` now compares relative gaps on both sides.
+- **Task 55 round 4 (2026-11-01).** One depth-l joint energy/next-statistic CLT (`layered_joint_energy_statistic_clt`;
+  the two-layer theorem is its l = 1 instance) replaces the TwoStage / TwoLayer* stacks. Claim evaluators for the
+  layered recursions, checked against the executed `GraphModel`'s seed variances and cross covariance.
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
@@ -156,9 +237,9 @@
   arithmetic and claim readings, a per-derive `_build` memo, one sweep per distinct scaled parameterization in
   `built_parts`, shared feasibility checks.
   `pytest --shard I/N` splits whole files over N machines by `tests/file_times.json` (`--write-file-times`).
-- **Test suite speed and memory (2026-10-30).** `pytest -n 4 --dist loadfile` completes in ~76 min without Lean
-  where master OOM-hung: threads per worker, sharded frontier tests, shared deep-copied builds (`tests/cached`), blocked
-  Gaussian draws, one rulecheck corpus copy, a `lake` file lock, per-case `SLOW` (fast tier ~12 min). Coverage unchanged.
+- **Test suite speed and memory (2026-10-30).** `pytest -n 4 --dist loadfile` completes without Lean where
+  master OOM-hung: threads per worker, sharded frontier tests, shared deep-copied builds (`tests/cached`), blocked
+  Gaussian draws, one rulecheck corpus copy, a `lake` file lock, per-case `SLOW`. Coverage unchanged.
 - **Attention first steps beyond squares (task 22, 2026-10-29/31).** Single-part fixed masks (visible-key matrix per
   operand extent) and zero key / value / query positions (constant keys) read one two-class, key-centred score-row law,
   exact under its Monte Carlo tables (equicorrelated keys without constant keys; zero with correlated keys reject); a
@@ -520,10 +601,6 @@
 - **TP represented-prefix truncation (2026-10-22).** Relative n^-1/2 CLT truncations retain every larger represented
   correction, and optimizer transforms preserve the shift provenance they consume; unrepresented terms remain open.
 
-- **P0.9 D6 confinement spread execution (2026-10-22).** The detector reads the claim-owned per-matrix first-order
-  Wishart spread. Positive spreads use inverse-variance aggregation under stated zero cross-matrix covariance;
-  degenerate spreads are rejected pending a higher-order bound. The stale aggregate `null_spread` path is removed.
-
 - **P0.9 centered backward rules (2026-10-22).** Fixed affine Jacobians pass the centered cotangent; parameter-affine
   rules also include their parameter deviation, with lerp preserving the cancellation in `(1 - w)g`. Feature
   reductions annihilate a reduced copy axis; RoPE tightens only axes distinct from its rotary dimension.
@@ -539,9 +616,6 @@
 - **P0.12 rulecheck corpus (2026-10-16).** Every attribute-corpus consumer lives in one test module, so
   `--dist loadfile` builds the corpus once (cloud shards: one ~700 s build instead of four to five), and the cache holds
   only immutable pickled bytes, copied per consumer.
-
-- **P0.12 sampled-walk simulation (2026-10-15).** The oracle retains only snapshots used by its unchanged window
-  statistics; a representative single-threaded case fell from 3.56 s to 2.83 s (call time).
 
 - **P0.11 post-filter clock, partial (2026-10-15).** Proved complete filter-tap power sums, positive derived
   tau_w/N_cov relations, explicit analytic CDF and two-point sign response identities, and conditional
@@ -696,8 +770,7 @@
 
 - **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
   solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
-  undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics, and `anytime` rejects undetermined
-  rules.
+  undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics.
 
 - **P0.10.3 spatial pooling (2026-10-13).** Fixed-count pools have scale/parity rules and native value/gradient checks;
   TP physical layouts cover averages and max pools with batched unique-leading-winner validation; tied winners reject.
@@ -735,7 +808,7 @@
   transpose-aware operation with `eps >= 0` maps `sigma u vᵀ` to `q^[k](sigma/(sigma+eps)) u vᵀ` for unit `u`, `v`,
   and is nonzero for positive `sigma`; the remaining witness construction is tracked in `todo.md`.
 
-- **Test runtime (2026-10-13).** Split behaviour dumps, rulecheck topics, frontend, step-constant, and sampled-walk
+- **Test runtime (2026-10-13).** Split behaviour dumps, rulecheck topics, frontend and step-constant
   tests for loadfile distribution; replaced whole-corpus serialization with isolated read-set copies, and vectorized
   Adam-position samples; remaining work: P0.12.
 
@@ -956,25 +1029,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   group constants are probe-free; desiderata enforcement is all-or-nothing and the fallback is reported (priority /
   minimum-violation optimization is not implemented, todo P0.7.5 follow-ups); structured LP error reasons. The open parts moved
   into P0.7.5 follow-ups, P0.7.6.5 and the Dropout item.
-- **GPU validation queue (2026-10-04 to 10-06).** T6's level sweep (P1-P4), frontier replicas (V4 / V4.1 / K3 width,
-  experts, mHC depth), the LoRA gap diagnosis, a 25M-parameter GPT run and the noise-scale hypotheses (P1.9a);
-  experiment scripts reviewed and smoke-run on master. Findings 2026-10-06; follow-ups in P1.7, P1.9a, P2.17a-b.
-  Closed by it: the identity check that (alpha 1/2, level 1) reproduces the shipped run (P1.7, formerly item (b);
-  `tests/test_experiment_helpers.py`); the mHC L^1/2 growth measurement (the bound is not attained at base_res = 0); P1.9a formal
-  items 2 and 3 (the per-transform lr-vs-B law, the detector as a noise-scale test), dropped because hypotheses 1 and 2 failed.
+- **GPU validation queue (2026-10-04 to 10-06).** Frontier replicas (V4 / V4.1 / K3 width, experts, mHC depth), the LoRA
+  sphere diagnosis and a 25M-parameter GPT run; experiment scripts reviewed and smoke-run on master. Findings
+  2026-10-06; follow-ups in P2.17a-b. Closed by it: the mHC L^1/2 growth measurement (the bound is not attained at
+  base_res = 0).
 - **Execution-layer fixes from the repository review (2026-10-05).** Frontend: per-use gauge multipliers and `free`
   factors (P3.19a), any-order setup, structural parameter dispatch with a stated assumption, pretrained parameters
   kept by `init_` and guarded against gauge changes, functional norm arguments checked. Codegen refuses rules that
   are not a plain step. Validation: exhaustive, NaN-safe conformance; norm ε-dominance stated. Findings 2026-10-05.
-- **Optimizer executor fixes (2026-10-05, review).** `EngineOptimizer.state_dict` / `load_state_dict` carry the lr-free
-  and anytime state (resume equivalence tests, fixed lr / lr-free / anytime before and after the switch); the anytime
-  average is retracted per row / column to the step's radii, not by the whole tensor's norm; group `weight_decay` is
-  executed on free groups (theta <- theta (1 - lr wd), AdamW's convention, `param_groups(base_weight_decay=)` renders the
-  rules) and refused on spheres; SOAP's second-moment convention at a basis refresh is documented as a stated
-  approximation and pinned by a test. Sampled null maps are prefix-stable pure functions of identity and requested precision,
-  so Muon resumes before and after the switch have bit-identical checks without checkpointing megabytes of samples. Loading validates
-  transforms, shapes, group geometry and numerical settings, and refuses sphere decay. Free-group decay is constant before the switch
-  and follows `sde.anytime`'s weight-decay factor afterward, alongside its LR factor.
+- **Optimizer executor fixes (2026-10-05, review).** Group `weight_decay` is executed on free groups (theta <- theta (1 - lr wd),
+  AdamW's convention, `param_groups(base_weight_decay=)` renders the rules) and refused on spheres; SOAP's second-moment
+  convention at a basis refresh is documented as a stated approximation and pinned by a test. `load_state_dict`
+  refuses saved groups that put weight decay on a sphere.
 - **P0.9 Maintenance pass (2026-10-04).** Faster, leaner, no dead code, losing nothing: the behaviour dump stays
   byte-identical except for the removed features (their golden blocks are the only diff), no test assertion or Lean
   theorem is lost. Totals against master 966e6f8 (same machine, back to back):
@@ -991,8 +1057,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
       identity).
     - M4 (6333add, bea94bc): a param group naming no transform is a `ValueError`, not a silent Adam
       (`LEGACY_DIRECTION` removed).
-    - M5 (5a758c5): `test_prodigy` uses the `prodigyopt` package (dev extra), `references/` as fallback.
-    - M6 (5a758c5): packaging: `find` packages (subpackages included), `dev` and `experiments` extras (`mpmath`, `pytest-xdist`, `prodigyopt`; `matplotlib`).
+    - M6 (5a758c5): packaging: `find` packages (subpackages included), `dev` and `experiments` extras (`mpmath`, `pytest-xdist`; `matplotlib`).
     - M7, M8 (9e84ee0): the dead "ATTAINS not present yet" skip and the dead `l2_shift` import fallbacks removed.
   - **Speed.**
     - S1 (8f9836c), S1b (ba6c268): the positivity fixture 409 s -> ~10 s (cached holder scan in `tests/patching.py`, one op
@@ -1009,18 +1074,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     - LC1 (f5e8403): 38 dead Lean lemmas removed (-209 lines).
   - **Removals** (user decision 2026-10-03; every findings entry whose code went has a restore pointer
     `git show <hash>^:<path>`):
-    - U1a (aca1053): schedule-free on the sphere (`EngineOptimizer` kwargs `schedule_free`, `sf_beta`, `sf_r`,
-      `sphere_average`), `experiments/angle_free.py`, `sf_curvature.py`, `sf_norm_growth.py`, the `sf` option of
-      `angular_rate.py`;
-    - U1b (6568648): the schedule-free plumbing of the transform executors, `walk.momentum_filter` / `noise_walk`;
-    - U2 (ee55a19): `CurvatureFeedback`, `eta_override`, `virtual_radius`;
     - U3 (3171719): `ChainOptimizer` and the `kind` group key (the transfer experiments run `EngineOptimizer` on free
       groups, step for step identical, verified before the deletion);
-    - U4 (811ed9b): `experiments/confinement_schedule.py`;
-    - U5 (c860a3f, 87ea5b7): `sphere_groups.py` / `sphere_relative.py` run the shipped `EngineOptimizer` (the
-      hypersphere finding reproduces within seed noise, findings validation note); `coord_check_mlp.py` and
-      `torch_bridge.init_` / `multipliers` removed;
-    - U6 (f7e4a9c): `experiments/depth_dilution.py` and the pre-audit `experiments/anytime.py`.
+    - U5 (c860a3f, 87ea5b7): `sphere_groups.py` / `sphere_relative.py` ran the shipped `EngineOptimizer` (both since removed);
+      `coord_check_mlp.py` and `torch_bridge.init_` / `multipliers` removed;
+    - U6 (f7e4a9c): `experiments/depth_dilution.py`.
   - **Dead code and sharing:** D1 (5bf866f, 8936166, 66d6554), D2 (69a8a6f, ba6c268, 9e84ee0), D3 (4678c24), D4 (9379b34),
     D5 (66d6554), G3 (c375b05: accessors for the multiplier convention); test dedupe T1 (8381b27) and T7 (8ccb6b1);
     UD8 (95bca68: `depth_decomposition.py` under a `__main__` guard). Lane-C items (after cloud wave 1 merged): T4 (dca3639:
@@ -1077,15 +1135,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
       attention weights move), one step with every parameter trained;
     - MoE: smooth and moment-normalised gates, the piecewise master theorem, top-k MoE at init with the no-tie hypothesis
       proved, shared router (random limit), one SGD step of the top-k layer (executed-run equality, a.s. gradient).
-  - **T11, O(1) constants from the limit** (P0.7.6, step 1 and partly step T; remainders in todo):
+  - **T11, first-step constants from the limit** (P0.7.6, step 1 and partly step T; remainders in todo):
     - claim area `StepConstants` (8 claims, proved: Gaussian atoms, first-order gains over the executed ops, the exact chi mean,
       the coherent and sign function-space laws, softmax backward, the readout's Wishart anisotropy);
     - `step_constants` composes them through a graph (`DataLaw`, `SpectralProbe`), with the measured counterpart
       (`validate.measure_first_step`); the RMS function-space step per class is predicted to 0.89-1.18 of measured for Adam at widths
       64-512 and Muon / HyperP's hidden class rises 0.70 -> 1.02 / 0.95 (four mechanisms: readout anisotropy, Stein-divergence
       coherence of spectral steps, cross-parameter overlaps, the population gradient);
-    - the TP limit's per-step cost is constant (incremental Gaussian conditioning);
-    - the experiment's answer: no step-1 criterion explains the sweep's per-group constants; the horizon explains the embedding's.
+    - the TP limit's per-step cost is constant (incremental Gaussian conditioning).
   - **T12, Tensor Programs limits for every primitive and dropout leftovers**:
     - `Primitive.limit` for every registered primitive (`NO_LIMIT` empty, a value check per kind); the limit's Monte Carlo residue
       removed at its source (parts of different parity, null-calibrated resolution with a derived threshold, `tp/nulltest.py`);
@@ -1095,7 +1152,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
       nondegeneracy rows, the attention-probability dropout's sequence-length rule (composed from existing rules).
 - **PR #3, formal side** (2026-10-04; findings "Noise-scale claim, weight-decay principle, codegen, formalization map
   (PR #3)"):
-  - **P1.9a formal item 1:** claim `gradient_noise_scale` (McCandlish's quadratic-model result for SGD: exact expected
+  - **Noise-scale claim:** claim `gradient_noise_scale` (McCandlish's quadratic-model result for SGD: exact expected
     change, unique minimiser ε* = ε_max/(1 + B_noise/B), the steps / examples hyperbola); `sde.regime` and
     `TrainingScale.measured` derive the noise / signal regime from it. The Adam version is an unproved extension.
   - **P0.8.4 formalization map:** `docs/formalization_map.md`, generated by `tools/formalization_map.py`.
@@ -1228,7 +1285,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     - the TP limit represents fixed-dimension CLT outputs (`LimitModel(fluctuations=True)`), so LoRA's adapters move in
       the limit;
     - LoRA's A init n^-1 is the maximal stable init in a stack (the engine's first-step shortfall closes in ~10 steps;
-      Kaiming A is lazy or unstable): it does not explain the lr-free LoRA gap;
+      Kaiming A is lazy or unstable);
     - free multipliers are pinned to the pretraining derivation (`Graph.freeze(..., pretrained=...)`,
       `solve._pretraining`; no natural graph differs);
     - `rules.forward` includes a pretrained weight's grown part, and a pretrained parameter's structure and rank cap are
@@ -1288,7 +1345,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   - **Decided against:** nGPT's residual as norm∘lerp. It stays a residual variant (see
     `primitives/residual.py`).
 
-## The lr-free recipe and validation
+## Validation
 
 - **P0.7.3 P_eff diagnostic** (2026-10-09): an optional scalar-loss probe reports finite-size forward and
   roles-swapped backward P_eff for supplied examples and loss. It supports biased linears, masked activation rows
@@ -1304,35 +1361,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P2.17c "Current beliefs" refreshed** (2026-10-04): covers formalization rounds 4-6, the uniqueness certificates,
   cloud wave 1, the frontier work, the cross-architecture reruns and the maintenance pass.
-- **P1.11 Older lr-free variants superseded** (2026-10-04): schedule-free on the sphere, curvature feedback and
-  confinement-rate decay were replaced by the anytime recipe and their code removed in the maintenance pass (restore pointers
-  in findings: `git show <hash>^:<path>`).
-- **Cloud wave 1, lr-free recipe** (2026-10-03, PR #2):
-  - **T7, confinement detector follow-ups (P1.11a):** Adam's early-step preconditioner is modelled (`adam_noise`,
-    `Transform.early_steps`) and the first window starts at step 0 (first check at 3 memories = 60); the sign (Lion)
-    spread model is checked; a floor on the null's accuracy (`walk.confinement_floor`, threshold 3 sqrt(sd² + floor²));
-    DoG's walk uses the per-shape orthogonalisation map.
-  - **T6, theory of the anytime schedule** (P1.7, P1.9 stay open): in the noisy quadratic, α = γ_avg is the asymptotic
-    decay exponent of averaged anytime training and averaging changes constants, not γ; the finite-T failure of α = γ is
-    attributed to the level η0; r_opt is scale-free but depends on the noise-covariance exponent (no closed-form rule).
-    This refines the earlier "α = γ falsified" entry below: falsified at T ≤ 8000, the asymptotic statement survives.
 - **P0.6 Cross-architecture validation, first pass** (2026-10-02 to 2026-10-03):
-  - lr transfer along width and depth on ViT, ResNet and LoRA;
-  - lr-free (anytime, DoG) vs Prodigy, AdamG and tuned SP / μP / HyperP;
+  - lr transfer along width and depth on ViT, ResNet and LoRA against tuned SP / μP / HyperP;
   - 3 seeds, held-out selection.
 
-  Findings 2026-10-02 and 2026-10-03. The LoRA rerun showed the gap is not caused by the frozen base. Open items
-  moved to todo.
-- **P1.7 γ measured and α = γ tested** (2026-10-02): γ ≈ 0.36 (2 seeds). α = 1/3 loses to α = ½ at 8000 steps, so
-  the noisy-quadratic prediction α = γ is falsified.
-- **Confinement detector:**
-  - an honest detector;
-  - the null derived exactly (2026-10-02): the executed walk on each matrix's sphere, per-matrix ratios, and Muon's
-    correlation map at the matrix's shape;
-  - the schedule derived from the walk (2026-10-03): a window of 3 filter memories, a check per memory, the first
-    window after one memory. It fires at different steps (70-320) across conditions, and the settling delay is
-    removed.
-- **Derived noise walk; one param-group builder.**
+  Findings 2026-10-02 and 2026-10-03. Open items moved to todo.
+- **P1.7 γ measured** (2026-10-02): the tuned cosine-to-0 peak lr per horizon falls as T^-γ with γ ≈ 0.36 (2 seeds)
+  against the engine's fixed-horizon ½; open in todo P1.7.
+- **One param-group builder.**
 - **Optimizer calculus**, and batch rules from the calculus.
 - **Hardening:** conformance tests, the attention backward fix, the embedding-constant fix.
 
@@ -1341,8 +1377,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Gaussian measure. The pre-activation pushforward law composes kernel-checked Gaussian moments into positive SGD feature-change
   corollaries for ReLU (nonzero input) and GELU/SiLU (every input). This verifies the engine's width-zero feature-change computation for its independent-row one-step SGD
   training model; Adam's coupled training recursion remains open.
-- **P0.8.1 partial (2026-10-08): rule-model frontier coverage.** Modelled every rule direction for the parameter-free
-  `depth_stack` primitive and added it to the differential-query coverage gate.
+- **P0.8.1 partial (2026-10-08): rule-model frontier coverage.** Modelled every rule direction for the
+  `depth_stack` primitive (no parameters) and added it to the differential-query coverage gate.
 - **P0.8.1 partial (2026-10-08): rule-model coverage batch.** Modelled every rule direction of `stop_gradient`,
   `keymask`, and `pool`, with branch-complete differential queries and deliberate mutation checks. Pool coverage also
   exercises partially correlated values, independent activation alignment, and logits-only and bias-only changes.

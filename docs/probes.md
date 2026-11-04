@@ -42,20 +42,7 @@ Without that assumption the update-space noise scale uses P², i.e.
 tr(PHPΣ) / (G P H P G) with H = I.  Supply a custom metric for that case.  Muon's
 orthogonalisation is nonlinear in the gradient and therefore is not a fixed
 quadratic metric; its `B_noise` is undefined rather than silently substituting
-Euclidean geometry.  This feeds todo P1.9a's proposed noise/signal crossover and
-schedule level; those schedule hypotheses remain hypotheses.
-
-`OnlineNoiseScale` does not average the ratio: one estimate with a non-positive
-signal has an infinite ratio, which would poison the average for good.  It keeps
-exponential averages (new-observation weight `alpha`) of the signal, the noise and
-their (co)variances separately, and reports the ratio of the averaged noise to the
-averaged signal.  Each variance is propagated as
-`V_t = (1-alpha)² V_(t-1) + alpha² Vhat_t` (for the signal, the noise and their
-covariance), and `variance` is the delta-method variance of the ratio of the
-averages.  For independent stationary inputs of variance `V` the averages have
-asymptotic variance `alpha/(2-alpha) V`.  Serially correlated training
-observations violate the independence behind the recurrence, so it is a lower
-bound for the uncertainty rather than a claim of extra effective samples.
+Euclidean geometry.
 
 ## Reuse and position structure
 

@@ -13,7 +13,7 @@ rev = "v4.34.1"
 name = "TensorEngine"
 roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsReal.Sinkhorn",
          "TensorEngine.OpsReal.HyperResidual",
-         "TensorEngine.Proofs.RuleCheck.ClassifierFixtures", "TensorEngine.Proofs.Sched3.LowerTail",
+         "TensorEngine.Proofs.RuleCheck.ClassifierFixtures",
          "TensorEngine.Rules.Protocol"]
 
 # Float evaluation of the executable ops (TensorEngine/Ops.lean and TensorEngine/Ops/<Area>.lean import

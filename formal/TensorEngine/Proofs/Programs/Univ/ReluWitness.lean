@@ -9,6 +9,7 @@ import TensorEngine.Proofs.Programs.Univ.Layered.Master
 import TensorEngine.Proofs.Programs.Univ.LipschitzDeg
 import TensorEngine.Proofs.Programs.Univ.TwoMatrix
 import TensorEngine.Proofs.Programs.Univ.Witnesses
+import TensorEngine.Proofs.Rates.Gaussian
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -36,10 +37,6 @@ lemma pseudoLipschitz_reluNl (k : ℕ) : ∃ (L : ℝ) (p : ℕ), PseudoLipschit
   ⟨1, 0, fun u v => by simpa using lipschitz_reluNl k u v⟩
 
 /-! ### The limit -/
-
-lemma integral_gaussian_sq : ∫ x, x ^ 2 ∂gaussianReal 0 1 = 1 := by
-  rw [← integral_stdPi_one (F := fun x => x ^ 2) (by fun_prop)]
-  simpa [sq] using integral_coord_mul 1 0 0
 
 /-- E relu(ξ)² = 1/2: the positive and negative parts of ξ² have equal mean by the symmetry of the Gaussian. -/
 lemma integral_relu_sq : ∫ x, max x 0 ^ 2 ∂gaussianReal 0 1 = 1 / 2 := by
@@ -70,7 +67,7 @@ lemma integral_relu_sq : ∫ x, max x 0 ^ 2 ∂gaussianReal 0 1 = 1 / 2 := by
   simp only [one_mul, neg_one_mul] at h1 h2
   have := integral_add h1 h2
   simp_rw [hsum] at this
-  rw [integral_gaussian_sq, hneg] at this
+  rw [Rates.integral_sq_std, hneg] at this
   linarith
 
 lemma integral_relu_scaled_sq (c : ℝ) :

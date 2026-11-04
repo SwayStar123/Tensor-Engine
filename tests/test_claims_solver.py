@@ -25,7 +25,6 @@ from tests.lean_runner import failure, lake, lean_file as check_lean_file, requi
 from tools.solver_certificates import CERTIFIED, certificates, derivations, lean_file, uniqueness
 
 F = Fraction
-CERTS = {name: certificates(name) for name in CERTIFIED}
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -53,7 +52,10 @@ def test_every_certified_derivation_is_proved_in_lean():
     expected += tuple(f"Solver.Controls.{name}" for name in (
         "accepts_pruning_trace", "rejects_pruning_omitted_step", "rejects_pruning_wrong_position",
         "rejects_pruning_retargeted", "rejects_pruning_foreign_lp", "rejects_pruning_enlarged_base_prefix",
-        "rejects_pruning_wrong_dual", "rejects_pruning_wrong_final_state"))
+        "rejects_pruning_wrong_dual", "rejects_pruning_wrong_final_state", "accepts_merged_split",
+        "accepts_form_shifted_split", "unshifted_search_passes_all_but_shiftedOk",
+        "rejects_merged_split_of_unshifted_disjunctions", "repeated_search_passes_all_but_shiftedOk",
+        "rejects_repeated_split_member"))
     assert solver.EXTRA_THEOREMS == expected
     for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
@@ -80,14 +82,14 @@ def test_no_headline_theorem_quantifies_over_an_empty_generated_list():
 def test_retained_runtime_searches_are_kernel_checked():
     """Runtime searches are retained and rendered with their complete trees, including empty leaves: those of the solves
     the returned rules come from (`_derive_with`), not of the share iteration's earlier derivations."""
-    _, derivation, _, _ = CERTS["PrenormTanhHalfSgd"]
+    _, derivation, _, _ = certificates("PrenormTanhHalfSgd")
     searches = [certificate for certificate in derivation.certificates
                 if isinstance(certificate, sc.SearchCertificate)]
-    all_searches = [certificate for _, corpus, _, _ in CERTS.values() for certificate in corpus.certificates
-                    if isinstance(certificate, sc.SearchCertificate)]
+    all_searches = [certificate for _, corpus, _, _ in map(certificates, CERTIFIED)
+                    for certificate in corpus.certificates if isinstance(certificate, sc.SearchCertificate)]
     text = lean_file("PrenormTanhHalfSgd")
     union_text = lean_file("AttentionUnitScoresAdam")
-    for _, corpus, _, _ in CERTS.values():
+    for _, corpus, _, _ in map(certificates, CERTIFIED):
         retained = [c for c in corpus.certificates if isinstance(c, sc.SearchCertificate)]
         assert len({(repr(c.rows), repr(c.weights)) for c in retained}) == len(retained)
         assert all(c.samples for c in retained if len(c.weights) > 1)   # a joint ray's gradients, checked at its point
@@ -170,18 +172,26 @@ def test_retained_searches_correspond_to_the_solve_requests(monkeypatch):
         _assert_search_matches_request(changed, certificate)
 
 
+def _derivation(name):
+    return certificates(name)[1]
+
+
+def _calls(name):
+    return certificates(name)[2]
+
+
 def test_every_advertised_search_collection_is_nondegenerate():
     advertised = {match.group(1) for theorem in solver.EXTRA_THEOREMS
                   if (match := re.fullmatch(r"Solver\.(\w+)\.searches_sound", theorem))}
-    actual = {name for name, (_, derivation, _, _) in CERTS.items()
-              if any(isinstance(certificate, sc.SearchCertificate) for certificate in derivation.certificates)}
+    actual = {name for name in CERTIFIED
+              if any(isinstance(certificate, sc.SearchCertificate) for certificate in _derivation(name).certificates)}
     assert advertised == actual
 
     def leaves(node):
         return [node.leaf] if node.leaf is not None else [leaf for child in node.children for leaf in leaves(child)]
 
     for name in advertised:
-        searches = [certificate for certificate in CERTS[name][1].certificates
+        searches = [certificate for certificate in _derivation(name).certificates
                     if isinstance(certificate, sc.SearchCertificate)]
         assert searches, name
         assert all(search.objectives for search in searches), name
@@ -189,13 +199,13 @@ def test_every_advertised_search_collection_is_nondegenerate():
         assert all(sc.verify(search) == [] and sc.search_check(search) for search in searches), name
         # a rejected search is the emptiness case of `SearchSound`: every leaf of its tree is infeasible
         assert all(leaf.infeasible for search in searches if search.result is None for leaf in leaves(search.tree)), name
-    assert any(search.result is None for name in advertised for search in CERTS[name][1].certificates
+    assert any(search.result is None for name in advertised for search in _derivation(name).certificates
                if isinstance(search, sc.SearchCertificate))
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_certificates_verify_exactly(name):
-    _, _, calls, certs = CERTS[name]
+    _, _, calls, certs = certificates(name)
     assert calls and len(calls) == len(certs)
     for cert, union in zip(certs, uniqueness(name)):
         assert sc.verify(cert, union) == [], cert.label
@@ -204,9 +214,9 @@ def test_certificates_verify_exactly(name):
 def test_every_pruning_step_has_an_independent_certificate():
     """Every implication has an exact witness and the rendered typed trace replays the complete pruning."""
     for name in CERTIFIED:
-        for call in CERTS[name][2]:
+        for call in certificates(name)[2]:
             assert call.pruning is not None
-            assert call.pruning.after == CERTS[name][1].desiderata
+            assert call.pruning.after == certificates(name)[1].desiderata
             witnesses = sc.pruning_witnesses(call)
             assert len(witnesses) == sum(len(step.implications) for step in call.pruning.steps
                                          if step.kind != "duplicate")
@@ -265,7 +275,7 @@ example : pruningCheck pruningBaseRows selectedRowLp selectedRowTrace = false :=
 
 def test_pruning_renderer_rejects_a_broken_ordered_trace():
     """Omitted, mispositioned, or genuinely retargeted generated rewrites cannot render a certificate."""
-    call = next(call for call in CERTS["MlpSgd"][2] if call.pruning and call.pruning.steps)
+    call = next(call for call in certificates("MlpSgd")[2] if call.pruning and call.pruning.steps)
     pruning = call.pruning
     assert pruning is not None
     omitted = dataclasses.replace(pruning, steps=pruning.steps[:-1])
@@ -277,7 +287,7 @@ def test_pruning_renderer_rejects_a_broken_ordered_trace():
         sc._lean_pruning(0, dataclasses.replace(call, pruning=dataclasses.replace(
             pruning, steps=(misplaced, *pruning.steps[1:]))))
 
-    call = next(call for call in CERTS["DeepTransformerAdam"][2]
+    call = next(call for call in certificates("DeepTransformerAdam")[2]
                 if call.pruning and any(step.kind == "alternative" for step in call.pruning.steps))
     pruning = call.pruning
     assert pruning is not None
@@ -334,7 +344,7 @@ def lp0 : Certificate where
 def test_certified_optima_are_the_engines(name):
     """Each solve certifies exactly its maximised and pinned variables, at the values of a fresh engine solve and of the
     returned rules."""
-    _, d, calls, certs = CERTS[name]
+    _, d, calls, certs = certificates(name)
     for call, cert in zip(calls, certs):
         values = sc.certified_values(call, cert)
         engine_solution = solve._solve_axis(
@@ -361,7 +371,7 @@ def test_adapter_override_certificate_pins_the_shipped_derivation():
         "W_down_A": (Mono.of(width="-1/2"), Mono.of(width=-1)),
         "W_down_B": (None, Mono.of(width="-1/2")),
     }
-    derivation = CERTS["AdapterPinnedAdam"][1]
+    derivation = certificates("AdapterPinnedAdam")[1]
     actual = {parameter: (derivation.params[parameter].sigma, derivation.params[parameter].mu)
               for parameter in expected if parameter != "res"}
     assert derivation.factors["res"] == expected["res"]
@@ -371,14 +381,14 @@ def test_adapter_override_certificate_pins_the_shipped_derivation():
 def test_envelope_rules_reproduce_the_certified_solves():
     """MlpPositionsAdam is the coupled case (Adam's coherence law min(n^-1/2, sqrt(P)/n) for mu[W_h], mu[W_out]):
     its exact regional envelopes match every retained axis solve (also checked by Lean's `envelopes_check`)."""
-    _, d, calls, certs = CERTS["MlpPositionsAdam"]
+    _, d, calls, certs = certificates("MlpPositionsAdam")
     assert isinstance(d.params["W_h"].mu, Envelope)
     envelopes = sc.envelope_rules(d, calls)
     assert {str(e.var) for e in envelopes} == {"mu[W_h]", "mu[W_out]"}
     for env in envelopes:
         assert len(env.samples) == len(calls)       # every solve, single axes and rays
         assert sc.verify_envelope(env, certs) == []
-    with_envelopes = {name: {str(e.var) for e in sc.envelope_rules(CERTS[name][1], CERTS[name][2])}
+    with_envelopes = {name: {str(e.var) for e in sc.envelope_rules(_derivation(name), _calls(name))}
                       for name in CERTIFIED}
     assert with_envelopes == {name: {"mu[W_h]", "mu[W_out]"} if name == "MlpPositionsAdam" else set()
                               for name in CERTIFIED}
@@ -388,7 +398,7 @@ def test_envelope_rules_reproduce_the_certified_solves():
 def test_perturbed_certificates_are_rejected(name):
     """Negative control (also in Lean: `rejects_raised` / `rejects_lowered`, once for all certificates, in the
     `Controls` namespace of `Proofs/Solver/Check.lean`)."""
-    for cert in CERTS[name][3]:
+    for cert in certificates(name)[3]:
         for delta in (sc.NEGATIVE_DELTA, -sc.NEGATIVE_DELTA):
             assert sc.verify_certificate(sc.perturbed(cert, delta), piece=True), (cert.label, delta)
 

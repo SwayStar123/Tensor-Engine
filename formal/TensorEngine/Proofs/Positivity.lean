@@ -17,6 +17,7 @@ import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Positivity.Attention
 import TensorEngine.Proofs.Positivity.Conditioning
 import TensorEngine.Proofs.Positivity.Elementwise
+import TensorEngine.Proofs.Positivity.NonCancel
 import TensorEngine.Proofs.Positivity.Norm
 import TensorEngine.Proofs.Positivity.NormalizedResidual
 

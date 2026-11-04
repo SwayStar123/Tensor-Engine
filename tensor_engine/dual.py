@@ -50,7 +50,6 @@ class Dual(Transform):
     solve: bool = False
     gap: float = 1e-6
     memory_class = MemoryClass.FIXED
-    null_from_start = True      # stateless given the momentum filter
     keeps_sign = True           # a scaled polar factor, unit-RMS rows or columns, or Sign(G): positive rescalings of G
     normalises_after_filter = True
     output_homogeneity = (0, 0)
@@ -199,7 +198,7 @@ class Dual(Transform):
         if self.uses:          # the governing use's map, approximate: the rescale s depends on the gradient
             if self.solve and max_norm.solves(self.uses, rows, cols):
                 raise NotImplementedError(f"dual solve: at {rows} x {cols} the step is a convex solve, whose "
-                                          "pure-noise correlation map is neither stated nor measured")
+                                          "correlation map is neither stated nor measured")
             leads = [lead for _, _, lead, _ in max_norm.plan(self.uses, rows, cols)]
             if len({lead.kind for lead in leads}) > 1:
                 raise NotImplementedError(f"dual: at {rows} x {cols} its parts are governed by norms of different "
@@ -209,12 +208,12 @@ class Dual(Transform):
             return Elementwise(damped=False).correlation_map(rows, cols)      # the sign's arcsine law, exact
         if self.kind == "spectral":
             return self._orthogonal.correlation_map(rows, cols)
-        # normalised Gaussian vectors keep their correlation up to O(1 / length): the sampler measures the rest
+        # normalised Gaussian vectors keep their correlation up to O(1 / length): `stateless_step` measures the rest
         return _linear_map(rows, cols)
 
-    def null_map_sampler(self):
-        """The step's stateless form, measured per shape by the confinement null where the map above is approximate
-        (its default eps negligible against pure-noise vector norms, as for Muon's); a max of uses' norms always."""
+    def stateless_step(self):
+        """The step's stateless form, measured per shape where the map above is approximate (its default eps
+        negligible against Gaussian vector norms, as for Muon's); a max of uses' norms always."""
         return None if self.kind == "sign" and not self.uses else self.direction
 
 

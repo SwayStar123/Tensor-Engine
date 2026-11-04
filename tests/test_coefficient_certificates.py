@@ -18,15 +18,21 @@ import torch.nn.functional as F
 from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterize import parameterize
+from tests.cached import cache
 from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, lean_file, optimizers
 
 Q = Fraction
 READOUT = {"sigma[W_out]", "sigma[unembed]"}
-CERTS = {name: certify(SHIPPED[name]) for name in CERTIFIED}
 
 
-# validated against the executed model: every shipped derivation with its optimizer
-RUNS = {name: (CERTS[name], SHIPPED[name].optimizer) for name in CERTIFIED}
+@cache
+def _certified(name):
+    return certify(SHIPPED[name])
+
+
+def _run_of(name):
+    """A shipped derivation's certificate with its optimizer (validated against the executed model)."""
+    return _certified(name), SHIPPED[name].optimizer
 
 
 def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_registration():
@@ -158,7 +164,7 @@ def test_no_stale_certificate_files():
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_certificates_verify_exactly(name):
-    _, _, tgts, cert = CERTS[name]
+    _, _, tgts, cert = _certified(name)
     assert cert.coefs and cc.verify(cert) == []
     certified = [t for t in tgts if t.certified]
     assert len(cert.coefs) == sum(len(t.entries) for t in certified)
@@ -171,7 +177,7 @@ def test_certificates_verify_exactly(name):
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_the_box_contains_the_executed_defaults(name):
-    _, _, _, cert = CERTS[name]
+    _, _, _, cert = _certified(name)
     defaults = {"eta": Q(1, 100), "eps": Q(1, 10 ** 12), "eps_norm": Q(1, 10 ** 12), "std": Q(1), "gain": Q(1),
                 "size": Q(64), "classes": Q(10), "keys": Q(16), "ns_gain": Q(7, 10), "blocks": Q(12)}
     for n, (lo, hi) in cert.box.items():
@@ -215,14 +221,14 @@ REPORTED_TINY = {("DeepTransformerAdam", "mu[W_v]"), ("DeepTransformerAdam", "mu
 def test_every_tiny_certified_lower_end_is_reported():
     """The reported set is exactly the certified coefficients below TINY: a new tiny one must be added to the report
     (docs/todo.md, the list above), and a reported one that grew past TINY removed."""
-    tiny = {(name, label.split(":")[0]) for name in CERTIFIED for label, _, bound in CERTS[name][3].coefs
+    tiny = {(name, label.split(":")[0]) for name in CERTIFIED for label, _, bound in _certified(name)[3].coefs
             if " side: " not in label and bound[0] < TINY}
     assert tiny == REPORTED_TINY
 
 
 def test_enclosures_that_were_astronomically_small_are_meaningful_constants():
     """The retained final-MLP and unembedding enclosures remain meaningful constants."""
-    _, _, tgts, _ = CERTS["DeepTransformerAdam"]
+    _, _, tgts, _ = _certified("DeepTransformerAdam")
     main = {t.target: t.intervals[0][0] for t in tgts if t.certified}
     assert main["mu[ln_mlp]"] > Q(1, 10 ** 20)
     assert main["sigma[unembed]"] > Q(1, 10 ** 14)
@@ -318,13 +324,13 @@ def test_norm_ratio_rewrite_is_the_same_function_with_a_tight_interval():
 # ----- negative controls (the same checks as Lean's `check`; the Lean files carry two kernel-checked ones) ------
 
 def test_perturbed_certificates_are_rejected():
-    _, _, _, cert = CERTS["MlpSgd"]
+    _, _, _, cert = _certified("MlpSgd")
     label, expr, (lo, hi) = cert.coefs[0]
     for bound in ((hi * 2, hi * 3), (lo, (lo + hi) / 3), (-hi, hi)):
         bad = cc.Certificate(cert.names, cert.box, [(label, expr, bound)])
         assert cc.verify(bad), bound
     # a sqrt atom whose carried enclosure is wrong makes the evaluation fail
-    _, _, _, adam = CERTS["MlpAdam"]
+    _, _, _, adam = _certified("MlpAdam")
     label, expr, bound = next(c for c in adam.coefs if "('sqrt'" in repr(c[1]))
 
     def break_sqrt(e):
@@ -339,11 +345,11 @@ def test_gaussian_moment_atoms_are_used_and_checked():
     carried bracket fails the check."""
     for name, moment in (("MlpTanhAdam", "tanh_sq"), ("MlpSiluSgd", "silu_d"), ("MlpSigmoidMuon", "sigmoid_sq"),
                          ("MlpGeluAdam", "gelu_sq"), ("MlpGeluAdam", "gelu_d")):
-        _, _, _, cert = CERTS[name]
+        _, _, _, cert = _certified(name)
         assert any(f"('gauss', '{moment}'" in repr(c[1]) for c in cert.coefs), name
         text = (cc.CERT_DIR / f"{name}.lean").read_text(encoding="utf-8")
         assert ".atom (.gauss ." in text
-    _, _, _, cert = CERTS["MlpTanhAdam"]
+    _, _, _, cert = _certified("MlpTanhAdam")
     label, expr, bound = next(c for c in cert.coefs if "('gauss'" in repr(c[1]))
 
     def break_gauss(e):
@@ -362,7 +368,7 @@ def test_lean_files_carry_negative_controls():
 
 
 def test_an_empty_box_is_rejected():
-    _, _, _, cert = CERTS["MlpSgd"]
+    _, _, _, cert = _certified("MlpSgd")
     box = dict(cert.box)
     box[cert.names[0]] = (Q(1), Q(0))
     assert cc.verify(cc.Certificate(cert.names, box, cert.coefs))
@@ -374,7 +380,7 @@ def test_coherent_init_outputs_have_no_reading():
     """A linear output the derivation reads as a coherent sum at init (`Assumptions.init_coherent`, e.g. weight
     reuse) gets no CLT reading, so nothing downstream is certified from it."""
     import dataclasses
-    _, d, _, _ = CERTS["MlpSgd"]
+    _, d, _, _ = _certified("MlpSgd")
     coherent = dataclasses.replace(d, assumptions=dataclasses.replace(
         d.assumptions, init_coherent=(d.graph.tensors["W_h1"],)))
     cfg = cc.Config(d.graph, coherent, parameterize(d, optimizers()["MlpSgd"]))
@@ -423,12 +429,12 @@ EXPECTED["DeepTransformerSgd"] = EXPECTED["DeepTransformerAdam"]
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_certified_targets(name):
-    _, _, tgts, _ = CERTS[name]
+    _, _, tgts, _ = _certified(name)
     assert {t.target for t in tgts if t.certified} == EXPECTED[name]
 
 
 def test_reasons_for_what_is_not_certified():
-    reasons = {(name, t.target): t.reason for name in CERTIFIED for t in CERTS[name][2] if not t.certified}
+    reasons = {(name, t.target): t.reason for name in CERTIFIED for t in _certified(name)[2] if not t.certified}
     transformers = {"DeepTransformerAdam", "DeepTransformerSgd"}
     for name in transformers:
         dt = {t: r for (n, t), r in reasons.items() if n == name}
@@ -449,7 +455,7 @@ def test_reasons_for_what_is_not_certified():
 def test_adam_targets_closed_by_the_cauchy_schwarz_pairing(name, target):
     """These rows were open under <G, U> >= ||G||_1 - nnz eps; s^2 / (s + nz eps) certifies them with no Adam side
     condition, citing the pairing claim, and W_o's input reading the attention forward claims and value independence."""
-    _, _, tgts, _ = CERTS[name]
+    _, _, tgts, _ = _certified(name)
     t = next(t for t in tgts if t.target == target)
     assert t.certified and t.step == 1 and not t.exact
     assert {"first_step_descent", "adam_first_step_pairing", "linear_backward_random"} <= set(t.cites)
@@ -482,7 +488,7 @@ def test_sgd_norm_gain_coefficient():
         expected = cfg.lr(p).sq() * cfg.mult(p).sq().sq() * bwd[op.output.name].ms * x_hat.ms.sq()
         assert t.entries[0].expr == expected.e
 
-    _, d, tgts, _ = CERTS["DeepTransformerSgd"]
+    _, d, tgts, _ = _certified("DeepTransformerSgd")
     for p in ("ln_mlp", "ln_f"):
         check(d, tgts, p)
     graph = Graph()
@@ -502,14 +508,14 @@ def test_value_projection_update_reads_the_attended_input():
     from tensor_engine.calculus import Chain, Orthogonal
     from tensor_engine.model_zoo.models import deep_transformer
 
-    (_, d, tgts, _), _ = RUNS["DeepTransformerSgd"]
+    (_, d, tgts, _), _ = _run_of("DeepTransformerSgd")
     t = next(t for t in tgts if t.target == "mu[W_v]")
     assert t.certified and t.step == 1 and not t.exact
     assert {"attention_value_weight_gradient", "attention_average_energy", "sgd_pairing"} <= set(t.cites)
     assert "attended_input_correlation" in t.assumptions and "attention_conditional_law" not in t.assumptions
     assert "change of attn at fixed probabilities" in t.entries[0].label
     assert "at most the largest change of W_v over the visible keys" in t.entries[0].label
-    cfg = cc.Config(d.graph, d, parameterize(d, RUNS["DeepTransformerSgd"][1]))
+    cfg = cc.Config(d.graph, d, parameterize(d, _run_of("DeepTransformerSgd")[1]))
     fwd = cc.forward_readings(cfg)
     bwd = cc.backward_readings(cfg, fwd)
     attend = next(op for op in d.graph.ops if op.kind == "attend")
@@ -519,7 +525,7 @@ def test_value_projection_update_reads_the_attended_input():
     point = cc.point_of(cc.thetas(xbar.ms.e))
     assert cc.value(xbar.ms.e, point) == pytest.approx(cc.value(fwd["ln_attn"].ms.e, point) / point["keys"])
     assert xbar.ms_hi is fwd["ln_attn"].ms_hi
-    adam = next(t for t in CERTS["DeepTransformerAdam"][2] if t.target == "mu[W_v]")
+    adam = next(t for t in _certified("DeepTransformerAdam")[2] if t.target == "mu[W_v]")
     assert "attention_conditional_law" in adam.assumptions
     assert isinstance(bwd["ln_attn"], cc.Unavailable) and "p_j u" in bwd["ln_attn"].reason
     muon = Chain(Orthogonal(rank="one"), "muon")
@@ -655,9 +661,9 @@ def test_every_assumption_a_target_cites_has_a_text_and_a_missing_one_raises():
     `ASSUMPTION_TEXT`, and a certified target citing an unknown one makes the file refuse to render."""
     from dataclasses import replace
 
-    cited = {a for name in CERTIFIED for t in CERTS[name][2] for a in t.assumptions}
+    cited = {a for name in CERTIFIED for t in _certified(name)[2] for a in t.assumptions}
     assert cited and cited <= set(cc.ASSUMPTION_TEXT)
-    description, _, targets, certificate = CERTS["MlpSgd"]
+    description, _, targets, certificate = _certified("MlpSgd")
     bad = [replace(t, assumptions=t.assumptions + ("no_such_assumption",)) if t.certified else t for t in targets]
     with pytest.raises(ValueError, match="no_such_assumption"):
         cc.render_lean_file("MlpSgd", description, bad, certificate)
@@ -666,7 +672,7 @@ def test_every_assumption_a_target_cites_has_a_text_and_a_missing_one_raises():
 
 def test_report_lists_every_target():
     for name in CERTIFIED:
-        _, _, tgts, cert = CERTS[name]
+        _, _, tgts, cert = _certified(name)
         text = cc.format_report(name, tgts, cert)
         for t in tgts:
             assert t.target in text
@@ -679,7 +685,7 @@ def test_readings_have_the_engines_exponents(name):
     """The engine's exponents are upper bounds: no reading's mean-square exponent exceeds twice the engine's forward /
     gradient exponent, and the readings attain it on most tensors (the exceptions are, e.g., a zero-init bias's
     output, whose engine scale includes the bias's grown size)."""
-    _, d, _, _ = CERTS[name]
+    _, d, _, _ = _certified(name)
     rules = parameterize(d, optimizers()[name])
     cfg = cc.Config(d.graph, d, rules)
     fwd = cc.forward_readings(cfg)
@@ -701,7 +707,7 @@ def test_readings_have_the_engines_exponents(name):
 def _run(name, base, ratios, base_depth, tokens, loss_at_last):
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
-    (_, d, tgts, cert), optimizer = RUNS[name]
+    (_, d, tgts, cert), optimizer = _run_of(name)
     model = GraphModel(d.graph, d, parameterize(d, optimizer), Shape(base, ratios, base_depth))
     opt = EngineOptimizer(param_groups(model, 1e-2, 1e-12, optimizer=optimizer, base_betas=(0.9, 0.99)))
     (logits,), rec = model(tokens, record=True)
@@ -763,7 +769,7 @@ def _measure(name, seeds, vocab_in, positions, **kw):
 
 
 def _predicted(name, keys=16):
-    (_, _, tgts, cert), _ = RUNS[name]
+    (_, _, tgts, cert), _ = _run_of(name)
     point = cc.point_of(cert.names)
     point.update({"keys": float(keys), "size[head_dim]": 1.0})
     return {t.target: (cc.value(t.entries[0].expr, point), t.exact) for t in tgts
@@ -806,11 +812,11 @@ def test_transformer_coefficients_lower_bound_the_executed_model(name, depth):
 
 def test_lower_bounds_and_exact_flags():
     for name in ("MlpSgd", "MlpSiluSgd"):
-        _, _, tgts, _ = CERTS[name]
+        _, _, tgts, _ = _certified(name)
         # SGD's coefficients are exact, except a readout through silu (first order minus a Taylor remainder: a lower bound)
         assert all(t.exact for t in tgts if t.certified and not (name == "MlpSiluSgd" and t.target == "sigma[W_out]"))
     for name in ("MlpAdam", "DeepTransformerAdam", "MlpTanhAdam", "MlpGeluAdam"):
-        _, _, tgts, _ = CERTS[name]
+        _, _, tgts, _ = _certified(name)
         assert all(not t.exact for t in tgts if t.certified and t.target.startswith("mu"))
 
 
@@ -820,7 +826,7 @@ def test_gelu_layer_reads_through_a_lower_bound_variance():
     certificates use are the claims' (and Lean's bracketOk accepts them); E|gelu(z)| = E|silu(z)| = sqrt(v / (2 pi))
     (act_abs_mean) numerically."""
     from tensor_engine.claims import act_lower
-    _, _, tgts, _ = CERTS["DeepTransformerAdam"]
+    _, _, tgts, _ = _certified("DeepTransformerAdam")
     down = next(t for t in tgts if t.target == "sigma[W_down]")
     assert down.certified and "act_gelu_lower" in down.cites
     for fn, kind in (("silu", "silu_d"), ("gelu", "gelu_d")):
@@ -839,7 +845,7 @@ def test_gelu_layer_reads_through_a_lower_bound_variance():
 def test_gelu_mlp_uses_the_mean_abs_reading():
     """MlpGeluAdam: Adam's bound on W_out needs E|gelu(z)| (act_abs_mean, cited only where that reading is used), and
     the gelu backward's mean |.| uses the proved sup |gelu'| <= 5/4 (`activation_derivative_sups`, no elementary assumption)."""
-    _, _, tgts, _ = CERTS["MlpGeluAdam"]
+    _, _, tgts, _ = _certified("MlpGeluAdam")
     by = {t.target: t for t in tgts}
     assert "act_abs_mean" in by["mu[W_out]"].cites
     assert "act_abs_mean" not in by["sigma[W_h1]"].cites
@@ -931,7 +937,7 @@ def test_fixed_norm_reading_is_the_certified_expression():
     """The reading for the qk-norm's init scale: lower bound g^2 (9/10)(1 - sqrt(2 d t / (pi v))), t = 9 eps_norm, upper
     bound g^2; the exact value (iid Gaussian coordinates at the executed head size 1, v = 1) lies between."""
     import math
-    _, d, tgts, cert = CERTS["DeepTransformerAdam"]
+    _, d, tgts, cert = _certified("DeepTransformerAdam")
     cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
     fwd = cc.forward_readings(cfg)
     r = fwd["q_norm"]
@@ -971,7 +977,7 @@ def test_norm_backward_reading_matches_autograd(c):
 
 def test_norm_backward_needs_both_bounds_of_the_input():
     """No upper bound on the input's mean square, no lower bound on the gradient: no reading."""
-    _, d, _, _ = CERTS["DeepTransformerAdam"]
+    _, d, _, _ = _certified("DeepTransformerAdam")
     cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
     fwd = cc.forward_readings(cfg)
     ln_f = next(op for op in d.graph.ops if op.output.name == "ln_f")
@@ -986,7 +992,7 @@ def test_norm_backward_needs_both_bounds_of_the_input():
 def test_stream_upper_bound_keeps_the_depth_supremum():
     """For alpha > 1/2, retain the branch term at its N=1 supremum instead of dropping it as N tends to infinity."""
     from tensor_engine.torch_model import GraphModel, Shape
-    _, d, _, _ = CERTS["DeepTransformerAdam"]
+    _, d, _, _ = _certified("DeepTransformerAdam")
     cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
     fwd = cc.forward_readings(cfg)
     hi = fwd["res_mlp"].ms_hi
@@ -1287,7 +1293,7 @@ def test_identity_use_is_not_mistaken_for_conditionally_centred_noise():
 
 def test_transformer_forward_jacobians_prevent_a_false_fresh_weight_certificate():
     """The transformer's forward Jacobians prevent a false fresh-weight certificate."""
-    _, d, _, _ = CERTS["DeepTransformerAdam"]
+    _, d, _, _ = _certified("DeepTransformerAdam")
     cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
     fwd = cc.forward_readings(cfg)
     bwd = cc.backward_readings(cfg, fwd)
@@ -1302,7 +1308,7 @@ def test_w_o_adam_certificate_holds_where_the_subtraction_bound_is_negative():
     positive and the certified tree there lies above its claimed lower enclosure. E|delta| is read at its depth floor
     L0 = 2^14 (tighter intervals lowered it from 2^26, a smaller lower bound valid at more depths: the signal here moved
     from 2.361e-9 to 2.302e-9)."""
-    _, d, tgts, cert = CERTS["DeepTransformerAdam"]
+    _, d, tgts, cert = _certified("DeepTransformerAdam")
     cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
     fwd = cc.forward_readings(cfg)
     bwd = cc.backward_readings(cfg, fwd)
@@ -1359,7 +1365,7 @@ def test_scores_reach_a_nonzero_theta_one_scale(head_dim):
     Theta(1) with a nonzero coefficient. The certified lower bound (the qk-norms' lower bounds multiplied, `contract_init_forward`,
     0.81) is below the executed model's mean square of the scores at init (about 1: unit-norm rows, factor 1 / sqrt(d))."""
     from tensor_engine.torch_model import GraphModel, Shape
-    _, d, tgts, cert = CERTS["DeepTransformerAdam"]
+    _, d, tgts, cert = _certified("DeepTransformerAdam")
     t = next(t for t in tgts if t.target == "alpha[scores]")
     assert t.certified and t.step == 0 and "contract_init_forward" in t.cites and "qk_independence" in t.assumptions
     point = cc.point_of(cert.names)
@@ -1383,7 +1389,7 @@ def test_readout_shift_bounds_are_claims_not_stated_assumptions():
         "MlpSigmoidMuon": "shift_monotone_expectation",
     }
     for name, claim in expected.items():
-        targets = CERTS[name][2]
+        targets = _certified(name)[2]
         target = next(t for t in targets if t.target == "sigma[W_out]")
         assert claim in target.cites
         assert not {"smooth_shift_taylor", "monotone_shift_taylor"} & set(target.assumptions)

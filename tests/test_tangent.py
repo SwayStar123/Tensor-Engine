@@ -356,12 +356,6 @@ def test_invalid_tangent_groups_raise(group, match):
         EngineOptimizer([{**_group(p, "muon", "stiefel"), **group}])
 
 
-def test_lr_free_refuses_tangent_steps():
-    p = torch.nn.Parameter(torch.randn(4, 3, **DOUBLE))
-    with pytest.raises(ValueError, match="raw or tangent steps"):
-        EngineOptimizer([_group(p, "muon", None)], lr_free=True)
-
-
 # ----- rules ---------------------------------------------------------------------------------------------------
 
 def _assignment(optimizer, manifold):

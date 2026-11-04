@@ -63,8 +63,8 @@ def test_traced_module_trains_with_engine_optimizer_on_the_sphere(optimizer):
 
 
 def test_frozen_parameters_get_no_group():
-    """A frozen weight (requires_grad=False, e.g. a LoRA base) is not optimised: no group, so EngineOptimizer
-    (e.g. lr-free's displacement and confinement over its sphere matrices) never sees it."""
+    """A frozen weight (requires_grad=False, e.g. a LoRA base) is not optimised: no group, so EngineOptimizer never
+    sees it."""
     optimizer = PRESETS["hyperp"].optimizer
     t, rules = traced_gpt(optimizer)
     model = GPT(64, n_layer=2)
@@ -74,8 +74,9 @@ def test_frozen_parameters_get_no_group():
     groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer,
                             base_betas=(0.9, 0.99))
     assert {g["name"] for g in groups} == {n for n, _ in model.named_parameters()} - frozen
-    opt = EngineOptimizer(groups, lr_free=True)
-    assert opt.anchors and all(p.requires_grad for p, _ in opt.anchors)
+    opt = EngineOptimizer(groups)
+    optimised = [p for g in opt.param_groups for p in g["params"]]
+    assert any(g["sphere"] for g in opt.param_groups) and all(p.requires_grad for p in optimised)
 
 
 def test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere():

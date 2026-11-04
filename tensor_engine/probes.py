@@ -227,52 +227,6 @@ def gradient_noise_scale(
     return estimates
 
 
-class OnlineNoiseScale:
-    """Exponentially smoothed live noise scale with propagated uncertainty.
-
-    The ratio ``noise / signal`` of a single estimate is not averaged: one estimate with a non-positive signal is
-    infinite and would poison the average for good.  Instead the signal, the noise and their jackknife (co)variances
-    are averaged separately with new-observation weight ``smoothing`` = a, and the reported noise scale is the ratio of
-    the averages.  For independent estimates the variance of an average obeys ``V_t = (1-a)² V_(t-1) + a² Vhat_t``
-    (applied to the signal's, the noise's and their covariance); ``variance`` is the delta-method variance of the
-    ratio of the averages from those three.  Training estimates are serially correlated, which this recurrence does
-    not model, so it is a lower bound for the uncertainty.
-    """
-
-    def __init__(self, smoothing: float = 0.1):
-        if not 0 < smoothing <= 1:
-            raise ValueError("smoothing must be in (0, 1]")
-        self.smoothing = smoothing
-        self._means: list[float] | None = None          # signal, noise
-        self._variances: list[float] | None = None      # their variances, then covariance
-
-    def update(self, estimate: NoiseScaleEstimate) -> float:
-        """Fold one estimate in and return the smoothed noise scale."""
-        means = [estimate.signal, estimate.noise]
-        variances = [estimate.signal_variance, estimate.noise_variance, estimate.covariance]
-        if self._means is None:
-            self._means, self._variances = means, variances
-        else:
-            a = self.smoothing
-            self._means = [(1 - a) * old + a * new for old, new in zip(self._means, means)]
-            self._variances = [(1 - a) ** 2 * old + a**2 * new for old, new in zip(self._variances, variances)]
-        return self.noise_scale
-
-    @property
-    def noise_scale(self) -> float:
-        """Ratio of the averaged noise to the averaged signal (infinite while the averaged signal is not positive)."""
-        if self._means is None:
-            raise ValueError("no estimate has been added yet")
-        return _ratio(*self._means)
-
-    @property
-    def variance(self) -> float:
-        """Delta-method variance of `noise_scale` (NaN while the averaged signal is not positive)."""
-        if self._means is None:
-            raise ValueError("no estimate has been added yet")
-        return _ratio_variance(*self._means, *self._variances)
-
-
 def effective_positions(use_gradients: Sequence[Tensor], *, query: int | None = None) -> Tensor:
     """Within-state covariance diagnostic; averages uses unless ``query`` selects one. Zero coherence yields infinite ``P_eff``."""
     if len(use_gradients) == 0:

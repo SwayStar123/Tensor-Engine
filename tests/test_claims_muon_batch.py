@@ -20,7 +20,7 @@ float64 on CPU:
 The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v; the update has rank ≤ T B
 (a constant), the engine's `Orthogonal(rank="one")` regime. "Shipped optimizer" means `EngineOptimizer`'s free path
-(no sphere, lr-free or anytime). That this network is the engine's derivation for the regime run (the mixed
+(no sphere). That this network is the engine's derivation for the regime run (the mixed
 optimizer `_MIXED` of tests/test_claims_muon_limit.py: rank-capped Muon on the hidden matrix, SGD on the input and
 readout layers; multiplier-free gauge init std 1, n^-1/2, n^-1, lr n, 1, n^-1, Muon eps 1) is checked once, there:
 same optimizer, same network.

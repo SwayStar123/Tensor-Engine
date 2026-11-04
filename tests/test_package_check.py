@@ -46,7 +46,7 @@ def test_no_torch_readme_blocks_are_explicit_and_exact():
 ```python
 print('torch is merely text here')
 ```
-### Geometry and lr-free training
+### Geometry
 """
     assert readme_blocks(marked, torch=False) == ["print('torch is merely text here')\n"]
     assert NO_TORCH_BLOCKS == ("hand-built-ir",)

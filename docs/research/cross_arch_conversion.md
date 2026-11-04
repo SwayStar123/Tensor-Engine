@@ -21,8 +21,8 @@ the second form when the measured $\kappa$ (which already carries $\sqrt{B_g}$) 
 and $e_h$. Data part: $\alpha$, one number per role, from a two-horizon ($c^*_T\propto T^{-\alpha/(\alpha+1)}$) or
 batch ($\propto B^{1/(\alpha+1)}$) sweep on A, and $\rho_h$, a ratio of residual-weighted spectral masses (a target
 statistic; only a separately stated structural premise, such as C1's conserved mode, makes a particular share known
-from the graph). Proof: divide the two $\rho^*$ and the two $\kappa$. Outside the power-law regime no finite statistic replaces $\mu$
-(`per_group_constants.md`); Theorem 2's exact rescale ($c^*/s$, no $\alpha$) is the other exact case.
+from the graph). Proof: divide the two $\rho^*$ and the two $\kappa$. Outside the power-law regime no finite statistic replaces $\mu$;
+Theorem 2's exact rescale ($c^*/s$, no $\alpha$) is the other exact case.
 
 Classification of transformations (the graph tells which applies to which role):
 - **Jacobian rescale** (gate or routing weight at init, multiplier, stream attenuation, depth-coherence change):

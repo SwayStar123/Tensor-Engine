@@ -4,7 +4,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.Limit
 import TensorEngine.Proofs.NormLimit.Prog
-import TensorEngine.Proofs.Programs.NonSmooth.MlpInit
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -61,7 +60,7 @@ theorem momStarN_mu_zero (ha : Lip act) :
     simp only [eg, dif_pos hm']
     rw [zG_N_first act dact dl s η γ T (K := kN T) hm ξ]
   simp_rw [hz]
-  exact NonSmooth.integral_stdPi_coord ⟨0, hm⟩ (ha.continuous.mul ha.continuous).measurable
+  exact integral_stdPi_coord ⟨0, hm⟩ (ha.continuous.mul ha.continuous).measurable
 
 end Init
 

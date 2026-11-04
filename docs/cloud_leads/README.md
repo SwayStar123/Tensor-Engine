@@ -13,7 +13,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 12, 13 | done; landing in 26 |
 | 14 | done (#37); landing in train 5 |
 | 15–17 | in progress |
-| 18 | in progress (remove the lr-free research; launched 2026-10-31) |
+| 18 | done (#58) |
 | 20 | test suite speed and memory; start now |
 | 21 | done; landing in 26 |
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
@@ -56,6 +56,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 59 | integration train 6, Lean TP: #51, #62–#69 |
 | 60 | moonshots lead (local): tasks 53–57 and the gpt-6-pro proofs, formalised with local sol |
 | 61 | integration train 7, moonshots: #76–#79, #81, #83, #86, #88, #89, #92 |
+| 62 | integration train 8, engine: #74, #82, #91, #99, #84, #70, #103, #40, #41 |
+| 63 | integration train 9, moonshots 2: #90, #93, #97, #94, #95, #96, #98, #101, #102 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -77,7 +79,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - completeness claims without coverage.
   An honest "open, here is why" in `docs/todo.md` beats a fake "done".
 - **Fully general.** Knowledge lives only in per-primitive and per-transform rules. Roles are derived from graph
-  structure, never from names. A growing set of hooks for one family is the warning sign.
+  structure, never from names. A growing set of hooks for one family is the warning sign. Derive what the engine can
+  derive: expected values in tests, gates and experiments come from the derivation, never hand-written cases.
 - **Engine first.** The engine's job ends at coefficients plus the assumptions they rest on. No tuning helpers, no
   per-group constant estimation, nothing fitted.
 - **No backwards compatibility.** There are no users. Update callers in the same change, and never keep shims or
@@ -129,10 +132,11 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
     (`python -m tools.formalization_map --write`, after a full build). `test_formalization_map` fails otherwise.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
-- **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean"`) plus every touched or added test file in
-  full (slow tests included), at the final head; paste the real summary lines into the PR. The full suite
-  (`python -m pytest -n auto --dist loadfile`) runs once per integration train, at its final head; a task whose file
-  says to run it does too.
+- **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean" --replicas reduced`) plus every touched or
+  added test file in full (slow tests included, `--replicas reduced`), at the final head; paste the real summary lines,
+  with the header's `frontier replicas:` line, into the PR. The full suite (`python -m pytest -n auto --dist loadfile`,
+  default `--replicas full`) runs once per integration train, at its final head; a task whose file says to run it, or
+  that changes a frontier replica, does too.
   Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
   `tests/test_community_model_corpus.py` by design.
 - **Git.**

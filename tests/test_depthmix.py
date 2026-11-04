@@ -22,6 +22,7 @@ from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, depth_read
 from tensor_engine.primitives.depth_stack import depth_stack
 
+from .cached import copied
 from .patching import patch_depth_coherence
 
 L = lambda p: Mono.of(depth=p)  # noqa: E731
@@ -218,13 +219,19 @@ def test_torch_functions_match_the_closed_forms():
     assert torch.allclose(depth_read(stack, w), (alpha.unsqueeze(-1) * values).sum(2))
 
 
+@copied
+def attnres_adam():
+    """The block-AttnRes graph and its Adam derivation (for the tests that patch no engine rule)."""
+    g = attnres_graph()
+    return g, derive_for(g, ADAM, init_independent_of=("depth",))
+
+
 def test_graph_model_runs_the_stack_once_per_block_and_predicts_the_read():
     """The executor grows the stack by one entry per block; at a zero query the measured read RMS matches the
     prediction (the mean of uncorrelated entries: sqrt(sum of the entries' squares) / entries, which falls like
     blocks^-1/2 once the block sums outnumber the embedding)."""
     from tensor_engine.torch_model import GraphModel, Shape
-    g = attnres_graph()
-    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    g, d = attnres_adam()
     rules_ = parameterize(d, ADAM)
     reads = {}
     for blocks in (2, 8):
@@ -284,7 +291,7 @@ def test_block_attnres_with_muon_and_a_derived_branch_multiplier():
 
 def test_attnres_reports_its_stated_assumptions():
     from tensor_engine.primitives.depth_read import QUERY_UPDATE, UNCORRELATED
-    stated = derive_for(attnres_graph(), ADAM, init_independent_of=("depth",)).stated
+    stated = attnres_adam()[1].stated
     assert UNCORRELATED in stated and QUERY_UPDATE in stated
 
 
@@ -453,3 +460,11 @@ def test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block():
     d = derive(g, init_independent_of=("depth_outer", "depth_mid"))
     assert d.grad["enc.attn_norm.linear"].get("depth_outer") == -1     # its own block's gradient
     assert d.grad["map_out"].get("depth_outer") == 0                    # L blocks x 1/L each (coherent)
+
+
+def test_the_shared_attnres_derivation_equals_a_fresh_one():
+    g, d = attnres_adam()
+    fresh = derive_for(attnres_graph(), ADAM, init_independent_of=("depth",))
+    assert attnres_adam()[0] is not g
+    assert repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales)) == repr(
+        (fresh.issues, fresh.forward, fresh.delta, fresh.grad, fresh.stated, fresh.params, fresh.scales))

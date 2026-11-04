@@ -7,8 +7,8 @@
      continuous-mapping lemmas (`CvP.comp`, `CvP.comp₂`), sums, and transport along measure-preserving maps: the
      instances I = `ProbRate` of the calculus of `CvI` (`Rate/CvI.lean`). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Limits.Defs
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Rate.CvI
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -202,6 +202,20 @@ lemma CvP.congr_ae {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : ∀ᶠ n in atTop,
   (hX ε hε).congr' (h.mono fun n hn => measure_congr (Filter.eventuallyEq_set.2
     (hn.mono fun ω hω => by simp only [Set.mem_ofPred_eq, hω])))
 
+/-- A variable dominated on events of probability → 1 by one vanishing in probability vanishes in probability. -/
+lemma cvp_zero_of_le_on {Y Z : ∀ n, Ω n → ℝ} {G : ∀ n, Set (Ω n)} (hZ : CvP μ Z 0)
+    (hG : Tendsto (fun n => μ n (G n)ᶜ) atTop (𝓝 0)) (h : ∀ᶠ n in atTop, ∀ ω ∈ G n, |Y n ω| ≤ Z n ω) :
+    CvP μ Y 0 := by
+  intro ε hε
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (by simpa using hG.add (hZ ε hε))
+    (Eventually.of_forall fun _ => zero_le)
+    (h.mono fun n hn => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
+  by_cases hg : ω ∈ G n
+  · right
+    simp only [Set.mem_ofPred_eq, sub_zero] at hω ⊢
+    exact hω.trans ((hn ω hg).trans (le_abs_self _))
+  · exact Or.inl hg
+
 lemma CvP.congr_lim {X : ∀ n, Ω n → ℝ} {c d : ℝ} (hcd : c = d) (h : CvP μ X c) : CvP μ X d :=
   hcd ▸ h
 
@@ -261,6 +275,16 @@ lemma CvP.false_of_cover {A B : ∀ n, Set (Ω n)}
       _ ≤ _ := measure_union_le _ _
   have := ge_of_tendsto (hA.add hB) (Eventually.of_forall hone)
   simp at this
+
+/-- Limits in probability are unique. -/
+lemma CvP.unique {X : ∀ n, Ω n → ℝ} {c d : ℝ} (hc : CvP μ X c) (hd : CvP μ X d) : c = d := by
+  by_contra hne
+  have hε : 0 < |c - d| / 2 := half_pos (abs_pos.2 (sub_ne_zero.2 hne))
+  refine CvP.false_of_cover (hc _ hε) (hd _ hε) fun n ω => ?_
+  by_contra hω
+  simp only [Set.mem_ofPred_eq, not_or, not_le] at hω
+  have := abs_sub_le c (X n ω) d
+  linarith [abs_lt.1 hω.1, abs_lt.1 hω.2, abs_sub_comm c (X n ω)]
 
 /-- A limit in probability of nonnegative variables is nonnegative. -/
 lemma CvP.nonneg {X : ∀ n, Ω n → ℝ} {a : ℝ} (h : CvP μ X a) (hX : ∀ n ω, 0 ≤ X n ω) : 0 ≤ a := by

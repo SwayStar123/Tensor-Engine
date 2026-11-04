@@ -10,7 +10,7 @@ from functools import lru_cache
 from typing import Any, Callable, Mapping
 
 from ..assumptions import Stated
-from ..exponents import ONE, ZERO, Mono
+from ..exponents import ONE, ZERO, Envelope, Mono, exact_key
 
 F = Fraction
 
@@ -213,8 +213,8 @@ class Claim:
         read_log = _READS.get()
         if read_log is not None:
             read_log.append((self, tuple(inputs.items())))
-        if all(type(m) is Mono for m in inputs.values()):        # an `Envelope` compares by value, not by form
-            out = list(_reading(self, tuple(inputs.items())))
+        if all(type(m) is Mono or type(m) is Envelope for m in inputs.values()):
+            out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
         else:
             out = _evaluate(self, inputs)
         term_log = _TERMS_USED.get()
@@ -323,10 +323,13 @@ def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
     return replace(claim, terms=terms, term_indices=indices, counts=counts, term_constants=constants)
 
 
-# A frozen claim and equal input monomials (compared structurally) determine the terms, so they are shared.
+# A claim and its inputs by representation (`exact_key`: an `Envelope` compares by value, not by form) determine the
+# terms, so they are shared.
 @lru_cache(maxsize=1 << 16)
-def _reading(claim: Claim, inputs: tuple[tuple[str, Mono], ...]) -> tuple[Mono, ...]:
-    return tuple(_evaluate(claim, dict(inputs)))
+def _reading(by_id: _ById, inputs: tuple[tuple[str, Any], ...]) -> tuple[Mono, ...]:
+    # `Envelope` has only ``groups``, so ``key[1]`` (an `exact_key`) rebuilds it exactly
+    return tuple(_evaluate(by_id.claim, {name: Envelope(key[1]) if type(key) is tuple else key
+                                         for name, key in inputs}))
 
 
 def claim_exports(namespace: dict[str, object]) -> list[str]:

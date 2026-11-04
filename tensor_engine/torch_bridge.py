@@ -98,9 +98,7 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     Stored transposed, the rows are its fan-in, so a per-row sphere's side swaps and so does a sided transform
     (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents)."""
     from .torch_optim import update_config     # (imports the claims package; only needed here)
-    config = {**update_config(optimizer, param, geometry, side),
-              "memory_clocks": optimizer.memory_clocks_for(param, geometry),
-              "group_ndim": len(param.group_dims)}
+    config = {**update_config(optimizer, param, geometry, side), "group_ndim": len(param.group_dims)}
     rows = config["transform"].stored_rows(param, transposed)
     if not transposed:
         return {**config, "out_ndim": rows}

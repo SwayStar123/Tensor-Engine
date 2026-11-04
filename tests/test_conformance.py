@@ -7,6 +7,7 @@ rule, a missing sum, or drift between the rules and the executor shows up here.
 """
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -22,6 +23,9 @@ from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
+from tensor_engine.rules import Assumptions
+from tensor_engine.solve import derive_for
+from tests.cached import cache, copied
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 
@@ -431,12 +435,60 @@ def _case_ids():
             for axis in case.axes for opt in case.optimizers]
 
 
-@pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
-def test_primitive_case(kind, axis, opt):
+@cache
+def _cases():
+    """The cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`)."""
     from tensor_engine.primitives import conformance_cases
-    case = conformance_cases()[kind]
+    return conformance_cases()
+
+
+@copied
+def _case_derivation(build, opt, arguments, options):
+    """`derive_for` of a case's graph, rebuilt so that one entry serves every axis and every primitive sharing the
+    builder."""
+    return derive_for(build(), _optimizer(opt), *arguments, **dict(options))
+
+
+@pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
+def test_primitive_case(kind, axis, opt, monkeypatch):
+    def shared(graph, optimizer, *arguments, **options):
+        assert optimizer is _optimizer(opt)
+        assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph run built"
+        return _case_derivation(case.graph, opt, arguments, tuple(sorted(options.items())))
+
+    case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
+    monkeypatch.setattr(validate, "derive_for", shared)
     assert case.run(axis, _optimizer(opt)) == []
+
+
+def _structure(graph):
+    return repr(vars(graph))
+
+
+def test_every_case_graph_is_rebuilt_identically():
+    for kind, case in _cases().items():
+        assert _structure(case.graph()) == _structure(case.graph()), kind
+
+
+@pytest.mark.parametrize("arguments, options", [
+    ((), ()),
+    ((replace(Assumptions(), gradient_scale="init"),), ()),
+    ((), (("init_independent_of", ()),)),
+])
+def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(arguments, options):
+    def observed(d):
+        return repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.assumptions))
+
+    build = _cases()["pool"].graph
+
+    def fresh(opt):
+        return derive_for(build(), _optimizer(opt), *arguments, **dict(options))
+
+    first = _case_derivation(build, "adam", arguments, options)
+    assert first is not _case_derivation(build, "adam", arguments, options)
+    assert observed(first) == observed(fresh("adam"))
+    assert observed(_case_derivation(build, "muon", arguments, options)) == observed(fresh("muon")) != observed(first)
 
 
 # Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and input-backward
@@ -529,3 +581,42 @@ def test_a_quantity_present_only_at_one_ratio_raises(monkeypatch, ratio):
     monkeypatch.setattr(validate, "measure", measure)
     with pytest.raises(ValueError, match="not measured at every ratio"):
         conformance(mlp(), ADAM, "width", **MLP)
+
+
+def _measure_with_edit(edit):
+    return validate.measure(mlp(1), ADAM, "width", (1,), {"in": 4, "hidden": 8, "out": 4}, {}, batch=2, seq=2,
+                            seeds=1, init_independent_of=("depth",), edit_rules=edit)
+
+
+def test_measure_refuses_edited_rules_with_dropped_or_extra_keys():
+    def drop(rules):
+        return {k: v for k, v in rules.items() if k != "W_out"}
+
+    def add(rules):
+        return {**rules, "W_extra": rules["W_out"]}
+
+    def drop_in_place(rules):
+        del rules["W_out"]
+        return rules
+
+    def add_in_place(rules):
+        rules["W_extra"] = rules["W_out"]
+        return rules
+
+    for edit in (drop, drop_in_place):
+        with pytest.raises(ValueError, match=r"dropped \['W_out'\]"):
+            _measure_with_edit(edit)
+    for edit in (add, add_in_place):
+        with pytest.raises(ValueError, match=r"added \['W_extra'\]"):
+            _measure_with_edit(edit)
+    with pytest.raises(ValueError, match="must return the rules dict, got NoneType"):
+        _measure_with_edit(lambda rules: None)
+
+
+def test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule():
+    def widen(rules):
+        rules["W_in"] = replace(rules["W_in"], init_std=rules["W_in"].init_std + Mono.of(width=Fraction(1, 2)))
+        return rules
+
+    _, rules, _ = _measure_with_edit(widen)
+    assert rules["W_in"].init_std == Mono.of(width=Fraction(1, 2))

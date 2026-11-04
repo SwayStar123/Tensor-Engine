@@ -6,6 +6,7 @@
    * Lipschitz: |gelu a − gelu b| ≤ (5/4) |a − b|. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Gelu.Cdf
+import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory ProbabilityTheory
 
@@ -105,14 +106,7 @@ lemma geluD_sq_add_le (z : ℝ) : geluD z ^ 2 + geluD (-z) ^ 2 ≤ 13 / 8 := by
 
 /-! ### Lipschitz -/
 
-lemma abs_sub_le_of_deriv' {f f' : ℝ → ℝ} {C : ℝ} (hf : ∀ y, HasDerivAt f (f' y) y) (hb : ∀ y, |f' y| ≤ C)
-    (a b : ℝ) : |f a - f b| ≤ C * |a - b| := by
-  have := Convex.norm_image_sub_le_of_norm_deriv_le (f := f) (C := C) (s := Set.univ) (x := b) (y := a)
-    (fun y _ => (hf y).differentiableAt) (fun y _ => by rw [(hf y).deriv]; simpa using hb y) convex_univ
-    (Set.mem_univ _) (Set.mem_univ _)
-  simpa [Real.norm_eq_abs] using this
-
 theorem gelu_lipschitz (a b : ℝ) : |gelu a - gelu b| ≤ 5 / 4 * |a - b| :=
-  abs_sub_le_of_deriv' (f := fun y : ℝ => gelu y) hasDerivAt_gelu abs_geluD_le a b
+  abs_sub_le_of_deriv (f := fun y : ℝ => gelu y) hasDerivAt_gelu abs_geluD_le a b
 
 end TensorEngine.Gelu

@@ -22,6 +22,8 @@ from experiments.release.train import digest, main as train_main
 from tests.release_fixtures import write_planted
 from tests.test_release_train import _tiny_config, _write_data
 
+pytestmark = pytest.mark.usefixtures("one_thread")    # tiny models: intra-op threads only add contention
+
 
 @pytest.fixture
 def real_plots():

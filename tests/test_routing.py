@@ -43,7 +43,7 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
 from tests import references as ref
-from tests.cached import copied
+from tests.cached import cache, copied
 
 F_ = Fraction
 
@@ -563,34 +563,54 @@ def test_router_effective_positions_matches_measured_sign_coherence(experts, top
     _assert_matches_conditional_law(measured, error, experts, top, positions)
 
 
-def _inverse_coherence(branch, experts, top, positions, uniform, seed, trials=1600, chunk=100, d=64):
-    """1 / kappa^2 for one member's sign update in the shipped-style executed route, and its standard error over
-    chunk replicates: scores sigmoid(x R) of the positions' own inputs select and (normalised) weight the members,
-    values silu(x U). ``branch`` "value": a scalar per (position, member) gating the value's pre-activation; "score":
-    one gating the router logit. kappa = E[o sign(sum_p o_p)] / rms(o) over the selected (position, member) summands
-    o; ``uniform`` keeps the selection but replaces the weights by 1/k (the exact-law case)."""
-    torch.manual_seed(seed)
-    estimates = []
-    for _ in range(trials // chunk):
-        x = torch.randn(chunk, positions, d, dtype=torch.float64)
-        router = torch.randn(chunk, d, experts, dtype=torch.float64) / math.sqrt(d)
-        up = torch.randn(chunk, d, experts, dtype=torch.float64) / math.sqrt(d)
-        theta = torch.ones(chunk, positions, experts, dtype=torch.float64, requires_grad=True)
-        logits, pre = x @ router, x @ up
-        bias = None
-        if uniform:     # equal scores (weights 1/k), the same selection imposed through the bias
-            bias = torch.zeros_like(logits).scatter_(-1, logits.topk(top, dim=-1).indices, 1.0)
-            logits = torch.ones_like(logits)
-        scores = torch.sigmoid(theta * logits if branch == "score" else logits)
-        values = torch.nn.functional.silu(theta * pre if branch == "value" else pre).unsqueeze(-1)
-        out = route(scores, values, top, normalize=True, bias=bias)
-        out.backward(torch.randn_like(out))         # cotangent centred given the position's input
-        o = theta.grad
-        selected = o != 0
-        coherence = (o * o.sum(1, keepdim=True).sign())[selected].mean() / o[selected].square().mean().sqrt()
-        estimates.append(1 / coherence.item() ** 2)
-    values = torch.tensor(estimates)
-    return values.mean().item(), values.std().item() / math.sqrt(len(estimates))
+COHERENCE_CASES = tuple((branch, uniform) for branch in ("value", "score") for uniform in (False, True))
+
+
+@cache
+def _inverse_coherences(experts, top, positions, seed, cases=COHERENCE_CASES, trials=1600, chunk=100, d=64):
+    """{(branch, uniform): (1 / kappa^2, its standard error over chunk replicates)} for one member's sign update in the
+    shipped-style executed route: scores sigmoid(x R) of the positions' own inputs select and (normalised) weight the
+    members, values silu(x U). ``branch`` "value": a scalar per (position, member) gating the value's pre-activation;
+    "score": one gating the router logit. kappa = E[o sign(sum_p o_p)] / rms(o) over the selected (position, member)
+    summands o; ``uniform`` keeps the selection but replaces the weights by 1/k (the exact-law case). Every case reads
+    the same draws, which a seed fixes."""
+    estimates = {case: [] for case in cases}
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(seed)
+        for _ in range(trials // chunk):
+            x = torch.randn(chunk, positions, d, dtype=torch.float64)
+            router = torch.randn(chunk, d, experts, dtype=torch.float64) / math.sqrt(d)
+            up = torch.randn(chunk, d, experts, dtype=torch.float64) / math.sqrt(d)
+            cotangent = torch.randn(chunk, positions, 1, dtype=torch.float64)    # centred given the position's input
+            drawn_logits, pre = x @ router, x @ up
+            for branch, uniform in cases:
+                theta = torch.ones(chunk, positions, experts, dtype=torch.float64, requires_grad=True)
+                logits, bias = drawn_logits, None
+                if uniform:     # equal scores (weights 1/k), the same selection imposed through the bias
+                    bias = torch.zeros_like(logits).scatter_(-1, logits.topk(top, dim=-1).indices, 1.0)
+                    logits = torch.ones_like(logits)
+                scores = torch.sigmoid(theta * logits if branch == "score" else logits)
+                values = torch.nn.functional.silu(theta * pre if branch == "value" else pre).unsqueeze(-1)
+                route(scores, values, top, normalize=True, bias=bias).backward(cotangent)
+                o = theta.grad
+                selected = o != 0
+                coherence = (o * o.sum(1, keepdim=True).sign())[selected].mean() / o[selected].square().mean().sqrt()
+                estimates[branch, uniform].append(1 / coherence.item() ** 2)
+    return {case: (torch.tensor(values).mean().item(), torch.tensor(values).std().item() / math.sqrt(len(values)))
+            for case, values in estimates.items()}
+
+
+def _inverse_coherence(branch, experts, top, positions, uniform, seed):
+    return _inverse_coherences(experts, top, positions, seed)[branch, uniform]
+
+
+def test_the_shared_draws_give_each_case_its_own_measurement():
+    """Cases computed together equal each computed alone (the cache's key is every argument); a changed seed misses."""
+    args = (4, 2, 3, 11)
+    together = _inverse_coherences(*args, trials=200)
+    assert together == {case: _inverse_coherences(*args, cases=(case,), trials=200)[case] for case in COHERENCE_CASES}
+    assert _inverse_coherences(*args, trials=200) is together
+    assert _inverse_coherences(*args[:3], 12, trials=200) != together
 
 
 def _slope(low, high, ratio):

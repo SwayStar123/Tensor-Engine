@@ -2,25 +2,24 @@
 
 import pytest
 
-from experiments.models.frontier import REPLICAS
 from experiments.models import deepseek
 from tensor_engine import MUON, derive_for, parameterize
 from tests import frontier_replicas_shared as shared
-from tests.frontier_replicas_shared import rules, traced
+from tests.frontier_replicas_shared import registry, rules, traced
 
 
 shared.define_tests(globals())
 
 
-def test_replica_granularity_trades_expert_width_for_count_and_keeps_exposure():
-    model = REPLICAS["deepseek_v4"].build(width=64, depth=1, experts=4, granularity=2)
+def test_replica_granularity_trades_expert_width_for_count_and_keeps_exposure(replica_tier):
+    model = registry(replica_tier)["deepseek_v4"].build(width=64, depth=1, experts=4, granularity=2)
     moe = model.blocks[0].moe1.body
     assert moe.w_gate.shape == (8, 16, 64)
     assert moe.shared_gate.weight.shape == (32, 64)
     assert moe.shared_up.weight.shape == (32, 64)
     assert moe.shared_down.weight.shape == (64, 32)
     assert moe.k == 4
-    graph = traced("deepseek_v4").graph
+    graph = traced("deepseek_v4", replica_tier).graph
     route_op = next(op for op in graph.ops if op.kind == "route")
     assert route_op.inputs[0].dims[-1].size.get("granularity") == 1
     for name in ("shared_gate.weight", "shared_up.weight", "shared_down.weight"):
@@ -28,8 +27,8 @@ def test_replica_granularity_trades_expert_width_for_count_and_keeps_exposure():
         assert all(dim.size.get("granularity") == 0 for dim in param.out_dims + param.in_dims)
 
 
-def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output():
-    graph = traced("deepseek_v4").graph
+def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output(replica_tier):
+    graph = traced("deepseek_v4", replica_tier).graph
     consumers = {}
     for index, op in enumerate(graph.ops):
         for value in op.inputs:
@@ -74,7 +73,7 @@ def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output():
                             and op.param.name == f"{prefix}.out.wo_b.weight")
         assert output_index in descendants(inverse.output)
 
-    v41 = traced("deepseek_v41").graph
+    v41 = traced("deepseek_v41", replica_tier).graph
     v41_consumers = {}
     for index, op in enumerate(v41.ops):
         for value in op.inputs:
@@ -99,31 +98,23 @@ def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output():
 
 
 @pytest.mark.slow
-def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
+def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability(replica_tier):
     """The exported certificates apply the propagated input law, not a feedback-name proxy."""
     import json
+    import re
 
     from tensor_engine import export_rules, load_rules
     from tensor_engine.capture import DICTIONARY_GAP, NORMALISATION_FLOOR, Law, Outcome
 
-    feedback = (
-        "blocks.0.csa.hc.fn.weight",
-        "blocks.0.hca.hc.fn.weight",
-        "blocks.0.moe1.hc.fn.weight",
-        "blocks.0.moe2.hc.fn.weight",
-    )
-    controls = (
-        "blocks.0.csa.body.wkv.weight",
-        "blocks.0.csa.body.wgate_c.weight",
-        "blocks.0.hca.body.wkv.weight",
-        "blocks.0.hca.body.wgate_c.weight",
-        "collapse.fn.weight",
-    )
+    names = list(traced("deepseek_v4", replica_tier).graph.params)
+    feedback = tuple(name for name in names if name.endswith(".hc.fn.weight"))
+    controls = (*(name for name in names if re.fullmatch(r"blocks\.0\.(csa|hca)\.body\.(wkv|wgate_c)\.weight", name)),
+                "collapse.fn.weight")
+    assert feedback and len(controls) > 1 and {"collapse.fn.weight"} <= set(names)
 
-    derivation = rules("deepseek_v4", "muon")[0]
-    renamed = traced("deepseek_v4").graph
+    derivation = rules("deepseek_v4", "muon", replica_tier)[0]
+    renamed = traced("deepseek_v4", replica_tier).graph
     targets = feedback + controls
-    names = list(renamed.params)
     ordered = [*targets, *(name for name in names if name not in targets)]
     shift = len(targets)
     if len(ordered) < 2 * shift:
