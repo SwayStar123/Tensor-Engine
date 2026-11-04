@@ -35,9 +35,11 @@ def build_key(files, root: Path | None = REPO) -> str:
 
 def default_sources() -> list[Path]:
     """What the rulecheck corpus reads: the engine package, the tests helpers and `test_rulecheck.py`."""
-    package = [p for p in (REPO / "tensor_engine").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-    helpers = [p for p in (REPO / "tests").glob("*.py") if not p.name.startswith("test_") and p.name != "conftest.py"]
-    return [*package, *helpers, REPO / "tests" / "test_rulecheck.py"]
+    package = (REPO / "tensor_engine").rglob("*")  # test-select: read as the key, not run
+    helpers = (REPO / "tests").glob("*.py")  # test-select: read as the key, not run
+    package = [p for p in package if p.is_file() and "__pycache__" not in p.parts]
+    helpers = [p for p in helpers if not p.name.startswith("test_") and p.name != "conftest.py"]
+    return [*package, *helpers, REPO / "tests" / "test_rulecheck.py"]  # test-select: read as the key, not run
 
 
 @functools.cache
@@ -84,7 +86,7 @@ def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryvi
     in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory."""
     module, function = builder.split(":")
     if ROOT is None:
-        return getattr(importlib.import_module(module), function)(*args)
+        return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
     keyed = source_key() if sources is None else build_key(sources, None)
     sources = default_sources() if sources is None else list(sources)
     key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
@@ -103,7 +105,8 @@ def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryvi
             listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
             python_path = os.pathsep.join([str(REPO), *filter(None, [os.environ.get("PYTHONPATH")])])
             try:
-                done = subprocess.run([sys.executable, "-c", _BUILD, builder, json.dumps(args), temp], cwd=REPO,
+                done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                       builder, json.dumps(args), temp], cwd=REPO,
                                       stderr=subprocess.PIPE, text=True,
                                       env={**os.environ, "PYTHONPATH": python_path, "DISK_CACHE_ROOT": str(ROOT),
                                            "DISK_CACHE_SOURCES": str(listing)})
