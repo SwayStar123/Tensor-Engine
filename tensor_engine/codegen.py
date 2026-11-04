@@ -39,7 +39,7 @@ import torch.nn as nn
 from .assumptions import Stated
 from .exponents import Mono
 from .init_law import InitLaw, plan_stated, stated
-from .parameterize import Rule
+from .parameterization import Rule
 from .sde import Undetermined
 
 _HEADER = '''"""{title}.
@@ -193,7 +193,7 @@ class Generated:
     def load(self) -> dict:
         """The generated module's namespace (executed in isolation), e.g. to check it against the engine."""
         namespace: dict = {"__name__": "tensor_engine_codegen_generated"}
-        exec(compile(self.source(), "<codegen>", "exec"), namespace)
+        exec(compile(self.source(), "<codegen>", "exec"), namespace)  # test-select: the generated rules only
         return namespace
 
 

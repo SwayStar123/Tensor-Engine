@@ -318,7 +318,7 @@ def test_plain_step_matches_each_optimizer_geometry(opt, expected):
 
 
 def test_rule_requires_plain_step_and_frozen_rules_have_no_step():
-    from tensor_engine.parameterize import Rule
+    from tensor_engine.parameterization import Rule
     from tensor_engine.roles import parameter_roles
 
     g = mlp(2)

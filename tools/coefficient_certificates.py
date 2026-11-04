@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
     from tensor_engine.calculus import Optimizer
-    from tensor_engine.parameterize import Gauge
+    from tensor_engine.parameterization import Gauge
     from tensor_engine.solve import Derivation
 from fractions import Fraction
 from pathlib import Path

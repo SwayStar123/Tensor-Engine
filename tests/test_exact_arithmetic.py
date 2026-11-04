@@ -20,7 +20,7 @@ from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, ZERO_PRO
 from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.onset import DegenerateInit, cancelled, onset
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import SGD, Assumptions, derive_for
-from tensor_engine.parameterize import UnitInit
+from tensor_engine.parameterization import UnitInit
 from tensor_engine.validate import measure
 
 from tensor_engine.model_zoo.models import deep_transformer

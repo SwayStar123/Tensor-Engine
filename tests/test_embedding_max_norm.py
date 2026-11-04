@@ -16,7 +16,7 @@ from tensor_engine.exponents import Mono
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _build_check_graph, trace
 from tensor_engine.graph import Graph, Param
-from tensor_engine.parameterize import UnitInit, parameterize
+from tensor_engine.parameterization import UnitInit, parameterize
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
 from tensor_engine.norm_ball import NormBall, ball_effects

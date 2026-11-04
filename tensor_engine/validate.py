@@ -33,7 +33,7 @@ from .assumptions import GradientScale
 from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
-from .parameterize import Gauge, MultiplierFree, parameterize
+from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .primitives.keymask import objective, topk_chooser
 from .solve import Derivation, derive_for

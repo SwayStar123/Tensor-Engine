@@ -12,7 +12,7 @@ from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
 from .calculus import DecayRadius
-from .parameterize import Gauge, MultiplierFree, Rule, parameterize
+from .parameterization import Gauge, MultiplierFree, Rule, parameterize
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError

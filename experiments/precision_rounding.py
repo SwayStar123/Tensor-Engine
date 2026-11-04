@@ -38,7 +38,7 @@ from tensor_engine.calculus import ADAM
 from tensor_engine.claims import SDE_STEP_DIFFUSION
 from tensor_engine.formats import BF16
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.precision.rounding import (expected_variance, grid, rounding_noise, rounding_variance,
                                               stochastic_round)
 from tensor_engine.precision.stagnation import StepLaw
