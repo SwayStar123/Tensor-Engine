@@ -317,7 +317,7 @@ theorem reg2_col (s : ℝ) (hα : |disp2 s| ≤ 1) (hω : omega s ≤ 1) :
     rw [abs_of_nonneg sqrt_beta_bounds.1]
     exact sqrt_beta_bounds.2
   refine ⟨reg2_of_le (by fun_prop) (fun w => ?_) (B := 2) (by norm_num) fun w => ?_,
-    reg2_of_le ((Instance.continuous_tanh.comp (continuous_u s)).mul hM) (fun w => ?_) (B := 2) (by norm_num)
+    reg2_of_le ((continuous_tanh'.comp (continuous_u s)).mul hM) (fun w => ?_) (B := 2) (by norm_num)
       fun w => ?_,
     reg2_of_le (by fun_prop) (fun w => ?_) (B := 2) (by norm_num) fun w => ?_,
     reg2_of_le ((continuous_jc s).mul hG) (fun w => ?_) (B := 2) (by norm_num) fun w => ?_,
