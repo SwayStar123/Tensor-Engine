@@ -131,7 +131,7 @@ def test_fails_regardless_marks_an_upper_failure_and_a_lack_of_fit():
 
 def _pilot(path, rows, **changes):
     pilot = {"arch": "llama", "pilot": True, "seeds": list(coord.PILOT_SEEDS), "widths": [128, 256, 512, 1024],
-             "gated": {"engine": ["x", "y"]}, "missing": [], "criteria": rows, **changes}
+             "steps": coord.STEPS, "gated": {"engine": ["x", "y"]}, "missing": [], "criteria": rows, **changes}
     path.write_text(json.dumps(pilot))
     return str(path)
 
@@ -165,7 +165,8 @@ def test_main_exits_one_with_the_reasons(tmp_path, capsys, monkeypatch):
     assert "pilot cannot support the power rule" in out and "engine forward x" in out
 
 
-@pytest.mark.parametrize("changes", [{"pilot": False, "seeds": [1, 2, 3]}, {"pilot": False}, {"seeds": [1, 2, 3]}])
+@pytest.mark.parametrize("changes", [{"pilot": False, "seeds": [1, 2, 3]}, {"pilot": False}, {"seeds": [1, 2, 3]},
+                                     {"steps": 2}])
 def test_main_refuses_a_run_that_is_not_the_pilot(tmp_path, capsys, monkeypatch, changes):
     rows = _rows(np.random.default_rng(5), 30)
     assert _main(monkeypatch, _pilot(tmp_path / "p.json", rows, **changes)) == 1

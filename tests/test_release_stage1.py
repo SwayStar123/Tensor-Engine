@@ -524,10 +524,12 @@ def _all_pass(arm, derivation, widths, rms):
             for row in _CRITERIA(arm, derivation, widths, rms)]
 
 
-@pytest.mark.parametrize("seeds, verdict", [(1, False), (coord.SEEDS["llama"], True)])
-def test_coord_passes_only_at_the_registered_seed_count(tmp_path, capsys, seeds, verdict):
-    """Every row passes at both counts: only the registered 1..SEEDS[arch] is a gate verdict."""
+@pytest.mark.parametrize("seeds, registered_widths, verdict", [
+    (1, (128, 256), False), (coord.SEEDS["llama"], (128, 256), True), (coord.SEEDS["llama"], (128, 256, 512), False)])
+def test_coord_passes_only_at_the_registered_seed_count(tmp_path, capsys, seeds, registered_widths, verdict):
+    """Every row passes: only the registered 1..SEEDS[arch] at the widths its pilot ran at is a gate verdict."""
     code, result = _run_coord(tmp_path, "128,256", 1, seeds, ARMS=("engine",), criteria=_all_pass,
+                              SEED_WIDTHS={"llama": registered_widths}, STEPS=1,
                               engine_conformance=lambda cfg, **options: {})
     assert all(row["passed"] for row in result["criteria"])
     assert result["seeds"] == list(range(1, seeds + 1)) and result["pilot"] is False

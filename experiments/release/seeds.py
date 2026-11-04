@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from scipy import stats
 
-from .coord import PILOT_SEEDS, POWER, fit_level
+from .coord import PILOT_SEEDS, POWER, STEPS, fit_level
 
 
 def power(a, spread, seeds, level):
@@ -57,8 +57,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("pilot", help="a coord.py --pilot JSON")
     pilot = json.loads(Path(parser.parse_args().pilot).read_text())
-    if not (pilot.get("pilot") is True and pilot["seeds"] == list(PILOT_SEEDS)):
-        print(f"not a pilot run (coord.py --pilot, seeds {list(PILOT_SEEDS)}): seeds {pilot['seeds']}")
+    if not (pilot.get("pilot") is True and pilot["seeds"] == list(PILOT_SEEDS) and pilot["steps"] == STEPS):
+        print(f"not a pilot run (coord.py --pilot, seeds {list(PILOT_SEEDS)}, {STEPS} steps): seeds {pilot['seeds']}, "
+              f"{pilot['steps']} steps")
         return 1
     seeds, effects = seed_count(pilot["criteria"])
     if pilot["missing"] or not all(pilot["gated"].values()):
@@ -75,7 +76,7 @@ def main():
               f"(a/spread {e['a'] / e['spread']:.2f}): power {e['power']:.3f} at {seeds} seeds, {below} at "
               f"{seeds - 1}" + ("; FAILS in the pilot at any seed count (upper check or lack-of-fit F)"
                                 if e["fails_regardless"] else ""))
-    print(f"{pilot['arch']}: seed count {seeds}")
+    print(f"{pilot['arch']}: seed count {seeds} at widths {pilot['widths']} (`coord.SEED_WIDTHS`)")
     return 0
 
 

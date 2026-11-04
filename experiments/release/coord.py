@@ -30,6 +30,9 @@ SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of e
 ERROR_RATE = 0.05
 # PROTOCOL 1a.1: each model's seed count, the power rule's (`seeds.seed_count`) on its pilot run
 SEEDS = {"llama": 3, "deepseek": 8}
+# the widths each count's pilot ran at (DeepSeek's 1024 does not fit CPU memory): a gate run elsewhere is no verdict
+SEED_WIDTHS = {"llama": (128, 256, 512, 1024), "deepseek": (128, 256, 512)}
+STEPS = 10    # PROTOCOL 1a.1
 PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint from the gate's 1..SEEDS[arch]
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side t-test must reach at the registered seed count
 ARMS = ("sp", "mup", "engine")
@@ -358,7 +361,7 @@ def main():
     parser.add_argument("--widths", default="128,256,512,1024")
     parser.add_argument("--seeds", type=int, help="default: the registered SEEDS[arch]")
     parser.add_argument("--pilot", action="store_true", help="run PILOT_SEEDS (the power rule's input) instead")
-    parser.add_argument("--steps", type=int, default=10)
+    parser.add_argument("--steps", type=int, default=STEPS)
     parser.add_argument("--out", required=True)
     parser.add_argument(
         "--device", default="cuda" if torch.cuda.is_available() else "cpu"
@@ -417,9 +420,11 @@ def main():
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
     for arm, quantity, tensor in missing:
         print(f"{arm:6s} {quantity:7s} {tensor:24s} MISSING")
-    registered = list(seeds) == list(range(1, SEEDS[args.arch] + 1))
+    registered = (list(seeds) == list(range(1, SEEDS[args.arch] + 1)) and tuple(widths) == SEED_WIDTHS[args.arch]
+                  and args.steps == STEPS)
     if not (args.pilot or registered):
-        print(f"seeds {list(seeds)} are not the registered 1..{SEEDS[args.arch]}: not a gate verdict")
+        print(f"seeds {list(seeds)}, widths {widths}, steps {args.steps} are not the registered "
+              f"1..{SEEDS[args.arch]}, {list(SEED_WIDTHS[args.arch])}, {STEPS}: not a gate verdict")
     passed = (None if args.pilot else registered and all(gated.values()) and not missing
               and all(row["passed"] or row["reported"] for row in rows) and not failures)
     output.parent.mkdir(parents=True, exist_ok=True)
