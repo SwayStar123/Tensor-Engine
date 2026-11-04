@@ -31,7 +31,10 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      `FACTORED_GAPS`): Adam-mini batch 1 `W_out` predicted/measured 1.26 (se 0.02), Adafactor batch 8 `W_h1` 1.20 (se
      0.01), against 0.15; the old 3·se band hid them. Open: first-step model error or finite-size term.
    - Unexplained executor allowances: attention output 1.1-4.9% above the prediction at 16 keys (`SCORES_UNEXPLAINED`),
-     unit-scaled tied head at depth 4 2% low (`UNIT_DEPTH_UNEXPLAINED`).
+     unit-scaled tied head at depth 4 2% low (`UNIT_DEPTH_UNEXPLAINED`); the final norm gain's gradient 0.25-0.5 below
+     its width exponent in four cases (`depth_read.FINAL_GAIN_UNEXPLAINED`).
+   - The MoE router's Muon change above its exponent along experts (`route.ROUTER_RANK`: rank <= positions, at the
+     flat-spectrum edge) is a listed deviation; derive it in `bounds` from the rank reading, as `rank_one_lift`.
    - The HDiT conformance (`experiments/coord_check_axes.py`) keeps 3 seeds unchecked against the power rule (too slow
      to measure on the cloud box).
 3. **Code smell.**

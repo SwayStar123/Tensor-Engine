@@ -474,15 +474,16 @@ MEMBER_CHANGE = ("a member's change is coherent only at the positions routed to 
 
 
 ROUTER_RANK = ("Muon at 32 positions per step: the router's gradient has rank <= 32 = d_model, at the edge of the "
-               "flat-spectrum assumption (min(fan_in, fan_out) <= positions); conforms at 512 positions")
+               "flat-spectrum assumption (min(fan_in, fan_out) <= positions); not derived (docs/todo.md)")
 
 
 def moe_deviations():
     """The deviations of `Route`'s case (`validate.Deviation`)."""
     from ..validate import Deviation
-    from .depth_read import FINAL_GAIN
-    return (*(Deviation("delta", name, "lower", SWITCHING) for name in ("routed", "moe", "res", "ln_f")),
-            Deviation("param", "ln_f", "upper", FINAL_GAIN, axis="width"),
+    from .depth_read import FINAL_GAIN_UNEXPLAINED
+    return (*(Deviation("delta", name, "lower", SWITCHING, axis="experts")
+              for name in ("routed", "moe", "res", "ln_f")),
+            Deviation("param", "ln_f", "upper", FINAL_GAIN_UNEXPLAINED, axis="width"),
             *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts") for name in ("W_down", "glu")),
             Deviation("delta", "scores", "lower", ROUTER_RANK, axis="experts"))
 

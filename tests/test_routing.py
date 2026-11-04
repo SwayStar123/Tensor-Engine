@@ -1061,6 +1061,8 @@ def test_traced_param_groups_step_each_member():
 
 # seeds giving most checks of a granularity run k se within the allowance (`validate.off`'s power rule)
 GRANULARITY_SEEDS = 48
+# the granularity runs the power rule finds underpowered at GRANULARITY_SEEDS, by optimizer (test data)
+UNDERPOWERED = ("muon",)
 EXPERT_CHANGE = ("an open deviation along granularity, not covered by the theory: the experts' changes and the routed "
                  "output measure below the engine's exponent 0 (Muon 0.3-0.6, Adam's routed 0.4), identically on "
                  "master and at 8x the positions per step (so not the rank regime)")
@@ -1088,7 +1090,7 @@ def test_granularity_conformance():
         runs.append(expect(checks, GRANULARITY_DEVIATIONS, "granularity"))
         failing, weak = gate(runs[-1], SMALL_SIZES)
         assert failing == []
-        assert optimizer is MUON or weak == []
+        assert optimizer.name in UNDERPOWERED or weak == []
         underpowered += weak
     assert stale(runs, GRANULARITY_DEVIATIONS, SMALL_SIZES) == []
     if underpowered:

@@ -436,12 +436,14 @@ _READS = ("as `_PROFILE`, seen from a read's output: its gradient is its layer's
 # finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
 HEAD_CHANGE = ("the head's per-step change approaches its width-independent limit only from below at these small "
                "widths (as an MLP's readout does, flat by width ~1000)")
-FINAL_GAIN = ("the final norm gain's gradient at these sizes: the plain pre-norm block measures the same (-1.25 to "
-              "-1.5 for -1)")
+# unexplained (docs/todo.md): an observation without a mechanism, attached only where it is seen
+FINAL_GAIN_UNEXPLAINED = ("the final norm gain's gradient measures 0.25-0.5 below its exponent at these sizes; "
+                          "unexplained")
 
 
-# the profile's entries seen beyond the allowance (a block's gradient profile is not one-signed per tensor: q, k
-# measure at the typical layer's -1/2, the values and outputs above it)
+# the profile's entries seen beyond the allowance, listed: no structural set reproduces them (every block tensor is
+# downstream of the first read, and the profile is not one-signed per tensor: q, k measure at the typical layer's -1/2,
+# the values and outputs above it, layer 1 more than layer 0), and a structural superset would hold unseen entries
 PROFILED = (("grad", "embed"), ("grad", "stack"), ("grad", "W_v1"), ("param", "embed"), ("param", "read_attn0"),
             ("param", "read_attn1"), ("param", "read_mlp0"), ("param", "ln_attn1"), ("param", "W_v1"),
             ("param", "W_o1"))
@@ -457,5 +459,5 @@ def _deviations() -> tuple:
     return (tuple(Deviation("delta", name, "lower", _TRANSIENT, axis="depth") for name in changing)
             + tuple(Deviation(q, name, "lower", _PROFILE, axis="depth") for q, name in PROFILED)
             + (Deviation("grad", "read_mlp0", "upper", _READS, axis="depth"),
-               Deviation("param", "ln_f", "upper", FINAL_GAIN, axis="width"),
+               Deviation("param", "ln_f", "upper", FINAL_GAIN_UNEXPLAINED, axis="width"),
                Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width")))

@@ -455,12 +455,14 @@ def test_an_upper_bounds_attained_floor_is_gated_from_below():
 
 
 def test_an_expected_deviation_is_open_on_its_side_and_must_be_seen_in_some_run():
-    """A deviation's closed side is gated as a bound's in every run; across the runs it must be seen somewhere: its
-    point estimate beyond the allowance on its side (`stale`)."""
+    """A deviation's closed side is gated as a bound's in every run; across the runs it must be seen somewhere: a
+    powered check whose point estimate is beyond the allowance on its side (`stale`)."""
     dev = Deviation("forward", "x", UPPER, "a test deviation")
     below, within, above = ([_check(error, expected=dev)] for error in (-0.2, -0.1, 1.0))
     assert off(below, 0.15) == off(within, 0.15) == [] and off(above, 0.15) != []
     assert stale([within, below], [dev], 0.15) == [] and stale([within], [dev], 0.15) == [dev]
+    noisy = [_check(-1.0, se=0.5, expected=dev)]          # beyond, but underpowered: it sees nothing
+    assert stale([noisy], [dev], 0.15) == [dev]
     with pytest.raises(ValueError, match="side"):
         Deviation("forward", "x", "both", "no side")
 

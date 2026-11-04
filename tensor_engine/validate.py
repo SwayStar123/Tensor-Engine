@@ -107,8 +107,8 @@ class ModuleConformance(dict):
 # Finite-size allowance (`off`): how far a slope at a case's small sizes may sit from its exponent (subleading terms).
 SMALL_SIZES = 0.25
 # A conformance run's rate of failing a check whose slope is the engine's, split Bonferroni over the run's checks
-# (`gate`); per run, so a suite of runs fails some correct check more often. A deviation's "seen" is a point estimate
-# beyond the allowance (`stale`), not a test at this rate.
+# (`gate`); per run, so a suite of runs fails some correct check more often. A deviation's "seen" is a powered point
+# estimate beyond the allowance (`stale`), not a test at this rate.
 ERROR_RATE = 0.05
 
 
@@ -179,9 +179,11 @@ class Check:
             return f"{self}: below its attained floor {self.floor:+.2f}"
         return None
 
-    def seen(self, allowance: float) -> bool:
-        """Whether the point estimate is beyond ``allowance`` on the open side."""
-        return self.error < -allowance if self.side == UPPER else self.side == LOWER and self.error > allowance
+    def seen(self, allowance: float, level: float) -> bool:
+        """Whether the check is powered at ``level`` (`seeds_needed`) and its point estimate beyond ``allowance`` on the
+        open side: an underpowered run sees nothing."""
+        beyond = self.error < -allowance if self.side == UPPER else self.side == LOWER and self.error > allowance
+        return beyond and self.seeds_needed(allowance, level) is None
 
     def __str__(self) -> str:
         side = f" ({self.side} bound)" if self.side else ""
@@ -236,8 +238,10 @@ class Underpowered(AssertionError):
 
 
 def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allowance: float) -> list[Deviation]:
-    """The deviations seen in none of ``runs`` (checks with the deviations attached, `expect`)."""
-    seen = {c.expected for checks in runs for c in checks if c.expected is not None and c.seen(allowance)}
+    """The deviations seen (`Check.seen`, at each run's `gate` level) in none of ``runs`` (checks with the deviations
+    attached, `expect`)."""
+    seen = {c.expected for checks in runs for c in checks
+            if c.expected is not None and c.seen(allowance, ERROR_RATE / len(checks))}
     return [dev for dev in deviations if dev not in seen]
 
 

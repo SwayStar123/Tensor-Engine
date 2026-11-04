@@ -375,12 +375,12 @@ class HyperResidual(Primitive):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation
         # the mixing's gradients and the copies' first-step changes rest on the unattained Sinkhorn bound: derived upper
         # bounds (`bounds`), not listed
-        read = "first order in copy deviation, which the bound keeps: measured above it"
-        deviations = tuple(Deviation(q, name, "lower", read)
+        read = "first order in copy deviation, which the bound keeps: measured above it along depth"
+        deviations = tuple(Deviation(q, name, "lower", read, axis="depth")
                            for q, name in (("grad", "A"), *((q, name) for q in ("grad", "param")
                                                             for name in ("W_pre", "S_pre"))))
-        deviations += (Deviation("grad", "B", "upper", "raw Sinkhorn-gradient upper bound"),
-                       Deviation("delta", "W_res", "upper", "first-step copy deficit"))
+        deviations += (Deviation("grad", "B", "upper", "raw Sinkhorn-gradient upper bound", axis="depth"),
+                       Deviation("delta", "W_res", "upper", "first-step copy deficit", axis="width"))
         return ConformanceCase(graph=conformance_graph, allowance=SMALL_SIZES, axes=("width", "depth"),
                                optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
