@@ -273,7 +273,7 @@ class SpectralSphereOptimizer(EngineOptimizer):
             raise ValueError(f"{group.get('name', '')}: spectral counterfactual requires a matrix sphere")
         rows = gradient.shape[0]
         direction = group["transform"].execute(
-            gradient.reshape(rows, -1), state, state["t"], group["betas"], group["eps"], weight=weight.reshape(rows, -1)
+            gradient.reshape(rows, -1), state, state["t"], group["betas"], group.get("eps"), weight=weight.reshape(rows, -1)
         )
         target = state["radius"] / math.sqrt(min(direction.shape))
         return direction * target / torch.linalg.matrix_norm(direction, ord=2).clamp_min(1e-12)

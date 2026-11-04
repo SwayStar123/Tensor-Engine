@@ -137,7 +137,7 @@ def rms(tensors):
 def optimizer_settings(model, optimizer):
     """{parameter name: lr, eps, betas} as the optimizer holds them."""
     names = {id(p): name for name, p in model.named_parameters()}
-    return {names[id(p)]: {"lr": g["lr"], "eps": g["eps"], "betas": list(g["betas"])}
+    return {names[id(p)]: {"lr": g["lr"], "eps": g.get("eps"), "betas": list(g["betas"])}
             for g in optimizer.param_groups for p in g["params"]}
 
 

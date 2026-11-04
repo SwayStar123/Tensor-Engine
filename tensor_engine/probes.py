@@ -60,8 +60,7 @@ def _adam_metric(parameter: nn.Parameter, group: dict, optimizer) -> Tensor:
     step, betas = state.get("step", state.get("t")), group.get("betas")
     if step and betas is not None:
         second = second / (1 - betas[1] ** float(step))
-    eps = group.get("eps", optimizer.defaults.get("eps", 0.0))
-    return second.double().sqrt().add(eps).reciprocal()
+    return second.double().sqrt().add(group["eps"]).reciprocal()
 
 
 def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor | None:

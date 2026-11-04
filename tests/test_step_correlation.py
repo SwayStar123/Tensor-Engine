@@ -74,7 +74,7 @@ def executed_decay_factor(transform, shape, betas, steps=1000, burn=200, lags=20
     # a nonzero weight (the weight-relative wrappers' step is a multiple of its RMS); a small lr keeps it near the init
     w = torch.nn.Parameter(torch.randn(*shape, generator=gen, dtype=torch.float64))
     opt = EngineOptimizer([{"params": [w], "lr": 1e-3, "transform": transform, "sphere": False, "step": "raw",
-                           "betas": betas}], momentum=None)
+                           "betas": betas, "eps": 1e-8}], momentum=None)
     steps_taken = []
     for t in range(steps):
         before = w.detach().clone()

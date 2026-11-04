@@ -175,7 +175,7 @@ def test_rms_matching_uses_each_stacked_members_shape():
     weight = torch.nn.Parameter(torch.zeros_like(gradient))
     weight.grad = gradient.clone()
     optimizer = EngineOptimizer([{"betas": (0.9, 0.99),
-        "params": [weight], "lr": 1.0, "transform": UnitRMS(gamma=gamma),
+        "params": [weight], "lr": 1.0, "eps": 1e-8, "transform": UnitRMS(gamma=gamma),
         "group_ndim": 1, "out_ndim": 1,
     }])
     optimizer.step()
@@ -241,7 +241,8 @@ def test_rank_one_gradient_rms_by_shape_and_by_actual():
 def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
     from tensor_engine.torch_optim import EngineOptimizer
     w = torch.nn.Parameter(torch.randn(4, 3))
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": UnitRMS()}], momentum=0.5)
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "eps": 1e-8,
+                           "transform": UnitRMS()}], momentum=0.5)
     assert opt.param_groups[0]["transform"] == UnitRMS(Orthogonal(momentum=0.5))
 
 

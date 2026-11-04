@@ -33,7 +33,7 @@ def _singular_values(p):
 
 def _group(p, constraint, direction="adam", lr=0.05, step="raw", **extra):
     sphere = constraint == "stiefel"
-    return {"betas": (0.9, 0.99), "params": [p], "lr": lr, "direction": direction, "sphere": sphere, "step": step,
+    return {"betas": (0.9, 0.99), "eps": 1e-8, "params": [p], "lr": lr, "direction": direction, "sphere": sphere, "step": step,
             "constraint": constraint,
             **extra}
 
@@ -164,7 +164,7 @@ def test_ball_stacked_members_are_clipped_separately():
     ({"constraint": "oblique"}, "unknown constraint 'oblique'"),
 ])
 def test_invalid_constraint_combinations_raise(config, match):
-    group = {"betas": (0.9, 0.99), "params": [_param(4, 3)], "lr": 0.1, "direction": "adam", **config}
+    group = {"betas": (0.9, 0.99), "eps": 1e-8, "params": [_param(4, 3)], "lr": 0.1, "direction": "adam", **config}
     with pytest.raises(ValueError, match=match):
         EngineOptimizer([group])
 

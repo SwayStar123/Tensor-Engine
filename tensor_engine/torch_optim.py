@@ -36,7 +36,7 @@ from .tangent import steepest
 from .torch_precond import TransformGroups
 
 
-DEFAULT_EPS = 1e-12      # `EngineOptimizer`'s damping where a group has none, and the base eps of measured steps
+DEFAULT_EPS = 1e-12      # the base eps of measured steps (callers pass it to the groups explicitly)
 DEFAULT_BETAS = (0.9, 0.99)      # the base betas of measured steps
 CONSTRAINTS = (None, "stiefel", "spectral_ball")
 TANGENT_DEFAULTS = {"tangent_gap": 1e-3, "tangent_iterations": 5000}      # a tangent group's (`tangent.steepest`)
@@ -64,7 +64,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     parameter's init radius (per matrix or per row), with the step either raw or normalised to
     lr * radius (see module docstring).
 
-    Each group carries its ``betas`` (`param_groups` renders them; a hand-built group names them): no default.
+    Each group carries its ``betas``, and its ``eps`` if its step is damped (a damped transform, not on a tangent
+    step: `calculus.Transform.damping_homogeneity`, `Sphere.undamped`); `param_groups` renders them, a hand-built group names them: no default.
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
     momentum; `calculus.with_settings`), a fixed, declared transform setting (`Muon.momentum_filter` reads it), not a
@@ -74,7 +75,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     training forward recorded.
     """
 
-    def __init__(self, groups, momentum=None, eps=DEFAULT_EPS, score_clip=None):
+    def __init__(self, groups, momentum=None, score_clip=None):
         groups = list(groups)
         missing = [g.get("name", i) if isinstance(g, dict) else i for i, g in enumerate(groups)
                    if not isinstance(g, dict) or "betas" not in g]
@@ -82,7 +83,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             raise ValueError(f"EngineOptimizer: groups {missing} carry no betas (each transform step reads its "
                              "group's)")
         self.score_clip = score_clip
-        defaults = dict(momentum=momentum, eps=eps, sphere=False, constraint=None,
+        defaults = dict(momentum=momentum, sphere=False, constraint=None,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0,
                         gradient_coupled_l2=False)
         super().__init__(groups, defaults)
@@ -109,6 +110,10 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if not group["transform"].executable:
             raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
+        reads_eps = group["transform"].damping_homogeneity is not None and group["step"] != ManifoldStep.TANGENT.value
+        if reads_eps and "eps" not in group:
+            raise ValueError(f"param group {group.get('name', '')!r}: its transform {group['transform']} is damped "
+                             "and the group carries no eps")
         self._validate_decay(group)
         self._validate_tangent(group)
         if group["constraint"] == "stiefel":
@@ -258,7 +263,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         gradient g of the stored matrix ``weight`` at step state["t"] (already incremented); the transform keeps its
         moments in ``state``."""
         rows = g.shape[0]
-        u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group["eps"],
+        u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group.get("eps"),
                                        weight=weight.reshape(rows, -1))
         if group["sphere"] and group["step"] == "normalized":
             u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)

@@ -65,8 +65,8 @@ def test_first_muon_step_rank_one_closed_form(shape, rate):
     momentum = 0.95
     eps = 1.0
     parameter = torch.nn.Parameter(torch.zeros(shape, dtype=torch.float64))
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": rate, "direction": "muon"}],
-                                momentum=momentum, eps=eps)
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": rate, "direction": "muon",
+                                  "eps": eps}], momentum=momentum)
     parameter.grad = torch.ones_like(parameter)
     optimizer.step()
 
@@ -142,7 +142,8 @@ class _MuonStack(PrenormStack):
 
     def train(self, steps):
         group = lambda k: k.rstrip("0123456789")                 # noqa: E731
-        groups = [{"betas": BETAS, "params": [self.p[k]], "lr": self.lr[group(k)], "direction": "muon"} for k in self.p]
+        groups = [{"betas": BETAS, "params": [self.p[k]], "lr": self.lr[group(k)], "eps": 1e-8,
+                   "direction": "muon"} for k in self.p]
         opt = EngineOptimizer(groups)
         snaps = [{k: v.detach().clone() for k, v in self.p.items()}]
         for _ in range(steps):
