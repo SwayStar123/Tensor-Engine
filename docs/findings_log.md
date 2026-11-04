@@ -10,7 +10,9 @@ logits' fresh-mask residue in 10 of 60 held-out draws (inputs and seeds 100-159)
 earlier replica-seed layout; nothing else is flagged, no replica leads a row at a larger order, and the family is the
 49 rows with an order in every draw (none untested). At 4 pairs the per-row quantile is t_3 at 0.05 / 100 = 12.9: a
 call needs L's seed mean beyond ~6.5 seed sd (`nulltest.particle_threshold`). The level at the shipped per-row quantile
-stays unmeasured, so no family-wise level is claimed.
+stays unmeasured, so no family-wise level is claimed. The continuous statistic separates the residue cleanly where
+the call does not: its t is -2.94 on average over draws 100-129 (sd 0.98), against -0.18 (sd 0.82, the 60 trials of
+its level test) at the null's boundary.
 
 ## 2026-11-03 — Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets
 
