@@ -449,4 +449,5 @@ def _deviations() -> tuple:
             + tuple(Deviation(q, name, "lower", _PROFILE, axis="depth")
                     for q, name in (("grad", "embed"), ("grad", "stack"), ("param", "embed"), ("param", first_read)))
             + (Deviation("param", "ln_f", "upper", _FINAL_GAIN, axis="width"),
-               Deviation("delta", "unembed", "upper", _HEAD, axis="width")))
+               *(Deviation("delta", "unembed", "upper", _HEAD, axis="width", optimizer=name)
+                 for name in ("adam", "muon"))))

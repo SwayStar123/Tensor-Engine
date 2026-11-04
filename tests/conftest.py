@@ -178,6 +178,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory[script2]",
     "test_release_train.py::test_real_trainer_steps_every_arm_and_parameter[engine-deepseek]",
     "test_release_train.py::test_release_dims_trace_derives_and_sparse_execution_matches",
+    "test_routing.py::test_granularity_conformance",
     "test_routing.py::test_granularity_conformance_muon",
     "test_routing.py::test_moe_block_derives_and_states_its_assumptions[hyperp]",
     "test_routing.py::test_moe_block_derives_and_states_its_assumptions[muon]",
