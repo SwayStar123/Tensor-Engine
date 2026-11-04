@@ -15,7 +15,7 @@ structure Cert where
   hi : ℝ
   lo : Option ℝ
   N0 : ℝ
-  stated : List String := []
+  stated : List String
 
 /-- The certificate of exponent `e` with constants `(hi, lo, N0)`. -/
 def Cert.of (e : Exp) (k : ℝ × Option ℝ × ℝ) (stated : List String) : Cert := ⟨e, k.1, k.2.1, k.2.2, stated⟩

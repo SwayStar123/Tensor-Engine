@@ -11,7 +11,9 @@
    (lo only when two-sided). An input's change certificate is (e_c; hi_Δ, lo_Δ, N0_Δ) at order k. Every certificate
    bounds an expectation only (the expected mean square or moment): a lower bound does not imply non-collapse in
    probability. "Given G": conditionally on a sub-σ-algebra G, the quantities named with it (V_i, A, B)
-   G-measurable. -/
+   G-measurable. Every precondition also has: the law a probability measure, the node's parameter with no pretrained
+   grown part, the output nonempty beyond N0, entries measurable, and the rule's lookups (structure, rank, gains)
+   defined; these fix the rule's branch. -/
 import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.AbsInt.Pre.Add
 import TensorEngine.AbsInt.Pre.Linear

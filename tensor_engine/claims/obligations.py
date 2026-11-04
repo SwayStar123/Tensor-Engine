@@ -30,7 +30,10 @@ CONVENTIONS = ("Ray N ≥ 1. An init certificate (e; lo, hi, N0) is `AbsInt.Hold
                "hi Σ_c N^(k e_c) beyond N0 (lo only when two-sided). An input's change certificate is (e_c; hi_Δ, "
                "lo_Δ, N0_Δ) at order k. Every certificate bounds an expectation only (the expected mean square or "
                "moment): a lower bound does not imply non-collapse in probability. \"Given G\": conditionally on a "
-               "sub-σ-algebra G, the quantities named with it (V_i, A, B) G-measurable.")
+               "sub-σ-algebra G, the quantities named with it (V_i, A, B) G-measurable. Every precondition also "
+               "has: the law a probability measure, the node's parameter with no pretrained grown part, the "
+               "output nonempty beyond N0, entries measurable, and the rule's lookups (structure, rank, gains) "
+               "defined; these fix the rule's branch.")
 
 
 @dataclass(frozen=True)
@@ -572,20 +575,22 @@ STEP: tuple[Obligation, ...] = (
           "which the rule omits and which must be shown dominated (state their constants); C = the number of "
           "terms^(k−1) times the per-term constants."),
     _step("linear_step_outer", "linear", "StepAligned",
-          "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order "
-          "and needs 2; live parameter p of update exponent μ; Ops.linear by kf with init weights W0 fresh against "
+          "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order 2 "
+          "and needs 4; live parameter p of update exponent μ; Ops.linear by kf with init weights W0 fresh against "
           "x0 (rows L²-orthogonal, independent of x0, constants C) at init and W0 + U at step t; U of size "
-          "od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its mean square bounded "
-          "by the update declaration (order 2, exponent μ, constant C_U); the rule's update gain g (from the "
-          "declared structure) one term with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ), "
-          "ms(x0) ≤ Bx E ms(x0) a.s. For two-sided: g = f (the aligned gain), U_il = δ_i x0_l for a random δ "
-          "(SGD's outer product, or t steps on the same input), n_in ≥ a N^f, kf² ≥ kLo N^(2κ), ms(x0) ≥ "
-          "bx E ms(x0) a.s., E ms(U) ≥ sLo N^(2μ), the input's change certificate unchanged.",
-          "Upper, any U (row Cauchy–Schwarz: ms(Δy) ≤ kf² n_in² ms(x0) ms(U)): the rule's shared channel "
-          "μ + g + κ + ξ with hi = kHi b² Bx hi_x C_U beyond max(N0_x, CΔ.N0), loose by N^(2(g − f)) when g > f. "
-          "Two-sided for the outer product (Cauchy–Schwarz an equality): lo = kLo a² bx sLo lo_x.",
+          "od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its fourth moment "
+          "declared (E dmom_4(U) ≤ C4 N^(4μ)); the rule's update gain g (from the declared structure) one term "
+          "with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ), ms(x0)² integrable with "
+          "E ms(x0)² ≤ K (E ms(x0))² (kurtosis). For two-sided: g = f (the aligned gain), U_il = δ_i x0_l for a "
+          "random δ (SGD's outer product, or t steps on the same input), n_in ≥ a N^f, kf² ≥ kLo N^(2κ), a "
+          "normalised or bounded input (ms(x0) ≥ bx E ms(x0) a.s.), E ms(U) ≥ sLo N^(2μ), the input's change "
+          "certificate unchanged.",
+          "Upper, any U (row Cauchy–Schwarz: ms(Δy) ≤ kf² n_in² ms(x0) ms(U); then E[ms(x0) ms(U)] ≤ "
+          "√(E ms(x0)²) √(E ms(U)²), E ms(U)² ≤ E dmom_4(U)): the rule's shared channel μ + g + κ + ξ with "
+          "hi = kHi b² √(K C4) hi_x beyond max(N0_x, CΔ.N0), loose by N^(2(g − f)) when g > f. Two-sided for "
+          "the outer product (Cauchy–Schwarz an equality): lo = kLo a² bx sLo lo_x.",
           "aligned_update_action_identity_holds", pre="Pre.linearStepOuter",
-          params=("(C CΔ : Pre.LinearConsts)", "(bx Bx : ℝ)", "(two : Bool)"),
+          params=("(C : Pre.LinearConsts)", "(CΔ : Pre.OuterConsts)", "(two : Bool)"),
           proved_by="AbsInt.linear_step_aligned_kindSound"),
     _step("linear_step_unchanged_input", "linear", "StepLinear",
           "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order "

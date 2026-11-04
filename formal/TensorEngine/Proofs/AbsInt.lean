@@ -40,7 +40,7 @@ theorem obl_identity_step_identity_holds : obl_identity_step_identity :=
   fun _ _ => AbsInt.identity_stepKindSound "stop_gradient" ⟨_, rfl, rfl⟩ ⟨_, rfl, rfl⟩
 
 theorem obl_linear_step_outer_identity_holds : obl_linear_step_outer_identity :=
-  fun _ _ C CΔ bx Bx two => AbsInt.linear_step_aligned_kindSound C CΔ bx Bx two
+  fun _ _ C CΔ two => AbsInt.linear_step_aligned_kindSound C CΔ two
 
 theorem absint_step_witness_aligned_identity_holds : absint_step_witness_aligned_identity :=
   AbsInt.absint_step_witness_aligned

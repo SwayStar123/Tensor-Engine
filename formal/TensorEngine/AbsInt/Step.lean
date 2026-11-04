@@ -43,7 +43,7 @@ structure DCert where
   hi : ℝ
   lo : Option ℝ
   N0 : ℝ
-  stated : List String := []
+  stated : List String
 
 /-- A tensor's step-t certificate: init and change. -/
 abbrev StepCert := Cert × DCert
@@ -62,8 +62,8 @@ variable {Ω : Type*}
     update must have (pinned by its kind's precondition), and its change's constant map. -/
 structure StepNode (Ω : Type*) extends Node Ω where
   execT : Update Ω → ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ
-  order : ℕ := 2
-  needs : ℕ := 2
+  order : ℕ
+  needs : ℕ
   κΔ : UpdateDecl → List StepCert → ℝ × Option ℝ × ℝ
 
 /-- The node's parameter, if it is updated (`paramName`, with an update scale). -/

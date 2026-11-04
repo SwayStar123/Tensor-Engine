@@ -1835,12 +1835,12 @@ bound does not imply non-collapse in probability).
   E_ρ v² ≤ K M E_ρ v; relu6 upper only); add (any law; a lower bound under a dominant input, by constants or a strict
   exponent gap); position_reduce under its stated assumption; scale, reshape, the identity kinds; at step t
   stop_gradient, reshape, scale, and linear with a live update on an unchanged input: any update, upper at the
-  rule's channel from the update declaration's moment, two-sided for SGD's outer product δ x0ᵀ on a normalised input
-  at the aligned gain (the maximal-update case), and two-sided for an update independent of x0 at the independent
-  gain.
+  rule's channel from the update declaration's order-4 moment and the input's kurtosis (random hidden inputs
+  included); two-sided for an update of SGD's shape δ x0ᵀ on a normalised or bounded input at the aligned gain, and
+  for an update independent of x0 at the independent gain.
 - Witnesses: `absint_witness` (6 nodes: Gaussian linear → relu → add → scale → a second Gaussian linear on the random
-  output → tanh, its moment ratio 12 proved; nonzero exponents), `absint_step_witness_aligned` (SGD's outer product,
-  Θ(1) change, two-sided), `absint_step_witness` (independent update, two-sided), `absint_reduce_witness`. The open
+  output → tanh, its moment ratio 12 proved; nonzero exponents), `absint_step_witness_aligned` (δ x0ᵀ, δ an independent
+  Gaussian, on the all-ones input: Θ(1) change, two-sided), `absint_step_witness` (independent update, two-sided), `absint_reduce_witness`. The open
   queue: `python -m tensor_engine.claims.obligations --queue <file>`.
 - Open (todo P0.2): the other obligations; an aligned update over inputs that differ from x0 (lower bound); a changed
   input through a live linear op; order lowering; variant-dependent `stated` overrides; depth_stack's and

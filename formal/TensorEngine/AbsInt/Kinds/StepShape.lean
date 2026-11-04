@@ -371,7 +371,8 @@ theorem identity_step_witness (A : Finset String) (r : String → ℝ) (asm : St
       Pre.identityStep A r asm d n μ U [(0, t)] t.dim ∧ c0.2.changed ∧ StepConc A r asm μ t (.ok c0) ∧
       n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
   refine ⟨{ op := ⟨{ kind := "stop_gradient" }, [0], none, {}⟩, exec := fun _ _ xs => xs.headD fun _ => 0
-            κ := Pre.passκ, execT := fun _ _ _ xs => xs.headD fun _ => 0, κΔ := Pre.passκΔ }, unitStep, unitStepCert, rfl,
+            κ := Pre.passκ, execT := fun _ _ _ xs => xs.headD fun _ => 0, order := 2, needs := 2
+            κΔ := Pre.passκΔ }, unitStep, unitStepCert, rfl,
     ⟨0, unitStep, rfl, ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, rfl, unitStep_conc A r asm μ, ?_, ?_⟩
   · simp [StepNode.missing, StepNode.live, unitStepCert, DCert.changed]
   · simp only [StepNode.certify, Option.isSome_map]
@@ -385,7 +386,7 @@ theorem reshape_step_witness (A : Finset String) (r : String → ℝ) (asm : Str
       n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
   let ex : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun _ _ xs i => if h : i < 1 then
     Ops.reindex (fun _ : Fin 1 => (0 : Fin 1)) (fun t : Fin 1 => (xs.headD fun _ => 0) t) ⟨i, h⟩ else 0
-  refine ⟨{ op := ⟨{ kind := "reshape" }, [0], none, {}⟩, exec := ex, κ := Pre.passκ, execT := fun _ => ex
+  refine ⟨{ op := ⟨{ kind := "reshape" }, [0], none, {}⟩, exec := ex, κ := Pre.passκ, execT := fun _ => ex, order := 2, needs := 2
             κΔ := Pre.passκΔ }, unitStep, unitStepCert, rfl, ⟨0, unitStep, rfl, ⟨_, _, rfl, rfl, rfl, fun _ _ => 0,
     fun _ => ⟨fun a b _ => Subsingleton.elim a b, fun _ => ⟨0, Subsingleton.elim _ _⟩⟩, rfl, rfl⟩, rfl, rfl, rfl,
     two_pos⟩, rfl,
@@ -403,7 +404,8 @@ theorem scale_step_witness (asm : String → Prop) (μ : Measure Ω) [IsProbabil
       StepConc wA wr asm μ t (.ok c0) ∧ n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
   let ex : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun N _ xs i => Ops.scaleBy ((xs.headD fun _ => 0) i) (N ^ (-1 / 2 : ℝ))
   refine ⟨{ op := ⟨{ kind := "scale" }, [0], none, { factor := some (Mlp2.width (-1 / 2)) }⟩, exec := ex
-            κ := Pre.scaleκ 1 1 1, execT := fun _ => ex, κΔ := Pre.scaleκΔ 1 1 1 }, unitStep, unitStepCert, rfl,
+            κ := Pre.scaleκ 1 1 1, execT := fun _ => ex, order := 2, needs := 2
+            κΔ := Pre.scaleκΔ 1 1 1 }, unitStep, unitStepCert, rfl,
     ⟨0, unitStep, rfl, ⟨_, _, Mlp2.width (-1 / 2), rfl, rfl, rfl, rfl, rfl, rfl, rfl, one_pos, fun N hN _ => ?_⟩,
       rfl, rfl, rfl, two_pos⟩, rfl, unitStep_conc wA wr asm μ, ?_, ?_⟩
   · have hv : (2 : ℝ) * val wA wr (Mlp2.width (-1 / 2)) = -1 := by

@@ -1,8 +1,9 @@
 /- Local soundness at step t of a linear op whose update is aligned with its unchanged input, under
    `Pre.linearStepOuter`: the init part from `Kinds/Linear.lean`; the change `kf U x0` has, row by row by
-   Cauchy–Schwarz, `ms(Δy) ≤ kf² n_in² ms(x0) ms(U)`, with equality for an outer product `U = δ x0ᵀ`; the declared
-   second moment of `U` and the input's spread give the engine's shared channel `mu + gain + factor + x` with the
-   aligned gain (fan_in) from above, and from both sides for the outer product. -/
+   Cauchy–Schwarz, `ms(Δy) ≤ kf² n_in² ms(x0) ms(U)`, with equality for an outer product `U = δ x0ᵀ`; Cauchy–Schwarz
+   in expectation with the declared fourth moment of `U` and the input's kurtosis gives the engine's shared channel
+   `mu + gain + factor + x` with the aligned gain (fan_in) from above, and the input's lower spread from both sides
+   for the outer product. -/
 import TensorEngine.AbsInt.Pre.StepAligned
 import TensorEngine.AbsInt.Kinds.StepLinear
 
@@ -28,6 +29,26 @@ theorem sum_range_mul (m n : ℕ) (f : ℕ → ℝ) :
 omit [MeasurableSpace Ω] in
 theorem updateMs_nonneg (U : Update Ω) (p : String) (N : ℝ) (ω : Ω) : 0 ≤ updateMs U p N ω :=
   div_nonneg (Finset.sum_nonneg fun _ _ => by positivity) (Nat.cast_nonneg _)
+
+/-- Cauchy–Schwarz in expectation for nonnegative `L²` functions. -/
+theorem integral_mul_le_sqrt {μ : Measure Ω} {f g : Ω → ℝ} (hf0 : ∀ ω, 0 ≤ f ω) (hg0 : ∀ ω, 0 ≤ g ω)
+    (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
+    ∫ ω, f ω * g ω ∂μ ≤ √(∫ ω, f ω ^ 2 ∂μ) * √(∫ ω, g ω ^ 2 ∂μ) := by
+  have := integral_mul_le_Lp_mul_Lq_of_nonneg Real.HolderConjugate.two_two (ae_of_all _ hf0) (ae_of_all _ hg0)
+    (by simpa using hf) (by simpa using hg)
+  simpa [Real.sqrt_eq_rpow, Real.rpow_two] using this
+
+omit [MeasurableSpace Ω] in
+/-- Jensen per entry: the update's mean square squared is at most its fourth moment. -/
+theorem updateMs_sq_le (U : Update Ω) (p : String) (N : ℝ) (ω : Ω) :
+    updateMs U p N ω ^ 2 ≤ (∑ j ∈ Finset.range (U.size p N), |U.val p N ω j| ^ 4) / U.size p N := by
+  rcases Nat.eq_zero_or_pos (U.size p N) with h | h
+  · simp [updateMs, h]
+  have hs : (0 : ℝ) < U.size p N := by exact_mod_cast h
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq (Finset.range (U.size p N)) (fun j => |U.val p N ω j| ^ 2) fun _ => 1
+  simp only [mul_one, one_pow, Finset.sum_const, Finset.card_range, nsmul_eq_mul, ← pow_mul] at hcs
+  rw [updateMs, div_pow, div_le_div_iff₀ (by positivity) hs]
+  nlinarith
 
 omit [MeasurableSpace Ω] in
 /-- The executed linear op's output mean square, as row sums. -/
@@ -81,38 +102,25 @@ theorem update_action_ms {U : Update Ω} {p : String} {od n : ℝ → ℕ} {kf :
   ring
 
 /-- **A linear op with an aligned update at step t**, on an unchanged input `x0` (`Pre.linearStepOuter`): the change
-    `kf U x0` has `E ms(Δy) ≤ kf² n_in² E[ms(x0) ms(U)] ≤ kf² n_in² Bx E ms(x0) C_U N^(2 val mu)` for any update with
-    its declared second moment (`C_U`, exponent the node's `mu`; `UpdateDecl.MomentSat`), so the engine's shared
-    channel `mu + gu + k + x` bounds it from above when `val fan_in ≤ val gu` (constant `kHi b² Bx hi_x C_U`,
-    threshold `max N0_x CΔ.N0`). For SGD's rank-one outer product `U = δ x0ᵀ` the first inequality is an equality,
-    so with the aligned gain (`val gu = val fan_in`), a lower bound on `E ms(U)` and the input's lower spread it is
-    two-sided (lower `kLo a² bx sLo lo_x`) when the input's change certificate is unchanged. Not covered: an input
-    that changed, or a lower bound for `U = Σ_s δ_s x_sᵀ` with inputs `x_s ≠ x0` (the upper bound covers any `U`). -/
-theorem linear_step_aligned_kindSound (C CΔ : LinearConsts) (bx Bx : ℝ) (two : Bool) :
-    StepKindSound "linear" (Pre.linearStepOuter (Ω := Ω) C CΔ bx Bx two) := by
-  rintro A r hr asm d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, W, rfl, hpre, hvt, hp, hpn, hf,
-    hord, hneeds, hst, hrk, hug, hpg, hexec, hexT, hκΔ, hBx, hgu, htwo, hb⟩ hU - cs c hcs hm hc
+    `kf U x0` has `E ms(Δy) ≤ kf² n_in² E[ms(x0) ms(U)] ≤ kf² n_in² √(E ms(x0)²) √(E dmom₄(U))
+    ≤ kf² n_in² √(K C4) E ms(x0) N^(2 val mu)` for any update with its declared fourth moment, so the shared channel
+    `mu + gu + k + x` bounds it from above when `val fan_in ≤ val gu`. For the outer product `U = δ x0ᵀ` the first
+    inequality is an equality, so with the aligned gain and the input's lower spread it is two-sided. -/
+theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (two : Bool) :
+    StepKindSound "linear" (Pre.linearStepOuter (Ω := Ω) C CΔ two) := by
+  rintro A r hr asm d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, W, C4, rfl, hpre, hvt, hp, hpn, hf,
+    hord, -, hd4, hst, hrk, hug, hpg, hexec, hexT, hκΔ, hgu, htwo, hb⟩ hU - cs c hcs hm hc
   obtain ⟨c0, f, ch, rfl, h0, -, -, he, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (linear_init_kindSound C A r hr asm n.toNode μ _ od hkind hpre) h0 he
   refine ⟨by simpa using hinit, ?_⟩
   have hlive : n.live = some p := by simp [StepNode.live, hp, hpn]
-  obtain ⟨CU, hdecl⟩ : ∃ CU, d.moment p 2 = some (m, CU) := by
-    cases hd : d.moment p 2 with
-    | none =>
-      simp only [StepNode.missing, hlive, hneeds, hd, Option.bind_some] at hm
-      split_ifs at hm
-    | some eC =>
-      obtain ⟨e, CU⟩ := eC
-      simp only [StepNode.missing, hlive, hneeds, hd, hp, Option.bind_some] at hm
-      split_ifs at hm with h1 h2
-      exact ⟨CU, by simp_all⟩
   obtain ⟨-, tS, tL, tP, tG, de, hdc, rfl⟩ := changeNode_some he
   rw [hp] at hdc
   simp only [List.map_cons, List.map_nil, StepCert.val] at hdc
   obtain ⟨hmem, hzero⟩ := linear_step_channels hkind hst hrk hug hf hpg hdc
   show DConc A r asm μ ⟨od, fun N ω => n.exec N ω [t.v0 N ω], fun N ω => n.execT U N ω [t.vt N ω]⟩ _
   rw [hexec, hexT, hvt, hκΔ, hord]
-  simp only [linearOuterκΔ, hdecl, Option.map_some, Option.getD_some]
+  simp only [linearOuterκΔ]
   set vf := val A r (fans n.op.op).1
   have hv0 : 2 * val A r ((m.add (gu.add k)).add c0.1.exp) =
       2 * val A r m + 2 * val A r gu + 2 * val A r k + 2 * val A r c0.1.exp := by simp; ring
@@ -128,25 +136,39 @@ theorem linear_step_aligned_kindSound (C CΔ : LinearConsts) (bx Bx : ℝ) (two 
   simp only [linear_step_dmom]
   set Y : ℝ → Ω → ℕ → ℝ := fun N ω => linearExec od t.dim kf (updateRows U p t.dim) N ω [t.v0 N ω]
   obtain ⟨hxint, hxhold⟩ := h0 fun s hs => hasm s (stated_sub (List.subset_append_left _ _) s hs)
-  obtain ⟨d', v', _, _, _, _, _, _, _, hd', hv', -, -, -, -, -, -, -, -, -, -, hrows, -⟩ := hpre
+  obtain ⟨d', v', _, _, _, _, _, _, _, hd', hv', -, -, -, -, -, -, hprob, -, -, -, hrows, -⟩ := hpre
   simp only [List.cons.injEq, and_true] at hd' hv'
   subst hd' hv'
-  -- the change against `Q = kf² n² ms(x0) ms(U)`, integrable
+  -- the change against `kf² n² E[ms(x0) ms(U)]`, integrable
   have key : ∀ N : ℝ, 1 ≤ N → CΔ.N0 ≤ N → Integrable (fun ω => ms (od N) (Y N ω)) μ ∧
-      ∫ ω, ms (od N) (Y N ω) ∂μ ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2 * (Bx * ems μ t.dim t.v0 N * ∫ ω, updateMs U p N ω ∂μ) ∧
-      (two → bx * ems μ t.dim t.v0 N * ∫ ω, updateMs U p N ω ∂μ ≤ ∫ ω, ms (t.dim N) (t.v0 N ω) * updateMs U p N ω ∂μ ∧
+      ∫ ω, ms (od N) (Y N ω) ∂μ ≤
+        kf N ^ 2 * (t.dim N : ℝ) ^ 2 * (√(CΔ.K * C4) * ems μ t.dim t.v0 N * N ^ (2 * val A r m)) ∧
+      (two → CΔ.bx * ems μ t.dim t.v0 N * ∫ ω, updateMs U p N ω ∂μ ≤
+          ∫ ω, ms (t.dim N) (t.v0 N ω) * updateMs U p N ω ∂μ ∧
         ∫ ω, ms (od N) (Y N ω) ∂μ =
           kf N ^ 2 * (t.dim N : ℝ) ^ 2 * ∫ ω, ms (t.dim N) (t.v0 N ω) * updateMs U p N ω ∂μ) := by
     intro N hN hN0
-    obtain ⟨hod, hsize, hmeas, -, -, hxB, hlow⟩ := hb N hN hN0
-    obtain ⟨hUi, -⟩ := hU p 2 m CU hdecl N hN
-    have hUi' : Integrable (updateMs U p N) μ := hUi
+    obtain ⟨hod, hsize, hmeas, -, -, hx2i, hK, hlow⟩ := hb N hN hN0
+    obtain ⟨hU4i, hU4⟩ := hU p 4 m C4 hd4 N hN
+    have hNp : 0 < N := by linarith
     have hUn := updateMs_nonneg U p N
+    have hUm : AEStronglyMeasurable (updateMs U p N) μ := by
+      have : updateMs U p N = fun ω => (∑ j ∈ Finset.range (U.size p N), U.val p N ω j ^ 2) * (U.size p N : ℝ)⁻¹ :=
+        funext fun ω => by simp only [updateMs, sq_abs, div_eq_mul_inv]
+      rw [this]
+      exact (Finset.aestronglyMeasurable_fun_sum _ fun j _ => (hmeas j).pow 2).mul_const _
+    have hU2i : Integrable (fun ω => updateMs U p N ω ^ 2) μ :=
+      hU4i.mono' (hUm.pow 2) (Filter.Eventually.of_forall fun ω => by
+        rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+        exact updateMs_sq_le U p N ω)
+    have hU2 : MemLp (updateMs U p N) 2 μ := (memLp_two_iff_integrable_sq hUm).mpr hU2i
+    have hUi' : Integrable (updateMs U p N) μ := hU2.integrable one_le_two
+    have hxm : AEStronglyMeasurable (fun ω => ms (t.dim N) (t.v0 N ω)) μ := (hxint N hN).aestronglyMeasurable
+    have hx2 : MemLp (fun ω => ms (t.dim N) (t.v0 N ω)) 2 μ := (memLp_two_iff_integrable_sq hxm).mpr hx2i
     have hP : Integrable (fun ω => ms (t.dim N) (t.v0 N ω) * updateMs U p N ω) μ :=
-      (hUi'.const_mul (Bx * ems μ t.dim t.v0 N)).mono' ((hxint N hN).aestronglyMeasurable.mul hUi'.aestronglyMeasurable)
-        (hxB.mono fun ω h => by
-          rw [Real.norm_eq_abs, abs_of_nonneg (mul_nonneg (ms_nonneg _ _) (hUn ω))]
-          exact mul_le_mul_of_nonneg_right h (hUn ω))
+      ((hx2i.add hU2i).div_const 2).mono' (hxm.mul hUm) (Filter.Eventually.of_forall fun ω => by
+        rw [Real.norm_eq_abs, abs_of_nonneg (mul_nonneg (ms_nonneg _ _) (hUn ω)), Pi.add_apply]
+        nlinarith [two_mul_le_add_sq (ms (t.dim N) (t.v0 N ω)) (updateMs U p N ω)])
     have hle := fun ω => (update_action_ms (kf := kf) ω (t.v0 N ω) hsize hod).1
     have hYm : AEStronglyMeasurable (fun ω => ms (od N) (Y N ω)) μ := by
       simp only [Y, linearExec_ms, updateRows]
@@ -159,10 +181,30 @@ theorem linear_step_aligned_kindSound (C CΔ : LinearConsts) (bx Bx : ℝ) (two 
       (hP.const_mul (kf N ^ 2 * (t.dim N : ℝ) ^ 2)).mono' hYm (Filter.Eventually.of_forall fun ω => by
         rw [Real.norm_eq_abs, abs_of_nonneg (ms_nonneg _ _)]
         exact hle ω)
+    -- Cauchy–Schwarz, the input's kurtosis and the update's fourth moment
+    have hb2 : ∫ ω, updateMs U p N ω ^ 2 ∂μ ≤ C4 * N ^ (2 * val A r m) * N ^ (2 * val A r m) := by
+      have h4 : ((4 : ℕ) : ℝ) * val A r m = 2 * val A r m + 2 * val A r m := by push_cast; ring
+      rw [mul_assoc, ← Real.rpow_add hNp, ← h4]
+      exact (integral_mono hU2i hU4i (updateMs_sq_le U p N)).trans hU4
+    set M := ems μ t.dim t.v0 N
+    have hM : 0 ≤ M := ems_nonneg μ t.dim t.v0 N
+    have hE : 0 < N ^ (2 * val A r m) := Real.rpow_pos_of_pos hNp _
+    have hC4 : 0 ≤ C4 := by
+      have := (integral_nonneg fun ω => sq_nonneg (updateMs U p N ω)).trans hb2
+      exact nonneg_of_mul_nonneg_left (by simpa [mul_assoc] using this) (mul_pos hE hE)
+    have hsx : √(∫ ω, ms (t.dim N) (t.v0 N ω) ^ 2 ∂μ) ≤ √CΔ.K * M := by
+      rw [← Real.sqrt_sq hM, ← Real.sqrt_mul' _ (sq_nonneg M)]
+      exact Real.sqrt_le_sqrt hK
+    have hsU : √(∫ ω, updateMs U p N ω ^ 2 ∂μ) ≤ √C4 * N ^ (2 * val A r m) := by
+      rw [← Real.sqrt_mul_self hE.le, ← Real.sqrt_mul hC4, ← mul_assoc]
+      exact Real.sqrt_le_sqrt hb2
     have hPB : ∫ ω, ms (t.dim N) (t.v0 N ω) * updateMs U p N ω ∂μ ≤
-        Bx * ems μ t.dim t.v0 N * ∫ ω, updateMs U p N ω ∂μ := by
-      rw [← integral_const_mul]
-      exact integral_mono_ae hP (hUi'.const_mul _) (hxB.mono fun ω h => mul_le_mul_of_nonneg_right h (hUn ω))
+        √(CΔ.K * C4) * M * N ^ (2 * val A r m) := by
+      rw [Real.sqrt_mul' _ hC4]
+      calc _ ≤ _ := integral_mul_le_sqrt (fun ω => ms_nonneg _ _) hUn hx2 hU2
+        _ ≤ √CΔ.K * M * (√C4 * N ^ (2 * val A r m)) :=
+          mul_le_mul hsx hsU (Real.sqrt_nonneg _) (mul_nonneg (Real.sqrt_nonneg _) hM)
+        _ = _ := by ring
     refine ⟨hY, ?_, fun h2 => ?_⟩
     · calc ∫ ω, ms (od N) (Y N ω) ∂μ
           ≤ ∫ ω, kf N ^ 2 * (t.dim N : ℝ) ^ 2 * (ms (t.dim N) (t.v0 N ω) * updateMs U p N ω) ∂μ :=
@@ -184,16 +226,13 @@ theorem linear_step_aligned_kindSound (C CΔ : LinearConsts) (bx Bx : ℝ) (two 
     have := hxhold.1 l0 hl0
     positivity
   rw [max_le_iff] at hN0
-  obtain ⟨-, -, -, hnhi, hkhi, -, hlow⟩ := hb N hN hN0.2
+  obtain ⟨-, -, -, hnhi, hkhi, -, -, hlow⟩ := hb N hN hN0.2
   obtain ⟨hxhi, hxlo⟩ := hxhold.2 N hN hN0.1
   obtain ⟨-, hYle, hYeq⟩ := key N hN hN0.2
-  have hUle : ∫ ω, updateMs U p N ω ∂μ ≤ CU * N ^ (2 * val A r m) := by
-    simpa [updateMs] using (hU p 2 m CU hdecl N hN).2
   have hNp : 0 < N := by linarith
   set M := ems μ t.dim t.v0 N
   set I := ∫ ω, updateMs U p N ω ∂μ
   have hM : 0 ≤ M := ems_nonneg μ t.dim t.v0 N
-  have hI : 0 ≤ I := integral_nonneg (updateMs_nonneg U p N)
   have hhi : 0 ≤ c0.1.hi := hxhold.hi_nonneg fun N => ems_nonneg μ t.dim t.v0 N
   -- the executed change's scale `N^(2k + 2f + 2x + 2m)`
   have hQ : N ^ (2 * val A r k) * N ^ vf * N ^ vf * N ^ (2 * val A r c0.1.exp) * N ^ (2 * val A r m) =
@@ -204,11 +243,12 @@ theorem linear_step_aligned_kindSound (C CΔ : LinearConsts) (bx Bx : ℝ) (two 
   refine ⟨?_, fun l hl => ?_⟩
   · have h1 : kf N ^ 2 * (t.dim N : ℝ) ^ 2 ≤ CΔ.kHi * N ^ (2 * val A r k) * (CΔ.b * N ^ vf) ^ 2 :=
       mul_le_mul hkhi (pow_le_pow_left₀ (Nat.cast_nonneg _) hnhi 2) (sq_nonneg _) ((sq_nonneg _).trans hkhi)
-    have h2 : Bx * M * I ≤ Bx * (c0.1.hi * N ^ (2 * val A r c0.1.exp)) * (CU * N ^ (2 * val A r m)) :=
-      mul_le_mul (mul_le_mul_of_nonneg_left hxhi hBx) hUle hI (mul_nonneg hBx (by positivity))
-    calc _ ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2 * (Bx * M * I) := hYle
+    have h2 : √(CΔ.K * C4) * M * N ^ (2 * val A r m) ≤
+        √(CΔ.K * C4) * (c0.1.hi * N ^ (2 * val A r c0.1.exp)) * N ^ (2 * val A r m) :=
+      mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hxhi (Real.sqrt_nonneg _)) (by positivity)
+    calc _ ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2 * (√(CΔ.K * C4) * M * N ^ (2 * val A r m)) := hYle
       _ ≤ CΔ.kHi * N ^ (2 * val A r k) * (CΔ.b * N ^ vf) ^ 2 *
-          (Bx * (c0.1.hi * N ^ (2 * val A r c0.1.exp)) * (CU * N ^ (2 * val A r m))) :=
+          (√(CΔ.K * C4) * (c0.1.hi * N ^ (2 * val A r c0.1.exp)) * N ^ (2 * val A r m)) :=
         mul_le_mul h1 h2 (by positivity) ((by positivity : (0 : ℝ) ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2).trans h1)
       _ = _ := by ring
   split_ifs at hl with h1 h2
@@ -219,13 +259,13 @@ theorem linear_step_aligned_kindSound (C CΔ : LinearConsts) (bx Bx : ℝ) (two 
   have hl0p := hxhold.1 l0 hl0
   have h1' : CΔ.kLo * N ^ (2 * val A r k) * (CΔ.a * N ^ vf) ^ 2 ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2 :=
     mul_le_mul hklo (pow_le_pow_left₀ (by positivity) hnlo 2) (by positivity) (sq_nonneg _)
-  have h2' : bx * (l0 * N ^ (2 * val A r c0.1.exp)) * (CΔ.sLo * N ^ (2 * val A r m)) ≤ bx * M * I :=
+  have h2' : CΔ.bx * (l0 * N ^ (2 * val A r c0.1.exp)) * (CΔ.sLo * N ^ (2 * val A r m)) ≤ CΔ.bx * M * I :=
     mul_le_mul (mul_le_mul_of_nonneg_left (hxlo l0 hl0) hbx.le) hUlo (by positivity) (mul_nonneg hbx.le hM)
-  calc CΔ.kLo * CΔ.a ^ 2 * bx * CΔ.sLo * l0 * (N ^ (2 * val A r k) * N ^ vf * N ^ vf *
+  calc CΔ.kLo * CΔ.a ^ 2 * CΔ.bx * CΔ.sLo * l0 * (N ^ (2 * val A r k) * N ^ vf * N ^ vf *
         N ^ (2 * val A r c0.1.exp) * N ^ (2 * val A r m))
       = CΔ.kLo * N ^ (2 * val A r k) * (CΔ.a * N ^ vf) ^ 2 *
-          (bx * (l0 * N ^ (2 * val A r c0.1.exp)) * (CΔ.sLo * N ^ (2 * val A r m))) := by ring
-    _ ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2 * (bx * M * I) :=
+          (CΔ.bx * (l0 * N ^ (2 * val A r c0.1.exp)) * (CΔ.sLo * N ^ (2 * val A r m))) := by ring
+    _ ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2 * (CΔ.bx * M * I) :=
         mul_le_mul h1' h2' (by positivity) (by positivity)
     _ ≤ _ := by
         rw [hYeq]

@@ -25,8 +25,9 @@ ABSINT_OF_KINDS = Claim(
     statement=("Init soundness from per-kind obligations. Along a ray (A, r), r ≥ 0: for a graph whose certificate "
                "run (`certRun`, each node's generated rule and its constants) succeeds, executed by a net whose "
                "inputs hold their certificates and whose nodes compute their executed ops, with every node's kind "
-               "locally sound under some precondition holding there (`KindSound`), every tensor's expected mean "
-               "square lies within its certificate (or it is UNKNOWN), and when none is UNKNOWN the exponents are "
+               "locally sound under some precondition holding there (`KindSound`), every tensor's mean square is "
+               "integrable and its expectation lies within its certificate given the certificate's stated "
+               "assumptions (or it is UNKNOWN), and when none is UNKNOWN the exponents are "
                "the engine's (`propagate`). Proof: induction over the graph (`absint_init_sound`)."),
     terms=(),
     lean_identity=("∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop}, "
@@ -52,8 +53,9 @@ ABSINT_STEP_OF_KINDS = Claim(
                "moments and the tensors their declared cross terms, a graph whose step run (`stepRun`: each node's "
                "change rule, its moment-order needs and constants) succeeds, executed at init by X0 and at step t "
                "by X (weights W0 + U), the inputs within their step values and every node's kind locally sound "
-               "under a precondition holding there (`StepKindSound`): every tensor's init expected mean square and "
-               "its change's expected moment of the node's order lie within its step value (or it is UNKNOWN). Proof: induction over the graph (`absint_step_sound`)."),
+               "under a precondition holding there (`StepKindSound`): given the stated assumptions, every tensor's "
+               "init mean square and its change's moment of the node's order are integrable and their expectations "
+               "lie within its step value (or it is UNKNOWN). Proof: induction over the graph (`absint_step_sound`)."),
     terms=(),
     lean_identity=("∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop}, "
                    "(∀ a, 0 ≤ r a) → ∀ (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω), d.MomentSat A r μ U → "
@@ -143,11 +145,11 @@ ABSINT_REDUCE_WITNESS = Claim(
 ABSINT_STEP_WITNESS_ALIGNED = Claim(
     name="absint_step_witness_aligned",
     used_by=_STEP_USED_BY,
-    statement=("The step theorem covers the engine's maximal-update rule: on the width ray, the engine's Mlp2 hidden "
-               "linear op declared aligned, Gaussian init weights and SGD's outer-product update δ x0ᵀ on the "
-               "all-ones input it acts on, of the declared update exponent, runs with the output changed, Θ(1) "
-               "(μP's maximal update) and two-sided, and every tensor's init and change within its step value in "
-               "expected moment."),
+    statement=("The step theorem covers the aligned rule on an update of SGD's shape: on the width ray, the engine's "
+               "Mlp2 hidden linear op declared aligned, Gaussian init weights and a rank-one update δ x0ᵀ (δ an "
+               "independent Gaussian vector, not a computed gradient) on the deterministic all-ones input it acts "
+               "on, of the declared update exponent, runs with the output changed, Θ(1) and two-sided, and every "
+               "tensor's init and change within its step value in expected moment."),
     terms=(),
     lean_identity=("∀ asm : String → Prop, stepRun stepDecl [stepIn] [alignedNode] = some alignedFinal ∧ "
                    "alignedOut.2.changed ∧ alignedOut.2.lo.isSome ∧ ∀ i (hi : i < alignedFinal.length), "

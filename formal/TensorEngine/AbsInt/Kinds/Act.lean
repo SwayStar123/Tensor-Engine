@@ -17,27 +17,30 @@ open Rules Exp MeasureTheory ProbabilityTheory Pre
 
 variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ}
 
-/-- A moment witness's `fn` is covered by `actOp` and not sigmoid (`E φ(0)² ≤ hi · 0` forces `φ 0 = 0`). -/
-theorem Pre.ActMoments.fns {fn : String} (w : ActMoments fn) :
-    fn = "relu" ∨ fn = "tanh" ∨ fn = "silu" ∨ fn = "gelu" ∨ fn = "relu6" ∨ fn = "identity" := by
+/-- A moment witness's activation vanishes at 0 (`E φ(0)² ≤ hi · 0`). -/
+theorem Pre.ActMoments.map_zero {fn : String} (w : ActMoments fn) : w.φ 0 = 0 := by
   have h0 := (w.upper 0).2
   rw [gaussianReal_zero_var, integral_dirac, NNReal.coe_zero, mul_zero] at h0
-  have h := w.exec
-  unfold actOp at h
-  split at h <;> simp_all
-  rw [← h, Ops.sigmoid_real, Real.sigmoid_zero] at h0
-  norm_num at h0
+  exact pow_eq_zero_iff two_ne_zero |>.mp (le_antisymm h0 (sq_nonneg _))
 
-/-- The act rule's output exponent is its input's, and the rule requires `x ≤ 0` for the bounded activations. -/
+/-- For an executed activation vanishing at 0, the act rule's output exponent is its input's, and the rule requires
+    `x ≤ 0` for the bounded activations. -/
 theorem act_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
-    {x e : Exp} (hk : op.kind = "act") (hng : pretrainedShape p = false)
-    (hf : op.fn = "relu" ∨ op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "relu6" ∨ op.fn = "identity")
-    (h : (forwardNode op inputs p ctx).rule [x] = some e) :
+    {x e : Exp} {φ : ℝ → ℝ} (hk : op.kind = "act") (hng : pretrainedShape p = false) (hφ : actOp op.fn = some φ)
+    (h0 : φ 0 = 0) (h : (forwardNode op inputs p ctx).rule [x] = some e) :
     val A r e = val A r x ∧ (op.fn ∈ actBoundedFns → val A r x ≤ 0) := by
   obtain ⟨ts, eff, hrun, hreq, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  rcases hf with hf | hf | hf | hf | hf | hf <;>
-  · simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, Claims.ACT_RELU_FORWARD,
+  unfold actOp at hφ
+  split at hφ <;> rename_i hf
+  all_goals first
+    | (simp at hφ; done)
+    | (obtain rfl := Option.some.inj hφ
+       rw [Ops.sigmoid_real, Real.sigmoid_zero] at h0
+       norm_num at h0)
+    | skip
+  all_goals
+    simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, Claims.ACT_RELU_FORWARD,
       Claims.ACT_BOUNDED_FORWARD] at hrun
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj hrun)
     simp only [maxList, Option.some.injEq] at hm
@@ -199,7 +202,7 @@ theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) {op 
     (st : List String) :
     (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) fun i => w.φ (x N ω i)) μ) ∧
       Holds A r (ems μ d fun N ω i => w.φ (x N ω i)) (Cert.of e (actκ w [c]) st) := by
-  obtain ⟨hv, hb⟩ := act_rule_val (A := A) hr hk hng (hf ▸ w.fns) he
+  obtain ⟨hv, hb⟩ := act_rule_val (A := A) hr hk hng (hf ▸ w.exec) w.map_zero he
   have hl0 := hc.1
   have hh0 := hc.2
   have hhi := upperConst_nonneg w

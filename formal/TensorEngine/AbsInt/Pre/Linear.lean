@@ -45,12 +45,8 @@ def FreshRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → 
     (∀ l : Fin (d N), ∫ ω, W N ω i l ^ 2 ∂μ = s N ^ 2) ∧
     IndepFun (fun ω (l : Fin (d N)) => W N ω i l) (fun ω (l : Fin (d N)) => v N ω l) μ
 
-/-- Linear at init on the ray `(A, r)`: the node reads one tensor (size `d`, entries `v`), has a random init part of
-    exponent `σ` and no pretrained grown part, reuses no weight (`initCoherent` false), has multiplier exponent `k`;
-    it runs `Ops.linear` by `kf N` with weights `W` fresh against its input (`FreshRows`, at every `N ≥ 1`), and
-    beyond `C.N0` its output (size `od`) is nonempty, its input size (the fan-in) is within `[a, b] N^(val fan_in)`,
-    `s²` within `[sLo, sHi] N^(2 val σ)` and `kf²` within `[kLo, kHi] N^(2 val k)` (lower constants positive). Its
-    constants are `linearκ C`. -/
+/-- Linear at init: one input, a random init part of exponent `σ`, no pretrained grown part or reused weight, weights
+    fresh against the input (`FreshRows`), sizes, `s²` and `kf²` within `C`'s bounds beyond `C.N0`. -/
 def freshGaussianLinear (C : LinearConsts) : Precond Ω := fun A r _ n μ ins od =>
   ∃ d v σ k mu g kf s W, ins.dims = [d] ∧ ins.vals = [v] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧
     pretrainedShape n.op.p = false ∧ n.op.ctx.factor = some k ∧ initCoherent n.op.op n.op.ctx.assumptions = false ∧

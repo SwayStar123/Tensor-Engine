@@ -22,17 +22,10 @@ def linearStepκΔ (CΔ : LinearConsts) (two : Bool) : UpdateDecl → List StepC
 def updateRows (U : Update Ω) (p : String) (n : ℝ → ℕ) : ℝ → Ω → ℕ → ℕ → ℝ := fun N ω i l =>
   U.val p N ω (i * n N + l)
 
-/-- Linear at step t on the ray `(A, r)`: one input `t`, unchanged (`vt = v0`), within `freshGaussianLinear C` on its
-    init values; a live parameter `p` of update exponent `m`; change order and need 2. It runs `linearExec od t.dim kf`
-    with weights `W` at init and `W + U` (`updateRows U p`) at step t, U's rows fresh against the input (`FreshRows`,
-    second moment `u²`, at every `N ≥ 1`); beyond `CΔ.N0` the output is nonempty and the fan-in, `u²` and `kf²` are
-    within `CΔ`'s bounds of `N^(val fan_in)`, `N^(2 val m)`, `N^(2 val k)` (lower constants positive). The engine's
-    update gain `gu` (`updateGains` for the declared structure and rank) is one term with `val fan_in ≤ 2 val gu`,
-    equal when `two` (the "independent" structure); constants `linearStepκΔ CΔ two`.
-    Rows independent of `x0` with exact second moment `u²` are an independence model: a gradient update `g x0ᵀ`
-    (SGD's, Adam's) is correlated with `x0`, so this does not cover those updates (`Pre.linearStepOuter` does, for
-    SGD's outer product). The `u²` bounds are assumed here,
-    not derived from the declaration (`UpdateDecl.MomentSat` / `CrossSat` are not used). -/
+/-- Linear at step t with an update independent of its unchanged input (`FreshRows` of second moment `u²`): an
+    independence model, since a gradient update `g x0ᵀ` correlates with `x0` (`Pre.linearStepOuter` covers SGD's).
+    The bounds on `u²` are assumed, not taken from the declaration; the engine's update gain `gu` has
+    `val fan_in ≤ 2 val gu`, equal when `two` (the "independent" structure). -/
 def linearStepUpdate (C CΔ : LinearConsts) (two : Bool) : StepPrecond Ω := fun A r asm _ n μ U ins od =>
   ∃ j t σ m g p k st rk gu pg kf u W, ins = [(j, t)] ∧
     freshGaussianLinear C A r asm n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ t.vt = t.v0 ∧

@@ -2,7 +2,7 @@
 - **Composition theorem, an abstract interpreter (task 70, 2026-11-04).** Certificates (exponent, explicit
   constants, threshold, stated assumptions, or UNKNOWN) over the generated rules; one induction proves the composed
   init derivation and t steps sound given per-kind obligations, exponents `propagate`'s and the sweep's. 105 generated
-  obligations, 13 proved, among them SGD's outer-product step at the aligned gain and position_reduce under its stated
+  obligations, 13 proved, among them the aligned-gain step (any update upper; SGD's outer-product shape two-sided) and position_reduce under its stated
   assumption; nondegenerate init (tanh on a random hidden layer) and step witnesses; the open queue.
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
