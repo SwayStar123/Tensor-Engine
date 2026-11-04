@@ -25,10 +25,16 @@ set by that power rule (6-96 instead of 3-4), many hand-named deviations sat wit
 keymask's first steps, most of attnres's block profile, route's `W_router` entries, sink_softmax `W_out`, hyper_residual's
 head_pre entries. The old seed-mean estimator at the new seeds agrees within 0.03 on each, so seeds, not the estimator,
 removed them. The real ones are one-sided: derived (unattained claims, coherent depth sums, `rank_one_lift` first
-steps: `bounds.py`) or explicit `Deviation`s, open in every run of their case and seen in at least one. Open:
-routed-MoE changes under Muon are too heavy-tailed to power at affordable seeds (~80-150 needed). At power-rule seeds
-two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8 `W_h1` 1.20; se ≤
-0.02), which the old 3·se band hid; open (todo, generality audit item 2).
+steps: `bounds.py`) or explicit `Deviation`s, open in every run of their case and seen in at least one. Routed-MoE
+changes under Muon are bimodal: 15-21% of seeds re-select an expert and jump their slope by ~2, so the mean needed
+~70-130 seeds and its t gate fired up to 6x its level there (bootstraps of the measured slopes). The slope now trims
+seeds beyond 5 robust sd of the median (Yuen se, h - 1 df). False alarms at 0.05: 0.051-0.052 on a Gaussian (no trim,
+unchanged power), 0.03-0.05 on a mixture fitted to the measured slopes (power ≥ 0.99 against ±0.5 at 16-48 seeds),
+0.03-0.06 on bootstraps of the measured slopes but 0.10 on granularity's `moe`, whose bulk is skewed. The Muon runs
+need 12-15 seeds. The estimand is the seeds without a re-selection (up to 0.27 below the mean); under it granularity /
+Muon's `moe` and `res` changes sit at -0.35, beyond the allowance, following the routed change's open deviation. At
+power-rule seeds two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8
+`W_h1` 1.20; se ≤ 0.02), which the old 3·se band hid; open (todo, generality audit item 2).
 
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 
