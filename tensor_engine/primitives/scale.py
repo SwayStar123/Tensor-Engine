@@ -34,7 +34,7 @@ class Scale(Primitive):
 
     def position_wise(self, op):
         # a table may vary with the position
-        return not {"buffer", "table_value"} & set(op.attrs)
+        return set(op.attrs) <= {"factor", "free_axes", "base_factor"}
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,

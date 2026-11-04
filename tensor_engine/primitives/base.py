@@ -333,7 +333,7 @@ class Primitive:
     def position_wise(self, op: Op) -> bool:
         """Whether the output at one position (one use) is a deterministic function of the inputs at that same position
         and the parameter: no read of another position, of the position's index, or of fresh randomness
-        (`input_set`). Default: not shown."""
+        (`input_set`). Default False: unbounded."""
         return False
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:

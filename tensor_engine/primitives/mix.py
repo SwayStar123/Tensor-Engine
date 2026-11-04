@@ -130,7 +130,7 @@ class Mix(Primitive):
     sums = Sums.DECLARED
 
     def position_wise(self, op):
-        # pair values are read over the keys
+        # with `keys`, the values at the key positions are read, not just this position's
         return op.attrs.get("keys") is None
 
     def sum_rule(self, op, d):
