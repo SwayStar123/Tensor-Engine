@@ -13,7 +13,9 @@ from .arms import build, engine_conformance
 from .config import RunConfig
 
 
-TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
+# PROTOCOL 1a.1's 0.4, `validate.off`'s finite-size allowance: how far the engine arm's slopes at widths 128-1024 may
+# sit from the exponent, subleading 1/sqrt(n) terms bending the fit.
+FINITE_SIZE = 0.4
 
 
 def _config(args, arch, arm, width, seed, widths):
@@ -78,8 +80,8 @@ def _config(args, arch, arm, width, seed, widths):
 
 
 def conformance_failures(args, widths):
-    """(engine-arm checks missing the measured slope by more than TOLERANCE, the reason the engine could not measure
-    the model or None); PROTOCOL 1a.1 gates the former and reports the latter."""
+    """(engine-arm checks failing `off` at FINITE_SIZE, the reason the engine could not measure the model or None);
+    PROTOCOL 1a.1 gates the former and reports the latter."""
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
     try:
         checks = engine_conformance(
@@ -88,7 +90,7 @@ def conformance_failures(args, widths):
     except (UnsupportedMeasurementError, ValueError) as error:
         return [], f"{type(error).__name__}: {error}"
     failures = [f"{axis}: {failure}" for axis, axis_checks in checks.items()
-                for failure in off(axis_checks, TOLERANCE)]
+                for failure in off(axis_checks, FINITE_SIZE)]
     return failures, None
 
 

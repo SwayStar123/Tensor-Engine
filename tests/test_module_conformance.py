@@ -20,6 +20,18 @@ from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
 
+# Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
+# subleading 1/sqrt(n) terms bend the fitted slope.
+MODULE_SIZES = 0.4
+# Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
+MODULE_SEEDS = 8
+
+
+def _fires(failures):
+    """Whether a mutant's failures are real deviations: at least one, none of them underpowered."""
+    return bool(failures) and not any("underpowered" in f for f in failures)
+
+
 class BiaslessMLP(nn.Module):
     def __init__(self, width):
         super().__init__()
@@ -99,10 +111,10 @@ def test_graph_measurement_steps_at_the_given_betas(monkeypatch):
 @pytest.mark.slow
 def test_user_module_conformance_small_frontend_model():
     traced, derivation, rules = _case()
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=8)
+    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=MODULE_SEEDS)
     assert checks["width"]
     assert expected_quantities(traced.graph) <= measured(checks["width"])
-    assert off(checks["width"], 0.4) == []
+    assert off(checks["width"], MODULE_SIZES) == []
 
 
 @pytest.mark.slow
@@ -495,7 +507,7 @@ def test_coord_check_cli_smoke(monkeypatch, capsys):
     monkeypatch.setitem(cli.PROBES, "mlp", type("Spec", (), {
         "build": staticmethod(BiaslessMLP), "example": staticmethod(EXAMPLE), "layouts": {"x": "BF"}})())
     monkeypatch.setattr("sys.argv", ["coord_check_frontend", "--arch", "mlp",
-                                    "--widths", "7,29,56", "--seeds", "2", "--device", "cpu"])
+                                    "--widths", "7,29,56", "--seeds", str(MODULE_SEEDS), "--device", "cpu"])
     cli.main()
     output = capsys.readouterr().out
     assert "PASS: all 0 checks" not in output
@@ -512,8 +524,8 @@ def test_user_module_conformance_sets_and_restores_marker_factors():
     changed = replace(derivation, factors={"branch": Mono.of(width=1)})
     _MULTIPLIERS["branch"] = 17
     checks = module_conformance(MarkedMLP, EXAMPLE, traced, changed,
-                                parameterize(derivation, ADAM), ADAM, seeds=2)
-    assert off(checks["width"], 0.4)
+                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
+    assert _fires(off(checks["width"], MODULE_SIZES))
     assert _MULTIPLIERS["branch"] == 17
     _MULTIPLIERS.clear()
 
@@ -534,8 +546,8 @@ def test_user_module_conformance_detects_wrong_initialization():
     traced, derivation, rules = _case()
     wrong = dict(rules)
     wrong["up.weight"] = replace(wrong["up.weight"], init_std=wrong["up.weight"].init_std + Mono.of(width=1))
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM, seeds=8)
-    assert off(checks["width"], 0.4)
+    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM, seeds=MODULE_SEEDS)
+    assert _fires(off(checks["width"], MODULE_SIZES))
 
 
 @pytest.mark.slow
@@ -544,16 +556,16 @@ def test_user_module_conformance_detects_wrong_width_update_exponent():
     wrong = {name: replace(rule, lr=rule.lr + Mono.of(width=1))
              if name == "up.weight" else rule for name, rule in wrong.items()}
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM,
-                                ratios=(4, 8, 16), seeds=8)
-    assert off([check for check in checks["width"] if check.quantity == "delta"], 0.4)
+                                ratios=(4, 8, 16), seeds=MODULE_SEEDS)
+    assert _fires(off([check for check in checks["width"] if check.quantity == "delta"], MODULE_SIZES))
 
 
 @pytest.mark.slow
 def test_user_module_conformance_multiple_steps_and_explicit_cpu():
     traced, derivation, rules = _case()
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
-                                seeds=3, steps=2, device="cpu")
-    assert checks["width"] and off(checks["width"], 0.4) == []
+                                seeds=MODULE_SEEDS, steps=2, device="cpu")
+    assert checks["width"] and off(checks["width"], MODULE_SIZES) == []
 
 
 def test_keyword_width_build_convention_is_preserved():
@@ -599,8 +611,8 @@ def test_user_module_conformance_handles_dropout_with_eval_probes():
     traced = trace(DropoutMLP, EXAMPLE, (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
     checks = module_conformance(DropoutMLP, EXAMPLE, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=3, steps=2)
-    assert checks["width"] and off(checks["width"], 0.4) == []
+                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS, steps=2)
+    assert checks["width"] and off(checks["width"], MODULE_SIZES) == []
 
 
 @pytest.mark.parametrize("groups", [2, "depthwise"])
@@ -618,9 +630,9 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
     traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"})
     derivation = derive(traced.graph)
     checks = module_conformance(GroupedConv, example, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=3)
+                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["width"])
-    assert off(checks["width"], 0.4) == []
+    assert off(checks["width"], MODULE_SIZES) == []
 
 
 class ReluBlock(nn.Module):
@@ -673,14 +685,14 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM,
-                                ratios=(4, 8, 16), seeds=8)
+                                ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
-    assert off(checks["depth"], 0.4) == []
+    assert off(checks["depth"], MODULE_SIZES) == []
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-0.5))
              if name.endswith("proj.weight") else rule for name, rule in rules.items()}
     wrong_checks = module_conformance(ReluStack, example, traced, derivation, wrong, ADAM,
-                                      ratios=(4, 8, 16), seeds=8)
-    assert off([check for check in wrong_checks["depth"] if check.quantity == "delta"], 0.4)
+                                      ratios=(4, 8, 16), seeds=MODULE_SEEDS)
+    assert _fires(off([check for check in wrong_checks["depth"] if check.quantity == "delta"], MODULE_SIZES))
 
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
