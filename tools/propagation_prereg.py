@@ -6,6 +6,7 @@ tests/golden/propagation_preregistered.json.
     python tools/propagation_prereg.py derived-posthoc
     python tools/propagation_prereg.py derived-frontier  # update only current frontier rows in "derived"
     python tools/propagation_prereg.py derived  # the derived reading (adds the "derived" section; "old" is never touched)
+    python tools/propagation_prereg.py derived-tp lora/sgd ...  # re-run only the named entries' limit rows in "derived"
 
 "old" is the pre-registration (committed before any rule changed, so git holds its date). It records for each case x
 optimizer the engine's exponents at the contractions under the 'spectral' (the default) and the 'independent' readings,
@@ -60,8 +61,11 @@ def tp_wanted(case: P.Case, opt: str) -> bool:
     return case.base is not None and (opt == "sgd" or "stream" not in case.base_depth)
 
 
+ROBUST = 16     # full-count replica seeds of the particle-noise test: power 0.93 on the dropout residue (test_tp_limit)
+
+
 def tp_size(case: P.Case) -> dict:
-    return {"virtual": 64, "sample": 256} if "stream" in case.base_depth else {}
+    return {"robust": ROBUST, **({"virtual": 64, "sample": 256} if "stream" in case.base_depth else {})}
 
 
 def old() -> dict:
@@ -146,6 +150,12 @@ def main() -> None:
         data["derived"].update(derived_frontier())
     elif mode == "derived":
         data["derived"] = derived()
+    elif mode == "derived-tp":
+        cases = {c.name: c for c in P.CASES}
+        for key in sys.argv[2:]:
+            name, opt = key.split("/")
+            data["derived"][key]["tp"] = P.tp_rows(cases[name], opt, derived_assumptions(cases[name], None),
+                                                   **tp_size(cases[name]))
     else:
         raise SystemExit(__doc__)
     PATH.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")

@@ -477,11 +477,14 @@ def verify_atlas(family: ParametricFamily,
     return problems
 
 def _relative_interior(region: ParameterRegion, dimensions: int) -> tuple[Fraction, ...] | None:
-    """Find a point away from every inequality that is not fixed by the region's equalities."""
+    """Find a point of the nonnegative orthant away from every inequality that is not fixed there: one the region's
+    forms imply together with the orthant's (a boundary ray of the cone) is read as an equality."""
     equalities = ParameterRegion(equal=region.equal)
     inequalities = _region_inequalities(equalities)
+    orthant = tuple((Fraction(0), tuple(Fraction(i == j) for i in range(dimensions))) for j in range(dimensions))
+    within = ParameterRegion(region.nonnegative + orthant, region.positive, region.equal)
     for form in region.nonnegative:
-        fixed = region_implies_nonnegative(region, _affine_scale(-1, form))
+        fixed = region_implies_nonnegative(within, _affine_scale(-1, form))
         inequalities.append((tuple(-value for value in form[1]), form[0], not fixed))
     inequalities.extend((tuple(-value for value in form[1]), form[0], True)
                         for form in region.positive)

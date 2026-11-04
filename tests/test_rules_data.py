@@ -10,7 +10,8 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
 from tensor_engine.frontend import trace
 from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence, GradientScale
+from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
+                                       GradientScale)
 from tensor_engine.calculus import Chain, Elementwise, POST_FILTER_NORMALISATION_MEMORY
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
@@ -34,6 +35,12 @@ def _hand_graph(hidden=True):
     return graph
 
 
+def _check_rests_on(loaded, derivation, rules):
+    """The export lists exactly the derivation's statements then the decay equilibrium (Adam derives every decay)."""
+    assert all(rule.weight_decay is not None for rule in rules.values())
+    assert loaded.derivation_rests_on == (*derivation.stated, DECAY_EQUILIBRIUM)
+
+
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])
 def test_rules_json_round_trip_hand_graphs(graph):
     derivation = derive(graph)
@@ -42,7 +49,7 @@ def test_rules_json_round_trip_hand_graphs(graph):
     loaded = load_rules(raw)
     assert loaded.base_sizes == {"width": 32}
     assert loaded.rules == rules
-    assert loaded.derivation_rests_on == derivation.stated
+    _check_rests_on(loaded, derivation, rules)
     for name in rules:
         assert raw["parameters"][name]["exposure"] == {
             "scale": {"kind": "mono", "exponents": {}},
@@ -304,7 +311,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
     assert loaded.base_sizes == traced.bases
-    assert loaded.derivation_rests_on == derivation.stated
+    _check_rests_on(loaded, derivation, rules)
     assert any(item.consequence or item.special_cases for item in loaded.derivation_rests_on)    # links kept
 
 

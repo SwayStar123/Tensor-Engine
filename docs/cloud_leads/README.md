@@ -55,9 +55,12 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 58 | adjudicate and fix the Lean statement audit (27 must-fix) |
 | 59 | integration train 6, Lean TP: #51, #62–#69 |
 | 60 | moonshots lead (local): tasks 53–57 and the gpt-6-pro proofs, formalised with local sol |
-| 61 | integration train 7, moonshots: #76–#79, #81, #83, #86, #88, #89, #92 |
-| 62 | integration train 8, engine: #74, #82, #91, #99, #84, #70, #103, #40, #41 |
-| 63 | integration train 9, moonshots 2: #90, #93, #97, #94, #95, #96, #98, #101, #102 |
+| 61 | done (train 7, #106) |
+| 62 | done (train 8, #109) |
+| 63 | done (train 9, #108) |
+| 64 | one `rank="auto"` rule for every rank-reading optimizer (P0.5 (e)); on `cl-gate1a1` |
+| 65 | generality audit: the overstated-or-silent batch, plus the hf_transfer version test |
+| 66 | test runtime part 2 (P0.12) |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -128,8 +131,11 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - build every module you touch, plus all their transitive importers (`tools/lean_import_graph.py --changed <module>`);
   - build `lake build rulecheck`;
   - run `python tools/lean_imports.py --write` after moving declarations.
+  - `TwoStepCert` (formal/lakefile.toml) is a non-default library: the two-step certificate's checker and data and the
+    claim proved from it (≈ 1.1 CPU-h); `lake build TwoStepCert` builds it, the train via that claim's lean test.
   - give a new claims area its one-line reason in `tools/formalization_map.py`, then regenerate `docs/formalization_map.md`
-    (`python -m tools.formalization_map --write`, after a full build). `test_formalization_map` fails otherwise.
+    (`python -m tools.formalization_map --write`, after a full build and `lake build TwoStepCert`).
+    `test_formalization_map` fails otherwise.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
 - **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean" --replicas reduced`) plus every touched or

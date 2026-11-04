@@ -18,5 +18,7 @@ namespace TensorEngine
 #print axioms keymask_restriction_scaling_holds
 #print axioms keymask_visible_counts_identity_holds
 #print axioms keymask_visible_counts_scaling_holds
+#print axioms keymask_attending_counts_identity_holds
+#print axioms keymask_attending_counts_scaling_holds
 
 end TensorEngine

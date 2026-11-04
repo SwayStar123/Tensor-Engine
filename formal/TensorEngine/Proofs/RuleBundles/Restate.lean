@@ -34,7 +34,7 @@ variable {A : Finset String} {r : String → ℝ}
 /-- **`attn_plain_adam_bounds` with the attention bundle derived** (new hypotheses: the real attention row `R` whose
     quantities are tensors 7 (weights), 5 (values) and 8 (output)). -/
 theorem attn_plain_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hln : NormClaims A r (q 1) (q 2) one one)
@@ -67,7 +67,7 @@ theorem attn_plain_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → Chan
     row, and the two real residual stacks, the attention sublayers' (tensors 2, 13, 14) and the MLP sublayers'
     (14, 18, 19), over L = c_L N^depth blocks with the branch multiplier depth^-1 and the engine's depth sums). -/
 theorem deep_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hstream : StreamClaims A r (q 1) (q 2))
@@ -118,7 +118,7 @@ theorem deep_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     for the coherent channels (shared, local: L², any blocks), and ONE orthogonality hypothesis each for the
     propagated change (prop channel: E cross(ΔB_l, ΔB_l') = 0, l ≠ l'; the engine's L reading). -/
 theorem deep_adam_bounds_derived_orth (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hstream : StreamClaims A r (q 1) (q 2))

@@ -25,6 +25,8 @@ from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
+from tensor_engine.primitives import of
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import conformance, expected_quantities, measured
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -379,6 +381,12 @@ def test_erasure_requires_beta_k_squared_bounded():
     assert parameterize(derive_for(_kda_graph(l2=False, erase=False), ADAM), ADAM)["W_k"].init_std == n("-1/2")
 
 
+def test_only_an_erasing_delta_rule_states_path_noncancellation():
+    name = "write/erasure path noncancellation"
+    assert name in {s.name for s in derive_for(_kda_graph(erase=True), ADAM).stated}
+    assert name not in {s.name for s in derive_for(_kda_graph(erase=False), ADAM).stated}
+
+
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
 def test_derivation_reports_the_stated_assumptions(gradient_scale):
     """The scan's gradient independence at both gradient scales: its backward sums are read as CLT sums at init and
@@ -697,3 +705,23 @@ def test_frontend_refuses_a_short_conv_weight_that_is_not_a_parameter():
 
     with pytest.raises(FrontendError, match="parameter"):
         trace(Bad, TOKENS, (32, 64), {"idx": "BT"})
+
+
+@pytest.mark.parametrize("primitive", ["shortconv", "delta_rule"])
+def test_init_rms_prediction_needs_the_sequence_length(primitive):
+    """No silent T = 1 for a missing extent: the prediction raises (a TypeError from the position range)."""
+    if primitive == "shortconv":
+        g = Graph()
+        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+        g.loss(g.linear(g.shortconv(h, g.dim("kernel"), "conv"), g.dim("out"), "W_out"))
+        sizes = {"in": 4, "d": 4, "kernel": 3, "out": 4}
+    else:
+        g = _sequence_graph(None, True)
+        sizes = {"in": 4, "d": 4, "heads": 2, "dk": 4, "dv": 4, "hv": 8, "out": 4}
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": 1.0}, {}))
+    op = next(op for op in g.ops if op.kind == primitive)
+    xs = [(1.0, 0.0)] * len(op.inputs)
+    assert of(op).predict(op, xs, replace(model.ctx, seq_len=4))[0] > 0
+    with pytest.raises(TypeError):
+        of(op).predict(op, xs, replace(model.ctx, seq_len=None))

@@ -27,10 +27,17 @@ centered Bernoulli variable with unequal probabilities is zero mean but not sign
 
 For a run of N tests the threshold is that of the epoch holding them, between sqrt(2 ln(2 N / ALPHA)) and the same at
 GROWTH times N, 5.9 to 6.6 at N = 1e6.
+
+A second test reads whole rows (`compare`'s ``robust``): is a mismatch's leading term the limit's, or particle error
+(`particle_t`)? Its level rests on Student's law for the seed means (measured at a boundary dropout row: 6 of 120 at
+nominal 0.05, findings_log 2026-11-04); a family of several mismatches takes Bonferroni's ALPHA / m, a level
+measured only at one row.
 """
 from __future__ import annotations
 
 import math
+
+from scipy.stats import t as student
 
 ALPHA = 0.05            # family-wise false-alarm rate of a run: the chance that any zero-mean sum is read as a growing term
 FIRST_BUDGET = 4096     # entries the first epoch of a run may test
@@ -42,6 +49,35 @@ def threshold(tests: int, alpha: float) -> float:
     of independent symmetric terms exceeds it with probability at most alpha / tests, so with probability at least
     1 - alpha none does (union bound). It grows like sqrt(2 ln(tests / alpha)): 5.9 for 1e6 tests at alpha = 0.05."""
     return math.sqrt(2 * math.log(2 * max(tests, 1) / alpha))
+
+
+def particle_t(full: list[float], fewer: list[float], lam: float) -> float:
+    """Welch's t of D = (lam + 1) mean q(N) - 2 mean q(N / lam), ``full`` and ``fewer`` a row's coefficients (q their
+    squares) over independent seeds at N and N / ``lam`` particles, the two sides' counts free (-infinity for a
+    negative D the seeds agree on exactly). With E q(N) = theta + w / N + u / N^2 + ... (theta the limit's mean square,
+    0 for a residue), E D = (lam - 1)(theta - w / N) + (lam + 1 - 2 lam^2) u / N^2: the null, a resolved term, is
+    theta >= w / N (a positive u makes the test anti-conservative). The fewer-particle side carries most of D's
+    variance and costs about 1 / lam of a full run, so it takes more seeds (`compare.FEWER_SEEDS`)."""
+    if min(len(full), len(fewer)) < 2:
+        raise ValueError("the particle-noise test needs at least two seeds per particle count")
+    sides = [[scale * c * c for c in side] for scale, side in ((lam + 1, full), (2, fewer))]
+    means = [sum(side) / len(side) for side in sides]
+    se2 = sum(sum((x - m) ** 2 for x in side) / (len(side) - 1) / len(side) for side, m in zip(sides, means))
+    d = means[0] - means[1]
+    if se2 == 0:
+        return -math.inf if d < 0 else math.inf if d > 0 else 0.0
+    return d / math.sqrt(se2)
+
+
+def particle_threshold(full: int, fewer: int, tests: int, alpha: float = ALPHA) -> float:
+    """`particle_dominated` calls a row at t below minus this: Student's t quantile at alpha / ``tests`` with
+    min(``full``, ``fewer``) - 1 degrees of freedom (Welch's conservative choice: the smaller side's)."""
+    return float(student.ppf(1 - alpha / tests, min(full, fewer) - 1))
+
+
+def particle_dominated(full: list[float], fewer: list[float], lam: float, tests: int, alpha: float = ALPHA) -> bool:
+    """Whether the particle error is told to dominate a row's term (`particle_t`), ``tests`` the rows of its family."""
+    return particle_t(full, fewer, lam) < -particle_threshold(len(full), len(fewer), tests, alpha)
 
 
 def resolution_floor(z: float, terms: int) -> float:

@@ -1,8 +1,10 @@
 /- Proofs of the generated claim statements of area LrTransfer (`TensorEngine/Generated/LrTransfer.lean`, generated
-   from `tensor_engine/claims/lr_transfer.py`); the work is in `LearningRateTransfer/`. -/
+   from `tensor_engine/claims/lr_transfer.py`) built by the default library (the TwoStepCert library's claim:
+   `LrTransferTwoStepCert.lean`); the work is in `LearningRateTransfer/`. -/
 import TensorEngine.Generated.LrTransfer
 import TensorEngine.Proofs.LearningRateTransfer.Crossing
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferEveryHorizon
+import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferTwoStep
 import TensorEngine.Proofs.LearningRateTransfer.RandomLrTrain
 import TensorEngine.Proofs.LearningRateTransfer.SPSelector
 import TensorEngine.Proofs.LearningRateTransfer.ZeroReadoutRate

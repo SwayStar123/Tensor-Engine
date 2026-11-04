@@ -11,6 +11,7 @@ import TensorEngine.Generated.StepConstants
 import TensorEngine.Proofs.StepConstants.ChiMean
 import TensorEngine.Proofs.StepConstants.Coherent
 import TensorEngine.Proofs.StepConstants.Gain
+import TensorEngine.Proofs.StepConstants.Quintic
 import TensorEngine.Proofs.StepConstants.Softmax
 import TensorEngine.Proofs.StepConstants.Wishart
 
@@ -70,20 +71,7 @@ theorem readout_coherence_identity_holds : readout_coherence_identity := by
   exact StepConstants.wishart_moments W hW hind A hA
 
 theorem quintic_divided_difference_identity_holds : quintic_divided_difference_identity := by
-  constructor
-  · intro a b c s t hst hneg
-    have hts : t - s ≠ 0 := sub_ne_zero.mpr (Ne.symm hst)
-    have hplus : t + s ≠ 0 := by
-      intro h
-      apply hneg
-      linarith
-    have hden : t ^ 2 - s ^ 2 ≠ 0 := by
-      rw [sq_sub_sq]
-      exact mul_ne_zero hplus hts
-    field_simp [hden]
-    ring
-  · intro a b c s hs
-    field_simp [hs]
-    ring
+  refine ⟨fun a b c p hp D C h0 hs k => ?_, fun x => rfl⟩
+  exact StepConstants.quintic_divided_difference a b c p hp D C h0 hs k
 
 end TensorEngine

@@ -38,7 +38,7 @@ from .parameterize import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .primitives.keymask import objective, topk_chooser
 from .solve import Derivation, derive_for
-from .torch_model import GraphModel, Shape, _Params, param_groups
+from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
 
@@ -150,14 +150,9 @@ class ConformanceCase:
                 and (axis, c.quantity, c.name) not in known]
 
 
-class _Ones(dict):
-    def __missing__(self, key):
-        return 1.0
-
-
 def _ratios(axis: str, ratio: float) -> dict:
     """Every scaling axis at 1 except ``axis``."""
-    return _Ones({axis: float(ratio)})
+    return AxisRatios({axis: float(ratio)})
 
 
 # The base eps relative to the position-summed loss's gradient at the run's base seq (calibrated at batch 1 x 1
@@ -1006,6 +1001,6 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
 
 
 def _ratios_of(ratios: Mapping) -> dict:
-    out = _Ones()
+    out = AxisRatios()
     out.update(ratios)
     return out

@@ -6,6 +6,9 @@ from __future__ import annotations
 from typing import Callable
 
 from .. import rules
+from ..assumptions import Coherence, GradientScale
+from ..exponents import Mono, leading
+from ..graph import as_dims, total_size
 from ..param_geometry import is_lookup_input
 
 
@@ -57,6 +60,66 @@ def _inserts_constant(env):
     return inserts_constant(env.op.attrs["transform"])
 
 
+def _dominant_input_size(env):
+    """The leading order of the inputs' summed sizes (`leading`)."""
+    return leading([t.size for t in env.op.inputs], f"{env.op.kind} {env.op.output.name}")
+
+
+def _stack_depth(env):
+    """The depth of the residual stream or depth stack input 0 is a view of (absent if it is neither)."""
+    from ..primitives.depth_stack import stack_depth
+    try:
+        return stack_depth(env.op.inputs[0])
+    except ValueError:
+        return None
+
+
+def current_item(env) -> int:
+    if env.item is None:
+        raise ValueError(f"{env.op.kind} {env.op.output.name}: an Item read outside an Each")
+    return env.item
+
+
+def slot_index(op, name: str) -> int | None:
+    """The input the op names ``name`` (`attrs["slots"]`), None if it has none."""
+    slots = op.attrs.get("slots", ())
+    return slots.index(name) if name in slots else None
+
+
+def _slot(env) -> str:
+    return env.op.attrs["slots"][current_item(env)]
+
+
+def _gradient_coherence(env):
+    """How a sum of gradient terms adds up: aligned once training has correlated them, independent at init."""
+    return Coherence.ALIGNED if env.a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
+
+
+def fixes_sums(op, index: int, attr: str) -> bool:
+    """Whether input ``index``'s producer fixes its sums over the dim the op records in ``attr`` exactly
+    (`Primitive.fixed_sums`); false if the op records none."""
+    from ..primitives import of
+    axis = op.attrs.get(attr)
+    if axis is None:
+        return False
+    producer = op.inputs[index].producer
+    return producer is not None and axis.name in of(producer).fixed_sums(producer)
+
+
+def _feature_size(env, index):
+    """The size of input ``index``'s last dim (absent for an input without dims)."""
+    dims = env.op.inputs[index].dims
+    return dims[-1].size if dims else None
+
+
+# name -> resolver(env, index) giving the monomial or None (absent) of input ``index``
+ITEMS: dict[str, Callable] = {
+    "input": lambda env, index: env.xs[index],
+    "change": lambda env, index: env.dxs[index],
+    "size": lambda env, index: env.op.inputs[index].size,
+    "feature_size": _feature_size,
+}
+
 # name -> resolver(env) giving a monomial or None (absent)
 VARS: dict[str, Callable] = {
     "sigma": _param_part("sigma"), "mu": _param_part("mu"), "grown": _param_part("grown"),
@@ -66,7 +129,14 @@ VARS: dict[str, Callable] = {
     "param_fan_out": lambda env: env.op.param.fan_out,
     "output_size": lambda env: env.op.output.size,
     "input_size": lambda env: env.op.inputs[0].size,
-    "over_size": lambda env: env.op.attrs["over"].size,
+    "copy_axis_size": lambda env: env.op.attrs["copy_axis"].size,
+    "dominant_input_size": _dominant_input_size,
+    "stack_depth": _stack_depth,
+    "over_size": lambda env: total_size(as_dims(env.op.attrs["over"])),
+    "targets_size": lambda env: total_size(env.op.attrs.get("targets", ())),
+    "rows_size": lambda env: env.op.attrs["rows"].size,
+    "block_size": lambda env: env.op.attrs["block"].size,
+    "kernel_size": lambda env: env.op.attrs["kernel"].size,
     "routed_output": _routed_output,
     "support_over_size": _support_over_size,
     "group": lambda env: env.op.param.group,
@@ -75,22 +145,40 @@ VARS: dict[str, Callable] = {
     "share": lambda env: rules.built_share(env.a, env.op),
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
 }
-ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "size")
+ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
+         "memory", "defect")
 STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),
     "depth_how": lambda env: rules.depth_coherence(env.ctx.channel, rules.stream_depth_tied(env.op, env.a)),
     "gradient_scale": lambda env: env.a.gradient_scale,
+    "gradient_coherence": _gradient_coherence,
+    "activation_alignment": lambda env: env.a.activation_alignment,
+    "value_independence": lambda env: env.a.value_independence,
     "channel": lambda env: env.ctx.channel,
     "fn": lambda env: env.op.attrs["fn"],
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
+    "per": lambda env: env.op.attrs["per"],
+    "slot": _slot,
 }
 FLAGS: dict[str, Callable] = {
+    # the call reads parameter scales (a call on the op's inputs alone has none)
     "has_param": lambda env: env.p is not None,
+    # the op declares a parameter, whatever the call reads
+    "owns_param": lambda env: env.op.param is not None,
+    # inputs 0 and 1 are the same tensor (a self-contraction)
+    "same_inputs": lambda env: len(env.op.inputs) >= 2 and env.op.inputs[0] is env.op.inputs[1],
+    # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model
+    "factor_unknown": lambda env: not isinstance(env.factor(), Mono),
     "init_coherent": lambda env: rules.init_coherent(env.op, env.a),
+    "coherent_average": lambda env: rules.average_coherence(env.op, env.a, Coherence.INDEPENDENT) == Coherence.ALIGNED,
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),
     "transpose": lambda env: bool(env.op.attrs.get("transpose")),
+    # residual: the stream is normalised (nGPT)
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
+    "erase": lambda env: bool(env.op.attrs.get("erase")),
+    # route: the selected scores are renormalised over the selection
+    "normalize": lambda env: bool(env.op.attrs["normalize"]),
     "batched": lambda env: bool(env.op.attrs.get("batched")),
     "copy_common": lambda env: rules.copy_common(env.op, env.a),
     "inserts_constant": _inserts_constant,

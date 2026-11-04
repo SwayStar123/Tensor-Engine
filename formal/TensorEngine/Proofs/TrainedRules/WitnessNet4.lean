@@ -23,7 +23,7 @@ theorem tbase_of_gauss {A : Finset String} {r : String → ℝ} {Ω : ℝ → Ty
     (Z : ∀ N, Fin (m N) → Fin (nn N) → Ω N → ℝ) (hW : ∀ N i j ω, L.W0 N i j ω = L.sd N * Z N i j ω)
     (hI : ∀ N, iIndepFun (fun q : Fin (m N) × Fin (nn N) => Z N q.1 q.2))
     (hL : ∀ N i j, HasLaw (Z N i j) (gaussianReal 0 1))
-    {X : ∀ N, Ω N → Fin (nn N) → ℝ} {DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ} {σ k fi fo : Exp}
+    {X : ∀ N, Ω N → Fin (nn N) → ℝ} {DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ} {σ k fi fo : Exp}
     (hm : ∀ N, 0 < m N) (hnn : ∀ N, 0 < nn N) (hn : ThetaSize A r nn fi) (hmN : ThetaSize A r m fo)
     (hX2 : ∀ N j, MemLp (fun ω => X N ω j) 2) (hD2 : ∀ c N j, MemLp (fun ω => DX c N ω j) 2)
     (hind : ∀ N i, IndepFun (fun ω j => L.W0 N i j ω) (fun ω j => X N ω j))

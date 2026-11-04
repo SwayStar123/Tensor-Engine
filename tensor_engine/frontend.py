@@ -73,10 +73,12 @@ from .exponents import ONE, Mono
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE,
                      identity_root, node_argument, op_key, size_read)
 from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor
-from .init_law import InitLaw, matrices, orthogonal_, stated, uniform_
+from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
+from .param_geometry import contracted
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
+from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table
 from .primitives.rope import ROPE_BASE
 from .primitives.stop_gradient import StopGradient
@@ -506,7 +508,8 @@ def _singleton_placements(blocks, extents: Sequence[int], stored: Sequence[int],
 class Traced:
     graph: Graph
     bases: dict[str, float]                  # base value of each width-like axis
-    base_init: dict[str, tuple[str, float]] = field(default_factory=dict)   # name -> ("const"|"normal", value)
+    # name -> ("const", value) | ("normal", std) | ("rescaled", rms) (`init_law.base_law`)
+    base_init: dict[str, tuple[str, float]] = field(default_factory=dict)
     multiplier_names: list[str] = field(default_factory=list)
     free_modules: list[str] = field(default_factory=list)
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
@@ -702,34 +705,44 @@ class Traced:
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
               init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:
-        """Re-initialise fresh parameters with the scaled base-model init, random ones drawn from ``init_law``; returns
-        what the law's limits and the derived constants assume of it (`init_law.stated`).
+        """Re-initialise fresh parameters with the scaled base-model init, zero-mean random ones drawn from
+        ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants and the plan
+        assume (`init_law.stated`, `init_law.plan_stated`).
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
         frozen parameters are still initialised.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
-        for name, kind, value in self.init_plan(model, rules, scale, init_law):
+        plan = self.init_plan(model, rules, scale, init_law)
+        own = {name: rms(params[name]) for name, kind, _ in plan if kind == "rescaled"}
+        zero = [name for name, value in own.items() if value == 0]
+        if zero:        # checked before any change, so a refusal leaves the model as it was
+            raise ValueError(f"{', '.join(zero)}: base init kept and rescaled, but the module's tensor is zero")
+        for name, kind, value in plan:
             p = params[name]
             if kind == "zero":
                 p.zero_()
             elif kind == "const":
                 p.fill_(value)
+            elif kind == "rescaled":
+                p.mul_(value / own[name])
             elif kind == "orthogonal":
                 orthogonal_(p, *value)
             elif kind == "uniform":
                 uniform_(p, value)
             else:
                 p.normal_(0.0, value)
-        return stated(init_law, self.graph)
+        return stated(init_law, self.graph) + plan_stated(plan)
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
-        ones carry (std, members, rows) (`init_law.orthogonal_`), ``uniform`` ones the std (`init_law.uniform_`).
+        ones carry (std, members, rows) (`init_law.orthogonal_`), ``uniform`` ones the std (`init_law.uniform_`),
+        ``rescaled`` ones the RMS the module's own tensor is scaled to.
         ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
         built, ratios = self._check_built_at(model, scale, frozenset(self._axes(rules, ("init_std",))))
+        growing = {op.param.name for op in self.graph.ops if op.param is not None and contracted(op).axes}
 
         plan = []
         for stored_name, p in model.named_parameters():
@@ -752,6 +765,10 @@ class Traced:
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
             elif kind == "normal" and law == InitLaw.UNIFORM:
                 plan.append((name, "uniform", scaled))
+            elif kind == "rescaled" and engine in growing:
+                raise ValueError(f"{name}: a use sums over a growing fan-in, and the engine's init exponent for it is "
+                                 "derived for zero-mean i.i.d. entries, but its base init is not read as one: "
+                                 "initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)")
             else:
                 plan.append((name, kind, scaled))
         return plan
@@ -838,14 +855,15 @@ class Traced:
 
 
 @contextlib.contextmanager
-def _fixed_rng():
-    """Torch's CPU and CUDA RNGs seeded with 0 inside, the caller's state restored after (no other library's RNG)."""
+def _fixed_rng(seed: int):
+    """Torch's CPU and CUDA RNGs seeded with ``seed`` inside, the caller's state restored after (no other library's
+    RNG)."""
     with torch.random.fork_rng(devices=list(range(torch.cuda.device_count()))):
-        torch.manual_seed(0)
+        torch.manual_seed(seed)
         yield
 
 
-@_fixed_rng()
+@_fixed_rng(0)
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
@@ -877,7 +895,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
 
     The trace runs under `_fixed_rng`: each parameter's base init std (the user's base constant) is the sample std of
-    one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process.
+    one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process. The base build is redrawn under
+    seed 1 to classify each parameter's init (`init_law.base_law`).
 
     Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
     declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
@@ -947,8 +966,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             record = _record(gm, inputs)
         records.append(record)
         exact_records.append(_exact_record(gm, inputs))
+    with _fixed_rng(1):
+        redraw = dict(call(base).named_parameters(remove_duplicate=False))
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, dict(stacks or {}),
-                       _rotary_candidates(gms, models, exact_records), pretrained)
+                       _rotary_candidates(gms, models, exact_records), redraw, pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
     if probe_loss is not None:
@@ -2461,7 +2482,7 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
 
 
 class _Builder:
-    def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, rotary,
+    def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, rotary, redraw,
                  pretrained=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
         self.rotary = rotary                 # add -> its rope reading (`_rotary_candidates`)
@@ -2471,6 +2492,7 @@ class _Builder:
         self.rotary_inner = {name: [add for add, match in self.rotary.items() if name in match["read"]]
                              for name in inner}
         self.exact_records = exact_records     # float64 values, for the fixed tables the graph stores
+        self.redraw = redraw                   # parameter -> its value in the base build under another seed
         self.pretrained = pretrained
         self.unit_batch = False                    # an input's example has batch extent 1 (Dynamo erases it)
         self.axis_ratios = [v[1] / v[0] for v in axes.values()]
@@ -2759,11 +2781,11 @@ class _Builder:
     def record_param(self, name: str, p: torch.Tensor) -> None:
         if name in self.traced.base_init:
             return
-        flat = p.detach().flatten()
-        if flat.numel() == 0 or torch.all(flat == flat[0]):
-            self.traced.base_init[name] = ("const", float(flat[0]) if flat.numel() else 0.0)
-        else:
-            self.traced.base_init[name] = ("normal", float(flat.std()))
+        r = self.redraw.get(name)
+        if r is None or r.shape != p.shape:
+            found = "no such parameter" if r is None else f"shape {tuple(r.shape)}, not {tuple(p.shape)}"
+            raise FrontendError(f"{name}: the base build under another seed has {found}: the build is not reproducible")
+        self.traced.base_init[name] = base_law(p, r)
 
     def parameter_use(self, tensor: Tensor, value: Value) -> Tensor:
         op = tensor.producer
@@ -3800,15 +3822,15 @@ class _Builder:
             y.producer.attrs["channel_axis"] = channel
         return replace(x, tensor=y)
 
-    def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, keys, dropout, training, prefix,
-                  output_name, attention_layout, query_axis, key_axis, query_sizes, key_sizes, bias=None):
+    def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, attending, keys, dropout, training,
+                  prefix, output_name, attention_layout, query_axis, key_axis, query_sizes, key_sizes, bias=None):
         """Compose attention once for module and functional frontends. A key position extent that differs from
-        the query's (cross-attention, appended positions) is the finite key count. ``bias``: adds a learned score
-        bias to the (masked) scores (`score_bias`)."""
+        the query's (cross-attention, appended positions) is the finite key count; ``attending``: the traced queries
+        that see a key (`attention_mask`). ``bias``: adds a learned score bias to the (masked) scores (`score_bias`)."""
         count = checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes)
         first_op = len(self.g.ops)
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
-                                 key_count=count)
+                                 queries=attending, key_count=count)
         if count is not None and mask == "window":
             if keys == ONE:
                 raise FrontendError(f"{n.name}: a sliding-window mask over a fixed key extent different from the "
@@ -3816,12 +3838,14 @@ class _Builder:
             # The physical key count remains distinct from the number visible in each row.
         scores.producer.attrs["base_factor"] = float(scales[0])
         if mask == "window":
-            scores = self.g.keymask(scores, prefix + "_mask", "window", count=mask_count)
+            # the traced window's counts (each build's mask), as every traced extent
+            scores = self.g.keymask(scores, prefix + "_mask", "window", count=mask_count, queries=attending,
+                                    keys=mask_count.size if isinstance(mask_count, Dim) else ONE)
             mask = "none"
             keys = None
         if bias is not None:
             scores = bias(scores, prefix + "_bias")
-        probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, key_count=count)
+        probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, queries=attending, key_count=count)
         probs = PRIMITIVES["dropout"].dropped(
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
@@ -3831,18 +3855,19 @@ class _Builder:
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
     def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
-        """Classify a fixed attention mask by its executed values in every build (a tuple: one table per build);
-        causal needs at least one key."""
+        """Classify a fixed attention mask by its executed values in every build (a tuple: one table per build): its
+        mode and window count, with the queries that see a key (the largest column count of the executed visibility
+        over builds, a `Mono`); causal needs at least one key."""
         if is_causal:
             self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if value is None:
-            return "none", None
+            return "none", None, self.factor(*query_sizes)       # the query extent: every query sees the first key
         if isinstance(value, fx.Node) and self.val(value).kind != "const":
             raise FrontendError(f"{n.name}: an attention mask computed from activations is data-dependent: it needs "
                                 "a visible-count law or a score-bias rule, and an exact broadcast-gradient rule")
         masks = list(value) if isinstance(value, tuple) else [
             record[value.name] if isinstance(value, fx.Node) else value for record in self.records]
-        modes, counts = [], []
+        modes, counts, attending = [], [], []
         for mask, queries, keys in zip(masks, query_sizes, key_sizes):
             if not isinstance(mask, torch.Tensor) or mask.ndim not in (2, 3, 4):
                 raise FrontendError(f"{n.name}: attention mask must be a fixed 2-D, 3-D, or 4-D tensor")
@@ -3866,6 +3891,7 @@ class _Builder:
                 raise FrontendError(f"{n.name}: attention mask visibility varies across broadcast batches or heads; "
                                     "its visible-key scaling law is not derivable")
             visible = flat[0]
+            attending.append(int(visible.sum(dim=0).max()))
             empty = (~visible.any(dim=1)).nonzero(as_tuple=False)
             if empty.numel():
                 row = int(empty[0, 0])
@@ -3892,8 +3918,8 @@ class _Builder:
         if modes[0] == "causal":
             self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if modes[0] != "window":
-            return modes[0], None
-        return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts)
+            return modes[0], None, self.factor(*attending)
+        return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts), self.factor(*attending)
 
     def reject_runtime_masks(self, nodes) -> None:
         """Reject, before the construction is visited, an attention mask or score bias whose values depend on runtime
@@ -3971,8 +3997,8 @@ class _Builder:
         x, key, value = inputs
         query_sizes = self.sizes(n.args[0], 1 if mod.batch_first else 0)
         key_sizes = self.sizes(n.args[1], 1 if mod.batch_first else 0)
-        mask, mask_count = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
-                                               true_means_visible=False, is_causal=causal)
+        mask, mask_count, attending = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
+                                                          true_means_visible=False, is_causal=causal)
         if causal:
             if mask not in ("none", "causal"):
                 raise FrontendError(f"{n.target}: is_causal cannot be combined with this explicit attention mask")
@@ -4039,7 +4065,8 @@ class _Builder:
         scales = tuple(1 / math.sqrt(m[n.target].head_dim) for m in self.modules)
         attended, probs = self.attention(
             n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)], scales,
-            mask=mask, mask_count=mask_count, keys=keys, dropout=[m[n.target].dropout for m in self.modules],
+            mask=mask, mask_count=mask_count, attending=attending, keys=keys,
+            dropout=[m[n.target].dropout for m in self.modules],
             training=[m[n.target].training for m in self.modules], prefix=n.name,
             output_name=n.name + "_attended", attention_layout=True, query_axis=x.axes[1], key_axis=key_axis,
             query_sizes=query_sizes, key_sizes=key_sizes)
@@ -4420,11 +4447,13 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: softmax requires an executable query/key position layout")
             # every key the code computes scores for is attended: masking is only expressible by adding a fixed
             # table (refused above) or masked_fill (unsupported)
+            query_sizes, key_sizes = self.sizes(n1.args[0], positions[0]), self.sizes(n1.args[0], positions[-1])
+            shown = self.traced_pair_counts(visible_counts(x.tensor, MASKED), query_sizes, key_sizes)
             x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
             query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
-            count = checked_key_count(n1, query_axis, key_axis, self.sizes(n1.args[0], positions[0]),
-                                      self.sizes(n1.args[0], positions[-1]))
-            return Value(self.g.softmax(x.tensor, n1.name, mask="none", key_count=count), x.axes)
+            count = checked_key_count(n1, query_axis, key_axis, query_sizes, key_sizes)
+            return Value(self.g.softmax(x.tensor, n1.name, mask="none", keys=shown.keys, queries=shown.queries,
+                                        key_count=count), x.axes)
         if n1.op == "call_method" and t in ("view", "reshape") or t in (torch.reshape,):
             return self.reshape(n1, args[0])
         if n1.op == "call_method" and t in ("transpose", "permute") or t in (torch.transpose, torch.permute):
@@ -5233,6 +5262,11 @@ class _Builder:
     def uses(self, t: Tensor) -> int:
         return sum(t in op.inputs for op in self.g.ops)
 
+    def traced_pair_counts(self, counts: PairCounts | None, query_sizes, key_sizes) -> PairCounts:
+        """A traced pairwise tensor's ``counts`` (`base.visible_counts` of its masked scores or zero weights), else every
+        query sees every key (the traced extents): no restriction reaches it."""
+        return counts or PairCounts(self.factor(*key_sizes), self.factor(*query_sizes))
+
     def canonical_operand(self, n, x: Value, suffix: str, positions: int = 1) -> Value:
         if sum(axis.role == "pos" for axis in x.axes) != positions:
             raise FrontendError(f"{n.name}: contraction requires {positions} position axes")
@@ -5322,11 +5356,14 @@ class _Builder:
                                        singleton_indices=range(len(b.axes) - 1),
                                        target_features=[axis for axis in a.axes if axis.role == "feat"])
             y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name,
+                                keys=self.factor(*key_sizes), queries=self.factor(*query_sizes),
                                 key_count=checked_key_count(n, position_axis(n, a), b.axes[-1],
                                                             query_sizes, key_sizes))
             return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position, keys=True)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":
+            shown = self.traced_pair_counts(visible_counts(a.tensor, ZERO), self.sizes(n.args[0], -2),
+                                            self.sizes(n.args[0], -1))
             probs = self.canonical_operand(n, a, "_scores_canonical", positions=2)
             value_features = [axis for axis in b.axes if axis.role == "feat"]
             v = self.attention_operand(n, b, n.args[1], "_value", positions=1,
@@ -5336,8 +5373,8 @@ class _Builder:
             query_axis, key_axis = [axis for axis in probs.axes if axis.role == "pos"][-2:]
             count = checked_key_count(n, query_axis, key_axis, self.sizes(n.args[0], -2), self.sizes(n.args[0], -1))
             # the output has the queries' positions, not the values'
-            return Value(self.g.attend(probs.tensor, v.tensor, n.name, key_count=count),
-                         probs.axes[:-1] + [v.axes[-1]])
+            return Value(self.g.attend(probs.tensor, v.tensor, n.name, keys=shown.keys, queries=shown.queries,
+                                       key_count=count), probs.axes[:-1] + [v.axes[-1]])
         raise FrontendError(f"{n.name}: unsupported matmul pattern for a non-token physical layout")
 
     def sdpa(self, n, args) -> Value:
@@ -5384,8 +5421,8 @@ class _Builder:
                 raise FrontendError(f"{n.name}: a score bias with finite fixed entries (a finite additive bias) needs "
                                     "a fixed-table score rule")
             attn_mask = tuple(attn_mask)
-        mask, mask_count = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
-                                               true_means_visible=True, is_causal=causal)
+        mask, mask_count, attending = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
+                                                          true_means_visible=True, is_causal=causal)
         if causal:
             if mask != "none":
                 raise FrontendError(f"{n.name}: is_causal cannot be combined with an explicit attention mask")
@@ -5396,7 +5433,8 @@ class _Builder:
         rates = self.literal(n, 4, "dropout_p", 0.0)         # SDPA always applies dropout when nonzero
         attended, _ = self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
                                      q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
-                                     mask=mask, mask_count=mask_count, keys=self.factor(*key_sizes), dropout=rates,
+                                     mask=mask, mask_count=mask_count, attending=attending,
+                                     keys=self.factor(*key_sizes), dropout=rates,
                                      training=[True] * len(rates), prefix=n.name, output_name=n.name,
                                      attention_layout=False, query_axis=position_axis(n, q),
                                      key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes,

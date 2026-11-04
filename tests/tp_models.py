@@ -15,6 +15,18 @@ def mlp_zero_readout() -> Graph:
     return g
 
 
+def dense_tanh_mlp(hidden_bias: bool = False) -> Graph:
+    """A dense input through odd activations: every matrix reads a derived diffuse law (`capture.Law`). ``hidden_bias``:
+    a bias (a growing vector) on the second hidden layer's input to tanh."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "tanh", name="h0")
+    h = g.linear(h, n, "W_h1")
+    h = g.act(g.bias(h, "b_h1") if hidden_bias else h, "tanh", name="h1")
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
 def mlp_looped() -> Graph:
     """One hidden matrix applied twice (weight reuse across depth, as in looped / universal nets)."""
     g = Graph()
@@ -64,6 +76,32 @@ def attention_graph(shared_qk: bool = False, zero_out: bool = False, scale_heads
     m = g.norm(h, "ln_mlp")
     h = g.add(h, g.linear(g.act(g.linear(m, d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "res_mlp")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def mlp_unequal_sides() -> Graph:
+    """A tanh MLP through two growing dims: W_up writes two (fan-out r^2) from one, W_down reads them back."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    a, b = g.dim("a", width=1), g.dim("b", width=1)
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
+    h = g.act(g.linear(h, (a, b), "W_up"), "tanh", name="h1")
+    h = g.act(g.linear(h, n, "W_down"), "tanh", name="h2")
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
+def attention_growing_heads_and_dim() -> Graph:
+    """Attention whose heads and head dim both grow: each head's score is a moment over the growing head dim with LLN
+    limit zero, its CLT fluctuation a growing output (one per head); W_o's fan-in grows like width^2."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    q, k, v = (g.linear(a, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs"), v, "attn")
+    g.loss(g.linear(g.norm(g.linear(o, d, "W_o"), "ln_f"), vocab, "unembed"))
     return g
 
 

@@ -6,6 +6,7 @@ has a proof, and every proof uses only the standard axioms (no `sorry`). Area-sp
 claim" tests live in ``tests/test_claims_<area>.py``."""
 import os
 import re
+import tomllib
 from fractions import Fraction
 from dataclasses import replace
 from pathlib import Path
@@ -14,8 +15,8 @@ import pytest
 
 from tensor_engine import Mono, claims, rules
 from tensor_engine.assumptions import Stated
-from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, FORMAL, LINEAR_INIT_FORWARD, RMS_NORM_OUTPUT,
-                                  ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
+from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
+                                  RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
 from tests.lean_runner import LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
 from tools.lean_import_closure import reachable_project_modules
@@ -244,15 +245,14 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
 def _inputs_reading(claim, op, derivation) -> list[int]:
     """The inputs whose gradient ``op``'s backward rule computes with ``claim``'s regime read (`regimes_read`), at the
     derivation's parameter scales, when the rule reads ``claim``."""
-    from tensor_engine.claims.core import ALL_INPUTS, claims_used, regimes_read
+    from tensor_engine.claims.core import claims_used, regimes_read
     from tensor_engine.exponents import ONE
     p = derivation.scales[op.param.name] if op.param is not None else None
     with claims_used() as used, regimes_read(len(op.inputs)) as log:
         rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, derivation.assumptions)
     if claim not in used:
         return []
-    indices = {index for index, regime in log if regime == claim.regime}
-    return list(range(len(op.inputs))) if ALL_INPUTS in indices else sorted(indices)
+    return sorted({index for index, regime in log if regime == claim.regime})
 
 
 def _trained_upstream(tensor, op) -> set[str]:
@@ -357,15 +357,51 @@ def test_lean_proofs_check_against_the_generated_statements(area, axiom_scan):
         build = lake("build", f"TensorEngine.Axioms.{area}")
         assert build.returncode == 0, failure(build)
         found = _axioms(build.stdout)
-    wanted = claims.theorems(area)
+    _check_library_proofs(area, DEFAULT_LIBRARY, found)
+
+
+# (area, non-default Lake library) for every claim whose proof a non-default library builds (`Claim.library`)
+OTHER_LIBRARIES = [(area, library) for area in AREAS for library in claims.libraries(area)[1:]]
+
+
+@requires_lean
+@pytest.mark.parametrize("area,library", OTHER_LIBRARIES)
+def test_lean_proofs_in_other_libraries_check_against_the_generated_statements(area, library):
+    """The same for the claims a non-default library builds: its axiom check module is built (the library's heavy
+    certificate with it), so the train pays for it and the default build does not."""
+    build = lake("build", f"TensorEngine.Axioms.{claims.proof_stem(area, library)}")
+    assert build.returncode == 0, failure(build)
+    _check_library_proofs(area, library, _axioms(build.stdout))
+
+
+def _check_library_proofs(area: str, library: str, found: dict[str, frozenset[str]]) -> None:
+    stem = claims.proof_stem(area, library)
+    wanted = claims.theorems(area, library)
     if not all(t in found for t in wanted):      # Lake did not replay the messages: elaborate the file again
-        check = lean_file(f"TensorEngine/Axioms/{area}.lean")
+        check = lean_file(f"TensorEngine/Axioms/{stem}.lean")
         assert check.returncode == 0, failure(check)
         found = _axioms(check.stdout)
     for theorem in wanted:
-        assert theorem in found, f"no proof (even sorry) of {theorem} in Proofs/{area}.lean"
+        assert theorem in found, f"no proof (even sorry) of {theorem} in Proofs/{stem}.lean"
         _check_axioms(theorem, found[theorem])
     print("\n".join(f"{t}: {sorted(found[t])}" for t in wanted))
+
+
+def test_other_library_proofs_are_roots_of_their_library_only():
+    """Each non-default library's axiom checks are roots of it in formal/lakefile.toml and its proof file exists;
+    the modules only that library reaches hold its axiom check, its proof and more (the certificate), so `lake build`
+    builds none of them."""
+    assert OTHER_LIBRARIES      # the mechanism is exercised
+    libs = {lib["name"]: lib.get("roots", [lib["name"]])
+            for lib in tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))["lean_lib"]}
+    default = reachable_project_modules(FORMAL, libs[DEFAULT_LIBRARY])
+    for area, library in OTHER_LIBRARIES:
+        stem = claims.proof_stem(area, library)
+        assert (FORMAL / "TensorEngine" / "Proofs" / f"{stem}.lean").is_file()
+        assert f"TensorEngine.Axioms.{stem}" in libs[library]
+        own = reachable_project_modules(FORMAL, libs[library]) - default
+        checks = {f"TensorEngine.Axioms.{stem}", f"TensorEngine.Proofs.{stem}"}
+        assert checks < own, (library, sorted(checks - own))
 
 
 @requires_lean

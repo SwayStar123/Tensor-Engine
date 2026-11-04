@@ -5,7 +5,8 @@ from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
-                                 "TensorEngine.Ops.Sinkhorn", "TensorEngine.OpsReal")
+                                 "TensorEngine.Ops.HyperResidual", "TensorEngine.Ops.Sinkhorn",
+                                 "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- weighted sums: y = s sum_i w_i x_i ------------------------------------------------------------------------
@@ -363,9 +364,44 @@ HYPER_DEPTH_BOUND = Claim(
 """,
 )
 
+HYPER_DEPTH_SUM_COHERENT = Claim(
+    name="hyper_depth_sum_coherent",
+    used_by=("the multi-stream residual's forward for writes read as one vector (`Assumptions.depth_tied`): the "
+             "constraint require_le(gap, ONE) in place of `hyper_depth_bound`'s orthogonal reading"),
+    statement=("The executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l (`torch_ops.hyper_update`) with "
+               "nonnegative mixings whose column sums are at most one, in real arithmetic, any mixings, writes and "
+               "branches (no independence): its writes' part X_L - Y_L (Y the same stack at s = 0) has "
+               "||X_L - Y_L||_F^2 <= n L s^2 sum_(l<L) ||c_l||^2 ||b_l||^2 (each feature's streams move by at most "
+               "the largest write per block, then Cauchy-Schwarz over the blocks). Column sums exactly one (the "
+               "executed Sinkhorn at eps = 0) and one write c = 1, b in every block give X_L - Y_L = s L b on every "
+               "stream, n s^2 L^2 ||b||^2. The reading (n = O(1), the sum over blocks at most L times the largest) is "
+               "the gap of the rule's constraint: factor + depth + write + branch - stream <= 0."),
+    terms=((("factor", F(1)), ("depth", F(1)), ("write", F(1)), ("branch", F(1)), ("stream", F(-1))),),
+    lean_identity="""
+(∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
+    (X Y : ℕ → Fin n → Fin d → ℝ),
+    (∀ l j k, 0 ≤ M l j k) → (∀ l k, ∑ j, M l j k ≤ 1) → Y 0 = X 0 →
+    (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (c l) (b l)) →
+    (∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (c l) (b l)) →
+    ∑ k, ∑ r, (X L k r - Y L k r) ^ 2
+      ≤ (n : ℝ) * L * s ^ 2 * ∑ l ∈ Finset.range L, (∑ k, c l k ^ 2) * ∑ r, b l r ^ 2) ∧
+  ∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (b : Fin d → ℝ) (X Y : ℕ → Fin n → Fin d → ℝ),
+    (∀ l k, ∑ j, M l j k = 1) → Y 0 = X 0 →
+    (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (fun _ => 1) b) →
+    (∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (fun _ => 1) b) →
+    ∀ k r, X L k r - Y L k r = s * L * b r
+""",
+    lean_scaling="""
+∀ (N D φ ω β ς : ℝ), 0 < N →
+  (N ^ D) ^ 2 * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2)) / (N ^ ς) ^ 2
+    = (N ^ ({c0_factor} * φ + {c0_depth} * D + {c0_write} * ω + {c0_branch} * β + {c0_stream} * ς)) ^ 2
+""",
+)
+
 CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, WEIGHTED_SUM_VJP,
           SINKHORN_STEP_DERIVATIVE, SINKHORN_EXECUTED,
-          FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, COLUMN_SUBSTOCHASTIC_TRANSPORT, HYPER_DEPTH_BOUND)
+          FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, COLUMN_SUBSTOCHASTIC_TRANSPORT, HYPER_DEPTH_BOUND,
+          HYPER_DEPTH_SUM_COHERENT)
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()

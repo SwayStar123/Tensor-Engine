@@ -148,7 +148,7 @@ theorem wnet_ms_ss (κ : ℝ → ℝ) (N : ℝ) (ω : Om N) (hω : ω ∈ PNEven
     nlinarith
   exact h.trans (mul_nonpos_of_nonpos_of_nonneg hfirst (pow_nonneg hbase _))
 
-/-- On the event, every propagated block change has mean square 0, so the depth sums are 0. -/
+/-- On the event, every block's change through its init maps (prop) has mean square 0, so the depth sums are 0. -/
 theorem wnet_hdepth (κ : ℝ → ℝ) :
     ∃ k : ℝ, 0 ≤ k ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
       ∫ ω, (PNEvent Lb Ze Za Zb Zo N).indicator
@@ -172,10 +172,10 @@ theorem wnet_hdepth (κ : ℝ → ℝ) :
     ⟨gains_zero_hist hm0 hn0 1 (N ^ (-(1 / 2 : ℝ))) _ _ _ (hopb l hl).1 (fun _ _ => rfl) (fun _ _ => rfl),
       gains_zero_hist hn0 hm0 1 (N ^ (-(1 / 2 : ℝ))) _ _ _ (hopb l hl).2 (fun _ _ => rfl) (fun _ _ => rfl)⟩
   have hdb : ∀ l < Lb N, ms (n N) ((wnet κ Hist.zero).db N ω l 2) ≤ 0 := fun l hl => by
-    have h1 := ((wnet κ Hist.zero).db_bounds one_pos (hbg l hl)).2.2
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h1, -⟩ := (wnet κ Hist.zero).blk_at one_pos (hbg l hl)
     have h2 := wnet_ms_ss κ N ω hω l hl.le
-    have hG0 : 0 ≤ blkG (wnet κ Hist.zero).eps gA 0 0 gB 0 0 := by
-      unfold blkG
+    have hG0 : 0 ≤ blkGP (wnet κ Hist.zero).eps gA 0 0 gB 0 0 := by
+      unfold blkGP
       have : (0 : ℝ) < 4 / (wnet κ Hist.zero).eps := by simp [wnet]
       positivity
     exact h1.trans (mul_nonpos_of_nonneg_of_nonpos hG0 h2)

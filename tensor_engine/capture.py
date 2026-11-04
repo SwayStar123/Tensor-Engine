@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 
 from .assumptions import Choice, Stated
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
-from .exponents import ONE, Mono, mono_max
+from .errors import DerivationError
+from .exponents import ONE, Mono
 
 if TYPE_CHECKING:
     from .graph import Graph
@@ -235,12 +236,8 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
 
 def _trained_param_scales(d) -> dict[str, Mono]:
     """Scales of parameter values at the trained state: random initialization plus accumulated updates."""
-    out = {}
-    for name, p in d.params.items():
-        present = [s for s in (p.sigma, d.scales[name].grown) if s is not None]
-        if present:
-            out[name] = mono_max(present)
-    return out
+    trained = {name: d.scales[name].trained for name in d.params}
+    return {name: scale for name, scale in trained.items() if scale is not None}
 
 
 def _rank(cap: Mono | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:
@@ -340,7 +337,39 @@ def _depth_axes(graph: Graph) -> dict[str, Mono]:
     return out
 
 
-def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None]) -> dict[str, Capture]:
+def param_input_laws(d, updates: dict[str, int | None]) -> dict[str, tuple[Law, tuple[Stated, ...]]]:
+    """Each updated matrix's input law over its leading uses, with the premises that law rests on."""
+    graph = d.graph
+    trained = {t: d.trained(t) for t in graph.tensors}
+    law_stated = {}
+    laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d), d.assumptions, law_stated)
+    out = {}
+    for name, p in graph.params.items():
+        if not (p.trainable and p.is_matrix and updates.get(name) is not None):
+            continue
+        inputs = [op.inputs[0].name for op in graph.ops if op.param is p]
+        leading = _leading([(laws[x], law_stated[x]) for x in inputs], [trained[x] for x in inputs])
+        out[name] = (join(*(law for law, _ in leading)),
+                     tuple(dict.fromkeys(s for _, stated in leading for s in stated)))
+    return out
+
+
+def require_input_laws(d, optimizer, laws: dict[str, tuple[Law, tuple[Stated, ...]]]) -> None:
+    """Refuse a parameter whose transform needs an input law (`Transform.input_law`) the graph does not derive."""
+    from .param_geometry import param_geometry
+    geometry = param_geometry(d.graph)
+    for name, (law, premises) in laws.items():
+        transform = optimizer.transform_for(d.graph.params[name], geometry[name])
+        if transform.input_law not in (None, law):
+            why = "; ".join(s.name for s in premises) or "none stated"
+            raise DerivationError(f"parameter {name!r}: transform {transform} needs a derived {transform.input_law} "
+                                  f"input law, the graph gives {law} (the law's premises: {why})")
+
+
+def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None],
+                 laws: dict[str, tuple[Law, tuple[Stated, ...]]]) -> dict[str, Capture]:
+    """The capture certificate of each updated matrix whose transform states ``contract`` (``laws``:
+    `param_input_laws`)."""
     from .assumptions import Structure
     from .onset import invariances
     from .param_geometry import param_geometry
@@ -348,24 +377,16 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
     from .primitives.base import ANY, POSITION
     graph = d.graph
     geometry = param_geometry(graph)
-    trained = {t: d.trained(t) for t in graph.tensors}
-    law_stated = {}
-    laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d), d.assumptions, law_stated)
     kinds, _, _ = invariances(graph)
     depth = _depth_axes(graph)
     axes = set().union(*(t.size.axes for t in graph.tensors.values()), *(m.axes for m in depth.values()))
     out = {}
-    for name, p in graph.params.items():
-        if not (p.trainable and p.is_matrix and updates.get(name) is not None):
-            continue
+    for name, (law, premises) in laws.items():
+        p = graph.params[name]
         transform = optimizer.transform_for(p, geometry[name])
         if contract not in optimizer.assumptions_for(p, geometry[name], updates[name]):
             continue
         uses = [op for op in graph.ops if op.param is p]
-        leading = _leading([(laws[op.inputs[0].name], law_stated[op.inputs[0].name]) for op in uses],
-                           [trained[op.inputs[0].name] for op in uses])
-        law = join(*(term[0] for term in leading))
-        premises = tuple(dict.fromkeys(s for _, stated in leading for s in stated))
         null = all(kinds[op.output.name] & {ANY, POSITION} for op in uses)
         drifts = {_drift(d, op.inputs[0].name, axes) for op in uses}
         drift = next(k for k in ("order-one", "vanishing", "none") if k in drifts)

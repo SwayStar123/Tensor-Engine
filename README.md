@@ -210,7 +210,8 @@ to 512 (Llama 0.19; ViT 0.74, noise-limited) while SP's falls 0.5-0.8 octaves pe
 it stays within the thresholds, noise-limited. With no clipping and no 1-D decay in any arm, the transferred engine is
 within the registered tolerance of tuned SP at width 512 on Llama (worse in all three paired seeds) and trails it by 5%
 on ViT, as μP does. 400 steps, far below TP5's minimum scale. Numbers, confounds and run commands (about 4.3 h plus
-2.8 h for the matched follow-up on 4 CPU cores): `docs/findings_log.md` (2026-10-31) and the module's docstring.
+2.8 h for the matched follow-up on 4 CPU cores): `docs/findings_log.md` (2026-10-31) and the module's docstring. A
+per-role lr diagnostic (`experiments/hf_pergroup.py`) puts ViT's gap in per-role base constants (findings 2026-11-01).
 
 Transformers, ViTs, ResNets, U-Nets, and LoRA use this same interface when composed of supported primitives. Pass
 `axes={"width": (32, 64), "depth": (1, 2)}` for multiple axes; repeated residual stacks are discovered structurally.
@@ -238,6 +239,12 @@ whose data exposure vanishes along a ray (routed experts as N grows with k fixed
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
 stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,
 from per-primitive rescaling rules checked on the executed ops); undetermined coefficients.
+
+`lint(..., precision=Precision(weights=BF16, tensors=FP16, accumulator=BF16))` (formats from `tensor_engine.formats`)
+adds the precision analyses' base-free findings: steps that stall against the weight, stored tensors drifting out of a
+fixed scale or a shared loss scale, growing sums in a low-precision accumulator, stochastic-rounding noise growing
+against the batch noise. They rank below every structural finding, and `Precision.gauge` must be the gauge the
+user's code stores weights in. Crossing sizes need base values, in the analyses' own calls (`tensor_engine.precision`).
 
 **Demo** (`python -m experiments.lint_demo`, asserted by `tests/test_lint_demo.py`; small CPU traces at the versions of
 `tests/requirements-corpus.txt`):
@@ -331,6 +338,7 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 | **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
 | **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax (over attention keys or a feature dim such as a router's experts), learned score biases, attention (including SDPA grouped-query key/value broadcasting), residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
 | **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor (factored second moment, update clipping), Adam-mini (block second moments from the parameter's structure), Muon, NorMuon, AdaMuon, Shampoo, SOAP, AdEMAMix, MARS (approximate form), LAMB and LARS (weight-relative steps), plus blocking and grafting, update-RMS matching and QK-Clip. Momentum filters are taps plus geometric tails (`linear_filter.py`). `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, the steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`) without per-layer choices. A tied or packed parameter takes its governing use's step rescaled into every use's ball (`max_norm`). `Sphere(...)` puts any of them on a hypersphere (`step="tangent"`: steepest descent on its tangent space, with a certified gap, for a transform whose direction is a norm ball's LMO; for a tied parameter within max(1, C) / (1 - gap) of it); `Stiefel` and `SpectralBall` hold a matrix's singular values equal to, or under, its init's. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
+| **Precision** (`formats.py`, `precision/`) | Number formats as spec constants (fp32, bf16, fp16, fp8 E4M3 / E5M2, MX block scaling) against each tensor's exponents: update stagnation, stochastic rounding against batch noise, overflow / underflow, per-group fp16 loss-scale windows, fixed-scale drift per gauge (any format; fp8 the main case), accumulation error from each primitive's declared sums. Crossing sizes are evaluated only at base values the caller supplies. |
 | **Constants** (`constants.py`) | Unit-scaling constants (activation gains, attention averaging, cross-position correlation, dropout's 1/(1−p)) by closed form or quadrature, never fitted. |
 | **Assumptions** (`assumptions.py`) | Alignment, coherence and propagation are typed, stated assumptions. Every rule lists the ones it reads, so a validation mismatch can be traced to one. |
 | **Input capture** (`capture.py`) | Muon's lr assumes its update captures a Θ(1) share of the input energy. `Derivation.capture` gives each Muon parameter its own-input, population, persistence and depth obligations, each derived, conditional on stated premises or undetermined, from per-primitive input-law rules and the loss's position invariances. Conditional alternatives do not change coefficients. |
@@ -384,11 +392,11 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 **Formal verification** ([`formal/`](formal), Lean 4 + Mathlib):
 - **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
   generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
-- **The rule model:** 24 of the 42 primitives (linear, act, norm, residual, softmax and the elementwise / structural ops)
-  write their rules once in a small rule language (`tensor_engine/rulelang`), run in Python and generated into the
-  Lean model; the rest of the Lean model is hand-written. Both are checked differentially against the Python on
-  about 155k queries. The solver's symbolic affine minimum and its LP constraints are Python-only; Lean's `Saturate` is
-  the ordered choice (equal to Python's piecewise minimum on ordered scales, an upper bound otherwise).
+- **The rule model:** 42 of the 42 primitives write their rules once in a small rule language
+  (`tensor_engine/rulelang`), run in Python and generated into the Lean model, checked differentially against the
+  Python on every rule call of the behaviour-dump derivations. The solver's symbolic affine minimum and its LP
+  constraints are Python-only; Lean's `Saturate` is the ordered choice (equal to Python's piecewise minimum on ordered
+  scales, an upper bound otherwise).
 - **Infinite-width limits:** proved for the ops the engine runs. These are Tensor Programs master-theorem
   instances: MLPs, batches, SGD / Adam / Muon, relu, RMS norm, residual streams and an attention head.
 - **Trained networks:** the derived exponents are proved to bound a trained 2-layer relu MLP under Adam or

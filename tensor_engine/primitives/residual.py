@@ -8,16 +8,25 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Stated
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
-from ..rulelang import (COPIES, G, K, NOTHING, ONE_, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
+from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import POSITION, Dependence, DepthShare, OwnGains, Primitive, equal, mix, passes, rescaled
+from .base import (POSITION, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums, backward_sum,
+                   derived_factor, equal, mix, passes, rescaled, stream_depth_sums, undeclared, weight_gradient)
+
+
+UNCORRELATED_WRITES = Stated(
+    "normalised-stream writes uncorrelated",
+    "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
+    "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
+    "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
+    "declared length is then an upper bound")
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
 # the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
@@ -47,6 +56,7 @@ class _DerivedScales(dict):
 
 class Residual(Primitive):
     kind = "residual"
+    sums = Sums.DECLARED
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
@@ -74,7 +84,7 @@ class Residual(Primitive):
         delta=Let("over_depth", SumGains(DEPTH, Str("depth_how")),
                   Cat(Change(0),
                       If(GROWN_RESPONSE_READ, GROWN_RESPONSE, Sum(BRANCH_FACTOR, Ref("over_depth"), Change(1))),
-                      Sum(K, If(Flag("has_param"), Var("mu"), NOTHING), Ref("over_depth"), Cat(STREAM, BRANCH)))),
+                      Sum(K, UPDATE, Ref("over_depth"), Cat(STREAM, BRANCH)))),
         backward=(claim("ADD_BACKWARD", g=G),
                   If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR),
                      claim("RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR))),
@@ -84,6 +94,33 @@ class Residual(Primitive):
     claims = rule_set.claims()
 
     builders = ("residual",)
+
+    def sum_rule(self, op, d):
+        """Over the depth (`stream_depth_sums`). A normalised stream h = (1 - c) x + c b (c = factor x step): with
+        writes uncorrelated with the stream (`UNCORRELATED_WRITES`) the renormalisation undoes the -c x shrink to
+        first order, so it forgets its past over M = min(depth, 1/c^2) blocks, each write c (b - x) adding to a stream
+        x / (c max(x, b)) times its size (the carried gradient alike, under `NORMALIZED_STREAM_TRANSPORT`); its
+        renormalisation sums squares over the features (aligned), its backward the radial projection
+        (`backward_sum`), and the step's weight gradient its uses."""
+        if not _normalized(op):
+            return stream_depth_sums(op, d, op.inputs[1].name)
+        depth, size = op.attrs["depth"], op.output.size
+        x, branch = (d.trained(t.name) for t in op.inputs)
+        inverse = -(derived_factor(op, d) + d.scales[op.param.name].trained)       # 1 / c
+        forgets = inverse * 2
+        memory = depth if depth.le(forgets) else forgets if forgets.le(depth) else None
+        gain = inverse + x - mono_max([x, branch])
+        if memory is None or not (ONE.le(inverse) and (memory / 2).le(gain) and gain.le(memory)):
+            undeclared(self.kind, f"a normalised stream with interpolation weight {-inverse} over {depth} blocks, "
+                                  f"its writes {gain} times smaller than it: no sum of comparable terms")
+        stated = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
+        sums = (Accumulation("depth", memory, gain, stated),
+                Accumulation("mean square", size, rules.aligned_gain(size, Coherence.ALIGNED)))
+        if d.grad.get(op.output.name) is not None:
+            sums += (Accumulation("depth gradient", memory, gain, stated), backward_sum("radial gradient", size, d))
+        if op.param.trainable:
+            sums += (weight_gradient(op, d, d.graph.positions),)
+        return sums
 
     def netsor(self, op, ctx):
         if _normalized(op):

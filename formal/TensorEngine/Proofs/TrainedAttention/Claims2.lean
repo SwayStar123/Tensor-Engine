@@ -16,9 +16,9 @@ open Exp Claims TensorEngine.Rules Ops
 variable {A : Finset String} {r : String → ℝ} {p : Par} {V H D T : ℝ → ℕ} {ed hk : Exp}
 
 theorem q0_change (S : Scales A r p V H D T ed hk) :
-    ChangeR A r (q0 V) (one, none, none, none) ∧ Lower A r (q0 V).1 one := by
+    ChangeR A r (q0 V) (one, none, none, none, none) ∧ Lower A r (q0 V).1 one := by
   obtain ⟨c, hc, hV⟩ := size_le S.sV
-  refine ⟨⟨upper_one_of_bound 1 fun N hN => ?_, fun N _ => rfl, fun N _ => rfl, fun N _ => rfl⟩,
+  refine ⟨⟨upper_one_of_bound 1 fun N hN => ?_, fun N _ => rfl, fun N _ => rfl, fun N _ => rfl, fun N _ => rfl⟩,
     ⟨1 / c, by positivity, fun N hN => ?_⟩⟩
   · have := size_one_le S.sV N hN
     show 1 / (V N : ℝ) ≤ 1
@@ -68,8 +68,9 @@ theorem prefix_claims (S : Scales A r p V H D T ed hk) :
       (Attn.width 1) (Attn.width (1/2)) [Attn.width 1] ∧
     LinearInitClaims A r (q2 p V H D) (q5 A r p V H D) (Attn.width (-1/2)) (Attn.width (-1)) (Attn.width (-1)) one
       (Attn.width 1) (Attn.width (1/2)) [Attn.width 1] := by
-  have n0 : Nonneg (q0 V).1 ∧ Nonneg (q0 V).2.1 ∧ Nonneg (q0 V).2.2.1 ∧ Nonneg (q0 V).2.2.2 :=
-    ⟨fun N _ => by simp [q0], fun N _ => le_rfl, fun N _ => le_rfl, fun N _ => le_rfl⟩
+  have n0 : Nonneg (q0 V).1 ∧ Nonneg (q0 V).2.1 ∧ Nonneg (q0 V).2.2.1 ∧ Nonneg (q0 V).2.2.2.1 ∧
+      Nonneg (q0 V).2.2.2.2 :=
+    ⟨fun N _ => by simp [q0], fun N _ => le_rfl, fun N _ => le_rfl, fun N _ => le_rfl, fun N _ => le_rfl⟩
   obtain ⟨CE, hCE⟩ := rhoE_bound S
   obtain ⟨CS, hCS⟩ := rhoS_bound S
   have n2 := q2_nonneg S
@@ -128,14 +129,15 @@ theorem prefix_claims (S : Scales A r p V H D T ed hk) :
     have n1 : ∀ c, Nonneg (chq (q1 p V H D) c) := by
       have h := fun N (hN : 1 ≤ N) => linQ_nonneg p.ke p.sE p.aE p.gE V (rho (PE V H D) (fun _ => 1)) (PE V H D)
         (fun _ => 1) (q0 V) N (le_trans zero_le_one (one_le_rho _ _ _)) (by unfold PE; positivity) zero_le_one
-        (n0.1 N hN) (n0.2.1 N hN) (n0.2.2.1 N hN) (n0.2.2.2 N hN)
+        (n0.1 N hN) (n0.2.1 N hN) (n0.2.2.1 N hN) (n0.2.2.2.1 N hN) (n0.2.2.2.2 N hN)
       intro c; fin_cases c
       · exact fun N hN => (h N hN).2.1
       · exact fun N hN => (h N hN).2.2.1
-      · exact fun N hN => (h N hN).2.2.2
+      · exact fun N hN => (h N hN).2.2.2.1
+      · exact fun N hN => (h N hN).2.2.2.2
     refine ⟨fun N => p.γ N ^ 2, fun N => 2 * p.aG N ^ 2, fun c => relQ p.γ p.xl (chq (q1 p V H D) c), 1,
       8 * (Ck * CE * Cs / cx), 8, S.γ, ?_, ⟨nonneg_sq _, fun N _ => by positivity, fun c => ⟨hrel0 _ (n1 c), n1 c⟩⟩,
-      ⟨n2.2.1, n2.2.2.1, n2.2.2.2⟩, fun N _ => by simp [q2], fun c N hN => ?_, fun c N hN => ?_, fun c N hN => ?_⟩
+      ⟨n2.2.1, n2.2.2.1, n2.2.2.2.1, n2.2.2.2.2⟩, fun N _ => by simp [q2], fun c N hN => ?_, fun c N hN => ?_, fun c N hN => ?_⟩
     · have := upper_cmul (q := fun N => p.aG N ^ 2) (c := 2) (by norm_num) S.aG
       exact this
     · -- relative reading
@@ -176,7 +178,9 @@ theorem prefix_claims (S : Scales A r p V H D T ed hk) :
         exact le_rfl
       · show relQ p.γ p.xl (q1 p V H D).2.2.1 N ≤ relQ p.γ p.xl (q1 p V H D).2.2.1 N + 0
         simp
-      · show relQ p.γ p.xl (q1 p V H D).2.2.2 N ≤ relQ p.γ p.xl (q1 p V H D).2.2.2 N + 0
+      · show relQ p.γ p.xl (q1 p V H D).2.2.2.1 N ≤ relQ p.γ p.xl (q1 p V H D).2.2.2.1 N + 0
+        simp
+      · show relQ p.γ p.xl (q1 p V H D).2.2.2.2 N ≤ relQ p.γ p.xl (q1 p V H D).2.2.2.2 N + 0
         simp
 
 end TensorEngine.Rules.TrainedAttn

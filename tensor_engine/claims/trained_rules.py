@@ -55,7 +55,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 _SEMANTICS = (
     "Semantics (as `rule_model_mlp2_real`): for each width N >= 1 a probability space Omega_N carries the network's "
     "randomness; a tensor is a random vector, its quantity its expected mean square E[ms X], and so is each channel's "
-    "change (shared, local, prop), at the model's hybrid base point: each linear layer at its init weights W0, each "
+    "change (shared, local, prop, prop_grown), at the model's hybrid base point: each linear layer at its init weights W0, each "
     "zero-initialised bias at its base value B (any vector with the stated scale), the activations of that network. "
     "A bound `Upper` means q(N) <= C N^(2 val e) for all N >= 1 along a ray of the scaling axes (rates r >= 0). ")
 
@@ -135,7 +135,7 @@ PROPAGATION_SPLIT = Claim(
     name="propagation_split",
     used_by=("rules.propagation_gain: the exponent of a fixed init weight W acting on a change of its input, from the "
              "part of the change built through W^T (the engine derives its size, `provenance.derive_propagation`, "
-             "`Assumptions.propagation`); `Linear.rule_set` (delta), `ShortConv.delta`"),
+             "`Assumptions.propagation`); `Linear.rule_set` and `ShortConv.rule_set` (delta)"),
     statement=("The init weight's action on a change splits by how the change depends on W. Let W be a p x m matrix of "
                "independent N(0, 1) entries (fan_in m, fan_out p; the scale s sits in k) and dx = b + e a change of "
                "its input where b is ANY random vector (any dependence on W: built by backpropagation through W "
@@ -590,7 +590,7 @@ TRAINED_OUTPUT_IN_PROBABILITY = Claim(
     name="trained_output_in_probability",
     used_by=("reading the trained theorems' bounds on the output (logit) change as an in-probability bound for the "
              "untruncated network M, per channel of its output-change decomposition (M.dz3 c: shared / local / "
-             "prop)"),
+             "prop / prop_grown)"),
     statement=("Let T agree with M on the events E_N in every change tensor (`Mlp2Agree`, as the truncation "
                "`mlp2Trunc E M` does), let the mean square of T's output change per channel (dz3) be integrable, and "
                "let the model's evaluation of `Mlp2.ops` (`Mlp2.vals`) bound T (the conclusion of "
@@ -612,8 +612,11 @@ TRAINED_OUTPUT_IN_PROBABILITY = Claim(
   (∀ e, v.2.2.1 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
     volume.real {ω : Ω N | t * (C * N ^ (2 * Rules.Exp.val A r e)) ≤ Ops.meanSquare (n3 N) (M.dz3 1 N ω)}
       ≤ 1 / t + volume.real (E N)ᶜ) ∧
-  (∀ e, v.2.2.2 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
+  (∀ e, v.2.2.2.1 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
     volume.real {ω : Ω N | t * (C * N ^ (2 * Rules.Exp.val A r e)) ≤ Ops.meanSquare (n3 N) (M.dz3 2 N ω)}
+      ≤ 1 / t + volume.real (E N)ᶜ) ∧
+  (∀ e, v.2.2.2.2 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
+    volume.real {ω : Ω N | t * (C * N ^ (2 * Rules.Exp.val A r e)) ≤ Ops.meanSquare (n3 N) (M.dz3 3 N ω)}
       ≤ 1 / t + volume.real (E N)ᶜ)""",
 )
 

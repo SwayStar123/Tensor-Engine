@@ -52,22 +52,94 @@ def nth {α : Type} (d : α) : List α → ℕ → α
   | a :: _, 0 => a
   | _ :: l, k + 1 => nth d l k
 
-lemma nth_cons_zero {α : Type} (d a : α) (l : List α) : nth d (a :: l) 0 = a := rfl
+/-- A complete binary tree of slots, the newest at the root. -/
+inductive SlotTree (α : Type)
+  | leaf (a : α)
+  | node (a : α) (l r : SlotTree α)
 
-lemma nth_cons_of_ne {α : Type} (d a : α) (l : List α) {k : ℕ} (hk : k ≠ 0) :
-    nth d (a :: l) k = nth d l (k - 1) := by
-  obtain ⟨j, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hk
-  rfl
+/-- The evaluated slots, newest first, as complete trees with their sizes (Okasaki's skew-binary random-access list):
+a push compares two sizes, and the slot d places back is O(log d) steps away, also in kernel reduction. -/
+abbrev Slots (α : Type) := List (ℕ × SlotTree α)
+
+namespace SlotTree
+
+variable {α β : Type}
+
+/-- Entry i (in preorder) of a tree of w slots (comparisons by truncated subtraction, which `dsimp` evaluates). -/
+def get : SlotTree α → ℕ → ℕ → α
+  | leaf a, _, _ => a
+  | node a _ _, _, 0 => a
+  | node _ l r, w, i + 1 => bif w / 2 - i == 0 then r.get (w / 2) (i - w / 2) else l.get (w / 2) i
+
+/-- Same shape, entries related by R. -/
+inductive Rel (R : α → β → Prop) : SlotTree α → SlotTree β → Prop
+  | leaf {a A} : R a A → Rel R (leaf a) (leaf A)
+  | node {a A l L r R'} : R a A → Rel R l L → Rel R r R' → Rel R (node a l r) (node A L R')
+
+lemma get_rel {R : α → β → Prop} {t : SlotTree α} {T : SlotTree β} (h : Rel R t T) (w i : ℕ) :
+    R (t.get w i) (T.get w i) := by
+  induction h generalizing w i with
+  | leaf ha => exact ha
+  | node ha _ _ hl hr =>
+    cases i with
+    | zero => exact ha
+    | succ i =>
+      cases h : w / 2 - i == 0 <;> simp only [get, h, Bool.cond_true, Bool.cond_false]
+      exacts [hl _ _, hr _ _]
+
+end SlotTree
+
+namespace Slots
+
+variable {α β : Type}
+
+/-- The slot d places back (`w - d = 0`: beyond the first tree), `x` past the oldest. -/
+def get (x : α) : Slots α → ℕ → α
+  | [], _ => x
+  | (w, t) :: ts, d => bif w - d == 0 then get x ts (d - w) else t.get w d
+
+/-- Pushes a new slot. -/
+def push (a : α) : Slots α → Slots α
+  | [] => [(1, .leaf a)]
+  | [p] => [(1, .leaf a), p]
+  | (w₁, t₁) :: (w₂, t₂) :: ts =>
+    bif w₁ == w₂ then (2 * w₁ + 1, .node a t₁ t₂) :: ts
+    else (1, .leaf a) :: (w₁, t₁) :: (w₂, t₂) :: ts
+
+/-- Same sizes and shapes, entries related by R. -/
+abbrev Rel (R : α → β → Prop) : Slots α → Slots β → Prop :=
+  List.Forall₂ fun p P => p.1 = P.1 ∧ SlotTree.Rel R p.2 P.2
+
+lemma get_rel {R : α → β → Prop} {x : α} {X : β} (hx : R x X) :
+    ∀ {s : Slots α} {S : Slots β}, Rel R s S → ∀ d, R (get x s d) (get X S d)
+  | _, _, .nil, _ => hx
+  | (w, _) :: _, (_, _) :: _, .cons ⟨hw, ht⟩ hs, d => by
+    obtain rfl : w = _ := hw
+    cases h : w - d == 0 <;> simp only [get, h, Bool.cond_true, Bool.cond_false]
+    exacts [SlotTree.get_rel ht _ _, get_rel hx hs _]
+
+lemma push_rel {R : α → β → Prop} {a : α} {A : β} (ha : R a A) :
+    ∀ {s : Slots α} {S : Slots β}, Rel R s S → Rel R (push a s) (push A S)
+  | _, _, .nil => .cons ⟨rfl, .leaf ha⟩ .nil
+  | _, _, .cons hp .nil => .cons ⟨rfl, .leaf ha⟩ (.cons hp .nil)
+  | (w₁, _) :: (w₂, _) :: _, (_, _) :: (_, _) :: _, .cons ⟨e₁, h₁⟩ (.cons ⟨e₂, h₂⟩ hs) => by
+    obtain rfl : w₁ = _ := e₁
+    obtain rfl : w₂ = _ := e₂
+    cases h : w₁ == w₂ <;> simp only [push, h, Bool.cond_true, Bool.cond_false]
+    · exact .cons ⟨rfl, .leaf ha⟩ (.cons ⟨rfl, h₁⟩ (.cons ⟨rfl, h₂⟩ hs))
+    · exact .cons ⟨rfl, .node ha h₁ h₂⟩ hs
+
+end Slots
 
 namespace Ops
 
 variable {α β : Type}
 
-/-- Slot i of a reversed slot list of length n. -/
-def slot (o : Ops α) (st : List α) (n i : ℕ) : α := nth o.var st (n - 1 - i)
+/-- Slot i of the n slots `st`. -/
+def slot (o : Ops α) (st : Slots α) (n i : ℕ) : α := st.get o.var (n - 1 - i)
 
-/-- The value of one instruction given the reversed list `st` of the n earlier slots. -/
-def step (o : Ops α) (st : List α) (n : ℕ) : Instr → Option α
+/-- The value of one instruction given the n earlier slots `st`. -/
+def step (o : Ops α) (st : Slots α) (n : ℕ) : Instr → Option α
   | .rat q => some (o.rat q)
   | .pi => some o.pi
   | .param i => some (o.param i)
@@ -83,10 +155,10 @@ def step (o : Ops α) (st : List α) (n : ℕ) : Instr → Option α
   | .tanh i => some (o.tanh (o.slot st n i))
   | .erf i => some (o.erf (o.slot st n i))
 
-/-- Runs a program, pushing each slot onto the reversed slot list. -/
-def run (o : Ops α) : List Instr → List α → ℕ → Option (List α)
+/-- Runs a program, pushing each slot. -/
+def run (o : Ops α) : List Instr → Slots α → ℕ → Option (Slots α)
   | [], st, _ => some st
-  | ins :: p, st, n => (o.step st n ins).bind fun a => o.run p (a :: st) (n + 1)
+  | ins :: p, st, n => (o.step st n ins).bind fun a => o.run p (st.push a) (n + 1)
 
 /-- The slots ks of a finished run of a program. -/
 def outs (o : Ops α) (p : List Instr) (ks : List ℕ) : Option (List α) :=
@@ -109,16 +181,10 @@ structure Sound (R : α → β → Prop) (o : Ops α) (O : Ops β) : Prop where
   tanh : ∀ {a A}, R a A → R (o.tanh a) (O.tanh A)
   erf : ∀ {a A}, R a A → R (o.erf a) (O.erf A)
 
-lemma nth_rel {R : α → β → Prop} {d : α} {D : β} (hd : R d D) :
-    ∀ {st : List α} {St : List β}, List.Forall₂ R st St → ∀ k, R (nth d st k) (nth D St k)
-  | _, _, .nil, _ => hd
-  | _, _, .cons h _, 0 => h
-  | _, _, .cons _ hs, k + 1 => nth_rel hd hs k
-
-lemma step_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o O) {st : List α} {St : List β}
-    (hs : List.Forall₂ R st St) (n : ℕ) {ins : Instr} {B : β} (hB : O.step St n ins = some B) :
+lemma step_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o O) {st : Slots α} {St : Slots β}
+    (hs : Slots.Rel R st St) (n : ℕ) {ins : Instr} {B : β} (hB : O.step St n ins = some B) :
     ∃ b, o.step st n ins = some b ∧ R b B := by
-  have hl : ∀ i, R (o.slot st n i) (O.slot St n i) := fun i => nth_rel h.var hs _
+  have hl : ∀ i, R (o.slot st n i) (O.slot St n i) := fun i => Slots.get_rel h.var hs _
   cases ins with
   | rat q => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.rat q⟩
   | pi => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.pi⟩
@@ -136,21 +202,21 @@ lemma step_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o
   | erf i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.erf (hl i)⟩
 
 lemma run_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o O) :
-    ∀ (p : List Instr) {st : List α} {St St' : List β} (n : ℕ), List.Forall₂ R st St →
-      O.run p St n = some St' → ∃ st', o.run p st n = some st' ∧ List.Forall₂ R st' St'
+    ∀ (p : List Instr) {st : Slots α} {St St' : Slots β} (n : ℕ), Slots.Rel R st St →
+      O.run p St n = some St' → ∃ st', o.run p st n = some st' ∧ Slots.Rel R st' St'
   | [], _, _, _, _, hs, hr => ⟨_, rfl, Option.some_inj.mp hr ▸ hs⟩
   | ins :: p, st, St, St', n, hs, hr => by
     obtain ⟨B, hB, hr⟩ := Option.bind_eq_some_iff.mp hr
     obtain ⟨b, hb, hbB⟩ := step_rel h hs n hB
-    obtain ⟨st', h1, h2⟩ := run_rel h p (n + 1) (.cons hbB hs) hr
+    obtain ⟨st', h1, h2⟩ := run_rel h p (n + 1) (Slots.push_rel hbB hs) hr
     exact ⟨st', by simp only [run, hb, Option.bind_some, h1], h2⟩
 
 /-- A related algebra's run of a whole program succeeds with every slot related. -/
-theorem slot_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o O) {p : List Instr} {St : List β}
+theorem slot_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o O) {p : List Instr} {St : Slots β}
     (hB : O.run p [] 0 = some St) :
     ∃ st, o.run p [] 0 = some st ∧ ∀ k, R (o.slot st p.length k) (O.slot St p.length k) := by
   obtain ⟨st, hst, hrel⟩ := run_rel h p 0 .nil hB
-  exact ⟨st, hst, fun k => nth_rel h.var hrel _⟩
+  exact ⟨st, hst, fun k => Slots.get_rel h.var hrel _⟩
 
 end Ops
 
@@ -176,6 +242,14 @@ def valOps (ρ : ℕ → ℝ) (x : ℝ) : Ops ℝ where
 /-- The real function slot k of a program computes. -/
 def denote (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (x : ℝ) : ℝ :=
   ((valOps ρ x).run p [] 0).elim 0 fun st => (valOps ρ x).slot st p.length k
+
+/-- Unfolds `denote` of a concrete program to its slots' real expressions (with the further definitions given). -/
+syntax "dsimp_denote" " [" Lean.Parser.Tactic.simpLemma,* "]" : tactic
+
+macro_rules
+  | `(tactic| dsimp_denote [$xs,*]) => `(tactic| dsimp only [denote, Ops.run, Ops.step, Ops.slot, Slots.push,
+      Slots.get, SlotTree.get, valOps, Nat.reduceAdd, Nat.reduceSub, Nat.reduceMul, Nat.reduceDiv, Nat.reduceBEq,
+      Bool.cond_true, Bool.cond_false, Option.bind_some, Option.elim_some, List.length_cons, List.length_nil, $xs,*])
 
 /-- A real 2-jet: value, first derivative and half the second derivative. -/
 structure RJ where
@@ -239,18 +313,18 @@ lemma jet_val (ρ : ℕ → ℝ) (x : ℝ) : Ops.Sound (fun F a => (F x).v = a) 
   erf ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
 
 lemma valOps_run (ρ : ℕ → ℝ) (x : ℝ) :
-    ∀ (p : List Instr) (st : List ℝ) (n : ℕ), ∃ st', (valOps ρ x).run p st n = some st'
+    ∀ (p : List Instr) (st : Slots ℝ) (n : ℕ), ∃ st', (valOps ρ x).run p st n = some st'
   | [], st, _ => ⟨st, rfl⟩
   | ins :: p, st, n => by
     obtain ⟨a, ha⟩ : ∃ a, (valOps ρ x).step st n ins = some a := by cases ins <;> exact ⟨_, rfl⟩
-    simpa only [Ops.run, ha, Option.bind_some] using valOps_run ρ x p (a :: st) (n + 1)
+    simpa only [Ops.run, ha, Option.bind_some] using valOps_run ρ x p (st.push a) (n + 1)
 
 /-- The value component of the real jet is the slot's function. -/
 theorem realJet_v (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (x : ℝ) : (realJet p k ρ x).v = denote p k ρ x := by
   obtain ⟨st, hst⟩ := valOps_run ρ x p [] 0
   obtain ⟨st', h1, h2⟩ := Ops.run_rel (jet_val ρ x) p 0 .nil hst
   simp only [realJet, denote, h1, hst, Option.elim_some, Ops.slot]
-  exact Ops.nth_rel (R := fun (F : ℝ → RJ) a => (F x).v = a) rfl h2 _
+  exact Slots.get_rel (R := fun (F : ℝ → RJ) a => (F x).v = a) rfl h2 _
 
 /-! ### Real derivative facts -/
 

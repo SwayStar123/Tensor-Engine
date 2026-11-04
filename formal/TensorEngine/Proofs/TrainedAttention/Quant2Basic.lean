@@ -52,15 +52,18 @@ noncomputable def q6 : ChangeQ :=
    fun N => 3 * β * (κ N ^ 2 * (D N : ℝ) ^ 2) * (qq.2.1 N * qk.1 N + qq.1 N * qk.2.1 N + qq.2.1 N * qk.2.1 N),
    fun N => 3 * β * (κ N ^ 2 * (D N : ℝ) ^ 2) * (qq.2.2.1 N * qk.1 N + qq.1 N * qk.2.2.1 N
      + qq.2.2.1 N * qk.2.2.1 N),
-   fun N => 3 * β * (κ N ^ 2 * (D N : ℝ) ^ 2) * (qq.2.2.2 N * qk.1 N + qq.1 N * qk.2.2.2 N
-     + qq.2.2.2 N * qk.2.2.2 N))
+   fun N => 3 * β * (κ N ^ 2 * (D N : ℝ) ^ 2) * (qq.2.2.2.1 N * qk.1 N + qq.1 N * qk.2.2.2.1 N
+     + qq.2.2.2.1 N * qk.2.2.2.1 N),
+   fun N => 3 * β * (κ N ^ 2 * (D N : ℝ) ^ 2) * (qq.2.2.2.2 N * qk.1 N + qq.1 N * qk.2.2.2.2 N
+     + qq.2.2.2.2 N * qk.2.2.2.2 N))
 
 /-- probs: forward e^{2M0}/T², change 4 e^{4M1} e^{4M0} dS / T² (the shape of `SoftmaxClaims`). -/
 noncomputable def q7 (qs : ChangeQ) : ChangeQ :=
   (fun N => Real.exp (2 * M0) / (T N : ℝ) ^ 2,
    fun N => 4 * Real.exp (4 * M1) * Real.exp (4 * M0) / (T N : ℝ) ^ 2 * qs.2.1 N,
    fun N => 4 * Real.exp (4 * M1) * Real.exp (4 * M0) / (T N : ℝ) ^ 2 * qs.2.2.1 N,
-   fun N => 4 * Real.exp (4 * M1) * Real.exp (4 * M0) / (T N : ℝ) ^ 2 * qs.2.2.2 N)
+   fun N => 4 * Real.exp (4 * M1) * Real.exp (4 * M0) / (T N : ℝ) ^ 2 * qs.2.2.2.1 N,
+   fun N => 4 * Real.exp (4 * M1) * Real.exp (4 * M0) / (T N : ℝ) ^ 2 * qs.2.2.2.2 N)
 
 /-- attn: forward any function zf (the truncated expectation of the realisation's ms), change
     3 max(β, 1) T² (dP v + P dv + dP dv) (the shape of `AttendClaims` with aligned gain T²). -/
@@ -68,7 +71,10 @@ noncomputable def q8 (qp : ChangeQ) (zf : ℝ → ℝ) : ChangeQ :=
   (zf,
    fun N => 3 * max β 1 * (T N : ℝ) ^ 2 * (qp.2.1 N * qv.1 N + qp.1 N * qv.2.1 N + qp.2.1 N * qv.2.1 N),
    fun N => 3 * max β 1 * (T N : ℝ) ^ 2 * (qp.2.2.1 N * qv.1 N + qp.1 N * qv.2.2.1 N + qp.2.2.1 N * qv.2.2.1 N),
-   fun N => 3 * max β 1 * (T N : ℝ) ^ 2 * (qp.2.2.2 N * qv.1 N + qp.1 N * qv.2.2.2 N + qp.2.2.2 N * qv.2.2.2 N))
+   fun N => 3 * max β 1 * (T N : ℝ) ^ 2 * (qp.2.2.2.1 N * qv.1 N + qp.1 N * qv.2.2.2.1 N
+     + qp.2.2.2.1 N * qv.2.2.2.1 N),
+   fun N => 3 * max β 1 * (T N : ℝ) ^ 2 * (qp.2.2.2.2 N * qv.1 N + qp.1 N * qv.2.2.2.2 N
+     + qp.2.2.2.2 N * qv.2.2.2.2 N))
 
 end Defs
 

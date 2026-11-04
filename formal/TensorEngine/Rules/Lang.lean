@@ -3,10 +3,11 @@
    A primitive's rules are written once, as data, in `tensor_engine/primitives` (`Primitive.rule_set`); the generator
    (`python -m tensor_engine.rulelang --write`) emits them into `Rules/Gen.lean` as `RuleSet` values, and `eval` below
    runs them. A value is the list of terms whose max is the scale: `sum` adds every pair of terms (first operand
-   outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`) go through
-   `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not). `saturate`
-   reads its operand at xs[0] = `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` is
-   Python-only (it marks a regime read as a division, not an exponent).
+   outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`, `acting`'s
+   routing) go through `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not:
+   a factor that is one of its unknowns, `factorUnknown`, is never true here). `saturate` reads its operand at xs[0] =
+   `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` is Python-only (it marks a regime
+   read as a division, not an exponent).
    The vocabulary (`Var`, `Attr`, `StrVar`, `Flag`) reads `OpInfo`, `ParamScales`, `Ctx` and `Assumptions` as the
    Python resolvers (`rulelang.VARS`, ...) read the op; `tests/test_rulelang.py` checks the two lists agree.
    Lean core only (linked into the `rulecheck` executable). -/
@@ -16,20 +17,28 @@ namespace TensorEngine.Rules
 
 /-- `rulelang.VARS`: monomial quantities of the op, its parameter, context and assumptions (absent: no terms). -/
 inductive Var
-  | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize
-  | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean
+  | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize | kernelSize
+  | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
+  | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
-  | positions | actionPositions | backwardActionPositions | depth | support | keys | size
+  | positions | actionPositions | backwardActionPositions | depth | support | keys | queries | size | top | memory
+  | defect
 
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
-  | structure | depthHow | gradientScale | channel | fn | normKind
+  | structure | depthHow | gradientScale | gradientCoherence | activationAlignment | valueIndependence | channel | fn | normKind
+  | per | slot
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
-  | hasParam | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon | insertsConstant
+  | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize | erase | batched
+  | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage
+
+/-- `rulelang.ITEMS`: what an `item` reads of an input. -/
+inductive ItemRead
+  | input | change | size | featureSize
 
 inductive Str
   | var (v : StrVar)
@@ -37,19 +46,24 @@ inductive Str
 
 mutual
 /-- `rulelang.Expr`; n-ary Python nodes are emitted as left-nested binary ones (`Sum(a, b, c)` is
-    `sum (sum a b) c`, `Cat()` is `none`). -/
+    `sum (sum a b) c`, `Cat()` is `none`), except an `Acting`'s `Cat`, whose part indices it names (`Parts`). -/
 inductive Expr
   | input (i : Nat)
   | change (i : Nat)
   | var (v : Var)
+  | item (r : ItemRead) (slot : Option String)   -- of the input the op names `slot`, or the one an `each` is at
+  | each (first : Nat) (body : Expr)     -- `body` at every input from `first` on, their terms concatenated
   | attr (a : Attr)
   | unit
   | none
   | sum (a b : Expr)
   | sub (a b : Expr)
-  | scale (c : Claim) (name : String) (e : Expr)   -- e's terms times a claim's named constant
+  | scale (c : Claim) (name : String) (term : Option Nat) (e : Expr)   -- e's terms times a claim's named constant, or
+                                                                       -- the coefficient of an input in a term
   | cat (a b : Expr)
   | maxOf (e : Expr)
+  | prune (e : Expr)
+  | effectiveCount (size : Expr) (how : Str)
   | saturate (a b : Expr)
   | orElse (a b : Expr)
   | claim (c : Claim) (args : Args) (present : Bool)
@@ -59,10 +73,15 @@ inductive Expr
   | need (e : Expr) (what : String)
   | letE (name : String) (value body : Expr)
   | ref (name : String)
-  | require (e : Expr)
+  | require (e bound : Expr)                      -- `require_le(t, bound)` for every term t of e (bound: one term)
   | fail (what : String)
   | regime (operand gain : Expr) (saturates : Bool)
   | emit (channel : String) (e : Expr)
+  | deviation (input : Nat) (axis : String) (otherwise : Expr)   -- the context's copy deviation, else `otherwise`
+  -- `rulelang.Acting` over a `Cat`'s parts or a present claim's terms: the components listed in `init` / `grown` are
+  -- a parameter map's init / grown parts acting on an input change, routed by `actingRoutes`
+  | acting (parts : Parts) (init grown : List Nat) (decorrelates : Bool)
+  | actingClaim (c : Claim) (args : Args) (init grown : List Nat) (decorrelates : Bool)
   | seq (effect next : Expr)
   | updateGains (fanIn fanOut : Expr) (how : Str) (positions rank : Expr)
   | sumGains (size : Expr) (how : Str)
@@ -73,6 +92,11 @@ inductive Args
   | nil
   | cons (name : String) (e : Expr) (rest : Args)
 
+/-- The parts of an `acting` `Cat`, in order (their indices are the components `init` and `grown` name). -/
+inductive Parts
+  | nil
+  | cons (e : Expr) (rest : Parts)
+
 /-- A `case`'s alternatives: the strings each one lists and its expression. -/
 inductive Cases
   | nil
@@ -82,17 +106,26 @@ inductive Cond
   | absent (e : Expr)
   | flag (f : Flag)
   | strIn (s : Str) (values : List String)
+  | deviatingAlong (axis : String)                 -- the context's deviation axis is the recorded one
+  | onCopies (input : Nat) (axis : String)         -- the context has the input's copy deviation
+  | fixedSums (input : Nat) (axis : String)        -- the input's producer fixes its sums over the copy axis
   | le (a b : Expr)
   | not (c : Cond)
   | and (a b : Cond)
   | or (a b : Cond)
 end
 
-/-- `rulelang.RuleSet`: `backward` has one expression per input (each read as the max of its terms). -/
+/-- A `RuleSet`'s backward rule: one expression per input, or the one expression every input has (`rulelang.Each` as a
+    `backward`); each is read as the max of its terms. -/
+inductive Backward
+  | inputs (es : List Expr)
+  | each (e : Expr)
+
+/-- `rulelang.RuleSet`. -/
 structure RuleSet where
   forward : Expr
   delta : Expr
-  backward : List Expr
+  backward : Backward
   paramActivation : Option Expr := none
 
 /-- What a rule reads (`rulelang._Env`): for backward and param_activation, `ctx` carries the assumptions and the
@@ -105,6 +138,7 @@ structure Env where
   p : Option ParamScales
   ctx : Ctx
   bound : List (String × List Exp) := []
+  item : Option Nat := Option.none      -- the input an `each` is at
 
 def oneTerm (terms : List Exp) : RuleM Exp :=
   match terms with
@@ -127,6 +161,8 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .outputSize => pure [env.op.outputSize]
   | .inputSize => do return [← nth env.op.inputSizes 0 "inputs[0]"]
   | .overSize => do return [← need env.op.over "attrs[over]"]
+  | .blockSize => do return [← need env.op.block "attrs[block].size"]
+  | .kernelSize => do return [← need env.op.kernel "attrs[kernel]"]
   | .routedOutput => pure env.op.routedOutput.toList
   | .supportOverSize => pure env.op.supportOver.toList
   | .group => pure env.op.group.toList
@@ -137,6 +173,44 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .rank => do return (← rankOf env.op env.ctx.assumptions).toList
   | .share => pure (shareOf env.op env.ctx.assumptions).toList
   | .broadcastMean => do return (← broadcastMeanOf env.op env.ctx.assumptions).toList
+  | .dominantInputSize => do return [← dominantInputSize env.op]
+  | .stackDepth => pure env.op.stackDepth.toList
+  | .rowsSize => do return [← need env.op.rows "attrs[rows].size"]
+  | .copyAxisSize => do return [← need env.op.copyAxisSize "attrs[copy_axis].size"]
+  | .targetsSize => pure [env.op.targets.getD Exp.one]
+
+/-- `Context.deviation(inputs[input], attrs[axis])` as the protocol carries it (`Rules/Protocol.lean`): the context's
+    copy deviation of each input along the op's recorded `copy_axis` (`OpInfo.copyAxis`) in every channel; `none`
+    absent, `some []` exact copies. Another attribute is not carried, and an op without a copy axis has none: errors. -/
+def Env.copyDeviation (env : Env) (input : Nat) (axis : String) : RuleM (Option (List Exp)) := do
+  if axis != "copy_axis" then
+    throw s!"deviation along attrs[{axis}]: the protocol carries attrs[copy_axis] only"
+  if env.op.copyAxis.isEmpty then throw "attrs[copy_axis]"
+  return (← nth env.ctx.deviations input "the input's copy deviation").map Option.toList
+
+/-- `FixedSums`: input `input`'s producer fixes its sums over the recorded `copy_axis` (`OpInfo.fixedSums`); false for
+    an op without a copy axis. -/
+def Env.fixedSums (env : Env) (input : Nat) (axis : String) : RuleM Bool := do
+  if axis != "copy_axis" then
+    throw s!"fixed sums along attrs[{axis}]: the protocol carries attrs[copy_axis] only"
+  if env.op.copyAxis.isEmpty then return false
+  nth env.op.fixedSums input "the input's fixed sums"
+
+/-- `DeviatingAlong`: the context's deviation axis (`Ctx.deviationAxis`, the channel `deviation`'s) is the op's recorded
+    `copy_axis` (`attrs[axis]`, as `copyDeviation`). -/
+def Env.deviatingAlong (env : Env) (axis : String) : RuleM Bool := do
+  if axis != "copy_axis" then throw s!"attrs[{axis}] is not carried by the protocol (only attrs[copy_axis])"
+  if env.op.copyAxis.isEmpty then throw "attrs[copy_axis]"
+  return env.ctx.deviationAxis == env.op.copyAxis
+
+def Env.currentItem (env : Env) : RuleM Nat := need env.item "an item read outside an each"
+
+/-- `rulelang.ITEMS`: what input `i` reads as. -/
+def Env.itemRead (env : Env) (i : Nat) : ItemRead → RuleM (List Exp)
+  | .input => do return [← nth env.xs i "xs[i]"]
+  | .change => do return (← nth env.dxs i "dxs[i]").toList
+  | .size => do return [← nth env.op.inputSizes i "inputs[i].size"]
+  | .featureSize => do return (← nth env.op.inFeatures i "inputs[i].dims[-1].size").toList
 
 def Env.attr (env : Env) : Attr → List Exp
   | .positions => env.op.positions.toList
@@ -145,27 +219,42 @@ def Env.attr (env : Env) : Attr → List Exp
   | .depth => env.op.depth.toList
   | .support => env.op.support.toList
   | .keys => env.op.keys.toList
+  | .queries => env.op.queries.toList
   | .size => env.op.size.toList
+  | .top => env.op.top.toList
+  | .memory => env.op.memory.toList
+  | .defect => env.op.defect.toList
 
 def Env.str (env : Env) : Str → RuleM String
   | .lit s => pure s
   | .var .structure => structureOf env.op env.ctx.assumptions
   | .var .depthHow => pure (opDepthCoherencePolicy env.op env.ctx.assumptions env.ctx.channel)
   | .var .gradientScale => pure env.ctx.assumptions.gradientScale
+  | .var .gradientCoherence => pure (if env.ctx.assumptions.gradientScale == "training" then "aligned" else "independent")
   | .var .channel => pure env.ctx.channel
   | .var .fn => pure env.op.fn
   | .var .normKind => pure env.op.normKind
+  | .var .activationAlignment => pure env.ctx.assumptions.activationAlignment
+  | .var .valueIndependence => pure env.ctx.assumptions.valueIndependence
+  | .var .per => pure env.op.per
+  | .var .slot => do need (env.op.slots[← env.currentItem]?) "slot"
 
 def Env.flag (env : Env) : Flag → Bool
   | .hasParam => env.p.isSome
+  | .factorUnknown => false    -- true only for an LP variable, which the Mono model never has
   | .initCoherent => initCoherent env.op env.ctx.assumptions
   | .depthTied => env.ctx.assumptions.depthTied.contains env.op.outputName
   | .selects => env.op.selects
   | .transpose => env.op.transpose
   | .normalized => env.op.normalized
+  | .normalize => env.op.normalize
+  | .erase => env.op.erase
   | .batched => env.op.batched
   | .copyCommon => copyCommonAt env.ctx.assumptions env.op.outputName
   | .insertsConstant => env.op.insertsConstant
+  | .ownsParam => env.op.paramName.isSome
+  | .sameInputs => env.op.sameInputs
+  | .coherentAverage => averageCoherence env.op env.ctx.assumptions "independent" == "aligned"
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))
@@ -179,13 +268,23 @@ def claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
     let ts ← if present then c.present (env.map fun (n, v) => (n, some v)) else c.exponent env
     return acc ++ ts
 
-def requireAll : List Exp → RuleM Unit
+def requireAll (bound : Exp) : List Exp → RuleM Unit
   | [] => pure ()
-  | t :: ts => do requireLe t Exp.one; requireAll ts
+  | t :: ts => do requireLe t bound; requireAll bound ts
 
-def emitAll (channel : String) : List Exp → RuleM Unit
-  | [] => pure ()
-  | t :: ts => do emit channel t; emitAll channel ts
+/-- Each of `terms`' index (from `i`) and its value if its inputs are all present (`rules._present_terms`). -/
+def presentEach (c : Claim) (inputs : List (String × Option Exp)) : Nat → List (List (String × Rat)) →
+    RuleM (List (Nat × List Exp))
+  | _, [] => pure []
+  | i, t :: ts => do
+    let v ← ({ c with terms := [t] } : Claim).present inputs
+    return (i, v) :: (← presentEach c inputs (i + 1) ts)
+
+/-- `semantics._components` of a present claim: for every combination of its arguments' terms (first argument
+    outermost), each claim term's index and its value if its inputs are all present. -/
+def claimComponents (c : Claim) (args : List (String × List Exp)) : RuleM (List (Nat × List Exp)) :=
+  (combinations args).foldlM (init := []) fun acc env => do
+    return acc ++ (← presentEach c (env.map fun (n, v) => (n, some v)) 0 c.terms)
 
 /-- The environment `ctx.saturate` reads its operand in: the first input at its exact scale (`ctx.exact`, as the
     solver's context substitutes the exact scale of a negatively read input), where the context gives one. -/
@@ -200,6 +299,14 @@ def eval (env : Env) : Expr → RuleM (List Exp)
   | .input i => do return [← nth env.xs i "xs[i]"]
   | .change i => do return (← nth env.dxs i "dxs[i]").toList
   | .var v => env.var v
+  | .item r none => do env.itemRead (← env.currentItem) r
+  | .item r (some name) => match env.op.slots.findIdx? (· == name) with
+    | some i => env.itemRead i r
+    | none => pure []
+  | .each first body => do
+    let inputs := env.op.inputSizes.length
+    (List.range' first (inputs - first)).foldlM (init := []) fun acc i => do
+      return acc ++ (← eval { env with item := some i } body)
   | .attr a => pure (env.attr a)
   | .unit => pure [Exp.one]
   | .none => pure []
@@ -211,15 +318,20 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let xs ← eval env a
     let y ← oneTerm (← eval env b)
     return xs.map (·.sub y)
-  | .scale c name e => do
+  | .scale c name term e => do
     let ts ← eval env e
-    let q ← c.value name
-    return ts.map (·.smul q)
+    let k ← match term with
+      | Option.none => c.value name
+      | some i => pure (c.coef i name)
+    if k < 0 && ts.length > 1 then throw s!"a negative scale of {ts.length} terms"
+    return ts.map (·.smul k)
   | .cat a b => do
     let xs ← eval env a
     let ys ← eval env b
     return xs ++ ys
   | .maxOf e => do return (Exp.maxList (← eval env e)).toList
+  | .prune e => do return prune (← eval env e)
+  | .effectiveCount size how => do return [← effectiveCount (← oneTerm (← eval env size)) (← env.str how)]
   | .saturate a b => do
     let x ← oneTerm (← eval env.atExact a)
     let y ← oneTerm (← eval env b)
@@ -243,7 +355,10 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let v ← eval env value
     eval { env with bound := (name, v) :: env.bound } body
   | .ref name => need ((env.bound.find? (·.1 == name)).map (·.2)) s!"bound {name}"
-  | .require e => do requireAll (← eval env e); return []
+  | .require e bound => do
+    let ts ← eval env e
+    if !ts.isEmpty then requireAll (← oneTerm (← eval env bound)) ts
+    return []
   | .fail what => throw what
   | .regime operand gain saturates => do
     let x ← oneTerm (← eval env operand)
@@ -251,6 +366,13 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     if saturates then requireLe (x.add g) Exp.one
     return []
   | .emit channel e => do emitAll channel (← eval env e); return []
+  | .deviation input axis otherwise => do
+    match ← env.copyDeviation input axis with
+    | some seen => return seen
+    | Option.none => eval env otherwise
+  | .acting parts init grown decorrelates => do actOn env.ctx.channel init grown decorrelates (← evalParts env 0 parts)
+  | .actingClaim c args init grown decorrelates => do
+    actOn env.ctx.channel init grown decorrelates (← claimComponents c (← evalArgs env args))
   | .seq effect next => do
     let _ ← eval env effect
     eval env next
@@ -274,6 +396,13 @@ def evalArgs (env : Env) : Args → RuleM (List (String × List Exp))
     let ts ← eval env e
     return (name, ts) :: (← evalArgs env rest)
 
+/-- Each part's index (from `i`) and terms, all evaluated before any is routed (`semantics._components`). -/
+def evalParts (env : Env) (i : Nat) : Parts → RuleM (List (Nat × List Exp))
+  | .nil => pure []
+  | .cons e rest => do
+    let ts ← eval env e
+    return (i, ts) :: (← evalParts env (i + 1) rest)
+
 /-- The first alternative listing `v` (`rulelang.Case`). -/
 def evalCase (env : Env) (v : String) : Cases → RuleM (List Exp)
   | .nil => throw s!"no rule for '{v}'"
@@ -283,6 +412,9 @@ def holds (env : Env) : Cond → RuleM Bool
   | .absent e => do return (← eval env e).isEmpty
   | .flag f => pure (env.flag f)
   | .strIn s values => do return values.contains (← env.str s)
+  | .deviatingAlong axis => env.deviatingAlong axis
+  | .onCopies input axis => do return (← env.copyDeviation input axis).isSome
+  | .fixedSums input axis => env.fixedSums input axis
   | .le a b => do
     let x ← oneTerm (← eval env a)
     let y ← oneTerm (← eval env b)
@@ -304,8 +436,11 @@ def runDelta (rs : RuleSet) (op : OpInfo) (xs : List Exp) (dxs : List (Option Ex
 
 def runBackward (rs : RuleSet) (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales)
     (factor : Option Exp) (a : Assumptions) : RuleM (List (Option Exp)) :=
-  rs.backward.mapM fun e => do
-    return Exp.maxList (← eval { op, xs, g := some g, p, ctx := { assumptions := a, factor } } e)
+  let read (item : Option Nat) (e : Expr) : RuleM (Option Exp) := do
+    return Exp.maxList (← eval { op, xs, g := some g, p, ctx := { assumptions := a, factor }, item } e)
+  match rs.backward with
+  | .each e => (List.range op.inputSizes.length).mapM fun i => read (some i) e
+  | .inputs es => es.mapM (read Option.none)
 
 def runParamActivation (rs : RuleSet) (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp) :
     RuleM Exp := do

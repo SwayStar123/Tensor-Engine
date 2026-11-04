@@ -8,7 +8,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Graph, derive, derive_for, parameterize, trace, validate
-from tensor_engine.init_law import InitLaw, orthogonal_, stated, uniform_, vector_like
+from tensor_engine.init_law import InitLaw, orthogonal_, plan_stated, stated, uniform_, vector_like
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.step_constants import haar_inv_width, step_constants
 from tensor_engine.model_zoo.torch_models import GPT
@@ -263,9 +263,12 @@ def test_traced_init_draws_uniform_on_every_random_parameter():
 def test_traced_init_returns_the_stated_assumptions(law):
     traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
     rules = parameterize(derive(traced.graph), ADAM)
-    got = traced.init_(Convolutions(32), rules, {"width": 32}, init_law=law)
-    assert got == stated(law, traced.graph)
-    assert (got != ()) == (law != "gaussian")
+    model = Convolutions(32)
+    plan = traced.init_plan(model, rules, {"width": 32}, law)
+    got = traced.init_(model, rules, {"width": 32}, init_law=law)
+    assert got == stated(law, traced.graph) + plan_stated(plan)
+    assert (stated(law, traced.graph) != ()) == (law != "gaussian")
+    assert [s.name for s in plan_stated(plan)] == ["module init redrawn"]
 
 
 def test_graph_model_draws_uniform_with_the_gaussian_draws_std():

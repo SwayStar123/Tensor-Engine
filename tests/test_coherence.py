@@ -6,16 +6,8 @@ from fractions import Fraction
 
 from tensor_engine import SGD, ADAM, Assumptions, Envelope, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import VALUE_CHANGE_COHERENCE
+from tensor_engine.model_zoo.models import mlp_with_positions
 from tensor_engine.rules import value_change_gains, value_change_stated
-
-
-def mlp_with_positions() -> Graph:
-    g = Graph(positions=Mono.of(positions=1))
-    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
-    h = g.act(g.linear(h, n, "W_h"), "relu")
-    g.loss(g.linear(h, d_out, "W_out"))
-    return g
 
 
 def test_engine_derives_adam_coherence_law():

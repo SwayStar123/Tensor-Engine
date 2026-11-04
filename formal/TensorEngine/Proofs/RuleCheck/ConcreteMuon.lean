@@ -34,24 +34,24 @@ def LinearFlatClaims (A : Finset String) (r : String → ℝ) (qx qy : ChangeQ) 
     Upper A r qmu μ ∧ Upper A r qG gr ∧ Upper A r P pg ∧
     (∀ N : ℝ, 1 ≤ N → Gq N ≤ Kg * (n N ^ 2 / rq N + (if rk.isSome then n N ^ 2 / Rq N else 0))) ∧
     (Nonneg s2 ∧ Nonneg kk ∧ Nonneg qmu ∧ Nonneg qG ∧ Nonneg P ∧ Nonneg Gq) ∧
-    (Nonneg qx.1 ∧ Nonneg qx.2.1 ∧ Nonneg qx.2.2.1 ∧ Nonneg qx.2.2.2) ∧
-    (Nonneg qy.2.1 ∧ Nonneg qy.2.2.1 ∧ Nonneg qy.2.2.2) ∧
+    (Nonneg qx.1 ∧ ∀ c, Nonneg (chq qx c)) ∧ (∀ c, Nonneg (chq qy c)) ∧
     (∀ N : ℝ, 1 ≤ N → qy.1 N = kk N * s2 N * (n N * qx.1 N)) ∧
     (∀ N : ℝ, 1 ≤ N → qy.2.1 N ≤ K * (Gq N * (kk N * qmu N * qx.1 N) + Gq N * (kk N * qG N * qx.2.1 N))) ∧
     (∀ N : ℝ, 1 ≤ N → qy.2.2.1 N ≤ K * (kk N * s2 N * P N * qx.2.2.1 N + Gq N * (kk N * qG N * qx.2.2.1 N)
       + kk N * s2 N * P N * qx.2.1 N)) ∧
-    (∀ N : ℝ, 1 ≤ N → qy.2.2.2 N ≤ K * (kk N * s2 N * P N * qx.2.2.2 N + Gq N * (kk N * qG N * qx.2.2.2 N)))
+    (∀ N : ℝ, 1 ≤ N → qy.2.2.2.1 N ≤ K * (kk N * s2 N * P N * (qx.2.2.2.1 N + qx.2.2.2.2 N))) ∧
+    (∀ N : ℝ, 1 ≤ N → qy.2.2.2.2 N ≤ K * (Gq N * (kk N * qG N * (qx.2.2.2.1 N + qx.2.2.2.2 N))))
 
 /-- The flat claims give the generic linear claims, the update gains `gs` being the model's (computed). -/
 theorem linearInitClaims_of_flat (hr : ∀ a, 0 ≤ r a) {qx qy : ChangeQ} {σ μ gr k fi fo pg pos : Exp}
     {rk : Option Exp} {gs : List Exp} (hrun : (updateGains fi fo "flat" pos rk).run {} = .ok (gs, {}))
     (hc : LinearFlatClaims A r qx qy σ μ gr k fi fo pg rk) : LinearInitClaims A r qx qy σ μ gr k fi pg gs := by
   obtain ⟨s2, kk, n, nout, rq, Rq, qmu, qG, P, Gq, K, Kg, hs2, hkk, hn, hout, hrq, hR, hmu, hG, hP, hGq, h0, hx0,
-    hy0, hF, hS, hL, hPr⟩ := hc
+    hy0, hF, hS, hL, hPr, hGr⟩ := hc
   exact ⟨s2, kk, n, qmu, qG, P, Gq, K, hs2, hkk, hn, hmu, hG, hP,
     updateGains_flat_sound_sizes hr fi fo pos rk gs {} {} hrun Gq n nout rq Rq hn hout hrq
       (fun N hN => by have := hR N hN; cases rk <;> exact this) Kg hGq,
-    h0, hx0, hy0, hF, hS, hL, hPr⟩
+    h0, hx0, hy0, hF, hS, hL, hPr, hGr⟩
 
 /-! ### the network, for either rank cap -/
 
@@ -85,7 +85,7 @@ theorem mlpMuon_net_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (rk : O
     (hev : evaluateStreams true (MlpMuon.net rk muH) (inputVals 1) MAX_STREAM_ITERATIONS [] 0
       = some (Mlp2.vals, [], true, 1))
     (hside : MlpMuon.Side rk gs0 gsH gs6)
-    (hx : ChangeR A r (q 0) (one, none, none, none))
+    (hx : ChangeR A r (q 0) (one, none, none, none, none))
     (hW_in : LinearFlatClaims A r (q 0) (q 1) one one one one one (Ex.width 1) one rk)
     (hb_in : BiasZeroClaims A r (q 1) (q 2) one one)
     (hh0 : ReluClaims A r (q 2) (q 3))
@@ -174,7 +174,7 @@ theorem MlpMuon.side_rank : MlpMuon.Side (some (Ex.positions 1)) [one]
     orthogonalized update's gain (claims.FLAT_UPDATE_ACTION with rank min(fan_in, fan_out), no cap) and the change
     bounds per channel (`LinearFlatClaims`); the zero-initialised biases' and the ReLUs' bounds; the input's scale. -/
 theorem mlp2_relu_muon_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none))
+    (hx : ChangeR A r (q 0) (one, none, none, none, none))
     (hW_in : LinearFlatClaims A r (q 0) (q 1) one one one one one (Ex.width 1) one none)
     (hb_in : BiasZeroClaims A r (q 1) (q 2) one one)
     (hh0 : ReluClaims A r (q 2) (q 3))
@@ -195,7 +195,7 @@ theorem mlp2_relu_muon_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     step and grown part are width^-1 and claims.FLAT_UPDATE_ACTION is stated with the cap
     (Gq ≤ Kg (n²/min(n_in, n_out) + n²/R), R = positions). -/
 theorem mlp2_relu_muon_rank_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none))
+    (hx : ChangeR A r (q 0) (one, none, none, none, none))
     (hW_in : LinearFlatClaims A r (q 0) (q 1) one one one one one (Ex.width 1) one (some (Ex.positions 1)))
     (hb_in : BiasZeroClaims A r (q 1) (q 2) one one)
     (hh0 : ReluClaims A r (q 2) (q 3))

@@ -382,4 +382,30 @@ theorem keymask_visible_counts_scaling_holds : keymask_visible_counts_scaling :=
   intro N a b hN
   rw [one_mul, neg_one_mul, ← sub_eq_add_neg, Real.rpow_sub hN]
 
+/-! ### keymask_attending_counts -/
+
+theorem keymask_attending_counts_identity_holds : keymask_attending_counts_identity := by
+  refine ⟨fun T s w hs => ⟨?_, by omega, fun _ => by omega⟩, fun T r i hr hT => ⟨?_, fun _ => by
+    generalize r * (i + 1) = m at *
+    omega⟩⟩
+  · have h : (Finset.range T).filter (fun t => s ≤ t ∧ t < s + w) = Finset.Ico s (min (s + w) T) := by
+      ext t
+      simp only [Finset.mem_filter, Finset.mem_range, Finset.mem_Ico]
+      omega
+    rw [h, Nat.card_Ico]
+    omega
+  · have h : (Finset.range T).filter (fun t => i < t / r) = Finset.Ico (r * (i + 1)) T := by
+      ext t
+      simp only [Finset.mem_filter, Finset.mem_range, Finset.mem_Ico]
+      have : i < t / r ↔ r * (i + 1) ≤ t := by
+        rw [← Nat.succ_le_iff, Nat.le_div_iff_mul_le hr, mul_comm]
+      rw [this]
+      omega
+    rw [h, Nat.card_Ico]
+
+theorem keymask_attending_counts_scaling_holds : keymask_attending_counts_scaling := by
+  intro N a b hN
+  rw [one_mul, one_mul]
+  exact ((Real.monotone_rpow_of_base_ge_one hN).map_min).symm
+
 end TensorEngine

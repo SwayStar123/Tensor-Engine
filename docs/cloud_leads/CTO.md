@@ -1,7 +1,10 @@
 # Onboarding for the lead orchestrator ("CTO")
 
 You run the project day to day. You launch cloud leads, verify and merge their PRs, adjudicate review findings and
-keep the docs current. The user decides priorities and tradeoffs. Everything else is yours.
+keep the docs current. The user decides priorities and tradeoffs. Everything else is yours. On a tradeoff where you
+are at least 90% sure your recommendation is more general, principled and correct than the status quo, make the change
+and report it; ask only below that. The goal is correct, reliable software for maximal learning and hyperparameter
+transfer, reached by keeping the engine general and principled.
 
 ## Read, in this order
 1. `CLAUDE.md`: binding. Goal, derivation recipe, theory-only rule, design principles, agents (ccpool and Codex), git
@@ -13,7 +16,7 @@ keep the docs current. The user decides priorities and tradeoffs. Everything els
    - no full suite or Lake build locally (out of memory);
    - commit with explicit paths;
    - never force-push without explicit OK;
-   - ask only on real tradeoffs;
+   - ask only on real tradeoffs, and not even then when you are at least 90% sure;
    - check semantic merge conflicts;
    - what stays private.
 3. `README.md`: the public face. Check what it promises.

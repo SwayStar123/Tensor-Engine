@@ -56,3 +56,5 @@ if [[ -n ${RELEASE_CONTAINER:-} ]]; then
 else
     release_python=("$RELEASE_VENV/bin/python")
 fi
+printf -v python_command '%q ' "${release_python[@]}"
+python_command=${python_command% }    # the interpreter as one shell-quoted prefix of a task line

@@ -56,6 +56,7 @@ from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
 import itertools
+import re
 from functools import cached_property, reduce
 from math import gcd
 
@@ -81,10 +82,10 @@ from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, in
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
-from .param_geometry import ParamGeometry, param_geometry
+from .param_geometry import ParamGeometry, param_geometry, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
-from .parametric_explore import explore
+from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope, verify_atlas
 from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
                          copy_common, damp_propagation, derive_propagation, extrapolate_propagation, init_coherence,
@@ -302,6 +303,8 @@ class Derivation(DesiderataReport):
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]] = field(default_factory=dict)
     # coupled rules, by variable: either certified on the cone or certificate-checked on sampled rays
     coupled: dict[str, str] = field(default_factory=dict)
+    floated_inits: tuple[str, ...] = ()   # the crossed fans whose init a joint-ray solve floated (`_crossed_fans`)
+    held_inits: tuple[str, ...] = ()      # the other solved inits, held at their per-axis products on joint rays
     joint_optimality_unchecked: list[str] = field(default_factory=list)  # coupled variables left at the product
     # Graph.stated plus the primitives' assumptions, each once in graph order, and the backward regimes (`derive`);
     # `derive_for` appends those of the transforms the trained parameters run (`calculus.Transform.assumes`).
@@ -402,6 +405,7 @@ class _Channels:
     their copies' symmetric point (`copies`)."""
     channel = Channel.SHARED
     deviation_axis = None          # the copy axis a `Channel.DEVIATION` call propagates along
+    checking = True                # whether rules' requirements are imposed (`_forward_with_trained_stream`)
     emitted: dict[str, list]
     deviations: dict
 
@@ -473,6 +477,8 @@ class _LPContext(_Channels):
         self.reads.append((self.operands[input_index], what, saturates, gain))
 
     def require_le(self, expr, bound: Mono, why: str) -> None:
+        if not self.checking:
+            return
         used, frozen, self.used_known = self.used_known, self.frozen, False
         expr = self.sound(expr)
         self.frozen = frozen or self.used_known
@@ -572,8 +578,11 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
 def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list]) -> frozenset[str]:
     """Divisors whose maximal forward envelope has no attained alternative in some region."""
     attained = {t.name: d.forward[t.name] for t in d.graph.tensors.values() if t.producer is None}
+    trained_streams = _trained_stream_reads(d.graph, d)
 
     def value(variable: Var, use_attained: bool):
+        if variable.kind == "T" and variable.owner in trained_streams:
+            return trained_streams[variable.owner]
         if variable.kind == "F":
             return attained[variable.owner] if use_attained else d.forward[variable.owner]
         if variable.kind == "alpha":
@@ -872,7 +881,13 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
         with claims_used() as used, claim_terms_used() as term_reads:      # reset however the op's rules end
             ctx.used_known = False
-            raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
+            read = _start_change(op, change, a, all(init_zero[t] for t in op.inputs[1:]))
+            if read:
+                stream_read = _bound_var(ctx, [xs[0], *read], Var("T", out.name + TRAINED_STREAM),
+                                         f"{out.name}'s stream is O(1) in training")
+                raw_forward_terms = _forward_with_trained_stream(op, xs, stream_read, live.get(name), ctx)
+            else:
+                raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
             forward_terms = [ctx.sound(t) for t in raw_forward_terms]
             ctx.operands = None
             forward_frozen = ctx.used_known
@@ -902,7 +917,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 why = f"{op.kind} op {out.name!r} has imposed scale on input {index}{suffix}"
                 imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in terms), why)))
             exact_inputs = [exact[t] for t in op.inputs]
-            exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
+            # (a stream read in training has no exact init form: its rule's requirements are read at the bound above)
+            exact_terms = (rules.forward(op, exact_inputs, live.get(name), ctx)
+                           if None not in exact_inputs and not read else [])
             exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
             if exact[out] is not None:
                 ctx.divisors[out.name] = exact[out]
@@ -1786,8 +1803,10 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     geometry = param_geometry(graph)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
-    if d.assumptions.gradient_scale == GradientScale.TRAINING and any(
-            optimizer.sized_by_peak(p, geometry[name]) for name, p in graph.params.items() if p.trainable):
+    switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
+    if switched_off and not d.assumptions.grown_starts:
+        d.stated += (_grown_starts_off(switched_off),)
+    if d.assumptions.gradient_scale == GradientScale.TRAINING and steps_grow_with_gradient(graph, optimizer, geometry):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         init_scale = replace(d.assumptions, gradient_scale=GradientScale.INIT)
@@ -1815,17 +1834,19 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
-    for name, regimes in d.param_stated.items():            # its gradient's readings (`derive`)
-        by_param[name] = tuple(dict.fromkeys(by_param[name] + regimes))
+    for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
+        by_param[name] = tuple(dict.fromkeys(by_param.get(name, ()) + regimes))
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
                 by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)))
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
-    from .capture import certificates
-    d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates)
+    from .capture import certificates, param_input_laws, require_input_laws
+    laws = param_input_laws(d, updates)
+    require_input_laws(d, optimizer, laws)
+    d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates, laws)
     capture_stated = tuple(s for c in d.capture.values() for s in c.stated)
-    used = tuple(s for assumptions in by_param.values() for s in assumptions)
+    used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
     readouts = readout_coherence(coherent_readouts(d, optimizer))
     d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
@@ -1869,12 +1890,23 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
 
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
-    """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its geometry)."""
+    """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its geometry). If any trained
+    step grows with the gradient (SGD), no stream is read at its start's change (`_grown_starts_off`)."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
     ranks = tuple((name, rank) for name, p in graph.params.items()
                   if (rank := optimizer.rank_for(p, geometry[name])) is not None)
-    return replace(assumptions, update_alignment=optimizer.update_structure, structures=structures, update_ranks=ranks)
+    starts = assumptions.grown_starts
+    if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
+        starts = ()
+    return replace(assumptions, update_alignment=optimizer.update_structure, structures=structures, update_ranks=ranks,
+                   grown_starts=starts)
+
+
+def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
+    """Whether a trained parameter's step grows with its gradient (`Optimizer.sized_by_peak`)."""
+    geometry = geometry or param_geometry(graph)
+    return any(optimizer.sized_by_peak(p, geometry[name]) for name, p in graph.params.items() if p.trainable)
 
 
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
@@ -1882,17 +1914,16 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init: dict[str, Mono | str] | None = None) -> Derivation:
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them."""
     from .provenance import memoized     # cycle: provenance imports solve
-    token = _solve_memo.set({})
-    certificate_token = _solve_certificates.set([])
-    branch_token = _branch_requests.set([])
-    evaluator_token = _gradient_evaluators.set({})
-    try:
+    with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
         _report_balls(graph, derivation)
         derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
+        held, by_param = _held_stated(graph, derivation)
         derivation.stated = tuple(dict.fromkeys(
-            derivation.stated + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
+            derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
+        for name, items in by_param.items():      # each rule rests on the statement about itself
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",
@@ -1901,11 +1932,19 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
             f"weighted={sum(bool(c.weights) for c in certificates)}",
         )
         return derivation
+
+
+@contextmanager
+def _certifying():
+    """The context a derivation records and checks its certificates in (`derive`): fresh solve memo, certificate,
+    search and gradient-evaluator lists."""
+    tokens = [(var, var.set(value())) for var, value in ((_solve_memo, dict), (_solve_certificates, list),
+                                                          (_branch_requests, list), (_gradient_evaluators, dict))]
+    try:
+        yield
     finally:
-        _gradient_evaluators.reset(evaluator_token)
-        _branch_requests.reset(branch_token)
-        _solve_certificates.reset(certificate_token)
-        _solve_memo.reset(token)
+        for var, token in reversed(tokens):
+            var.reset(token)
 
 
 def _sampled_value(derivation: Derivation, label: str):
@@ -1972,7 +2011,7 @@ def _maximised(c) -> list[int]:
 def _reproduces(derivation: Derivation, c) -> bool:
     """Whether every returned rule variable takes the certified point's value along its ray."""
     return bool(c.point) and all(_at(_returned(derivation, c.names[i]), c.weights) == c.point[i]
-                                 for i in range(len(c.names)) if c.names[i].startswith(("mu[", "alpha[")))
+                                 for i in range(len(c.names)) if c.names[i].startswith(("sigma[", "mu[", "alpha[")))
 
 
 def _at(rule, weights) -> Fraction:
@@ -1990,21 +2029,106 @@ def _returned(derivation: Derivation, label: str):
 
 
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-            init: dict[str, Mono | str] | None) -> Derivation:
+            init: dict[str, Mono | str] | None, start: Propagation | None = None) -> Derivation:
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
-    is solved with (`_derived_propagation`)."""
+    is solved with (`_derived_propagation`, from ``start``)."""
     refresh_routed_support(graph)
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
-    pretrained = {}             # the frozen weights' pretraining derivations, which no share changes: derived once
-    return _derived_propagation(
-        assumptions, lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False),
-        final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained))
+    # the frozen weights' pretraining derivations, which no share changes: derived once, by their own `derive` (which
+    # holds their own inits if it must), so the held retry below reuses them
+    pretrained = {}
+
+    cheap: dict[Propagation, Derivation] = {}     # the step without couplings floats no init: both attempts share it
+
+    def step(a: Assumptions) -> Derivation:
+        if a.propagation not in cheap:
+            cheap[a.propagation] = _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False)
+        return cheap[a.propagation]
+
+    def held(hold_inits: bool) -> Derivation:
+        return _derived_propagation(
+            assumptions, step, start,
+            final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
+                                         hold_inits),
+            floated=None if hold_inits else lambda d: d.floated_inits)
+    try:
+        return held(False)
+    except _UnverifiedInits as error:
+        derivation = held(True)
+        derivation.joint_optimality_unchecked.append(
+            f"every crossed fan's init: held, as the coupled derivation {error}; {PRODUCT_KEPT}")
+        return derivation
+
+
+def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]]]:
+    """Every rule ``d`` returns at a per-axis product where several axes grow together, stated with the parameters it
+    applies to (also by parameter, for their rules' provenance): crossed fans' inits held (`_crossed_fans`), the other
+    solved inits held, and coupled rules or built shares whose joint value is not derived. Read from
+    `Derivation.held_inits` and the notes of `Derivation.joint_optimality_unchecked`, each of which is one of these."""
+    crossed = _crossed_fans(graph)
+    by_output = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
+    held_crossed: dict[str, list[str]] = {}
+    kept: dict[str, list[str]] = {}
+    for note in d.joint_optimality_unchecked:
+        why = note.removesuffix(f"; {PRODUCT_KEPT}")
+        group = re.match(r"every sigma over \((.*?)\): held", note)
+        label = re.match(r"(sigma|mu|alpha)\[(.*?)\]: ", note)
+        if note.startswith("every crossed fan's init: held") or group:
+            axes = group.group(1).split(", ") if group else sorted({a for gaps in crossed.values()
+                                                                    for gap in gaps for a in gap.axes})
+            for name in (n for n, gaps in crossed.items() if _crosses(gaps, axes)):
+                held_crossed.setdefault(name, []).append(why)
+        elif label and label.group(1) == "sigma" and "a crossed fan's init, held" in note:
+            held_crossed.setdefault(label.group(2), []).append(why)
+        elif label:
+            kind, name = label.groups()
+            kept.setdefault(by_output.get(name, name) if kind == "alpha" else name, []).append(why)
+        elif share := re.match(r"built share of (.*?): ", note):
+            kept.setdefault(by_output.get(share.group(1), share.group(1)), []).append(why)
+        else:                                       # every rule over a group of axes
+            for name in d.params:
+                kept.setdefault(name, []).append(why)
+    stated, by_param = [], {}
+
+    def reasons(notes: dict[str, list[str]]) -> str:
+        return "; ".join(f"{name}: {', '.join(dict.fromkeys(why))}" for name, why in sorted(notes.items()))
+
+    def add(listing: Stated, each, names) -> None:
+        """``listing`` in the derivation's statements; each parameter's rule rests on ``each(name)``, about itself."""
+        stated.append(listing)
+        for param in names:
+            by_param[param] = by_param.get(param, ()) + (each(param),)
+
+    crossed_text = (". Each init is held at the product of its per-axis rules, below the joint maximal init "
+                    "min(fan_in^-1/2, fan_out^1/2 / fan_in) wherever its fans grow on different axes together "
+                    "(`solve._crossed_fans`)")
+    if held_crossed:
+        add(Stated("crossed-fan inits held", reasons(held_crossed) + crossed_text),
+            lambda name: Stated("crossed-fan inits held", reasons({name: held_crossed[name]}) + crossed_text),
+            held_crossed)
+    held_text = (": where several axes grow together each init keeps the product of its per-axis rules: stable, but "
+                 "its joint maximality is not checked (the joint rays' learning rates and multipliers are solved at "
+                 "those inits)")
+    held = [name for name in d.held_inits if name not in held_crossed]
+    if held:
+        add(Stated("inits held on joint rays", ", ".join(held) + held_text),
+            lambda name: Stated("inits held on joint rays", name + held_text), held)
+    kept_text = ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked"
+    if kept:
+        add(Stated("per-axis product kept", reasons(kept) + kept_text),
+            lambda name: Stated("per-axis product kept", reasons({name: kept[name]}) + kept_text), kept)
+    return tuple(stated), by_param
+
+
+class _UnverifiedInits(DerivationError):
+    """A derivation with crossed fans' inits solved on joint rays (`_crossed_fans`) whose certificates do not verify:
+    `_derive` derives again with them held (envelope-valued shares need not commute with the projection to a ray)."""
 
 
 def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                  init: dict[str, Mono | str] | None, given: Assumptions, pretrained: dict,
-                 couplings: bool = True) -> Derivation:
+                 couplings: bool = True, hold_inits: bool = False) -> Derivation:
     """``given``: the assumptions as the caller gave them (its propagation None to derive), which the pretraining
     derivations of frozen weights start from (kept in ``pretrained`` across calls). ``couplings``: also look for
     coupled rules (`_couplings`)."""
@@ -2046,26 +2170,49 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     grown = {name: g for name, (_, g) in pretraining.items()}
     known: dict[str, Mono] = {}
     streams = frozenset(op.output.name for op in graph.ops if primitives.of(op).stream_role == "start")
+    derive_starts = assumptions.grown_starts is None
+    if derive_starts:
+        assumptions = replace(assumptions, grown_starts=())
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
-                            pinned_factors=pinned_factors)
-        if derivation.forward == known:
+                            pinned_factors=pinned_factors, hold_inits=hold_inits)
+        starts = _grown_starts(graph, derivation) if derive_starts else assumptions.grown_starts
+        if starts != assumptions.grown_starts:      # read at the start's change from the next solve on
+            assumptions = replace(assumptions, grown_starts=starts)
+        elif _known(graph, derivation) == known:
             if streams and _same_scales(derivation, _solve(graph, assumptions, init_independent_of, known, zero,
-                                                           fixed, grown, frozenset(),
-                                                           pinned_factors=pinned_factors)):
+                                                           fixed, grown, frozenset(), pinned_factors=pinned_factors,
+                                                           hold_inits=hold_inits)):
                 streams = frozenset()     # graph order already attains every stream's maximal change: same optimum
-            certificates, requests = _solve_certificates.get(), _branch_requests.get()
-            start, asked = (0, 0) if certificates is None else (len(certificates), len(requests))
-            derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
-                                couplings=couplings, pinned_factors=pinned_factors)
-            made = ()           # the solves it made (a reused solve's once) and its searches over case splits
-            if couplings and certificates is not None:
-                made = (tuple({id(c): c for c in certificates[start:]}.values())
-                        + tuple(_certify_branches(*r) for r in {id(r): r for r in requests[asked:]}.values()))
-            _verify_sampled_rules(derivation, made)
-            derivation = _at_returned_rules(graph, derivation)
-            _verify_gradients(derivation, made)
-            if couplings and certificates is not None:
+            # the coupled rules may move a stream's start: its trained reads are re-read from them until they settle
+            for _ in range(MAX_FIXED_POINT_ITERATIONS):
+                since = _Since()
+                derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+                                    couplings=couplings, pinned_factors=pinned_factors, hold_inits=hold_inits)
+                made = ()           # the solves it made (a reused solve's once) and its searches over case splits
+                if couplings and since.lists[0] is not None:
+                    certificates, requests = since.made()
+                    made = (tuple({id(c): c for c in certificates}.values())
+                            + tuple(_certify_branches(*r) for r in {id(r): r for r in requests}.values()))
+                try:
+                    _verify_sampled_rules(derivation, made)
+                    coupled_inits = any(f"sigma[{name}]" in derivation.coupled for name in derivation.floated_inits)
+                    derivation = _at_returned_rules(graph, derivation, refuse=coupled_inits and not hold_inits)
+                    _verify_gradients(derivation, made)
+                except CertificateValidationError as error:
+                    if hold_inits or not derivation.floated_inits:
+                        raise
+                    raise _UnverifiedInits(f"does not reproduce its certificates ({error})") from error
+                reads = _trained_stream_reads(graph, derivation)
+                if all(known.get(owner) == value for owner, value in reads.items()):
+                    break
+                known = {**known, **reads}
+            else:
+                raise DerivationError(f"trained stream reads did not settle under the coupled rules: {reads}")
+            if derive_starts and _grown_starts(graph, derivation) != assumptions.grown_starts:
+                raise DerivationError(f"the coupled rules change which streams outgrow their start's init: "
+                                      f"{assumptions.grown_starts} -> {_grown_starts(graph, derivation)}")
+            if couplings and since.lists[0] is not None:
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
             derivation.pretraining = pretraining
@@ -2077,7 +2224,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.stated += exact_copies(graph)
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
-        known = dict(derivation.forward)
+        known = _known(graph, derivation)
     raise DerivationError(f"forward scales did not settle between solves; last state: {derivation.forward}; "
                           f"last issues: {derivation.issues}")
 
@@ -2085,13 +2232,15 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
 MAX_FIXED_POINT_ITERATIONS = 10
 
 
-def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
+def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Derivation:
     """``d`` with every evaluated quantity (scales, gradients, issues) taken exactly at the rules it returns. Its solves
     evaluated the product of the per-axis solutions; the sampled rules (`_couplings`) are returned only if the exact
-    evaluation at them has no issue the product's lacks, else the product is kept (`joint_optimality_unchecked`)."""
+    evaluation at them has no issue the product's lacks, else the product is kept (`joint_optimality_unchecked`), or,
+    with ``refuse``, the rules are refused (`_UnverifiedInits`: a crossed fan's coupled init is not returned)."""
     if not d.coupled:
         return d
-    scales = {name: s if s.mu is None else replace(s, mu=d.params[name].mu, grown=d.params[name].mu)
+    scales = {name: replace(s, sigma=d.params[name].sigma) if s.mu is None else
+              replace(s, sigma=d.params[name].sigma, mu=d.params[name].mu, grown=d.params[name].mu)
               for name, s in d.scales.items()}
     try:
         returned = _evaluated(graph, scales, d.assumptions, dict(d.factors))
@@ -2100,16 +2249,18 @@ def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
     except ScaleTooComplex as error:
         labels = ", ".join(d.coupled)
         raise ScaleTooComplex(f"coupled rules {labels}: {error}") from error
+    if failed and refuse:
+        raise _UnverifiedInits(f"fails its evaluation at the returned rules ({failed[0]})")
     if failed:
         for label in d.coupled:
             kind, name = label[:-1].split("[", 1)
-            product = d.evaluated_factors[name] if kind == "alpha" else d.scales[name].mu
+            product = d.evaluated_factors[name] if kind == "alpha" else getattr(d.scales[name], kind)
             returned_rule = _returned(d, label)
             if product is None or returned_rule is None or not product.le(returned_rule):
                 raise DerivationError(
                     f"{label}: cannot keep the per-axis product after coupled-rule evaluation failed")
         for name, r in d.params.items():
-            r.mu = d.scales[name].mu
+            r.sigma, r.mu = d.scales[name].sigma, d.scales[name].mu
         d.factors = dict(d.evaluated_factors)
         d.joint_optimality_unchecked += [
             f"{label}: coupled-rule evaluation failed ({failed[0]}); the per-axis product is provably no larger "
@@ -2282,8 +2433,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
-           couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
-    certificates_before, requests_before = len(_solve_certificates.get() or ()), len(_branch_requests.get() or ())
+           couplings: bool = False, pinned_factors: dict[str, Mono] | None = None,
+           hold_inits: bool = False) -> Derivation:
     structure = _init_structure(graph, zero)
     built = _built(graph, assumptions, known, zero, grown, structure=structure)
     rows, stability = built.rows, built.stability
@@ -2298,13 +2449,17 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     alpha_axes = {Var("alpha", op.output.name): op.free_axes for op in graph.free_scales}
     attained: dict[Var, dict[str, Fraction]] = {}     # stream changes lowered to what the stream's updates attain
 
-    def pins(axis: str | dict[str, Fraction]) -> dict[Var, Fraction]:
+    crossed = _crossed_fans(graph)
+
+    def pins(axis: str | dict[str, Fraction], hold: bool = False) -> dict[Var, Fraction]:
         if not isinstance(axis, str):
-            # several axes growing together: init scales keep their per-axis solutions, and so
-            # do multipliers restricted to some of the axes (otherwise the solve could move one
-            # axis's scaling into an init or a multiplier restricted to another axis), and stream changes
+            # several axes together: stream changes, inits and multipliers restricted to some of the axes keep their
+            # per-axis solutions, but for crossed fans' inits (not given, held or init-independent; read over every axis
+            # named, so a component's rays share one support)
+            free = set() if hold or set(axis) & set(init_independent_of) else {
+                name for name, gaps in crossed.items() if name not in fixed and _crosses(gaps, axis)}
             pinned = {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
-                      if v.kind in ("sigma", "S", "Sprop")
+                      if v.kind in ("S", "Sprop") or (v.kind == "sigma" and v.owner not in free)
                       or (v.kind == "alpha" and alpha_axes[v] is not None and not set(axis) <= set(alpha_axes[v]))}
             pinned.update({Var("alpha", name): m.at(axis)
                            for name, m in (pinned_factors or {}).items()})
@@ -2349,9 +2504,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     final: list[Build] = []      # the desiderata build, made on first use
 
     def mandatory(axis) -> tuple[Desideratum, ...]:
-        if not isinstance(axis, str):
-            return ()
-        return tuple(item for item_axes, item in imposed if axis in item_axes)
+        along = {axis} if isinstance(axis, str) else set(axis)
+        return tuple(item for item_axes, item in imposed if along & set(item_axes))
 
     def desiderata_build() -> Build:
         if not final:
@@ -2396,6 +2550,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
     # nothing in its blocks is trained): lower it to the attained change, or stop maximising it if it has none
+    since = _Since()
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         for axis in axes:
             for v, x in attempt(axis).items():
@@ -2437,32 +2592,41 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     derivation.pruning = desiderata_build().pruning
     if not couplings:
         return derivation
+    _drop_superseded(since, variables, values)
     evaluators = _gradient_evaluators.get()
-    # this solve's own certificates: earlier solves' had other variables
-    for certificate in (_solve_certificates.get() or ())[certificates_before:]:
-        if id(certificate) in evaluators or not certificate.point:
+    names = [str(v) for v in variables]
+    for certificate in since.made()[0]:     # this solve's: an earlier or nested one's may have other variables
+        if id(certificate) in evaluators or not certificate.point or list(certificate.names) != names:
             continue
         solution = {variable: certificate.point[i] for i, variable in enumerate(variables)}
         evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()},
                                 certificate.weights)
         _record_gradient_samples(certificate, *_gradient_sampler(
             graph, variables, evaluate_at, certificate.weights, solution, evaluated))
-    for request in (_branch_requests.get() or ())[requests_before:]:
-        if len(request) != 7 or request[6] is None:
+    for request in since.made()[1]:
+        if len(request) != 7 or request[6] is None or list(request[1]) != list(variables):
             continue
         weights = ({request[3]: Fraction(1)} if isinstance(request[3], str) else request[3])
         solution = request[6]
         evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()}, weights)
         request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
-    envelopes, sampled, unchecked = _couplings(graph, rows, stability, variables, order, axes, values, pins,
-                                               evaluate_at, enforced if assumptions.desiderata else None, violated,
-                                               unmet=derivation.coupled_unmet, conflicts=derivation.desiderata_conflicts,
-                                               describe=conflict)
+    envelopes, sampled, unchecked, floated = _couplings(
+        graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
+        enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,
+        conflicts=derivation.desiderata_conflicts, describe=conflict, held=hold_inits)
+    derivation.floated_inits = tuple(floated)
+    if len(axes) > 1:
+        derivation.held_inits = tuple(sorted(v.owner for v in order if v.kind == "sigma" and v.owner not in crossed))
     for (kind, name), envelope in envelopes.items():
         if kind == "alpha":
             derivation.factors[name] = envelope
         elif name in derivation.params:
             setattr(derivation.params[name], kind, envelope)
+    held = sorted(set(axes) & set(init_independent_of))
+    unchecked += [f"sigma[{name}]: a crossed fan's init, held on the rays along {', '.join(held)} "
+                  f"(init_independent_of); {PRODUCT_KEPT}" for name, gaps in crossed.items()
+                  if held and name not in fixed and ("sigma", name) not in envelopes
+                  and _crosses(gaps, axes)]
     derivation.coupled, derivation.joint_optimality_unchecked = sampled, unchecked
     return derivation
 
@@ -2470,6 +2634,25 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
 PIECE_STEP = Fraction(1, 8)
 PARAMETRIC_REGION_BUDGET = 256
+
+
+def _crossed_fans(graph: Graph) -> dict[str, list[Mono]]:
+    """fan_out / fan_in of each use that is a readout along one axis and an input layer along another, by parameter: its
+    largest stable init min(fan_in^-1/2, fan_out^1/2 / fan_in) is no product of per-axis rules."""
+    gaps: dict[str, list[Mono]] = {}
+    for op in graph.ops:
+        if op.param is None or op.param.zero_init:
+            continue
+        norm = use_norm(op)
+        gap = norm.fan_out - norm.fan_in
+        if norm.kind == "spectral" and any(p > 0 for _, p in gap.powers) and any(p < 0 for _, p in gap.powers):
+            gaps.setdefault(op.param.name, []).append(gap)
+    return gaps
+
+
+def _crosses(gaps: list[Mono], axes) -> bool:
+    """Whether a use's fan_out / fan_in (`_crossed_fans`) grows along one of ``axes`` and shrinks along another."""
+    return any(any(gap.get(a) > 0 for a in axes) and any(gap.get(a) < 0 for a in axes) for gap in gaps)
 
 
 def _rays(k: int, levels: tuple[int, ...]) -> list[tuple[int, ...]]:
@@ -2521,24 +2704,22 @@ def _frozen_note(error: Infeasible, requested: tuple[Desideratum, ...], frozen: 
     return FROZEN_CONFLICT if any(item in frozen for item in conflict.desiderata) else ""
 
 
-def _couplings(graph, rows, stability, variables, order, axes, values, pins, evaluate_at,
-               desiderata=None, violated=None, unmet=None, conflicts=None, describe=None):
-    """Return coupled envelopes, their certification notes, and product rules left unchecked.
+def _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
+               desiderata=None, violated=None, unmet=None, conflicts=None, describe=None, held=False):
+    """Return coupled envelopes, their certification notes, product rules left unchecked and the crossed fans whose
+    init a joint-ray solve floated (none if ``held``: every init is held at its per-axis product).
 
     Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
     sampling boundary that was checked before they are returned."""
     envelopes, sampled, unchecked = {}, {}, []
-    candidates = [v for v in order if v.kind in ("mu", "alpha")]
+    candidates = [v for v in order if v.kind in RULE_KINDS]
 
-    failed: dict[frozenset, str] = {}     # the axes of a ray whose solve has no point (inits held) -> the ray and why
+    failed: dict[frozenset, str] = {}     # the axes of a ray whose solve has no point -> the ray and why
 
-    def solve(w):
-        requests = _branch_requests.get()
-        request_start = len(requests) if requests is not None else 0
-        certificate_list = _solve_certificates.get()
-        before = len(certificate_list) if certificate_list is not None else 0
+    def solve(w, hold=held):
+        since = _Since()
         try:
-            solution = _solve_axis(rows, variables, order, w, pins(w), stability)
+            solution = _solve_axis(rows, variables, order, w, pins(w, hold), stability + mandatory(w))
         except (Infeasible, Unbounded) as error:
             key = frozenset(a for a, x in w.items() if x)
             if key not in failed:
@@ -2549,7 +2730,8 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             fallback = None
             ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
             try:
-                enforced = _solve_axis(rows, variables, order, w, pins(w), stability + desiderata())
+                requested = stability + mandatory(w) + desiderata()
+                enforced = _solve_axis(rows, variables, order, w, pins(w, hold), requested)
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
                 failing = violated(e, {"t": Fraction(1)})
                 if not failing:
@@ -2567,15 +2749,13 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             if fallback is not None and unmet is not None:
                 unmet[ray] = fallback
         labels, sample = _gradient_sampler(graph, variables, evaluate_at, w, solution, d)
-        if certificate_list is not None:
-            accepted = [certificate for certificate in certificate_list[before:]
-                        if not certificate.infeasible
-                        and all(certificate.point[i] == solution[v] for i, v in enumerate(variables)
-                                if v.kind in RULE_KINDS)]
-            certificate_list[before:] = accepted
-            for certificate in accepted:
-                _record_gradient_samples(certificate, labels, sample)
-        for request in (requests or [])[request_start:]:     # the searches over its stability case splits
+        since.keep((lambda c: not c.infeasible and all(c.point[i] == solution[v] for i, v in enumerate(variables)
+                                                       if v.kind in RULE_KINDS),
+                    lambda r: True))
+        certificates, requests = since.made()
+        for certificate in certificates:
+            _record_gradient_samples(certificate, labels, sample)
+        for request in requests:     # the searches over its stability case splits
             result = request[6]
             if len(request) == 7 and result is not None and all(result[v] == solution[v] for v in variables
                                                                  if v.kind in RULE_KINDS and v in result):
@@ -2585,27 +2765,18 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
     def product(v, w):
         return sum(x * values[v].get(ax, Fraction(0)) for ax, x in w.items())
 
-    group = {ax: ax for ax in axes}                  # union-find over coupled axes
-
-    def root(ax):
-        while group[ax] != ax:
-            ax = group[ax]
-        return ax
-
-    for i, a in enumerate(axes):
-        for b in axes[i + 1:]:
-            w = {a: Fraction(1), b: Fraction(1)}
-            diag = solve(w)
-            if diag is None or any(diag[v] != product(v, w) for v in candidates):
-                group[root(a)] = root(b)
-    components = {}
-    for ax in axes:
-        components.setdefault(root(ax), []).append(ax)
+    made: dict[frozenset, tuple[list, list]] = {}    # each pair's diagonal solve: its certificates and searches
+    diagonals: dict[frozenset, dict | None] = {}     # and its solution (with the inits held once a group holds them)
+    components = _components(axes, solve, product, candidates, diagonals, made)
+    floated_inits = sorted({v.owner for pair in diagonals for v in order
+                            if v.kind == "sigma" and v not in pins(dict.fromkeys(pair, Fraction(1)), held)})
 
     h = PIECE_STEP
+    held_axes: set[str] = set()                      # the axes of components sampled with every init held
     component_maps: dict[Var, list[tuple[list[str], Envelope | Mono, str]]] = {}
-    for comp in (c for c in components.values() if len(c) > 1):
-        fallback_reason = None
+    pending = [(c, held) for c in components if len(c) > 1]    # (axes, every init held)
+    while pending:
+        comp, hold = pending.pop(0)
         index = {variable: i for i, variable in enumerate(variables)}
 
         def parametric_row(expr):
@@ -2616,50 +2787,69 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
                 raise DerivationError(f"parametric row has non-symbolic bound {bound!r}")
             return ParametricRow({index[v]: Fraction(c) for v, c in expr.coeffs}, bound)
 
-        bases = [{axis: Fraction(axis == chosen) for axis in comp} for chosen in comp]
-        base_pins = [pins(base) for base in bases]
-        interior_pins = pins({axis: Fraction(1) for axis in comp})
-        pin_support = set(interior_pins)
-        support_is_fixed = all(set(item) == pin_support for item in base_pins)
-        support_is_linear = support_is_fixed and all(
-            interior_pins[variable] == sum(item[variable] for item in base_pins)
-            for variable in pin_support
-        )
-        pin_values = {variable: (Fraction(0), tuple(item[variable] for item in base_pins))
-                      for variable in sorted(pin_support, key=lambda item: (item.kind, item.owner))}
-        family = ParametricFamily(
-            tuple(map(str, variables)), tuple(comp),
-            tuple(parametric_row(expr) for expr, _ in rows),
-            tuple(ParametricPin(index[variable], value) for variable, value in pin_values.items()),
-            tuple(index[variable] for variable in order if variable not in pin_values),
-            tuple(tuple(ParametricBranch(rows=(parametric_row(alternative),))
-                        for alternative in item.alternatives) for item in stability),
-        )
-        atlas = None
-        if not support_is_linear:
-            fallback_reason = "sampled after pin support or value changes on a component face"
-        try:
-            if support_is_linear:
-                atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET)
-        except WorkBudgetExceeded as error:
-            fallback_reason = f"sampled-on-budget: {error}"
-        if atlas is not None:
+        interior = pins({axis: Fraction(1) for axis in comp}, hold)
+        floated = any(v.kind == "sigma" and v not in interior for v in order)     # an init is solved on its rays
+
+        def certified():
+            """(the rendered rules, None) of the component's certified atlas, or (None, why there is none)."""
+            base_pins = [pins({axis: Fraction(axis == chosen) for axis in comp}, hold) for chosen in comp]
+            pin_support = set(interior)
+            if not (all(set(item) == pin_support for item in base_pins) and all(
+                    interior[variable] == sum(item[variable] for item in base_pins) for variable in pin_support)):
+                return None, "sampled after pin support or value changes on a component face"
+            pin_values = {variable: (Fraction(0), tuple(item[variable] for item in base_pins))
+                          for variable in sorted(pin_support, key=lambda item: (item.kind, item.owner))}
+            family = ParametricFamily(
+                tuple(map(str, variables)), tuple(comp),
+                tuple(parametric_row(expr) for expr, _ in rows),
+                tuple(ParametricPin(index[variable], value) for variable, value in pin_values.items()),
+                tuple(index[variable] for variable in order if variable not in pin_values),
+                tuple(tuple(ParametricBranch(rows=(parametric_row(alternative),))
+                            for alternative in item.alternatives) for item in stability + mandatory(comp)),
+            )
+            try:
+                # each floated init is a free variable more: the family gets twice the work (its label says so)
+                atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET * (2 if floated else 1))
+            except WorkBudgetExceeded as error:
+                return None, f"sampled-on-budget: {error}"
+            except AtlasUncertified as error:
+                if not floated:
+                    raise
+                return None, str(error)
             problems = verify_atlas(family, atlas)
             if problems:
                 raise CertificateValidationError("parametric atlas: " + "; ".join(problems))
             try:
                 with _memoised_feasibility():       # the variables' envelopes ask the same region questions
-                    rendered_maps = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
+                    rendered = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
             except ValueError as error:
-                fallback_reason = f"sampled after unrepresentable regional map: {error}"
-            else:
-                for v in candidates:
-                    rendered = rendered_maps[v]
-                    component_product = Mono.from_dict({axis: values[v].get(axis, Fraction(0)) for axis in comp})
-                    if not (rendered.le(component_product) and component_product.le(rendered)):
-                        component_maps.setdefault(v, []).append((comp, rendered, "certified fixed-support atlas"))
-                continue
+                return None, f"sampled after unrepresentable regional map: {error}"
+            if desiderata and _off_atlas(comp, rendered, values, diagonals):
+                return None, "sampled: the desiderata leave the certified (stability-only) atlas"
+            return rendered, None
 
+        _discard_floated(made, comp, lambda w: pins(w, held), interior)
+        rendered_maps, fallback_reason = certified()
+        if floated and rendered_maps is None:   # an init's coupling is returned from a certified atlas only
+            _discard_floated(made, comp, lambda w: pins(w, held), {v for v in order if v.kind == "sigma"})
+            for key in [key for key in failed if key <= set(comp)]:
+                del failed[key]
+            held_axes.update(comp)
+            unchecked.append(f"every sigma over ({', '.join(comp)}): held, its coupling is returned from a certified "
+                             f"atlas only ({fallback_reason}); {PRODUCT_KEPT}")
+            pending += [(part, True) for part in _components(comp, lambda w: solve(w, True), product, candidates,
+                                                             diagonals)
+                        if len(part) > 1]       # grouped again by the diagonals with the inits held
+            continue
+        held_note = " (inits held)" if hold else ""
+        if rendered_maps is not None:
+            reason = (ATLAS + (", desiderata checked on its axes and diagonals" if desiderata else "")
+                      + (", crossed inits floated (twice the atlas work)" if floated else "") + held_note)
+            for v in candidates:
+                component_product = Mono.from_dict({axis: values[v].get(axis, Fraction(0)) for axis in comp})
+                if not (rendered_maps[v].le(component_product) and component_product.le(rendered_maps[v])):
+                    component_maps.setdefault(v, []).append((comp, rendered_maps[v], reason))
+            continue
         pieces = {v: set() for v in candidates}
         samples = {}
         # Slopes are read only where every axis grows: on a boundary ray a one-sided difference can
@@ -2668,8 +2858,8 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
         component_failed = False
         for ray in _rays(len(comp), (1, 2, 4)):
             w = {ax: Fraction(x) for ax, x in zip(comp, ray)}
-            base = samples[ray] = solve(w)
-            steps = [(solve({**w, ax: w[ax] + h}), solve({**w, ax: w[ax] - h})) for ax in comp]
+            base = samples[ray] = solve(w, hold)
+            steps = [(solve({**w, ax: w[ax] + h}, hold), solve({**w, ax: w[ax] - h}, hold)) for ax in comp]
             if base is None or None in itertools.chain(*steps):
                 component_failed = True
                 break
@@ -2685,30 +2875,31 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
                         pieces[v].add(tuple(slope))
         if component_failed:
             unsolved = [why for along, why in failed.items() if along <= set(comp)]
-            unchecked.append(f"every mu / alpha over ({', '.join(comp)}): no stable point with the inits held along "
+            unchecked.append(f"every sigma / mu / alpha over ({', '.join(comp)}): no stable point along "
                              f"{unsolved[0]}; {PRODUCT_KEPT}")
             continue
         for ray in _rays(len(comp), (0, 1, 2)):          # boundary rays: checked, not read
             if ray not in samples and None not in samples.values():
-                samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)})
+                samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)}, hold)
         unsolved = [why for along, why in failed.items() if along <= set(comp)]
         if unsolved:
-            unchecked.append(f"every mu / alpha over ({', '.join(comp)}): no stable point with the inits held along "
+            unchecked.append(f"every sigma / mu / alpha over ({', '.join(comp)}): no stable point along "
                              f"{unsolved[0]}; {PRODUCT_KEPT}")
             continue
-        for v in candidates:
-            if all(samples[ray][v] == product(v, dict(zip(comp, ray))) for ray in samples):
-                continue                                  # the product rule is exact
-            env = _envelope(pieces[v], {ray: s[v] for ray, s in samples.items()})
-            if env is None:
-                unchecked.append(f"{v}: {', '.join(comp)} coupled but pieces not identified; {PRODUCT_KEPT}")
-                continue
-            kind, binding = env
+        envs = {v: _envelope(pieces[v], {ray: s[v] for ray, s in samples.items()}) for v in candidates
+                if any(samples[ray][v] != product(v, dict(zip(comp, ray))) for ray in samples)}   # else exact
+        unidentified = [str(v) for v, env in envs.items() if env is None]
+        if unidentified:          # the rest alone, with these at the product, is a rule vector no sample certifies
+            unchecked += [(f"{v}: {', '.join(comp)} coupled but pieces not identified" if env is None else
+                           f"{v}: {', '.join(comp)} coupled with {', '.join(unidentified)}, whose pieces are not "
+                           f"identified") + f"; {PRODUCT_KEPT}" for v, env in envs.items()]
+            continue
+        for v, (kind, binding) in envs.items():
             component = mono_min(Mono.from_dict(dict(zip(comp, piece))) for piece in binding)
             if kind == "max":
                 component = mono_max(Mono.from_dict(dict(zip(comp, piece))) for piece in binding)
             component_maps.setdefault(v, []).append(
-                (comp, component, fallback_reason or "sampled after atlas exploration fallback"))
+                (comp, component, (fallback_reason or "sampled after atlas exploration fallback") + held_note))
 
     # A variable coupled within several independent groups of axes (e.g. a gradient, which inherits
     # a multiplier's rule along one group of axes and an update's width x positions rule): if the groups add
@@ -2721,25 +2912,108 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
         for _, component, _ in found:
             envelope += component
         if len(found) > 1:
-            solved = {ray: solve({ax: Fraction(x) for ax, x in zip(comp, ray)}) for ray in _rays(len(comp), (1, 2))}
+            solved = {ray: solve({ax: Fraction(x) for ax, x in zip(comp, ray)}, held or bool(held_axes & set(comp)))
+                      for ray in _rays(len(comp), (1, 2))}
             if None in solved.values():
-                unchecked.append(f"{v}: coupled in axis groups whose joint rays have no stable point with the inits "
-                                 f"held; {PRODUCT_KEPT}")
+                unchecked.append(f"{v}: coupled in axis groups whose joint rays have no stable point; {PRODUCT_KEPT}")
                 continue
             if any(envelope.at(dict(zip(comp, ray))) != solution[v] for ray, solution in solved.items()):
                 unchecked.append(f"{v}: coupled in axis groups that do not add up; {PRODUCT_KEPT}")
                 continue
         envelopes[(v.kind, v.owner)] = envelope
         provenance = "; ".join(f"({', '.join(component)}): {reason}" for component, _, reason in found)
-        if len(found) == 1 and found[0][2] == "certified fixed-support atlas":
-            sampled[str(v)] = f"certified for fixed-support component ({', '.join(comp)}): {envelope}"
+        if len(found) == 1 and found[0][2].startswith(ATLAS):
+            checked = found[0][2][len(ATLAS):]
+            sampled[str(v)] = f"certified for fixed-support component ({', '.join(comp)}){checked}: {envelope}"
         else:
             sampled[str(v)] = (f"composed rule in ({', '.join(comp)}), certificate-checked on the samples: "
                                f"{envelope}; {provenance}")
-    return envelopes, sampled, unchecked
+    return envelopes, sampled, unchecked, floated_inits
 
 
 RULE_KINDS = ("sigma", "mu", "alpha")
+HELD_KINDS = ("crossed-fan inits held", "inits held on joint rays", "per-axis product kept")   # `_held_stated`
+ATLAS = "certified fixed-support atlas"     # a component's provenance (`_couplings`)
+
+
+class _Since:
+    """The certificates and searches added to the live lists (`_solve_certificates`, `_branch_requests`) since it was
+    made (each list is None outside a certifying `derive`)."""
+
+    def __init__(self):
+        self.lists = (_solve_certificates.get(), _branch_requests.get())
+        self.starts = tuple(0 if items is None else len(items) for items in self.lists)
+
+    def made(self) -> tuple[list, list]:
+        return tuple([] if items is None else items[at:] for items, at in zip(self.lists, self.starts))
+
+    def keep(self, keeps) -> None:
+        """Keep only the added items ``keeps`` (one predicate per list) accepts."""
+        for items, at, kept in zip(self.lists, self.starts, keeps):
+            if items is not None:
+                items[at:] = [item for item in items[at:] if kept(item)]
+
+
+def _drop_superseded(since: _Since, variables: list[Var], values: dict) -> None:
+    """Drop the per-axis solves and searches made since ``start`` in the live lists (`_solve_certificates`,
+    `_branch_requests`) whose rules are not their axis's final solution ``values``: superseded by the desiderata or a
+    lowered stream change."""
+    def final(axis, point: dict) -> bool:
+        return all(x == values[v][axis] for v, x in point.items() if v.kind in RULE_KINDS)
+
+    since.keep((lambda c: c.infeasible or final(next(iter(c.weights)), dict(zip(variables, c.point))),
+                lambda r: r[6] is None or final(r[3], r[6])))
+
+
+def _components(axes: list[str], solve, product, candidates, diagonals: dict, made: dict | None = None) -> list:
+    """``axes`` grouped by the pair diagonals ``solve`` takes off the per-axis ``product`` (`_couplings`), each
+    diagonal's solution recorded in ``diagonals`` and, given ``made``, its certificates and searches there."""
+    group = {axis: axis for axis in axes}
+
+    def root(axis):
+        while group[axis] != axis:
+            axis = group[axis]
+        return axis
+
+    for i, a in enumerate(axes):
+        for b in axes[i + 1:]:
+            w = {a: Fraction(1), b: Fraction(1)}
+            since = _Since()
+            diagonal = diagonals[frozenset(w)] = solve(w)
+            if made is not None:
+                made[frozenset(w)] = since.made()
+            if diagonal is None or any(diagonal[v] != product(v, w) for v in candidates):
+                group[root(a)] = root(b)
+    parts: dict[str, list[str]] = {}
+    for axis in axes:
+        parts.setdefault(root(axis), []).append(axis)
+    return list(parts.values())
+
+
+def _off_atlas(comp: list[str], rendered: dict, values: dict, diagonals: dict) -> bool:
+    """Whether a stability atlas's ``rendered`` rules leave a solve the desiderata may have moved: an axis's own
+    solution ``values``, or a pair's diagonal solution in ``diagonals`` (`_couplings`)."""
+    rays = [({axis: Fraction(axis == along) for axis in comp}, {v: values[v][along] for v in rendered})
+            for along in comp]
+    rays += [({axis: Fraction(axis in pair) for axis in comp}, solution) for pair, solution in diagonals.items()
+             if pair <= set(comp) and solution is not None]
+    return any(solution[v] != rule.at(w) for w, solution in rays for v, rule in rendered.items())
+
+
+def _discard_floated(made: dict, comp: list[str], pins, pinned) -> None:
+    """Drop the searches of each diagonal of ``comp`` (`_couplings`' ``made``) that floated an init in ``pinned``: the
+    component's rules hold it, so they need not reproduce them."""
+    for pair, (certificates, requests) in made.items():
+        if pair <= set(comp) and any(v.kind == "sigma" and v not in pins(dict.fromkeys(pair, Fraction(1)))
+                                     for v in pinned):
+            _discard(_solve_certificates.get(), certificates)
+            _discard(_branch_requests.get(), requests)
+
+
+def _discard(items: list | None, made: list) -> None:
+    """Remove ``made`` (by identity) from a context list (`_solve_certificates`, `_branch_requests`)."""
+    if items is not None:
+        items[:] = [item for item in items if not any(item is m for m in made)]
 
 
 def _gradient_sampler(graph, variables, evaluate_at, w, solution, evaluated):
@@ -2815,7 +3089,7 @@ class _EvalContext(_Channels):
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
-        if not expr.le(bound):
+        if self.checking and not expr.le(bound):
             issue = f"violated: {why} (scale {expr})"
             self.issues.append(issue)
             if self.reading is not None:
@@ -2862,13 +3136,22 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
 
     Also usable on a hand-written parameterization (e.g. a paper's table) to audit it. Assumptions the graph's structure
     determines (`resolve_assumptions`, and `Assumptions.propagation`: which part of each change is built through a
-    weight's transpose, `provenance.derive_propagation`) are derived for this parameterization unless given. Degenerate
-    reads (`Derivation.degenerate`) are reported among its issues.
+    weight's transpose, `provenance.derive_propagation`; `Assumptions.grown_starts`) are derived for this
+    parameterization unless given. Degenerate reads (`Derivation.degenerate`) are reported among its issues.
     """
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     _check_averages(graph, assumptions)
     derivation = _evaluated(graph, scales, assumptions, factors)
+    if assumptions.grown_starts is None:            # read at the starts' changes until the set of starts settles
+        for _ in range(MAX_FIXED_POINT_ITERATIONS):
+            starts = _grown_starts(graph, derivation)
+            if starts == derivation.assumptions.grown_starts or (not starts and derivation.assumptions.grown_starts
+                                                                  is None):
+                break
+            derivation = _evaluated(graph, scales, replace(assumptions, grown_starts=starts), factors)
+        else:
+            raise DerivationError(f"the streams read at their start's change did not settle: {starts}")
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
     return derivation
@@ -2897,7 +3180,8 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
 
 
 @rule_memo.scope()
-def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None) -> Derivation:
+def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None,
+                         floated=None) -> Derivation:
     """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: the
     fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from the whole change
     built (the operator-norm bound).
@@ -2911,7 +3195,10 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     larger coherent gain and so the stricter stability constraint, and reported. ``start``: the shares to begin from
     (default: the whole change built; `tests/test_propagation.py` starts from others to check the fixed point does not
     depend on it). ``final``: the step whose result is returned (`derive`'s with its coupled rules), iterated on from
-    the fixed point of the cheaper ``step``, whose shares it re-checks."""
+    the fixed point of the cheaper ``step``, whose shares it re-checks. ``floated``: a derivation's floated crossed
+    inits (`_couplings`); where there are some and the shares oscillate as envelopes, the derivation is refused
+    (`_UnverifiedInits`, `_derive` holds them): damping envelopes exact is the iteration's cost, and an init's coupling
+    is returned from a settled derivation only."""
     final = final or step
     if assumptions.propagation is not None:
         return final(assumptions)
@@ -2947,6 +3234,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 if derived == shares:
                     return derivation, None
                 if derived in seen and weight == 1:      # revisiting a state: oscillating
+                    if floated is not None and floated(derivation) and any(
+                            isinstance(share, Envelope) for p in (shares, derived) for _, share in p.shares):
+                        raise _UnverifiedInits("leaves the built shares oscillating between envelopes")
                     weight = Fraction(1, 2)
                     trail = []                           # the damped iterates start here
                 seen.append(shares)
@@ -2957,9 +3247,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                         derivation, at_limit = evaluate(limit)
                         if at_limit == limit:
                             return derivation, None
+                shares = damp_propagation(shares, derived, weight)
             except ScaleTooComplex as error:
                 return derivation, f"are not derived ({error})"
-            shares = damp_propagation(shares, derived, weight)
         return derivation, f"did not settle ({shares})"
 
     start = start if start is not None else Propagation()
@@ -3082,6 +3372,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                 ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
     overestimated = _own_component_issues(graph, fwd, scales, ctx)
     ctx.issues.extend(overestimated.values())
+    ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op))
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
@@ -3119,7 +3410,8 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       factors=factors,
                       numeric_scales=ctx.numeric_records,
                       stated=_stated(graph, assumptions, change) + _tied_stated(graph, assumptions)
-                      + _copy_stated(assumptions) + crossover.stated(c for cs in crossovers.values() for c in cs),
+                      + _copy_stated(assumptions) + _grown_starts_stated(assumptions)
+                      + crossover.stated(c for cs in crossovers.values() for c in cs),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
@@ -3279,6 +3571,26 @@ def _check_averages(graph: Graph, assumptions: Assumptions) -> None:
         raise DerivationError(f"coherent_averages leaves out {left_out}, averages over a growing count whose operands "
                               "meet at init: their independent reading has no exponent rule (leave coherent_averages "
                               "None to derive the coherent one)")
+
+
+def _grown_starts_stated(a: Assumptions) -> tuple:
+    """What the derivation reads for the streams whose start outgrows its init (`Assumptions.grown_starts`), stated."""
+    if not a.grown_starts:
+        return ()
+    streams = ", ".join(a.grown_starts)
+    return (Stated("streams read at their start's change",
+                   f"stream {streams}: its zero-init writes are bounded over depth against max(init, its start's "
+                   "change); the change overtakes the init only above a crossover width set by the base lr"),)
+
+
+def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
+    """The streams `derive_for` does not read at their start's change because some step grows with the gradient."""
+    return Stated("streams not read at their start's change",
+                  f"stream {', '.join(streams)}: a step growing with the gradient is sized by the run's largest gradient "
+                  "(`ParamResult.grad_init`), which for a vanishing start is read through the stream at its init with "
+                  "the zero-init writes at their grown size (claims.LINEAR_ZERO_INIT_GROWN), a state at no one time: "
+                  "the init-time gradient with the writes at zero is not read, so its zero-init writes keep the init "
+                  "bound: not derived, non-maximal after the first step")
 
 
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
@@ -3510,15 +3822,19 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         if t.producer is None:
             fwd[t], change[t] = ONE, NO_CHANGE
     updated = dict(streams)
+    zero = {t: False for t in fwd}
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
-        if forward is None:
-            with ctx.rule(op, "forward"):
-                fwd[out] = mono_max(rule_memo.forward_terms(rules.forward, op, xs, scales.get(name), ctx))
-        else:       # read, not run: its callers record no crossovers (`_crossovers` refuses a context without them)
+        zero[out] = primitives.of(op).forward_zero(op, [zero[t] for t in op.inputs], _zero_init(scales.get(name)))
+        read = _start_change(op, change, ctx.assumptions, all(zero[t] for t in op.inputs[1:]))
+        if forward is not None:     # read, not run: its callers record no crossovers (`_crossovers` refuses a context without them)
             fwd[out] = forward[out.name]
+        else:
+            with ctx.rule(op, "forward"):
+                fwd[out] = mono_max(_forward_with_trained_stream(op, xs, mono_max([xs[0], *read]), scales.get(name), ctx)
+                                    if read else rule_memo.forward_terms(rules.forward, op, xs, scales.get(name), ctx))
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
@@ -3563,6 +3879,62 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         values = [v for v in attained.values() if v is not None]
         ctx.attained_change[out.name] = mono_max(values) if values else None
     return fwd, change, updated
+
+
+TRAINED_STREAM = ":trained stream"   # the variable an update op reads its stream at in training (`_start_change`)
+
+
+def _start_change(op: Op, change: dict, assumptions: Assumptions, zero_writes: bool) -> list:
+    """The change of the stream's start, which an update op whose writes are all zero at init (read at their grown size)
+    bounds them against besides the stream's init, where that start outgrows its init (`Assumptions.grown_starts`)."""
+    if primitives.of(op).stream_role != "update" or not zero_writes:
+        return []
+    stream = Graph.stream_of(op.output)
+    if stream.name not in (assumptions.grown_starts or ()):
+        return []
+    return [v for v in change[stream.producer.inputs[0]].values() if v is not None]
+
+
+def _forward_with_trained_stream(op: Op, xs: list, trained, p: ParamScales | None, ctx) -> list:
+    """An update op's forward terms at its inputs' init scales, its rule's requirements (the writes' depth bound) at
+    the stream's ``trained`` read (`_start_change`)."""
+    rules.forward(op, [trained, *xs[1:]], p, ctx)
+    checking, ctx.checking = ctx.checking, False
+    try:
+        return rules.forward(op, xs, p, ctx)
+    finally:
+        ctx.checking = checking
+
+
+def _zero_init(scales: ParamScales | None) -> bool | None:
+    """Whether a parameter is exactly zero at init (a trainable zero-init one; None: no parameter)."""
+    return None if scales is None else scales.sigma is None and scales.mu is not None
+
+
+def _trained_stream_reads(graph: Graph, d: Derivation) -> dict[str, Mono]:
+    """Each update op's stream read in training (`_start_change`) at ``d``: max(its stream input, the start's change),
+    by the variable's owner."""
+    reads = {}
+    for op in graph.ops:
+        stream = Graph.stream_of(op.output) if primitives.of(op).stream_role == "update" else None
+        if stream is not None and stream.name in (d.assumptions.grown_starts or ()):
+            change = d.delta[stream.producer.inputs[0].name]
+            changes = [] if change is None else [change]
+            reads[op.output.name + TRAINED_STREAM] = mono_max([d.forward[op.inputs[0].name], *changes])
+    return reads
+
+
+def _known(graph: Graph, d: Derivation) -> dict[str, Mono]:
+    """The scales the next solve reads where it needs exact ones: forward scales and the update ops' stream reads."""
+    return {**d.forward, **_trained_stream_reads(graph, d)}
+
+
+def _grown_starts(graph: Graph, d: Derivation) -> tuple[str, ...]:
+    """The streams whose start changes per step by more than its init on some axis (`Assumptions.grown_starts`)."""
+    def grown(t: Tensor) -> bool:
+        return d.delta[t.name] is not None and not d.delta[t.name].le(d.forward[t.name])
+    return tuple(sorted(op.output.name for op in graph.ops
+                        if primitives.of(op).stream_role == "start" and grown(op.inputs[0])))
 
 
 def _trained_scale(fwd: Mono, change: dict) -> Mono:

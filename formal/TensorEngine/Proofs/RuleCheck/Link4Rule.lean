@@ -56,20 +56,20 @@ theorem fwdHyp_contractInit_of_claim {op : OpInfo} (hk : op.kind = "contract") (
   rw [sizeRatio_mul (A := A) (r := r) d o hN]
   field_simp
 
-/-- `concat_total` returns one of the parts' sizes. -/
-theorem concatTotal_mem {op : OpInfo} {tot : Exp} (h : concatTotal op = pure tot) : tot ∈ op.inputSizes := by
+/-- `dominantInputSize` returns one of the inputs' sizes. -/
+theorem dominantInputSize_mem {op : OpInfo} {tot : Exp} (h : dominantInputSize op = pure tot) : tot ∈ op.inputSizes := by
   have h1 := congrArg (fun m => m.run {}) h
   cases hm : Exp.maxList op.inputSizes with
-  | none => simp [concatTotal, maxOf, need, hm] at h1; cases h1
+  | none => simp [dominantInputSize, maxOf, need, hm] at h1; cases h1
   | some t =>
     by_cases hc : t ∈ op.inputSizes
-    · simp [concatTotal, maxOf, need, hm, hc] at h1
+    · simp [dominantInputSize, maxOf, need, hm, hc] at h1
       have : t = tot := by
         have h2 := congrArg (fun r : Except String (Exp × Effects) => match r with | .ok p => some p.1 | _ => none) h1
         exact Option.some.inj h2
       subst this
       exact hc
-    · simp [concatTotal, maxOf, need, hm, hc] at h1
+    · simp [dominantInputSize, maxOf, need, hm, hc] at h1
       cases h1
 
 end TensorEngine.Rules

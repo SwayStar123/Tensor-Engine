@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- k selected scores s_j in [a, b] with 0 < a (positive router scores, e.g. a sigmoid or sqrt(softplus) of O(1) logits): the normaliser S = sum_j s_j lies in [k a, k b]; the normalised weights w_j = s_j / S sum to 1 exactly, so c w sums to the route scale c exactly, and each lies in [a / (k b), b / (k a)]. Deterministic. Exponent reading with k = N^top and the scores of scale N^score at a fixed ratio b / a (spread routing weights, stated by the route primitive): S has scale top + score, so each weight has scale score - (top + score) = -top.
     Used by: the route primitive (normalize=True): the normaliser S = sum of the selected scores, whose scale the rules read as top + score, and the weights w_e = s_e / S, read as score - S = -top.
-    Read by (generated): primitives.route.Route.weights. -/
+    Read by (generated): primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta, primitives.route.Route.rule_set.backward. -/
 def route_normalizer_identity : Prop :=
   ∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), 0 < k → 0 < a → (∀ j, a ≤ s j ∧ s j ≤ b) →
     (k : ℝ) * a ≤ ∑ j, s j ∧ ∑ j, s j ≤ (k : ℝ) * b ∧
@@ -22,7 +22,7 @@ def route_normalizer_scaling : Prop :=
 
 /-- out = c sum_{j < k} w_j y_j over the k selected members, the weights w_j deterministic and the members' outputs y_j in L^2 pairwise uncorrelated (E[y_i y_j] = 0 for i != j, e.g. independent with mean zero): E[out^2] = c^2 sum_j w_j^2 E[y_j^2], exactly. At init this holds conditionally on the input and the router's weights, which fix the selection and the weights, while each member's output depends on its own independent weights (stated by the route primitive). Exponent reading with k = N^top weights of scale N^weight, members' outputs of scale N^value and c = N^scale: scale + weight + top / 2 + value (k terms of equal size add in square). With normalised weights (weight = -top) the routed output is k^(-1/2) of a member's: it shrinks as more members are selected, unless the scale grows like k^(1/2).
     Used by: the route primitive's forward (the routed sum at init).
-    Read by (generated): primitives.route.Route.forward. -/
+    Read by (generated): primitives.route.Route.rule_set.forward. -/
 def route_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (k : ℕ) (c : ℝ) (w : Fin k → ℝ) (y : Fin k → Ω → ℝ),
@@ -38,7 +38,7 @@ def route_forward_scaling : Prop :=
 
 /-- out_d = c sum_{e in T} w_e v_{e,d} over a selected set T of the n members is linear in the values, with adjoint: sum_d g_d out_d = sum_{e,d} (1[e in T] c w_e g_d) v_{e,d} for every v, so the gradient w.r.t. v_{e,d} is 1[e in T] c w_e g_d (the weights do not depend on the values). Its mean square over the n x D coordinates is c^2 (sum_{e in T} w_e^2 / n) ms(g), exactly. Deterministic. Exponent reading with |T| = k = N^top weights of scale N^weight, n = N^over, g = N^g, c = N^scale: scale + weight + g + top / 2 - over / 2. For normalised weights this is scale + g - (top + over) / 2: each member's gradient is that of a dense sum's term times its exposure k / N, in RMS.
     Used by: the route primitive's backward to the members' outputs: the gradient is c w_e g for the k selected members and exactly 0 for the others, so its RMS over the members carries their exposure k / N.
-    Read by (generated): primitives.route.Route.backward. -/
+    Read by (generated): primitives.route.Route.rule_set.backward. -/
 def route_backward_values_identity : Prop :=
   ∀ (n D : ℕ) (T : Finset (Fin n)) (c : ℝ) (w : Fin n → ℝ) (g : Fin D → ℝ),
     (∀ v : Fin n → Fin D → ℝ,
@@ -54,7 +54,7 @@ def route_backward_values_scaling : Prop :=
 
 /-- Normalised weights over a fixed selected set, w_j = s_j / S (S = sum_j s_j > 0), new scores s' (S' = sum_j s'_j > 0), any values v_j and their weighted mean u = sum_j w_j v_j: exactly, sum_j (s'_j / S') v_j - u = sum_j (s'_j - s_j)(v_j - u) / S'. So the weights' part of the output's change is a sum over the selected members of (score change) x (the member's deviation from the weighted mean) / S', and the gradient w.r.t. a selected score is c <g, v_e - u> / S (the identity's first-order part, S' -> S). Deterministic. Exponent reading: a selected member's weight change has scale dscore - normalizer (the deviation v - u is at most the values' scale; the product rule adds it).
     Used by: the route primitive (normalize=True): the change of the weights' contribution over a step (delta) and the gradient w.r.t. a selected score (backward).
-    Read by (generated): primitives.route.Route.delta, primitives.route.Route.backward. -/
+    Read by (generated): primitives.route.Route.rule_set.delta, primitives.route.Route.rule_set.backward. -/
 def route_weight_change_identity : Prop :=
   ∀ (k : ℕ) (s s' v : Fin k → ℝ), 0 < ∑ j, s j → 0 < ∑ j, s' j →
     (∑ j, s' j / (∑ i, s' i) * v j) - (∑ j, s j / (∑ i, s i) * v j)
@@ -66,7 +66,7 @@ def route_weight_change_scaling : Prop :=
 
 /-- A vector a in R^n whose entries vanish outside a set T of k coordinates: its mean square is (1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2.
     Used by: the route primitive's backward to the scores (nonzero for the k selected of the N members) and the grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on the others).
-    Read by (generated): primitives.route.Route.backward. -/
+    Read by (generated): primitives.route.Route.rule_set.backward. -/
 def sparse_rms_identity : Prop :=
   ∀ (n : ℕ) (T : Finset (Fin n)) (a : Fin n → ℝ), (∀ i, i ∉ T → a i = 0) →
     (∑ i, a i ^ 2) / n = ((T.card : ℝ) / n) * ((∑ i ∈ T, a i ^ 2) / T.card)
@@ -90,9 +90,9 @@ def sparse_aligned_sum_scaling : Prop :=
   ∀ (N κ ν ξ : ℝ), 0 < N →
     N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ (((1 : ℝ) / 2) * κ + ((1 : ℝ) / 2) * ν + (1 : ℝ) * ξ)) ^ 2
 
-/-- A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability q = k / N (balanced exposure with selections independent across positions, stated by the route primitive): the count is M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes differ by bounded factors (spread routing weights, stated by the route primitive; the position-wise Jacobians between the route and the parameter are those of the dense sign rule), so the sign update's coherence c^2 / (c^2 + v) is Theta(1 / M): P_eff = Theta(M) (this step is stated, not proved; Lean proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + top - members).
-    Used by: the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose output gradient a route supports on its selected positions (`route.refresh_routed_support`).
-    Read by (generated): primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward. -/
+/-- A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability q = k / N (balanced exposure with selections independent across positions, a stated assumption): the count is M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes differ by bounded factors (spread routing weights, stated by the route primitive; the position-wise Jacobians between the route and the parameter are those of the dense sign rule), so the sign update's coherence c^2 / (c^2 + v) is Theta(1 / M): P_eff = Theta(M) (this step is stated, not proved; Lean proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + top - members).
+    Used by: the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key mask's queries per selected key (`Graph.keymask`).
+    Read by (generated): primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward, primitives.keymask.Keymask.keymask. -/
 def routed_effective_positions_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),

@@ -97,6 +97,14 @@ theorem idMat_equal_signals (K : ℕ) (c : ℝ) (q : Fin K) :
   simp [sq]
   ring
 
+/-- Equal nonzero backward signals: the ratio S_qq w / γ² is K. -/
+theorem idMat_equal_signals_ratio (K : ℕ) (c : ℝ) (q : Fin K) (hc : c ≠ 0) :
+    gram (idMat K) q q * posVar (idMat K) (fun _ => c) / posGamma (idMat K) (fun _ => c) q ^ 2 = K := by
+  have hγ : posGamma (idMat K) (fun _ => c) q ^ 2 ≠ 0 := by
+    rw [posGamma_idMat]
+    exact pow_ne_zero 2 hc
+  rw [div_eq_iff hγ, ← idMat_equal_signals K c q, mul_comm]
+
 /-- P_eff = K / (1 + (K − 1) ρ) of equally correlated positions lies in [1, K] and below 1/ρ (saturation). -/
 theorem equicorr_peff_bounds (K : ℕ) (ρ : ℝ) (hK : 1 ≤ K) (hρ : 0 < ρ) (hρ1 : ρ ≤ 1) :
     1 ≤ (K : ℝ) / (1 + (K - 1) * ρ) ∧ (K : ℝ) / (1 + (K - 1) * ρ) ≤ K ∧ (K : ℝ) / (1 + (K - 1) * ρ) ≤ 1 / ρ := by

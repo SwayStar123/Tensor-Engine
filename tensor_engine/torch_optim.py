@@ -67,14 +67,14 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     Each group carries its ``betas`` (`param_groups` renders them; a hand-built group names them): no default.
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
-    momentum; `calculus.with_settings`); default 0.95, a fixed, declared transform setting (`Muon.momentum_filter`
-    reads it), not a rendered coefficient; None keeps each transform's setting.
+    momentum; `calculus.with_settings`), a fixed, declared transform setting (`Muon.momentum_filter` reads it), not a
+    rendered coefficient; default None keeps each transform's setting.
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
     """
 
-    def __init__(self, groups, momentum=0.95, eps=DEFAULT_EPS, score_clip=None):
+    def __init__(self, groups, momentum=None, eps=DEFAULT_EPS, score_clip=None):
         groups = list(groups)
         missing = [g.get("name", i) if isinstance(g, dict) else i for i, g in enumerate(groups)
                    if not isinstance(g, dict) or "betas" not in g]

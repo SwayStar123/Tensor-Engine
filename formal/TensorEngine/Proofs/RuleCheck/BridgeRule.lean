@@ -126,7 +126,7 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       (h0 : Nonneg qG ∧ Nonneg qx ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (Gq N * (kk N * qG N * qx N))) :
       FwdHypPrim A r op (some ⟨none, μ, some gr⟩) ctx (qx :: rest) qy
-  | concat {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : List (ℝ → ℝ)} {qy : ℝ → ℝ} {tot : Exp} (hk : op.kind = "concat") (htot : concatTotal op = pure tot) (ns : List (ℝ → ℝ))
+  | concat {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : List (ℝ → ℝ)} {qy : ℝ → ℝ} {tot : Exp} (hk : op.kind = "concat") (htot : dominantInputSize op = pure tot) (ns : List (ℝ → ℝ))
       (hns : List.Forall₂ (fun n sz => ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r sz) ns op.inputSizes)
       (h0 : ∀ q ∈ qIn, Nonneg q) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qy N * N ^ val A r tot ≤ K * ((qIn.zip ns).map fun qn => qn.2 N * qn.1 N).sum) :

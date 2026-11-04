@@ -95,6 +95,14 @@ def test_growing_heads_do_not_state_fixed_head_alignment():
     assert _collapses(d) == [] and not _states_alignment(d)
 
 
+def test_growing_heads_state_uniform_head_scores_and_growing_head_dimension_does_not():
+    def states(d):
+        return "uniform head scores" in {assumption.name for assumption in d.stated}
+    assert states(derive_for(attention_graph(scale_heads=True), ADAM))
+    assert not states(derive_for(attention_graph(scale_heads=False), ADAM))
+    assert not states(_attention((("heads", {"width": 1}),), {"width": 1}))
+
+
 def test_heads_and_head_dimension_growing_together_do_not_state_fixed_head_alignment():
     d = _attention((("heads", {"width": 1}),), {"width": 1})
     assert _collapses(d) == [] and not _states_alignment(d)
@@ -170,18 +178,6 @@ def test_theta_1_inputs_and_scale_free_ops_are_not_reported(fn, scale):
 def test_a_saturating_read_keeps_its_upper_bound():
     d = evaluate(_act_on("gelu", ONE), {"W_in": ParamScales(N, N), "W_out": ParamScales(-N, -N)})
     assert "violated: input of act act must be O(1) (scale n)" in d.issues
-
-
-def test_a_saturating_read_bounds_its_gain(monkeypatch):
-    from tensor_engine.primitives.act import Act
-    from tensor_engine.primitives.base import RegimeRead
-
-    def gained(self, op):
-        return (RegimeRead(0, "gained input", gain=N),)
-
-    monkeypatch.setattr(Act, "declared_regime_reads", gained)
-    d = evaluate(_act_on("gelu", ONE), {"W_in": ParamScales(ONE, ONE), "W_out": ParamScales(-N, -N)})
-    assert "violated: gained input of act act must be O(1) (scale n)" in d.issues
 
 
 def test_a_norm_over_a_vanishing_input_is_reported_not_enforced():
@@ -352,24 +348,27 @@ def test_a_pool_without_a_bias_has_no_positional_bias_read():
     assert [(r.op, r.what) for r in d.reads if r.kind == "pool"] == [("pooled", "logits")]
 
 
-def test_a_parameter_read_without_a_parameter_is_an_error(monkeypatch):
+def test_a_rule_sets_parameter_read_without_a_parameter_is_an_error():
     from tensor_engine.errors import DerivationError
-    from tensor_engine.primitives.act import Act
-    from tensor_engine.primitives.base import RegimeRead
+    from tensor_engine.rulelang import NOTHING, Do, Regime, RuleSet
+    from tensor_engine.rulelang.semantics import forward
 
-    monkeypatch.setattr(Act, "declared_regime_reads", lambda self, op: (RegimeRead(None, "input"),))
+    (op,) = [o for o in _act_on("gelu", ONE).ops if o.kind == "act"]
+    assert op.param is None
+    probe = RuleSet("probe", Do(Regime(None, "parameter"), NOTHING), NOTHING, ())
     with pytest.raises(DerivationError, match="declares its parameter as a regime read, but has none"):
-        derive_for(_act_on("gelu", ONE), ADAM)
+        forward(probe, op, [ONE], None, None)
 
 
-def test_a_read_with_an_invalid_input_index_is_an_error(monkeypatch):
+def test_a_rule_sets_out_of_range_input_read_is_an_error():
     from tensor_engine.errors import DerivationError
-    from tensor_engine.primitives.act import Act
-    from tensor_engine.primitives.base import RegimeRead
+    from tensor_engine.rulelang import NOTHING, Do, Regime, RuleSet
+    from tensor_engine.rulelang.semantics import forward
 
-    monkeypatch.setattr(Act, "declared_regime_reads", lambda self, op: (RegimeRead(1, "input"),))
-    with pytest.raises(DerivationError, match="input 1, but the op has 1 inputs"):
-        derive_for(_act_on("gelu", ONE), ADAM)
+    (op,) = [o for o in _act_on("gelu", ONE).ops if o.kind == "act"]
+    probe = RuleSet("probe", Do(Regime(1, "input"), NOTHING), NOTHING, ())
+    with pytest.raises(DerivationError, match="act op .* declares the regime read of its input 1, but has none"):
+        forward(probe, op, [ONE], None, None)
 
 
 def test_identical_operand_scales_keep_the_declared_input():
@@ -564,9 +563,13 @@ def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
         assert abs(slope - expected) < 0.1, (tensor, slope, expected)
 
 
-def test_a_reads_declaration_is_never_applied_beside_a_rule_sets_regime():
-    """A primitive either declares its reads (hand-written forward) or has `Regime` effects in its rule set, so no read
-    is applied twice."""
+def test_a_primitive_declares_only_diagnostic_reads():
+    """The reads a forward applies are `Regime` effects of its rule set; what a primitive declares by hand is a
+    diagnostic (`ratio_of`), which no forward applies."""
+    graphs = {"attend": attention_graph(scale_heads=False)}      # a graph where the kind's diagnostic read exists
     for kind, primitive in PRIMITIVES.items():
-        if primitive.runs_rule_set("forward"):
-            assert type(primitive).declared_regime_reads is Primitive.declared_regime_reads, kind
+        if type(primitive).declared_regime_reads is not Primitive.declared_regime_reads:
+            assert kind in graphs, f"{kind}: declares reads; add a graph where they exist"
+            declared = [read for op in graphs[kind].ops if op.kind == kind
+                        for read in primitive.declared_regime_reads(op)]
+            assert declared and all(read.ratio_of is not None for read in declared), kind

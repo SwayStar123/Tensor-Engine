@@ -22,6 +22,14 @@ namespace TensorEngine
 #print axioms sde_fixed_matching_scaling_holds
 #print axioms sde_horizon_response_identity_holds
 #print axioms sde_horizon_response_scaling_holds
+#print axioms sde_filtered_noise_identity_holds
+#print axioms sde_filtered_noise_scaling_holds
+#print axioms sde_step_rms_identity_holds
+#print axioms sde_step_rms_scaling_holds
+#print axioms sde_step_diffusion_identity_holds
+#print axioms sde_step_diffusion_scaling_holds
+#print axioms sde_filter_partial_sum_identity_holds
+#print axioms sde_filter_partial_sum_scaling_holds
 #print axioms gradient_noise_scale_identity_holds
 #print axioms gradient_noise_scale_scaling_holds
 #print axioms weight_decay_equilibrium_identity_holds

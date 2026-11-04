@@ -103,10 +103,7 @@ def make_groups(cfg, model, info):
     unknown = set(cfg.role_lr) - set(ROLES)
     if unknown:
         raise ValueError(f"unknown engine role names: {sorted(unknown)}")
-    for group in groups:
-        role = roles[traced.engine_name(group["name"])]
-        group["lr"] *= cfg.role_lr.get(role, 1.0)
-        group["role"] = role
+    apply_role_lr(traced, groups, roles, cfg.role_lr)
     if cfg.engine_hold_betas:
         for group in groups:
             group["betas"] = tuple(cfg.betas)
@@ -414,6 +411,14 @@ def engine_roles(traced, rules):
             raise ValueError(f"{name}: ambiguous role from graph dimensions")
         roles[name] = role
     return roles
+
+
+def apply_role_lr(traced, groups, roles, role_lr):
+    """Tag each engine group with its role and multiply its lr by that role's multiplier (default 1)."""
+    for group in groups:
+        role = roles[traced.engine_name(group["name"])]
+        group["lr"] *= role_lr.get(role, 1.0)
+        group["role"] = role
 
 
 def assert_sparse_matches_dense(model, *_):

@@ -168,10 +168,11 @@ SPARSE_ALIGNED_SUM = Claim(
 ROUTED_EFFECTIVE_POSITIONS = Claim(
     name="routed_effective_positions",
     used_by=("the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose "
-             "output gradient a route supports on its selected positions (`route.refresh_routed_support`)"),
+             "output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key "
+             "mask's queries per selected key (`Graph.keymask`)"),
     statement=("A member's parameter gradient sums over the positions that select it. Given one selected position, "
                "each of the n other positions selects it independently with probability q = k / N (balanced exposure "
-               "with selections independent across positions, stated by the route primitive): the count is "
+               "with selections independent across positions, a stated assumption): the count is "
                "M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and "
                "Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically "
                "max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes "

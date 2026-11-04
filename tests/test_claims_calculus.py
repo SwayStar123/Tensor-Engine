@@ -100,7 +100,7 @@ def test_kronecker_entries_and_eps(g, fans):
     sing = _scalar(FLAT_SINGULAR_VALUE, frob=frob, rank=fi.min(fo))
     for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
         e = e_left + e_right
-        one = Kronecker(e_left, e_right)
+        one = Kronecker(e_left, e_right, rank="one")
         lam = _scalar(GRAM_EIGENVALUE, sing=frob)
         assert lam == g * 2 + fi + fo
         assert one._lam(g, fi, fo) == lam
@@ -115,11 +115,51 @@ def test_kronecker_entries_and_eps(g, fans):
                                                 fan_out=fo)
 
 
+RANKS = (ONE, Mono.of(width=F(1, 2)), Mono.of(width=2), Mono.of(depth=1))
+BLOCKS = (None, (Mono.of(width=F(1, 2)), ONE))
+
+
+@pytest.mark.parametrize("g,fans,rank,block", list(itertools.product(GRADS, FANS, RANKS, BLOCKS)))
+def test_counted_rank_paths_read_their_claims(g, fans, rank, block):
+    """A rank R (a Mono) spreads ||G||_F over r = min(R, b_in, b_out) singular values (`flat_singular_value`): Shampoo
+    maps each to s^(1 - 2e) (`kronecker_singular_map`), two-sided SOAP to 1 (U V^T), eps tracks lambda = s^2 and s."""
+    fi, fo = fans
+    b_in, b_out = (fi, fo) if block is None else block
+    r = b_in.min(b_out).min(rank)
+    sing = _scalar(FLAT_SINGULAR_VALUE, frob=_scalar(RANK_ONE_FROBENIUS, entry=g, fan_in=b_in, fan_out=b_out), rank=r)
+    lam = _scalar(GRAM_EIGENVALUE, sing=sing)
+    for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
+        shampoo = Kronecker(e_left, e_right, block=block, rank=rank)
+        mapped = _scalar(KRONECKER_SINGULAR_MAP, sing=sing, lam_power=lam * (e_left + e_right))
+        assert shampoo.eps(g, fi, fo) == _scalar(KRONECKER_DAMPING, lam=lam)
+        assert shampoo.entry(g, fi, fo) == _scalar(SPECTRAL_ENTRY_SCALE, sing=mapped, rank=r, fan_in=b_in, fan_out=b_out)
+    soap = Rotated(True, True, block=block, rank=rank)
+    assert soap.eps(g, fi, fo) == sing
+    assert soap.entry(g, fi, fo) == _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=r, fan_in=b_in, fan_out=b_out)
+
+
+@pytest.mark.parametrize("g,fans,block", list(itertools.product(GRADS, FANS, BLOCKS)))
+def test_counted_rank_one_is_the_rank_one_path(g, fans, block):
+    """A rank ONE reads "one" for Shampoo and two-sided SOAP: the rank-one entry, eps, structure and assumptions. At
+    R = ONE `test_counted_rank_paths_read_their_claims` checks those rank-one claims (`kronecker_rank_one`,
+    `rotated_damping`) against the general path (`flat_singular_value` over r = 1, `spectral_entry_scale`)."""
+    fi, fo = fans
+
+    def read(t):
+        return t.entry(g, fi, fo), t.eps(g, fi, fo), t.structure, t.assumes
+
+    for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
+        general, one = (Kronecker(e_left, e_right, block=block, rank=rank) for rank in (ONE, "one"))
+        assert general.rank == "one" and read(general) == read(one)
+    general, one = (Rotated(True, True, block=block, rank=rank) for rank in (ONE, "one"))
+    assert general.rank == "one" and read(general) == read(one)
+
+
 @pytest.mark.parametrize("g,fans", list(itertools.product(GRADS, FANS)))
 def test_rotated_and_grafted_entries_and_eps(g, fans):
     fi, fo = fans
-    assert Rotated(True, True).entry(g, fi, fo) == _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=ONE, fan_in=fi,
-                                                           fan_out=fo)
+    assert Rotated(True, True, rank="one").entry(g, fi, fo) == _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=ONE,
+                                                                       fan_in=fi, fan_out=fo)
     assert Rotated(True, True, rank="full").entry(g, fi, fo) == Orthogonal().entry(g, fi, fo)
     for norm, direction in ((Elementwise(), Kronecker()), (Identity(), Orthogonal()), (Elementwise(), Rotated())):
         graft = Grafted(norm, direction)
@@ -273,7 +313,7 @@ def test_soap_rank_one_rotation_model():
 def test_rotated_rank_one_reads_its_proved_fact(monkeypatch):
     """The rank-one two-sided step's aligned structure is `rotated_rank_one`'s own-eigenbasis fact: without it the rule
     falls back to the sign structure."""
-    rank_one, full = Rotated(True, True), Rotated(True, True, rank="full")
+    rank_one, full = Rotated(True, True, rank="one"), Rotated(True, True, rank="full")
     assert rank_one.structure is Structure.ALIGNED
     fact = "own_eigenbasis_sign_step_is_unit_rank_one"
     patch_claim(monkeypatch, calculus, "ROTATED_RANK_ONE",
@@ -285,10 +325,10 @@ def test_rotated_rank_one_reads_its_proved_fact(monkeypatch):
 def test_blocked_rotated_rank_one_is_not_read_as_the_unit_rank_one_step(monkeypatch):
     """The fact is about unblocked two-sided rotation: blocked SOAP on its own eigenbases keeps the general (sign)
     reading even though the fact is present."""
-    blocked = Rotated(True, True, block=(Mono.of(width=F(1, 2)), ONE))
+    blocked = Rotated(True, True, block=(Mono.of(width=F(1, 2)), ONE), rank="one")
     assert "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts
     assert blocked.structure is Structure.SIGN
-    assert Rotated(True, True).structure is Structure.ALIGNED
+    assert Rotated(True, True, rank="one").structure is Structure.ALIGNED
 
 
 def test_grafting_keeps_the_norm_of_the_first_transform():
@@ -455,7 +495,7 @@ def test_orthogonal_comes_from_its_claims(monkeypatch):
 # needs rule integration
 def test_kronecker_comes_from_its_claims(monkeypatch):
     g, fi, fo = Mono.of(width=-1), N, Mono.of(width=F(1, 2))
-    shampoo, full = Kronecker(0.25, 0.25), Kronecker(0.25, 0.25, rank="full")
+    shampoo, full = Kronecker(0.25, 0.25, rank="one"), Kronecker(0.25, 0.25, rank="full")
     lam = g * 2 + fi + fo
     _patch(monkeypatch, "KRONECKER_RANK_ONE", KRONECKER_RANK_ONE, entry=1, lam_power=-2)
     assert shampoo.entry(g, fi, fo) == g - lam
@@ -488,9 +528,9 @@ def test_rotated_and_grafted_come_from_their_claims(monkeypatch):
 
 # ---------------------------------------------------------------- SOAP's damping (`rotated_damping`)
 
-ROTATIONS = (Rotated(True, True), Rotated(True, False), Rotated(False, True),
-             Rotated(True, True, spread=(F(3, 4), F(1, 5))), Rotated(True, False, spread=F(1, 2)),
-             Rotated(True, True, block=(Mono.of(width=F(1, 2)), ONE)))
+ROTATIONS = (Rotated(True, True, rank="one"), Rotated(True, False), Rotated(False, True),
+             Rotated(True, True, rank="one", spread=(F(3, 4), F(1, 5))), Rotated(True, False, spread=F(1, 2)),
+             Rotated(True, True, block=(Mono.of(width=F(1, 2)), ONE), rank="one"))
 
 
 def _sides(t, fi, fo):
@@ -511,7 +551,7 @@ def test_rotated_eps_is_the_rotated_damping_reading(g, fans):
         assert t.eps(g, fi, fo) == _scalar(ROTATED_DAMPING, grad=g, **_sides(t, fi, fo)), t
         assert t.entry(g, fi, fo) == -_scalar(ROTATED_DAMPING, grad=ONE, **_sides(t, fi, fo)), t
     unit = _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=ONE, fan_in=fi, fan_out=fo)
-    assert Rotated(True, True).entry(g, fi, fo) == unit
+    assert Rotated(True, True, rank="one").entry(g, fi, fo) == unit
 
 
 def test_executed_soap_first_step_damping():
@@ -551,8 +591,8 @@ def test_rotated_eps_comes_from_its_claim(monkeypatch):
     g, fi, fo = Mono.of(width=-1), N, Mono.of(width=F(1, 2))
     changed = _with_terms(ROTATED_DAMPING, _coefs(ROTATED_DAMPING, rotated_out=1, rotated_in=F(1, 4)))
     patch_claim(monkeypatch, calculus, "ROTATED_DAMPING", changed)
-    assert Rotated(True, True).eps(g, fi, fo) == g + fo + fi / 4
-    assert Rotated(True, True).entry(g, fi, fo) == -(fo + fi / 4)
+    assert Rotated(True, True, rank="one").eps(g, fi, fo) == g + fo + fi / 4
+    assert Rotated(True, True, rank="one").entry(g, fi, fo) == -(fo + fi / 4)
     assert Rotated(True, False).eps(g, fi, fo) == g + fo
     assert Rotated(True, False).entry(g, fi, fo) == -fo
     assert Rotated(False, True, spread=F(1, 2)).eps(g, fi, fo) == g + fi / 8

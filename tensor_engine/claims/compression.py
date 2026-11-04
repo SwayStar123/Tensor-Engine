@@ -15,7 +15,9 @@ Every claim here is about a softmax over a finite set of slots and what it is ap
 * masking (``keymask_restriction``): setting invisible scores to -inf keeps the visible ones exactly and makes the
   softmax the softmax over the visible keys (its limit as the invisible scores go to -inf), whatever selected them;
 * the visible counts (``keymask_visible_counts``): a window of w keys sees min(t + 1, w), block causality (entry i
-  visible to query t iff floor(t / r) > i) sees floor(t / r) entries, ~ T / r.
+  visible to query t iff floor(t / r) > i) sees floor(t / r) entries, ~ T / r;
+* the attending counts (``keymask_attending_counts``): a window shows key s to min(w, T - s) queries, block causality
+  entry i to T - r (i + 1), a top-k selection a key to at most Q queries.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Compression.lean`, proofs in
 `formal/TensorEngine/Proofs/Compression.lean`; self-contained Mathlib statements (no `Ops.*`: the executable pool /
@@ -71,7 +73,7 @@ BLOCK_SOFTMAX_DERIVATIVE = Claim(
                "every weight is at most pmax, sum_k (p_k (v_k - sum_j p_j v_j))^2 <= pmax^2 sum_k v_k^2 (weighted "
                "variance <= weighted second moment). Exponent reading with n = N^size slots, v = N^v and spread "
                "weights (pmax = e^{2M}/n, `block_softmax_weights`): v - size (an upper bound; attained at constant "
-               "logits for v not concentrated on its mean)."),
+               "logits only under the stated premise that v is not concentrated on its mean)."),
     terms=((("v", F(1)), ("size", F(-1))),),
     lean_identity=f"""
 (∀ (n : ℕ) (z v : Fin n → ℝ) (k : Fin n),
@@ -222,14 +224,41 @@ KEYMASK_VISIBLE_COUNTS = Claim(
 """,
 )
 
+KEYMASK_ATTENDING_COUNTS = Claim(
+    name="keymask_attending_counts",
+    used_by=("the keymask primitive's builder: how the queries that see a key grow under a window or block causality, "
+             "which the keys' and values' gradient rules read (contract / attend ``queries``)"),
+    statement=("Over T queries, a causal window of w keys (key s visible to query t iff s <= t < s + w) shows key "
+               "s < T to exactly min(w, T - s) queries: at most min(w, T), and at least half of it for every key "
+               "s <= T / 2. Block causality (entry i visible to query t iff floor(t / r) > i) shows entry i to "
+               "exactly T - r (i + 1) queries when r (i + 1) <= T: at most T, and at least T / 2 for r (i + 1) <= "
+               "T / 2. So a constant fraction of the keys attains, and none exceeds, min(w, T) (a window) or T (block "
+               "causality). Exponent reading with w = N^window, T = N^queries: min(window, queries) (block "
+               "causality: window = queries)."),
+    terms=((("window", F(1)),), (("queries", F(1)),)),
+    counts=("window", "queries"),
+    terms_kind="alternatives",          # min(w, T)
+    lean_identity="""
+(∀ (T s w : ℕ), s < T → ((Finset.range T).filter (fun t => s ≤ t ∧ t < s + w)).card = min w (T - s) ∧
+    min w (T - s) ≤ min w T ∧ (2 * s ≤ T → min w T ≤ 2 * min w (T - s))) ∧
+  ∀ (T r i : ℕ), 0 < r → r * (i + 1) ≤ T →
+    ((Finset.range T).filter (fun t => i < t / r)).card = T - r * (i + 1) ∧
+      (2 * (r * (i + 1)) ≤ T → T ≤ 2 * (T - r * (i + 1)))
+""",
+    lean_scaling="""
+∀ (N a b : ℝ), 1 ≤ N →
+  min (N ^ a) (N ^ b) = N ^ (min ({c0_window} * a) ({c1_queries} * b))
+""",
+)
+
 CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION,
-          KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS)
+          KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS)
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`) -----------------------------------
 
 _TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs); attained generically"
 _SPREAD = ("read with spread weights (each ~ 1/size, the rules' assumption); attained at uniform weights for values not "
-           "concentrated on their mean, smaller for a sharp softmax")
+           "concentrated on their mean (stated in SPREAD_POOLING / SPREAD_ATTENTION), smaller for a sharp softmax")
 _ALIGNED = "assumed alignment (activation_alignment aligned): the weights' and values' changes act coherently"
 _POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOLING); exactly g / n at uniform "
                 "weights, larger for a sharp pooling")

@@ -82,9 +82,9 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "residual pre-norm and normalized, contract, attend, expand, gain, lerp, bias / act / offset / reshape / "
         "rope / stream, add, concat at init and training scale), with the chain rule (a gradient bounded by the sum of the contributions "
         "of the ops reading it) and every rule's success as hypotheses. The change channels: `deltaChannels` "
-        "models solve._delta_terms (shared, local, prop; a channel's own terms followed by those emitted to it; "
+        "models solve._delta_terms (shared, local, prop, prop_grown; a channel's own terms followed by those emitted to it; "
         "compared with solve by the differential test) and `change_graph_sound` propagates the forward scale and "
-        "the three channels' changes together (`changeNode`: one step of solve._propagate for a non-stream op), "
+        "the four channels' changes together (`changeNode`: one step of solve._propagate for a non-stream op), "
         "with node soundness from `changeNode_localSound` (forward per-op hypotheses plus the channels' soundness, "
         "itself derived for the op kinds with `DeltaHyp` constructors (ChannelBridge.lean; grouped, shortconv and "
         "sink-softmax remain open); linear emission soundness; grouped emission soundness remains open; "
@@ -252,7 +252,7 @@ RULE_LANGUAGE_FORWARD_GRAPH_SOUND = Claim(
         "genFwdHyp_act reads every activation of the generated act rule from the claim that rule selects for it (no "
         "activation named, so one added to the registry is covered by its claim; `FwdHyp` covers four), with a "
         "constant claim (sigmoid, softplus) read on the input the rule checks bounded; genFwdHyp_identity covers a "
-        "rule that is its input (stream, stop_gradient, spatial_pool, which `FwdHyp` lacks); "
+        "rule that is its input (stream, stop_gradient, spatial_pool, depth_stack; `FwdHyp` lacks the last three); "
         "genFwdHyp_linear_init the linear op at init; exGraph_bounds runs the theorem on a linear, relu, linear chain "
         "with explicit positive quantities. The other ported rules are covered by their per-op theorems (`FwdHyp`)."),
     terms=(),
@@ -275,21 +275,23 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
         "graph's inputs (scale 1, no change), when the stream iteration converges within the loop's cap (the model's "
         "default Rules.MAX_STREAM_ITERATIONS = 20; any cap: `evaluate_sound_cap`; a larger cap gives the same "
         "converged run: `evaluateStreams_fuel_mono`; the differential test passes solve.MAX_STREAM_ITERATIONS) and every rule's require_le checks hold, every tensor's computed forward exponent and change "
-        "exponent per channel (shared, local, prop; a stream op's change is its stream's accumulated change S, in "
-        "prop) bound the real quantities (second moment at init, mean-square change per step), given each op's "
+        "exponent per channel (shared, local, prop, prop_grown; a stream op's change is its stream's accumulated "
+        "change S, a prop and a prop_grown value) bound the real quantities (second moment at init, mean-square change per step), given each op's "
         "per-op claims (`NodeHyp`: `FwdHyp`; `DeltaHyp` for an ordinary op; for a stream op `StreamHyp`: its own "
-        "channels by `DeltaHyp` and the stream's real change at most a constant times their sum) and the inputs'. "
+        "channels by `DeltaHyp` and the stream's real change through the init maps at most a constant times its prop "
+        "channel, through the grown maps at most a constant times the sum of the others) and the inputs'. "
         "The streams' values are computed, not assumed: the returned S is a fixed point of the sweep (also "
         "concluded), so it dominates every term of every op of its stream; the induction runs over the ops in "
         "order. Also proved (Sweep.lean): a sweep only grows the streams (`sweep_grows`), so the loop's sequence "
         "is monotone (`evaluateStreams_grows`). Convergence: the exact condition is proved (the loop reports "
         "convergence iff an iterate within the cap is a fixed point of the sweep, `evaluateStreams_converges_iff`), "
         "and so is stabilisation when the iterates' stream values stay in a finite set V (a fixed point within "
-        "K (|V| + 1) + 1 sweeps, K streams, `iterFrom_reaches_fixed`); there is no a-priori convergence: graphs of the "
+        "2 K (|V| + 1) + 1 sweeps, K streams of two values each, `iterFrom_reaches_fixed`); there is no a-priori convergence: graphs of the "
         "same structure need 40 and 80 sweeps (`slowStream_sweeps_40_80`), so no cap in terms of the graph "
-        "structure alone below 80 exists, and solve reports a non-converged stream as an issue. The stream's real "
-        "change from its blocks' changes by a discrete Gronwall bound (`gronwall_discrete`, `streamClaims_of_blocks`, "
-        "`ngpt_sphere_bounds_blocks`). The norms' deltas read their input's forward scale as exact: `evaluate_sound_lower` "
+        "structure alone below 80 exists, and solve reports a non-converged stream as an issue. The head's stream bound "
+        "from per-block recurrence hypotheses by a discrete Gronwall bound (`gronwall_discrete`, "
+        "`streamClaims_of_blocks`, `ngpt_sphere_bounds_blocks`) assumes the head's and the input's prop change zero, "
+        "so it does not apply to the engine's own nGPT prop value (the two-amplitude recurrence is open). The norms' deltas read their input's forward scale as exact: `evaluate_sound_lower` "
         "(Lower.lean) also proves the forward exponents attained (c N^(2e) <= q) on the norms' inputs, from "
         "per-op lower claims (`LowHyp`: the linear init identity, rms_norm_output_lower, a ReLU's half second "
         "moment, a sum's non-cancellation, with the dominance a max-of-two rule needs checked on the computed "
@@ -320,7 +322,7 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
   ∀ (q : Nat → Rules.ChangeQ) (ops : List Rules.GOp) (nIn : Nat) (vals : List Rules.ChangeVal)
     (S : Rules.Streams) (k : Nat),
   Rules.evaluateStreams true ops (Rules.inputVals nIn) Rules.MAX_STREAM_ITERATIONS [] 0 = some (vals, S, true, k) →
-  (∀ i, i < nIn → Rules.ChangeR A r (q i) (Rules.Exp.one, none, none, none)) →
+  (∀ i, i < nIn → Rules.ChangeR A r (q i) (Rules.Exp.one, none, none, none, none)) →
   (∀ j (hj : j < ops.length), Rules.NodeHyp A r ops[j] (ops[j].inputs.map q) (q (nIn + j))) →
   (∀ i (hi : i < vals.length), Rules.ChangeR A r (q i) vals[i]) ∧
     Rules.sweep true ops (Rules.inputVals nIn) S = some (vals, S) ∧ k ≤ Rules.MAX_STREAM_ITERATIONS""",
@@ -467,7 +469,9 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_residual_sound", "forward_residual_tied_sound", "forward_residual_normalized_sound",
     "forward_contract_init_sound",
     "forward_contract_self_sound", "forward_softmax_sound", "forward_attend_sound", "forward_lerp_sound",
-    "concat_run", "concat_sound",
+    "concat_run", "concat_sound", "concat_forward_eq", "concat_delta_eq", "concat_delta_absent",
+    "concat_backward_init_eq", "concat_backward_training_eq", "forwardPrim_concat_run", "backward_concat",
+    "delta_concat_eval",
     # forward, from the proven claim identities themselves
     "forward_linear_init_of_claim", "forward_linear_coherent_of_claim",
     # delta, per op
@@ -502,9 +506,9 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # round 5: uncovered forward / backward cases, which ops emit, channel bridges, the stream sweep
     "forward_act_identity_sound", "forward_norm_l2_nogain_sound", "forward_linear_zero_init_sound",
     "concat_slot_upper", "concat_training_slots", "ke_delta", "deltaChannels_split", "deltaChannelsSound_of_channels",
-    "deltaChannels_linear_sound_none", "deltaHyp_linear_sound", "delta_concat_run", "deltaHyp_sound",
+    "deltaHyp_gain_sound", "deltaHyp_lerp_sound", "deltaHyp_linear_sound", "delta_concat_run", "deltaHyp_sound",
     "change_graph_sound_of_claims", "find_set", "sweep_grows", "evaluateStreams_grows", "evaluateStreams_fixed",
-    "nodeRun_sound", "upper_of_upperSum_le", "fold_sound", "sweep_fixed_point_sound", "evaluate_sound",
+    "nodeRun_sound", "stream_value_sound", "upper_of_upperSum_le", "fold_sound", "sweep_fixed_point_sound", "evaluate_sound",
     "mlp2_relu_adam_sound",
     # round 6: kernel-reducible exponents, lower bounds and the norm's delta, concrete networks
     "Exp.sortAxes_eq_merge", "Exp.mem_sortAxes", "eq_pure_of_run", "pureLike_updateGains", "pureLike_propagationGain",
@@ -532,7 +536,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "memLp_two_mul_of_indep", "EQ_eq_sum", "EQ_linear_init", "fwdHyp_linearInit_of_claim",
     "fwdHyp_contractInit_of_claim", "softmax_row_ms_le", "fwdHyp_softmax_of_claim", "fwdHyp_attend_of_claim",
     "fwdHyp_attend_coherent_of_claim",
-    "concatTotal_mem", "fwdHyp_concat_of_claim",
+    "dominantInputSize_mem", "fwdHyp_concat_of_claim",
     "deltaHyp_add_of_claim", "deltaHyp_bias_of_claim", "deltaHyp_offset_of_claim", "deltaHyp_reshape_of_claim",
     "deltaHyp_rope_of_claim", "deltaHyp_scale_of_claim", "act_change_le", "deltaHyp_act_of_claim",
     "deltaHyp_gain_of_claim", "EQ_softmaxBack_le", "deltaHyp_softmax_of_claim", "ms_add3_le", "EQ_add3_le",
@@ -573,8 +577,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # derived per kind (GrownBridge.lean), and the pretrained head witness (WitnessGrown.lean)
     "kr_delta", "get_maxList_le_of", "forward_of_noGrown", "fwdHypPrim_sound", "upper_of_le_add",
     "forwardNode_localSound", "map_none_cons", "grownDelta_linear", "grownDelta_bias", "grownDelta_gain",
-    "grownDelta_lerp", "grownDelta_norm", "grownDelta_residual_normalized", "filterMap_zip_map_none",
-    "grownDelta_concat", "GrownWitness.head_forward_terms", "GrownWitness.head_prim_terms",
+    "grownDelta_lerp", "grownDelta_norm", "grownDelta_residual_normalized", "grownDelta_concat", "GrownWitness.head_forward_terms", "GrownWitness.head_prim_terms",
     "GrownWitness.head_forward_exponent", "GrownWitness.X_ms", "GrownWitness.qg_eq", "GrownWitness.n_upper_sq",
     "GrownWitness.ms_add2_le", "GrownWitness.head_claims", "GrownWitness.headFwdHyp",
     "GrownWitness.head_logits_upper", "GrownWitness.head_logits_lower", "GrownWitness.head_random_part_small",

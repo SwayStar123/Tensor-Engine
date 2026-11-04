@@ -6,16 +6,17 @@ import math
 
 import numpy as np
 
-from .. import provenance, rules
-from ..assumptions import Coherence, Stated
-from ..claims import (CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
-                      KEY_POSITION_NULL)
-from ..claims.core import gradient_of
-from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Tensor, as_dims, total_size
+from .. import provenance, rulelang
+from ..assumptions import PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, Stated
+from ..claims import KEY_POSITION_NULL
+from ..exponents import ONE, Mono
+from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
-from .base import (KEYS, POSITION, Dependence, Primitive, UnsupportedFirstStepError, count_attrs,
-                   first_step_keys, passes, rescaled)
+from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, aligned_gain, claim, present,
+                        semantics, trained_common)
+from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
+                   derived_factor, first_step_keys, passes, rescaled)
+from . import softmax
 from .softmax import ScoreClasses
 
 
@@ -26,14 +27,24 @@ INDEPENDENT_ROWS = Stated(
     "the key side's loss kernel its own covariance")
 
 
+OVER, ALIGNMENT = Var("over_size"), Str("activation_alignment")
+SCORE = dict(a=X, b=Input(1), size=OVER, factor=K)
+
+
+def _score_gradient(name: str, other: Expr, count: Expr) -> Expr:
+    """An operand's gradient: the sum over ``count`` pairs (the keys a query sees for a, the queries that see a key
+    for b) of the score gradient times the other operand."""
+    return claim(name, grad=G, factor=K, count=count, noise=other,
+                 mean=Sum(other, trained_common(count, Str("value_independence"))))
+
+
 class Contract(Primitive):
     kind = "contract"
+    sums = Sums.DECLARED
+    assumes = (PRODUCT_CHANGE_MOMENTS,)
+    contracts_pairs = True
     output_factor = True
     bilinear_score = True
-
-    # its change: `rules._product_delta` (claims.MUL_DELTA)
-    claims = ("CONTRACT_SELF_DIAGONAL", "CONTRACT_INIT_FORWARD", "CONTRACT_BACKWARD_KEYS",
-              "CONTRACT_BACKWARD_QUERIES", "KEY_POSITION_NULL")
 
     builders = ("contract",)
 
@@ -47,10 +58,11 @@ class Contract(Primitive):
     @staticmethod
     def contract(graph: Graph, a: Tensor, b: Tensor, over: Dim | tuple[Dim, ...], name: str,
                  scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None,
-                 keys: Mono | None = None, key_count=None) -> Tensor:
+                 keys: Mono | None = None, queries: Mono | None = None, key_count=None) -> Tensor:
         """Scaled inner product of two activations over ``over`` (a suffix of both), e.g. q . k per head, for every
-        (query, key) pair of positions; ``keys``: how the number of key positions grows (default: the graph's
-        ``seq``); ``key_count``: the key positions' finite count expression when it is not the queries'.
+        (query, key) pair of positions; ``keys`` / ``queries``: how the numbers of key and query positions grow
+        (default: the graph's ``seq``; its readers narrow them, `base.read_pairs`); ``key_count``: the key
+        positions' finite count expression when it is not the queries'.
 
         The scale is fused (as in attention kernels): the unscaled product is never a
         tensor of its own. ``scale=None`` makes it a free multiplier for the engine to
@@ -60,11 +72,11 @@ class Contract(Primitive):
         over = graph._suffix(a, as_dims(over))
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
                          factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys,
-                         **count_attrs(key_count))
+                         queries=graph.seq if queries is None else queries, **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        a, b = op.inputs
+    rule_set = rulelang.RuleSet(
+        "contract",
         # Operands with independent randomness at init: the CLT size (claims.CONTRACT_INIT_FORWARD). That claim is
         # conditional on the block's input, so it covers the self score of SEPARATE projections (q = W_q x, k = W_k x
         # of the same token: independent weights given x, though q and k are dependent through x) and any pair of
@@ -75,34 +87,39 @@ class Contract(Primitive):
         # projections; `provenance.init_coherence` derives this: the product of the operands is even under every
         # random source's sign flip): the diagonal score is a coherent sum (claims.CONTRACT_SELF_DIAGONAL), the
         # largest entry of a row.
-        coherent = a is b or rules.init_coherent(op, ctx.assumptions)
-        claim = CONTRACT_SELF_DIAGONAL if coherent else CONTRACT_INIT_FORWARD
-        return claim.exponent(a=xs[0], b=xs[1], size=total_size(op.attrs["over"]), factor=ctx.factor(op))
-
-    def delta(self, op, xs, dxs, p, ctx):
-        gain = rules.aligned_gain(total_size(op.attrs["over"]), ctx.assumptions.activation_alignment) + ctx.factor(op)
-        return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
-
-    def backward(self, op, xs, g, p, factor, a):
+        forward=If(Or(Flag("same_inputs"), Flag("init_coherent")), claim("CONTRACT_SELF_DIAGONAL", **SCORE),
+                   claim("CONTRACT_INIT_FORWARD", **SCORE)),
+        delta=Sum(present("MUL_DELTA", a=X, da=DX, b=Input(1), db=Change(1)), aligned_gain(OVER, ALIGNMENT), K),
         # dS is treated as independent of the operands' noise (gradient independence); the init beta reading is exact
-        # for repeated content only (claims.CONTRACT_BACKWARD_KEYS)
-        # scores S_ij = a_i . b_j over the implicit key positions: da_i = sum_j dS_ij b_j sums over the
-        # keys, db_j = sum_i dS_ij a_i over the queries (coherent once training correlates dS with b)
-        # (claims.CONTRACT_BACKWARD_KEYS / _QUERIES). The other operand's part aligned with dS: all of it once
-        # training correlates dS with it, else a common part of relative size T^-beta/2 (value_independence).
-        keys = op.attrs.get("keys", ONE)
-        common = rules.gradient_common(keys, a, a.value_independence)
-        with gradient_of(0):
-            d_a = CONTRACT_BACKWARD_KEYS.exponent(grad=g, factor=factor, count=keys, mean=xs[1] + common, noise=xs[1])
-        with gradient_of(1):
-            d_b = CONTRACT_BACKWARD_QUERIES.exponent(grad=g, factor=factor, count=keys, mean=xs[0] + common, noise=xs[0])
-        return [mono_max(d_a), mono_max(d_b)]
+        # for repeated content only (claims.CONTRACT_BACKWARD_KEYS). Scores S_ij = a_i . b_j over the implicit key
+        # positions: da_i = sum_j dS_ij b_j sums over the keys each query sees, db_j = sum_i dS_ij a_i over the queries
+        # that see each key (coherent once training correlates dS with b) (claims.CONTRACT_BACKWARD_KEYS / _QUERIES).
+        # The other operand's part aligned with dS: all of it once training correlates dS with it, else a common part
+        # of relative size T^-beta/2 (value_independence), T the count of its sum.
+        backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", Input(1), softmax.VISIBLE),
+                  _score_gradient("CONTRACT_BACKWARD_QUERIES", X, softmax.ATTENDING)))
+    claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
 
     def linear_inputs(self, op):
         return (0, 1)
+
+    def sum_rule(self, op, d):
+        """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys it sees and a
+        key's over the queries that see it, as the backward rule reads them."""
+        (a, b), out, factor = op.inputs, op.output.name, derived_factor(op, d)
+        trained = (TRAINED_GAIN_READING,)
+        sums = [Accumulation("contraction", semantics.quantity(OVER, op),
+                             d.trained(out) - factor - d.trained(a.name) - d.trained(b.name), trained)]
+        g = d.grad.get(out)
+        if g is not None and d.grad.get(a.name) is not None and d.grad.get(b.name) is not None:
+            da, db = self.backward(op, [d.trained(a.name), d.trained(b.name)], g, None, factor, d.assumptions)
+            keys, queries = (semantics.quantity(e, op) for e in (softmax.VISIBLE, softmax.ATTENDING))
+            sums += [Accumulation("query gradient", keys, da - g - factor - d.trained(b.name), trained),
+                     Accumulation("key gradient", queries, db - g - factor - d.trained(a.name), trained)]
+        return tuple(sums)
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)

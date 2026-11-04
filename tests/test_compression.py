@@ -251,34 +251,358 @@ def test_softmax_of_masked_scores_is_the_restricted_softmax():
 
 # ----- keymask: rules and the visible-key extension point --------------------------------------------------------------
 
-def _keymask_graph(mode, seq=T):
+def _keymask_graph(mode, seq=T, count=4):
+    """A single attention head whose scores are restricted by ``mode`` ("window", "blocks", "topk" by a selector) or not
+    at all ("causal" / "none": the softmax's own mask)."""
     g = Graph(seq=seq)
     d, hd, block = g.dim("d", width=1), g.dim("hd"), g.dim("block", compression=1)
+    count = g.dim("w", seq=1) if count == "grown" else count
     h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
     q, k = g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k")
     if mode == "blocks":
         k = g.pool(k, g.linear(h, hd, "W_z"), block, "k_pooled", bias=False)
     scores = g.contract(q, k, over=hd, name="scores")
-    masked = g.keymask(scores, "masked", mode, count=4 if mode != "blocks" else None,
-                       block=block if mode == "blocks" else None)
-    probs = g.softmax(masked, "probs", mask="none")
+    if mode in ("window", "blocks", "topk"):
+        selector = g.contract(g.linear(h, hd, "W_a"), g.linear(h, hd, "W_b"), over=hd, name="sel")
+        scores = g.keymask(scores, "masked", mode, count=None if mode == "blocks" else count,
+                           block=block if mode == "blocks" else None, selector=selector if mode == "topk" else None)
+    probs = g.softmax(scores, "probs", mask=mode if mode in ("causal", "none") else "none")
     g.loss(g.linear(g.attend(probs, g.linear(h, hd, "W_v") if mode != "blocks" else k, "att"), g.dim("c"), "out"))
     return g, {op.output.name: op for op in g.ops}
 
 
+def _independent_selector(Tq, Tk):
+    """A selector whose rows are independent and exchangeable over the keys: each key is selected at the balanced
+    fraction k / K of the queries, independently across queries (BALANCED_EXPOSURE)."""
+    return torch.rand(Tq, Tk, generator=torch.Generator().manual_seed(0))
+
+
+def _largest_column(shown):
+    return float(shown.sum(dim=0).max())
+
+
+def _selected_column_mean(shown):
+    """The mean number of queries that select a selected key (claims.ROUTED_EFFECTIVE_POSITIONS' M)."""
+    columns = shown.sum(dim=0)
+    return float(columns[columns > 0].float().mean())
+
+
+# case: (graph mode, graph count, executed visibility at the given sizes, the statistic the count states, the axes'
+# (small, large) sizes)
+ATTENDING_CASES = {
+    "none": ("none", 4, lambda seq: torch.ones(seq, seq, dtype=torch.bool), _largest_column, {"seq": (64, 128)}),
+    "causal": ("causal", 4, lambda seq: torch.ones(seq, seq, dtype=torch.bool).tril(), _largest_column,
+               {"seq": (64, 128)}),
+    "window_fixed": ("window", 4, lambda seq: visible("window", seq, seq, count=4), _largest_column,
+                     {"seq": (64, 128)}),
+    "window_grown": ("window", "grown", lambda seq: visible("window", seq, seq, count=seq // 4), _largest_column,
+                     {"seq": (64, 128)}),
+    "blocks": ("blocks", 4, lambda seq, compression: visible("blocks", seq, seq // compression, block=compression),
+               _largest_column, {"seq": (256, 512), "compression": (2, 4)}),
+    "topk_fixed": ("topk", 2, lambda seq: visible("topk", seq, seq, count=2, selector=_independent_selector(seq, seq)),
+                   _selected_column_mean, {"seq": (256, 512)}),
+    "topk_grown": ("topk", "grown", lambda seq: visible("topk", seq, seq, count=seq // 4,
+                                                        selector=_independent_selector(seq, seq)),
+                   _selected_column_mean, {"seq": (256, 512)}),
+}
+
+
 def test_visible_keys_reach_the_contraction_softmax_and_attend():
-    g, ops = _keymask_graph("window")
-    for name in ("scores", "masked", "probs", "att"):
-        assert ops[name].attrs["keys"] == Mono(), name            # a window of 4: fixed, whatever the sequence
-    g, ops = _keymask_graph("blocks")
-    for name in ("scores", "masked", "probs", "att"):
-        assert ops[name].attrs["keys"] == T - R, name             # T / r compressed entries
-    # without a key restriction the defaults are unchanged
+    """The keys each query sees (claims.KEYMASK_VISIBLE_COUNTS): a window of 4 is fixed, block causality sees T / r."""
+    for mode, keys in (("window", Mono()), ("blocks", T - R)):
+        _, ops = _keymask_graph(mode)
+        for name in ("scores", "masked", "probs", "att"):
+            assert ops[name].attrs["keys"] == keys, (mode, name)
+    _, ops = _keymask_graph("none")
+    assert ops["probs"].attrs["keys"] == ops["att"].attrs["keys"] == T
+
+
+@pytest.mark.parametrize("case", ATTENDING_CASES)
+def test_attending_counts_are_the_executed_masks_column_counts(case):
+    """The queries that see a key: the exponent of the executed visibility's column count (the largest for a window,
+    block causality or no mask, claims.KEYMASK_ATTENDING_COUNTS; a selected key's mean for top-k under balanced
+    exposure, claims.ROUTED_EFFECTIVE_POSITIONS), fitted from two sizes per scaling axis, is what the keymask,
+    contract, softmax and attend record as ``queries``."""
+    mode, count, executed, statistic, axes = ATTENDING_CASES[case]
+    base = {axis: sizes[0] for axis, sizes in axes.items()}
+
+    def column(axis=None):
+        return statistic(executed(**(base if axis is None else {**base, axis: axes[axis][1]})))
+
+    expected = Mono.from_dict({axis: F(round(4 * math.log(column(axis) / column()) / math.log(sizes[1] / sizes[0])), 4)
+                               for axis, sizes in axes.items()})
+    _, ops = _keymask_graph(mode, count=count)
+    names = ("scores", "probs", "att") + (("masked",) if mode in ("window", "blocks", "topk") else ())
+    assert set(names) <= set(ops), sorted(ops)
+    for name in names:
+        assert ops[name].attrs["queries"] == expected, name
+
+
+def _masked_then(op, weights=lambda g, p: p):
+    """A head over a growing sequence whose scores are masked to a window of 4, then passed through ``op`` before the
+    softmax, and its weights through ``weights`` before the attend."""
     g = Graph(seq=T)
-    d = g.dim("d", width=1)
-    x = g.input("x", d, encoding="dense")
-    probs = g.softmax(g.contract(x, x, over=d, name="s"), "p")
-    assert probs.producer.attrs["keys"] == T and g.attend(probs, x, "a").producer.attrs["keys"] == T
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q, k, v = (g.linear(h, hd, name) for name in ("W_q", "W_k", "W_v"))
+    masked = g.keymask(g.contract(q, k, over=hd, name="scores"), "masked", "window", count=4)
+    g.loss(g.linear(g.attend(weights(g, g.softmax(op(g, masked), "probs", mask="none")), v, "att"), g.dim("c"), "out"))
+    return g, {o.output.name: o for o in g.ops}
+
+
+def _window_rms(g):
+    from tensor_engine.torch_model import GraphModel, Shape
+    d = derive_for(g, ADAM)
+    return GraphModel(g, d, parameterize(d, ADAM), Shape({"feats": 8, "hd": 8, "c": 4}, {"width": 1.0}, {}))\
+        .predicted_rms(16)["att"][0]
+
+
+@pytest.mark.parametrize("op", [lambda g, s: g.scale(s, Mono.of(width=-1), "scaled"),
+                                lambda g, s: g.reshape(s, s.dims, "regrouped")], ids=["scale", "reshape"])
+def test_a_key_restriction_passes_through_ops_that_keep_masked_scores_masked(op):
+    """A positive scale or a feature regroup keeps a masked score masked (`Primitive.hidden_after`): the contraction,
+    softmax and attend read the window's counts, not the graph's ``seq``, and the prediction reads the window."""
+    g, ops = _masked_then(op)
+    for name in ("scores", "probs", "att"):
+        assert (ops[name].attrs["keys"], ops[name].attrs["queries"]) == (Mono(), Mono()), name
+    assert math.isfinite(_window_rms(g))
+
+
+def test_a_feature_regroup_predicts_the_window_unchanged():
+    assert _window_rms(_masked_then(lambda g, s: g.reshape(s, s.dims, "regrouped"))[0]) == \
+        pytest.approx(_window_rms(_masked_then(lambda g, s: s)[0]))
+
+
+@pytest.mark.parametrize("op", [lambda g, s: g.act(s, "tanh", "capped"), lambda g, s: g.dropout(s, 0.1, "dropped")],
+                         ids=["tanh", "dropout"])
+def test_an_op_that_may_unmask_masked_scores_fails_closed(op):
+    """tanh(-inf) = -1 and a dropped -inf (0, NaN as executed) make masked scores visible: no derivable pair counts."""
+    with pytest.raises(ValueError, match="does not keep masked logits at -inf"):
+        _masked_then(op)
+
+
+@pytest.mark.parametrize("weights", [lambda g, p: g.add(p, p, "mixed"),
+                                     lambda g, p: g.add(p, g.scale(g.dropout(p, 0.1, "d"), Mono.of(width=-1), "s"),
+                                                        "differential")], ids=["sum", "differential"])
+def test_attention_weights_combined_elementwise_keep_their_counts(weights):
+    """Weights added or rescaled before the attend (two softmaxes in differential attention) keep zero weights zero:
+    the attend reads the window's counts (`base.union_restrictions`)."""
+    _, ops = _masked_then(lambda g, s: s, weights)
+    assert (ops["att"].attrs["keys"], ops["att"].attrs["queries"]) == (Mono(), Mono())
+
+
+def test_attention_weights_through_an_op_that_may_fill_zeros_fail_closed():
+    """sigmoid(0) = 1/2 fills the window's zero weights: the attend's pairs are not derivable."""
+    with pytest.raises(ValueError, match="does not keep zero weights at 0"):
+        _masked_then(lambda g, s: s, lambda g, p: g.act(p, "sigmoid", "filled"))
+
+
+def test_a_softcap_before_the_mask_still_restricts_the_contraction():
+    """A pointwise op between the contraction and the mask (Gemma 2's softcap) leaves the contraction's gradient
+    masked at the same pairs: it sums over the window."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    g.loss(g.keymask(g.act(g.scale(scores, Mono.of(width=-1), "s"), "tanh", "capped"), "masked", "window", count=4))
+    assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
+
+
+def test_a_mask_over_a_mask_restricts_the_contraction_not_the_earlier_mask():
+    """A growing window, then a window of 2 on its scaled scores: the contraction sums over the tighter window; the
+    first mask keeps its own counts."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    first = g.keymask(scores, "wide", "window", count=g.dim("w", seq=1))
+    g.loss(g.keymask(g.scale(first, Mono.of(width=-1), "s"), "narrow", "window", count=2))
+    assert (first.producer.attrs["keys"], first.producer.attrs["queries"]) == (T, T)
+    assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
+
+
+def test_a_contraction_read_by_several_softmaxes_sums_over_the_union_of_their_pairs():
+    """One contraction read by a softmax over a growing window and by one over a window of 2 (in either order): its
+    gradient sums over the wider window's pairs."""
+    for narrow_first in (True, False):
+        g = Graph(seq=T)
+        hd = g.dim("hd")
+        h = g.input("x", g.dim("feats"), encoding="dense")
+        scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+        masks = [("narrow", 2), ("wide", g.dim("w", seq=1))]
+        for name, count in masks if narrow_first else masks[::-1]:
+            g.softmax(g.keymask(scores, name, "window", count=count), name + "_probs", mask="none")
+        assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (T, T), narrow_first
+        assert g.tensors["narrow_probs"].producer.attrs["queries"] == Mono(), narrow_first
+
+
+def test_every_gradient_reader_of_a_contraction_counts():
+    """A key mask read by a loss (an indexer's own objective) still restricts its contraction; a loss on the raw
+    scores reads all their pairs, whatever a masked softmax on them reads."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q = g.linear(h, hd, "W_q")
+    masked = g.contract(q, g.linear(h, hd, "W_a"), over=hd, name="masked")
+    g.loss(g.keymask(masked, "m", "window", count=2))
+    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (Mono(), Mono())
+    raw = g.contract(q, g.linear(h, hd, "W_b"), over=hd, name="raw")
+    g.softmax(g.keymask(raw, "n", "window", count=2), "probs", mask="none")
+    g.loss(raw)
+    assert (raw.producer.attrs["keys"], raw.producer.attrs["queries"]) == (T, T)
+
+
+@pytest.mark.parametrize("read", [lambda g, s: g.loss(g.stop_gradient(s, "detached")),
+                                  lambda g, s: g.softmax(g.stop_gradient(s, "detached"), "target", mask="none")],
+                         ids=["loss", "softmax"])
+def test_a_detached_read_does_not_widen_a_contraction(read):
+    """A read through a stopped gradient (an indexer's target from detached scores) sends the contraction nothing."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    g.softmax(g.keymask(scores, "m", "window", count=2), "probs", mask="none")
+    read(g, scores)
+    assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
+
+
+def test_a_read_never_widens_a_contraction_past_its_own_pairs():
+    """A growing window over one key: the contraction still has one key per query."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores", keys=Mono())
+    g.softmax(g.keymask(scores, "m", "window", count=g.dim("w", seq=1)), "probs", mask="none")
+    assert scores.producer.attrs["keys"] == Mono()
+
+
+def test_a_mask_is_capped_by_the_keys_it_restricts():
+    """A growing window over one key shows each query one key: the mask, its softmax and the contraction read 1."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores", keys=Mono())
+    probs = g.softmax(g.keymask(scores, "m", "window", count=g.dim("w", seq=1)), "probs", mask="none")
+    assert scores.producer.attrs["keys"] == probs.producer.attrs["keys"] == g.tensors["m"].producer.attrs["keys"] == Mono()
+
+
+def test_a_derived_count_growing_along_other_axes_than_its_keys_fails_closed():
+    """A window growing with width over keys growing with seq shows min(w, K) keys: no monomial, so a derived count is
+    refused; counts the caller gives (a traced mask's) are kept, also through the contraction's read."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    window = g.dim("w", width=1)
+    with pytest.raises(ValueError, match="grow differently by direction"):
+        g.keymask(scores, "m", "window", count=window)
+    given = g.keymask(scores, "given", "window", count=window, keys=window.size, queries=window.size)
+    g.softmax(given, "probs", mask="none")
+    assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (window.size, window.size)
+
+
+@pytest.mark.parametrize("given", [False, True], ids=["joined", "explicit"])
+def test_a_read_is_capped_by_each_contractions_own_pairs(given):
+    """A window of seq^1/2 over one key (alone, with explicit keys, or joined with seq memory keys): the one-key
+    contraction still reads one key."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q = g.linear(h, hd, "W_q")
+    local = g.contract(q, g.linear(h, hd, "W_k"), over=hd, name="local", keys=Mono())
+    scores = local if given else g.concat([local, g.contract(q, g.linear(h, hd, "W_m"), over=hd, name="memory")], (),
+                                          "joined", along="positions")
+    window = g.dim("w", seq=F(1, 2))
+    g.softmax(g.keymask(scores, "m", "window", count=window, keys=T if given else None), "probs", mask="none")
+    assert local.producer.attrs["keys"] == Mono()
+
+
+def test_a_given_count_is_trusted_only_where_it_was_given():
+    """Given incomparable queries do not lift the cap on comparable keys; given keys do not exempt derived queries."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q = g.linear(h, hd, "W_q")
+    one_key = g.contract(q, g.linear(h, hd, "W_k"), over=hd, name="one_key", keys=Mono())
+    g.softmax(g.keymask(one_key, "m", "window", count=g.dim("w", seq=F(1, 2)), keys=Mono.of(seq=F(1, 2)),
+                        queries=Mono.of(width=1)), "probs", mask="none")
+    assert (one_key.producer.attrs["keys"], one_key.producer.attrs["queries"]) == (Mono(), Mono.of(width=1))
+    narrow = g.contract(q, g.linear(h, hd, "W_a"), over=hd, name="narrow", queries=Mono.of(width=1))
+    joined = g.concat([narrow, g.contract(q, g.linear(h, hd, "W_b"), over=hd, name="wide")], (), "joined",
+                      along="positions")
+    with pytest.raises(ValueError, match="grow differently by direction"):
+        g.softmax(g.keymask(joined, "n", "window", count=g.dim("v", seq=F(1, 2)), keys=Mono.of(seq=F(1, 2))),
+                  "joined_probs", mask="none")
+
+
+def test_a_mask_over_a_joined_mask_reads_each_parts_fewest_pairs():
+    """An outer top-k over a window of seq^1/4 joined with unmasked keys: the window's contraction keeps seq^1/4."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q = g.linear(h, hd, "W_q")
+    local = g.contract(q, g.linear(h, hd, "W_k"), over=hd, name="local")
+    memory = g.contract(q, g.linear(h, hd, "W_m"), over=hd, name="memory")
+    joined = g.concat([g.keymask(local, "w", "window", count=g.dim("w", seq=F(1, 4))), memory], (), "joined",
+                      along="positions")
+    selector = g.contract(q, q, over=hd, name="sel")
+    g.softmax(g.keymask(joined, "k", "topk", selector=selector, count=g.dim("k", seq=F(1, 2))), "probs", mask="none")
+    assert local.producer.attrs["keys"] == Mono.of(seq=F(1, 4))
+
+
+def test_explicit_keys_under_an_earlier_mask_are_kept():
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    inner = g.keymask(scores, "inner", "window", count=2)
+    assert g.keymask(inner, "outer", "window", count=2, keys=T).producer.attrs["keys"] == T
+
+
+def test_nested_combinations_of_weights_keep_their_counts():
+    _, ops = _masked_then(lambda g, s: s, lambda g, p: g.add(g.add(p, p, "pp"), p, "ppp"))
+    assert (ops["att"].attrs["keys"], ops["att"].attrs["queries"]) == (Mono(), Mono())
+
+
+def test_masked_scores_read_as_weights_fail_closed():
+    """A masked score is -inf, not a zero weight: adding it to the weights is refused."""
+    def weights(g, p):
+        return g.add(p, g.tensors["masked"], "with_scores")
+    with pytest.raises(ValueError, match="with_scores: masked logits read as attention weights"):
+        _masked_then(lambda g, s: s, weights)
+
+
+def test_a_window_joined_with_unmasked_keys_counts_both():
+    """A softmax over a window of local keys concatenated with unmasked memory keys: each query sees the memory's T
+    keys too (the largest part's count), and is not refused."""
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q, k, m = (g.linear(h, hd, name) for name in ("W_q", "W_k", "W_m"))
+    local = g.keymask(g.contract(q, k, over=hd, name="local"), "masked", "window", count=4)
+    memory = g.contract(q, m, over=hd, name="memory")
+    probs = g.softmax(g.concat([local, memory], (), "joined", along="positions"), "probs", mask="none")
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (T, T)
+
+
+def test_a_concat_of_unrestricted_scores_has_no_pair_counts():
+    from tensor_engine.primitives.base import visible_keys
+    g = Graph(seq=T)
+    hd = g.dim("hd")
+    h = g.input("x", g.dim("feats"), encoding="dense")
+    q = g.linear(h, hd, "W_q")
+    parts = [g.contract(q, g.linear(h, hd, name), over=hd, name=name + "_s") for name in ("W_a", "W_b")]
+    assert visible_keys(g.concat(parts, (), "joined", along="positions")) is None
+
+
+def test_only_a_top_k_mask_states_its_selection_assumptions():
+    from tensor_engine.assumptions import BALANCED_EXPOSURE
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.keymask import SELECTION_FIXED
+    for mode in ("window", "blocks", "topk"):
+        _, ops = _keymask_graph(mode)
+        stated = of(ops["masked"]).stated(ops["masked"])
+        assert set(stated) == ({SELECTION_FIXED, BALANCED_EXPOSURE} if mode == "topk" else set()), mode
 
 
 def _window_graph(seq=T):
@@ -333,9 +657,10 @@ def _joined_window(join, seq=T):
 
 
 @pytest.mark.parametrize("builder", ["softmax", "sink_softmax"])
-@pytest.mark.parametrize("join", ["concat", "mul", "gain"])
+@pytest.mark.parametrize("join", ["mul", "gain"])
 def test_given_keys_do_not_stand_in_for_an_underived_restriction(join, builder):
-    # the rows also see the joined plain keys (concat), or the -inf logits take an unknown sign (mul, gain)
+    # the -inf logits take an unknown sign (a concat with plain keys counts both:
+    # `test_a_window_joined_with_unmasked_keys_counts_both`)
     g, _, joined = _joined_window(join)
     with pytest.raises(ValueError, match=f"the keys of joined are needed: {join} joined "):
         getattr(g, builder)(joined, "probs", mask="none", keys=g.seq)
@@ -404,7 +729,6 @@ def _attended(weights):
     (lambda s: s.g.act(s.window, "relu"), Mono()),                                   # phi(0) = 0
     (lambda s: s.g.stop_gradient(s.window), Mono()),                                 # the identity forward
     (lambda s: s.g.reshape(s.window, (s.heads,), "regrouped"), Mono()),              # moves feature entries only
-    (lambda s: s.g.mul(s.window, s.masked, "prod"), T),                              # -inf weights carry no zeros
     (lambda s: s.g.add(s.window, s.other, "sum"), T),                                # 0 + y is not 0
     (lambda s: s.g.offset(s.window, "o", value=1.0), T),                             # a shifted zero is not zero
     (lambda s: s.g.bias(s.window, "b"), T),
@@ -420,6 +744,12 @@ def test_zero_weights_pass_only_through_maps_keeping_zeros(weights, keys):
 def test_zero_weights_through_an_op_not_known_to_keep_or_move_them_are_underived(weights, op):
     with pytest.raises(ValueError, match=f"the keys of .* are needed: {re.escape(op)} does not keep zero weights at 0"):
         _attended(weights)
+
+
+def test_weights_carrying_masked_logits_are_refused():
+    """-inf weights carry no zeros: the pairs an attend sums over are not derivable."""
+    with pytest.raises(ValueError, match="prod: masked logits read as attention weights"):
+        _attended(lambda s: s.g.mul(s.window, s.masked, "prod"))
 
 
 def test_a_restriction_is_consumed_by_the_attend_that_sums_over_its_keys():
@@ -644,7 +974,9 @@ def test_concat_along_positions_runs_on_activations_and_on_keys():
     from tensor_engine.primitives.keymask import conformance_graph
     g = conformance_graph()
     ops = {op.output.name: op for op in g.ops}
-    assert ops["scores"].kind == "concat" and of(ops["scores"]).visible_keys(ops["scores"]).keys == Mono()
+    restriction = of(ops["scores"]).visible_keys(ops["scores"])
+    assert ops["scores"].kind == "concat" and (restriction.keys, restriction.queries, restriction.hidden) == (
+        Mono(), Mono(), MASKED)
     run = of(ops["scores"]).run
     a, b = torch.randn(2, 6, 6, 4), torch.randn(2, 6, 3, 4)            # pairwise: (batch, queries, keys, heads)
     assert run(ops["scores"], [a, b], None, None).shape == (2, 6, 9, 4)

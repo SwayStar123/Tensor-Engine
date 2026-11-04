@@ -11,38 +11,42 @@ import TensorEngine.Rules.Values
 
 namespace TensorEngine.Rules
 
-/-- One op's forward terms' max and its three channels' delta terms (`_delta_terms`), on its inputs' values.
+/-- One op's forward terms' max and its four channels' delta terms (`_delta_terms`), on its inputs' values.
     `strict`: fail when a rule records a violated `require_le` (solve records an issue and goes on; the soundness
     theorems are about strict runs). -/
 def nodeRun (strict : Bool) (op : OpInfo) (p : Option ParamScales) (ctx : Ctx) (vs : List ChangeVal) :
-    Option (Exp × List Exp × List Exp × List Exp) :=
+    Option (Exp × List Exp × List Exp × List Exp × List Exp) :=
   let xs := vs.map (·.1)
   match (forward op xs p ctx).run {}, (deltaChannels op xs (vs.map (·.2.1)) (vs.map (·.2.2.1))
-      (vs.map (·.2.2.2)) p ctx).run {} with
-  | .ok (fts, fe), .ok ((tS, tL, tP), de) =>
+      (vs.map (·.2.2.2.1)) (vs.map (·.2.2.2.2)) p ctx).run {} with
+  | .ok (fts, fe), .ok ((tS, tL, tP, tG), de) =>
     if !strict || (fe.requires.all (fun b => b.1.le b.2) && de.requires.all (fun b => b.1.le b.2)) then
-      (Exp.maxList fts).map fun f => (f, tS, tL, tP)
+      (Exp.maxList fts).map fun f => (f, tS, tL, tP, tG)
     else none
   | _, _ => none
 
+/-- A stream's new value (`_propagate`): its init-map (prop) candidates are the op's prop terms and the stream's prop
+    value in `prev` (the previous sweep) and `cur` (this sweep so far); its grown-map (prop_grown) candidates are the
+    op's prop_grown, shared and local terms and the two prop_grown values. -/
+def streamUpdate (tS tL tP tG : List Exp) (prev cur : Option StreamVal) : StreamVal :=
+  let chan (v : Option StreamVal) (c : StreamVal → Option Exp) : List Exp := (v.bind c).toList
+  (Exp.maxList (tP ++ chan prev (·.1) ++ chan cur (·.1)),
+    Exp.maxList (tG ++ tS ++ tL ++ chan prev (·.2) ++ chan cur (·.2)))
+
 /-- One op of `_propagate`, given the previous sweep's streams `S`: a non-stream op's change is each channel's
-    max; a stream op maxes all its terms, `S[stream]` and the stream's value so far into the stream's new value, and
-    its change is `S.get(stream, new value)` in the "prop" channel. -/
+    max; a stream op folds its terms into its stream's new value (`streamUpdate`), and its change is
+    `S.get(stream, new value)` in the two propagated channels (none in shared and local). -/
 def sweepOp (strict : Bool) (S : Streams) (st : List ChangeVal × Streams) (o : GOp) :
     Option (List ChangeVal × Streams) := do
   let (env, updated) := st
   let vs ← o.inputs.mapM (env[·]?)
-  let (f, tS, tL, tP) ← nodeRun strict o.op o.p o.ctx vs
+  let (f, tS, tL, tP, tG) ← nodeRun strict o.op o.p o.ctx vs
   match o.stream with
-  | none => pure (env ++ [(f, Exp.maxList tS, Exp.maxList tL, Exp.maxList tP)], updated)
+  | none => pure (env ++ [(f, Exp.maxList tS, Exp.maxList tL, Exp.maxList tP, Exp.maxList tG)], updated)
   | some s =>
-    let prev := ((S.find s).getD none).toList
-    let cur := ((updated.find s).getD none).toList
-    let u := Exp.maxList (tS ++ tL ++ tP ++ prev ++ cur)
-    let pv := match S.find s with
-      | some v => v
-      | none => u
-    pure (env ++ [(f, none, none, pv)], updated.set s u)
+    let u := streamUpdate tS tL tP tG (S.find s) (updated.find s)
+    let pv := (S.find s).getD u
+    pure (env ++ [(f, none, none, pv.1, pv.2)], updated.set s u)
 
 /-- `_propagate`: one sweep over the ops from the inputs' values, given the previous streams `S`; returns every
     tensor's value and the updated streams. -/

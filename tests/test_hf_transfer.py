@@ -1,7 +1,6 @@
 """experiments/hf_transfer.py: analysis on known landscapes, the schedule, and a toy end-to-end run of the CLI path."""
 from __future__ import annotations
 
-import concurrent.futures
 import dataclasses
 import itertools
 import json
@@ -16,7 +15,9 @@ import pytest
 import torch
 
 import experiments.hf_transfer as h
+import tensor_engine
 from tensor_engine import Undetermined
+from tests.experiment_helpers import InlinePool, bowl
 
 P = h.Protocol()
 TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_windows=8, val_images=10,
@@ -25,13 +26,6 @@ TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_
 MATCHED = dataclasses.replace(TOY, matched_policies=True)
 FOLLOWUP_P = h.Protocol(**h.FOLLOWUP)
 INF = math.inf
-
-
-def bowl(x0, curvature=0.1, seed_shift=0.0):
-    """Loss over the grid index k: a parabola with minimum at log2 lr = x0 (seed s shifts it by (s-2)*seed_shift)."""
-    def loss(k, s):
-        return 1 + curvature * (k * h.LOG2_STEP - x0 - (s - 2) * seed_shift) ** 2
-    return loss
 
 
 def play(landscape, centre=-18, p=P, seeds=h.SEEDS):
@@ -202,8 +196,8 @@ def test_transfer_claim_rule():
 
 
 def test_seed_spans_need_two_seeds():
-    assert h._span([0.25]) == "n/a" and h._span([]) == "n/a"
-    assert h._span([0.5, -0.25]) == "-0.25 .. 0.50"
+    assert h.span([0.25]) == "n/a" and h.span([]) == "n/a"
+    assert h.span([0.5, -0.25]) == "-0.25 .. 0.50"
 
 
 def test_vit_run_requires_the_cifar_folder(capsys):
@@ -567,15 +561,6 @@ def test_seed_controls_init_and_the_first_batch_and_nothing_else(model, monkeypa
     assert not all(torch.equal(x, y) for x, y in zip(firsts[0], firsts[2]))
 
 
-class InlinePool:
-    """Executor running jobs in this process, so a patched `train` reaches them."""
-
-    def submit(self, fn, *args):
-        future = concurrent.futures.Future()
-        future.set_result(fn(*args))
-        return future
-
-
 TOY_FOLLOWUP = dataclasses.replace(TOY, **{**h.FOLLOWUP, "widths": TOY.widths})
 
 
@@ -785,7 +770,7 @@ def test_tuned_row_carries_the_reason_when_its_best_point_is_not_a_bracketed_opt
     out = h.transfer_summary(runs, P, "W", h.sweep_fits(runs, P, "W"))
     assert out["tuned"]["sp"]["why"] == "edge" and out["tuned"]["engine"]["why"] is None
     assert out["tuned"]["mup"] is None                                    # not run: no row, so no reason
-    table = h._transfer_table(out)
+    table = h.transfer_table(out)
     assert any(line.startswith("| sp tuned | ") and "(edge)" in line.split("|")[2] for line in table)
     assert not any("engine tuned" in line and "(" in line for line in table)
 
@@ -926,9 +911,9 @@ def test_paired_differences_are_per_seed_with_a_count_and_need_the_same_seeds():
     default = h.transfer_summary(runs, P, "W", h.sweep_fits(runs, P, "W"))["claims"]
     assert default["Engine vs tuned SP"]["paired"]["positive"] == 3
     assert [default[n]["paired"] is None for n in h.CLAIMS] == [False, True, True]
-    assert [h._paired_line(n, c) for n, c in default.items()][1:] == [
+    assert [h.paired_line(n, c) for n, c in default.items()][1:] == [
         f"{n}: not paired (the two sides ran different seeds)" for n in list(h.CLAIMS)[1:]]
-    assert h._paired_line("x", out["claims"]["Engine vs muP transfer"]) == (
+    assert h.paired_line("x", out["claims"]["Engine vs muP transfer"]) == (
         "x: seed 1 +0.0100, seed 2 -0.0050, seed 3 +0.0300 (2 of 3 > 0)")
 
 
@@ -946,7 +931,7 @@ def test_signed_seed_shifts_are_negative_when_every_seed_moves_down_while_seed_r
     assert out["seed_shift"]["engine"]["values"] == pytest.approx([0.0] * 3)
     stats = h.arm_stats([7.0, 9.0], fits["sp"])
     assert stats["seed_ranges"] == pytest.approx([0.7, 0.5, 0.3])                      # unsigned: |shift| per seed
-    line = h._seed_shift_line("sp", out["seed_shift"]["sp"])
+    line = h.seed_shift_line("sp", out["seed_shift"]["sp"])
     assert line == "sp: -0.70, -0.50, -0.30 (min -0.70, max -0.30)"
 
 
@@ -1012,6 +997,57 @@ def test_code_version_records_head_and_whether_tracked_files_are_dirty(tmp_path)
     assert h.code_version.__wrapped__(tmp_path)["dirty"] is False
     (tmp_path / "a.txt").write_text("2")
     assert h.code_version.__wrapped__(tmp_path) == {"commit": head, "dirty": True}
+
+
+def test_tree_hash_follows_the_files_of_the_imported_tree_not_caches(tmp_path, monkeypatch):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "__init__.py").write_text("a = 1\n")
+    (tmp_path / "sub" / "rule.py").write_text("b = 2\n")
+    monkeypatch.setattr(tensor_engine, "__file__", str(tmp_path / "__init__.py"))
+    first = h.tree_hash.__wrapped__()
+    assert re.fullmatch("[0-9a-f]{64}", first) and first == h.tree_hash.__wrapped__()
+    (tmp_path / "__pycache__").mkdir()
+    (tmp_path / "__pycache__" / "x.pyc").write_bytes(b"cache")
+    assert h.tree_hash.__wrapped__() == first
+    (tmp_path / "sub" / "rule.py").write_text("b = 3\n")
+    changed = h.tree_hash.__wrapped__()
+    assert changed != first
+    (tmp_path / "sub" / "rule.py").rename(tmp_path / "sub" / "moved.py")                # a path counts, not only bytes
+    assert h.tree_hash.__wrapped__() not in (first, changed)
+
+
+def test_adamw_executability_check_names_every_unexecutable_rule_and_exempts_frozen_parameters():
+    def rule(lr=1.0, plain_step=True, gradient_coupled_l2=False):
+        return types.SimpleNamespace(lr=lr, plain_step=plain_step, gradient_coupled_l2=gradient_coupled_l2)
+    h.check_adamw_executable({"a": rule(), "frozen": rule(lr=None, plain_step=False, gradient_coupled_l2=True)})
+    rules = {"a": rule(), "b": rule(plain_step=False), "c": rule(gradient_coupled_l2=True)}
+    with pytest.raises(RuntimeError, match="cannot execute.*'b', 'c'"):
+        h.check_adamw_executable(rules)
+
+
+@pytest.mark.parametrize("shape, wide, role", [((8, 8), (16, 16), "hidden"), ((4, 8), (4, 16), "output"),
+                                               ((8, 4), (16, 4), "input"), ((8, 4), (8, 4), "input"),
+                                               ((8,), (16,), "vector")])
+def test_width_role_is_read_from_the_shape_ratios_under_doubling(shape, wide, role):
+    assert h.width_role("w", shape, wide) == role
+
+
+def test_width_role_refuses_a_ratio_other_than_one_or_two():
+    with pytest.raises(ValueError, match="w: unsupported width shape ratios \\[1.0, 3.0\\]"):
+        h.width_role("w", (4, 8), (4, 24))
+
+
+def test_loss_row_needs_no_clipped_field_and_carries_none_but_the_hf_row_does():
+    bare = {"val": 1.0, "test": 1.5}
+    runs = {("sp", 128, 2): {(0, s): dict(bare) for s in h.SEEDS}}
+    row = h.loss_row(runs, "sp", (128, 2), 0, h.SEEDS)
+    assert row["test"] == [1.5] * 3 and "clipped" not in row
+    with pytest.raises(KeyError, match="clipped_fraction"):
+        h.clipped_row(runs, "sp", (128, 2), 0, h.SEEDS)
+    runs = {("sp", 128, 2): {(0, s): {**bare, "clipped_fraction": 0.1 * s} for s in h.SEEDS}}
+    assert h.clipped_row(runs, "sp", (128, 2), 0, h.SEEDS)["clipped"] == pytest.approx([0.1, 0.2, 0.3])
+    assert h.tuned_row(runs, "sp", (128, 2), h.Fit([], 0, None, "x", []), h.SEEDS, h.clipped_row)["clipped"]
+    assert h.clipped_row(runs, "sp", (128, 2), None, h.SEEDS) is None
 
 
 def test_runs_recorded_before_the_code_field_still_load(tmp_path):

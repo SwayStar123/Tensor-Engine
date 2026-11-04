@@ -19,6 +19,7 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph, _is_interpolate_target, _is_pad_target,
                                     _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
                                     runtime_mask_reason, trace)
+from tensor_engine.primitives.keymask import keymask
 from tensor_engine.primitives.rope import rotary
 
 from tensor_engine.model_zoo.hdit import HDiT
@@ -2211,7 +2212,7 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     assert result.sigma == Mono.of(a=-1, b=-1)
     assert result.mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1))
 
-    optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")
+    optimizer = Chain(Kronecker(0.125, 0.375, rank="one"), "asymmetric")       # an explicit rank is not resolved
     rules = parameterize(derive(traced.graph), optimizer)
     model = Shared(8, 18)
     group = traced.param_groups(model, rules, {"a": 8, "b": 18}, 0.1, 1e-8, optimizer=optimizer,
@@ -2219,11 +2220,11 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     if view_first:
         assert traced.transposed == {"weight"}
         assert group["side"] == "out"
-        assert group["transform"] == Kronecker(0.375, 0.125)
+        assert group["transform"] == Kronecker(0.375, 0.125, rank="one")
     else:
         assert traced.transposed == set()
         assert group["side"] == "in"
-        assert group["transform"] == Kronecker(0.125, 0.375)
+        assert group["transform"] == Kronecker(0.125, 0.375, rank="one")
 
     for a, b in ((8, 18), (12, 30)):
         execution_model = Shared(a, b)
@@ -2561,7 +2562,7 @@ def test_shared_embedding_and_linear_preserve_owner_storage_orientation(embeddin
         recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"a": 12, "b": 24}))
 
-    optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")
+    optimizer = Chain(Kronecker(0.125, 0.375, rank="one"), "asymmetric")       # an explicit rank is not resolved
     rules = parameterize(derive(traced.graph), optimizer)
     group = traced.param_groups(model, rules, {"a": 12, "b": 24}, 0.1, 1e-8, optimizer=optimizer,
                                 base_betas=(0.9, 0.99))[0]
@@ -2569,11 +2570,11 @@ def test_shared_embedding_and_linear_preserve_owner_storage_orientation(embeddin
     if embedding_first:
         assert traced.transposed == {"weight"}
         assert group["side"] == "out"
-        assert group["transform"] == Kronecker(0.375, 0.125)
+        assert group["transform"] == Kronecker(0.375, 0.125, rank="one")
     else:
         assert traced.transposed == set()
         assert group["side"] == "in"
-        assert group["transform"] == Kronecker(0.125, 0.375)
+        assert group["transform"] == Kronecker(0.125, 0.375, rank="one")
 
 
 def test_parameter_selector_must_scale_structurally():
@@ -4041,6 +4042,109 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
         recorder = _Recorder(gm)
         recorder.run(*inputs)
         _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(config))
+
+
+ATTENDING_ROUTES = ["sdpa_none", "sdpa_causal", "sdpa_window", "mha_none", "mha_causal", "mha_window"]
+
+
+class AttendingRoute(nn.Module):
+    """Cross-attention of ``query`` positions over ``key`` memory positions through SDPA or nn.MultiheadAttention,
+    keeping the executed visibility (query, key) as a plain attribute for the test."""
+
+    def __init__(self, route, width, query, key, window=2):
+        super().__init__()
+        self.route, self.width = route, width
+        self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+        q, k = torch.arange(query)[:, None], torch.arange(key)[None, :]
+        self.visible = {"none": torch.ones(query, key, dtype=torch.bool), "causal": k <= q,
+                        "window": (k <= q) & (q - k < window)}[route.split("_")[1]]
+        self.register_buffer("mask", self.visible if route.startswith("sdpa") else ~self.visible)
+
+    def forward(self, query, memory):
+        if self.route == "sdpa_causal":
+            return F.scaled_dot_product_attention(query, memory, memory, is_causal=True)
+        if self.route == "sdpa_none":
+            return F.scaled_dot_product_attention(query, memory, memory)
+        if self.route == "sdpa_window":
+            return F.scaled_dot_product_attention(query, memory, memory, attn_mask=self.mask)
+        mask = None if self.route == "mha_none" else self.mask
+        return self.attn(query, memory, memory, attn_mask=mask, need_weights=False)[0]
+
+
+@pytest.mark.parametrize("route, growing_window", [(route, False) for route in ATTENDING_ROUTES]
+                         + [(route, True) for route in ATTENDING_ROUTES if route.endswith("window")])
+def test_traced_attention_records_the_queries_that_see_each_key(route, growing_window):
+    """contract / softmax / attend (and a window's keymask) record the queries that see a key: the scaling of the
+    executed visibility's largest column count, read here independently from each build's mask; it differs from the
+    keys a query sees (cross-attention over a longer memory; a window shows a key to at most w queries)."""
+    axes = {"width": (8, 16), "query": (6, 12), "key": (16, 32), **({"window": (2, 4)} if growing_window else {})}
+    base = {axis: sizes[0] for axis, sizes in axes.items()}
+
+    def largest_column(axis=None):
+        config = base if axis is None else {**base, axis: axes[axis][1]}
+        return int(AttendingRoute(route, **config).visible.sum(dim=0).max())
+
+    expected = Mono.from_dict({axis: Fraction(math.log(largest_column(axis) / largest_column())
+                                              / math.log(sizes[1] / sizes[0])).limit_denominator(16)
+                               for axis, sizes in axes.items()})
+    assert expected == {"none": Mono.of(query=1), "causal": Mono.of(query=1),
+                        "window": Mono.of(window=1) if growing_window else Mono()}[route.split("_")[1]]
+    example = lambda m: tuple(torch.randn(2, extent, m.width) for extent in m.visible.shape)  # noqa: E731
+    traced = trace(lambda **config: AttendingRoute(route, **config), example, widths=None, axes=axes,
+                   layouts={"query": "BTF", "memory": "BTF"})
+    kinds = ("contract", "softmax", "attend") + (("keymask",) if route.endswith("window") else ())
+    for kind in kinds:
+        assert next(op for op in traced.graph.ops if op.kind == kind).attrs["queries"] == expected, kind
+
+
+class WrittenCrossAttention(nn.Module):
+    """softmax(q k^T) with dropout on the probabilities, times v, written out over ``query`` positions attending a
+    ``key``-position memory."""
+
+    def __init__(self, width, query=6, key=16):
+        super().__init__()
+        self.width, self.query, self.key = width, query, key
+        self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
+        self.drop = nn.Dropout(0.1)
+
+    def forward(self, query, memory):
+        probs = self.drop(F.softmax(self.q(query) @ self.k(memory).transpose(-2, -1) / math.sqrt(self.width), dim=-1))
+        return probs @ self.v(memory)
+
+
+def test_a_scale_between_a_key_mask_and_its_softmax_keeps_the_masks_counts():
+    """q @ k^T -> a window of 2 -> * 0.5 -> F.softmax -> @ v over a growing sequence: the scale keeps the masked scores
+    masked, so the softmax and attend read the window's fixed counts, not the sequence's."""
+
+    class Scaled(nn.Module):
+        def __init__(self, width, length):
+            super().__init__()
+            self.length = length
+            self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
+
+        def forward(self, x):
+            scores = keymask(self.q(x) @ self.k(x).transpose(-1, -2), "window", count=2) * 0.5
+            return F.softmax(scores, dim=-1) @ self.v(x)
+
+    traced = trace(Scaled, lambda m: (torch.randn(2, m.length, m.q.in_features),), widths=None,
+                   axes={"width": (8, 16), "length": (4, 8)}, layouts={"x": "BTF"})
+    for kind in ("softmax", "attend"):
+        op = next(op for op in traced.graph.ops if op.kind == kind)
+        assert (op.attrs["keys"], op.attrs["queries"]) == (Mono(), Mono()), kind
+
+
+@pytest.mark.parametrize("grown", ["query", "key"])
+def test_written_cross_attention_records_the_traced_pair_counts(grown):
+    """Every query sees every key (the traced key extent), and the largest number of queries seeing a key is the
+    query extent; each is recorded on the contract, softmax and attend from the traced extents alone."""
+    axes = {"width": (8, 16), grown: (6, 12) if grown == "query" else (16, 32)}
+    example = lambda m: tuple(torch.randn(2, extent, m.width) for extent in (m.query, m.key))  # noqa: E731
+    traced = trace(lambda **config: WrittenCrossAttention(**config).train(), example, widths=None, axes=axes,
+                   layouts={"query": "BTF", "memory": "BTF"})
+    for kind in ("contract", "softmax", "attend"):
+        op = next(op for op in traced.graph.ops if op.kind == kind and "keys" in op.attrs)
+        assert (op.attrs["keys"], op.attrs["queries"]) == (Mono.of(key=1) if grown == "key" else Mono(),
+                                                           Mono.of(query=1) if grown == "query" else Mono()), kind
 
 
 def test_attention_masks_reject_missing_rules_precisely():

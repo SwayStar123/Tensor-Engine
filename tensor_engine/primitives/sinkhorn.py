@@ -1,15 +1,19 @@
 """Finite DeepSeek Sinkhorn ending in an epsilon-regularised column normalization."""
 from __future__ import annotations
 
-from .. import provenance, rules
+
+from .. import provenance, rulelang, rules
 from ..capture import Law
 from ..assumptions import Stated
-from ..claims import SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
+from ..claims import SINKHORN_EXECUTED
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from .base import Dependence, MixingBound, Primitive, RegimeRead
+from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
+from .base import Dependence, MixingBound, Primitive
+
+ROWS = Var("rows_size")
 
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
@@ -60,9 +64,12 @@ class Sinkhorn(Primitive):
     assumes = (BOUNDED_LOGITS,)
     built_gradient_order = None             # the bound does not determine the order at symmetric inputs
 
-    claims = ("SINKHORN_STEP_DERIVATIVE", "SINKHORN_EXECUTED")
-
     builders = ("sinkhorn",)
+
+    # backward, each normalisation sums g x over a row or column; from the second-to-last back the cotangent tends to
+    # one the diagonal scalings annihilate: those sums tend to zero, cancelling beyond independent terms,
+    # by a per-sweep factor no rule derives (not `BOUNDED_PARTIAL_SUMS`)
+    sums = "its backward normalisation sums (no gain from structure)"
 
     def capture_law(self, op, laws, scales):
         return Law.MEAN
@@ -127,26 +134,17 @@ class Sinkhorn(Primitive):
         return -composition_depth
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def declared_regime_reads(self, op):
-        return (RegimeRead(0, "input"),)
-
-    def forward(self, op, xs, p, ctx):
-        size = op.attrs["rows"].size
+    rule_set = rulelang.RuleSet(
+        "sinkhorn",
         # the iteration-uniform executed entry bound, valid for every eps >= 0
-        return rules._present(SINKHORN_EXECUTED, size=size)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        dx = dxs[0]
-        if dx is None:
-            return []
-        rules._bounded(ctx, op, dx, "input change")
+        forward=Do(Regime(0, "input"), present("SINKHORN_EXECUTED", size=ROWS)),
         # each step subtracts the relative change's weighted mean (claims.SINKHORN_STEP_DERIVATIVE): ~ v/n; for eps > 0
         # the constant is 4^iters-type (iters fixed): relative change at most doubles per step, entries Theta(1/n)
-        return SINKHORN_STEP_DERIVATIVE.exponent(v=dx, size=op.attrs["rows"].size)
-
-    def backward(self, op, xs, g, p, factor, a):
+        delta=If(Absent(DX), NOTHING,
+                 Do(Require(DX, BOUNDED_CHANGE), claim("SINKHORN_STEP_DERIVATIVE", v=DX, size=ROWS))),
         # the adjoint of the change map: the same bound
-        return SINKHORN_STEP_DERIVATIVE.exponent(v=g, size=op.attrs["rows"].size)
+        backward=(claim("SINKHORN_STEP_DERIVATIVE", v=G, size=ROWS),))
+    claims = rule_set.claims()
 
     def fixed_sums(self, op):
         # the final column step makes the sums over the row axis s / (s + eps): exactly one only for eps = 0

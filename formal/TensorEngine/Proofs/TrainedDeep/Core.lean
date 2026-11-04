@@ -1,8 +1,10 @@
 /- The engine's values bound every tensor and channel change of the trained pre-norm stack, given the gains (`Gs`), a
    bound S of the stream's change that controls everything read from it (`StreamCtrl`) and a bound of the base-point
    stream. Both alphas share this: alpha = 1 supplies S from the pointwise coherent Gronwall bound, alpha = 1/2 from the
-   expected one under the depth-sum hypothesis. `valsOf own` is the evaluator's output with the blocks' own (shared,
-   local) change scale `own` (`PreNorm.vals = valsOf one`, `PreNorm.valsHalf = valsOf (depth (-1/2))`). -/
+   expected one under the depth-sum hypothesis. `valsOf own sp` is the evaluator's output with the blocks' own (shared,
+   local, grown-map) change scale `own` and the stream's init-map change scale `sp` (`PreNorm.vals = valsOf one
+   (depth (-1/2))`, `PreNorm.valsHalf = valsOf (depth (-1/2)) one`); the stream's whole change is read through the
+   grown maps, so its prop quantity is zero and every `sp` is met. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
@@ -23,14 +25,16 @@ namespace TensorEngine.Rules.TrainedDeep
 
 open TensorEngine.Rules Exp
 
-/-- The evaluator's output for the stack, with the blocks' own change scale `own`. -/
-def valsOf (own : Exp) : List ChangeVal :=
-  [(one, none, none, none), (one, some one, none, none), (one, none, none, some one), (one, none, none, some one),
-   (one, some own, none, some one), (one, some own, none, some one), (one, some own, some own, some one),
-   (one, none, none, some one), (one, none, none, some one), (PreNorm.width (-1/2), some one, none, some one)]
+/-- The evaluator's output for the stack, with the blocks' own change scale `own` and the stream's prop scale `sp`. -/
+def valsOf (own sp : Exp) : List ChangeVal :=
+  [(one, none, none, none, none), (one, some one, none, none, none), (one, none, none, some sp, some one),
+   (one, none, none, some sp, some one), (one, some own, none, some one, some own),
+   (one, some own, none, some one, some own), (one, some own, some own, some one, some own),
+   (one, none, none, some sp, some one), (one, none, none, some sp, some one),
+   (PreNorm.width (-1/2), some one, none, some one, some one)]
 
-theorem vals_eq : PreNorm.vals = valsOf one := rfl
-theorem valsHalf_eq : PreNorm.valsHalf = valsOf (PreNorm.depth (-1/2)) := rfl
+theorem vals_eq : PreNorm.vals = valsOf one (PreNorm.depth (-1/2)) := rfl
+theorem valsHalf_eq : PreNorm.valsHalf = valsOf (PreNorm.depth (-1/2)) one := rfl
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 variable {d0 n m d3 : ℝ → ℕ}
@@ -53,8 +57,12 @@ theorem demb_one (N : ℝ) (ω : Ω N) : M.demb N ω 1 = fun _ => 0 := by
 theorem demb_two (N : ℝ) (ω : Ω N) : M.demb N ω 2 = fun _ => 0 := by
   funext i; simp [demb, chgAt, linChg, linear_zero_vec]
 
+theorem demb_three (N : ℝ) (ω : Ω N) : M.demb N ω 3 = fun _ => 0 := by
+  funext i; simp [demb, chgAt, linChg, linear_zero_vec]
+
 theorem du_zero (N : ℝ) (ω : Ω N) (l : ℕ) : M.du N ω l 0 = fun _ => 0 := normChg_ne _ _ _ (by decide)
 theorem du_one (N : ℝ) (ω : Ω N) (l : ℕ) : M.du N ω l 1 = fun _ => 0 := normChg_ne _ _ _ (by decide)
+theorem du_two (N : ℝ) (ω : Ω N) (l : ℕ) : M.du N ω l 2 = fun _ => 0 := normChg_ne _ _ _ (by decide)
 
 theorem da_one (N : ℝ) (ω : Ω N) (l : ℕ) : M.da N ω l 1 = fun _ => 0 := by
   funext i
@@ -68,6 +76,7 @@ theorem dh_one (N : ℝ) (ω : Ω N) (l : ℕ) : M.dh N ω l 1 = fun _ => 0 :=
 
 theorem df_zero (L : ℕ) (N : ℝ) (ω : Ω N) : M.df L N ω 0 = fun _ => 0 := normChg_ne _ _ _ (by decide)
 theorem df_one (L : ℕ) (N : ℝ) (ω : Ω N) : M.df L N ω 1 = fun _ => 0 := normChg_ne _ _ _ (by decide)
+theorem df_two (L : ℕ) (N : ℝ) (ω : Ω N) : M.df L N ω 2 = fun _ => 0 := normChg_ne _ _ _ (by decide)
 
 theorem dy_one (L : ℕ) (N : ℝ) (ω : Ω N) : M.dy L N ω 1 = fun _ => 0 := by
   funext i
@@ -118,7 +127,7 @@ theorem core_bounds (hr : ∀ a, 0 ≤ r a) (H : PNBase M Lb E A r mu kexp)
     (G : Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO) (huS : uS = 2 * val A r own) (huS0 : uS ≤ 0)
     (hS : UB S 0) (hX : UB Xs 0) (hSc : StreamCtrl M E Lb S)
     (hXc : ∀ N : ℝ, 1 ≤ N → ∀ l ≤ Lb N, EQT E (fun N ω => M.xs N ω l) N ≤ Xs N) :
-    ∀ i (hi : i < (valsOf own).length), ChangeR A r (M.q E Lb i) (valsOf own)[i] := by
+    ∀ sp i (hi : i < (valsOf own sp).length), ChangeR A r (M.q E Lb i) (valsOf own sp)[i] := by
   obtain ⟨Cx0, hCx0⟩ := H.hX
   set Cx := max Cx0 0
   have hCx : ∀ N ω, ms (d0 N) (M.X0 N ω) ≤ Cx := fun N ω => (hCx0 N ω).trans (le_max_left _ _)
@@ -138,23 +147,39 @@ theorem core_bounds (hr : ∀ a, 0 ≤ r a) (H : PNBase M Lb E A r mu kexp)
     refine upper_of_bound (B := fun N => c N * S N) ?_ fun N hN => avgT_le_of E Lb Y N _ (Lpos N) fun l hl =>
       hSc N hN l hl.le (k N) (fun ω => Y N ω l) (c N) (hc0 N) (h N hN l hl)
     rw [v0]; exact ub_prod hc hS hc0 hS0 (by norm_num)
+  -- and with an exponent of `own` (the grown parts' gains)
+  have ctrlOwn : ∀ (k : ℝ → ℕ) (Y : ∀ N, Ω N → ℕ → Fin (k N) → ℝ) (c : ℝ → ℝ), UB c uS → (∀ N, 0 ≤ c N) →
+      (∀ N : ℝ, 1 ≤ N → ∀ l < Lb N, ∀ ω ∈ E N, ms (k N) (Y N ω l) ≤ c N * ms (n N) (M.ss N ω l)) →
+      Upper A r (avgT E Lb Y) own := by
+    intro k Y c hc hc0 h
+    refine upper_of_bound (B := fun N => c N * S N) ?_ fun N hN => avgT_le_of E Lb Y N _ (Lpos N) fun l hl =>
+      hSc N hN l hl.le (k N) (fun ω => Y N ω l) (c N) (hc0 N) (h N hN l hl)
+    rw [← huS]; exact ub_prod hc hS hc0 hS0 (by norm_num)
+  -- a quantity that vanishes on E meets any exponent
+  have zeroAvg : ∀ (k : ℝ → ℕ) (Y : ∀ N, Ω N → ℕ → Fin (k N) → ℝ) (e : Exp),
+      (∀ N (ω : Ω N) l, Y N ω l = fun _ => 0) → Upper A r (avgT E Lb Y) e := fun k Y e h =>
+    ⟨0, fun N _ => by rw [avgT_zero E Lb Y (fun N ω l _ => h N ω l) N, zero_mul]⟩
   have ubc : ∀ c : ℝ, 0 ≤ c → UB (fun _ => c) (2 * val A r one) := fun c _ => by rw [v0]; exact UB.const c (by norm_num)
   have hown : UB sA (2 * val A r own) := huS ▸ G.uA.2.1
-  have hcA : UB (fun N => 3 * (gA N + tA N) * (4 / M.eps)) 0 := by
-    have h := UB.const_mul (3 * (4 / M.eps)) (by positivity) (UB.add G.uA.1 (G.uA.2.2.mono huS0))
-    exact h.of_le fun N _ => le_of_eq (by ring)
-  intro i hi
-  have hlen : (valsOf own).length = 10 := rfl
+  have hcA : UB (fun N => 3 * gA N * (4 / M.eps)) 0 :=
+    (UB.const_mul (3 * (4 / M.eps)) (by positivity) G.uA.1).of_le fun N _ => le_of_eq (by ring)
+  have hcAt : UB (fun N => 3 * tA N * (4 / M.eps)) uS :=
+    (UB.const_mul (3 * (4 / M.eps)) (by positivity) G.uA.2.2).of_le fun N _ => le_of_eq (by ring)
+  have ncA : ∀ N, 0 ≤ 3 * gA N * (4 / M.eps) := fun N => by have := (G.nA N).1; positivity
+  have ncAt : ∀ N, 0 ≤ 3 * tA N * (4 / M.eps) := fun N => by have := (G.nA N).2.2; positivity
+  intro sp i hi
+  have hlen : (valsOf own sp).length = 10 := rfl
   rw [hlen] at hi
   match i, hi with
   | 0, _ =>
-    show ChangeR A r (M.q E Lb 0) (one, none, none, none)
+    show ChangeR A r (M.q E Lb 0) (one, none, none, none, none)
     refine ⟨upper_of_bound (ubc Cx hCxn) fun N _ => EQT_le E M.X0 N Cx hCxn fun ω _ => hCx N ω,
-      fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+      fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩
   | 1, _ =>
-    show ChangeR A r (M.q E Lb 1) (one, some one, none, none)
+    show ChangeR A r (M.q E Lb 1) (one, some one, none, none, none)
     refine ⟨?_, ?_, fun N _ => EQT_zero E (fun N ω => M.demb N ω 1) (fun N ω => M.demb_one N ω) N,
-      fun N _ => EQT_zero E (fun N ω => M.demb N ω 2) (fun N ω => M.demb_two N ω) N⟩
+      fun N _ => EQT_zero E (fun N ω => M.demb N ω 2) (fun N ω => M.demb_two N ω) N,
+      fun N _ => EQT_zero E (fun N ω => M.demb N ω 3) (fun N ω => M.demb_three N ω) N⟩
     · refine upper_of_bound (B := fun N => gE N * Cx) ?_ fun N _ => EQT_le E M.emb N _
         (mul_nonneg (G.nE N).1 hCxn) fun ω hω => ((G.ge N ω hω).g0 _).trans
           (mul_le_mul_of_nonneg_left (hCx N ω) (G.nE N).1)
@@ -169,45 +194,46 @@ theorem core_bounds (hr : ∀ a, 0 ≤ r a) (H : PNBase M Lb E A r mu kexp)
         simp only [ms_zero', mul_zero, add_zero] at h
         exact h.trans (by have := mul_le_mul_of_nonneg_left (hCx N ω) g.ns; linarith)
   | 2, _ =>
-    show ChangeR A r (M.q E Lb 2) (one, none, none, some one)
+    show ChangeR A r (M.q E Lb 2) (one, none, none, some sp, some one)
     refine ⟨upper_of_bound (B := Xs) (ub_one hX) fun N hN =>
         avgT_le_of E Lb M.xs N _ (Lpos N) fun l hl => hXc N hN l hl.le,
-      fun _ _ => rfl, fun _ _ => rfl, ?_⟩
+      fun _ _ => rfl, fun _ _ => rfl, ⟨0, fun N _ => by show (0 : ℝ) ≤ 0 * _; simp⟩, ?_⟩
     exact ctrl n M.ss (fun _ => 1) (UB.const 1 le_rfl) (fun _ => zero_le_one) fun N _ l _ ω _ => by rw [one_mul]
   | 3, _ =>
-    show ChangeR A r (M.q E Lb 3) (one, none, none, some one)
+    show ChangeR A r (M.q E Lb 3) (one, none, none, some sp, some one)
     refine ⟨upper_of_bound (ubc 1 zero_le_one) fun N _ => avgT_le E Lb M.u N 1 zero_le_one (Lpos N) fun l hl ω hω =>
         (blk N ω hω l hl).1,
       fun N _ => avgT_zero E Lb (fun N ω l => M.du N ω l 0) (fun N ω l _ => M.du_zero N ω l) N,
-      fun N _ => avgT_zero E Lb (fun N ω l => M.du N ω l 1) (fun N ω l _ => M.du_one N ω l) N, ?_⟩
-    exact ctrl n (fun N ω l => M.du N ω l 2) (fun _ => 4 / M.eps) (UB.const _ le_rfl) (fun _ => c4)
+      fun N _ => avgT_zero E Lb (fun N ω l => M.du N ω l 1) (fun N ω l _ => M.du_one N ω l) N,
+      zeroAvg n (fun N ω l => M.du N ω l 2) sp M.du_two, ?_⟩
+    exact ctrl n (fun N ω l => M.du N ω l 3) (fun _ => 4 / M.eps) (UB.const _ le_rfl) (fun _ => c4)
       fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.1
   | 4, _ =>
-    show ChangeR A r (M.q E Lb 4) (one, some own, none, some one)
+    show ChangeR A r (M.q E Lb 4) (one, some own, none, some one, some own)
     refine ⟨upper_of_bound (B := gA) (ub_one G.uA.1) fun N _ =>
         avgT_le E Lb M.a N _ (G.nA N).1 (Lpos N) fun l hl ω hω => (blk N ω hω l hl).2.1, ?_,
-      fun N _ => avgT_zero E Lb (fun N ω l => M.da N ω l 1) (fun N ω l _ => M.da_one N ω l) N, ?_⟩
+      fun N _ => avgT_zero E Lb (fun N ω l => M.da N ω l 1) (fun N ω l _ => M.da_one N ω l) N, ?_, ?_⟩
     · exact upper_of_bound (B := fun N => 3 * sA N) (UB.const_mul 3 (by norm_num) hown) fun N _ =>
         avgT_le E Lb (fun N ω l => M.da N ω l 0) N (3 * sA N) (by have := (G.nA N).2.1; positivity) (Lpos N) fun l hl ω hω =>
           (blk N ω hω l hl).2.2.2.2.2.2.2.1
-    · exact ctrl m (fun N ω l => M.da N ω l 2) (fun N => 3 * (gA N + tA N) * (4 / M.eps))
-        hcA
-        (fun N => by have := (G.nA N).1; have := (G.nA N).2.2; positivity)
-        fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.1
+    · exact ctrl m (fun N ω l => M.da N ω l 2) (fun N => 3 * gA N * (4 / M.eps)) hcA ncA
+        fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.1.1
+    · exact ctrlOwn m (fun N ω l => M.da N ω l 3) (fun N => 3 * tA N * (4 / M.eps)) hcAt ncAt
+        fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.1.2
   | 5, _ =>
-    show ChangeR A r (M.q E Lb 5) (one, some own, none, some one)
+    show ChangeR A r (M.q E Lb 5) (one, some own, none, some one, some own)
     refine ⟨upper_of_bound (B := gA) (ub_one G.uA.1) fun N _ =>
         avgT_le E Lb M.h N _ (G.nA N).1 (Lpos N) fun l hl ω hω => (blk N ω hω l hl).2.2.1, ?_,
-      fun N _ => avgT_zero E Lb (fun N ω l => M.dh N ω l 1) (fun N ω l _ => M.dh_one N ω l) N, ?_⟩
+      fun N _ => avgT_zero E Lb (fun N ω l => M.dh N ω l 1) (fun N ω l _ => M.dh_one N ω l) N, ?_, ?_⟩
     · exact upper_of_bound (B := fun N => 3 * sA N) (UB.const_mul 3 (by norm_num) hown) fun N _ =>
         avgT_le E Lb (fun N ω l => M.dh N ω l 0) N (3 * sA N) (by have := (G.nA N).2.1; positivity) (Lpos N) fun l hl ω hω =>
           (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.2.1
-    · exact ctrl m (fun N ω l => M.dh N ω l 2) (fun N => 3 * (gA N + tA N) * (4 / M.eps))
-        hcA
-        (fun N => by have := (G.nA N).1; have := (G.nA N).2.2; positivity)
-        fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.2.2.2.1
+    · exact ctrl m (fun N ω l => M.dh N ω l 2) (fun N => 3 * gA N * (4 / M.eps)) hcA ncA
+        fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.2.2.2.1.1
+    · exact ctrlOwn m (fun N ω l => M.dh N ω l 3) (fun N => 3 * tA N * (4 / M.eps)) hcAt ncAt
+        fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.2.2.2.1.2
   | 6, _ =>
-    show ChangeR A r (M.q E Lb 6) (one, some own, some own, some one)
+    show ChangeR A r (M.q E Lb 6) (one, some own, some own, some one, some own)
     have hU0 : UB (fun N => blkU0 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)) (2 * val A r own) := by
       rw [← huS]
       have a := ub_prod (w := uS) G.uB.2.1 G.uA.1 (fun N => (G.nB N).2.1) (fun N _ => (G.nA N).1) (by linarith)
@@ -224,6 +250,9 @@ theorem core_bounds (hr : ∀ a, 0 ≤ r a) (H : PNBase M Lb E A r mu kexp)
       unfold blkU0; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
     have nU1 : ∀ N, 0 ≤ blkU1 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N) := fun N => by
       unfold blkU1; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
+    have hAt : UB (fun N => gA N + tA N) 0 := UB.add G.uA.1 (G.uA.2.2.mono huS0)
+    have nAt : ∀ N : ℝ, 1 ≤ N → 0 ≤ gA N + tA N := fun N _ => add_nonneg (G.nA N).1 (G.nA N).2.2
+    have c0 : (0 : ℝ) ≤ 3 * 3 * (4 / M.eps) := by positivity
     refine ⟨upper_of_bound (B := fun N => gB N * gA N) (by
           rw [v0]; exact ub_prod G.uB.1 G.uA.1 (fun N => (G.nB N).1) (fun N _ => (G.nA N).1) (by norm_num))
         fun N _ => avgT_le E Lb M.b N _ (mul_nonneg (G.nB N).1 (G.nA N).1) (Lpos N) fun l hl ω hω =>
@@ -231,46 +260,55 @@ theorem core_bounds (hr : ∀ a, 0 ≤ r a) (H : PNBase M Lb E A r mu kexp)
       upper_of_bound hU0 fun N _ => avgT_le E Lb (fun N ω l => M.db N ω l 0) N _ (nU0 N) (Lpos N) fun l hl ω hω =>
           (M.db_bounds heps (G.gb N ω hω l hl)).1,
       upper_of_bound hU1 fun N _ => avgT_le E Lb (fun N ω l => M.db N ω l 1) N _ (nU1 N) (Lpos N) fun l hl ω hω =>
-          (M.db_bounds heps (G.gb N ω hω l hl)).2.1, ?_⟩
-    have hcG : UB (fun N => blkG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)) 0 := by
-      have a := ub_prod (w := 0) (UB.add G.uB.1 (G.uB.2.2.mono huS0)) (UB.add G.uA.1 (G.uA.2.2.mono huS0))
-        (fun N => add_nonneg (G.nB N).1 (G.nB N).2.2) (fun N _ => add_nonneg (G.nA N).1 (G.nA N).2.2)
-        (by norm_num)
-      have c0 : (0 : ℝ) ≤ 3 * 3 * (4 / M.eps) := by positivity
-      refine (UB.const_mul (3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
-      unfold blkG; exact le_of_eq (by ring)
-    have nG : ∀ N, 0 ≤ blkG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N) := fun N => by
-      unfold blkG; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
-    exact ctrl n (fun N ω l => M.db N ω l 2) (fun N => blkG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N))
-      hcG nG fun N _ l hl ω hω => (M.db_bounds heps (G.gb N ω hω l hl)).2.2
+          (M.db_bounds heps (G.gb N ω hω l hl)).2.1, ?_, ?_⟩
+    · have hcGP : UB (fun N => blkGP M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)) 0 := by
+        have a := ub_prod (w := 0) G.uB.1 hAt (fun N => (G.nB N).1) nAt (by norm_num)
+        refine (UB.const_mul (3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
+        unfold blkGP; exact le_of_eq (by ring)
+      have nGP : ∀ N, 0 ≤ blkGP M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N) := fun N => by
+        unfold blkGP; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
+      exact ctrl n (fun N ω l => M.db N ω l 2) (fun N => blkGP M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N))
+        hcGP nGP fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    · have hcGG : UB (fun N => blkGG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)) uS := by
+        have a := ub_prod (w := uS) G.uB.2.2 hAt (fun N => (G.nB N).2.2) nAt (by linarith)
+        refine (UB.const_mul (3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
+        unfold blkGG; exact le_of_eq (by ring)
+      have nGG : ∀ N, 0 ≤ blkGG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N) := fun N => by
+        unfold blkGG; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
+      exact ctrlOwn n (fun N ω l => M.db N ω l 3) (fun N => blkGG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N))
+        hcGG nGG fun N _ l hl ω hω => (blk N ω hω l hl).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   | 7, _ =>
-    show ChangeR A r (M.q E Lb 7) (one, none, none, some one)
+    show ChangeR A r (M.q E Lb 7) (one, none, none, some sp, some one)
     refine ⟨upper_of_bound (B := Xs) (ub_one hX) fun N hN => hXc N hN (Lb N) le_rfl,
-      fun _ _ => rfl, fun _ _ => rfl, ?_⟩
+      fun _ _ => rfl, fun _ _ => rfl, ⟨0, fun N _ => by show (0 : ℝ) ≤ 0 * _; simp⟩, ?_⟩
     refine upper_of_bound (B := S) (ub_one hS) fun N hN => ?_
     have := hSc N hN (Lb N) le_rfl (n N) (fun ω => M.ss N ω (Lb N)) 1 zero_le_one (fun ω _ => by rw [one_mul])
     rw [one_mul] at this; exact this
   | 8, _ =>
-    show ChangeR A r (M.q E Lb 8) (one, none, none, some one)
+    show ChangeR A r (M.q E Lb 8) (one, none, none, some sp, some one)
     refine ⟨upper_of_bound (ubc 1 zero_le_one) fun N _ => EQT_le E (fun N ω => M.f (Lb N) N ω) N 1 zero_le_one fun ω _ =>
         ms_rmsnorm_le _ _ heps.le _,
       fun N _ => EQT_zero E (fun N ω => M.df (Lb N) N ω 0) (fun N ω => M.df_zero (Lb N) N ω) N,
-      fun N _ => EQT_zero E (fun N ω => M.df (Lb N) N ω 1) (fun N ω => M.df_one (Lb N) N ω) N, ?_⟩
+      fun N _ => EQT_zero E (fun N ω => M.df (Lb N) N ω 1) (fun N ω => M.df_one (Lb N) N ω) N,
+      ⟨0, fun N _ => by
+        show EQT E (fun N ω => M.df (Lb N) N ω 2) N ≤ _
+        rw [EQT_zero E (fun N ω => M.df (Lb N) N ω 2) (fun N ω => M.df_two (Lb N) N ω) N, zero_mul]⟩,
+      ?_⟩
     refine upper_of_bound (B := fun N => 4 / M.eps * S N) (ub_one (UB.const_mul _ c4 hS)) fun N hN => ?_
-    refine hSc N hN (Lb N) le_rfl (n N) (fun ω => M.df (Lb N) N ω 2) _ c4 fun ω _ => ?_
-    have e : M.df (Lb N) N ω 2 = fun i => Ops.rmsnorm M.eps (fun j => M.xs N ω (Lb N) j + M.ss N ω (Lb N) j) i
+    refine hSc N hN (Lb N) le_rfl (n N) (fun ω => M.df (Lb N) N ω 3) _ c4 fun ω _ => ?_
+    have e : M.df (Lb N) N ω 3 = fun i => Ops.rmsnorm M.eps (fun j => M.xs N ω (Lb N) j + M.ss N ω (Lb N) j) i
         - Ops.rmsnorm M.eps (M.xs N ω (Lb N)) i := by
-      funext i; simp [PNNet.df, normChg, inProp]
+      funext i; simp [PNNet.df, normChg, inGrown]
     rw [e]; exact ms_rmsnorm_change _ _ heps _ _
   | 9, _ =>
-    show ChangeR A r (M.q E Lb 9) (PreNorm.width (-1/2), some one, none, some one)
-    have hdf2 : ∀ N ω, ms (n N) (M.df (Lb N) N ω 2) ≤ 4 / M.eps * ms (n N) (M.ss N ω (Lb N)) := fun N ω => by
-      have e : M.df (Lb N) N ω 2 = fun i => Ops.rmsnorm M.eps (fun j => M.xs N ω (Lb N) j + M.ss N ω (Lb N) j) i
+    show ChangeR A r (M.q E Lb 9) (PreNorm.width (-1/2), some one, none, some one, some one)
+    have hdf3 : ∀ N ω, ms (n N) (M.df (Lb N) N ω 3) ≤ 4 / M.eps * ms (n N) (M.ss N ω (Lb N)) := fun N ω => by
+      have e : M.df (Lb N) N ω 3 = fun i => Ops.rmsnorm M.eps (fun j => M.xs N ω (Lb N) j + M.ss N ω (Lb N) j) i
           - Ops.rmsnorm M.eps (M.xs N ω (Lb N)) i := by
-        funext i; simp [PNNet.df, normChg, inProp]
+        funext i; simp [PNNet.df, normChg, inGrown]
       rw [e]; exact ms_rmsnorm_change _ _ heps _ _
     have hf1 : ∀ N ω, ms (n N) (M.f (Lb N) N ω) ≤ 1 := fun N ω => ms_rmsnorm_le _ _ heps.le _
-    refine ⟨?_, ?_, fun N _ => EQT_zero E (fun N ω => M.dy (Lb N) N ω 1) (fun N ω => M.dy_one (Lb N) N ω) N, ?_⟩
+    refine ⟨?_, ?_, fun N _ => EQT_zero E (fun N ω => M.dy (Lb N) N ω 1) (fun N ω => M.dy_one (Lb N) N ω) N, ?_, ?_⟩
     · -- the readout's forward at the base point: independence of its rows from the final norm's output
       have vw0 : 0 ≤ val A r (PreNorm.width 1) := val_nonneg_single hr "width"
       have hv : 2 * val A r (PreNorm.width (-1/2)) = -1 * val A r (PreNorm.width 1) := by
@@ -331,22 +369,35 @@ theorem core_bounds (hr : ∀ a, 0 ≤ r a) (H : PNBase M Lb E A r mu kexp)
       have := mul_le_mul_of_nonneg_left (hf1 N ω) g.ns
       show ms (d3 N) (M.dy (Lb N) N ω 0) ≤ 3 * sO N
       exact h.trans (by linarith)
-    · have hcO : UB (fun N => 3 * (gO N + tO N) * (4 / M.eps)) 0 := by
-        have h := UB.const_mul (3 * (4 / M.eps)) (by positivity) (UB.add G.uO.1 G.uO.2.2)
-        exact h.of_le fun N _ => le_of_eq (by ring)
-      refine upper_of_bound (B := fun N => 3 * (gO N + tO N) * (4 / M.eps) * S N)
-        (ub_one (ub_prod (w := 0) hcO hS (fun N => by have := (G.nO N).1; have := (G.nO N).2.2; positivity) hS0
-          (by norm_num))) fun N hN => ?_
-      refine hSc N hN (Lb N) le_rfl (d3 N) (fun ω => M.dy (Lb N) N ω 2) _
-        (by have := (G.nO N).1; have := (G.nO N).2.2; positivity) fun ω hω => ?_
+    · -- the init part on the final norm's change
+      have hcO : UB (fun N => 3 * gO N * (4 / M.eps)) 0 :=
+        (UB.const_mul (3 * (4 / M.eps)) (by positivity) G.uO.1).of_le fun N _ => le_of_eq (by ring)
+      have ncO : ∀ N, 0 ≤ 3 * gO N * (4 / M.eps) := fun N => by have := (G.nO N).1; positivity
+      refine upper_of_bound (B := fun N => 3 * gO N * (4 / M.eps) * S N)
+        (ub_one (ub_prod (w := 0) hcO hS ncO hS0 (by norm_num))) fun N hN => ?_
+      refine hSc N hN (Lb N) le_rfl (d3 N) (fun ω => M.dy (Lb N) N ω 2) _ (ncO N) fun ω hω => ?_
       have g := G.go N ω hω
-      have h := (ms_linChg_le _ _ _ _ (M.f (Lb N) N ω) (M.df (Lb N) N ω) _ _ _ g.g0 g.gs g.gt).2.2
-      have e1 := mul_le_mul_of_nonneg_left (hdf2 N ω) g.n0
-      have e2 := mul_le_mul_of_nonneg_left (hdf2 N ω) g.nt
+      have h := (ms_linChg_le _ _ _ _ (M.f (Lb N) N ω) (M.df (Lb N) N ω) _ _ _ g.g0 g.gs g.gt).2.2.1
+      simp only [M.df_two (Lb N) N ω, ms_zero', mul_zero, zero_add] at h
+      have e1 := mul_le_mul_of_nonneg_left (hdf3 N ω) g.n0
       show ms (d3 N) (M.dy (Lb N) N ω 2) ≤ _
       calc _ ≤ _ := h
-        _ ≤ 3 * (gO N * (4 / M.eps * ms (n N) (M.ss N ω (Lb N))))
-            + 3 * (tO N * (4 / M.eps * ms (n N) (M.ss N ω (Lb N)))) := by linarith
+        _ ≤ 3 * (gO N * (4 / M.eps * ms (n N) (M.ss N ω (Lb N)))) := by linarith
+        _ = _ := by ring
+    · -- the grown part on the final norm's change
+      have hcO : UB (fun N => 3 * tO N * (4 / M.eps)) 0 :=
+        (UB.const_mul (3 * (4 / M.eps)) (by positivity) G.uO.2.2).of_le fun N _ => le_of_eq (by ring)
+      have ncO : ∀ N, 0 ≤ 3 * tO N * (4 / M.eps) := fun N => by have := (G.nO N).2.2; positivity
+      refine upper_of_bound (B := fun N => 3 * tO N * (4 / M.eps) * S N)
+        (ub_one (ub_prod (w := 0) hcO hS ncO hS0 (by norm_num))) fun N hN => ?_
+      refine hSc N hN (Lb N) le_rfl (d3 N) (fun ω => M.dy (Lb N) N ω 3) _ (ncO N) fun ω hω => ?_
+      have g := G.go N ω hω
+      have h := (ms_linChg_le _ _ _ _ (M.f (Lb N) N ω) (M.df (Lb N) N ω) _ _ _ g.g0 g.gs g.gt).2.2.2
+      simp only [M.df_two (Lb N) N ω, ms_zero', mul_zero, zero_add] at h
+      have e1 := mul_le_mul_of_nonneg_left (hdf3 N ω) g.nt
+      show ms (d3 N) (M.dy (Lb N) N ω 3) ≤ _
+      calc _ ≤ _ := h
+        _ ≤ 3 * (tO N * (4 / M.eps * ms (n N) (M.ss N ω (Lb N)))) := by linarith
         _ = _ := by ring
   | n + 10, h => exact absurd h (by omega)
 end Core

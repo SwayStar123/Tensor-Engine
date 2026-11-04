@@ -17,7 +17,8 @@ from tensor_engine.parametric import (
 )
 from tensor_engine._parametric_affine import WorkBudgetExceeded
 from tensor_engine.parametric_explore import explore
-from tensor_engine.parametric_verify import certificate_primal, region_implies_nonnegative, verify_atlas
+from tensor_engine.parametric_verify import (_relative_interior, certificate_primal, region_implies_nonnegative,
+                                             verify_atlas)
 from tensor_engine.exponents import Envelope, Mono, mono_min
 
 
@@ -677,3 +678,12 @@ def test_explore_caches_identical_feasibility_queries(monkeypatch):
     atlas = explore(family)
     assert sorted(evaluate(certificate_primal(certificate)[0], (2, 1))
                   for certificate in atlas.regions if _contains(certificate.region, (2, 1))) == [Fraction(1)]
+
+
+def test_a_region_on_a_boundary_ray_of_the_cone_has_a_representative_point():
+    """{x <= 0, y >= x, y >= 0} meets the nonnegative cone only on the ray x = 0: that equality comes from the cone,
+    not the region, and the representative point lies on the ray (it is not asked to make x < 0)."""
+    F = Fraction
+    region = ParameterRegion(nonnegative=((F(0), (F(-1), F(0))), (F(0), (F(-1), F(1))), (F(0), (F(0), F(1)))))
+    point = _relative_interior(region, 2)
+    assert point is not None and point[0] == 0 and point[1] > 0

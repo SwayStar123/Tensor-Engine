@@ -1,5 +1,7 @@
 """The Tensor Programs limit calculator (`tensor_engine.tp`): its machinery against explicit finite
 computations, its limit against finite-width training, and its verdicts on the engine's exponents."""
+import copy
+import functools
 import inspect
 import math
 from fractions import Fraction
@@ -9,12 +11,18 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.calculus import Chain, Orthogonal
+from tensor_engine.damping import damping
+from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.linear_filter import Filter
+from tensor_engine.newton_schulz import newton_schulz_polynomial
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import orthogonalise
-from tensor_engine.tp import BASE_EPS
-from tensor_engine.tp.compare import compare
+from tensor_engine.tp import BASE_EPS, finite
+from tensor_engine.tp.compare import compare, width_exp
 from tensor_engine.tp.limits import ORTHOGONAL
+from tensor_engine.tp.nulltest import Resolution
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.gaussian import GaussianMatrix
 from tensor_engine.tp.program import LimitModel
@@ -24,7 +32,10 @@ from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_s
                                       take_unreached)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from .tp_models import attention_graph, executor_features, mlp_zero_readout, unit
+from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, flat_failures, limit_vs_finite, linear_cubic,
+                        log_slope, participation, record_muon)
+from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
+                        mlp_unequal_sides, mlp_zero_readout, unit)
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
@@ -236,7 +247,8 @@ def test_damped_muon_per_member_is_orthogonalise_at_true_scale():
     gap = Fraction(1, 2)
     eps = Scalar(2000.0, sum_power(1, zero_mean=False) / 2 + gap)
     hyper = _damped_hyper(eps)
-    m = SimpleNamespace(members=members, key="w", base_in=float(cols), base_out=1.0, resolution=None, along=None)
+    m = SimpleNamespace(members=members, key="w", base_in=float(cols), base_out=1.0, resolution=None, along=None,
+                        grow_in=1, grow_out=1)
     updates = ORTHOGONAL.per_member(m, hyper, ds, xs, coefs, Fraction(0), Fraction(0), None, None, frozenset(), frozenset(),
                                      None)
 
@@ -503,10 +515,11 @@ def test_logits_at_init_are_a_fluctuation():
     assert abs(mean - c ** 2) < 4 * sem + 0.02 * c ** 2
 
 
-def _verdicts(graph, opt, base, base_depth=None, tokens=TOKENS, targets=TARGETS, steps=2, lr=0.02):
+def _verdicts(graph, opt, base, base_depth=None, tokens=TOKENS, targets=TARGETS, steps=2, lr=0.02, virtual=64,
+              seed=0):
     d = derive_for(graph, opt, init_independent_of=("depth",))
     return compare(graph, d, parameterize(d, opt), opt, base, tokens, targets, steps, base_depth=base_depth,
-                   base_lr=lr, virtual=64, sample=256)
+                   base_lr=lr, virtual=virtual, sample=256, seed=seed)
 
 
 def _bad(rows):
@@ -516,12 +529,6 @@ def _bad(rows):
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
 def test_engine_agrees_with_the_limit_on_mlps(opt):
     assert [str(r) for r in _bad(_verdicts(mlp(depth=3, act="tanh"), opt, MLP_BASE))] == []
-
-
-def test_muon_updates_are_finite_rank_in_the_limit():
-    """Engine (flat, rank ~ n): hidden update entries n^-1/2. TP (rank B*P): n^-1, same action on inputs."""
-    bad = _bad(_verdicts(mlp(depth=2), MUON, MLP_BASE))
-    assert {(r.quantity, r.name, r.engine, r.tp) for r in bad} == {("update", "W_h1", Fraction(-1, 2), Fraction(-1))}
 
 
 def test_zero_init_readout_learns_features_from_step_two():
@@ -552,25 +559,55 @@ def _tf_data():
     return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)
 
 
-def test_tied_head_logits_are_order_one_at_init():
+@functools.cache
+def _tied_damping():
+    return damping(derive_for(deep_transformer(tied=True), ADAM, init_independent_of=("depth",)), ADAM, 1)
+
+
+def _null_statistics(monkeypatch) -> dict:
+    """Spy on the limit's null tests: per tested sum name, |T| / z of each entry (`nulltest.Resolution.resolved`; z
+    read off a copy, so the run's own epoch spending is untouched)."""
+    stats = {}
+    resolved = Resolution.resolved
+
+    def spy_resolved(self, name, total, second, terms):
+        z = copy.copy(self).level(total.numel())
+        stats.setdefault(name, []).append(total.abs() / second.sqrt() / z)
+        return resolved(self, name, total, second, terms)
+
+    monkeypatch.setattr(Resolution, "resolved", spy_resolved)
+    return stats
+
+
+def test_tied_head_logits_are_order_one_at_init(monkeypatch):
     """The transposed embedding acts on a stream holding its own column: a coherent sum, derived from the graph
     (provenance.init_coherence, claims.LINEAR_INIT_COHERENT), so the engine's O(1) init logits agree with the limit
-    (before round 2 the engine said n^-1/2, the CLT reading). k_norm's first update is damped: its init-scale gradient
-    is below the training scale its eps tracks, as the engine predicts (`onset.orders`)."""
+    (before round 2 the engine said n^-1/2, the CLT reading). The qk-norm gains' init gradient has an r^0 per-head Stein
+    term through ln_f (findings 2026-10-25); the limit keeps it only in the entries its null test resolves
+    (`Tape._split_null`), and a gain's update row has the r^0 order when any of them is. At virtual 128 (256 heads)
+    the entries' |T| / z spans 0.51-1.79 over seeds 0-7 (all rows agree at each); the mean over the 8 entries of a
+    gain's stronger layer is 1.13-1.44 (seed 0: 1.32 k_norm, 1.30 q_norm), so detection needs no lucky entry: asserted
+    as that mean >= 1. `compare` checks the steady update order only: the engine's damped first step (`damping`,
+    r^-1/2 for both gains) contradicts the limit, asserted here and pinned by test_damping's
+    `test_tied_qk_norm_damping_pins_the_init_reading_defect`."""
+    stats = _null_statistics(monkeypatch)
     tokens, targets = _tf_data()
-    bad = _bad(_verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1))
-    assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in bad} == {
-        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 2")}
+    rows = _verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1, virtual=128)
+    assert _bad(rows) == []
+    damped = _tied_damping()
+    for gain in ("q_norm", "k_norm"):
+        layers = [t for name, ts in stats.items() if name.rsplit("__", 1)[0] == gain for t in ts]
+        assert len(layers) == 2 and max(float(t.mean()) for t in layers) >= 1, (gain, layers)
+        (row,) = [r for r in rows if (r.quantity, r.name, r.step) == ("update", gain, 1)]
+        assert row.tp == row.engine == 0 and width_exp(damped.update(gain, 1).value) == Fraction(-1, 2), (row, damped)
 
 
 def test_unit_scaled_tied_head_is_stable():
     """With unit logits required, the coherent sum gives the head multiplier 1/n (the CLT reading gave n^-1/2 and the
-    logits grew like n^1/2)."""
+    logits grew like n^1/2). Virtual 128 for the qk-norm gains' Stein term (test above); one seed."""
     tokens, targets = _tf_data()
-    bad = _bad(_verdicts(unit(lambda: deep_transformer(tied=True), "unembed")(), ADAM, TF_BASE, {"stream": 2}, tokens,
-                         targets, steps=1))
-    assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in bad} == {
-        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 2")}
+    assert _bad(_verdicts(unit(lambda: deep_transformer(tied=True), "unembed")(), ADAM, TF_BASE, {"stream": 2}, tokens,
+                          targets, steps=1, virtual=128)) == []
 
 
 def test_shared_qk_scores_are_order_one_at_init():
@@ -586,14 +623,97 @@ def test_shared_qk_scores_are_order_one_at_init():
         ("grad", 0, "TP smaller; engine's order from step 1")}
 
 
-def test_muon_rank_one_regime_matches_the_limit():
-    """At fixed batch x positions the orthogonalised update has finite rank: Muon with R fixed agrees everywhere;
-    the default (R >= every fan) differs only in the hidden update entries."""
-    from tensor_engine import Mono
-    from tensor_engine.calculus import Chain, Orthogonal
-    assert _bad(_verdicts(mlp(depth=2), Chain(Orthogonal(rank=Mono()), "muon"), MLP_BASE)) == []
-    bad = _bad(_verdicts(mlp(depth=2), MUON, MLP_BASE))
-    assert {(r.quantity, r.name, r.engine, r.tp) for r in bad} == {("update", "W_h1", Fraction(-1, 2), Fraction(-1))}
+@pytest.mark.parametrize("rank", ["full", Mono(), "one"], ids=["full", "fixed", "one"])
+def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
+    """At a fixed batch (B P = 4 outer products per step) the hidden matrix orthogonalises its whole momentum history,
+    t B P terms (its algebraic rank bound), at every width. Each option's counted rank min(R, fan_in, fan_out) is fixed
+    except "full"'s n for the hidden matrix: there `Structure.FLAT` fails (`flat_failures`: the finite gradient's
+    participation does not grow with r), and the hidden update's entry row disagrees at both steps (engine n^-1/2,
+    limit n^-1, the rank-one entry)."""
+    from tensor_engine.exponents import ONE
+    opt = MUON if rank == "full" else Chain(Orthogonal(rank=rank), "muon")
+    record = record_muon(monkeypatch)
+    graph = mlp(depth=2)
+    bad = _bad(_verdicts(graph, opt, MLP_BASE))
+    assert assert_muon_spectra(record, 2)[1] == set()
+    hidden = [c for c in record.calls if c.kind == "grown"]
+    assert hidden and all(c.terms == c.step * TOKENS.numel() for c in hidden)
+    d = derive_for(graph, opt, init_independent_of=("depth",))
+    rules = parameterize(d, opt)
+    for r in (8, 32):
+        for seed in range(3):
+            finite.finite_trace(graph, d, rules, opt, MLP_BASE, {"width": float(r)}, TOKENS, TARGETS, 2, base_lr=0.02,
+                                seed=seed)
+    assert set(flat_failures(record, graph, opt)) == ({("W_h1", 1), ("W_h1", 2)} if rank == "full" else set())
+    geometry = param_geometry(graph)
+    expected = set()
+    for name in ("W_in", "W_h1", "W_out"):
+        transform = opt.transform_for(graph.params[name], geometry[name])
+        counted = transform.counted(geometry[name].read_fan_in, geometry[name].fan_out)
+        if counted != ONE:      # the limit's update entry is the rank-one one, 1/sqrt(fan_in fan_out) = n^-1
+            expected |= {("update", name, step, Fraction(-1) + (counted / 2).get("width"), Fraction(-1))
+                         for step in (1, 2)}
+    assert {(r.quantity, r.name, r.step, r.engine, r.tp) for r in bad} == expected
+    assert expected == ({("update", "W_h1", step, Fraction(-1, 2), Fraction(-1)) for step in (1, 2)}
+                        if rank == "full" else set())
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_participation_slope_reads_the_flat_null(seed):
+    """`flat_failures`' statistic on flat spectra at its MLP operating shapes (n = 16 r at r = 8, 32): an n x n
+    Gaussian (participation ~ n/2, exponent 1), a rank-8 product (t B P at step 2) and an 8 x n Gaussian (exponent 0)
+    each read their exponent within 0.1, far inside the 1/2 the check allows."""
+    gen = torch.Generator().manual_seed(seed)
+    nulls = [(1, lambda n: torch.randn(n, n, generator=gen)),
+             (0, lambda n: torch.randn(n, 8, generator=gen) @ torch.randn(8, n, generator=gen)),
+             (0, lambda n: torch.randn(8, n, generator=gen))]
+    for exponent, draw in nulls:
+        slope = log_slope([participation(draw(16 * 8))], [participation(draw(16 * 32))], (8, 32))
+        assert abs(slope - exponent) < 0.1, (exponent, slope)
+
+
+def test_momentum_history_breaks_the_per_direction_polar_premise_from_step_two(monkeypatch):
+    """Every first-step Muon gradient of the MLP's limit is polar (`spectrum_status`); from step 2 the momentum history
+    over the same batch adds directions below a^-K (findings 2026-10-25), so `orthogonal_saturated_branch`'s
+    per-direction premise fails for the hidden (grown) and the one-growing-side (explicit) matrices. Pinned."""
+    record = record_muon(monkeypatch)
+    graph = mlp(depth=2)
+    d = derive_for(graph, MUON, init_independent_of=("depth",))
+    LimitModel(graph, d, parameterize(d, MUON), MUON, MLP_BASE, base_lr=0.02, virtual=64, sample=256).train(
+        TOKENS, TARGETS, 2)
+    assert assert_muon_spectra(record, 2) == {1: set(), 2: {"grown", "explicit"}}
+
+
+def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit():
+    """The linear branch is refused where the input law is a frame (one-hot tokens cap the gradient's rank). On a
+    derived diffuse law it derives, but the limit's finite-rank update is polar, so its lr, larger by r^1/2, makes
+    the next layer's input grow like r^1/2 at the first step."""
+    linear = Chain(Orthogonal(branch="linear"), "muon")
+    with pytest.raises(DerivationError, match="'W_h1'.*needs a derived diffuse input law, the graph gives frame"):
+        derive_for(mlp(depth=2), linear)
+    graph = dense_tanh_mlp()
+    d = derive_for(graph, linear, init_independent_of=("depth",))
+    x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0))
+    rows = compare(graph, d, parameterize(d, linear), linear, MLP_BASE, torch.zeros(4, 1, dtype=torch.long), TARGETS,
+                   2, base_lr=0.02, virtual=64, sample=256, inputs={"x": x})
+    assert [r.verdict for r in _bad(rows)] == ["LIMIT SATURATES: step 1: act h1 (layer 0): input grows like r^1/2"]
+
+
+def test_newton_schulz_core_runs_both_branches_of_a_flat_spectrum():
+    """The limit's core iteration (`newton_schulz_core`, the TP code path) maps a flat rank-r spectrum's values r^-1/2
+    by the shipped quintic: polar at r << a^(2K) (dense flat cores), and, since it acts per singular direction, a^K
+    r^-1/2 (1 + c / r) for a direction of normalised value r^-1/2 up to r = 1e9 (a probe beside a bulk direction)."""
+    for r in (16, 256, 1024):
+        eye = torch.eye(r, dtype=torch.float64)
+        out = newton_schulz_core(eye, eye, eye)
+        assert torch.allclose(out, eye * newton_schulz_polynomial(r ** -0.5), atol=1e-12)
+        assert LO <= out[0, 0].item() <= HI
+    eye = torch.eye(2, dtype=torch.float64)
+    for r in (1e7, 1e8, 1e9):
+        s = r ** -0.5
+        out = newton_schulz_core(torch.diag(torch.tensor([s, math.sqrt(1 - s * s)], dtype=torch.float64)), eye, eye)
+        assert out[0, 0].item() == pytest.approx(newton_schulz_polynomial(s), rel=1e-12)
+        assert out[0, 0].item() / (GAIN * s) - 1 == pytest.approx(linear_cubic() / r, rel=10 * GAIN ** 2 / r)
 
 
 def test_standard_parameterization_blows_up():
@@ -638,24 +758,222 @@ def test_tied_head_through_a_projection_is_clt_at_init():
     assert logits.quantity == "forward*" and logits.tp == Fraction(-1, 2)      # from `Trace.fluctuations`
 
 
-def test_dropout_noise_orders_agree_with_the_engine():
-    """The fresh-mask noise of every tensor after training (two forward passes with independent masks, `compare(noise=True)`)
-    has the engine's order (`Derivation.noise`): Theta(1) for the hidden tensors, n^-1/2 at the muP logits. The logits'
-    limit moment is exactly zero (the new mask is independent of everything the readout has seen); the sample of
-    particles gives it a residue that shrinks like N^-1/2 (the difference of two sampled sums with the same mean)."""
+def _dropout_case(seed: int):
     from tensor_engine.model_zoo.models import dropout_mlp
     g = dropout_mlp(p=0.2)
     d = derive_for(g, ADAM)
-    x = torch.randn(4, 1, 8)
-    rows = compare(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 4}, torch.zeros(4, 1, dtype=torch.long),
-                   torch.randint(0, 4, (4, 1)), 2, base_lr=0.02, virtual=64, sample=256, noise=True, robust=True,
-                   inputs={"x": x})
+    gen = torch.Generator().manual_seed(seed)
+    x = torch.randn(4, 1, 8, generator=gen)
+    return (g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 4}, torch.zeros(4, 1, dtype=torch.long),
+            torch.randint(0, 4, (4, 1), generator=gen), 2), {"x": x}
+
+
+def _dropout_compare(robust: int, seed: int = 0):
+    case, inputs = _dropout_case(seed)
+    return compare(*case, base_lr=0.02, virtual=64, sample=256, noise=True, robust=robust, inputs=inputs, seed=seed)
+
+
+def test_dropout_noise_orders_agree_with_the_engine():
+    """The fresh-mask noise of every tensor after training (two forward passes with independent masks,
+    `compare(noise=True)`) has the engine's order (`Derivation.noise`): Theta(1) for the hidden tensors, n^-1/2 at the
+    muP logits. The logits' limit moment is exactly zero (the new mask is independent of everything the readout has
+    seen); the sample of particles gives it a residue that shrinks like N^-1/2 (the difference of two sampled sums with
+    the same mean; its RMS over 12 seeds is 0.076, 0.041, 0.022 at 16, 64, 256 particles per unit), read here as an
+    order-0 term."""
+    rows = _dropout_compare(0)
     noise = {r.name: r for r in rows if r.quantity == "noise"}
     assert {n for n, r in noise.items() if r.verdict == "agree"} == {"drop0", "W_h1", "h1", "drop1"}
-    # (the residue is ~0.04-0.05 of an O(1) tensor; the 4x-fewer-particles detector, threshold 1.4 on a ratio that is 2 +- 1,
-    # misses it in about a quarter of the seeds, so the claim is its size, not the label)
-    assert noise["W_out"].engine == Fraction(-1, 2) and noise["W_out"].coef < 0.1
+    assert noise["W_out"].engine == Fraction(-1, 2) and noise["W_out"].tp == 0 and noise["W_out"].coef < 0.1
     assert [r for r in rows if r.quantity != "noise" and r.verdict != "agree"] == []     # mean field: no change differs
+
+
+@pytest.mark.slow
+def test_the_particle_noise_test_fires_on_the_dropout_residue():
+    """`compare(robust=16)` (16 full-count and 32 quarter-count replica seeds) on the logits' known residue (above),
+    the only row read larger than the engine's order, so its family is that row (threshold t_15 at ALPHA). Measured on
+    held-out draws (inputs and seeds 200-259): called in 56 of 60 (mean t -3.94, sd 1.16). The bound is the count a
+    detector of that power falls below with probability at most 0.01; one at the null's boundary (level ALPHA) reaches
+    it with probability below 1e-6. A called row keeps its "TP LARGER" verdict after the prefix."""
+    from scipy.stats import binom
+    from tensor_engine.tp.nulltest import ALPHA
+    draws, power = 16, 56 / 60
+    bound = int(binom.ppf(0.01, draws, power))
+    assert binom.sf(bound - 1, draws, ALPHA) < 1e-6, bound
+    calls = 0
+    for seed in range(draws):
+        rows = _dropout_compare(16, seed)
+        assert not [str(r) for r in rows if r.verdict.startswith(("noise", "unresolved")) and r.name != "W_out"], seed
+        (summary,) = [r for r in rows if r.name == "particle noise"]
+        assert summary.tested == summary.family == 1, (seed, summary.note)
+        (logits,) = [r for r in rows if (r.quantity, r.name) == ("noise", "W_out")]
+        assert logits.t is not None and logits.verdict.endswith("TP LARGER"), (seed, logits.verdict)
+        calls += logits.verdict.startswith("noise")
+    assert calls >= bound, (calls, bound)
+
+
+@pytest.mark.slow
+def test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row():
+    """`nulltest.particle_dominated` at the shipped threshold of a one-row family (ALPHA, 16 full-count and 32
+    quarter-count seeds, `FEWER` = 4: the dropout run's, above) at the null's boundary (theta = w / N) on the shipped
+    path at the dropout test's operating point (64 particles per unit, a 256-coordinate sample). The row is the
+    logits' fresh-mask noise (`limit_rows`' mask-drawing limit, its RMS coefficient as `lead_over_layers`) plus a fixed
+    limit term: per entry, term + residue, the residue symmetric about zero (two masks swap), so E q = theta + w / N
+    + u / N^2 with the shipped cross term, O(1 / N^2) term and law. theta = w / N by Richardson on held-out seeds, the
+    term along a fixed random direction. Measured on held-out seeds and inputs: 6 of 120. The bound is the
+    binomial(60, ALPHA) count exceeded with probability at most 0.01 (the false-failure probability at the nominal
+    level). It catches only a level several times nominal: a true level of 0.15 passes with probability 0.30."""
+    from scipy.stats import binom
+    from tensor_engine.tp.compare import FEWER, FEWER_SEEDS, by_tensor
+    from tensor_engine.tp.nulltest import ALPHA, particle_dominated
+    case, inputs = _dropout_case(0)
+    graph, d, rules, opt, base, tokens, targets, steps = case
+    seeds, trials, held = 16, 60, 320
+    n, m = seeds * trials, FEWER_SEEDS * seeds * trials
+
+    def residues(seeds, fewer: int) -> torch.Tensor:
+        out = []
+        for seed in seeds:
+            limit = LimitModel(graph, d, rules, opt, base, None, None, base_lr=0.02, virtual=64 // fewer,
+                               sample=256 // fewer, seed=seed)
+            limit.train(tokens, targets, steps, inputs)
+            (layer,) = by_tensor(limit.noise(tokens, inputs, step=steps))["W_out"]
+            out.append(layer.terms[0].coef.double().flatten())
+        return torch.stack(out)
+    full, fewer = residues(range(n), 1), residues(range(n, n + m), FEWER)
+    held_full = residues(range(n + m, n + m + held), 1)
+    held_fewer = residues(range(n + m + held, n + m + 2 * held), FEWER)
+    w = (FEWER ** 2 * held_full.square().mean() - held_fewer.square().mean()) / (FEWER ** 2 - FEWER)
+    assert w > 0, w
+    term = torch.randn(full.shape[1], generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    term *= (w / term.square().mean()).sqrt()
+
+    def coefficients(residue: torch.Tensor) -> list:
+        return (term + residue).square().mean(dim=1).sqrt().tolist()
+    k = FEWER_SEEDS * seeds
+    calls = sum(particle_dominated(coefficients(full[i * seeds:(i + 1) * seeds]),
+                                   coefficients(fewer[i * k:(i + 1) * k]), FEWER, 1) for i in range(trials))
+    bound = int(binom.isf(0.01, trials, ALPHA))
+    assert calls <= bound, (calls, bound)
+
+
+@pytest.mark.slow
+def test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms():
+    """A false-alarm smoke check, not a calibration: at the recorded operating point (`propagation_cases.tp_rows`: LoRA
+    under SGD, 128 particles per unit, a 512-coordinate sample, 16 full-count seeds as `tools/propagation_prereg.py`)
+    the adapters' changes are real terms whose law is random over seeds (A x's kept CLT fluctuation, `tp.program`),
+    which the old single-pair 1.4x cutoff called noise. They agree with the engine, so `compare` does not test them;
+    here every row with an order is a family (`particle_noise`), each row at the one-row threshold, stricter than
+    the family's. They lie far inside the null (theta >> w / N), so no run of disjoint seeds calls any row noise; the
+    level at the null's boundary is measured on a dropout row (above)."""
+    from tensor_engine import Assumptions
+    from experiments.tp_engine_check import LR, data
+    from tensor_engine.tp.compare import FEWER_SEEDS, limit_rows, particle_noise
+    from tensor_engine.tp.nulltest import particle_threshold
+    from tests import propagation_cases as P
+    case = {c.name: c for c in P.CASES}["lora"]
+    g, opt = case.build(), P.OPTIMIZERS["sgd"]
+    d = P.derive_for(g, opt, Assumptions(**case.assumptions), init_independent_of=("depth",))
+    tokens, targets = data(g, case.base)
+    limit = (g, d, parameterize(d, opt), opt, case.base, case.base_depth, None)
+    seeds = 16
+    threshold = particle_threshold(seeds, FEWER_SEEDS * seeds, 1)
+
+    def run(seed: int, fewer: int) -> list:
+        return limit_rows(*limit, tokens=tokens, targets=targets, steps=3, inputs=None, noise=False, base_lr=LR["sgd"],
+                          virtual=128 // fewer, sample=512 // fewer, seed=seed)[2]
+    for seed in range(3):
+        own = run(seed, 1)
+        noise = particle_noise(own, run, seed, seeds, {row[:3] for row in own if row[3] is not None})
+        assert len(noise.t) >= 50, len(noise.t)          # not vacuous: the family covers the run's rows
+        assert not [(k, t) for k, t in noise.t.items() if t < -threshold], seed
+
+
+def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger_order(monkeypatch):
+    """Constructed replicas: a real term (seed spread 1%), a residue (mean square ~ 1 / N), rows a full-count replica
+    leads at a larger order (against an engine order below it: "TP LARGER" stays visible; above it: "unresolved"), a row
+    only a fewer-particle replica leads higher (its verdict unchanged, untested), a row one replica lacks (untested),
+    one both (unresolved and untested: the summary counts it once) and an exactly-zero row (outside the family). The
+    family, the Bonferroni count, is the seven rows given, partitioned by the summary's counts; a row outside it is
+    neither tested nor untested, but a full-count replica's larger order still leaves it unresolved."""
+    from tensor_engine.tp import compare as C
+    from tensor_engine.tp.compare import FEWER_SEEDS, PARTICLE_DOMINATED, particle_noise, replica_seed, verdicts
+    from tensor_engine.tp.nulltest import particle_dominated, particle_threshold
+    families = []
+    monkeypatch.setattr(C, "particle_dominated", lambda *a: families.append(a[3]) or particle_dominated(*a))
+    seeds, half = 4, Fraction(1, 2)
+    full_seed, fewer_seed = replica_seed(0, 2), replica_seed(0, seeds + 1)
+    seen = []
+
+    def rows(seed: int, fewer: int) -> list:
+        seen.append((seed, fewer))
+        jitter = torch.Generator().manual_seed(seed % 2 ** 62)
+        spread = (1 + 0.01 * torch.randn(2, generator=jitter, dtype=torch.float64)).tolist()
+        return [("delta", "real", 1, Fraction(0), spread[0]),
+                ("delta", "residue", 1, Fraction(0), spread[1] * fewer ** 0.5),
+                ("delta", "above", 1, half if seed == full_seed else Fraction(0), 1.0),
+                ("delta", "below", 1, half if seed == full_seed else Fraction(0), 1.0),
+                ("delta", "fewer", 1, half if seed == fewer_seed else Fraction(0), 1.0),
+                ("delta", "zero", 1, None, 0.0),
+                ("delta", "outside", 1, half if seed == full_seed else Fraction(0), 1.0),
+                *([] if seed == fewer_seed else [
+                    ("delta", "lacking", 1, Fraction(0), 1.0),
+                    ("delta", "both", 1, half if seed == full_seed else Fraction(0), 1.0)])]
+    own = rows(0, 1)
+    family = {("delta", name, 1) for name in ("real", "residue", "above", "below", "fewer", "lacking", "both")}
+    noise = particle_noise(own, rows, 0, seeds, family)
+    assert seen[1:] == [(replica_seed(0, k), 1 if k <= seeds else C.FEWER)
+                        for k in range(1, (1 + FEWER_SEEDS) * seeds + 1)]
+    assert noise.family == 7 and families == [7, 7]        # the t test ran on the real term and the residue only
+    assert noise.flagged == {("delta", "residue", 1)}
+    assert noise.t.keys() == {("delta", "real", 1), ("delta", "residue", 1)}
+    assert noise.larger == {("delta", name, 1): half for name in ("above", "below", "both", "outside")}
+    assert noise.untested.keys() == {("delta", "fewer", 1), ("delta", "lacking", 1), ("delta", "both", 1)}
+    summary = noise.summary()
+    assert (summary.tested, summary.family) == (2, 7)
+    assert summary.note.startswith("1 of 2 rows tested are noise (family: the 7 rows larger than the engine's order; "
+                                   f"4 full-count and 8 1/4-count seeds, called at t < -"
+                                   f"{particle_threshold(seeds, 8, 7):.3g}); 4 unresolved; 2 otherwise untested")
+    engine = {("delta", name): Fraction(0)
+              for name in ("real", "residue", "above", "fewer", "zero", "lacking", "both", "outside")}
+    judged = {r.name: r for r in verdicts(own, {**engine, ("delta", "below"): Fraction(1)}, noise)}
+    assert judged["real"].verdict == "agree" and not judged["real"].note and judged["real"].t > 0
+    assert judged["residue"].verdict == f"noise ({PARTICLE_DOMINATED}): agree" and judged["residue"].t < 0
+    assert judged["above"].verdict == "TP LARGER: seeds disagree on the order (r^0 here, r^1/2 at a full-count replica)"
+    assert judged["below"].verdict.startswith("unresolved: seeds disagree on the order")
+    assert judged["fewer"].verdict == "agree" and judged["fewer"].note == (
+        "particle-noise test: untested, a fewer-particle replica leads at a larger order")
+    assert judged["lacking"].verdict == "agree" and judged["lacking"].note.endswith("a replica lacks the row")
+    assert judged["both"].verdict.startswith("TP LARGER") and judged["both"].note.endswith("a replica lacks the row")
+    assert judged["outside"].verdict.startswith("TP LARGER: seeds disagree") and not judged["outside"].note
+    with pytest.raises(ValueError, match="without an order"):
+        particle_noise(own, rows, 0, seeds, {("delta", "zero", 1)})
+
+
+def test_compare_refuses_a_replica_seed_count_that_is_not_one(monkeypatch):
+    """``robust`` counts replica seeds: True, 1 or a negative count is refused before any run."""
+    monkeypatch.setattr("tensor_engine.tp.compare.limit_rows", lambda *a, **k: pytest.fail("ran"))
+    for robust in (True, False, 1, -2, 2.0):
+        with pytest.raises(ValueError, match="replica seeds"):
+            compare(None, None, None, None, {}, None, None, robust=robust)
+
+
+def test_particle_dominated_has_its_level_at_the_null_boundary():
+    """The t test itself (not the operating point): at the boundary of the null (theta = w / N: mean squares
+    theta + w / N and theta + 4 w / N at N and N / 4) with Gaussian seed spread, 4 full-count and 8 quarter-count
+    seeds, it calls the term particle error at its nominal rate where the full-count side's spread dominates (Welch's
+    degrees of freedom are then its 3, the conservative count), at most at it where the other side adds its spread, and
+    it calls a residue (theta = 0) so."""
+    from tensor_engine.tp.nulltest import particle_dominated
+    gen = torch.Generator().manual_seed(0)
+    trials, level = 4000, 0.2
+    se = 4 * (level * (1 - level) / trials) ** 0.5
+    for full_sd, fewer_sd, exact in ((0.1, 0.02, True), (0.1, 0.25 / 2 ** 0.5, False)):
+        q = (2.0 + full_sd * torch.randn(trials, 4, generator=gen)).sqrt()
+        p = (5.0 + fewer_sd * torch.randn(trials, 8, generator=gen)).sqrt()
+        rate = sum(particle_dominated(a.tolist(), b.tolist(), 4, 1, level) for a, b in zip(q, p)) / trials
+        assert rate < level + se and (not exact or rate > level - se), (full_sd, fewer_sd, rate)
+    residue = (1.0 + 0.02 * torch.randn(4, generator=gen)).sqrt(), (4.0 + 0.08 * torch.randn(8, generator=gen)).sqrt()
+    assert particle_dominated(residue[0].tolist(), residue[1].tolist(), 4, 50)
 
 
 def test_a_run_that_leaves_the_bounded_regime_is_reported_not_raised():
@@ -717,6 +1035,32 @@ def test_update_null_tests_run_on_the_update_sums(opt):
     rows = compare(g, d, rules, opt, MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
                    test_updates=True)
     assert [str(r) for r in _bad(rows)] == []
+
+
+def test_growing_output_fluctuation_matches_finite_width_at_init():
+    """Per-head scores over growing heads are each a CLT fluctuation (r^-1/2): the LLN-only reading made them zero (the
+    finite scores' RMS is 0.36 at r = 8). W_o's Gaussian part sums over both growing input dims (r^-1 without it)."""
+    tokens = torch.randint(0, 16, (2, 4), generator=torch.Generator().manual_seed(0))
+    cmp = limit_vs_finite(attention_growing_heads_and_dim(), SGD,
+                          {"vocab": 16, "d_model": 4, "heads": 2, "head_dim": 2}, tokens, tokens.roll(1, 1), 0,
+                          ratios=(8, 32), virtual=8, limit_seeds=3, finite_seeds=4)
+    for r in (8, 32):
+        checked = {key[1][0] for key, *_ in cmp.errors(r)}
+        assert {"scores", "probs", "attn"} <= checked and not cmp.failures(r), (r, cmp.failures(r))
+    assert "W_o" in {key[1][0] for key, *_ in cmp.errors(32)}
+
+
+def test_unequal_growing_sides_match_finite_width_at_step_one():
+    """W_down reads two growing dims and writes one, W_up the reverse (`GrownMatrix.act`'s shifts): the init gradients
+    check W^T's Gaussian part; step 1 checks W_down's forward Z-dot, r^((p_in - p_out) / 2) above its Gaussian's
+    scale. Without that shift it is a lower order: W_down and h2 then do not converge (W_down 0.37 against the finite
+    0.72 at r = 32). lr 5 makes the update part (r^0) dominate the init part (r^-1/2). The transposed Z-dot vanishes
+    at init here (W_out is independent of h2) and its later rows do not converge at these widths."""
+    cmp = limit_vs_finite(mlp_unequal_sides(), SGD, {"in": 8, "hidden": 8, "a": 2, "b": 2, "out": 8}, TOKENS, TARGETS,
+                          1, ratios=(8, 32), virtual=8, lr=5.0, limit_seeds=3, finite_seeds=4, gradients=True)
+    checked = {r: {(key[0], key[1][0]) for key, *_ in cmp.errors(r)} for r in (8, 32)}
+    assert {(0, "grad h0"), (0, "grad h1")} <= checked[8] and {(1, "W_down"), (1, "h2")} <= checked[32], checked
+    assert not cmp.failures(8) and not cmp.failures(32), (cmp.failures(8), cmp.failures(32))
 
 
 def _clamped_l2_graph(over_width: bool, clamp: bool = True, zero_init: bool = False) -> Graph:

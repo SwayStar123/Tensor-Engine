@@ -30,6 +30,9 @@ GRAPHS = {
     "deep_normalized_alpha_half": lambda: M.deep_transformer(
         stream="normalized", branch_scale=Mono.of(depth="-1/2")
     ),
+    "hourglass": M.hourglass,
+    "readout_stack": lambda: M.readout_into_stack(),
+    "readout_stack_final_norm": lambda: M.readout_into_stack(final_norm=True),
 }
 
 OPTIMIZERS = {

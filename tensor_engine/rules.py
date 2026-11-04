@@ -34,9 +34,9 @@ from .assumptions import (ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION, USE
                           declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
-                     LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
+                     LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
-from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
+from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
 from .graph import Op
 
@@ -123,6 +123,11 @@ class ParamScales:
     mu: Any
     grown: Any = None
 
+    @property
+    def trained(self):
+        """Entry scale of the trained weight: the larger of its init and grown parts (None: neither)."""
+        return mono_max(part for part in (self.sigma, self.grown) if part is not None)
+
 
 # ----- gains of a sum over `size` terms (all exponents) -------------------------------------
 
@@ -154,7 +159,12 @@ def sum_gains(size: Mono, how: Coherence | str) -> list[Mono]:
     # claims.EQUICORRELATED_SUM: K unit terms of average pairwise correlation c = 1/K_eff have
     # E[(sum)^2] = K + K(K-1)c, within a factor 2 of K + K^2/K_eff (1 <= K_eff): max(K - K_eff/2, K/2) in
     # exponents. Only aligned (exact) and independent (factor 2) are covered; the c of a beta is assumed.
-    return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=_effective_count(size, how)))
+    return effective_sum_gains(size, _effective_count(size, how))
+
+
+def effective_sum_gains(size: Mono, effective: Scale) -> list[Scale]:
+    """`sum_gains` at an effective count K_eff given as an exponent (1 <= K_eff <= K, e.g. a weight gradient's P_eff)."""
+    return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=effective))
 
 
 def _effective_count(size: Mono, how: Coherence | str) -> Mono:
@@ -242,17 +252,6 @@ def value_change_stated(size: Mono, a: Assumptions) -> tuple[Stated, ...]:
     return (VALUE_CHANGE_COHERENCE,) if beats else ()
 
 
-def averaged_product_delta(weight: Mono, dweights: list, values: Mono, dvalues: Mono | None, size: Mono,
-                           a: Assumptions) -> list:
-    """Change of a normalised average sum_k w_k v_k over ``size`` positions (claims.MUL_DELTA): each weights' change
-    (summing to zero over the positions, so it reads the values' deviation) acts on the values and on their change with
-    the alignment gain; the weights act on the values' change with `value_change_gains`."""
-    gain = aligned_gain(size, a.activation_alignment)
-    return ([t for dw in dweights for t in _product_delta(None, dw, values, None, gain)]
-            + [t for g in value_change_gains(size, a) for t in _product_delta(weight, None, values, dvalues, g)]
-            + [t for dw in dweights for t in _product_delta(None, dw, None, dvalues, gain)])
-
-
 def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE, rank: Mono | None = None) -> list[Mono]:
     """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input (terms of a max).
 
@@ -337,22 +336,9 @@ def _regime(ctx: Context, op: Op, x, input_index: int | None, what: str, saturat
         _bounded(ctx, op, x + gain, what)
 
 
-def _sum(*parts):
-    """Sum of exponents, or None if any part is absent (a change that does not occur)."""
-    if any(x is None for x in parts):
-        return None
-    total = parts[0]
-    for x in parts[1:]:
-        total = total + x
-    return total
-
-
-def _keep(*terms) -> list:
-    return [t for t in terms if t is not None]
-
-
 def acting_routes(channel: Channel, decorrelates: bool) -> tuple[Channel | None, Channel | None]:
-    """Where a parameter map acting on an input change sends its init and grown parts (None: kept in ``channel``).
+    """Where a map (a parameter, or an input an op reads as one) acting on an input change sends its init and grown
+    parts (None: kept in ``channel``).
     Grown terms are read aligned (PROP_GROWN). An init map that ``decorrelates`` its input (drawn independently per
     block with mean zero, dense or diagonal) is read independently (PROP); a constant init map keeps the incoming
     channel."""
@@ -370,13 +356,6 @@ def route(ctx: Context, terms: list, to: Channel | None) -> list:
     for term in terms:
         ctx.emit(to, term)
     return []
-
-
-def parameter_dx_terms(ctx: Context, init: list, grown: list, decorrelates: bool) -> list:
-    """The init and grown terms of a parameter map acting on an input change kept in ``ctx.channel``; the others are
-    emitted to their channels (`acting_routes`)."""
-    to_init, to_grown = acting_routes(ctx.channel, decorrelates)
-    return route(ctx, init, to_init) + route(ctx, grown, to_grown)
 
 
 def _present(claim, **inputs) -> list:
@@ -401,17 +380,6 @@ def broadcast_mean(a: "Assumptions", op: Op):
     if mean.exponent is None or (mean.training_only and a.gradient_scale == GradientScale.INIT):
         return None
     return mean.exponent
-
-
-def _pick(terms: list, a: "Assumptions", op: Op):
-    """Read a broadcast parameter sum from its graph-derived per-use mean."""
-    mean = broadcast_mean(a, op)
-    return terms[1] if mean is None else (terms[0] + mean).max(terms[1])
-
-
-def _product_delta(a, da, b, db, gain: Mono) -> list:
-    """Change of a bilinear product a*b (summed over `gain`): da*b + a*db + da*db (claims.MUL_DELTA)."""
-    return [term + gain for term in _present(MUL_DELTA, a=a, da=da, b=b, db=db)]
 
 
 # ----- rules: dispatched to the op's primitive ------------------------------------------------------------------
@@ -443,24 +411,10 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     (A trainable weight's ``grown`` is what its updates will add, not part of its init: ``mu`` is set.)
 
     That change is a parameter update's, so it is read in the shared channel, whichever channel the context was left in
-    by the previous op's delta calls (`solve._delta_terms` ends in "prop": a normalized residual's step sums over depth
-    with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
+    by the previous op's delta calls (`solve._delta_terms` ends in "prop_grown": a normalized residual's step sums
+    over depth with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
     primitive = primitives.of(op)
     theorem = primitives.forward_homogeneity_theorem(op)
-    for read in primitive.declared_regime_reads(op):
-        if read.ratio_of is not None:
-            continue
-        if read.input_index is None:
-            if p is None:
-                raise DerivationError(f"{op.kind} op {op.output.name!r} declares its parameter as a regime read, "
-                                      "but has none")
-            operand = p.grown if p.sigma is None else p.sigma
-        elif not 0 <= read.input_index < len(xs):
-            raise DerivationError(f"{op.kind} op {op.output.name!r} declares regime input {read.input_index}, "
-                                  f"but the op has {len(xs)} inputs")
-        else:
-            operand = xs[read.input_index]
-        _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain)
     forward_ctx = _PureForwardContext(op, theorem) if theorem is not None else ctx
     terms = primitive.forward(op, xs, p, forward_ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
@@ -515,8 +469,7 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
 
 # The claims the shared helpers above read (imported above); each primitive declares its own (`Primitive.claims`).
 HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_ACTION", "ALIGNED_UPDATE_ACTION",
-                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_SPLIT",
-                 "MUL_DELTA")
+                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_SPLIT")
 
 
 def bind_claims(names) -> None:

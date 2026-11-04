@@ -14,6 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, rules
+from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
@@ -316,6 +317,20 @@ def test_act_bounded_forward_claim_drives_the_rule(monkeypatch):
     assert rules.forward(_act("tanh"), [Mono.of(width=F(-1, 3))], None, _Ctx()) == [Mono.of(width=F(-2, 3))]
 
 
+def test_act_lipschitz_covers_every_activation_the_delta_routes_to_it():
+    """Each registry activation whose delta reads ACT_LIPSCHITZ has a constant in the claim (so a Lean conjunct), at
+    least its declared sup |phi'|."""
+    constants = dict(ACT_LIPSCHITZ.constants)
+    routed = [name for name, act in ACTIVATIONS.items() if act.lipschitz_claim is None]
+    for name in routed:
+        assert f"lipschitz_{name}" in constants, name
+        assert f"{{k_lipschitz_{name}}}" in ACT_LIPSCHITZ.lean_identity, name
+        assert float(constants[f"lipschitz_{name}"]) >= ACTIVATIONS[name].lipschitz, name
+    assert set(constants) - {"decay_log_floor", "decay_float32_gap"} == {f"lipschitz_{name}" for name in routed}
+    assert constants["decay_log_floor"] == F(DECAY_LOG_FLOOR)
+    assert constants["decay_float32_gap"] == F(DECAY_FLOAT32_GAP)
+
+
 # needs rule integration
 def test_act_lipschitz_claim_drives_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "ACT_LIPSCHITZ", _scaled(ACT_LIPSCHITZ, 0, "dx", 2))
@@ -554,9 +569,9 @@ def test_sigmoid_output_is_order_one_numerically():
 
 def test_gain_and_lerp_delta_keep_second_order_terms():
     """Engine finding (fixed in round 2): the gain / lerp delta rules dropped the second-order change terms (dx dw;
-    dw db, dw da), which `_product_delta` (mul, contract, attend) keeps. A gain of scale N^0 on an input of scale
-    N^-1/2 that changes by N^0, updated by a step of scale N^1/2 (mu > sigma), changes its output by dx dw ~ N^1/2,
-    above both first-order terms (sigma + dx = 0, mu + x = 0): the old rule allowed that step (it set the nGPT logit
+    dw db, dw da), which the product change (claims.MUL_DELTA: mul, contract, attend) keeps. A gain of scale N^0 on an
+    input of scale N^-1/2 that changes by N^0, updated by a step of scale N^1/2 (mu > sigma), changes its output by dx
+    dw ~ N^1/2, above both first-order terms (sigma + dx = 0, mu + x = 0): the old rule allowed that step (it set the nGPT logit
     scale's lr to n^1/2 in `deep_transformer(logit_scale=True)`, pre-norm or normalized stream; now 1)."""
     sigma, mu, dx, x = Mono(), Mono.of(width=F(1, 2)), Mono(), Mono.of(width=F(-1, 2))
     p = rules.ParamScales(sigma, mu, mu)          # the engine's convention: grown = mu
@@ -618,6 +633,23 @@ def test_concat_rule_is_size_weighted():
         parts = [torch.randn(N, 64, generator=gen, dtype=torch.float64), torch.randn(1, 64, generator=gen, dtype=torch.float64) * N]
         rms.append(torch.cat(parts).pow(2).mean().sqrt().item())
     assert math.log(rms[1] / rms[0]) / math.log(64) == pytest.approx(0.5, abs=0.05)   # measured slope: N^(1/2)
+
+
+def test_concat_without_a_dominant_part_is_refused_by_the_builder_and_read_only_for_a_present_part():
+    """Parts growing along different axes have no single leading part (their sum is an envelope): the builder refuses,
+    and so does the rule on an op made without it, but only when a part contributes."""
+    g = Graph()
+    wide, deep, cat = g.dim("wide", width=1), g.dim("deep", depth=1), g.dim("cat", width=1, depth=1)
+    x = g.input("x", g.dim("in"))
+    parts = (g.linear(x, wide, "Wa"), g.linear(x, deep, "Wb"))
+    with pytest.raises(ValueError, match="no part dominates the size"):
+        g.concat(list(parts), (cat,), "cat")
+    op = g._op("concat", parts, (cat,), "cat", along="features", axis=cat).producer
+    with pytest.raises(ValueError, match="no part dominates the size"):
+        rules.forward(op, [Mono(), Mono()], None, _Ctx())
+    with pytest.raises(ValueError, match="no part dominates the size"):
+        rules.delta(op, [Mono(), Mono()], [Mono(), None], None, _Ctx())
+    assert rules.delta(op, [Mono(), Mono()], [None, None], None, _Ctx()) == []
 
 
 # ----- numeric sanity of a few claims (statements are proved in Lean; this guards against vacuous readings) -----------------
@@ -797,3 +829,24 @@ def test_gelu_claims_numerically():
     assert lip.max().item() <= 1.25
     for v in (0.01, 1.0, 9.0):
         assert constants.act_rms("gelu", math.sqrt(v)) ** 2 <= v
+
+
+def test_product_change_moments_is_stated_by_every_product():
+    from tensor_engine import derive
+    from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS
+
+    def stated(product):
+        g = Graph()
+        d = g.dim("d", width=1)
+        a, b = (g.linear(g.input(n, d, encoding="dense"), d, f"W_{n}") for n in "xy")
+        out = {"mul": lambda: g.mul(a, b, "prod"), "contract": lambda: g.contract(a, b, over=d, name="dot"),
+               "gain": lambda: g.gain(a, "scaled", (d,)), "lerp": lambda: g.lerp(a, b, "mixed", "w_mix", (d,)),
+               "add": lambda: g.add(a, b, "sum")}[product]()
+        g.loss(out if product == "contract" else g.linear(out, g.dim("out"), "head"))
+        return PRODUCT_CHANGE_MOMENTS in derive(g).stated
+
+    assert stated("mul")
+    assert stated("contract")       # summed: Cauchy-Schwarz per sample, but the operands share the batch axis
+    assert stated("gain")           # x dw (claims.GAIN_DELTA)
+    assert stated("lerp")           # w db, dw (b - a) (claims.LERP_DELTA)
+    assert not stated("add")        # no product

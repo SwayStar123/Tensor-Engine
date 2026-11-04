@@ -3,7 +3,7 @@
 import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Backward
 import TensorEngine.Proofs.RuleCheck.Backward2
-import TensorEngine.Proofs.RuleCheck.Backward3Rule
+import TensorEngine.Proofs.RuleCheck.Backward3Model
 import TensorEngine.Proofs.RuleCheck.Bridge2
 import TensorEngine.Proofs.RuleCheck.Bridge3Basic
 import TensorEngine.Proofs.RuleCheck.Bridge3Rule
@@ -47,12 +47,12 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
   | residualNormalized hk hn hkk hqa h0 K hids hidb =>
     exact slots2 (backward_residual_normalized_sound op hk hn _ g _ _ _ _ a {} out s' h _ _ qg _ _ hg hkk hqa h0 K
       hids hidb)
-  | contract hk heff hkk hn hmb hy hma hx h0 K hida hidb =>
-    exact slots2 (backward_contract_sound hr op hk a _ _ g _ _ heff _ _ {} out s' h _ _ qg _ _ _ _ _ _ hg hkk hn hmb
-      hy hma hx h0 K hida hidb)
-  | attend hk hsz hkeys he1 he2 hv hvm hw Kg hgm hD hT h0 K hidp hidv =>
-    exact slots2 (backward_attend_sound hr op hk a _ _ _ _ _ g _ _ hsz hkeys he1 he2 _ _ _ {} out s' h _ _ qg _ _ _ _ _ _
-      hg hv hvm hw (upper_common' hg Kg hgm h0.1) hD hT h0 K hidp hidv)
+  | contract hk hkeys hqueries heffK heffQ hkk hnk hnq hmb hy hma hx h0 K hida hidb =>
+    exact slots2 (backward_contract_sound hr op hk a _ _ _ _ _ g _ _ hkeys hqueries heffK heffQ _ _ {} out s' h _ _ qg
+      _ _ _ _ _ _ _ hg hkk hnk hnq hmb hy hma hx h0 K hida hidb)
+  | attend hk hps hqueries he1 he2 hv hvm hw Kg hgm hD hT h0 K hidp hidv =>
+    exact slots2 (backward_attend_sound hr op hk a _ _ _ _ g _ _ hps hqueries he1 he2 _ _ _ {} out s' h _ _ qg _ _ _ _
+      _ _ hg hv hvm hw (upper_common' hg Kg hgm h0.1) hD hT h0 K hidp hidv)
   | expand hk hin hn h0 K hid =>
     exact slots1 (backward_expand_sound op hk a one _ hin _ g _ _ {} out s' h _ qg _ hg hn h0 K hid)
   | gain hk hw h0 K hid =>
@@ -69,17 +69,19 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     · exact slots1 (backward_shape_passthrough_sound op (Or.inl hk) _ g _ _ a {} out s' h _ qg hg h0 K hid)
     · exact slots1 (backward_shape_passthrough_sound op (Or.inr hk) _ g _ _ a {} out s' h _ qg hg h0 K hid)
   | concatInit hk htr hlen h0 K hid =>
-    simp [backward, hk, htr, concat_slices] at h
+    rw [backward_concat hk, concat_backward_init_eq _ _ g _ _ a htr] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     rw [List.forall₂_iff_zip]
     refine ⟨by simpa using hlen.symm, fun {o q} hoq => ?_⟩
     have ho := (List.of_mem_zip hoq).1
     have hqm := (List.of_mem_zip hoq).2
-    simp at ho
-    obtain ⟨-, rfl⟩ := ho
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp ho
     exact ⟨_, rfl, upper_of_val_eq (upper_of_single hg K (hid q hqm) h0) (by simp)⟩
   | concatTraining hk htr hconcat hcat hcatq h0 hlen hq qx K hslots =>
-    simp [backward, hk, htr, concat_slices, hconcat, maxOf_of_some hcat] at h
+    rw [backward_concat hk, concat_backward_training_eq _ _ g _ _ a htr _ _ hconcat hcat] at h
+    split at h
+    swap
+    · cases h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     exact concat_training_slots hr hg hcatq h0 K _ _ _ qx hlen hq hslots
   | add hk h0 K hida hidb =>

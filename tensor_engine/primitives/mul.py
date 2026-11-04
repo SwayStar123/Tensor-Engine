@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
+from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, JointLaw
 from ..capture import Law
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import KEPT, ZERO, Dependence, OwnGains, Primitive, rescaled
+from .base import KEPT, ZERO, Dependence, OwnGains, Primitive, Sums, rescaled
 from .dependence import pointwise
 
 
@@ -19,6 +19,9 @@ class Mul(Primitive):
     equivariant = True
 
     builders = ("mul",)
+    assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change: `rules._product_delta` (claims.MUL_DELTA)
+
+    sums = Sums.NONE  # elementwise
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))

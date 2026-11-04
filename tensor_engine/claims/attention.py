@@ -265,7 +265,8 @@ CONTRACT_BACKWARD_QUERIES = Claim(
                "q, mean zero, second moment s^2; the independent case: corollary "
                "`contract_backward_queries_independent`) and a fixed dS: E[db_kc^2] = factor^2 ((sum_q dS_qk "
                "mu_q)^2 + (sum_q dS_qk^2) s^2), with (sum_q dS_qk mu_q)^2 <= (sum_q dS_qk^2)(sum_q mu_q^2). "
-               "Exponent reading as `contract_backward_keys`, count = the queries attending to key k. Causal "
+               "Exponent reading as `contract_backward_keys`, count = the queries that see key k (the op's "
+               "``queries``: a key mask's attending count, claims.KEYMASK_ATTENDING_COUNTS). Causal "
                "attention: key k has T - k queries with weights ~ 1/(q+1) at init, so the rule's count = T is right "
                "in exponent; the sums differ by log factors and early keys get larger gradients, which exponents do "
                "not see. dS is fixed: its independence of the queries' noise is the gradient-independence "
@@ -294,7 +295,8 @@ CONTRACT_BACKWARD_QUERIES = Claim(
     = (N ^ ({c0_grad} * γ + {c0_factor} * κ + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_factor} * κ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
-    regime=CONTRACT_GRADIENT_INDEPENDENCE,     # ungated: it sums over the queries per key, a count the engine lacks
+    regime=CONTRACT_GRADIENT_INDEPENDENCE,
+    over="count",
 )
 
 # ----- causal softmax ------------------------------------------------------------------------------------------
@@ -453,7 +455,8 @@ ATTEND_BACKWARD_VALUES = Claim(
                "over q (the independent case: corollary `attend_backward_values_independent`), "
                "mean zero, second moment s^2) and fixed weights p: E[dv_kc^2] = (sum_q p_qk mu_q)^2 + "
                "(sum_q p_qk^2) s^2, with (sum_q p_qk mu_q)^2 <= (sum_q p_qk^2)(sum_q mu_q^2) (Cauchy-Schwarz, "
-               "equality iff aligned). Exponent reading (upper bound): T = N^count queries, weights N^weight, "
+               "equality iff aligned). Exponent reading (upper bound): T = N^count queries that see key k (the op's "
+               "``queries``), weights N^weight, "
                "mu entries N^mean: max(weight + count + mean, weight + count/2 + noise). The rule's 'training' "
                "case is the aligned one (mean = g's scale), its 'init' case a common part of relative size "
                "T^-beta/2 (value_independence: an assumption). Causal count: T - k queries (see "

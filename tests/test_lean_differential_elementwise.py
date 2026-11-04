@@ -2,8 +2,8 @@
 on Float by `primcheck_elementwise`, helpers: tests/lean_runner.py) against the torch computations the engine
 executes (float64):
 
-  * activations: `torch_ops.act` (relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf, relu6,
-    hardsigmoid) and their backward maps against `torch.autograd` of it;
+  * activations: `torch_ops.act` (relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf, tanh-approximated
+    gelu (forward only), relu6, hardsigmoid) and their backward maps against `torch.autograd` of it;
   * `torch_ops.bias`, `torch_ops.gain` (parameter tiled along x's suffix), `torch_ops.residual` (and L of them in a
     row), `torch_ops.normalized_residual`; the `add`, `mul`, `scale`, `offset` ops (GraphModel executes them as
     the torch expressions `a + b`, `a * b`, `x * factor`; there is no torch_ops function for them), and the mul
@@ -72,6 +72,13 @@ def test_activation_forward(lean):
     # silu is x * sigmoid(x), relu has a kink at 0 (no smooth stand-in)
     assert torch.allclose(by_fn["silu"], x * torch.sigmoid(x), atol=1e-14)
     assert (by_fn["relu"] - torch.nn.functional.softplus(x)).abs().max() > 1e-2
+
+
+def test_gelu_tanh_forward(lean):
+    gen = torch.Generator().manual_seed(46)
+    xs = _inputs(gen)
+    outs = lean([["act", "gelu_tanh", str(x.numel()), *floats(x)] for x in xs])
+    _check(outs, [torch_ops.act(x, "gelu_tanh") for x in xs], "gelu_tanh forward")
 
 
 def test_activation_backward(lean):
