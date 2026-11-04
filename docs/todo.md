@@ -1141,8 +1141,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         `TRAINED_GAIN_READING` / `SHARED_BATCH_MEAN` at the aligned gain (earliest): decide one reading or report both.
       - AdEMAMix's `bias_corrected` is its inner Adam's: the slow EMA added to the numerator is uncorrected, its
         partial sum O(1) on its clock, so the exponents hold, but the flag test covers one-filter steps only.
-      - `sde._filter_gain` classifies a filter's coefficient (Theta(1) or Theta(1 - beta1)) by its DC gain at two beta1
-        probes; kept over a `Transform` flag, which would restate the declared `step_scale_filter` and could disagree.
+      - `sde._filter_gain` reads a filter's coefficient exponent (0 or 1 in 1 - beta1) at two beta1 probes; kept over a
+        `Transform` flag, which would restate the declared `step_scale_filter` and could disagree with it.
       - `lint` does not report `stagnation.schedule_tail` (the last T% of a schedule that stalls): it needs base values.
     - **Pathwise precision effects (cloud task 17; findings 2026-10-29/30).** Open:
       - seeded escape (`seeded`): λ where the path's curvature block outgrows the cross block (its sign, a task
