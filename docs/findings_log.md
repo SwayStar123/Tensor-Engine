@@ -27,7 +27,8 @@ seed sets).
   with lr / eps / wd moved by the optimizer's own descriptor the dynamics equal the `free=` rules (logits slopes
   seed-identical, widths 16-128; the wrong rule lands ~25 bands out). Lint now reports such fixed-multiplier
   placements as gauges, also SDPA's 1/√d with a growing head (q / k carry n^-1/4: the probe's qkv n^-3/4), T5,
-  Whisper and MoE routed writes; a returned tensor the placement rescales is named. Found: `derive_for` depends on
+  Whisper and MoE routed writes; a returned tensor the placement rescales is named. Review found the freed graph was
+  re-derived without the caller's `init` arguments (a false "no placement"): fixed. Found: `derive_for` depends on
   op order for a tied weight (head ops first: emb σ = μ = n^-1 and a degenerate read, reported).
 - **BatchNorm, train (S5): width exponents correct, batch rules stated.** Per-channel statistics over B·T entries
   leave the width calculus unchanged (MLP 512-2048 and CNN 64-256 in band). The SDE rules assume per-example
