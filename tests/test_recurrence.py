@@ -29,7 +29,7 @@ from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.validate import (Deviation, _engine_slope, conformance, expect, expected_quantities, fired, measure,
-                                    measured, off)
+                                    measured, off, stale)
 
 from .slope_checks import slope_check
 
@@ -494,7 +494,8 @@ def test_fixed_memory_is_length_independent():
     deviations = [Deviation("param", c.name, UPPER, USE_MEAN) for c in checks if c.quantity == "param"]
     failing = fired(checks, SEQUENCE_SIZES)
     assert {f.split()[1] for f in failing} == {d.name for d in deviations} and all(f.startswith("param") for f in failing)
-    assert off(expect(checks, deviations, "seq", ADAM), SEQUENCE_SIZES) == []
+    gated = expect(checks, deviations, "seq")
+    assert off(gated, SEQUENCE_SIZES) == [] and stale([gated], deviations, SEQUENCE_SIZES) == []
 
 
 def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms():

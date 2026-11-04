@@ -192,9 +192,10 @@ def sampling_sds(runs: int, comparisons: int) -> float:
 
 
 def norm_sds(comparisons: int) -> float:
-    """The same for the norm of a noise vector of independent entries, in units of the norm of their standard errors:
-    its square is a weighted mean of chi-square(1) variables, whose tail is at most the Chernoff bound c e^{(1 - c^2) / 2}
-    at c (Jensen on the moment generating function), set to the per-comparison level."""
+    """The same for the norm of a noise vector, in units of the norm of its entries' standard errors: its square is a
+    weighted mean of chi-square(1) variables, whose tail is at most the Chernoff bound c e^{(1 - c^2) / 2} at c (Jensen on
+    the moment generating function), set to the per-comparison level. The standard errors are estimated, from hundreds
+    of runs where this is used, so their own error (a t quantile's excess over the normal one) is negligible."""
     level = ERROR_RATE / comparisons
     return float(optimize.brentq(lambda c: math.log(c) + (1 - c * c) / 2 - math.log(level), 1.0, 20.0))
 
@@ -207,19 +208,26 @@ def ratios_of_gain(sc, ms):
     return out
 
 
-def assert_gains_within(sc, ms, keep, tol):
+def assert_gains_within(sc, ms, keep, tol, gaps=()):
     """Every kept parameter's predicted / measured gain within ``tol(key)`` plus the sampling margin (`sampling_sds`, the
-    kept parameters the comparisons), which ``tol`` must exceed (else the seeds are too few to resolve it)."""
+    kept parameters the comparisons), which ``tol`` must exceed (else the seeds are too few to resolve it). A parameter in
+    ``gaps`` (a known open gap of the first-step model) must instead lie beyond it: it fails when the gap closes. All
+    failures are reported."""
     gains = {key: v for key, v in ratios_of_gain(sc, ms).items() if keep(key)}
     k = sampling_sds(len(ms), len(gains))
+    failures = []
     for key, (ratio, se) in gains.items():
         allowance = tol(key)
-        assert k * se <= allowance, (key, "underpowered: raise the seeds", k * se, allowance)
-        assert abs(ratio - 1) < allowance + k * se, (key, ratio, se)
+        beyond = abs(ratio - 1) > allowance + k * se
+        if k * se > allowance:
+            failures.append((key, "underpowered: raise the seeds", k * se, allowance))
+        elif beyond != (key in gaps):
+            failures.append((key, "gap closed" if key in gaps else "off", ratio, se))
+    assert not failures, failures
 
 
-def check(sc, ms, names, tol):
-    assert_gains_within(sc, ms, lambda key: key[0] in names, lambda key: tol)
+def check(sc, ms, names, tol, gaps=()):
+    assert_gains_within(sc, ms, lambda key: key[0] in names, lambda key: tol, gaps)
 
 
 def test_the_gain_gate_fires_beyond_its_margin_and_refuses_an_unresolved_one():
@@ -232,8 +240,11 @@ def test_the_gain_gate_fires_beyond_its_margin_and_refuses_an_unresolved_one():
     sc, ms = gains(1.0, 0.05, 40)
     assert_gains_within(sc, ms, lambda key: True, tol)
     for predicted in (1.3, 0.7):
-        with pytest.raises(AssertionError, match=r"^\(.W., np\.float64"):
+        with pytest.raises(AssertionError, match="'W', 'off'"):
             assert_gains_within(*gains(predicted, 0.05, 40), lambda key: True, tol)
+    assert_gains_within(*gains(1.3, 0.05, 40), lambda key: True, tol, gaps={"W"})
+    with pytest.raises(AssertionError, match="gap closed"):
+        assert_gains_within(*gains(1.0, 0.05, 40), lambda key: True, tol, gaps={"W"})
     with pytest.raises(AssertionError, match="underpowered"):
         assert_gains_within(*gains(1.0, 0.5, 40), lambda key: True, tol)
 
@@ -1848,26 +1859,24 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
     assert (f"{init_law} init law" in {s.name for s in sc.stated}) == (init_law != "gaussian")
 
 
-# Predictions the gain test's tolerance does not hold at the seeds its power rule needs (the 3 se it replaced hid them):
-# a finding on the first-step model, open.
-FACTORED_GAPS = {("adam_mini", 1): "W_out's predicted gain is 1.26 of the measured one (se 0.02) at 25 seeds, tolerance 0.15",
-                 ("adafactor", 8): "W_h1's predicted gain is 1.20 of the measured one (se 0.01) at 70 seeds, tolerance 0.15"}
+# Open gaps of the first-step model beyond the tolerance at the seeds the power rule needs (the 3 se they replaced hid
+# them): (optimizer, batch) -> the parameter, pinned beyond it (`assert_gains_within`).
+FACTORED_GAPS = {("adam_mini", 1): ("W_out", 0), ("adafactor", 8): ("W_h1", 0)}
 
 
 @pytest.mark.parametrize("optimizer", [ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON,
                                        ADAMUON, ADEMAMIX, MARS], ids=lambda o: o.name)
 @pytest.mark.parametrize("batch", [1, 8])
-def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(request, optimizer, batch):
+def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimizer, batch):
     """The first steps read on the gradient's draw (Adam-mini's blocks, Adafactor on several uses, NorMuon's rows
     moment), AdaMuon's entry moment (the law's E ||G||_1 times the draw's sign agreement) and the closed forms (LAMB,
     LARS, AdEMAMix, MARS) against the executed step, in one band."""
-    if (optimizer.name, batch) in FACTORED_GAPS:
-        request.applymarker(pytest.mark.xfail(strict=True, reason=FACTORED_GAPS[optimizer.name, batch]))
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
     check(sc, measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=70),
-          {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15)
+          {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15, gaps={FACTORED_GAPS[optimizer.name, batch]}
+          if (optimizer.name, batch) in FACTORED_GAPS else ())
 
 
 def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():

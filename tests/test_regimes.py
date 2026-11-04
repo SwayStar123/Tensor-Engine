@@ -584,7 +584,6 @@ def test_the_mhc_gate_fires_on_a_shifted_init():
     _, checks = _mhc_checks(ADAM, 1, edit)
     failing = fired(checks, MHC_SIZES)
     assert all(any(f.startswith(f"trained {t}") for f in failing) for t in ("S_pre", "S_res"))
-    assert any(f.startswith("trained S_res") for f in fired(checks, MHC_SIZES))
 
 
 def test_a_primitive_declares_only_diagnostic_reads():

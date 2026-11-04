@@ -147,7 +147,7 @@ assert not failures, "\n".join(failures)
 ```
 
 `validate.SMALL_SIZES` is a stated finite-size allowance for these small sizes, not derived; `off` fails any check whose
-sampling margin exceeds it ("underpowered") and names the seeds needed (the 60 seeds above suffice for this model).
+sampling margin exceeds it ("underpowered") and names the seeds needed (at 60 seeds the power rule held for this model when written).
 
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown

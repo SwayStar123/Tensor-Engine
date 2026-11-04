@@ -10,7 +10,7 @@ from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import ONE
 from tensor_engine.rules import update_gains
 from tensor_engine.bounds import UPPER
-from tensor_engine.validate import Deviation, _engine_slope, fired, measure, off
+from tensor_engine.validate import Deviation, _engine_slope, expect, fired, measure, off, stale
 
 from .slope_checks import slope_check
 
@@ -68,5 +68,5 @@ def test_of_the_update_readings_only_a_misdeclared_one_oversizes_the_step():
     assert fired([_change_check(n, ONE)], READING_SIZES)
     unaligned = _change_check(ONE, n)
     assert fired([unaligned], READING_SIZES)        # undeclared, the gate fires on it too
-    unaligned.expected = UNALIGNED
-    assert off([unaligned], READING_SIZES) == []
+    declared = expect([unaligned], [UNALIGNED], "width")
+    assert off(declared, READING_SIZES) == [] and stale([declared], [UNALIGNED], READING_SIZES) == []
