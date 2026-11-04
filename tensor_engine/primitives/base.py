@@ -129,6 +129,8 @@ def _stored_transposed(op: Op) -> bool:
 
 class UndeclaredSums(NotImplementedError):
     """A primitive's accumulations that are not declared yet (`Primitive.sums` names them)."""
+
+
 @dataclass(frozen=True)
 class Dependence:
     """What a primitive's init rules read as independent: input ``pairs``; the entries of an input along a feature dim

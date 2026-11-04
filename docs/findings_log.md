@@ -1145,6 +1145,7 @@ factors are not modelled. Under the instantaneous-square law at rates 1e-4 / 1e-
 v. `d.forward` reads a zero-init bias's output at its trained scale (b_out: 1, not n^-1/2 at init). Executed fp16 / fp8
 (3 seeds): 193 asserted onsets (70 overflow) agree within one grid step, 0 disagreements, fp32 null 0; the Gaussian
 entry law fails on readout tensors (17 listed rows).
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence
