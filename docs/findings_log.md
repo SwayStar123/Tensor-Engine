@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-04 — The probe's suspect rules: fused slices, delta-rule v, log-temperature, BatchNorm
+## 2026-11-04 — The probe's suspect rules: fused slices, delta-rule v, tied head, log-temperature, BatchNorm
 
 Task 68, each measured on the user's module (`module_conformance`, band = 3 sd over 4-6 independent seed sets).
 - **Fused qkv (S1): correct with an output projection, silently wrong without one.** The fused rule is the separate
@@ -22,6 +22,12 @@ Task 68, each measured on the user's module (`module_conformance`, band = 3 sd o
   a Θ(1) factor (logits change -0.024 ± 0.034, engine 0). Found: the map is a power law only with s at its traced
   constant and an O(1) step, which nothing enforced: a (1 + g) residual gain got init L^-1 (executed as 1; measured
   +0.15 against -1) and frozen-tower CLIP's s got init and lr n^1/2. Now σ is pinned to 1 and μ ≤ 0.
+- **Tied head without `free=` (S3): correct, a placement.** The final norm's gain and bias carry the head's n^-1;
+  with lr / eps / wd moved by the optimizer's own descriptor the dynamics equal the `free=` rules (logits slopes
+  seed-identical, widths 16-128; the wrong rule lands ~25 bands out). Lint now reports such fixed-multiplier
+  placements as gauges, also SDPA's 1/√d with a growing head (q / k carry n^-1/4: the probe's qkv n^-3/4), T5,
+  Whisper and MoE routed writes; a returned tensor the placement rescales is named. Found: `derive_for` depends on
+  op order for a tied weight (head ops first: emb σ = μ = n^-1 and a degenerate read, reported).
 - **BatchNorm, train (S5): width exponents correct, batch rules stated.** Per-channel statistics over B·T entries
   leave the width calculus unchanged (MLP 512-2048 and CNN 64-256 in band). The SDE rules assume per-example
   gradients; batch statistics add O(1/B) cross-covariances and an O(1/(B·T)) mean bias, so they hold at leading

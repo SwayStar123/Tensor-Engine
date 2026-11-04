@@ -1059,7 +1059,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
          assumed to share the update scale (true at the gauge point, not checked); shared parameters per use (tied
          heads, packed MHA in_proj) are only stated unchecked; an unnormalised erasing delta-rule key projected after
          q and v makes the erasure vanish: reported, not prevented (needs regime gains that read operands);
-         `liveness.executed` gives a BF input's position slot seq extent (probe 12b `[unchecked]`).
+         `liveness.executed` gives a BF input's position slot seq extent (probe 12b `[unchecked]`); `derive_for`
+         depends on op order for a tied weight (head ops first: degenerate, reported); placements leave returned
+         extra outputs unconstrained (named only).
        Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;
        only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
