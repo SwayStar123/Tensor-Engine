@@ -380,8 +380,19 @@ def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it(strea
 
 
 def test_term_splits_record_which_rest_on_frozen_term_rows():
-    """A split on a variable whose term rows read the previous solve's scales (`Frozen`: a trained scale read
-    negatively; a forward one is held exact) is recorded and ordered last."""
+    graph = transformer(qk_norm=True)     # its norms divide by multi-term scales: `Frozen` change rows
+    built = solve._build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}, True)
+    frozen_terms = {why.removeprefix("term of ") for _, why in built.rows
+                    if isinstance(why, solve.Frozen) and why.startswith("term of ")}
+    split_variable = {split.why: split.why.removesuffix(" attains one of its terms") for split in built.splits}
+    assert {split_variable[split.why] for split in built.frozen_splits} == (set(split_variable.values()) & frozen_terms)
+    assert {"Dshared[q_norm1]", "Dshared[k_norm1]"} <= {split_variable[split.why] for split in built.frozen_splits}
+    assert set(built.frozen_splits) < set(built.splits)
+
+
+def test_a_split_on_frozen_terms_is_ordered_last():
+    """A split on a variable whose term rows read the previous solve's scales (`Frozen`) is recorded and ordered
+    last."""
     u, v = Var("F", "u"), Var("F", "v")
     wanted = solve.Desideratum("nondegenerate", (_alt({u: -1}), _alt({v: -1})), "u or v is Theta(1)")
     terms = {u: [_alt({A: 1})], v: [_alt({A: 1}), _alt({B: 1})]}

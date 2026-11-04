@@ -52,7 +52,8 @@ EFFECTIVE_MEMORY = Stated(
     "effective memory",
     "the number of past positions the delta rule's state effectively sums over is the op's ``memory`` (default fixed: "
     "a decay whose executed values are bounded away from 1, as certified for ``bounded_decay``, or an erasure with "
-    "beta ||k||^2 = Theta(1), which for random keys forgets in ~ dk / (beta ||k||^2) steps); a given scaling, not "
+    "beta ||k||^2 = Theta(1), which for random keys forgets in ~ dk / (beta ||k||^2) steps; beta and ||k|| are each "
+    "required Theta(1), which excludes beta -> 0 with ||k|| -> oo at beta ||k||^2 = Theta(1)); a given scaling, not "
     "derived from the decay. The decay is read as Theta(1) (required O(1)); a decay -> 0 shortens the memory and makes "
     "the rule an over-estimate",
     consequence=("delta_rule_state_bound",))
@@ -108,14 +109,13 @@ def _contraction(beta: Expr, k: Expr) -> Require:
                    "(claims.DELTA_RULE_CONTRACTION)")
 
 
-# the erasure beta ||k||^2 reads the write strength and the key's length against O(1), each saturating: above it, at
-# the other Theta(1), the transition stops contracting (`_contraction`), and below it the erasure vanishes, so each is
-# a nondegeneracy desideratum (`EFFECTIVE_MEMORY` reads it Theta(1)). Their product's own reading (beta -> 0 with
-# ||k|| -> oo) is not represented. ||k|| = entry scale x dk^(1/2), the root of an aligned sum of dk squares, written
-# with the independent sum's gain, whose literal is dk^(1/2).
+# the erasure beta ||k||^2 reads the write strength and the key's length against O(1), not saturating (`_contraction`
+# bounds their product): either vanishing makes the erasure vanish, so each is a nondegeneracy desideratum
+# (`EFFECTIVE_MEMORY`). ||k|| = entry scale x dk^(1/2), the root of an aligned sum of dk squares, written with the
+# independent sum's gain, whose literal is dk^(1/2).
 # The key is a divisor: `KEY_STEP` reads its forward scale negatively.
-ERASURE = Do(Regime("k", "key length", True, _gain(KEY_SIZE, "independent"), divisor=True),
-             If(present_(Item("input", "beta")), Regime("beta", "write strength"), NOTHING))
+ERASURE = Do(Regime("k", "key length", False, _gain(KEY_SIZE, "independent"), divisor=True, desideratum=True),
+             If(present_(Item("input", "beta")), Regime("beta", "write strength", False, desideratum=True), NOTHING))
 
 
 COHERENT = Or(Flag("same_inputs"), Flag("init_coherent"))      # q and k are one tensor, or coherent at init

@@ -137,7 +137,7 @@ def deltaRuleMoment : Expr :=
 
 /-- `primitives.delta_rule.ERASURE` -/
 def deltaRuleErasure : Expr :=
-  (.seq (.regime (.item .input (some "k")) (.term (.sumGains (.item .featureSize (some "q")) (.lit "independent")) 0 (some 1)) true) (.ite (.not (.absent (.item .input (some "beta")))) (.regime (.item .input (some "beta")) .unit true) .none))
+  (.seq (.regime (.item .input (some "k")) (.term (.sumGains (.item .featureSize (some "q")) (.lit "independent")) 0 (some 1)) false) (.ite (.not (.absent (.item .input (some "beta")))) (.regime (.item .input (some "beta")) .unit false) .none))
 
 /-- `primitives.delta_rule.FORWARD` -/
 def deltaRuleForward : Expr :=
