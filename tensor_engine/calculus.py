@@ -440,10 +440,15 @@ class Transform:
         it has such settings: `Orthogonal(rank="auto")`)."""
         return self
 
+    @property
+    def unresolved_rank(self) -> bool:
+        """Whether a rank "auto" is still to be read off a parameter's geometry (`resolved`)."""
+        return getattr(self, "rank", None) == "auto"
+
     def rank_reading(self, geometry: ParamGeometry) -> RankReading | None:
         """The rank reading (`read_rank`) its exponents at this geometry rest on: its ``rank`` field's, if "auto"; None:
         it reads none."""
-        return read_rank(geometry) if getattr(self, "rank", None) == "auto" else None
+        return read_rank(geometry) if self.unresolved_rank else None
 
     def _read_rank(self, geometry: ParamGeometry):
         """Its rank with "auto" read off ``geometry`` (`rank_reading`)."""
@@ -588,6 +593,7 @@ class Wrapper(Transform):
     stationary_response_degree = _inner("stationary_response_degree")
     structure = _inner("structure")
     cap = _inner("cap")
+    unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
 
@@ -1205,10 +1211,11 @@ def _checked_rank(owner: str, rank, block=None):
 RANK_READING = Stated(
     "rank reading",
     "rank='auto' reads the gradient's rank r = min(R, b_in, b_out) at the base build: R the parameter's outer-product "
-    "terms per step summed over its uses, capped by the distinct inputs they read (a vocab smaller than the width), "
-    "b_in, b_out its read fans; the regime of the smallest term there is derived. Past a crossover "
-    "(`Derivation.crossovers`) another term is the smallest and its regime's exponents apply: the derived ones do "
-    "not transfer across it. A momentum history lifts R by its lag count, not modelled (todo P0.5 (c)).")
+    "terms per step summed over its uses (a routed member's: the share k / N selecting it), capped by the distinct "
+    "inputs they read (a vocab smaller than the width), b_in, b_out its read fans; the regime of the smallest term "
+    "there is derived. Past a crossover (`Derivation.crossovers`) another term is the smallest and its regime's "
+    "exponents apply: the derived ones do not transfer across it. A momentum history lifts R by its lag count, not "
+    "modelled (todo P0.5 (c)).")
 
 
 @dataclass(frozen=True)
@@ -1245,8 +1252,7 @@ def read_rank(geometry: ParamGeometry) -> RankReading:
     (r = min(b_in, b_out) by exponents), R its Mono (`counted_rank` takes its min with the fans). Along each axis r
     follows the smallest term, its exponent falling at each meeting; the crossings bound the stretch on which it has
     the derived exponent."""
-    terms = [(BaseCount("uses", "uses per step (batch x positions, summed over its uses)", geometry.uses,
-                        geometry.base_uses), True),
+    terms = [(_outer_products(geometry), True),
              (BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in), False),
              (BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out), False)]
     if (input_set := geometry.input_set) is not None:
@@ -1276,6 +1282,26 @@ def read_rank(geometry: ParamGeometry) -> RankReading:
         derived = min(fans) if cap is None else min(*fans, cap.get(axis))
         crossings += _crossings(axis, derived, chosen[axis][0], [count for count, _ in terms])
     return RankReading(rank, base, tuple(crossings))
+
+
+def _outer_products(geometry: ParamGeometry) -> BaseCount:
+    """R before the input-set cap: the uses per step, a routed member's share k / N of them (`BALANCED_EXPOSURE`)."""
+    what = "uses per step (batch x positions, summed over its uses)"
+    shares = set(geometry.routed) - {None}
+    if not shares:
+        return BaseCount("uses", what, geometry.uses, geometry.base_uses)
+    if len(shares) > 1 or None in geometry.routed:
+        raise ValueError(f"rank 'auto': the uses select it at different routed shares {geometry.routed}; give the rank")
+    ((scale, constant),) = shares
+    size = geometry.uses + scale
+    if not ONE.le(size):
+        raise ValueError(f"rank 'auto': a routed member's terms per step {size} (k / N of its uses {geometry.uses}) "
+                         "shrink along an axis, below one per step past some size; give the rank")
+    base = None if geometry.base_uses is None else geometry.base_uses * constant
+    if base is not None and base.denominator != 1:
+        raise ValueError(f"rank 'auto': a routed member's terms per step at the base, {base} (k / N of "
+                         f"{geometry.base_uses} uses), are not a whole count; give the rank")
+    return BaseCount("uses", f"its routed share k / N of the {what}", size, None if base is None else int(base))
 
 
 def _crossings(axis: str, derived: Fraction, first: BaseCount, counts: list[BaseCount]) -> list[RankCrossing]:
@@ -2056,6 +2082,10 @@ class Grafted(Transform):
     @property
     def cap(self):
         return self.direction.cap
+
+    @property
+    def unresolved_rank(self):
+        return self.norm.unresolved_rank or self.direction.unresolved_rank
 
     @property
     def input_law(self):

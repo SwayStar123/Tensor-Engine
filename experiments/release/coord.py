@@ -257,9 +257,10 @@ def criteria(arm, derivation, widths, rms):
     that is not an identity), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope
     is still reported (None only where the RMS is zero). So is one measured past a crossover below which its exponent
     holds (``holds="below"``, the rank reading's: `Crossover.max_ratio` under the widest ratio, or unknown). Rows of
-    a `UNSOUND_REPORTED` arm undetermined only by violated requirements are reported, not gated. Each crossover's own
-    minimum width (`Crossover.min_ratio` at SLOPE_TOLERANCE times ``widths[0]``, the traced base width) is reported,
-    not gated: it bounds nothing about the row. ``passed`` is set by `judge`."""
+    a `UNSOUND_REPORTED` arm undetermined only by violated requirements are reported, not gated. Each "above"
+    crossover's own minimum width (`Crossover.min_ratio` at SLOPE_TOLERANCE times ``widths[0]``, the traced base
+    width) and each "below" one's maximum (`Crossover.max_ratio`) are reported, not gated: they bound nothing about
+    the row. ``passed`` is set by `judge`."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
@@ -326,7 +327,9 @@ def criteria(arm, derivation, widths, rms):
             "rms": {str(width): rms[width][key] for width in widths},
             "crossovers": [str(c) for c in along.get(key, ())],      # distinct (`Derivation.crossovers`)
             "local_min_widths": [None if (low := c.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
-                                 for c in along.get(key, ())],
+                                 for c in found],
+            "local_max_widths": [None if (high := c.max_ratio()) is None else high * widths[0]
+                                 for c in along.get(key, ()) if c.holds == "below"],
             "low_side": [] if reason else fits,
             "violations": violations.get(key, []),
             "undetermined": reason,

@@ -170,12 +170,11 @@ def _ablations(derivation: Derivation):
         if name == "desiderata":
             continue
         value = getattr(assumptions, name)
+        if name == "update_alignment" and set(parameters) <= set(dict(assumptions.structures)):
+            continue        # the fallback no parameter reads (`derive_for` gives each its own)
         if name == "structures":
             selected = dict(value)
             for parameter in parameters:
-                if parameter in selected:
-                    yield f"assumption:structures:{parameter}:remove", replace(
-                        assumptions, structures=tuple(entry for entry in value if entry[0] != parameter))
                 current = selected.get(parameter, assumptions.update_alignment)
                 for alternative in (item for item in _vocabulary("update_alignment") if item != current):
                     yield f"assumption:structures:{parameter}:{alternative}", replace(

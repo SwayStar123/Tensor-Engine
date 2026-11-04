@@ -69,18 +69,15 @@ class Crossover:
             raise ValueError(f"crossover holds {self.holds!r}: 'above' or 'below'")
 
     def min_ratio(self, tolerance: float) -> float | None:
-        """The ratio along the axis above which this crossover alone lowers the local slope by at most ``tolerance``
-        (None: the crossover is unknown); 0 below a "below" one; the crossover itself for alternatives (a max or min:
-        past it the leading term is all of it)."""
-        if self.holds == "below":
-            return 0.0
+        """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``
+        (None: the crossover is unknown): 0 for a "below" one (it bounds the ratio from above, `max_ratio`) or a gap
+        within ``tolerance``; the crossover itself for alternatives (a max or min: past it the leading term is all of
+        it)."""
         gap = float(self.leading - self.dropped)
-        if gap <= tolerance:
+        if self.holds == "below" or abs(gap) <= tolerance:
             return 0.0
-        if self.kind == "alternatives":
+        if self.kind == "alternatives" or self.crossover is None:
             return self.crossover
-        if self.crossover is None:
-            return None
         return self.crossover * (gap / tolerance - 1) ** (1 / (self.power * gap))
 
     def max_ratio(self) -> float | None:
