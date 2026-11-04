@@ -36,7 +36,7 @@ from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
-from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
+from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
 from .graph import Op
 
@@ -123,6 +123,11 @@ class ParamScales:
     mu: Any
     grown: Any = None
 
+    @property
+    def trained(self):
+        """Entry scale of the trained weight: the larger of its init and grown parts (None: neither)."""
+        return mono_max(part for part in (self.sigma, self.grown) if part is not None)
+
 
 # ----- gains of a sum over `size` terms (all exponents) -------------------------------------
 
@@ -154,7 +159,12 @@ def sum_gains(size: Mono, how: Coherence | str) -> list[Mono]:
     # claims.EQUICORRELATED_SUM: K unit terms of average pairwise correlation c = 1/K_eff have
     # E[(sum)^2] = K + K(K-1)c, within a factor 2 of K + K^2/K_eff (1 <= K_eff): max(K - K_eff/2, K/2) in
     # exponents. Only aligned (exact) and independent (factor 2) are covered; the c of a beta is assumed.
-    return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=_effective_count(size, how)))
+    return effective_sum_gains(size, _effective_count(size, how))
+
+
+def effective_sum_gains(size: Mono, effective: Scale) -> list[Scale]:
+    """`sum_gains` at an effective count K_eff given as an exponent (1 <= K_eff <= K, e.g. a weight gradient's P_eff)."""
+    return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=effective))
 
 
 def _effective_count(size: Mono, how: Coherence | str) -> Mono:

@@ -1,4 +1,19 @@
 # Done
+- **Precision theory (task 16, 2026-10-27).** `formats.py` (fp32, bf16, fp16, E4M3, E5M2 spec constants; MX block
+  scaling) and `precision/`: `stagnation` (exact round-to-nearest stall law, stalled-fraction crossings under a stated
+  step law, sure-stall bounds, fixes: fp32 master, Kahan, stochastic rounding), `rounding` (SR law, SR vs batch
+  diffusion, accumulation under an lr schedule), `range` (stored-tensor exponents per gauge and regime, format windows,
+  fp16 loss-scale windows, fixed-scale fp8 drift, MX), `accumulation` (`Primitive.accumulations`; u sqrt(K), u K and
+  round-to-nearest swamping). New claims `sde_filtered_noise` (Lean: the EMA's squared-weight bounds; the dominance
+  pick stated), `sde_step_diffusion` (Lean: the DC gain), `sde_filter_partial_sum` (Lean: the partial-sum gain within
+  2 max(a, c) / min(a, c); a factor 2 for a = c), `sde_step_rms` (an exp-composition identity); SGD's batch /
+  duration lr and decay fixed (heavy-ball gain). CPU validation in `experiments/precision_*.py` (3 seeds); paper notes
+  Higham-Mary, Connolly-Higham-Mary, MX. In `lint(..., precision=Precision(...))` as base-free findings
+  (stagnation, range, accumulation, rounding; unchecked where an analysis cannot run). Every primitive but sinkhorn
+  declares its sums (lookup rows by the encoding's id law, routed members by their support, the normalised stream's
+  1/c^2 memory); the stall law and the SR variance are Lean-checked claims (`round_nearest_stall`,
+  `stochastic_rounding_variance`) the code reads; piecewise scales are read per axis; `experiments/precision_lint.py`
+  checks lint's stagnation and range sets on executed bf16 / fp16 training (findings 2026-10-30).
 - **Suite speed (2026-11-03, task 52).** Engine output byte-identical. Shifted-equivalent desiderata split once per group
   (Lean `shiftedOk`); the rulecheck corpus built once per run on every core (`tests/disk_cache.py`); LP, row, quadrature
   and rule memos within a derive; `lean_decl_deps` by hash table; `--replicas reduced` for task PRs; the attention-mask

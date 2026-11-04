@@ -10,15 +10,17 @@ from functools import cached_property, lru_cache
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, Stated
+from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from .base import (KEPT, KEYS, MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, passes, visible_counts, visible_keys)
+from ..rulelang import semantics
+from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
+                   UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys, gradient_formed, passes,
+                   visible_counts, visible_keys)
 from .keymask import Visibility
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
@@ -37,6 +39,7 @@ SCORE_ROWS = Stated(
 
 class Softmax(Primitive):
     kind = "softmax"
+    sums = Sums.DECLARED
     layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
 
@@ -89,6 +92,9 @@ class Softmax(Primitive):
     def visible_keys(self, op):
         # its weights are spread over these pairs (an attend sums over them)
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO)
+
+    def sum_rule(self, op, d):
+        return softmax_sums(semantics.quantity(VISIBLE, op), d, gradient_formed(op, d, 0))
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -174,6 +180,13 @@ class Softmax(Primitive):
 
 def _mask(op) -> str:
     return op.attrs.get("mask", "causal")
+
+
+def softmax_sums(keys: Mono, d, backward: bool) -> tuple[Accumulation, ...]:
+    """A softmax's normaliser, a sum of positive exponentials over its ``keys`` entries (aligned), and, when its
+    backward runs, sum_k p_k g_k over them (`backward_sum`)."""
+    sums = (Accumulation("denominator", keys, rules.aligned_gain(keys, Coherence.ALIGNED)),)
+    return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
 
 
 def plain_rows(scores: Tensor) -> bool:

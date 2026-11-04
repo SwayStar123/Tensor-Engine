@@ -656,6 +656,26 @@ softplus, sigmoid and relu show no sign change over a grid of 48 constant settin
 0.3, 1, 5, 20 × hidden step 0.1, 1, 3, 10; n = 2048, seed 0) at k = 2 and 3 with SGD and k = 2 with Adam. Generic
 constants still give K ≠ 0.
 
+## 2026-10-30 — A renormalised stream forgets its writes at rate c^2, not c
+
+The normalised residual h = normalise((1 - c) x + c b) was first declared with a memory of 1/c blocks (the -c x shrink).
+fp16 emulation of the executed recursion measured an accumulation error slope of 0.50 along depth at alpha = 1/2,
+where 1/c predicts 0.25. With writes uncorrelated with the stream, renormalising undoes the -c x shrink to first order,
+so the stream forgets at rate c^2: memory M = min(L, 1/c^2) (alpha 1: K = L; alpha 1/2: K = L, gain L^1/2), stated as
+`residual.UNCORRELATED_WRITES`; writes aligned with the stream forget over 1/c, which the declared length bounds.
+
+## 2026-10-30 — lint's precision findings hold on executed low-precision training; the zero-init readout bias does not
+
+`experiments/precision_lint.py` trains `mlp(2)` and the pre-norm stack on the shipped path (muP and unit gauges, Adam
+and SGD) with weights stored in bf16 / fp16, widths 64-1024, three seeds, fp32 storage as the null. `lint`'s
+stagnation set (the hidden matrices) equals the parameters whose stalled fraction keeps growing (flagged >= 6 seed SE
+per doubling, unflagged <= 2); its E4M3 range set equals the measured drifting tensors; measured exponents are within
+0.14 of the engine's. fp32 storage stalls too (1e-5 to 6e-4 at 1024, growing): the exponent is format-free. Two
+contradictions, both on the zero-init readout bias: (a) its output's init row carries the grown scale (Theta(1)), so
+lint misses the logits' n^-1/2 drift at init; (b) its trained RMS shrinks with width (slope -0.14 to -0.28) against
+`DOMINANT_PART`'s Theta(1), so its step / weight ratio grows. (a) needs an init-only forward; (b)'s cause is open
+(it correlates 0.2-0.8 with minus the init logits' per-class offsets, which shrink as n^-1/2).
+
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 
 At T = 1 and ε = 0 Adam's step is the sign update, and sign(δh2_i x1_j) = sign δh2_i · sign x1_j factorises the W
@@ -1194,6 +1214,71 @@ they read; each decision exactly certified), no longer HiGHS's vertex; a conflic
 as qualified. `completep_transformer` now reports a width conflict instead of a failed enforcement: its literal 1/N
 score factor caps Δscores at N^-1 while ALiBi keeps `scores_alibi` Θ(1), so non-lazy `scores_alibi` / `probs` is
 unattainable.
+
+## 2026-10-27 — SGD's batch and duration lr ignored heavy ball's gain
+
+`sde.schedule` formed SGD's response from a normalised first moment, but `Identity` executes m <- beta m + g, whose
+gain is 1/(1 - beta1) = Theta(D/B) on the slow clock, so with the engine's own lr and beta1 the run's displacement grew
+as D/B. Executed `Identity.execute` at the rendered lr and beta1: 0.29, 0.076, 1.20, 4.87 at (B, D) = (16, 2048),
+(64, 2048), (16, 8192), (16, 32768), while Adam stayed flat. Fixed: the executed filter's gain, read from the declared
+filter (`Transform.bias_corrected`, `step_scale_filter`), enters the first-moment scale, so slow SGD gets lr
+B^2 D^-3/2 and weight decay times D/B; the displacement is then 0.300, 0.303, 0.297, 0.297
+(`test_heavy_ball_displacement_is_iso_horizon`, through `param_groups` and `EngineOptimizer`). With decay, the final
+mean weight is 0.272, 0.266, 0.274 at the first three points; without the gain in wd it is -0.022 and 0.657, as the
+relaxation (1 - lr wd)^k with lr wd k moved by B/D predicts (`test_heavy_ball_decay_equilibrium_is_iso_horizon`).
+Lean bounds the truncated gain a + c r + ... + c r^(k-1) between min(a, c) min(k, 1/(1 - r)) / 2 and
+max(a, c) min(k, 1/(1 - r)) (`sde_filter_partial_sum`; a factor 2 for heavy ball, a = c = 1). A fixed-beta1 SGD keeps
+the linear rule (lr ~ B).
+
+## 2026-10-27 — A bias-corrected EMA's step RMS scales with max(1 - beta, B/D)
+
+A first moment whose clock is slower than the run averages only its D/B steps, so its noise RMS is sigma D^-1/2,
+not the stationary sigma sqrt((1 - beta)/B). The engine's step RMS (`ScheduleExponents.update`) now uses the finite-run
+bias-corrected weights; Lean bounds their squared sum by max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta)
+(`sde_filtered_noise`; the noise-variance reading and the mean-or-noise dominance pick are stated); checked on executed Adam and heavy ball at 4 (B, D) points. Clocks that are not powers of B/D
+are Undetermined (their comparison with 1/steps needs a dropped constant).
+
+## 2026-10-27 — Low-precision update stagnation follows the stall law
+
+An entry stored in format F with t significand bits surely stalls when its step is below u|w|/2 (u = 2^-t) and surely
+moves above u|w|; at an RMS ratio of u/2 only 40-60% of a Gaussian group stall, so crossings are quoted at a stalled
+fraction under a stated step law, not at u/2. Real bf16/fp16 storage on a traced MLP (3 seeds): the stalled fraction
+matches the Gaussian-weight law within 5 SE everywhere (fp32 null included); Adam's fraction transfers from width 64
+through the engine's n^-1/2 within the SE; the half-stall onset lands on the predicted grid point for two lrs (crossings
+433 and 1731; measured 512 and 2048). SGD's hidden step law changes shape with width below ~1024 (a 0.01-0.02 gap,
+listed). Kahan's sure-stall bound is u h/4 with h the spacing toward the step (at least u^2|w|/4).
+
+## 2026-10-27 — Stochastic rounding competes with batch noise where round-to-nearest stalls
+
+SR is unbiased with Var = (|x| - a)(b - |x|) <= min(2u|x||Delta|, u^2 x^2) for u = 2^-t (the task's u^2|w|^2/4 holds
+only with machine epsilon 2u: off by 4 under this u). Against a step's lifetime batch diffusion (filter DC gain
+a + c r/(1 - r), Lean `sde_step_diffusion`) the ratio is 2u|W||Delta|/sigma^2 for small steps and u^2 W^2/sigma^2 for
+large ones; for an update linear in a slow first moment the small-step ratio is free of batch and duration and scales
+as W - mu (the muP hidden matrix grows as n^1/2). Under a slow clock the filter memory is a fixed fraction of the run,
+so a schedule's accumulated ratio needs the filtered, truncated schedule (an O(1) factor). On a traced MLP (3 seeds)
+the expected SR variance matches within ~2% where weights are near Gaussian and the hidden ratio's width slope is +0.94
+(predicted +0.93). Open: W_out's width slope (+0.12 vs 0), and batch slopes short by 0.05-0.1 where the measured
+|A|/sigma_B rises to 0.2-0.4 (with 80% label noise the shortfall disappears); the engine's dominance rule does not flag
+A/sigma below 1.
+
+## 2026-10-27 — Accumulation error relative to the result does not need the condition number
+
+Under mean-independent rounding (Higham-Mary Model 2.1; stochastic rounding satisfies it unconditionally,
+Connolly-Higham-Mary) and partial sums whose second moments are at most the whole sum's (nonnegative uncentred term
+products, any order), the rms relative error of a K-term recursive sum is at most u sqrt(K) for every coherence the
+engine models; the worst case is about u K. Coherence instead sets where round-to-nearest stops absorbing terms
+(u K^R ~ 1: ~1/u for aligned sums). Emulated fp16/bf16 accumulation (3 seeds): slopes 0.49-0.50 for random-sign data,
+1.00 for repeated terms under round-to-nearest. Trained gains are upper bounds at init (the residual depth gain reaches
+slope ~0.65 after 30-100 Adam steps, not its declared 1).
+
+## 2026-10-27 — Range: unit scaling fixes stored weights but not gradients or updates
+
+Under the engine's `UnitInit` gauge stored weights are O(1) at every size, but stored hidden-matrix gradients scale as
+n^-3/2 (n^-1 under muP) and updates as n^-1/2, so a fixed per-tensor fp8 scale still drifts; u-muP's backward scale
+factors are not modelled. Under the instantaneous-square law at rates 1e-4 / 1e-2 no per-tensor E4M3 scale holds Adam's
+v. `d.forward` reads a zero-init bias's output at its trained scale (b_out: 1, not n^-1/2 at init). Executed fp16 / fp8
+(3 seeds): 193 asserted onsets (70 overflow) agree within one grid step, 0 disagreements, fp32 null 0; the Gaussian
+entry law fails on readout tensors (17 listed rows).
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 

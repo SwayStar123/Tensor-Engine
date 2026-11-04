@@ -15,7 +15,7 @@ from tensor_engine.assumptions import Coherence
 from tensor_engine.claims import (DEPTHMIX_UNIFORM_WEIGHTS, HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA,
                                   RESIDUAL_DEPTH_BOUND)
 from tensor_engine.exponents import ONE, mono_max
-from tensor_engine.linting import KINDS
+from tensor_engine.findings import KINDS
 from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp, prenorm_mlp_stack
 from tensor_engine.primitives import of
 from tensor_engine.primitives.depth_read import attnres_graph

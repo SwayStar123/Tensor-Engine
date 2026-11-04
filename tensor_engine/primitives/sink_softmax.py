@@ -26,9 +26,11 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
+from ..rulelang import semantics
 from . import softmax
-from .base import MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, visible_counts
-from .softmax import MASKS, readable, row_visibility, softmax_pairs
+from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, gradient_formed,
+                   visible_counts, weight_gradient)
+from .softmax import MASKS, readable, row_visibility, softmax_pairs, softmax_sums
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
@@ -44,6 +46,8 @@ class SinkSoftmax(Primitive):
     assumes = (SPREAD_ATTENTION,)
 
     builders = ("sink_softmax",)
+
+    sums = Sums.DECLARED
 
     @staticmethod
     def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: str = "none",
@@ -96,6 +100,15 @@ class SinkSoftmax(Primitive):
                 terms.append(grads[0] + relative)
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
+
+    def sum_rule(self, op, d):
+        """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
+        uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the weighted gradient sum."""
+        backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
+        sums = softmax_sums(semantics.quantity(softmax.VISIBLE, op), d, backward)
+        if op.param.trainable:
+            sums += (weight_gradient(op, d, d.graph.positions),)
+        return sums
 
     def visible_keys(self, op):
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO)

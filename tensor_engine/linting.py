@@ -9,47 +9,34 @@ whose summed writes vanish from the trained stream (`Primitive.depth_share`), te
 parameters whose data exposure vanishes with scale (`starved`: routed experts), rescalings of parameters the loss is
 invariant to, which nothing restores (`rescaling.gauges`), and coefficients the theory leaves undetermined
 (`parameterize`; the structures it does not derive, which `Derivation.issues` carries as `NotDerived`: a norm ball
-against a weight manifold or a binding radius, a tied use the step overdrives).
+against a weight manifold or a binding radius, a tied use the step overdrives); then, given a run's number formats, the
+precision analyses' findings (`precision.lint`).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, fields, replace
+from dataclasses import fields, replace
 
 from . import solve
 from .assumptions import Assumptions, NotDerived
 from .calculus import ADAM
 from .exponents import ONE, mono_max, ray_label, witness
+from .findings import KINDS, Finding, nearest_params
 from .graph import Graph
+from .precision.lint import Precision, precision_findings
 from .primitives import of
 from .rescaling import LAYER, STREAM, gauges
 from .roles import blocks
 from .sde import Undetermined
 
-# by severity
-KINDS = ("unchecked", "dead", "conflict", "vanishing", "fading", "lazy", "seeded", "starved", "gauge", "undetermined")
-
-
-@dataclass(frozen=True)
-class Finding:
-    kind: str                       # one of `KINDS`
-    params: tuple[str, ...]         # the affected parameters
-    reason: str                     # the structural reason
-    scaling: str                    # how it behaves along the scaling axes
-    fix: str                        # the design change that removes it
-
-    def __str__(self) -> str:
-        return (f"[{self.kind}] {', '.join(self.params) or '-'}: {self.reason}; scaling: {self.scaling}; "
-                f"fix: {self.fix}")
-
 
 def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
-         seq: int | None = None, derivation=None) -> list[Finding]:
+         seq: int | None = None, derivation=None, precision: Precision | None = None) -> list[Finding]:
     """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer`` (``derivation``: its
     `derive_for` result under that optimizer if already at hand, which ``assumptions`` then do not change; else
     derived here with them). Liveness runs the graph once at
     small executed sizes (`liveness.executed`: a trace's base sizes, else every dim 4, ``sizes`` per-dim overrides,
     which a hand-built graph with reshapes needs; ``seq`` positions; two blocks per stream); its dead findings hold at
-    those sizes."""
+    those sizes. ``precision``: the run's number formats, checked against the exponents (`precision.lint`)."""
     from .parameterize import parameterize
     from .solve import derive_for
     graph = model if isinstance(model, Graph) else model.graph
@@ -67,7 +54,10 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     live = [(f, f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)))
             for f in found]
     found = [kept for f, kept in live if kept.params or not f.params]
-    return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
+    if precision is not None:
+        found += precision_findings(derivation, optimizer, training, precision)
+    return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason, f.scaling, f.fix,
+                                       tuple(a.name for a in f.assumes)))
 
 
 FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
@@ -168,7 +158,7 @@ def _vanishing(graph, derivation) -> list[Finding]:
     for read, ray in derivation.regimes().items():
         if ray in (None, "unknown"):
             continue
-        params = (read.tensor,) if read.parameter else _nearest_params(graph, read.tensor)
+        params = (read.tensor,) if read.parameter else nearest_params(graph, read.tensor)
         if read.ratio:      # a diagnostic: the tensor's init part against its trained part (e.g. head collapse)
             reason = f"{read.kind} {read.op!r} reads its {read.what} {read.tensor!r} below its trained scale"
             fix = (f"a diagnostic, not a failure: training dominates the init part of {read.tensor!r}; grow the axes "
@@ -240,7 +230,7 @@ def _lazy(graph, derivation) -> list[Finding]:
     by_change: dict[str, list[str]] = {}
     for tensor, change in derivation.lazy().items():
         by_change.setdefault(str(change), []).append(tensor)
-    return [Finding("lazy", tuple(sorted(set().union(*(_nearest_params(graph, t) for t in tensors)))),
+    return [Finding("lazy", tuple(sorted(set().union(*(nearest_params(graph, t) for t in tensors)))),
                     f"{', '.join(sorted(tensors))} do not learn: their per-step change is below their scale "
                     "(init, at most 1)",
                     f"changes like {change} per step",
@@ -371,20 +361,3 @@ def _not_derived(derivation) -> list[Finding]:
     return [Finding("undetermined", issue.params, str(issue), "not determined by the theory",
                     "change the structure the reason names, or treat these parameters' coefficients as not derived")
             for issue in derivation.issues if isinstance(issue, NotDerived)]
-
-
-def _nearest_params(graph, tensor: str) -> tuple[str, ...]:
-    """The parameters of the nearest ops upstream of ``tensor`` (its own producer's, if it has one) whose parameter
-    scales their output: the walk passes ops whose parameter enters additively (`Rescaling.param_summand`)."""
-    found, stack, seen = set(), [graph.tensors[tensor]], set()
-    while stack:
-        t = stack.pop()
-        if t.producer is None or t.name in seen:
-            continue
-        seen.add(t.name)
-        op = t.producer
-        if op.param is not None and not of(op).rescaling(op).param_summand:
-            found.add(op.param.name)
-        else:
-            stack.extend(op.inputs)
-    return tuple(sorted(found))

@@ -12,7 +12,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
 from ..netsor import Nonlin, Outside
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import ALL, KEPT, ZERO, Dependence, Primitive, own_first, passes, rescaled
+from .base import ALL, KEPT, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import pointwise
 
 FN = Str("fn")
@@ -72,6 +72,8 @@ class Act(Primitive):
     claims = _registered().claims()
 
     builders = ("act",)
+
+    sums = Sums.NONE  # elementwise
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         grads = rules.backward(op, xs, g, p, factor, a)

@@ -33,16 +33,17 @@ import functools
 import math
 
 from .. import provenance, rulelang, rules
-from ..assumptions import NORM_EPS_DOMINANCE, Stated
+from ..assumptions import NORM_EPS_DOMINANCE, TRAINED_GAIN_READING, Coherence, Stated
 from ..capture import join_scaled, leading_indices
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If,
                         Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains,
                         Var, broadcast_pick, claim, param_part, present, present_)
+from ..rulelang import semantics
 from . import linear
-from .base import Dependence, Primitive
+from .base import Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum, weight_gradient
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 UNCORRELATED = Stated(
@@ -132,6 +133,37 @@ class DepthRead(Primitive):
     claims = rule_set.claims()
 
     builders = ("depth_read",)
+
+    sums = Sums.DECLARED
+
+    def sum_rule(self, op, d):
+        """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
+        query read aligned, `QUERY_UPDATE`; else CLT); over the n sources the softmax's denominator (positive,
+        aligned) and the mixture sum_s alpha_s v_s (`product_sum`: weights 1/n, on `UNCORRELATED` sources for a zero
+        query whose sources do not meet, else the convex bound). Backward (`backward_sum`): the mixing weights' g . v_s over the
+        features, sum_s alpha_s dalpha_s over the sources, each key's radial projection over the features; the query's
+        gradient over its uses times the sources (`weight_gradient`). The stack's gradient over its later reads is
+        `DepthPush`'s."""
+        n, features = semantics.quantity(SOURCES, op), semantics.quantity(Var("output_size"), op)
+        aligned = rules.aligned_gain(features, Coherence.ALIGNED)
+        logits = (Accumulation("logits", features, aligned, (TRAINED_GAIN_READING,)) if op.param.trainable else
+                  Accumulation("logits", features, rules.init_gain(features)))
+        weight = semantics.quantity(WEIGHT, op)
+        term = weight + mono_max([d.trained(t.name) for t in op.inputs])
+        mean = (d.scales[op.param.name].sigma is None
+                and rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT) == Coherence.INDEPENDENT)
+        uncorrelated = (UNCORRELATED,) if mean else ()
+        sums = (Accumulation("key mean square", features, aligned), logits,
+                Accumulation("denominator", n, rules.aligned_gain(n, Coherence.ALIGNED)),
+                product_sum("mixture", n, term, op, d, uncorrelated))
+        inputs = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
+        if d.grad.get(op.output.name) is not None and (inputs or op.param.trainable):
+            sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("weighted gradient", n, d))
+        if inputs:
+            sums += (backward_sum("key radial gradient", features, d),)
+        if op.param.trainable:
+            sums += (weight_gradient(op, d, op.attrs["positions"], within=n),)
+        return sums
 
     def stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""

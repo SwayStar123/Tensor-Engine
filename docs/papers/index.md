@@ -140,6 +140,13 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | token_horizons | 2409.19913v3 | Scaling Optimal LR Across Token Horizons |
 | shallow_horizons | 2609.35029v1 | Fast Learning Rate Transfer in Shallow Linear Networks at Growing Training Horizons |
 
+## Numerical precision
+
+| slug | source | paper |
+|---|---|---|
+| higham_mary | MIMS EPrint 2018.33 (PDF) | A New Approach to Probabilistic Rounding Error Analysis |
+| connolly_higham_mary | MIMS EPrint 2020.12 (PDF) | Stochastic Rounding and its Probabilistic Backward Error Analysis |
+
 ## Mixture of experts
 
 | slug | arXiv | paper |
@@ -158,3 +165,9 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | kimi_k2 | 2507.20534v1 | Kimi K2: Open Agentic Intelligence |
 | kimi_k3 | 2607.24653v1 (note from the official PDF) | Kimi K3: Open Frontier Intelligence |
 | attnres | 2603.15031v1 | Attention Residuals |
+
+## Number formats
+
+| slug | arXiv | paper |
+|---|---|---|
+| mx | 2310.10537v3 | Microscaling Data Formats for Deep Learning (with the OCP MX v1.0 specification) |

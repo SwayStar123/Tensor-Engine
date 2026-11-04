@@ -41,8 +41,10 @@ from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, X, Attr, Change, Flag, If, Input, Need, Str, Sub, Sum, SumGains,
                         Term, Under, Var, claim, present)
+from ..rulelang import semantics
 from ..sde import Exposure
-from .base import SCALE, Dependence, Primitive, passes, rescaled
+from .base import (SCALE, Accumulation, Dependence, Primitive, Sums, backward_sum, derived_factor, gradient_formed,
+                   passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -104,6 +106,25 @@ class Route(Primitive):
     claims = rule_set.claims()
 
     builders = ("route",)
+
+    sums = Sums.DECLARED
+
+    def sum_rule(self, op, d):
+        """sum_e w_e v_e over the k selected members (`product_sum`, uncorrelated at init: `UNCORRELATED_MEMBERS`) and
+        a normalised weight's denominator, the selected scores' sum S = k s (claims.ROUTE_NORMALIZER, `SPREAD_ROUTING`:
+        aligned); backward, a score's <g, v_e> over the value coordinates and, normalised, sum_j s_j dw_j over the
+        selected members (`backward_sum`). The values' gradient c w_e g is no sum."""
+        top, scores, values = semantics.quantity(TOP, op), op.inputs[0].name, op.inputs[1].name
+        term = derived_factor(op, d) + semantics.quantity(WEIGHT, op, [d.trained(scores)]) + d.trained(values)
+        sums = (product_sum("forward", top, term, op, d, (UNCORRELATED_MEMBERS,)),)
+        if op.attrs["normalize"]:
+            normaliser = semantics.quantity(NORMALIZER, op, [d.forward[scores]])
+            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], (SPREAD_ROUTING,)),)
+        if gradient_formed(op, d, 0):
+            sums += (backward_sum("score gradient", op.output.size, d),)
+            if op.attrs["normalize"]:
+                sums += (backward_sum("normaliser gradient", top, d),)
+        return sums
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

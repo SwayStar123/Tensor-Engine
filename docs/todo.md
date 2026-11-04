@@ -654,6 +654,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
       - graph-only diagnostics (`Primitive.issues`, e.g. delta_rule's memory next to a decay gate) are outside the
         rule language and Lean;
       - `Under` regime logging (`Derivation.stated` / `param_stated`) is outside the Lean model;
+      - accumulations (`Primitive.sum_rule`, #41) are Python only: their lengths read the rule sets' expressions
+        (`semantics.quantity`), their gains do not;
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
         evaluator itself remain two implementations (Python / Lean), tied by the differential test only;
       - the solver's symbolic (`Affine`) pass is not modelled in Lean: the symbolic affine
@@ -1199,14 +1201,37 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     - tangent steps for directions that are LMOs of balls `UnitBall` cannot hold: a shape-function radius
       (update-RMS matching by shape: Muon's sqrt(max(rows, cols))) or a weight-relative one (LARS's Frobenius ball at
       the weight's scale); both are refused now (`Transform.unit_ball`);
-    - **Precision theory (2026-10-25; cloud task 16).** Number formats as rules. Format constants (max, min, u)
-      against each tensor's scaling exponents give, per group:
-      - update stagnation under low-precision weights (per width / depth / schedule tail);
-      - stochastic rounding as a noise source in `sde`;
-      - range (fp16 loss scale per group, fp8 drift per gauge);
-      - accumulation error (Higham–Mary √K·u, a stated assumption).
-      Crossings are evaluated at the user's base constants. The results become lint checks.
-      Pathwise effects (cloud task 17; findings 2026-10-29/30). Open:
+    - **Precision theory, open (task 16; built in `tensor_engine/precision/`, see done.md).**
+      - Stagnation: batch / tokens / depth crossings are checked only on shipped transforms with synthetic gradients,
+        not as stored-weight stalls on a model; the experiment uses first steps (width axis only). SGD's step-law shape
+        changes with width below about 1024, so a base-width law misses by 0.01-0.02 (experiment `KNOWN_GAPS`).
+      - SGD memory class: a fixed beta1 is the linear-scaling regime (lr ~ B); the default slow SGD now gets lr
+        B^2 D^-3/2. Decide which class presets declare.
+      - Stochastic rounding: explain the W_out width slope of the SR/batch ratio (+0.12 vs 0; readout |A|/sigma_B ~ 0.5);
+        the dominance rule keeps pure power laws while A/sigma < 1, so a 0.2-0.5 ratio bends slopes by up to 0.1
+        unflagged (report a finite-ratio correction or flag it); `expected_variance` for a measured step law.
+      - Range: a readout-aware entry law (softmax minus one-hot) where the Gaussian law fails; Adam's v as its EMA, not
+        the instantaneous square; an init-scale reading for outputs of zero-init parameters (`d.forward` gives b_out 1
+        instead of n^-1/2: lint misses the logits' init drift, `precision_lint.py`); a zero-init bias's trained RMS
+        shrinks with width (-0.14 to -0.28) against `DOMINANT_PART` (findings 2026-10-30); the fraction check sees
+        finite-size exponent corrections (up to ~15%) and is reported, not asserted. Adam's first moment m has no
+        stored-tensor row (`Precision.moments` covers v only). `precision_lint.py` covers MLPs only (no transformer).
+      - Accumulation: sinkhorn's backward sums stay undeclared (they cancel beyond independent terms, against
+        `BOUNDED_PARTIAL_SUMS`; the per-sweep rate is not derived), so `lint` reports its ops unchecked. Measure the
+        trained gains (contract, attend, softmax / norm / residual gradients, expand, feature_reduce, pool, grouped,
+        mix, route, sink_softmax, depth_read); the residual depth gain reaches slope ~0.65, not its declared 1, in short
+        training; the depth read's mixture grows with slope 0.42 at K = 16-256 (bound-only, its sources not
+        exchangeable); delta_rule and the fixed-K sums have hand-derived declarations only; the normalised residual with
+        a branch above unit scale is untested (no derivable graph); cross-attention query count. A one-hot row's count
+        follows the encoding's uniform-id law (`UNIFORM_IDS`): a Zipf vocabulary gives the top id more. LayerNorm's
+        feature mean is read at the uncorrelated gain sqrt(K) (`LAYER_NORM_UNCORRELATED`: latest swamping onset), sums stating
+        `TRAINED_GAIN_READING` / `SHARED_BATCH_MEAN` at the aligned gain (earliest): decide one reading or report both.
+      - AdEMAMix's `bias_corrected` is its inner Adam's: the slow EMA added to the numerator is uncorrected, its
+        partial sum O(1) on its clock, so the exponents hold, but the flag test covers one-filter steps only.
+      - `sde._filter_gain` reads a filter's coefficient exponent (0 or 1 in 1 - beta1) at two beta1 probes; kept over a
+        `Transform` flag, which would restate the declared `step_scale_filter` and could disagree with it.
+      - `lint` does not report `stagnation.schedule_tail` (the last T% of a schedule that stalls): it needs base values.
+    - **Pathwise precision effects (cloud task 17; findings 2026-10-29/30).** Open:
       - seeded escape (`seeded`): λ where the path's curvature block outgrows the cross block (its sign, a task
         statistic, picks x ∈ [x²/y, y]); a trainable op between the factors (a bias over the copies is a third factor
         of the mode); a norm / softmax between them (its internal sums are no declared reduction, so the seed is
@@ -1225,8 +1250,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
       - compounding (`compounding`): the sign of v's bias and the noisy-accumulation onset need per-entry gradient SNR
         (task statistics; both branches reported); fused Adam kernel unmodelled; no error bound for the mean-field
         ratchet / sum; the feedback of deviation-independent multipliers (Adam's stalled-low v: ×1.4-1.95 moves the linear edge to
-        m·f < 1 until frozen v rises), loss spikes at scale and the duration stall; move
-        `Grid` onto task 16's `formats` when #41 lands;
+        m·f < 1 until frozen v rises), loss spikes at scale and the duration stall; its structured-step update ratio
+        and `precision.stagnation.ratio`'s noise-averaged one are two readings of one step (Adam W_q: (B/D)^1/2 vs
+        B/D under weak force): state when each holds, or derive one;
       - width and divergence: the TP σ bound needs a forward-mode tangent of a `Series` and an iid-perturbed matrix
         kind (the tape is reverse-mode), and the r^-1/2 rate after init (item 5); widths ≥ 1024 at saturation;
         escape-time distribution for reordered fp32;
@@ -1260,7 +1286,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
           a Lipschitz constant free of it (pre-norm streams); unit scaling's op constants, fixed tables and dim-read
           key counts have none. Theta(1) along depth at alpha = 1 hides exp(sum c) (findings 2026-10-30).
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
-        soundness (unit-scaling gauge; precision-range lint pending).
+        soundness (unit-scaling gauge; precision analyses in `precision/`, reported by `lint`).
 
 11. **Reference-audit follow-ups** (`docs/done.md` P0.11.x). Open: 11.1 paper references, 11.3 gain lr, the post-filter
     transfer validation, 11.6 Adam feature learning.

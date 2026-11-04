@@ -38,7 +38,8 @@ from ..exponents import ONE, Mono, mono_max, mono_min
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import MASKED, Dependence, KeyRestriction, PairCounts, Primitive, contracted_pairs, own_first, visible_counts
+from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
+                   visible_counts)
 
 MODES = ("window", "blocks", "topk")
 
@@ -71,6 +72,8 @@ class Keymask(Primitive):
         return self.assumes if op.attrs["mode"] == "topk" else ()     # both are about the top-k selection
 
     builders = ("keymask",)
+
+    sums = Sums.NONE  # masks scores
 
     def local_along(self, op, dim, index):
         return True                             # passes each visible score or masks it

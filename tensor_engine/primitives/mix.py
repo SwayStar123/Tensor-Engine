@@ -31,7 +31,8 @@ from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, Deviati
                         Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, aligned_gain, claim, common_part,
                         present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from .base import ALL, SCALE, Dependence, OwnGains, Primitive, passes, rescaled
+from .base import (ALL, SCALE, Dependence, OwnGains, Primitive, Sums, backward_sum, derived_factor, gradient_formed,
+                   passes, product_sum, rescaled)
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -125,6 +126,22 @@ class Mix(Primitive):
     claims = rule_set.claims()
 
     builders = ("mix",)
+
+    sums = Sums.DECLARED
+
+    def sum_rule(self, op, d):
+        """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
+        coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the
+        values' sum_k w_ik g_k over the targets, if any (`backward_sum`)."""
+        w, x = op.inputs
+        term = derived_factor(op, d) + d.trained(w.name) + d.trained(x.name)
+        assumes = () if rules.init_coherent(op, d.assumptions) else (ORTHOGONAL_TERMS,)
+        sums = (product_sum("forward", semantics.quantity(OVER, op), term, op, d, assumes),)
+        if gradient_formed(op, d, 0):
+            sums += (backward_sum("weights gradient", semantics.quantity(SUMMED, op), d),)
+        if op.attrs.get("targets") and gradient_formed(op, d, 1):
+            sums += (backward_sum("values gradient", semantics.quantity(Var("targets_size"), op), d),)
+        return sums
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

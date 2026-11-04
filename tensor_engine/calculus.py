@@ -307,6 +307,13 @@ class TransformRuleData:
     def momentum_filter(self, betas):
         return self.transform.momentum_filter(betas)
 
+    def step_scale_filter(self, betas):
+        return self.transform.step_scale_filter(betas)
+
+    @property
+    def bias_corrected(self) -> bool:
+        return self.transform.bias_corrected
+
     def __str__(self):
         return str(self.transform)
 
@@ -339,6 +346,7 @@ class Transform:
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     uses = ()               # (ParamNorm, ...): the uses' norms a step in their max is taken in (`dual.Dual`)
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
+    bias_corrected = False  # the executed first moment is divided by its filter's partial sum (`momentum_filter`)
     # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
     # Lion: `Rule.plain_step`, codegen); not one with settings or state of its own (AdEMAMix, MARS, Muon, ...)
     plain_step = False
@@ -470,6 +478,10 @@ class Transform:
         `AdEMAMix`). A transform without a rule says so."""
         raise NotImplementedError(f"first-step coefficients of transform {self}")
 
+    def step_scale_filter(self, betas) -> Filter:
+        """The filter of the first moment that sets the step's scale (`sde._filter_gain`): its own by default."""
+        return self.momentum_filter(betas)
+
     def momentum_filter(self, betas) -> Filter:
         """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `step_correlation`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
@@ -551,6 +563,7 @@ class Wrapper(Transform):
 
     executable = _inner("executable")
     entrywise = _inner("entrywise")
+    bias_corrected = _inner("bias_corrected")
     normalises_after_filter = _inner("normalises_after_filter")
     weight_relative = _inner("weight_relative")
     second_moment_normalised = _inner("second_moment_normalised")
@@ -567,6 +580,7 @@ class Wrapper(Transform):
     stored_rows = _inner_hook("stored_rows")
     action_ratio = _inner_hook("action_ratio")
     momentum_filter = _inner_hook("momentum_filter")
+    step_scale_filter = _inner_hook("step_scale_filter")
     zero_state_term = _inner_hook("zero_state_term")
     correlation_map = _inner_hook("correlation_map")
     stateless_step = _inner_hook("stateless_step")
@@ -882,6 +896,10 @@ class Elementwise(Transform):
     moment: SecondMoment = SecondMoment.ENTRY
     structure = Structure.SIGN
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
+
+    @property
+    def bias_corrected(self) -> bool:
+        return self.damped
 
     def __post_init__(self):
         memory = MemoryClass.SLOW if self.memory_class is None and self.damped else self.memory_class
@@ -1437,6 +1455,7 @@ class Kronecker(Transform):
     rank: str | Mono = "auto"
     every: int = 10          # executed: steps between inverse roots
     memory_class: MemoryClass = MemoryClass.SLOW
+    bias_corrected = True
 
     spectral = True
     second_moment_normalised = True
@@ -1608,6 +1627,7 @@ class Rotated(Transform):
     decay: Fraction | tuple[Fraction, Fraction] | None = None    # covariance spectrum decay a: spread from it
     every: int = 10          # executed: steps between eigenbasis refreshes
     memory_class: MemoryClass = MemoryClass.SLOW
+    bias_corrected = True
     second_moment_normalised = True
     output_homogeneity = (1, -1)
     damping_homogeneity = (0, 1)
@@ -1792,6 +1812,13 @@ class Grafted(Transform):
     so its capture is the direction's (the norm's shape is not executed); the lr from the norm rests on it."""
     norm: Transform
     direction: Transform
+
+    @property
+    def bias_corrected(self) -> bool:
+        return self.norm.bias_corrected      # the step's scale is the norm's
+
+    def step_scale_filter(self, betas):
+        return self.norm.step_scale_filter(betas)
 
     @property
     def memory_class(self):

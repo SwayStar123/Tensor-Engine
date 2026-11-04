@@ -35,6 +35,7 @@ from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import MOE_BASE, SPREAD_ROUTING, moe_block, route
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
@@ -117,33 +118,14 @@ def _moe_derived(router, optimizer=ADAM):
     return _derive(moe_block(router), optimizer)
 
 
-def _router_rule_graph(growing_experts: bool, names=None, growing_topk: bool = False):
-    """The same top-k MoE with independently fixed or growing expert and active counts."""
-    names = names or {name: name for name in ("embed", "gate", "expert_up", "expert_down", "head")}
-    g = Graph()
-    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    experts = g.dim("experts", base_size=1, width=1) if growing_experts else g.dim("experts", base_size=1)
-    ff = g.dim("ff", width=1)
-    topk = g.dim("topk", base_size=1, width=1) if growing_topk else g.dim("topk", base_size=1)
-    h = g.linear(g.input("tokens", vocab), d, names["embed"])
-    x = g.norm(h, "ln")
-    scores = g.act(g.linear(x, experts, names["gate"]), "sigmoid", "scores")
-    hidden = g.act(g.grouped(x, experts, ff, names["expert_up"]), "relu", "expert_hidden")
-    values = g.grouped(hidden, experts, d, names["expert_down"])
-    routed = g.route(scores, values, experts, topk, "routed")
-    h = g.add(h, routed, "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, names["head"]))
-    return g
-
-
 def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     """Fixed fan-out is output-like; fan-out growing with fan-in is hidden-like, independent of parameter names."""
-    fixed_derivation, fixed_adam = _derive(_router_rule_graph(False), ADAM)
-    _, fixed_sgd = _derive(_router_rule_graph(False), SGD)
-    _, fixed_topk_adam = _derive(_router_rule_graph(True), ADAM)
-    _, fixed_topk_sgd = _derive(_router_rule_graph(True), SGD)
-    _, regime_iii_adam = _derive(_router_rule_graph(True, growing_topk=True), ADAM)
-    _, regime_iii_sgd = _derive(_router_rule_graph(True, growing_topk=True), SGD)
+    fixed_derivation, fixed_adam = _derive(topk_moe(False), ADAM)
+    _, fixed_sgd = _derive(topk_moe(False), SGD)
+    _, fixed_topk_adam = _derive(topk_moe(True), ADAM)
+    _, fixed_topk_sgd = _derive(topk_moe(True), SGD)
+    _, regime_iii_adam = _derive(topk_moe(True, growing_topk=True), ADAM)
+    _, regime_iii_sgd = _derive(topk_moe(True, growing_topk=True), SGD)
     one, minus_half, minus_one = Mono(), Mono.of(width=F_(-1, 2)), Mono.of(width=-1)
 
     assert fixed_adam["gate"].init_std == minus_one and fixed_adam["gate"].multiplier == one
@@ -189,8 +171,8 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
 def test_router_rules_are_independent_of_parameter_names(growing_experts, optimizer):
     names = {"embed": "head", "gate": "expert_up", "expert_up": "gate",
              "expert_down": "embed", "head": "expert_down"}
-    _, original = _derive(_router_rule_graph(growing_experts), optimizer)
-    _, renamed = _derive(_router_rule_graph(growing_experts, names), optimizer)
+    _, original = _derive(topk_moe(growing_experts), optimizer)
+    _, renamed = _derive(topk_moe(growing_experts, names), optimizer)
     for name, other in names.items():
         for field in ("shape", "init_std", "multiplier", "lr", "eps", "weight_decay",
                       "one_minus_beta1", "one_minus_beta2", "plain_step"):

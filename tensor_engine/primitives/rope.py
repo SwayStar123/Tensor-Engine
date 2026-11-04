@@ -8,7 +8,7 @@ from ..capture import Law
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import Dependence, Primitive, own_first, rescaled
+from .base import Dependence, Primitive, Sums, own_first, rescaled
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -25,6 +25,8 @@ class Rope(Primitive):
     kind = "rope"
 
     builders = ("rope",)
+
+    sums = Sums.NONE  # rotates pairs: two-term sums
 
     def local_along(self, op, dim, index):
         return dim != op.attrs["over"]          # rotates pairs within ``over``

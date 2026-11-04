@@ -7,15 +7,15 @@ import math
 import numpy as np
 
 from .. import provenance, rulelang
-from ..assumptions import PRODUCT_CHANGE_MOMENTS, Coherence, Stated
+from ..assumptions import PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, aligned_gain, claim, present,
-                        trained_common)
-from .base import (KEYS, POSITION, Dependence, Primitive, UnsupportedFirstStepError, count_attrs, first_step_keys,
-                   passes, rescaled)
+                        semantics, trained_common)
+from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
+                   derived_factor, first_step_keys, passes, rescaled)
 from . import softmax
 from .softmax import ScoreClasses
 
@@ -40,6 +40,7 @@ def _score_gradient(name: str, other: Expr, count: Expr) -> Expr:
 
 class Contract(Primitive):
     kind = "contract"
+    sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     contracts_pairs = True
     output_factor = True
@@ -104,6 +105,21 @@ class Contract(Primitive):
 
     def linear_inputs(self, op):
         return (0, 1)
+
+    def sum_rule(self, op, d):
+        """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys it sees and a
+        key's over the queries that see it, as the backward rule reads them."""
+        (a, b), out, factor = op.inputs, op.output.name, derived_factor(op, d)
+        trained = (TRAINED_GAIN_READING,)
+        sums = [Accumulation("contraction", semantics.quantity(OVER, op),
+                             d.trained(out) - factor - d.trained(a.name) - d.trained(b.name), trained)]
+        g = d.grad.get(out)
+        if g is not None and d.grad.get(a.name) is not None and d.grad.get(b.name) is not None:
+            da, db = self.backward(op, [d.trained(a.name), d.trained(b.name)], g, None, factor, d.assumptions)
+            keys, queries = (semantics.quantity(e, op) for e in (softmax.VISIBLE, softmax.ATTENDING))
+            sums += [Accumulation("query gradient", keys, da - g - factor - d.trained(b.name), trained),
+                     Accumulation("key gradient", queries, db - g - factor - d.trained(a.name), trained)]
+        return tuple(sums)
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)

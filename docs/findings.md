@@ -4,7 +4,10 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-02)
+## Current beliefs (summary; updated 2026-11-03)
+
+Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
+effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
 
 A matrix whose fan-out grows faster than its fan-in along one axis and slower along another has the coupled init
 min(fan_in^-1/2, fan_out^1/2 / fan_in), derived as an envelope. Zero-init writes into a stream whose start vanishes at
@@ -480,6 +483,8 @@ before they are relied on.
 - [Hidden matrices are universal; vector-like parameters are not](findings_log.md#2026-10-31--hidden-matrices-are-universal-vector-like-parameters-are-not)
 - [Depth coherence on the joint ray: α = 1 upper-bound exponents hold for every history; α = ½ coherence stays bounded (κ ≤ 1.6) but untheorised](findings_log.md#2026-10-31--depth-coherence-on-the-joint-ray-α--1-upper-bound-exponents-hold-for-every-history-α--½-coherence-stays-bounded-κ--16-but-untheorised)
 - [The readout's coherent term can vanish for a monotone non-odd activation](findings_log.md#2026-10-31--the-readouts-coherent-term-can-vanish-for-a-monotone-non-odd-activation)
+- [A renormalised stream forgets its writes at rate c^2, not c](findings_log.md#2026-10-30--a-renormalised-stream-forgets-its-writes-at-rate-c2-not-c)
+- [lint's precision findings hold on executed low-precision training; the zero-init readout bias does not](findings_log.md#2026-10-30--lints-precision-findings-hold-on-executed-low-precision-training-the-zero-init-readout-bias-does-not)
 - [At a nonzero limit gradient the first Adam step has a limit even at ε = 0](findings_log.md#2026-10-30--at-a-nonzero-limit-gradient-the-first-adam-step-has-a-limit-even-at-ε--0)
 - [Act-generic Adam limits need no bounded act; relu Adam needs a no-atom device, disjoint supports give it for batches](findings_log.md#2026-10-30--act-generic-adam-limits-need-no-bounded-act-relu-adam-needs-a-no-atom-device-disjoint-supports-give-it-for-batches)
 - [A zero input breaks batch ReLU's syntactic KinksOK; at one step it is the only obstruction](findings_log.md#2026-10-30--a-zero-input-breaks-batch-relus-syntactic-kinksok-at-one-step-it-is-the-only-obstruction)
@@ -517,6 +522,12 @@ before they are relied on.
 - [Normalised-stream attention: the score read is a forced corner; transport is flat in depth](findings_log.md#2026-10-29--normalised-stream-attention-the-score-read-is-a-forced-corner-transport-is-flat-in-depth)
 - [Gain lr rests on attained step magnitude, not cotangent alignment](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)
 - [Desiderata split change bounds at their terms; infeasible solves name a canonical minimal conflict](findings_log.md#2026-10-28--desiderata-split-change-bounds-at-their-terms-infeasible-solves-name-a-canonical-minimal-conflict)
+- [SGD's batch and duration lr ignored heavy ball's gain](findings_log.md#2026-10-27--sgds-batch-and-duration-lr-ignored-heavy-balls-gain)
+- [A bias-corrected EMA's step RMS scales with max(1 - beta, B/D)](findings_log.md#2026-10-27--a-bias-corrected-emas-step-rms-scales-with-max1---beta-bd)
+- [Low-precision update stagnation follows the stall law](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)
+- [Stochastic rounding competes with batch noise where round-to-nearest stalls](findings_log.md#2026-10-27--stochastic-rounding-competes-with-batch-noise-where-round-to-nearest-stalls)
+- [Accumulation error relative to the result does not need the condition number](findings_log.md#2026-10-27--accumulation-error-relative-to-the-result-does-not-need-the-condition-number)
+- [Range: unit scaling fixes stored weights but not gradients or updates](findings_log.md#2026-10-27--range-unit-scaling-fixes-stored-weights-but-not-gradients-or-updates)
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)

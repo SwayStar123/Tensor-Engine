@@ -6,15 +6,17 @@ import math
 from fractions import Fraction
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, Stated
+from ..assumptions import LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, Coherence, Stated
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
-from ..exponents import ONE, mono_max
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
-from .base import PARAM, SCALE, Dependence, OwnGains, Primitive, mapped_parameter, passes, rescaled
+from ..rulelang import semantics
+from .base import (PARAM, SCALE, Accumulation, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed,
+                   mapped_parameter, passes, rescaled, weight_gradient)
 
 
 def _per_statistic(op, t, reduce):
@@ -57,6 +59,7 @@ def _eps(op, ctx):
 
 class Norm(Primitive):
     kind = "norm"
+    sums = Sums.DECLARED
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
@@ -157,6 +160,30 @@ class Norm(Primitive):
     def rescaling(self, op):
         # degree 0 in x while the normalising moment dominates eps; its gain scales it
         return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE,)})
+
+    def sum_rule(self, op, d):
+        """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean
+        square of nonnegative terms (aligned), a LayerNorm's mean of uncorrelated features (`LAYER_NORM_UNCORRELATED`)
+        or of batch entries sharing a mean (`SHARED_BATCH_MEAN`: aligned, an upper bound); backward, the radial projection
+        sum_i x_i (gain g)_i (and a LayerNorm's mean of gain g) at `backward_coherence` (its aligned reading bounds any
+        sum; its init one is `weight_gradient`'s over batch entries); a gain's weight gradient."""
+        size, layer = semantics.quantity(Var("over_size"), op), op.attrs.get("norm_kind", "rms") == "layer"
+        aligned = rules.aligned_gain(size, Coherence.ALIGNED)
+        mean = (Accumulation("mean", size, aligned, (SHARED_BATCH_MEAN,)) if couples_slots(op) else
+                Accumulation("mean", size, rules.init_gain(size), (LAYER_NORM_UNCORRELATED,)))
+        sums = (mean,) if layer else ()
+        sums += (Accumulation("mean square", size, aligned),)
+        if gradient_formed(op, d, 0):
+            gradient = (("mean gradient",) if layer else ()) + ("radial gradient",)
+            sums += tuple(backward_sum(what, size, d) for what in gradient)
+        if op.param is not None and op.param.trainable:
+            gradient = weight_gradient(op, d, d.graph.positions)
+            slots = sum((e.scale for e in op.attrs["over"].extents if isinstance(e, Count)), Mono())
+            if not slots.le(gradient.length):     # the gain multiplies every slot its statistic sums over
+                raise ValueError(f"{op.output.name}: the gain's weight gradient sums {gradient.length} terms, fewer "
+                                 f"than the {slots} batch / position slots its statistic spans; declare the uses")
+            sums += (gradient,)
+        return sums
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the gain multiplies the normalised entries

@@ -7,7 +7,7 @@ from .. import rulelang
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import NOTHING, X
-from .base import Dependence, OwnGains, Primitive, rescaled
+from .base import Dependence, OwnGains, Primitive, Sums, rescaled
 
 
 class Zero(Primitive):
@@ -18,6 +18,8 @@ class Zero(Primitive):
     # exponents have no additive zero: the forward keeps the source's finite upper bound while the exact-zero hooks below
     # remove every value, change and backward path; no change, no gradient
     rule_set = rulelang.RuleSet("zero", forward=X, delta=NOTHING, backward=())
+
+    sums = Sums.NONE  # a constant
 
     @staticmethod
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:

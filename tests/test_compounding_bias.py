@@ -16,7 +16,9 @@ from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import gpt
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_optim import EngineOptimizer
-from experiments.compounding_bias import FP32, f32, grid
+from experiments.compounding_bias import f32
+from experiments.precision_emulation import FORMAT_OF
+from tensor_engine.formats import FP32
 
 
 LOW = (torch.bfloat16, torch.float16)
@@ -29,10 +31,10 @@ def exact(t: torch.Tensor) -> list[Fraction]:
 @pytest.mark.parametrize("dtype", LOW)
 def test_grid_round_is_torch_cast(dtype):
     g = torch.Generator().manual_seed(0)
-    tiny = float(grid(dtype).tiny)
+    tiny = float(FORMAT_OF[dtype].min_subnormal)
     x = torch.cat([torch.randn(3000, generator=g, dtype=torch.float64) * 4,
                    torch.randn(1000, generator=g, dtype=torch.float64) * tiny * 300])
-    assert [grid(dtype).round(v) for v in exact(x)] == exact(x.to(dtype))
+    assert [FORMAT_OF[dtype].round(v) for v in exact(x)] == exact(x.to(dtype))
 
 
 @pytest.mark.parametrize("dtype", LOW)
@@ -41,7 +43,7 @@ def test_ema_step_is_the_kernels_bit_for_bit(dtype, beta):
     g = torch.Generator().manual_seed(1)
     x = (torch.rand(1536, generator=g) * 4).to(dtype)
     y = (torch.randn(1536, generator=g) * 3).to(dtype)
-    store, c = grid(dtype), 1 - beta
+    store, c = FORMAT_OF[dtype], 1 - beta
     cast = Fraction(float(torch.tensor(c, dtype=dtype)))    # add_ casts alpha to the state's dtype
     kernels = {
         "addcmul": (x.clone().mul_(beta).addcmul_(y, y, value=c), f32(c), Execution.TWO_STEP, True),
@@ -57,7 +59,7 @@ def test_ema_step_is_the_kernels_bit_for_bit(dtype, beta):
 def test_add_tail_rounds_the_product_to_storage():
     """The vectorised body is `ema_step`'s two-step; the last (numel mod 32) entries of a bf16 ``add_`` round
     alpha * y to bf16 before the sum (a scalar fallback), so they can land a full spacing away."""
-    store, gain = grid(torch.bfloat16), Fraction(float(torch.tensor(0.1, dtype=torch.bfloat16)))
+    store, gain = FORMAT_OF[torch.bfloat16], Fraction(float(torch.tensor(0.1, dtype=torch.bfloat16)))
     g = torch.Generator().manual_seed(0)
     x = (torch.rand(1500, generator=g) * 4).to(torch.bfloat16)
     y = (torch.randn(1500, generator=g) * 3).to(torch.bfloat16)
@@ -76,7 +78,7 @@ def adam_states(opt, p):
 @pytest.mark.parametrize("shipped", ["torch", "engine"])
 def test_optimizer_states_follow_the_model(dtype, shipped):
     """torch.optim.Adam's for-loop path (m by lerp_, v two-step) and EngineOptimizer (m and v two-step, alpha cast)."""
-    betas, store = (0.9, 0.999), grid(dtype)
+    betas, store = (0.9, 0.999), FORMAT_OF[dtype]
     gen = torch.Generator().manual_seed(2)
     p = torch.zeros(320, dtype=dtype, requires_grad=True)
     opt = (torch.optim.Adam([p], lr=1e-3, betas=betas, foreach=False) if shipped == "torch"
@@ -98,42 +100,42 @@ def test_optimizer_states_follow_the_model(dtype, shipped):
 
 def test_freeze_condition_is_exact():
     for dtype in LOW:
-        u = grid(dtype).u
+        u = FORMAT_OF[dtype].unit_roundoff
         assert freezes(f32(1 - u / 2), u) and not freezes(f32(1 - u), u)
     gen = torch.Generator().manual_seed(3)
     x = (torch.rand(5000, generator=gen) * 8 + 1e-3).to(torch.bfloat16)
     g = (torch.rand(5000, generator=gen) * x.float()).sqrt().to(torch.bfloat16)    # g^2 < x: an exact EMA decreases
-    assert freezes(f32(0.999), grid(torch.bfloat16).u)
+    assert freezes(f32(0.999), FORMAT_OF[torch.bfloat16].unit_roundoff)
     assert bool((x.clone().mul_(0.999).addcmul_(g, g, value=0.001) >= x).all())
-    assert not freezes(f32(0.999), grid(torch.float16).u)
+    assert not freezes(f32(0.999), FORMAT_OF[torch.float16].unit_roundoff)
     x16 = x.to(torch.float16)
     assert bool((x16.clone().mul_(0.999) < x16).any())
 
 
 def test_small_states_freeze_in_any_format():
-    store, limit = grid(torch.float16), float(flush_gradient(1 - f32(0.999), grid(torch.float16).tiny) ** 2)
-    assert limit < float(store.tiny / (2 * store.u))      # fp16 at beta2 = 0.999: the frozen range is subnormal
-    x = torch.arange(1, 2048, dtype=torch.float64).mul(float(store.tiny)).to(torch.float16)
+    store, limit = FORMAT_OF[torch.float16], float(flush_gradient(1 - f32(0.999), FORMAT_OF[torch.float16].min_subnormal) ** 2)
+    assert limit < float(store.min_subnormal / (2 * store.unit_roundoff))      # fp16 at beta2 = 0.999: the frozen range is subnormal
+    x = torch.arange(1, 2048, dtype=torch.float64).mul(float(store.min_subnormal)).to(torch.float16)
     out = x.clone().mul_(0.999)
     assert bool((out[x < limit] == x[x < limit]).all()) and bool((out[x > limit * 1.01] < x[x > limit * 1.01]).all())
 
 
 @pytest.mark.parametrize("execution", [Execution.TWO_STEP, Execution.ONE_STEP])
 def test_rise_band_brackets_the_first_rise(execution):
-    store, decay, gain = grid(torch.bfloat16), f32(0.999), f32(0.001)
-    lo, hi = rise_band(decay, gain, store.u, execution)
+    store, decay, gain = FORMAT_OF[torch.bfloat16], f32(0.999), f32(0.001)
+    lo, hi = rise_band(decay, gain, store.unit_roundoff, execution)
     for x in (Fraction(1), Fraction(129, 128), Fraction(3, 2), Fraction(255, 128)):
         ratios = [Fraction(k, 1000) for k in range(1000, 6000)]
         first = next(r for r in ratios if ema_step(x, r * x, decay, gain, store, FP32, execution) > x)
         assert lo < first <= hi + Fraction(1, 1000)
         assert all(ema_step(x, r * x, decay, gain, store, FP32, execution) == x for r in ratios if r <= lo)
     with pytest.raises(ValueError):
-        rise_band(f32(0.99), f32(0.01), store.u, execution)
+        rise_band(f32(0.99), f32(0.01), store.unit_roundoff, execution)
 
 
 @pytest.mark.parametrize("foreach", [False, True])
 def test_constant_gradient_stalls_v_low_in_torch_adam(foreach):
-    store, steps = grid(torch.bfloat16), 3000
+    store, steps = FORMAT_OF[torch.bfloat16], 3000
     p = torch.zeros(8, dtype=torch.bfloat16, requires_grad=True)
     opt = torch.optim.Adam([p], lr=1e-3, betas=(0.9, 0.999), foreach=foreach)
     for _ in range(steps):
@@ -141,7 +143,7 @@ def test_constant_gradient_stalls_v_low_in_torch_adam(foreach):
         opt.step()
     level, stopped = constant_level(1, f32(0.999), f32(0.001), store, FP32, Execution.TWO_STEP, steps)
     assert exact(opt.state[p]["exp_avg_sq"]) == [level] * 8
-    assert stopped < steps and f32(0.001) / store.u <= level < 2 * f32(0.001) / store.u
+    assert stopped < steps and f32(0.001) / store.unit_roundoff <= level < 2 * f32(0.001) / store.unit_roundoff
     assert level / (1 - Fraction(0.999) ** steps) < Fraction(3, 5)    # fp32 v / (1 - beta2^t) is 1: biased low
 
 
@@ -158,13 +160,13 @@ def test_ratchet_path_matches_torch_on_noise():
         opt.step()
         null.mul_(0.999).add_(grad.double() ** 2, alpha=0.001)
     measured = float(opt.state[p]["exp_avg_sq"].double().mean() / null.mean())
-    predicted = ratchet_path([1.0] * steps, 0.999, 0.001, grid(torch.bfloat16))[-1] / (1 - 0.999 ** steps)
+    predicted = ratchet_path([1.0] * steps, 0.999, 0.001, FORMAT_OF[torch.bfloat16])[-1] / (1 - 0.999 ** steps)
     assert predicted > 1.4
     assert abs(measured / predicted - 1) < 0.02
 
 
 def test_fp16_flush_and_vanishing_eps_blow_up_torch_adam():
-    tiny = grid(torch.float16).tiny
+    tiny = FORMAT_OF[torch.float16].min_subnormal
     edge = flush_gradient(f32(0.001), tiny)
     below, above = (torch.tensor([edge * f], dtype=torch.float16) for f in (0.97, 1.03))
     assert vanishes(1e-8, tiny) and not vanishes(1e-7, tiny)
@@ -200,7 +202,7 @@ def test_rounded_mean_is_the_gaussian_sum():
 def test_tied_sign_steps_in_torch_bf16(lr):
     """A power-of-two lr sign step is an exact tie (q = 1/2) in one binade: torch's bf16 SGD realises update_bias's
     parity average on the first step and the settled bias (a stall there) on the next; the fp32 run is exact."""
-    store, rms, n = grid(torch.bfloat16), 0.05, 1 << 20
+    store, rms, n = FORMAT_OF[torch.bfloat16], 0.05, 1 << 20
     gen = torch.Generator().manual_seed(8)
     w0 = (torch.randn(n, generator=gen) * rms).to(torch.bfloat16)
     sign = torch.where(torch.rand(n, generator=gen) < 0.5, -1.0, 1.0)
@@ -270,7 +272,7 @@ def test_structured_grad_accumulation_stalls_at_constant_level():
     """Autograd's bf16 .grad accumulation of identical micro-batches is `constant_level` (decay = gain = 1) per entry,
     stalling after [1/u, 2/u) micro-batches; `accumulation_path` stops within a step of it (also for power-of-two
     increments, which tie at the stall)."""
-    store, count = grid(torch.bfloat16), 1024
+    store, count = FORMAT_OF[torch.bfloat16], 1024
     y = (torch.rand(64, generator=torch.Generator().manual_seed(6)) + 0.01).to(torch.bfloat16)
     y[:4] = 2.0 ** -torch.arange(4.0)
     p = torch.zeros(64, dtype=torch.bfloat16, requires_grad=True)
@@ -278,8 +280,8 @@ def test_structured_grad_accumulation_stalls_at_constant_level():
         (p * y).sum().backward()
     for yi, stored in zip(exact(y), exact(p.grad)):
         level, stopped = constant_level(yi, 1, 1, store, FP32, Execution.TWO_STEP, count)
-        assert stored == level and 1 / store.u <= stopped < 2 / store.u
-        path = accumulation_path(float(yi), 0.0, count, grid(torch.bfloat16))
+        assert stored == level and 1 / store.unit_roundoff <= stopped < 2 / store.unit_roundoff
+        path = accumulation_path(float(yi), 0.0, count, FORMAT_OF[torch.bfloat16])
         assert abs(next(t for t in range(1, count) if path[t] == path[t - 1]) - stopped) <= 1
 
 
@@ -287,7 +289,7 @@ def test_structured_grad_accumulation_stalls_at_constant_level():
 def test_noisy_grad_accumulation_follows_the_mean_field(sd):
     """Micro-batch increments N(1, sd^2) / M into bf16 .grad: the stored mean falls short of the fp64 sum as
     `accumulation_path` predicts (MEAN_FIELD_SUM, to 1%), the dither of sd lifting it above the structured stall."""
-    store, count, n = grid(torch.bfloat16), 1024, 20000
+    store, count, n = FORMAT_OF[torch.bfloat16], 1024, 20000
     gen = torch.Generator().manual_seed(7)
     p = torch.zeros(n, dtype=torch.bfloat16, requires_grad=True)
     total = torch.zeros(n, dtype=torch.float64)
@@ -322,17 +324,17 @@ def test_exponents_on_gpt():
 
 def test_onsets_solve_their_conditions():
     e = exponents(derive_for(gpt(), ADAM), ADAM, training=TrainingScale.weak_force())["W_q0"]
-    store = grid(torch.float16)
+    store = FORMAT_OF[torch.float16]
     base = Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6)
     sizes = {"width": 64.0, "tokens": 1e6, "batch": 32.0}
     out = onsets(e, base, sizes, store, level=0.5)
-    flush = flush_gradient(base.one_minus_beta2, store.tiny)
-    assert out["freeze"]["width"] is None and out["freeze"]["tokens"] == pytest.approx(1e6 * 1e-2 / float(store.u / 2))
+    flush = flush_gradient(base.one_minus_beta2, store.min_subnormal)
+    assert out["freeze"]["width"] is None and out["freeze"]["tokens"] == pytest.approx(1e6 * 1e-2 / float(store.unit_roundoff / 2))
     assert out["flush"]["batch"] is None
     n = out["flush"]["width"]
-    assert flush_gradient(base.one_minus_beta2, store.tiny) / (base.gradient_rms * 64 / n) == pytest.approx(0.6744897)
+    assert flush_gradient(base.one_minus_beta2, store.min_subnormal) / (base.gradient_rms * 64 / n) == pytest.approx(0.6744897)
     assert out["eps"]["width"] == pytest.approx(64 * base.eps / flush)
-    u = float(store.u)
+    u = float(store.unit_roundoff)
     assert base.update * (out["stall"]["width"] / 64) ** -0.5 == pytest.approx(u)
     assert base.update * (out["quantise"]["tokens"] / 1e6) ** -0.5 == pytest.approx(2 * u)
     assert out["accumulate"]["batch"] == pytest.approx(32 / (u * base.micro_batches))

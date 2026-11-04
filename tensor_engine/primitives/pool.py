@@ -29,13 +29,14 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang, rules
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, JointLaw, Stated
+from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, JointLaw,
+                           Stated)
 from ..capture import Law, averaged
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from .base import Dependence, Primitive, rescaled, weight_std
+from .base import Accumulation, Dependence, Primitive, Sums, backward_coherence, rescaled, weight_gradient, weight_std
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -66,6 +67,8 @@ class Pool(Primitive):
     assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
 
     builders = ("pool",)
+
+    sums = Sums.DECLARED
 
     def stated(self, op, assumptions=None):
         return self.assumes + (() if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
@@ -104,6 +107,26 @@ class Pool(Primitive):
 
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
+
+    def sum_rule(self, op, d):
+        """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
+        spread weight times a value, their gain the forward and change rules': a trained reading once the values,
+        logits or bias change) and, backward, the softmax's sum_j p_j (g v)_j (`backward_coherence`); a positional
+        bias's gradient: slot j's over the batch x T / r blocks, 1 / r of the logits' uses."""
+        size, (values, logits), out = semantics.quantity(SIZE, op), op.inputs, op.output.name
+        weight = semantics.quantity(WEIGHT, op)
+        changes = [d.delta.get(t.name) for t in op.inputs] + [None if op.param is None else d.params[op.param.name].mu]
+        trained = (TRAINED_GAIN_READING,) if any(c is not None for c in changes) else ()
+        sums = (Accumulation("denominator", size, rules.aligned_gain(size, Coherence.ALIGNED)),
+                Accumulation("pooled values", size, d.trained(out) - weight - d.trained(values.name),
+                             (SPREAD_POOLING,) + trained))
+        if d.grad.get(out) is not None and d.grad.get(logits.name) is not None:
+            how, stated = backward_coherence(d)
+            sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
+        if op.param is not None and op.param.trainable:
+            # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
+            sums += (weight_gradient(op, d, d.graph.positions - size, -size),)
+        return sums
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
@@ -267,9 +290,9 @@ class Pool(Primitive):
             builder.record_param(name, weight)
         out = builder.g.pool(values.tensor, logits.tensor, block, node.name, overlap=overlap, bias=name,
                              out=builder.feat_dims(axes), zero_init=bool(name) and builder.is_zero(name))
-        if name:
-            feature_axes = tuple(i for i, axis in enumerate(axes) if axis.role == "feat")
-            out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
+        if name:     # the logits' count, as the builder's: the bias's gradient reads 1 / r of it (`sum_rule`)
+            feature_axes = tuple(i for i, axis in enumerate(logits.axes) if axis.role == "feat")
+            out.producer.attrs["uses"] = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes)
         return Value(out, axes)
 
 

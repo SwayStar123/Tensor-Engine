@@ -76,7 +76,8 @@ SDE_MOMENT_CANDIDATE = Claim(
 
 SDE_TRANSFORM_RESPONSE = Claim(
     name="sde_transform_response",
-    used_by="sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b)",
+    used_by=("sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b, with a the executed first "
+             "moment's scale: times its filter's gain, heavy ball's partial sum, `sde._filter_gain`)"),
     statement=("A transform's declared homogeneity is evaluated by adding its already-multiplied first- and "
                "second-moment contributions. Exponent reading: response = first_contribution + "
                "second_contribution. Passing the products as inputs keeps this claim linear in exponents."),
@@ -150,6 +151,97 @@ SDE_HORIZON_RESPONSE = Claim(
 """,
     lean_scaling="""
 ∀ (N h r : ℝ), 0 < N → N ^ h / N ^ r = N ^ ({c0_horizon} * h + {c0_response} * r)
+""",
+)
+
+SDE_FILTERED_NOISE = Claim(
+    name="sde_filtered_noise",
+    used_by="sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2)",
+    statement=("Lean: the bias-corrected EMA weights w_j = (1 - beta) beta^j / (1 - beta^k) over k steps sum to 1 and "
+               "their squares sum to between max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta), i.e. "
+               "Theta(max(1/k, 1 - beta)). Stated, not proved: independent per-step noise of variance s2 (s^2 / B, "
+               "sde_gradient_noise) makes the filtered variance s2 times that sum; RMS^2 = mean^2 + variance and the "
+               "dominance pick; the clock's constant c (1 - beta = c N^p) and the factor 1/(1 + beta) are dropped "
+               "when the clock is compared with 1/k = B/D. Exponent reading: filtered = noise + averaging / 2, "
+               "averaging = max(clock, -steps)."),
+    terms=((("noise", F(1)), ("averaging", F(1, 2))),),
+    lean_identity="""
+∀ (β : ℝ) (k : ℕ), 0 ≤ β → β < 1 → 0 < k →
+  ∑ j ∈ Finset.range k, (1 - β) * β ^ j / (1 - β ^ k) = 1 ∧
+  max (1 / (k : ℝ)) ((1 - β) / 2) ≤ ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ∧
+  ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ≤ 2 * max (1 / (k : ℝ)) (1 - β)
+""",
+    lean_scaling="""
+∀ (N n v : ℝ), 0 < N → Real.sqrt (N ^ v * (N ^ n) ^ 2) = N ^ ({c0_noise} * n + {c0_averaging} * v)
+""",
+)
+
+SDE_STEP_RMS = Claim(
+    name="sde_step_rms",
+    used_by="sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS)",
+    statement=("One step is the learning rate times the transform output, which its homogeneity evaluates at the "
+               "filtered states' RMS scales: the first moment's (sde_filtered_noise against the mean: a for a clock "
+               "(B/D)^p with p >= 1; the noise averaged over 1/(1 - beta) for p < 1, b for a fixed clock (fixed or "
+               "hybrid memory); times the filter's partial sum when it is not bias-corrected) and the root second "
+               "moment b. "
+               "Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed "
+               "already multiplied (composition only; the content is in sde_filtered_noise)."),
+    terms=((("lr", F(1)), ("first_contribution", F(1)), ("second_contribution", F(1))),),
+    lean_identity="""
+∀ (l x y : ℝ), Real.exp l * (Real.exp x * Real.exp y) = Real.exp (l + x + y)
+""",
+    lean_scaling="""
+∀ (N l x y : ℝ), 0 < N →
+  N ^ l * (N ^ x * N ^ y) = N ^ ({c0_lr} * l + {c0_first_contribution} * x + {c0_second_contribution} * y)
+""",
+)
+
+
+def _filter_dc_gain(constants, *, a: float, c: float, r: float) -> float:
+    if abs(r) >= 1:
+        raise ValueError(f"sde_step_diffusion: filter ratio {r} is not summable")
+    return a + c * r / (1 - r)
+
+
+SDE_STEP_DIFFUSION = Claim(
+    name="sde_step_diffusion",
+    used_by=("sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its "
+             "lifetime)"),
+    statement=("Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to "
+               "a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball "
+               "(a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime "
+               "displacement of one step's batch noise is lr times the update's response to it times that weight "
+               "(truncated at the run's end: sde_filter_partial_sum). Exponent reading: step_diffusion = lr + response "
+               "+ gain."),
+    terms=((("lr", F(1)), ("response", F(1)), ("gain", F(1))),),
+    evaluator=_filter_dc_gain,
+    lean_identity="""
+(∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r)) ∧
+(∀ (β : ℝ), 0 ≤ β → β < 1 → (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧
+(∀ (β : ℝ), 0 ≤ β → β < 1 → 1 + ∑' k : ℕ, 1 * β ^ (k + 1) = 1 / (1 - β))
+""",
+    lean_scaling="""
+∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ({c0_lr} * l + {c0_response} * r + {c0_gain} * g)
+""",
+)
+
+SDE_FILTER_PARTIAL_SUM = Claim(
+    name="sde_filter_partial_sum",
+    used_by="sde._filter_gain (the executed first moment's weight over the run when it is not bias-corrected)",
+    statement=("Lean: a filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to "
+               "between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)). Checked at two beta probes, "
+               "not proved (sde._filter_gain): a, c > 0 share one exponent, the coefficient (1 for heavy ball, the "
+               "clock 1 - beta for an EMA). Stated: the clock's constant is dropped when 1 - r is compared with "
+               "1/k = B/D (as sde_filtered_noise). Exponent reading: gain = coefficient - averaging, averaging = "
+               "max(clock, -steps)."),
+    terms=((("coefficient", F(1)), ("averaging", F(-1))),),
+    lean_identity="""
+∀ (a c r : ℝ) (k : ℕ), 0 ≤ a → 0 ≤ c → 0 ≤ r → r < 1 → 0 < k →
+  min a c * min (k : ℝ) (1 / (1 - r)) / 2 ≤ a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ∧
+  a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ≤ max a c * min (k : ℝ) (1 / (1 - r))
+""",
+    lean_scaling="""
+∀ (N c v : ℝ), 0 < N → N ^ c / N ^ v = N ^ ({c0_coefficient} * c + {c0_averaging} * v)
 """,
 )
 
@@ -308,7 +400,9 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-    SDE_HORIZON_RESPONSE, GRADIENT_NOISE_SCALE, WEIGHT_DECAY_EQUILIBRIUM,
+    SDE_HORIZON_RESPONSE, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION, SDE_FILTER_PARTIAL_SUM,
+    GRADIENT_NOISE_SCALE,
+    WEIGHT_DECAY_EQUILIBRIUM,
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check

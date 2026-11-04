@@ -13,7 +13,7 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MOVES_COORDINATES, POSITION, Dependence, Primitive, UnsupportedFirstStepError, own_first,
+from .base import (KEPT, MOVES_COORDINATES, POSITION, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first,
                    passes, rescaled)
 from .dependence import Gather
 
@@ -25,6 +25,8 @@ class Reshape(Gather, Primitive):
     affine = True
 
     builders = ("reshape", "slice")
+
+    sums = Sums.NONE  # regroups entries
 
     def output_layout(self, op):
         x = op.inputs[0]

@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import provenance, rulelang
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
-from .base import Dependence, Primitive, passes
+from .base import Dependence, Primitive, Sums, passes
 from .reshape import Reshape
 from .spatial_pool import _pair
 
@@ -17,6 +17,8 @@ class Unfold(Reshape):
     claims = ()
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
     lineage = Primitive.lineage             # taps gather channels across positions: spread, not a regrouping
+
+    sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
     @staticmethod
     def unfold(graph, x, dims, name, config):

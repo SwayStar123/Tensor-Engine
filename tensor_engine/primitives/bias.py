@@ -8,8 +8,8 @@ from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
-from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, Dependence, Primitive, equal, mix,
-                   own_first, passes, released_zeros_stated, rescaled, stored_std, weight_std)
+from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, Dependence, Primitive, Sums, equal, mix,
+                   own_first, passes, released_zeros_stated, rescaled, stored_std, weight_gradient, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -17,6 +17,7 @@ from .dependence import param_copies, pointwise
 
 class Bias(Primitive):
     kind = "bias"
+    sums = Sums.DECLARED
     elementwise = True
     layout_preserving = True
     equivariant = True
@@ -62,6 +63,10 @@ class Bias(Primitive):
     def validate_shape(self, op, ctx) -> None:
         if op.attrs.get("param_slice") is not None:
             self._slice_bounds(op, ctx.size(op.param.out_dims[0]), ctx.size(op.attrs["bias_dims"][0]))
+
+    def sum_rule(self, op, d):
+        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
+        return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return shifted(laws[0])

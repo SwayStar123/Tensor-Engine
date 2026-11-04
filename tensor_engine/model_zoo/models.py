@@ -294,7 +294,6 @@ def cat_norm() -> Graph:
 def dropout_mlp(depth: int = 2, p: float = 0.1, ratio=ONE, per: str = "coordinate", dropout: bool = True) -> Graph:
     """A bias-free relu MLP with dropout after each hidden activation (``dropout=False``: the same graph without the
     dropout ops). ``ratio``: how the mask's noise ratio scales (default: a constant rate; None: derived), see `Graph.dropout`."""
-    from tensor_engine import Mono
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.input("x", d_in, encoding="dense")
@@ -571,3 +570,37 @@ def two_stage_stack() -> Graph:
     g.loss(g.linear(g.norm(m, "b.final", gain=False), d_out, "head"))
     return g
 
+
+def topk_moe(growing_experts: bool, names=None, growing_topk: bool = False):
+    """The same top-k MoE with independently fixed or growing expert and active counts."""
+    names = names or {name: name for name in ("embed", "gate", "expert_up", "expert_down", "head")}
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    experts = g.dim("experts", base_size=1, width=1) if growing_experts else g.dim("experts", base_size=1)
+    ff = g.dim("ff", width=1)
+    topk = g.dim("topk", base_size=1, width=1) if growing_topk else g.dim("topk", base_size=1)
+    h = g.linear(g.input("tokens", vocab), d, names["embed"])
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, names["gate"]), "sigmoid", "scores")
+    hidden = g.act(g.grouped(x, experts, ff, names["expert_up"]), "relu", "expert_hidden")
+    values = g.grouped(hidden, experts, d, names["expert_down"])
+    routed = g.route(scores, values, experts, topk, "routed")
+    h = g.add(h, routed, "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, names["head"]))
+    return g
+
+
+def prenorm_attention_block() -> Graph:
+    """A pre-norm attention block on a dense input; weight gradients sum over batch x positions (uses = P_eff = seq)."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1), uses=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.input("x", d, encoding="dense")
+    a = g.norm(h, "ln")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
+    o = g.gain(g.bias(g.linear(o, d, "W_o"), "b_o"), "gate", (d,))
+    h = g.lerp(h, g.add(h, o, "res"), "mix", "mix_w", (d,))
+    g.loss(g.linear(g.norm(h, "ln_f", kind="layer"), vocab, "unembed"))
+    return g

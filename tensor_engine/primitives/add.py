@@ -7,7 +7,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, MASKED, RELEASED, SHIFTS, ZERO, Dependence, Primitive, equal, mix, own_sum, passes,
+from .base import (KEPT, MASKED, RELEASED, SHIFTS, ZERO, Dependence, Primitive, Sums, equal, mix, own_sum, passes,
                    released_zeros_stated, rescaled, union_restrictions, visible_keys)
 from .dependence import pointwise
 
@@ -21,6 +21,8 @@ class Add(Primitive):
     sums_operands = True
 
     builders = ("add",)
+
+    sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
 
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:

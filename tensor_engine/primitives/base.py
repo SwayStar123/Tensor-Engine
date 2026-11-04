@@ -56,20 +56,23 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
 
 import math
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
-from .. import lineage
+from .. import lineage, rules
 from ..rulelang import semantics
-from ..assumptions import LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, Stated
+from ..assumptions import (LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING, Coherence, GradientScale,
+                           Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
-from ..exponents import ONE, Mono, mono_max, mono_min
+from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
     from ..provenance import Parity
+    from ..solve import Derivation
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
@@ -132,6 +135,10 @@ def _stored_transposed(op: Op) -> bool:
         raise NotImplementedError(f"{op.param.name}: orthogonal init of a matrix stored in the raw layout "
                                   f"{parameter_map.storage_shape}")
     return tuple(parameter_map.axes) == (1, 0)
+
+
+class UndeclaredSums(NotImplementedError):
+    """A primitive's accumulations that are not declared yet (`Primitive.sums` names them)."""
 
 
 @dataclass(frozen=True)
@@ -248,6 +255,23 @@ class Averaging:
 
 
 @dataclass(frozen=True)
+class Accumulation:
+    """A sum an op computes over ``length`` terms (K), whose result is ``gain`` larger than one term's RMS (exponents:
+    K/2 for independent terms, K for aligned ones; `rules.sum_gains`). `precision.accumulation` reads its rounding
+    error."""
+    what: str
+    length: Mono
+    gain: Scale
+    assumes: tuple[Stated, ...] = ()        # e.g. `TRAINED_GAIN_READING`
+
+
+class Sums(Enum):
+    """What a primitive's `accumulations` covers (a str in its place names the sums not declared yet)."""
+    NONE = "none"           # no sum along a scaling axis
+    DECLARED = "declared"   # its `sum_rule`
+
+
+@dataclass(frozen=True)
 class MixingBound:
     """An executed stream mixing's transport, column defect, and whether copy contraction is quantified."""
     stated: Stated
@@ -296,6 +320,7 @@ class Primitive:
     layout_preserving: bool = False       # output has exactly the physical axes shared by every activation input
     tp_layout_transform: bool = False     # TP rule validates and converts a physical layout to its tape layout
     elementwise: bool = False             # each output entry reads only the inputs' entries at the same place
+    sums: Sums | str | None = None        # stated by every primitive; a str names undeclared sums (they raise)
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
@@ -771,6 +796,21 @@ class Primitive:
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
         raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
 
+    def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
+        """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``
+        (`precision.accumulation`)."""
+        if isinstance(self.sums, str):
+            undeclared(self.kind, self.sums)
+        if self.sums is Sums.NONE:
+            return ()
+        if self.sums is Sums.DECLARED:
+            return self.sum_rule(op, d)
+        raise TypeError(f"accumulation: op kind {self.kind!r} states no `Sums` (an engine bug)")
+
+    def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
+        """The declared sums (`Sums.DECLARED`)."""
+        raise TypeError(f"accumulation: {self.kind} declares sums but has no sum rule (an engine bug)")
+
     def change_coherence(self, op: Op, trained: dict[str, bool], assumptions, zero: frozenset):
         """How a contraction over a growing dim acts on changes in training (`provenance.change_coherence`), or None
         for an op that sums over no growing dim."""
@@ -888,6 +928,95 @@ class Primitive:
         conformance test runs every primitive's case (a new primitive is measured automatically) and the
         positivity bookkeeping instruments its graph."""
         return None
+
+
+def undeclared(kind: str, sums: str):
+    """A primitive's accumulations that are not declared yet: refuse rather than report none."""
+    raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
+
+
+def sequence_uses(op: Op) -> Mono:
+    """A use's hard count per example: its ``uses`` (positions x broadcast copies) without a batch factor."""
+    uses = op.attrs.get("uses", ONE)
+    if uses.get("batch") not in (0, 1):
+        raise ValueError(f"{op.output.name}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
+    return uses - Mono.of(batch=uses.get("batch"))
+
+
+def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE) -> Accumulation:
+    """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
+    the fraction of those terms one entry's gradient reads nonzero, e.g. a routed member's k / N; the others add exact
+    zeros), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in training). P_eff
+    (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over all the terms
+    when there are fewer), over every term at init (claims.EQUICORRELATED_SUM)."""
+    uses = op.attrs.get("uses", ONE)
+    if not effective.le(uses):
+        raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
+                         "uses (the per-step positions) as well as its positions")
+    if not share.le(ONE):
+        raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
+    batch = Mono.of(batch=1)
+    count, pooled = batch + sequence_uses(op) + share + within, batch + effective
+    # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
+    independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])
+    trained = independent != count
+    return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)),
+                        (TRAINED_GAIN_READING,) if trained else ())
+
+
+def backward_coherence(d: Derivation) -> tuple[Coherence, tuple[Stated, ...]]:
+    """How a backward sum's terms add: coherently at the training gradient scale (training correlates them, an upper
+    bound stated as `TRAINED_GAIN_READING`), independently at init (`GradientScale`)."""
+    if d.assumptions.gradient_scale == GradientScale.TRAINING:
+        return Coherence.ALIGNED, (TRAINED_GAIN_READING,)
+    return Coherence.INDEPENDENT, ()
+
+
+def backward_sum(what: str, length: Mono, d: Derivation) -> Accumulation:
+    """A backward sum over ``length`` terms at `backward_coherence`."""
+    how, stated = backward_coherence(d)
+    return Accumulation(what, length, rules.aligned_gain(length, how), stated)
+
+
+def product_sum(what: str, length: Mono, term: Scale, op: Op, d: Derivation,
+                assumes: tuple[Stated, ...] = ()) -> Accumulation:
+    """A forward sum of ``length`` products of trained scale ``term`` (factor included): its gain is the output's
+    trained scale over a term's (as `Linear.sum_rule`), resting on the op's own readings ``assumes`` and, once the
+    output changes in training, on `TRAINED_GAIN_READING`."""
+    trained = (TRAINED_GAIN_READING,) if d.delta.get(op.output.name) is not None else ()
+    return Accumulation(what, length, d.trained(op.output.name) - term, assumes + trained)
+
+
+def gradient_formed(op: Op, d: Derivation, index: int) -> bool:
+    """Whether the backward pass forms input ``index``'s gradient (a graph input's is not)."""
+    x = op.inputs[index]
+    return d.grad.get(op.output.name) is not None and x.producer is not None and d.grad.get(x.name) is not None
+
+
+def stream_depth_sums(op: Op, d: Derivation, branch: str,
+                      assumes: tuple[Stated, ...] = ()) -> tuple[Accumulation, ...]:
+    """A stream update's sums over the depth (``op.attrs["depth"]`` blocks): one write of ``branch`` per block, its
+    init, own and propagated parts adding as `rules.depth_coherence` reads them (resting on ``assumes``); backward,
+    one branch gradient per block."""
+    depth, tied = op.attrs["depth"], rules.stream_depth_tied(op, d.assumptions)
+    parts = [(d.forward[branch], Coherence.ALIGNED if tied else Coherence.INDEPENDENT),
+             (d.own.get(branch), rules.depth_coherence(rules.Channel.SHARED, tied)),
+             (d.delta.get(branch), rules.depth_coherence(rules.Channel.PROP, tied))]
+    present = [(scale, how) for scale, how in parts if scale is not None]
+    gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])
+            - mono_max([scale for scale, _ in present]))
+    sums = (Accumulation("depth", depth, gain, assumes + ((TRAINED_GAIN_READING,) if len(present) > 1 else ())),)
+    if d.grad.get(op.output.name) is None:
+        return sums
+    how, stated = backward_coherence(d)
+    if how == Coherence.INDEPENDENT:
+        how = rules.depth_coherence(rules.Channel.PROP, tied)     # untied blocks' Jacobians are independent
+    return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated),)
+
+
+def derived_factor(op: Op, d: Derivation) -> Mono:
+    """The op's multiplier exponent: its fixed one, else the derivation's."""
+    return op.factor if op.factor is not None else d.evaluated_factors[op.output.name]
 
 
 # ----- shared execution helpers -------------------------------------------------------------------------------------

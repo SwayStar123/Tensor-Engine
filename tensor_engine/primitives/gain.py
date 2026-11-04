@@ -6,8 +6,8 @@ from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import (KEPT, PARAM, POSITION, ZERO, Dependence, OwnGains, Primitive, init_value, mapped_parameter, passes,
-                   rescaled)
+from .base import (KEPT, PARAM, POSITION, ZERO, Dependence, OwnGains, Primitive, Sums, init_value, mapped_parameter,
+                   passes, rescaled, weight_gradient)
 from .dependence import param_copies, pointwise
 
 
@@ -26,6 +26,7 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change x w: claims.GAIN_DELTA
     elementwise = True
     layout_preserving = True
@@ -44,6 +45,10 @@ class Gain(Primitive):
             p = graph._param(param_name or name, dims)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name))
+
+    def sum_rule(self, op, d):
+        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
+        return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return laws[0]

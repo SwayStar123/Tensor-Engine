@@ -6,7 +6,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
-from .base import Dependence, Primitive, own_first, rescaled
+from .base import Dependence, Primitive, Sums, own_first, rescaled
 from .dependence import pointwise
 
 
@@ -19,6 +19,8 @@ class Stream(Primitive):
     stream_role = "start"
 
     builders = ("stream",)
+
+    sums = Sums.NONE  # starts a stream; its blocks' writes are summed by the stream's update ops
 
     @staticmethod
     def stream(graph: Graph, x: Tensor, name: str, depth: Mono) -> Tensor:

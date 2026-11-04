@@ -331,6 +331,10 @@ def normOutput : Expr :=
 def poolWeight : Expr :=
   (.term (.claim Claims.BLOCK_SOFTMAX_WEIGHTS (.cons "size" (.var .blockSize) .nil) false) 0 (some 1))
 
+/-- `primitives.position_reduce.SIZE` -/
+def positionReduceSize : Expr :=
+  (.need (.attr .size) "attrs[size]")
+
 /-- `primitives.residual.BRANCH_FACTOR` -/
 def residualBranchFactor : Expr :=
   (.ite (.flag .normalized) (.sum (.var .factor) (.need (.var .sigma) "the step's sigma")) (.var .factor))
@@ -576,8 +580,8 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `position_reduce` -/
 @[simp] def position_reduce : RuleSet where
-  forward := (.sum (.sum (.input 0) (.sumGains (.need (.attr .size) "attrs[size]") (.lit "independent"))) (.var .factor))
-  delta := (.ite (.absent (.change 0)) .none (.sum (.sum (.change 0) (.sumGains (.need (.attr .size) "attrs[size]") (.lit "aligned"))) (.var .factor)))
+  forward := (.sum (.sum (.input 0) (.sumGains positionReduceSize (.lit "independent"))) (.var .factor))
+  delta := (.ite (.absent (.change 0)) .none (.sum (.sum (.change 0) (.sumGains positionReduceSize (.lit "aligned"))) (.var .factor)))
   backward := .inputs [(.sum (.var .grad) (.var .factor))]
   paramActivation := none
 

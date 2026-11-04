@@ -8,7 +8,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS,
-                           SPREAD_ATTENTION, UNIFORM_HEAD_SCORES, VALUES_GRADIENT_INDEPENDENCE)
+                           SPREAD_ATTENTION, TRAINED_GAIN_READING, UNIFORM_HEAD_SCORES, VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
@@ -16,10 +16,10 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
-                        averaged_product_delta, claim, common_part, trained_common)
+                        averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
-from .base import (RELEASED, ZERO, Averaging, Dependence, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs,
-                   finite_keys, first_step_keys, rescaled)
+from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
+                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, rescaled)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -29,6 +29,7 @@ SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the val
 
 class Attend(Primitive):
     kind = "attend"
+    sums = Sums.DECLARED
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
     unit_constant = True
 
@@ -135,6 +136,22 @@ class Attend(Primitive):
 
     def linear_inputs(self, op):
         return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
+
+    def sum_rule(self, op, d):
+        """Trained readings: the values weighted over the keys each query sees; backward, a value's gradient over the
+        queries that see it and the weights' gradient over the value dims."""
+        probs, v = op.inputs
+        out, trained = op.output.name, (TRAINED_GAIN_READING,)
+        sums = [Accumulation("values", semantics.quantity(softmax.VISIBLE, op),
+                             d.trained(out) - d.trained(probs.name) - d.trained(v.name), trained)]
+        g = d.grad.get(out)
+        if g is not None and d.grad.get(v.name) is not None:
+            sums.append(Accumulation("value gradient", semantics.quantity(softmax.ATTENDING, op),
+                                     d.grad[v.name] - d.trained(probs.name) - g, trained))
+        if g is not None and d.grad.get(probs.name) is not None:
+            sums.append(Accumulation("probability gradient", v.size - probs.size,
+                                     d.grad[probs.name] - g - d.trained(v.name), trained))
+        return tuple(sums)
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions

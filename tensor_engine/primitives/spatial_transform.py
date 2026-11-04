@@ -5,7 +5,7 @@ from .. import provenance, rulelang
 from ..exponents import ONE
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
-from .base import MOVES_COORDINATES, Dependence, Primitive, own_first, passes, rescaled
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
 
 
@@ -19,6 +19,8 @@ class SpatialTransform(Gather, Primitive):
     tp_layout_transform = True
     affine = True
     builders = ("spatial_transform",)
+
+    sums = Sums.NONE  # padding and nearest resizing: its backward adds a fixed window of copies, not a scaling axis
 
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):

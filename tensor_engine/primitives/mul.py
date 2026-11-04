@@ -8,7 +8,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import KEPT, ZERO, Dependence, OwnGains, Primitive, rescaled
+from .base import KEPT, ZERO, Dependence, OwnGains, Primitive, Sums, rescaled
 from .dependence import pointwise
 
 
@@ -20,6 +20,8 @@ class Mul(Primitive):
 
     builders = ("mul",)
     assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change: `rules._product_delta` (claims.MUL_DELTA)
+
+    sums = Sums.NONE  # elementwise
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))

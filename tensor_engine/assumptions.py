@@ -600,6 +600,43 @@ LAYER_NORM_UNCORRELATED = Stated(
     "width), and its backward's (1 + r(2 - r))/n is not derived from a claim",
     consequence=("centred_mean_square",))
 
+SHARED_BATCH_MEAN = Stated(
+    "shared batch mean",
+    "a batch-statistics norm's input entries of one feature share a nonzero mean across examples and positions (what "
+    "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound, so its "
+    "round-to-nearest stagnation size (`breaks`) is early there")
+
+
+# stated by `precision.accumulation`
+MEAN_INDEPENDENT_ROUNDING = Stated(
+    "mean-independent rounding",
+    "round-to-nearest accumulation errors satisfy Connolly-Higham-Mary's Model 4.7: each addition's relative error "
+    "delta (|delta| <= u) has zero mean given the earlier ones and the operands. Round to nearest is deterministic, so "
+    "this is a model; it fails for repeated terms and once terms fall below half the spacing at the partial sum "
+    "(stagnation), `docs/papers/higham_mary.md`")
+
+BOUNDED_PARTIAL_SUMS = Stated(
+    "bounded partial sums",
+    "every partial sum of a recursively computed sum has second moment at most the whole sum's (true, in any order, "
+    "when the terms' uncentered products E[x_i x_l] are nonnegative, e.g. the `rules.sum_gains` model); the computed "
+    "partial sums are read as the exact ones, to first order in u K")
+
+GAUSSIAN_ENTRIES = Stated(
+    "gaussian entries",
+    "a stored tensor's entries are i.i.d. N(0, rms^2) rounded to the format (exact for a weight at a Gaussian init)")
+TRAINED_GAIN_READING = Stated(
+    "trained gain reading",
+    "a sum's gain |result| / |term| is read at the derivation's trained scales or training gradients, where training "
+    "has made it as coherent as it gets: an upper bound at init, so its round-to-nearest stagnation size (`breaks`) "
+    "is early there")
+
+UNIFORM_IDS = Stated(
+    "uniform ids",
+    "a lookup's ids follow the one-hot encoding's law (`torch_ops.ENCODINGS`: uniform, two uses share an id with "
+    "chance 1 / size), so each row's gradient sums batch x uses / size terms. A skewed law (Zipf) gives its top id up "
+    "to a fixed fraction of the uses, more terms than read along a growing vocabulary; `breaks` bounds the safe size "
+    "from above only for a K that is attained")
+
 
 @dataclass(frozen=True)
 class DataLaw:

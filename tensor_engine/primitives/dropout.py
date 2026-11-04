@@ -27,7 +27,7 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from .base import KEPT, ZERO, Dependence, Primitive, own_first, rescaled
+from .base import KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled
 from .dependence import pointwise
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
@@ -62,6 +62,8 @@ class Dropout(Primitive):
     assumes = (MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT)
 
     builders = ("dropout",)
+
+    sums = Sums.NONE  # elementwise
 
     @staticmethod
     def dropout(graph: Graph, x: Tensor, p: float = 0.1, name: str | None = None, ratio: Mono | None = ONE,

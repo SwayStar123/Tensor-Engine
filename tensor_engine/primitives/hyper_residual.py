@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Stated
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -11,7 +11,9 @@ from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, aligned_gain, claim, common_part, present, present_, str_eq)
-from .base import ALL, Dependence, DepthShare, OwnGains, Primitive, mix, passes, rescaled
+from ..rulelang import semantics
+from .base import (ALL, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums, backward_sum, gradient_formed,
+                   mix, passes, rescaled, stream_depth_sums)
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -112,6 +114,8 @@ class HyperResidual(Primitive):
 
     builders = ("hyper_residual",)
 
+    sums = Sums.DECLARED
+
     def multiplicative_inputs(self, op):
         return ((0, 1), (3, 2))
 
@@ -164,6 +168,21 @@ class HyperResidual(Primitive):
 
     def stated(self, op, assumptions=None):
         return self.assumes + (op.attrs["mixing_bound"],)
+
+    def sum_rule(self, op, d):
+        """Over the depth, one write c b per block (`stream_depth_sums`: under `FIXED_MIXING` as the forward rule's
+        claims.HYPER_DEPTH_BOUND reads them, coherent for writes read as one vector, claims.HYPER_DEPTH_SUM_COHERENT);
+        over the n streams the mixing sum_j M_jk X_j and, backward, the stream's M g and the branch's sum_k c_k g_k:
+        K = 1, the builder rejecting a growing n; the mixing's and the write's gradients sum g x over the stream's
+        features (claims.COEFFICIENT_GRADIENT, `backward_coherence`)."""
+        n, features = semantics.quantity(STREAMS, op), semantics.quantity(FEATURES, op)
+        orthogonal = () if rules.stream_depth_tied(op, d.assumptions) else (FIXED_MIXING,)
+        sums = (Accumulation("streams", n, rules.aligned_gain(n, Coherence.ALIGNED)),)
+        sums += stream_depth_sums(op, d, op.inputs[3].name, orthogonal)
+        gradients = (("stream gradient", n), ("mixing gradient", features), ("write gradient", features),
+                     ("branch gradient", n))
+        return sums + tuple(backward_sum(what, length, d) for i, (what, length) in enumerate(gradients)
+                            if gradient_formed(op, d, i))
 
     def copy_flow(self, op, copies):
         """Identical streams stay identical when the mixing's columns sum to one and keep that if the

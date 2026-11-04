@@ -12,7 +12,7 @@ from ..exponents import leading
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (HELD, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, Dependence, KeyRestriction, Primitive,
+from .base import (HELD, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, Dependence, KeyRestriction, Primitive, Sums,
                    UnsupportedFirstStepError, contracted_pairs, equal, own_sum, passes, rescaled, union_restrictions,
                    visible_keys)
 from .dependence import Gather
@@ -52,6 +52,8 @@ class Concat(Gather, Primitive):
     assumes = (INPUT_PROPORTIONAL_UPDATE,)
 
     builders = ("concat",)
+
+    sums = Sums.NONE  # joins operands
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features",

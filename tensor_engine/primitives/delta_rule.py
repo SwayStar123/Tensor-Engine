@@ -26,17 +26,18 @@ from __future__ import annotations
 import math
 from itertools import combinations
 
-from .. import provenance, rulelang
-from ..assumptions import Coherence, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from .. import provenance, rulelang, rules
+from ..assumptions import TRAINED_GAIN_READING, Coherence, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from .. import claims as claim_registry
 from ..capture import Law, averaged
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
                         Item, Le, Let, Need, Not, Or, Ref, Regime, Require, Str, Sum, SumGains, Term, Under, claim,
                         present, present_, str_eq)
-from .base import Dependence, Primitive
+from ..rulelang import semantics
+from .base import Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -223,8 +224,35 @@ class DeltaRule(Primitive):
 
     builders = ("delta_rule",)
 
+    sums = Sums.DECLARED
+
     def stated(self, op, assumptions=None):
         return self.assumes + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
+
+    def sum_rule(self, op, d):
+        """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings
+        (`_read_sum`); backward (`backward_sum`, claims.DELTA_RULE_BACKWARD_*), the state gradient's sum over the
+        memory, the query's S do, the key's G v, the write strength's and a per-channel decay's over dv, the value's
+        G^T k, the write strength's and the erasure's k^T G over dk, a scalar decay's (`SCALAR_DECAY`) over dk x dv.
+        The shipped executor (`torch_ops.delta_rule`) runs the scan in float32: these describe a kernel accumulating in
+        the run's format."""
+        key_size, value_size, memory = (semantics.quantity(e, op) for e in (KEY_SIZE, VALUE_SIZE, MEMORY))
+        slots = {slot: gradient_formed(op, d, i) for i, slot in enumerate(op.attrs["slots"])}
+        erase = op.attrs["erase"]
+        coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
+        keys = Coherence.ALIGNED if coherent else Coherence.INDEPENDENT
+        sums = (_read_sum("memory", memory, Coherence.INDEPENDENT, op, d), _read_sum("read", key_size, keys, op, d))
+        if erase:
+            sums += (_read_sum("erasure", key_size, keys, op, d),)
+        if not any(slots.values()):
+            return sums
+        scalar = "decay" in slots and semantics.condition(SCALAR_DECAY, op)
+        value_channels = slots["q"] or slots["k"] or slots.get("beta") or (slots.get("decay") and not scalar)
+        key_channels = erase or slots["v"] or slots.get("beta")     # with erasure the state gradient sums k^T G
+        gradients = (("state gradient", memory, True), ("value-channel gradient", value_size, value_channels),
+                     ("key-channel gradient", key_size, key_channels),
+                     ("decay gradient", key_size + value_size, scalar and slots.get("decay")))
+        return sums + tuple(backward_sum(what, length, d) for what, length, formed in gradients if formed)
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
@@ -508,6 +536,17 @@ def conformance_graph() -> Graph:
     y = g.reshape(o, (hv,), "merge")
     g.loss(g.linear(y, out, "W_out"))
     return g
+
+
+def _read_sum(what: str, length: Mono, init: Coherence, op, d) -> Accumulation:
+    """One of the read's sums at the forward rule's init coherence (`UNCORRELATED_SCORES`) and, once the output
+    changes, the delta rule's (`activation_alignment`, `TRAINED_GAIN_READING`): the output's scale difference gives
+    only their product (key x memory), not each sum's gain."""
+    gain = rules.aligned_gain(length, init)
+    if d.delta.get(op.output.name) is None:
+        return Accumulation(what, length, gain, (UNCORRELATED_SCORES,))
+    change = rules.aligned_gain(length, d.assumptions.activation_alignment)
+    return Accumulation(what, length, mono_max([gain, change]), (UNCORRELATED_SCORES, TRAINED_GAIN_READING))
 
 
 # ----- the scan unrolled over source positions (`DeltaRule.limit`): arrays (B, S sources, *lead, dk), per-position
