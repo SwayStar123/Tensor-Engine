@@ -571,9 +571,9 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
                      replace(claims.RMS_NORM_OUTPUT, unattained="an upper bound, for the test"))
     real, exact_reads = _LPContext._known_reads, []
 
-    def spy(self, expr):
+    def spy(self, expr, hold=True):
         exact_reads.extend(v.owner in self.divisors for v, c in expr.coeffs if c < 0 and v == Var("F", "n1"))
-        return real(self, expr)
+        return real(self, expr, hold)
     monkeypatch.setattr(_LPContext, "_known_reads", spy)
     divided = solve._build(graph(), solve.resolve_assumptions(graph(), Assumptions()), {}, set(), {}).divided
     assert exact_reads and all(exact_reads) and "n1" in divided
