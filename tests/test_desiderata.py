@@ -15,7 +15,7 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for,
 from tensor_engine import desiderata as desiderata_module
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
-from tensor_engine.exponents import Affine, Var
+from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
@@ -396,9 +396,34 @@ def test_a_split_on_frozen_terms_is_ordered_last():
     u, v = Var("F", "u"), Var("F", "v")
     wanted = solve.Desideratum("nondegenerate", (_alt({u: -1}), _alt({v: -1})), "u or v is Theta(1)")
     terms = {u: [_alt({A: 1})], v: [_alt({A: 1}), _alt({B: 1})]}
-    kept, late = solve._term_splits((wanted,), terms, frozenset({u}), {})
-    assert [split.why for split in late] == ["F[u] attains one of its terms"]
-    assert [split.why for split in kept] == ["F[v] attains one of its terms", "F[u] attains one of its terms"]
+    splits = solve._term_splits((wanted,), terms, frozenset({u}), {})
+    assert [(split.why, split.frozen) for split in splits] == [("F[v] attains one of its terms", False),
+                                                               ("F[u] attains one of its terms", True)]
+    assert solve._term_splits((wanted,), terms, frozenset({u}), {}, frozenset({u})) == splits[:1]   # held: skipped
+
+
+@pytest.mark.parametrize("arity", [1, 2])
+def test_a_held_split_on_frozen_term_rows_stays_frozen(arity):
+    """A forward scale read negatively without an exact affine form is held at one of its terms: where those term rows
+    read the previous solve's scales, the split is marked ``frozen`` whatever its arity (one term: a `Frozen` row in
+    `_build`; more: a stability split), so `_frozen_note` qualifies a conflict on it and the desiderata do not split
+    it again."""
+    ctx = solve._LPContext(Assumptions(), {})
+    x, change = Var("F", "x"), Affine.var(Var("Dshared", "y"))
+    ctx.frozen = True                                       # x's terms read the previous solve's scales
+    solve._bound_var(ctx, [_alt({A: 1}), _alt({B: 1})][:arity], x, "x is O(1) at init")
+    ctx.frozen = False
+    ctx.le(ctx.sound(change - Affine.var(x)), ONE, "y changes by at most x")
+    assert solve._binding_reads(ctx) == [x]
+    held, holding = solve._held_at_terms(solve._binding_reads(ctx), ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces)
+    (split,) = held
+    assert split.frozen and len(split.alternatives) == arity and x in holding
+    wanted = solve.Desideratum("nondegenerate", (_alt({x: -1}),), "x is Theta(1)")
+    assert solve._term_splits((wanted,), ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces, holding) == ()
+    error, requested, marked = _frozen_case(frozen=True)
+    assert marked.frozen and marked in error.conflict.desiderata
+    frozen = tuple(item for item in requested if item.frozen)
+    assert solve._frozen_note(error, requested, frozen) == solve.FROZEN_CONFLICT
 
 
 T = Var("Dshared", "t")
@@ -408,11 +433,11 @@ def _named_row(coefs, bound, why):
     return _row(coefs, bound)[0], why
 
 
-def _frozen_case(*extra):
+def _frozen_case(*extra, frozen=False):
     """The split t <= a - 1 against a <= t: infeasible only with the split."""
     rows = [_named_row({A: 1, T: -1}, 0, "a <= t"), _named_row({T: 1}, 0, "t <= 0"), _named_row({A: 1}, 0, "a <= 0")]
     wanted = solve.Desideratum("nondegenerate", (_alt({T: -1}),), "t >= 0")
-    split = solve.Desideratum("stability", (_alt({T: 1, A: -1}, -1),), "t attains one of its terms")
+    split = solve.Desideratum("stability", (_alt({T: 1, A: -1}, -1),), "t attains one of its terms", frozen)
     requested = (wanted, *extra, split)
     with pytest.raises(solve.Infeasible) as raised:
         solve._solve_axis(rows, [A, T], [A], "width", {}, requested)

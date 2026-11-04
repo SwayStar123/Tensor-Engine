@@ -74,6 +74,7 @@ class Desideratum:
     family: str                 # an entry of `assumptions.DESIDERATA`
     alternatives: tuple[Affine, ...]
     why: str
+    frozen: bool = False        # a stability split on `Frozen` term rows (`solve._frozen_note`)
 
 
 class DesiderataReport:
