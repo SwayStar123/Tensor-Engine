@@ -19,6 +19,17 @@ ROOT: Path | None = Path(os.environ["DISK_CACHE_ROOT"]).resolve() if "DISK_CACHE
 REPO = Path(__file__).resolve().parent.parent
 
 
+def cores() -> int:
+    """The cores this process may run on."""
+    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+
+
+def child_env(**extra: str) -> dict:
+    """This process' environment for a child that imports the repository (``REPO`` first on its path), plus ``extra``."""
+    path = os.pathsep.join([str(REPO), *filter(None, [os.environ.get("PYTHONPATH")])])
+    return {**os.environ, "PYTHONPATH": path, **extra}
+
+
 def build_key(files, root: Path | None = REPO) -> str:
     """The digest of every file's path (relative to ``root``; absolute without one) and bytes, the interpreter and the
     installed distributions."""
@@ -42,7 +53,9 @@ def default_sources() -> list[Path]:
 
 @functools.cache
 def source_key() -> str:
-    return build_key(default_sources())
+    """`default_sources`' key, or ``DISK_CACHE_SOURCE_KEY``: conftest fixes it once per run, so a file edited or a
+    package installed while the run goes on cannot give its workers different keys (and the corpus two builds)."""
+    return os.environ.get("DISK_CACHE_SOURCE_KEY") or build_key(default_sources())
 
 
 def _read(path: Path) -> memoryview | None:
@@ -101,12 +114,10 @@ def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryvi
             os.close(fd)
             listing = Path(f"{temp}.sources")
             listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
-            python_path = os.pathsep.join([str(REPO), *filter(None, [os.environ.get("PYTHONPATH")])])
             try:
                 done = subprocess.run([sys.executable, "-c", _BUILD, builder, json.dumps(args), temp], cwd=REPO,
                                       stderr=subprocess.PIPE, text=True,
-                                      env={**os.environ, "PYTHONPATH": python_path, "DISK_CACHE_ROOT": str(ROOT),
-                                           "DISK_CACHE_SOURCES": str(listing)})
+                                      env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
                 if done.returncode:
                     raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
                 # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)

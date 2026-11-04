@@ -326,3 +326,26 @@ def test_an_error_outside_the_call_of_the_expected_test_refuses_the_write(times_
                               source=FAILS_OUTSIDE_THE_CALL[phase])
     assert table == {"tests/other.py": 7.0}
     assert f"unexpected failures ['test_fixture.py::test_bad ({phase})']" in out
+
+
+def test_the_shared_build_files_go_out_after_every_other_scope_longest_first_among_them(tmp_path, monkeypatch):
+    """The background build (`tests.prebuild`) overlaps the other scopes: the files that read it start last."""
+    table = tmp_path / "file_times.json"
+    table.write_text(json.dumps({"tests/a.py": 10.0, "tests/s1.py": 90.0, "tests/s2.py": 50.0, "tests/b.py": 20.0}))
+    monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
+    monkeypatch.setattr(tests.conftest, "SHARED_BUILD", frozenset({"tests/s1.py", "tests/s2.py"}))
+    collection = [f"tests/{file}.py::test_{index}" for file in ("s2", "a", "s1", "b") for index in range(2)]
+    config = SimpleNamespace(getvalue={"dist": "loadfile", "tx": ["popen"]}.get,
+                             option=SimpleNamespace(loadscopereorder=True))
+    scheduler = pytest_xdist_make_scheduler(config, Producer("test"))
+    node = FakeNode()
+    scheduler.add_node(node)
+    scheduler.add_node_collection(node, collection)
+    scheduler.schedule()
+    done = 0
+    while done < len(node.sent):
+        for index in node.sent[done]:
+            scheduler.mark_test_complete(node, index)
+        done += 1
+    assert [sorted({scope_of(collection[index]) for index in indices}) for indices in node.sent] == [
+        ["tests/b.py"], ["tests/a.py"], ["tests/s1.py"], ["tests/s2.py"]]
