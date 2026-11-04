@@ -46,6 +46,7 @@ from experiments.hf_transfer import code_version, tree_hash, write_atomic
 EXPONENT_TOLERANCE = 0.2
 CONFORMANCE_TOLERANCE = 0.4
 CONFORMANCE_RATIOS = (1, 2, 4)
+STACK_RATIOS = (2, 4, 8)            # a stack is measured from 2 blocks (`validate.module_conformance`)
 AXES = tuple(BASES)
 CONDITIONS = [(a,) for a in AXES] + list(itertools.combinations(AXES, 2))
 RATIOS = (1, 2, 4, 8)
@@ -511,8 +512,9 @@ def analysis_text(records, engine):
 
 def conformance_text():
     traced, derivation, rules = hdit_engine()
+    ratios = {axis: STACK_RATIOS if axis in traced.stacks.values() else CONFORMANCE_RATIOS for axis in traced.build_axes}
     result = validate.module_conformance(build_hdit, example, traced, derivation, rules, ADAM,
-                                         ratios=CONFORMANCE_RATIOS, seeds=3, allow_unobservable=True, device="cpu")
+                                         ratios=ratios, seeds=3, allow_unobservable=True, device="cpu")
     tensors = module_tensors(traced, build_hdit(**BASES))
     focus = {tensors[name] for name in FOCUS}
     lines, exceed = [], 0
@@ -524,7 +526,7 @@ def conformance_text():
         lines += [f"  focus {c} error {c.error:+.2f}" for c in checks if c.name in focus]
     unobservable = sorted({f"{u.quantity} {u.name}" for u in result.unobservable})
     lines.append(f"unobservable, not checked ({len(unobservable)}): " + "; ".join(unobservable))
-    lines.append(f"conformance at ratios {CONFORMANCE_RATIOS}: {'PASS' if not exceed else 'FAIL'}, "
+    lines.append(f"conformance at ratios {ratios}: {'PASS' if not exceed else 'FAIL'}, "
                  f"{exceed} checks exceed {CONFORMANCE_TOLERANCE}")
     return "\n".join(lines)
 
