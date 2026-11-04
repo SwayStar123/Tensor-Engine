@@ -32,9 +32,9 @@ RESOLUTION = 0.05
 # An unexplained finite-size allowance of the attention output's prediction, which reads the scores as i.i.d. Gaussian:
 # measured 1% (causal) to 5% (no mask) above it at 200 inits. The scale mixture of q . k over head_dim 16 (a chi-square
 # 16 spread of the row's score RMS, the kurtosis of the score sum) moves the prediction by under 0.3%: not the cause.
-SCORES_UNEXPLAINED = 0.1
-# Another, of the unit-scaled tied head at depth 4, whose constant is the base shape's with the depth absorbed: its
-# logits start 2% below RMS 1 (0.982 +- 0.005 over 200 inits).
+SCORES_UNEXPLAINED = 0.05
+# Another, of the unit-scaled tied head's logits at depth (the constant is the base shape's, the depth absorbed): at depth 4
+# they start 2% below RMS 1 (0.982 +- 0.005 over 200 inits); applied at every depth tested.
 UNIT_DEPTH_UNEXPLAINED = 0.03
 
 

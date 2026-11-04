@@ -47,8 +47,12 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
    - Encoding strings `"one_hot"` / `"position_index"` / `"dense"` compared in six places (roles.py:412,
      capture.py:188, min_width.py:114, :223, claims/coefficient_certificates.py:157, step_constants.py:588). Use
      `is_lookup_input` / `LOOKUP_ENCODINGS`.
-   - Measured-slope tests with hand exponents and cutoffs (tests/test_propagation_measured.py:94,
-     tests/test_depth_tied.py:283, tests/test_gain_lr.py:298). Use derived predictions and `_assert_exponent_ci`.
+   - Measured-slope tests with hand exponents and hand-literal slope tolerances: port to derived exponents and `off`
+     (tests/test_propagation_measured.py:94, test_depth_tied.py:283, test_gain_lr.py:298, test_muon_rank,
+     test_rule_findings.py:104-877 incl. :227's hand exponent, test_hyper_depth_tied, test_copies, test_copy_sum,
+     test_dropout, test_second_moment, test_lipschitz, test_gradient_peak, test_depthmix.py:198, test_routing.py:343,
+     test_update_norms.py:512/536, test_conformance.py:86/110/112, test_hdit_transfer.py:865,
+     experiments/optimum_power.py:101).
    - Paper tables inside tests (tests/test_calculus.py:118 Qiu; tests/test_depth.py:16 CompleteP);
      tests/test_references_completep.py:115 pins disagreements by name. Move them to tests/references.py.
    - Tests pin engine factors by HF or traced name (tests/test_hf_transfer.py:335, tests/test_frontend.py:3382,
