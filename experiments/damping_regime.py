@@ -14,8 +14,7 @@ import torch
 from tensor_engine import ADAM, MUON, derive_for, parameterize
 from tensor_engine.damping import damping
 from tensor_engine.tp.compare import width_exp
-from tensor_engine.tp.finite import _Ones
-from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _mean_loss
 from experiments._context import default_dtype
@@ -102,8 +101,9 @@ def run(case, d, rules, opt, r, seed, steps, lr, eps):
     sqrt(v_hat) / eps (Adam state) and update; per followed tensor its change since init after k updates."""
     params, tensors = case.params, case.tensors
     torch.manual_seed(seed)
-    model = GraphModel(case.graph, d, rules, Shape(case.base, _Ones({**case.ratios, "width": float(r)}), case.depth))
-    opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt), betas=(0.9, 0.99), momentum=0.95)
+    shape = Shape(case.base, AxisRatios({**case.ratios, "width": float(r)}), case.depth)
+    model = GraphModel(case.graph, d, rules, shape)
+    opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt, base_betas=(0.9, 0.99)), momentum=0.95)
     keys = {p: [k for k in model.params if k.rsplit("__", 1)[0] == p] for p in params}
     group = {id(q): g for g in opt_t.param_groups for q in g["params"]}
     tokens, targets = data(*case.data)

@@ -1,11 +1,11 @@
-"""Per-group lr constants from the limit (T11): the engine's first-step prediction against measurement. CPU, the shipped path
+"""First-step per-class constants (`step_constants`): the engine's prediction against measurement. CPU, the shipped path
 (`GraphModel`, `EngineOptimizer`), float64. Results are printed and optionally written as JSON (outside the source tree).
 
     python -m experiments.step_group_constants first     --optimizer adam   --widths 64,128,256 --seeds 3
     python -m experiments.step_group_constants tp        --optimizer adam   --ratios 1,4,16,64 --draws 24
     python -m experiments.step_group_constants greedy    --optimizer adam   --widths 64 --seeds 2 --seq 32
     python -m experiments.step_group_constants coherence --optimizer adam   --widths 128 --seeds 2
-    python -m experiments.step_group_constants fresh     --optimizer hyperp --widths 128 --seeds 3
+    python -m experiments.step_group_constants laws      --optimizer hyperp --widths 128
 
 ``first``: per parameter class (hidden / lookup / readout / vector, from `param_geometry` predicates, not names) the predicted
 and measured function-space step of a first optimizer step of that class alone: the part along -dL/df (``aligned``, the gain
@@ -13,20 +13,9 @@ over |dL/df|) and the RMS of the whole change, per unit base lr. The multiplier 
 ``tp``: the total first-step gain of an MLP against the Tensor Programs limit and finite width.
 ``greedy``: the lr that minimises the loss after one step of one class alone (measured), against the engine's quadratic model.
 ``coherence``: where the RMS step exceeds the independent-uses prediction (the part shared by all uses, correlations).
-``fresh``: a class's gain on its own batch against fresh batches of the same data (bytes of this repository's text).
 ``laws``: the engine's predicted per-class multipliers (equal loss-aligned step, equal RMS step, one-step quadratic optimum)
-under the random-target law and under the byte law of this repository's text (`assumptions.DataLaw`), at the GPU configuration.
-``horizon``: the GPU per-class lr sweep (findings 2026-09-30: one class's lr times 2^k around the best global lr, warmup then
-constant, the held-out loss after the last step) on the bigram chain of the research notes' text (`text_markov`), in the Tensor
-Programs limit (`Horizon.run`; valid while its particles resolve the run's directions, results/t11 `tp_validity`) or at a finite width
-ratio (``--finite``, `Horizon.finite`), runs cached in a JSON-lines file so an interrupted table resumes:
-
-    python -m experiments.step_group_constants horizon --model gpt --vocab 64 --seq 32 --horizons 50,200,488 --finite 4 --cache c.jsonl
-
-``limit``: the lr each class would want after T online steps, computed in the Tensor Programs limit (`tp.LimitModel`, theory
-only: width -> infinity, no finite-width run): one class trained alone at a grid of lrs on a teacher task (the target is a fixed
-permutation of the input token), the loss after T steps on the next fresh batch, the optimum by a parabola in log lr. The
-limit's cost grows like T^2 (a width series with a column per step and sample), which is why T stops at tens of steps.
+under the random-target law and under the byte law of this repository's text (`assumptions.DataLaw`), at the GPU configuration;
+a prediction only, no measurement.
 """
 from __future__ import annotations
 
@@ -46,7 +35,7 @@ from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import ENCODINGS
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import DEFAULT_EPS, EngineOptimizer
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import _mean_loss, _ratios_of, measure_first_step
 from tensor_engine.model_zoo.models import gpt, mlp
@@ -117,11 +106,6 @@ class Gpt:
         data = data or DataLaw()
         return self.inputs(draw(data.tokens)), draw(data.targets)
 
-    def text_batch(self, batch, data, rng):
-        starts = rng.integers(0, len(data) - self.seq - 1, batch)
-        ids = torch.stack([data[s:s + self.seq] for s in starts])
-        return self.inputs(ids), torch.stack([data[s + 1:s + self.seq + 1] for s in starts])
-
     def loss(self, model, inputs, targets, batch):
         """The mean loss over the batch and positions (`validate._mean_loss`, as `validate.measure`, `step_constants`)."""
         logits, _ = model(None, inputs=inputs)
@@ -133,7 +117,7 @@ class Gpt:
         keys = {k: p for k, p in model.params.items() if p.grad is not None}
         saved = {k: p.detach().clone() for k, p in keys.items()}
         grads = {k: p.grad.clone() for k, p in keys.items()}
-        pgroups = param_groups(model, lr, None, optimizer=self.optimizer)
+        pgroups = param_groups(model, lr, DEFAULT_EPS, optimizer=self.optimizer, base_betas=(0.9, 0.99))
         for g in pgroups:
             if g["name"].rsplit("__", 1)[0] not in set(names):
                 g["lr"] = 0.0
@@ -314,47 +298,6 @@ def coherence_table(optimizer, widths, seeds, vocab, seq, batch, base_width):
     return out
 
 
-def fresh_gain_table(optimizer, widths, seeds, seq, batch, base_width, fresh=4):
-    """The first-order gain of a class's first step on its own batch (what `step_constants` predicts: it includes the batch's
-    noise) against the gain on fresh batches from the same data, <E G_fresh, -dW> / eta, the gain that learning sees. Data:
-    bytes of this repository's text. For targets independent of the inputs the population gradient is zero and the fresh gain
-    vanishes: the ratio fresh / same is the class's signal-to-noise ratio."""
-    data = corpus_bytes()
-    rng = np.random.default_rng(0)
-    out = {}
-    for width in widths:
-        setup = Gpt(optimizer, 256, seq, base_width, width)
-        rows = {cls: [] for cls in setup.groups}
-        for seed in range(seeds):
-            model = setup.model(seed)
-
-            def gradient():
-                model.zero_grad()
-                setup.loss(model, *setup.text_batch(batch, data, rng), batch).backward()
-                return {k: p.grad.detach().clone() for k, p in model.params.items() if p.grad is not None}
-            own = gradient()
-            others = [gradient() for _ in range(fresh)]
-            for cls, names in setup.groups.items():
-                for k, p in model.params.items():
-                    p.grad = own[k].clone() if k in own else None
-                moved, restore = setup.step_class(model, names, ETA)
-                restore()
-                same = sum(float((own[k] * moved[k]).sum()) for k in own) / ETA
-                fresh_gain = np.mean([sum(float((o[k] * moved[k]).sum()) for k in own) for o in others]) / ETA
-                rows[cls].append((same, fresh_gain))
-        row = {}
-        for cls in setup.groups:
-            arr = np.array(rows[cls])
-            row[cls] = dict(same=float(arr[:, 0].mean()), fresh=float(arr[:, 1].mean()), fresh_sd=float(arr[:, 1].std()),
-                            ratio=float(arr[:, 1].mean() / arr[:, 0].mean()))
-        out[width] = row
-        print(f"width {width}: first-step gain per unit lr, own batch vs fresh batches (bytes of this repository)", flush=True)
-        for cls, r in row.items():
-            print(f"  {cls:8s} same-batch {r['same']:9.4g}  fresh {r['fresh']:9.4g} (sd {r['fresh_sd']:.2g})  "
-                  f"fresh / same {r['ratio']:.3f}", flush=True)
-    return out
-
-
 def laws_table(optimizer, width, vocab, seq, batch, base_width):
     """Per criterion and class: log2 of the multiplier that equalises the class with the hidden class, predicted under uniform
     tokens and random targets, and under the byte unigram law of the repository's text for tokens and targets."""
@@ -373,323 +316,9 @@ def laws_table(optimizer, width, vocab, seq, batch, base_width):
             print(f"  {by:7s} " + "  ".join(f"{cls} {v:+.2f}" for cls, v in r.items()), flush=True)
     return out
 
-
-def limit_table(model: str, optimizer, classes, steps, grid, seeds, batch=16, virtual=32, sample=128):
-    """Per class: the loss after T = 1 .. ``steps`` online steps against the class's lr (one value per entry of ``grid``, as a
-    multiple of the engine's own per-parameter lr), in the Tensor Programs limit, and its optimum. One run gives the losses at
-    every T <= ``steps`` (the loss at step T is that of the model after T updates on the fresh batch T + 1)."""
-    from tensor_engine.tp.program import LimitModel
-    from tensor_engine.tp.series import Scalar
-    if model == "mlp":
-        graph, base, positions, vocab = mlp(depth=2, act="tanh", biases=True), {"in": 8, "hidden": 16, "out": 8}, 1, 8
-    else:
-        graph, base, positions, vocab = (gpt(1), {"vocab": 16, "ctx": 4, "d_model": 16, "heads": 2, "head_dim": 8,
-                                                  "d_ff": 32}, 4, 16)
-    derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
-    rules = parameterize(derivation, optimizer)
-    groups = classify(graph)
-    key = (graph.loss_inputs[0].name, 0)
-
-    def data(rng):
-        tokens = torch.randint(0, vocab, (batch, positions), generator=rng)
-        return tokens, (3 * tokens + 1) % vocab                     # a teacher: a fixed permutation of the token
-
-    def run(members, lr, seed):
-        rng = torch.Generator().manual_seed(seed)
-        m = LimitModel(graph, derivation, rules, optimizer, base, base_lr=1.0, virtual=virtual, sample=sample, seed=seed)
-        for name, h in m.hyper.items():
-            if h.lr is not None:
-                h.lr = Scalar(h.lr.coef * (lr if name in members else 0.0), h.lr.exp)
-        losses = []
-        for t in range(steps + 1):
-            tokens, targets = data(rng)
-            values = m.forward(tokens, step=t)
-            logits = values[key].value.coef(0)
-            logits = torch.zeros(batch, positions, vocab, dtype=torch.float64) if logits is None else logits
-            losses.append(float(F.cross_entropy(logits.reshape(-1, vocab), targets.reshape(-1))))      # the mean loss
-            if t < steps:
-                m.backward(targets)
-                m.step(t + 1)
-        m.tape.clear()
-        return losses
-
-    out = {}
-    for cls in classes:
-        names = set(groups[cls])
-        table = np.array([[run(names, g, seed) for seed in range(seeds)] for g in grid])    # (lrs, seeds, steps + 1)
-        row = limit_optima(grid, table.mean(axis=1))
-        out[cls] = row
-        print(f"{model} {optimizer.name} class {cls}: log2 lr by T (minimum / half-gain): "
-              + ", ".join(f"T={t}: {row['minimum'][t]:.2f} / {row['half_gain'][t]:.2f}" for t in range(1, steps + 1)), flush=True)
-    return out
-
-
-def fit_optimum(log2_lrs, losses):
-    """Sub-grid optimum, as `lr_transfer.fit_optimum` (which needs the GPU data): the vertex of a parabola in (log2 lr, log loss)
-    through the minimum and up to two neighbours on each side; None at the grid's edge or for a non-convex fit."""
-    x, y = np.asarray(log2_lrs, float), np.log(np.asarray(losses, float))
-    finite = np.isfinite(y)
-    if not finite.any():
-        return None
-    i = int(np.nanargmin(np.where(finite, y, np.inf)))
-    if i == 0 or i == len(x) - 1 or not (finite[i - 1] and finite[i + 1]):
-        return None
-    keep = [k for k in range(max(0, i - 2), min(len(x), i + 3)) if finite[k]]
-    a, b, _ = np.polyfit(x[keep], y[keep], 2)
-    return float(-b / (2 * a)) if a > 0 else None
-
-
-def text_markov(vocab: int) -> DataLaw:
-    """The bigram Markov chain of the research notes' text (docs/research, which this work does not edit) over ``vocab``
-    symbols: the vocab - 1 most frequent bytes
-    and one symbol for every other byte, with a half count added to every transition (no zero rows)."""
-    root = Path(__file__).resolve().parent.parent / "docs" / "research"
-    data = np.frombuffer(b"".join(f.read_bytes() for f in sorted(root.glob("*.md"))), dtype=np.uint8)
-    order = np.argsort(-np.bincount(data, minlength=256), kind="stable")
-    symbol = np.full(256, vocab - 1)
-    symbol[order[:vocab - 1]] = np.arange(vocab - 1)
-    ids = symbol[data]
-    counts = np.full((vocab, vocab), 0.5)
-    np.add.at(counts, (ids[:-1], ids[1:]), 1.0)
-    return DataLaw.markov(counts.tolist())
-
-
-HORIZON_SHAPES = {
-    "mlp": dict(graph=lambda: mlp(depth=2, act="tanh", biases=True), base=lambda v, t: {"in": v, "hidden": 16, "out": v},
-                positions=lambda t: 1),
-    "gpt": dict(graph=lambda: gpt(2), base=lambda v, t: {"vocab": v, "ctx": t, "d_model": 16, "heads": 2, "head_dim": 8,
-                                                         "d_ff": 64}, positions=lambda t: t),
-}
-
-
-class Horizon:
-    """The per-class lr sweep of the GPU experiment (findings 2026-09-30: one class's lr multiplied by 2^k around a global
-    base lr, the others at x1; Adam (0.9, 0.99), linear warmup over steps / 20 then constant, fresh batches, the loss on held-out
-    batches after the last step) run in the Tensor Programs limit (`tp.LimitModel`: width -> infinity, no finite-width
-    run), on the bigram Markov chain of the research notes' text (`text_markov`)."""
-
-    def __init__(self, model: str, optimizer, vocab: int, seq: int, batch: int, virtual: int, sample: int,
-                 eval_batches: int = 4):
-        shape = HORIZON_SHAPES[model]
-        self.graph = shape["graph"]()
-        self.base = shape["base"](vocab, seq)
-        self.positions = shape["positions"](seq)
-        self.optimizer, self.vocab, self.batch = optimizer, vocab, batch
-        self.virtual, self.sample, self.eval_batches = virtual, sample, eval_batches
-        self.derivation = derive_for(self.graph, optimizer, init_independent_of=("depth",))
-        self.rules = parameterize(self.derivation, optimizer)
-        self.groups = classify(self.graph)
-        self.data = text_markov(vocab)
-        self.key = (self.graph.loss_inputs[0].name, 0)
-
-    def population_loss(self, m, step: int, seed: int) -> float:
-        """The held-out loss with the targets' sampling removed: the cross-entropy against the chain's next-token law given the
-        current token (a Rao-Blackwellised target). One position (an MLP): exact, every token once, weighted by the starting
-        law; several positions: over ``eval_batches`` fresh batches of sequences."""
-        rows = torch.as_tensor(self.data.transitions, dtype=torch.float64)
-        if self.positions == 1:
-            batches = [torch.arange(self.vocab).view(-1, 1)]
-            weights = torch.as_tensor(self.data.tokens, dtype=torch.float64).view(-1, 1)
-        else:
-            evaluate = torch.Generator().manual_seed(10_000 + seed)
-            batches = [self.data.sample(self.vocab, self.batch, self.positions, evaluate)[0] for _ in range(self.eval_batches)]
-            weights = None
-        total = 0.0
-        for tokens in batches:
-            logits = m.forward(tokens, step=step)[self.key].value.coef(0)
-            if logits is None:
-                logits = torch.zeros(tokens.shape + (self.vocab,), dtype=torch.float64)
-            ce = -(rows[tokens] * torch.log_softmax(logits, -1)).sum(-1)
-            total += float((ce * weights).sum()) if weights is not None else float(ce.mean()) / len(batches)
-        return total
-
-    def finite(self, steps: int, lr: float, multipliers: dict, seed: int, ratio: float) -> float:
-        """The same run at finite width (`GraphModel` at width ratio ``ratio`` with `EngineOptimizer`, float64): the check of
-        the limit where it can be computed, and its stand-in where the particles of the limit cannot resolve every direction
-        the run creates (`tp_validity`)."""
-        torch.manual_seed(seed)
-        shape = Shape(self.base, _ratios_of({"width": ratio}), {})
-        model = GraphModel(self.graph, self.derivation, self.rules, shape).double()
-        groups = param_groups(model, 1.0, 1e-12, optimizer=self.optimizer)
-        cls_of = {n: c for c, names in self.groups.items() for n in names}
-        peak = [g["lr"] * lr * multipliers.get(cls_of.get(g["name"].rsplit("__", 1)[0]), 1.0) for g in groups]
-        opt = EngineOptimizer(groups, betas=(0.9, 0.99))
-        rng = torch.Generator().manual_seed(seed)
-        warmup = max(1, steps // 20)
-
-        def inputs(tokens):
-            out = {}
-            for t in self.graph.tensors.values():
-                if t.producer is None:
-                    enc = ENCODINGS[t.encoding]
-                    out[t.name] = enc.build(tokens if enc.from_ids else torch.zeros_like(tokens),
-                                            shape.size(self.graph, t.dims[0].name)).double()
-            return out
-        for t in range(steps):
-            for g, p in zip(opt.param_groups, peak):
-                g["lr"] = p * min(1.0, (t + 1) / warmup)
-            tokens, targets = self.data.sample(self.vocab, self.batch, self.positions, rng)
-            (logits,), _ = model(None, inputs=inputs(tokens))
-            loss = F.cross_entropy(logits.reshape(-1, self.vocab), targets.reshape(-1))
-            if not torch.isfinite(loss):
-                return float("inf")
-            opt.zero_grad()
-            loss.backward()
-            opt.step()
-        rows = torch.as_tensor(self.data.transitions, dtype=torch.float64)
-        if self.positions == 1:
-            batches, weights = [torch.arange(self.vocab).view(-1, 1)], torch.as_tensor(self.data.tokens).view(-1, 1)
-        else:
-            evaluate = torch.Generator().manual_seed(10_000 + seed)
-            batches = [self.data.sample(self.vocab, self.batch, self.positions, evaluate)[0] for _ in range(self.eval_batches)]
-            weights = None
-        total = 0.0
-        with torch.no_grad():
-            for tokens in batches:
-                (logits,), _ = model(None, inputs=inputs(tokens))
-                ce = -(rows[tokens] * torch.log_softmax(logits, -1)).sum(-1)
-                total += float((ce * weights).sum()) if weights is not None else float(ce.mean()) / len(batches)
-        return total if math.isfinite(total) else float("inf")
-
-    def run(self, steps: int, lr: float, multipliers: dict, seed: int) -> float:
-        """The held-out loss after ``steps`` updates at global base lr ``lr`` with per-class multipliers (inf if the run leaves
-        the regime of bounded maps)."""
-        from tensor_engine.tp.program import LimitModel
-        from tensor_engine.tp.series import Saturated, Scalar
-        m = LimitModel(self.graph, self.derivation, self.rules, self.optimizer, self.base, base_lr=1.0,
-                       virtual=self.virtual, sample=self.sample, seed=seed)
-        peak = {}
-        for cls, names in self.groups.items():
-            for name in names:
-                h = m.hyper[name]
-                if h.lr is not None:
-                    peak[name] = h.lr.coef * lr * multipliers.get(cls, 1.0)
-        rng = torch.Generator().manual_seed(seed)
-        warmup = max(1, steps // 20)
-        try:
-            for t in range(steps):
-                for name, coef in peak.items():
-                    h = m.hyper[name]
-                    h.lr = Scalar(coef * min(1.0, (t + 1) / warmup), h.lr.exp)
-                tokens, targets = self.data.sample(self.vocab, self.batch, self.positions, rng)
-                if self.positions == 1:          # one position: the batch is its counts of (token, target) pairs
-                    counts = torch.zeros(self.vocab, self.vocab, dtype=torch.float64)
-                    counts.index_put_((tokens.view(-1), targets.view(-1)), torch.ones(tokens.numel(), dtype=torch.float64),
-                                      accumulate=True)
-                    seen = counts.sum(1)
-                    rows = torch.nonzero(seen > 0).view(-1)
-                    m.forward(rows.view(-1, 1), step=t)
-                    m.backward((counts[rows] / seen[rows, None]).unsqueeze(1), (seen[rows] / tokens.numel()).view(-1, 1))
-                else:
-                    m.forward(tokens, step=t)
-                    m.backward(targets)
-                m.step(t + 1)
-            losses = [self.population_loss(m, steps, seed)]
-        except (Saturated, RuntimeError) as e:
-            print(f"  run left the limit's regime ({e})", flush=True)
-            return float("inf")
-        finally:
-            m.tape.clear()
-        loss = float(np.mean(losses))
-        return loss if math.isfinite(loss) else float("inf")
-
-
-def horizon_table(model: str, optimizer, vocab, seq, batch, horizons, seeds, global_grid, mults, virtual, sample,
-                  cache_path=None, workers=1, ratio=None, classes=None):
-    """Per horizon: the best global base lr in the limit (multipliers 1), then each class's best multiplier around it (the
-    vertex of a parabola in log lr through the minimum and its neighbours, `lr_transfer.fit_optimum`), per seed. Runs are
-    cached in ``cache_path`` (JSON lines), so an interrupted table resumes."""
-    setup = Horizon(model, optimizer, vocab, seq, batch, virtual, sample)
-    cache = {}
-    if cache_path and Path(cache_path).exists():
-        for line in Path(cache_path).read_text().splitlines():
-            row = json.loads(line)
-            k = row["key"]
-            cache[(k[0], k[1], tuple(tuple(x) for x in k[2]), k[3])] = row["loss"]
-
-    def loss_of(jobs):
-        todo = [j for j in jobs if j not in cache]
-        if workers > 1 and len(todo) > 1:
-            from concurrent.futures import ProcessPoolExecutor
-            with ProcessPoolExecutor(workers, initializer=torch.set_num_threads, initargs=(1,)) as pool:
-                done = list(pool.map(_horizon_job, [(model, optimizer.name, vocab, seq, batch, virtual, sample, ratio, j)
-                                                    for j in todo]))
-        else:
-            done = [_run(setup, ratio, j) for j in todo]
-        for j, value in zip(todo, done):
-            cache[j] = value
-            if cache_path:
-                with open(cache_path, "a") as f:
-                    f.write(json.dumps({"key": [j[0], j[1], list(map(list, j[2])), j[3]], "loss": value}) + "\n")
-        return [cache[j] for j in jobs]
-
-    out = {"floor": setup.data.entropy(), "classes": setup.groups}
-    for steps in horizons:
-        logs = [math.log2(g) for g in global_grid]
-        base = np.array(loss_of([(steps, g, (), s) for g in global_grid for s in range(seeds)])).reshape(len(global_grid), seeds)
-        best = fit_optimum(logs, base.mean(1))
-        i = int(np.argmin(base.mean(1)))
-        center = global_grid[i]
-        row = {"global_log2": logs, "global_loss": base.tolist(), "global_best": best, "center_log2": math.log2(center)}
-        print(f"{model} T={steps}: global loss " + " ".join(f"2^{l:g}:{v:.4f}" for l, v in zip(logs, base.mean(1)))
-              + f"  best 2^{best}", flush=True)
-        ks = [math.log2(m) for m in mults]
-        for cls in classes or setup.groups:
-            jobs = [(steps, center, () if m == 1.0 else ((cls, m),), s) for m in mults for s in range(seeds)]
-            losses = np.array(loss_of(jobs)).reshape(len(mults), seeds)
-            fits = [fit_optimum(ks, losses[:, s]) for s in range(seeds)]
-            row[cls] = {"log2_mult": ks, "loss": losses.tolist(), "fits": fits,
-                        "fit_mean": fit_optimum(ks, losses.mean(1))}
-            print(f"  {cls:8s} " + " ".join(f"{v:.4f}" for v in losses.mean(1)) + f"   best mult (per seed) {fits}"
-                  f" (mean curve) {row[cls]['fit_mean']}", flush=True)
-        out[steps] = row
-    return out
-
-
-def _run(setup: Horizon, ratio, job) -> float:
-    steps, lr, mults, seed = job
-    return setup.run(steps, lr, dict(mults), seed) if ratio is None else setup.finite(steps, lr, dict(mults), seed, ratio)
-
-
-def _horizon_job(args):
-    model, opt_name, vocab, seq, batch, virtual, sample, ratio, job = args
-    return _run(Horizon(model, OPTIMIZERS[opt_name], vocab, seq, batch, virtual, sample), ratio, job)
-
-
-def limit_optima(grid, loss):
-    """Per T: the lr the class wants after T steps, from the losses ``loss[lr, T]`` (``loss[:, 0]``: the loss before any step).
-    ``minimum``: the minimiser of the loss over the grid refined by a parabola in log lr (NaN at the grid's edge, where it is
-    not bracketed). ``half_gain``: the smallest lr, interpolated in log lr, that achieves half of the best decrease of the
-    loss on the grid (defined for every curve that decreases at all, also where the loss has a plateau at its floor and no
-    minimiser, the readout learning a teacher outright)."""
-    logs = [math.log2(g) for g in grid]
-    start = float(loss[:, 0].mean())
-    minimum, half = {}, {}
-    for t in range(1, loss.shape[1]):
-        curve = loss[:, t]
-        i = int(np.argmin(curve))
-        x = logs[i]
-        if 0 < i < len(grid) - 1:
-            a, b, c = curve[i - 1], curve[i], curve[i + 1]
-            if a - 2 * b + c > 0:
-                x += 0.5 * (logs[i + 1] - logs[i]) * (a - c) / (a - 2 * b + c)
-        minimum[t] = x if 0 < i < len(grid) - 1 else float("nan")
-        target = start - 0.5 * (start - curve[i])
-        half[t] = float("nan")
-        for j in range(i + 1):
-            if curve[j] <= target:
-                if j == 0:
-                    half[t] = logs[0]
-                else:
-                    f = (curve[j - 1] - target) / (curve[j - 1] - curve[j])
-                    half[t] = logs[j - 1] + f * (logs[j] - logs[j - 1])
-                break
-    return {"grid_log2": logs, "loss": loss.tolist(), "minimum": minimum, "half_gain": half}
-
-
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["first", "tp", "greedy", "coherence", "fresh", "limit", "laws", "horizon"])
+    ap.add_argument("mode", choices=["first", "tp", "greedy", "coherence", "laws"])
     ap.add_argument("--optimizer", default="adam", choices=sorted(OPTIMIZERS))
     ap.add_argument("--widths", default="64,128,256")
     ap.add_argument("--base-width", type=int, default=128)
@@ -702,18 +331,6 @@ def main():
                          "repository's text for both tokens and targets")
     ap.add_argument("--ratios", default="1,4,16,64")
     ap.add_argument("--draws", type=int, default=16)
-    ap.add_argument("--model", default="mlp", choices=["mlp", "gpt"])
-    ap.add_argument("--classes", default=None, help="limit mode: classes to run, comma separated (default: all)")
-    ap.add_argument("--steps", type=int, default=10)
-    ap.add_argument("--grid", default="-10,-8,-6,-5,-4,-3,-2,-1,0,1", help="limit mode: log2 of the lr grid")
-    ap.add_argument("--horizons", default="50,200,488", help="horizon mode: training lengths")
-    ap.add_argument("--global-grid", default="-8,-7,-6,-5,-4,-3", help="horizon mode: log2 of the global base lrs")
-    ap.add_argument("--mults", default="-4,-2,0,2,4", help="horizon mode: log2 of the class multipliers")
-    ap.add_argument("--virtual", type=int, default=32)
-    ap.add_argument("--sample", type=int, default=128)
-    ap.add_argument("--workers", type=int, default=1)
-    ap.add_argument("--cache", default=None, help="horizon mode: JSON-lines cache of the runs")
-    ap.add_argument("--finite", type=float, default=None, help="horizon mode: run at finite width ratio instead of the limit")
     ap.add_argument("--threads", type=int, default=1, help="torch threads (small matrices: 1 avoids oversubscription)")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
@@ -728,21 +345,8 @@ def main():
         result = greedy_table(optimizer, widths, args.seeds, args.vocab, args.seq, args.batch, args.base_width, data)
     elif args.mode == "coherence":
         result = coherence_table(optimizer, widths, args.seeds, args.vocab, args.seq, args.batch, args.base_width)
-    elif args.mode == "fresh":
-        result = fresh_gain_table(optimizer, widths, args.seeds, args.seq, args.batch, args.base_width)
     elif args.mode == "laws":
         result = laws_table(optimizer, widths[0], args.vocab, args.seq, args.batch, args.base_width)
-    elif args.mode == "limit":
-        graph = mlp(depth=2, act="tanh", biases=True) if args.model == "mlp" else gpt(1)
-        classes = args.classes.split(",") if args.classes else list(classify(graph))
-        result = limit_table(args.model, optimizer, classes, args.steps, [2.0 ** float(k) for k in args.grid.split(",")],
-                             args.seeds)
-    elif args.mode == "horizon":
-        result = horizon_table(args.model, optimizer, args.vocab, args.seq, args.batch,
-                               [int(h) for h in args.horizons.split(",")], args.seeds,
-                               [2.0 ** float(k) for k in args.global_grid.split(",")],
-                               [2.0 ** float(k) for k in args.mults.split(",")], args.virtual, args.sample, args.cache,
-                               args.workers, args.finite, args.classes.split(",") if args.classes else None)
     else:
         result = tp_limit_table(optimizer, [float(w) for w in args.ratios.split(",")], args.draws)
     if args.out:

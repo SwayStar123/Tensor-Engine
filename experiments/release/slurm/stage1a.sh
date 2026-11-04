@@ -8,8 +8,6 @@ source "$repo/experiments/release/slurm/env.sh"
 "${release_python[@]}" -m experiments.release.sweep --variant small --stage smoke --phase tiny
 "${release_python[@]}" -m experiments.release.sweep --variant small --stage smoke --phase gpuresume
 list=$RELEASE_ROOT/configs/small/stage1a.tasks
-printf -v python_command '%q ' "${release_python[@]}"
-python_command=${python_command% }
 mkdir -p "$(dirname "$list")"
 : >"$list"
 for generated in \

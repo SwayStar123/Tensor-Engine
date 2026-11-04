@@ -1,5 +1,11 @@
+import pytest
+
 from tests.step_constants_cases import (
-    test_the_rank_cap_constants_are_the_claims,
+    test_a_drawn_first_step_is_stated_where_a_transform_reads_the_draw,
+    test_a_drawn_first_step_is_stated_exactly_where_a_transform_reads_the_draw,
+    test_a_spectral_read_of_one_rank_one_pair_states_no_drawn_step,
+    test_the_rank_cap_range_reads_the_claims_constants,
+    test_the_rank_cap_range_counts_the_executed_normalisation_and_steps,
     test_a_spectral_probe_corrects_muons_gain_for_many_uses,
     test_a_probe_leaves_the_flat_default_where_the_spectrum_is_not_identified,
     test_large_correlated_gradient_draw_keeps_rank_one,
@@ -20,6 +26,8 @@ from tests.step_constants_cases import (
     test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement,
     test_one_use_direction_is_what_the_executed_step_does,
     test_one_use_mis_declarations_fail_the_check,
+    test_keeps_sign_is_what_the_executed_step_does,
+    test_keeps_sign_mis_declarations_fail_the_check,
     test_a_post_moment_first_step_on_one_use_is_its_closed_form,
     test_a_population_mean_reads_the_draw,
     test_drawn_steps_refuse_what_they_cannot_read,
@@ -28,3 +36,5 @@ from tests.step_constants_cases import (
     test_shipped_optimizers_take_a_first_step_on_a_multi_position_model,
 
 )
+
+pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention

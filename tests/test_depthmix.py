@@ -17,11 +17,13 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules
 from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION
+from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, depth_read
 from tensor_engine.primitives.depth_stack import depth_stack
 
+from .cached import copied
 from .patching import patch_depth_coherence
 
 L = lambda p: Mono.of(depth=p)  # noqa: E731
@@ -111,11 +113,17 @@ def test_read_change_is_bounded_by_its_sources_change_whatever_the_depth_coheren
 
 
 def test_depth_push_structural_tie_selects_the_stated_prop_policy():
-    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
-    graphs = [attnres_graph(), attnres_graph()]
-    block = roles.blocks(graphs[1])["stack"]
-    graphs[1].tie_depth(*{op.param.name for op in block.ops if op.param is not None})
-    untied, tied = (derive_for(g, ADAM) for g in graphs)
+    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise. Tied
+    blocks' uniform reads average stack entries every layer writes through the tied weights: read as coherent averages
+    (stated); with random queries the reads are convex bounds and the tied graph derives."""
+    def tied_graph(random_queries):
+        g = attnres_graph(zero_init=not random_queries)
+        g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
+        return g
+    uniform = derive_for(tied_graph(False), ADAM)
+    assert uniform.assumptions.coherent_averages == ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1", "read_out")
+    assert "coherent averages" in {s.name for s in uniform.stated}
+    untied, tied = derive_for(attnres_graph(zero_init=False), ADAM), derive_for(tied_graph(True), ADAM)
     assert untied.assumptions.depth_tied == ()
     assert tied.assumptions.depth_tied == ("push",)
 
@@ -135,6 +143,58 @@ def test_depth_push_structural_tie_selects_the_stated_prop_policy():
     # A solver-visible consequence of the selected independent/aligned depth reading.
     assert untied.params["W_q0"].grad == L(-1) + n(-1)
     assert tied.params["W_q0"].grad == n(-1)
+
+
+def _tied_attnres():
+    g = attnres_graph()
+    g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
+    return g
+
+
+def test_zero_query_reads_of_a_tied_stack_take_the_convex_bound():
+    """A depth-tied stack's entries meet at init (`Assumptions.coherent_averages`): a zero-query read is their scale
+    (claims.DEPTHMIX_CONVEX_BOUND), not n^-1/2 of it (claims.DEPTHMIX_MEAN); the in-block partial still weighs 1/n."""
+    tied, untied = (derive_for(g, ADAM) for g in (_tied_attnres(), attnres_graph()))
+    for name in ("read_attn0", "read_mlp1", "read_out"):
+        assert (untied.forward[name], tied.forward[name]) == (L("-1/2"), Mono())
+    g, s, b, h = _small_stack(partial=True)
+    ctx = _Ctx()
+    ctx.assumptions = Assumptions(coherent_averages=(h.name,))
+    x, p = Mono.of(width=1), Mono.of(width=-1)
+    weight = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=s.producer.attrs["depth"])
+    assert rules.forward(h.producer, [x, p], rules.ParamScales(None, None), ctx) == [x, p + weight[0]]
+
+
+@pytest.mark.slow
+def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
+    """Executor at init (`attnres_graph`, depths 2 .. 32, seeds 3-5; both graphs run the untied parameterization):
+    log-log slope of RMS(read) / RMS(embedding) for the last block's first read and the final read. The engine reads
+    them L^0 tied, L^-1/2 untied; criterion: the midpoint -1/4 (chosen after exploring seeds 0-2). Measured
+    (read_attn0 / read_out): tied +0.17 / +0.15, untied -0.37 / -0.34; tied reads reach the entries' scale by L = 256."""
+    import numpy as np
+
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _inputs, _ratios
+    depths = (2, 4, 8, 16, 32)
+    d = derive_for(attnres_graph(), ADAM, init_independent_of=("depth",))
+    rules_ = parameterize(d, ADAM)
+    for graph, tied in ((attnres_graph(), False), (_tied_attnres(), True)):
+        sizes = {name: [] for name in ("read_attn0", "read_out")}
+        for depth in depths:
+            acc = {name: [] for name in sizes}
+            for seed in (3, 4, 5):
+                torch.manual_seed(seed)
+                shape = Shape(dict(ATTNRES_BASE), _ratios("depth", depth / 2), {"stack": 2})
+                with torch.no_grad():
+                    _, rec = GraphModel(graph, d, rules_, shape)(None, record=True, inputs=_inputs(graph, shape, 2, 8))
+                embed = rec["embed"][0].pow(2).mean().sqrt()
+                for name in acc:
+                    acc[name].append((rec[name][-1].pow(2).mean().sqrt() / embed).item())
+            for name in sizes:
+                sizes[name].append(np.mean(acc[name]))
+        for name, values in sizes.items():
+            slope = np.polyfit(np.log(depths), np.log(values), 1)[0]
+            assert slope > -0.25 if tied else slope < -0.25, (name, tied, slope)
 
 
 def test_query_update_moves_the_weights_like_a_readout():
@@ -212,13 +272,19 @@ def test_torch_functions_match_the_closed_forms():
     assert torch.allclose(depth_read(stack, w), (alpha.unsqueeze(-1) * values).sum(2))
 
 
+@copied
+def attnres_adam():
+    """The block-AttnRes graph and its Adam derivation (for the tests that patch no engine rule)."""
+    g = attnres_graph()
+    return g, derive_for(g, ADAM, init_independent_of=("depth",))
+
+
 def test_graph_model_runs_the_stack_once_per_block_and_predicts_the_read():
     """The executor grows the stack by one entry per block; at a zero query the measured read RMS matches the
     prediction (the mean of uncorrelated entries: sqrt(sum of the entries' squares) / entries, which falls like
     blocks^-1/2 once the block sums outnumber the embedding)."""
     from tensor_engine.torch_model import GraphModel, Shape
-    g = attnres_graph()
-    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    g, d = attnres_adam()
     rules_ = parameterize(d, ADAM)
     reads = {}
     for blocks in (2, 8):
@@ -278,7 +344,7 @@ def test_block_attnres_with_muon_and_a_derived_branch_multiplier():
 
 def test_attnres_reports_its_stated_assumptions():
     from tensor_engine.primitives.depth_read import QUERY_UPDATE, UNCORRELATED
-    stated = derive_for(attnres_graph(), ADAM, init_independent_of=("depth",)).stated
+    stated = attnres_adam()[1].stated
     assert UNCORRELATED in stated and QUERY_UPDATE in stated
 
 
@@ -369,7 +435,8 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
         hidden = r["blocks.0.layers.0.qkv.weight"].lr
         assert r["blocks.0.layers.1.down.weight"].lr == hidden == (n(-1) if opt is ADAM else Mono())
         assert r["blocks.0.layers.0.q_attn"].init_std is None
-    groups = t.param_groups(AttnResGPT(64, 3), parameterize(derive_for(t.graph, ADAM), ADAM), {"width": 64, "depth": 3}, 1e-3)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
+    groups = t.param_groups(AttnResGPT(64, 3), rules, {"width": 64, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99))
     assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(64, 3).parameters()))
 
 
@@ -446,3 +513,11 @@ def test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block():
     d = derive(g, init_independent_of=("depth_outer", "depth_mid"))
     assert d.grad["enc.attn_norm.linear"].get("depth_outer") == -1     # its own block's gradient
     assert d.grad["map_out"].get("depth_outer") == 0                    # L blocks x 1/L each (coherent)
+
+
+def test_the_shared_attnres_derivation_equals_a_fresh_one():
+    g, d = attnres_adam()
+    fresh = derive_for(attnres_graph(), ADAM, init_independent_of=("depth",))
+    assert attnres_adam()[0] is not g
+    assert repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales)) == repr(
+        (fresh.issues, fresh.forward, fresh.delta, fresh.grad, fresh.stated, fresh.params, fresh.scales))

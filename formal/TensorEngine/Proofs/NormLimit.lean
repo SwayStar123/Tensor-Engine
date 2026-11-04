@@ -73,8 +73,10 @@ theorem norm_mlp_init_backward_attained_identity_holds : norm_mlp_init_backward_
 
 theorem norm_l2_gauge_identity_holds : norm_l2_gauge_identity := by
   refine ⟨fun hn eps g x i => Programs.NormNet.l2normGain_eq_rms hn eps g x i,
-    fun hn eps u x i => Programs.NormNet.l2normVjp_eq_rms hn eps u x i, ?_⟩
-  intro act dact dl ε n hn g W U v x i
-  exact ⟨Programs.NormNet.netH2L_eq act ε g hn W U x i, Programs.NormNet.netDAL_eq act dact dl ε g hn W U v x i⟩
+    fun hn eps u x i => Programs.NormNet.l2normVjp_eq_rms hn eps u x i, ?_, ?_⟩
+  · intro act dact dl ε n hn g W U v x i
+    exact ⟨Programs.NormNet.netH2L_eq act ε g hn W U x i, Programs.NormNet.netDAL_eq act dact dl ε g hn W U v x i⟩
+  · intro act dact dl s ε η γ T n hn Ws t
+    exact Programs.NormNet.stateL_eq_stateN act dact dl s ε η γ T Ws hn t
 
 end TensorEngine

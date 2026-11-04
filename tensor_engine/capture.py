@@ -7,11 +7,14 @@ from typing import TYPE_CHECKING
 
 from .assumptions import Choice, Stated
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
-from .exponents import ONE, Mono, mono_max
+from .errors import DerivationError
+from .exponents import ONE, Mono
 
 if TYPE_CHECKING:
     from .graph import Graph
     from .param_geometry import ParamGeometry
+
+BETAS = (0.9, 0.99)     # the group betas the ledger's filter is read at (`MOMENTUM_LEDGER`)
 
 
 class Law(Choice):
@@ -120,15 +123,18 @@ class Capture:
 
 OWN_FRAME_GAP = Stated(
     "own-frame gap",
-    "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, with c bounded below.")
+    "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, with c bounded below.",
+    consequence=("capture_frame",))
 NORMALISATION_FLOOR = Stated(
     "damped normalisation floor",
     "The gradient Y Newton-Schulz normalises, through any linear filter (taps and tails: MARS's correction), keeps "
     "||Y||_F / (||Y||_F + eps) >= v0 with v0 bounded below: the Newton-Schulz damping part of `attained step "
-    "magnitude`, which every capture bound carries (claim `capture_frame`).")
+    "magnitude`, which every capture bound carries (claim `capture_frame`).",
+    consequence=("capture_frame",))
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
-    "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.")
+    "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.",
+    consequence=("capture_frame",))
 COTANGENT_MEAN_SHARE = Stated(
     "cotangent mean share",
     "For N positions with cotangents y_j, define b = N^-1 sum_j y_j. There is a width-uniform c > 0 such "
@@ -162,15 +168,16 @@ MOMENTUM_LEDGER = Stated(
     "C max q max d / F <= l < 1. C is claim `momentum_ledger`'s closed form for the step's filter (`momentum_filter`; "
     "EMA: beta / (1 - beta)) plus that of its first-step term (`Transform.zero_state_term`: MARS's uncorrected first "
     "step subtracts g f_T G_0, g the correction coefficient gamma beta1 / (1 - beta1), f the inner filter, also "
-    "scaled by 1 / DC gain). C is read at the fixed `walk.BETAS`, not the group's betas: exact for a filter with its "
-    "own momentum (Muon's, MARS's over it), not for one built from the group's beta1 (an Adam-family EMA).")
+    "scaled by 1 / DC gain). C is read at the fixed `BETAS` (0.9, 0.99), not the group's betas: exact for a filter "
+    "with its own momentum (Muon's, MARS's over it), not for one built from the group's beta1 (an Adam-family EMA).")
 DEPTH_RESIDUAL_SHARE = Stated(
     "depth residual-support share",
     "The residual direction has a depth-uniform positive share rho* in every block gradient.")
 DEPTH_CONE_GEOMETRY = Stated(
     "depth cone geometry",
     "The positive block maps have condition number <= Q*, comparable size, order-one stripped transport to the "
-    "output, and momentum preserves their common cone.")
+    "output, and momentum preserves their common cone.",
+    consequence=("depth_cone",))
 
 
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,
@@ -234,12 +241,8 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
 
 def _trained_param_scales(d) -> dict[str, Mono]:
     """Scales of parameter values at the trained state: random initialization plus accumulated updates."""
-    out = {}
-    for name, p in d.params.items():
-        present = [s for s in (p.sigma, d.scales[name].grown) if s is not None]
-        if present:
-            out[name] = mono_max(present)
-    return out
+    trained = {name: d.scales[name].trained for name in d.params}
+    return {name: scale for name, scale in trained.items() if scale is not None}
 
 
 def _rank(cap: Mono | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:
@@ -339,33 +342,56 @@ def _depth_axes(graph: Graph) -> dict[str, Mono]:
     return out
 
 
-def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None]) -> dict[str, Capture]:
+def param_input_laws(d, updates: dict[str, int | None]) -> dict[str, tuple[Law, tuple[Stated, ...]]]:
+    """Each updated matrix's input law over its leading uses, with the premises that law rests on."""
+    graph = d.graph
+    trained = {t: d.trained(t) for t in graph.tensors}
+    law_stated = {}
+    laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d), d.assumptions, law_stated)
+    out = {}
+    for name, p in graph.params.items():
+        if not (p.trainable and p.is_matrix and updates.get(name) is not None):
+            continue
+        inputs = [op.inputs[0].name for op in graph.ops if op.param is p]
+        leading = _leading([(laws[x], law_stated[x]) for x in inputs], [trained[x] for x in inputs])
+        out[name] = (join(*(law for law, _ in leading)),
+                     tuple(dict.fromkeys(s for _, stated in leading for s in stated)))
+    return out
+
+
+def require_input_laws(d, optimizer, laws: dict[str, tuple[Law, tuple[Stated, ...]]]) -> None:
+    """Refuse a parameter whose transform needs an input law (`Transform.input_law`) the graph does not derive."""
+    from .param_geometry import param_geometry
+    geometry = param_geometry(d.graph)
+    for name, (law, premises) in laws.items():
+        transform = optimizer.transform_for(d.graph.params[name], geometry[name])
+        if transform.input_law not in (None, law):
+            why = "; ".join(s.name for s in premises) or "none stated"
+            raise DerivationError(f"parameter {name!r}: transform {transform} needs a derived {transform.input_law} "
+                                  f"input law, the graph gives {law} (the law's premises: {why})")
+
+
+def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None],
+                 laws: dict[str, tuple[Law, tuple[Stated, ...]]]) -> dict[str, Capture]:
+    """The capture certificate of each updated matrix whose transform states ``contract`` (``laws``:
+    `param_input_laws`)."""
     from .assumptions import Structure
     from .onset import invariances
     from .param_geometry import param_geometry
     from .primitives import of
     from .primitives.base import ANY, POSITION
-    from .walk import BETAS
     graph = d.graph
     geometry = param_geometry(graph)
-    trained = {t: d.trained(t) for t in graph.tensors}
-    law_stated = {}
-    laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d), d.assumptions, law_stated)
     kinds, _, _ = invariances(graph)
     depth = _depth_axes(graph)
     axes = set().union(*(t.size.axes for t in graph.tensors.values()), *(m.axes for m in depth.values()))
     out = {}
-    for name, p in graph.params.items():
-        if not (p.trainable and p.is_matrix and updates.get(name) is not None):
-            continue
+    for name, (law, premises) in laws.items():
+        p = graph.params[name]
         transform = optimizer.transform_for(p, geometry[name])
         if contract not in optimizer.assumptions_for(p, geometry[name], updates[name]):
             continue
         uses = [op for op in graph.ops if op.param is p]
-        leading = _leading([(laws[op.inputs[0].name], law_stated[op.inputs[0].name]) for op in uses],
-                           [trained[op.inputs[0].name] for op in uses])
-        law = join(*(term[0] for term in leading))
-        premises = tuple(dict.fromkeys(s for _, stated in leading for s in stated))
         null = all(kinds[op.output.name] & {ANY, POSITION} for op in uses)
         drifts = {_drift(d, op.inputs[0].name, axes) for op in uses}
         drift = next(k for k in ("order-one", "vanishing", "none") if k in drifts)

@@ -34,10 +34,11 @@ theorem mlp2_relu_adam_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
   obtain ⟨iy1, iz1, iy2, iz2, iy3⟩ := hM.iY
   obtain ⟨idy1, idz1, idy2, idz2, idy3⟩ := hM.iD
   have i0 : ∀ c, MsInt Ω d0 (noChange c) := fun c N => by simp [noChange, Ops.meanSquare_eq]
-  refine mlp2_relu_adam_sound hr M.q Mlp2.vals [] 1 Mlp2.evaluate_eq ⟨hM.hx, ?_, ?_, ?_⟩ fun j hj => ?_
+  refine mlp2_relu_adam_sound hr M.q Mlp2.vals [] 1 Mlp2.evaluate_eq ⟨hM.hx, ?_, ?_, ?_, ?_⟩ fun j hj => ?_
   · intro N _; show EQ Ω d0 (noChange 0) N = 0; rw [EQ_noChange]
   · intro N _; show EQ Ω d0 (noChange 1) N = 0; rw [EQ_noChange]
   · intro N _; show EQ Ω d0 (noChange 2) N = 0; rw [EQ_noChange]
+  · intro N _; show EQ Ω d0 (noChange 3) N = 0; rw [EQ_noChange]
   have hlen : Mlp2.ops.length = 8 := rfl
   rw [hlen] at hj
   match j, hj with

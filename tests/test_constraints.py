@@ -33,7 +33,8 @@ def _singular_values(p):
 
 def _group(p, constraint, direction="adam", lr=0.05, step="raw", **extra):
     sphere = constraint == "stiefel"
-    return {"params": [p], "lr": lr, "direction": direction, "sphere": sphere, "step": step, "constraint": constraint,
+    return {"betas": (0.9, 0.99), "params": [p], "lr": lr, "direction": direction, "sphere": sphere, "step": step,
+            "constraint": constraint,
             **extra}
 
 
@@ -163,17 +164,9 @@ def test_ball_stacked_members_are_clipped_separately():
     ({"constraint": "oblique"}, "unknown constraint 'oblique'"),
 ])
 def test_invalid_constraint_combinations_raise(config, match):
-    group = {"params": [_param(4, 3)], "lr": 0.1, "direction": "adam", **config}
+    group = {"betas": (0.9, 0.99), "params": [_param(4, 3)], "lr": 0.1, "direction": "adam", **config}
     with pytest.raises(ValueError, match=match):
         EngineOptimizer([group])
-
-
-@pytest.mark.parametrize("constraint", ["stiefel", "spectral_ball"])
-def test_lr_free_refuses_constrained_groups(constraint):
-    groups = [_group(_param(4, 3), constraint, step="normalized" if constraint == "stiefel" else "raw"),
-              {"params": [_param(5, 3, seed=1)], "lr": 1.0, "direction": "adam", "sphere": True}]
-    with pytest.raises(ValueError, match="constrained"):
-        EngineOptimizer(groups, lr_free=True)
 
 
 def test_update_config_adds_the_constraint_key_only_for_constraints():
@@ -302,7 +295,7 @@ def test_dual_composes_with_the_constraints(manifold):
     torch.manual_seed(0)
     graph = mlp(2)
     model = GraphModel(graph, derivation, rules, Shape({n: 8 for n in graph.dims}, {"width": 1.0}, {})).double()
-    groups = param_groups(model, 0.05, 1e-8, optimizer=assignment)
+    groups = param_groups(model, 0.05, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
     assert {g["name"]: (g["direction"], g.get("constraint")) for g in groups if g["name"][:-3] in matrices} == {
         f"{name}__0": ("dual", manifold.constraint) for name in matrices}
     init = {name: torch.linalg.svdvals(model.params[f"{name}__0"].detach()) for name in matrices}

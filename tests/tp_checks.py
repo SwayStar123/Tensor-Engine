@@ -12,11 +12,18 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 import torch
 
 from tensor_engine import derive_for, parameterize
-from tensor_engine.tp.finite import finite_trace
+from tensor_engine.calculus import FLAT_SPECTRUM, Orthogonal, orthogonal_saturated_branch
+from tensor_engine.claims import NEWTON_SCHULZ_BAND
+from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, spectrum_status
+from tensor_engine import newton_schulz
+from tensor_engine.param_geometry import param_geometry
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.tp import finite, limits, updates
 from tensor_engine.tp.program import LimitModel
 
 CONVERGED = 0.25          # each lower order's share of the leading one at the compared width
@@ -90,8 +97,9 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
               for s in range(limit_seeds)]
     out = Comparison(issues=traces[0].issues, ratios=tuple(ratios), seeds=(limit_seeds, finite_seeds))
     for r in ratios:
-        fins = [finite_trace(graph, d, rules, optimizer, base, {"width": float(r), **(other or {})}, tokens, targets,
-                             steps, base_depth=base_depth, base_lr=lr, base_eps=eps, seed=s, inputs=inputs)
+        fins = [finite.finite_trace(graph, d, rules, optimizer, base, {"width": float(r), **(other or {})}, tokens,
+                                    targets, steps, base_depth=base_depth, base_lr=lr, base_eps=eps, seed=s,
+                                    inputs=inputs)
                 for s in range(finite_seeds)]
         for t in range(steps + 1):
             for key in fins[0]["values"][t]:
@@ -119,3 +127,191 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
                 row["ok"][r] = all(converged(s, r) for s in series if not s.is_zero) and any(
                     not s.is_zero for s in series)
     return out
+
+
+# ----- Muon's executed limit spectrum ---------------------------------------------------------------------------------
+
+DELTA, LO, HI = (float(NEWTON_SCHULZ_BAND.value(k)) for k in ("delta", "lo", "hi"))  # s >= DELTA maps into [LO, HI]
+
+
+def linear_cubic() -> float:
+    """c in p_K(s) = a^K s (1 + c s^2 + O(s^4)): composing a s + b s^3 K times gives b a^(K-1) (a^(2K) - 1) / (a^2 - 1)
+    for the cubic coefficient."""
+    a, b, _ = NEWTON_SCHULZ
+    return b / a * (GAIN ** 2 - 1) / (a * a - 1)
+
+
+def span_spectra(k: torch.Tensor, out: torch.Tensor, a: torch.Tensor, b: torch.Tensor):
+    """(the gradient's normalised singular values, the update on each of their directions) for D K X^T -> D K' X^T
+    from A = D^T D, B = X^T X, through A^1/2 K B^1/2: Gram eigenvalues put values below sqrt(eps) relative at roundoff,
+    so they are numerically zero and left out."""
+    def root(m):
+        e, v = torch.linalg.eigh(m)
+        return v @ torch.diag(e.clamp_min(0).sqrt()) @ v.T
+    ra, rb = root(a), root(b)
+    u, s, vh = torch.linalg.svd(ra @ k @ rb)
+    r = int((s > s[0] * math.sqrt(max(k.shape) * torch.finfo(s.dtype).eps)).sum())
+    return s[:r] / s[:r].norm(), torch.diagonal(u[:, :r].T @ ra @ out @ rb @ vh[:r].T)
+
+
+def dense_spectra(g: torch.Tensor, out: torch.Tensor):
+    """`span_spectra` for a stored matrix and its dense `orthogonalise` (SVD roundoff: eps relative)."""
+    u, s, vh = torch.linalg.svd(g.double())
+    r = int((s > s[0] * max(g.shape) * torch.finfo(s.dtype).eps).sum())
+    return s[:r] / s[:r].norm(), torch.diagonal(u[:, :r].T @ out.double() @ vh[:r].T)
+
+
+@dataclass
+class MuonCall:
+    """One Newton-Schulz call of the limit at update ``step``: the gradient's normalised singular values and the update
+    on their directions, the core's size (the live history's outer-product terms) and its matrix: "grown" (both fans
+    grow), "member" (a growing group's member block with fixed rows, `per_member`), "explicit" (one growing side) or
+    "dense" (no growing side: a fixed block's `orthogonalise`)."""
+    step: int
+    gradient: torch.Tensor
+    update: torch.Tensor
+    terms: int
+    kind: str
+
+    @property
+    def polar(self) -> bool:
+        return spectrum_status(self.gradient.numpy()).polar_like
+
+    @property
+    def lifted(self) -> torch.Tensor:
+        return (self.update >= LO) & (self.update <= HI)
+
+
+def participation(g: torch.Tensor) -> float:
+    """(sum s^2)^2 / sum s^4 over g's singular values: r for r equal values, about 1 for one dominant one."""
+    s2 = torch.linalg.svdvals(g.double()).pow(2)
+    return (s2.sum() ** 2 / s2.pow(2).sum()).item()
+
+
+def log_slope(low: list[float], high: list[float], ratios: tuple[float, float]) -> float:
+    """The exponent in r between two width ratios of the geometric means of ``low`` and ``high``."""
+    mean = [sum(map(math.log, xs)) / len(xs) for xs in (low, high)]
+    return (mean[1] - mean[0]) / math.log(ratios[1] / ratios[0])
+
+
+@dataclass
+class MuonRecord:
+    """The limit's Newton-Schulz calls, the Muon updates that produced a change without one (`skipped`: (kind,
+    step), e.g. the damped series), which the spectrum check cannot read, and the finite runs' `participation` of
+    each matrix Newton-Schulz orthogonalises (`finite`: (width ratio, parameter, step) -> values over seeds, layers
+    and stack members)."""
+    calls: list[MuonCall] = field(default_factory=list)
+    skipped: list[tuple[str, int]] = field(default_factory=list)
+    finite: dict[tuple[float, str, int], list[float]] = field(default_factory=dict)
+
+
+def record_muon(monkeypatch) -> MuonRecord:
+    """Record every Muon update of `LimitModel` (`tp.limits.Orthogonal`) and its Newton-Schulz calls
+    (`tp.updates.newton_schulz_core`, and `newton_schulz.orthogonalise` inside the rule), and the finite runs'
+    (`tp.finite.finite_trace`, width ratios only) `orthogonalise` inputs per `EngineOptimizer` matrix step."""
+    record = MuonRecord()
+    state = {"step": 0, "kind": None, "ratio": None, "matrix": None}
+    core, dense = updates.newton_schulz_core, newton_schulz.orthogonalise
+    limit_step, rule = LimitModel.step, limits.Orthogonal
+    trace, direction = finite.finite_trace, EngineOptimizer._direction
+
+    def spied_core(k, a, b, eps=0.0):
+        out = core(k, a, b, eps)
+        record.calls.append(MuonCall(state["step"], *span_spectra(k, out, a, b), k.shape[0], state["kind"]))
+        return out
+
+    def spied_dense(g, *args, **kwargs):
+        out = dense(g, *args, **kwargs)
+        if state["kind"] is not None:
+            record.calls.append(MuonCall(state["step"], *dense_spectra(g, out), min(g.shape), "dense"))
+        elif state["matrix"] is not None:
+            record.finite.setdefault((state["ratio"], *state["matrix"]), []).append(participation(g))
+        return out
+
+    def spied_trace(graph, derivation, rules, optimizer, base, ratios, *args, **kwargs):
+        if set(ratios) != {"width"}:
+            raise ValueError(f"record_muon: finite ratios {ratios}; the participation check reads width only")
+        state["ratio"] = float(ratios["width"])
+        try:
+            return trace(graph, derivation, rules, optimizer, base, ratios, *args, **kwargs)
+        finally:
+            state["ratio"] = None
+
+    def spied_direction(self, group, st, g, weight):
+        if state["ratio"] is None:
+            raise RuntimeError("record_muon: an EngineOptimizer step outside `finite.finite_trace`")
+        state["matrix"] = (group["name"].rsplit("__", 1)[0], st["t"])
+        try:
+            return direction(self, group, st, g, weight)
+        finally:
+            state["matrix"] = None
+
+    def spied_step(self, t):
+        state["step"] = t
+        return limit_step(self, t)
+
+    def within(kind, method, changed):
+        def spied(*args):
+            outer, before = state["kind"], len(record.calls)
+            state["kind"] = kind
+            try:
+                out = method(*args)
+            finally:
+                state["kind"] = outer
+            if outer is None and changed(out) and len(record.calls) == before:
+                record.skipped.append((kind, state["step"]))
+            return out
+        return spied
+    monkeypatch.setattr(updates, "newton_schulz_core", spied_core)
+    monkeypatch.setattr(newton_schulz, "orthogonalise", spied_dense)
+    monkeypatch.setattr(LimitModel, "step", spied_step)
+    monkeypatch.setattr(finite, "finite_trace", spied_trace)
+    monkeypatch.setattr(EngineOptimizer, "_direction", spied_direction)
+    monkeypatch.setattr(rule, "grown_step", within("grown", rule.grown_step, bool))
+    monkeypatch.setattr(rule, "per_member", staticmethod(within("member", rule.per_member, bool)))
+    monkeypatch.setattr(rule, "explicit_step", within("explicit", rule.explicit_step, lambda u: not u.is_zero))
+    return record
+
+
+def assert_muon_spectra(record: MuonRecord, steps: int) -> dict[int, set[str]]:
+    """Every limit Muon update went through Newton-Schulz at every step, lifts each normalised gradient value >= DELTA
+    into the polar band (claims.newton_schulz_band) and maps every value to at most a^K times itself. Neither says the
+    values are comparable (`flat_failures` does). Returns, per step, the kinds of matrix with a value below a^-K, where
+    the per-direction polar premise (`calculus.orthogonal_saturated_branch`) fails."""
+    assert record.skipped == []
+    calls = record.calls
+    assert {c.step for c in calls} == set(range(1, steps + 1))
+    for c in calls:
+        roundoff = math.sqrt(c.terms * torch.finfo(c.update.dtype).eps) * float(c.update.abs().max())
+        assert bool(c.lifted[c.gradient >= DELTA].all()), c
+        assert bool((c.update <= GAIN * c.gradient + roundoff).all()), c
+    return {t: {c.kind for c in calls if c.step == t and not c.polar} for t in range(1, steps + 1)}
+
+
+def flat_failures(record: MuonRecord, graph, optimizer) -> dict[tuple[str, int], tuple[float, Fraction]]:
+    """`FLAT_SPECTRUM` on the finite runs: the counted rank r = min(R, fan_in, fan_out) has r comparable singular
+    values, so the `participation` of the matrix Newton-Schulz orthogonalises grows like r. Per (parameter, step):
+    the log-slope of its geometric mean between the two width ratios against r's width exponent. Those exponents are
+    integers here (asserted), so a slope within 1/2 reads r's exponent (calibrated on flat Gaussian nulls at the
+    operating shapes: `test_participation_slope_reads_the_flat_null`). Returns {(parameter, step): (slope, r's
+    exponent)} where it reads another one; each such parameter's transform states FLAT_SPECTRUM (asserted)."""
+    ratios = tuple(sorted({r for r, _, _ in record.finite}))
+    assert len(ratios) == 2, ratios
+    geometry, out = param_geometry(graph), {}
+    assert {key[1] for key in record.finite} == {n for n, p in graph.params.items() if p.is_matrix and p.trainable}
+    for name, step in sorted({key[1:] for key in record.finite}):
+        transform = optimizer.transform_for(graph.params[name], geometry[name])
+        assert isinstance(transform, Orthogonal), (name, transform)     # the counted rank is Orthogonal's
+        counted = transform.counted(geometry[name].read_fan_in, geometry[name].fan_out).get("width")
+        assert counted.denominator == 1, (name, counted)
+        slope = log_slope(record.finite[(ratios[0], name, step)], record.finite[(ratios[1], name, step)], ratios)
+        if abs(slope - counted) >= 0.5:
+            assert FLAT_SPECTRUM in transform.assumes, name
+            out[(name, step)] = (round(slope, 2), counted)
+    return out
+
+
+def assert_engine_polar(derivation):
+    """Every trained matrix's rule states the polar branch the limit runs at step 1."""
+    matrices = [name for name, r in derivation.params.items() if r.param.is_matrix and r.param.trainable]
+    assert matrices and all(orthogonal_saturated_branch() in derivation.param_stated[name] for name in matrices)

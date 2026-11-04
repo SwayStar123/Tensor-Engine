@@ -55,7 +55,7 @@ Momentum $M$ is stored in the original space and re-rotated each step (so it nee
 Inputs: PSD matrix $P$, eigenvector estimate $Q$ ("if the estimate was exact we would have $P=QDQ^T$"). $S\leftarrow PQ$; $Q\leftarrow\texttt{QR}(S)$ [L:338-339]. One step of power iteration followed by QR (following Wang et al. 4-bit Shampoo) [L:348]; "For the first iteration, eigenvectors are initialized by doing a standard eigenvector decomposition" [L:348].
 
 ### 4.3 Variants
-- Adafactor instead of Adam in the eigenbasis ("SOAP (factorized)"): one can use any diagonal-preconditioner optimizer (Lion, Sophia, Schedule-Free AdamW) in place of Adam [L:306 footnote]; AdamW gives only very small improvements over Adafactor [L:306, Figure `fig:factor`].
+- Adafactor instead of Adam in the eigenbasis ("SOAP (factorized)"): one can use any diagonal-preconditioner optimizer (Lion, Sophia, ...) in place of Adam [L:306 footnote]; AdamW gives only very small improvements over Adafactor [L:306, Figure `fig:factor`].
 - One-sided SOAP [L:450-451]: if $m<n$ set $Q_R=I_n$, if $m>n$ set $Q_L=I_m$ (i.e. rotate only the smaller side; GaLore does this).
 
 ### 4.4 Default hyperparameters [L:575-580]

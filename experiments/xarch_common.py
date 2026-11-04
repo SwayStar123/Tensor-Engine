@@ -1,5 +1,5 @@
 """Cross-architecture validation: tasks, data, and every optimizer arm, shared by
-`xarch_transfer` (lr transfer across width / depth) and `xarch_lrfree` (lr-free vs tuned baselines).
+`xarch_transfer` (lr transfer across width / depth) and the experiments built on it.
 
 Tasks (models in experiments/models, traced by the frontend, never hand-built engine graphs):
   vit     ViT on CIFAR-10 from scratch (patch 4, mean pool), flip + crop augmentation;
@@ -8,39 +8,24 @@ Tasks (models in experiments/models, traced by the frontend, never hand-built en
           TinyStories bytes (`xarch_pretrain`), fine-tuned on Python source bytes (the local
           interpreter's standard library: a domain shift, held out by file);
   gpt     the plain GPT on TinyStories bytes (used to pretrain the LoRA bases).
-Data splits: train / val / test. Every constant (an lr, the anytime averaging power) is selected on
-val; test is only reported. CIFAR-10: val = the last 5000 training images, test = the test set.
+Data splits: train / val / test. Every constant (an lr) is selected on val; test is only
+reported. CIFAR-10: val = the last 5000 training images, test = the test set.
 
-Arms (`make_arm`). Tuned ones take ``lr`` and run 5% linear warmup then cosine to 0:
+Arms (`make_arm`). Every arm takes ``lr`` and runs 5% linear warmup then cosine to 0:
   sp       PyTorch default init, AdamW, one lr (standard parameterization);
   mup      engine rules for Adam (preset "mup"): init, per-group lr / eps (base values at the trace's
            base width and depth 1); AdamW;
   hyperp   engine rules for HyperP (MuonH hidden, AdamH head, free input layers),
-           `torch_optim.EngineOptimizer`; ``lr`` is the base step angle.
-lr-free ones take no lr:
-  anytime      EngineOptimizer(lr_free=True, anytime=True) on HyperP (no horizon either); evaluated at the
-               last iterate and at every polynomial average r, r chosen on val per run;
-  dog          EngineOptimizer(lr_free=True): angle-DoG, constant angle, last iterate;
-  dog-cos      angle-DoG with every group's ratio multiplied by cosine-to-0 (knows the horizon, as
-               Prodigy + cosine does);
-  prodigy      reference Prodigy (references/prodigy), lr = 1, PyTorch default init, constant;
-  prodigy-cos  the same with cosine annealing to 0 (the README's recommendation);
-  eprodigy-cos `experiments.prodigy.ScaledProdigy`: one d, each group scaled by its engine mup lr ratio,
-               engine mup init, cosine;
-  adamg-cos    AdamG (from the paper's Algorithm 2; experiments/xarch_adamg.py), eta_k cosine from 1 to 0
-               as in the paper's experiments; PyTorch default init;
-  adamg        AdamG with eta_k = 1.
+           `torch_optim.EngineOptimizer`; ``lr`` is the base relative step.
 """
 from __future__ import annotations
 
-import contextlib
 import functools
 import glob
 import json
 import math
 import os
 import pickle
-import sys
 import time
 import zlib
 from dataclasses import dataclass, field
@@ -55,11 +40,9 @@ import torch.nn.functional as F
 from tensor_engine import derive_for, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
-from experiments.prodigy import ScaledProdigy
 from tensor_engine.torch_optim import EngineOptimizer
 from experiments.models import ResNet, ViT
 from experiments.models.lora import load_base, lora_gpt
-from experiments.xarch_adamg import AdamG
 from tensor_engine.model_zoo.torch_models import GPT
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,8 +57,6 @@ DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 BASES = bases_root()      # pretrained GPT bases for the LoRA task
 PRETRAINING = "mup"                           # the preset the bases are pretrained with (`xarch_pretrain`)
 TUNED = ("sp", "mup", "hyperp", "hyperp_spectral")
-LR_FREE = ("anytime", "dog", "dog-cos", "prodigy", "prodigy-cos", "eprodigy-cos", "adamg-cos", "adamg")
-POWERS = (2.0, 4.0, 8.0, 16.0)               # anytime averaging powers (r chosen on val)
 WARMUP = 0.05
 SPHERE_EPS = 1e-12                           # base eps of the engine sphere arms (as every engine experiment)
 ADAM_EPS = 1e-8                              # base eps of the Adam arms (PyTorch's default)
@@ -201,8 +182,6 @@ class Task:
     loss: Callable = F.cross_entropy
     classification: bool = True
     batch_size: int = 128
-    width: int = 128                                  # defaults for the lr-free comparison
-    depth: int = 4
     pretrained: bool = False                          # load a pretrained base (LoRA)
     check: bool = True                                # False only for a documented GraphModel executor limit
     centre: dict = field(default_factory=dict)        # log2 lr to centre each tuned arm's first sweep
@@ -215,18 +194,18 @@ GPT_HEAD = 32
 
 TASKS = {
     "vit": Task("vit", lambda w, d: ViT(w, n_layer=d, head_dim=32), (64, 128), IMAGE, {"x": "BCHW"},
-                {"blocks": "depth"}, "cifar", width=128, depth=6,
+                {"blocks": "depth"}, "cifar",
                 centre={"sp": -10.0, "mup": -8.0, "hyperp": -5.0}),
     "resnet": Task("resnet", lambda w, d: ResNet(w, n_layer=d), (16, 32), IMAGE, {"x": "BCHW"},
-                   {"blocks": "depth"}, "cifar", width=64, depth=8,
+                   {"blocks": "depth"}, "cifar",
                    centre={"sp": -9.0, "mup": -7.0, "hyperp": -5.0}),
     "lora": Task("lora", lambda w, d: lora_gpt(w, LORA_RANK, n_layer=d, block_size=GPT_SEQ, head_dim=GPT_HEAD),
                  (64, 128), lambda m: (torch.randint(0, 256, (2, GPT_SEQ)),), {"idx": "BT"}, {"h": "depth"}, "code",
-                 loss=lm_loss, classification=False, batch_size=32, width=256, depth=4, pretrained=True,
+                 loss=lm_loss, classification=False, batch_size=32, pretrained=True,
                  centre={"sp": -9.0, "mup": -7.0, "hyperp": -6.0}),
     "gpt": Task("gpt", lambda w, d: GPT(w, n_layer=d, vocab=256, block_size=GPT_SEQ, head_dim=GPT_HEAD), (64, 128),
                 lambda m: (torch.randint(0, 256, (2, GPT_SEQ)),), {"idx": "BT"}, {"h": "depth"}, "stories",
-                loss=lm_loss, classification=False, batch_size=32, width=256, depth=4,
+                loss=lm_loss, classification=False, batch_size=32,
                 centre={"sp": -9.0, "mup": -7.0, "hyperp": -6.0}),
 }
 
@@ -278,28 +257,10 @@ def cosine(t: int, steps: int, warmup: float = WARMUP) -> float:
 
 @dataclass
 class Arm:
-    """One optimizer arm on one model: ``schedule(t, steps)`` before every step, ``evaluations()`` yields
-    (label, context) for the points evaluated at the end."""
+    """One optimizer arm on one model: ``schedule(t, steps)`` before every step."""
     model: nn.Module
     opt: torch.optim.Optimizer
     schedule: Callable[[int, int], None]
-    averages: tuple = ()               # anytime polynomial averages (labels "r=...")
-
-    def evaluations(self):
-        yield "last", contextlib.nullcontext()
-        for r in self.averages:
-            yield f"r={r:g}", self.opt.use_average(r)
-
-    def stats(self) -> dict:
-        o = self.opt
-        out = {}
-        if isinstance(o, EngineOptimizer) and o.lr_free:
-            out.update(angle=o.angle, t0=getattr(o, "t0", None), eta0=getattr(o, "eta0", None))
-        if o.__class__.__module__.split(".")[0] == "prodigyopt":
-            out["d"] = o.param_groups[0]["d"]
-        if isinstance(o, ScaledProdigy):
-            out["d"] = o.d
-        return out
 
 
 class SpectralSphereOptimizer(EngineOptimizer):
@@ -332,15 +293,14 @@ def scaled_schedule(opt, factor_fn):
     return schedule
 
 
-def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: float | None = None,
+def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: float,
              wd: float = 0.0, allow_random_base: bool = False, model_hook=None, groups_hook=None) -> Arm:
-    if (method in TUNED) != (lr is not None):
-        raise ValueError(f"{method}: tuned arms ({TUNED}) take an lr, lr-free arms do not")
+    if method not in TUNED:
+        raise ValueError(f"unknown method {method!r}: arms are {TUNED}")
     torch.manual_seed(seed)
     model = task.build(width, depth)
     depths = {a: depth for a in set(task.stacks.values())}
-    preset = {"mup": "mup", "eprodigy-cos": "mup", "sp": None, "prodigy": None, "prodigy-cos": None,
-              "adamg": None, "adamg-cos": None}.get(method, "hyperp")
+    preset = {"mup": "mup", "sp": None}.get(method, "hyperp")
     if preset is not None:
         traced, rules, geometry = engine(task.name, preset)
         traced.init_(model, rules, {"width": width, **depths})
@@ -355,79 +315,22 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         opt = torch.optim.AdamW(params, lr=lr, betas=(0.9, 0.99), eps=ADAM_EPS, weight_decay=wd)
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "mup":
-        groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, lr, ADAM_EPS, base_weight_decay=wd))
+        scale = {"width": width, **depths}
+        groups = trainable(traced.param_groups(model, rules, scale, lr, ADAM_EPS, base_weight_decay=wd,
+                                               base_betas=(0.9, 0.99)))
         opt = torch.optim.AdamW(groups, betas=(0.9, 0.99))
         return Arm(model, opt, scaled_schedule(opt, cosine))
-    if method == "eprodigy-cos":
-        groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, 1.0, ADAM_EPS))
-        groups = [{"params": g["params"], "scale": g["lr"], "eps": ADAM_EPS} for g in groups]
-        opt = ScaledProdigy(groups, lr=1.0)
-        return Arm(model, opt, scaled_schedule(opt, lambda t, s: cosine(t, s, warmup=0)))
-    if method in ("prodigy", "prodigy-cos"):
-        reference = ROOT / "references" / "prodigy"
-        if str(reference) not in sys.path:
-            sys.path.insert(0, str(reference))
-        try:
-            from prodigyopt import Prodigy
-        except ImportError as error:
-            raise ImportError(f"{method} requires references/prodigy (prodigyopt)") from error
-        opt = Prodigy(params, lr=1.0, weight_decay=wd)
-        factor = (lambda t, s: cosine(t, s, warmup=0)) if method == "prodigy-cos" else (lambda t, s: 1.0)
-        return Arm(model, opt, scaled_schedule(opt, factor))
-    if method in ("adamg", "adamg-cos"):
-        opt = AdamG(params, lr=1.0)
-        factor = (lambda t, s: cosine(t, s, warmup=0)) if method == "adamg-cos" else (lambda t, s: 1.0)
-        return Arm(model, opt, scaled_schedule(opt, factor))
 
     # engine sphere arms (HyperP geometry)
-    base_lr = lr if method in ("hyperp", "hyperp_spectral") else 1.0
-    groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, base_lr, SPHERE_EPS,
-                                           optimizer=geometry.optimizer))
+    groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, lr, SPHERE_EPS,
+                                           optimizer=geometry.optimizer, base_betas=(0.9, 0.99)))
     if groups_hook is not None:
-        groups_hook(groups, model, method == "anytime")
-    if method in ("hyperp", "hyperp_spectral"):
-        cls = SpectralSphereOptimizer if method == "hyperp_spectral" else EngineOptimizer
-        opt = cls(groups)
-        return Arm(model, opt, scaled_schedule(opt, cosine))
-    if method == "anytime":
-        opt = EngineOptimizer(groups, lr_free=True, anytime=True, average_power=POWERS)
-        return Arm(model, opt, lambda t, s: None, averages=POWERS)
-    if method == "dog":
-        opt = EngineOptimizer(groups, lr_free=True)
-        return Arm(model, opt, lambda t, s: None)
-    if method == "dog-cos":
-        opt = EngineOptimizer(groups, lr_free=True)
-        ratios = list(opt.ratios)
-
-        def schedule(t, steps):
-            f = cosine(t, steps, warmup=0)
-            opt.ratios = [r * f for r in ratios]
-        return Arm(model, opt, schedule)
-    raise ValueError(f"unknown method {method!r}")
+        groups_hook(groups, model)
+    opt = (SpectralSphereOptimizer if method == "hyperp_spectral" else EngineOptimizer)(groups)
+    return Arm(model, opt, scaled_schedule(opt, cosine))
 
 
 # ----- training and evaluation ----------------------------------------------------------------------
-
-def has_batchnorm(model) -> bool:
-    return any(isinstance(m, nn.modules.batchnorm._BatchNorm) for m in model.modules())
-
-
-@torch.no_grad()
-def refresh_batchnorm(model, data, gen, batches: int = 20, batch_size: int = 256) -> None:
-    """Recompute BatchNorm running statistics for the current weights (e.g. a weight average, whose
-    statistics the training run never saw), as SWA's update_bn."""
-    norms = [m for m in model.modules() if isinstance(m, nn.modules.batchnorm._BatchNorm)]
-    saved = [m.momentum for m in norms]
-    for m in norms:
-        m.reset_running_stats()
-        m.momentum = None
-    model.train()
-    for _ in range(batches):
-        inputs, _ = data.batch(gen, batch_size)
-        model(*inputs)
-    for m, mom in zip(norms, saved):
-        m.momentum = mom
-
 
 @torch.no_grad()
 def evaluate(task: Task, model, data, split: str) -> dict:
@@ -447,7 +350,7 @@ def evaluate(task: Task, model, data, split: str) -> dict:
     return out
 
 
-def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: int, lr: float | None = None,
+def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: int, lr: float,
         wd: float = 0.0, batch_size: int | None = None, allow_random_base: bool = False, data=None,
         keep: list | None = None, step_callback=None) -> dict:
     """Train one arm and evaluate it on val and test. Returns a JSON-able record (``keep``: a list the
@@ -482,17 +385,10 @@ def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: i
         if t >= steps - max(1, steps // 20):
             train_loss.append(loss.item())
     record["train_loss"] = float(np.mean(train_loss))
-    evals = {}
-    for label, context in arm.evaluations():
-        with context:
-            if label != "last" and has_batchnorm(model):
-                refresh_batchnorm(model, data, torch.Generator().manual_seed(7))
-            evals[label] = {split: evaluate(task, model, data, split) for split in ("val", "test")}
-    # the reported point: the last iterate, or (anytime) the average with the best val loss
-    label = min(evals, key=lambda k: evals[k]["val"]["loss"]) if arm.averages else "last"
-    finite = all(math.isfinite(evals[k]["val"]["loss"]) for k in evals)
-    record.update(choice=label, evals=evals, seconds=time.time() - t_start, diverged=None if finite else steps,
-                  **{f"{s}_{m}": v for s in ("val", "test") for m, v in evals[label][s].items()}, **arm.stats())
+    evals = {split: evaluate(task, model, data, split) for split in ("val", "test")}
+    finite = all(math.isfinite(evals[split]["loss"]) for split in evals)
+    record.update(seconds=time.time() - t_start, diverged=None if finite else steps,
+                  **{f"{split}_{m}": v for split in evals for m, v in evals[split].items()})
     if keep is not None:
         keep.append(model)
     return record
@@ -525,7 +421,6 @@ def append(path, record: dict) -> None:
 def cached_run(path, **kwargs) -> dict:
     """`run`, unless a record with the same key is already in the JSON-lines file ``path`` (resumable)."""
     probe = dict(kwargs)
-    probe.setdefault("lr", None)
     probe.setdefault("wd", 0.0)
     want = key({**probe, "task": kwargs["task_name"]})
     for r in load(path):

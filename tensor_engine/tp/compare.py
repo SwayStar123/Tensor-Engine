@@ -15,27 +15,37 @@ order of the width series (the largest exponent with a nonzero term) and its coe
 * saturation:  the run leaves the domain of a bounded map (a sigmoid whose input grows with the width): the rows up to
                that step are reported, then one row "LIMIT SATURATES" with the op and the growth (the engine's rules
                take the network out of the regime the limit describes);
-* noise:       the leading term shrinks like N^-1/2 when the particle count N grows (a Monte Carlo
-               artefact of a zero that parity bookkeeping did not catch); only with ``robust``.
+* noise:       a row read larger than the engine's order whose leading term the particle error is told to dominate
+               at the run's particle count N (a residue of a zero that parity bookkeeping did not catch, or a term
+               too small to resolve at this N), from ``robust`` independent replica seeds at N and `FEWER_SEEDS` times
+               as many at N / `FEWER` (particles and coordinate sample; `particle_noise`, `nulltest`); the row keeps
+               its verdict after the prefix; only with ``robust``;
+* unresolved:  a full-count replica seed leads the row at a larger order than this run (seeds disagree on the order);
+               that order is still judged against the engine's, so a "TP LARGER" it shows stays reported.
 
 Init values of moments whose LLN limit is exactly zero (logits, scores) are checked against their
 r^-1/2 fluctuation (`Trace.fluctuations`), which is exact at init.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
+
+import numpy
 
 from ..copies import deviation_dependencies, flows, stream_updates
 from ..exponents import mono_max
 from ..onset import orders
 from ..primitives import of
 from . import BASE_EPS
+from .nulltest import particle_dominated, particle_t, particle_threshold
 from .program import LimitModel, Trace, to_scalar
 from .series import Series
 
 
 ZERO_TOL = 1e-9
+FEWER = 4           # the robust rerun's smaller seeds divide `virtual` and `sample` by this
+FEWER_SEEDS = 2     # 1 / FEWER-count seeds per full-count one: that side carries most of the variance, at half the cost
 
 
 @dataclass
@@ -47,8 +57,11 @@ class Row:
     tp: Fraction | None
     coef: float
     verdict: str = ""
-    note: str = ""         # an "agree" under a stated reading of the engine's claim (`init_gradient_shifts`, `UNPHYSICAL`)
+    note: str = ""         # a stated reading of an "agree" (`init_gradient_shifts`, `UNPHYSICAL`), an untested noise row
     floor: float | None = None   # the weakest mean (in per-term standard deviations) its sums tell from zero (`nulltest`)
+    t: float | None = None       # its particle-noise statistic (`nulltest.particle_t`), where `particle_noise` ran it
+    tested: int | None = None    # the particle-noise summary row: the rows its t test ran on (`particle_noise`)
+    family: int | None = None    # the particle-noise summary row: its Bonferroni family (rows larger than the engine's)
 
     def __str__(self) -> str:
         e = "-" if self.engine is None else str(self.engine)
@@ -160,12 +173,14 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
         if missing:
             unavailable = ", ".join(f"{quantity} {dependency}" for quantity, dependency in missing)
             rows.append(Row("deviation", f"{name}@{axis}", last, claim, None, 0.0, "unavailable",
-                            f"fixed point unavailable: {unavailable} do not reach their steady orders at a fixed step"))
+                            f"fixed point unavailable: {unavailable} do not reach their steady orders at a fixed step; "
+                            f"{_transient(ahead)}"))
             continue
         first = max((step for _, _, step in first_steps), default=1)
         if first > last:
             rows.append(Row("deviation", f"{name}@{axis}", last, claim, None, 0.0, "unavailable",
-                            f"dependencies reach their steady orders at step {first}, after trace step {last}"))
+                            f"dependencies reach their steady orders at step {first}, after trace step {last}; "
+                            f"{_transient(ahead)}"))
             continue
         for step, step_values in enumerate(trace.values[first:], start=first):
             series = []
@@ -179,7 +194,8 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
                 actual, coefficient = None, 0.0
             verdict = "agree" if actual == claim else "TP LARGER" if claim is None or (
                 actual is not None and actual > claim) else "TP smaller"
-            rows.append(Row("deviation", f"{name}@{axis}", step, claim, actual, coefficient, verdict))
+            rows.append(Row("deviation", f"{name}@{axis}", step, claim, actual, coefficient, verdict,
+                            _transient(ahead) if dependencies else ""))   # reads the engine's transient orders
     return rows
 
 
@@ -209,7 +225,81 @@ def engine_orders(d, ratios: dict | None = None) -> dict[tuple[str, str], Fracti
     return out
 
 
-def verdicts(rows, engine: dict, noise: dict | None = None, shifts: dict | None = None) -> list[Row]:
+def replica_seed(seed: int, k: int) -> int:
+    """The ``k``-th replica seed of a run at ``seed``: a 64-bit hash of the pair, so runs at different seeds share no
+    replica (up to a hash collision)."""
+    return int(numpy.random.SeedSequence([seed, k]).generate_state(1, numpy.uint64)[0])
+
+
+PARTICLE_DOMINATED = "particle error dominates the term at this particle count"
+
+
+@dataclass
+class ParticleNoise:
+    """`particle_noise`'s outcome. Its family, fixed before any replica runs, is the rows this run reads larger than
+    the engine's order, where a particle error read as the leading term would make a mismatch (one that fakes an
+    agreement, a residue at the engine's order over a smaller true term, is not tested)."""
+    seeds: int
+    family: int
+    flagged: set = field(default_factory=set)       # keys the t test calls particle-error dominated
+    t: dict = field(default_factory=dict)           # key -> its `particle_t`, for every row the t test ran on
+    larger: dict = field(default_factory=dict)      # key -> the largest order a full-count replica leads it at
+    untested: dict = field(default_factory=dict)    # family key -> why the t test skipped it (may be in `larger`)
+
+    def summary(self) -> Row:
+        fewer = FEWER_SEEDS * self.seeds
+        threshold = particle_threshold(self.seeds, fewer, max(self.family, 1))
+        return Row("limit", "particle noise", 0, None, None, 0.0, "agree",
+                   f"{len(self.flagged)} of {len(self.t)} rows tested are noise (family: the {self.family} rows larger "
+                   f"than the engine's order; {self.seeds} full-count and {fewer} 1/{FEWER}-count seeds, called at "
+                   f"t < -{threshold:.3g}); {len(self.larger)} unresolved; "
+                   f"{len(self.untested.keys() - self.larger.keys())} otherwise untested "
+                   f"(`nulltest.particle_threshold`)",
+                   tested=len(self.t), family=self.family)
+
+
+def particle_noise(rows, run, seed: int, seeds: int, family: set) -> ParticleNoise:
+    """The ``family`` rows (keys of ``rows``, `tp_orders` of the run at ``seed``) the particle error dominates:
+    ``run(s, fewer)`` the rows at seed s and 1 / ``fewer`` of the particles; replicas `replica_seed` (seed, 1 ..
+    ``seeds``) at the full count and the next `FEWER_SEEDS` * ``seeds`` at 1 / `FEWER`. The t test reads the replicas
+    only, so a family chosen on this run's rows does not bias it. A seed's coefficient at the row's order is 0 where
+    its leading order is smaller, and the row is tested by `nulltest.particle_dominated` at ALPHA over the family. Any
+    row a full-count replica leads at a larger order is unresolved (`larger`: the limit has one order per row, so in
+    some seed a term at that order is particle error or was missed). A replica that lacks a family row, or a
+    fewer-particle one leading it higher (its coefficient at the row's order is unknown), leaves it untested."""
+    runs = [{row[:3]: row[3:] for row in run(replica_seed(seed, k), 1 if k <= seeds else FEWER)}
+            for k in range(1, (1 + FEWER_SEEDS) * seeds + 1)]
+    full_runs, fewer_runs = runs[:seeds], runs[seeds:]
+    ordered = [row for row in rows if row[3] is not None]
+    if not family <= {row[:3] for row in ordered}:
+        raise ValueError(f"particle_noise: family rows without an order: {family - {row[:3] for row in ordered}}")
+    out = ParticleNoise(seeds, len(family))
+    for quantity, name, step, e, _ in ordered:
+        key = (quantity, name, step)
+        higher = [other[key][0] for other in full_runs if key in other and other[key][0] is not None
+                  and other[key][0] > e]
+        if higher:
+            out.larger[key] = max(higher)
+        if key not in family:
+            continue
+        if any(key not in other for other in runs):
+            out.untested[key] = "a replica lacks the row"
+        elif any(other[key][0] is not None and other[key][0] > e for other in fewer_runs):
+            out.untested[key] = "a fewer-particle replica leads at a larger order"
+        elif not higher:
+            full, fewer = ([c2 if e2 == e else 0.0 for e2, c2 in (other[key] for other in part)]
+                           for part in (full_runs, fewer_runs))
+            out.t[key] = particle_t(full, fewer, FEWER)
+            if particle_dominated(full, fewer, FEWER, out.family):
+                out.flagged.add(key)
+    return out
+
+
+def verdicts(rows, engine: dict, noise: ParticleNoise | None = None, shifts: dict | None = None) -> list[Row]:
+    """Each row's verdict against the engine's order. A row ``noise`` flags (`particle_noise`) keeps its verdict behind
+    a "noise" prefix: the mismatch it shows is told to be particle error at this particle count. A row it finds
+    unresolved is judged at the larger order a full-count replica leads it at: "TP LARGER" where that order exceeds
+    the engine's, "unresolved" otherwise; one it leaves untested says why."""
     out = []
     for quantity, name, step, e, c in rows:
         key = (quantity.rstrip("*"), name)
@@ -219,12 +309,17 @@ def verdicts(rows, engine: dict, noise: dict | None = None, shifts: dict | None 
         if claim is None and e is None:
             continue
         row = Row(quantity, name, step, claim, e, c)
-        if noise is not None and (quantity, name, step) in noise and e is not None:
-            e2, c2 = noise[(quantity, name, step)]
-            if e2 == e and c2 > 1.4 * c and c2 > 0:
-                row.verdict = "noise (shrinks like N^-1/2)"
-                out.append(row)
-                continue
+        tag = (quantity, name, step)
+        if noise is not None:
+            row.t = noise.t.get(tag)
+        if noise is not None and tag in noise.larger:
+            seen = noise.larger[tag]
+            row.verdict = ("TP LARGER" if claim is None or seen > claim else "unresolved") + \
+                f": seeds disagree on the order (r^{e} here, r^{seen} at a full-count replica)"
+            if tag in noise.untested:
+                _add_note(row, f"particle-noise test: untested, {noise.untested[tag]}")
+            out.append(row)
+            continue
         if claim is None:
             row.verdict = "TP larger (engine: no change)"
         elif e is None:
@@ -249,12 +344,25 @@ def verdicts(rows, engine: dict, noise: dict | None = None, shifts: dict | None 
                                 f"gradient only beyond it (`Assumptions.gradient_scale`)")
                 else:
                     row.verdict += f"; eps-dominated expansion, valid only for r > {crossover:.0e}"
+        if noise is not None and tag in noise.flagged:
+            row.verdict = f"noise ({PARTICLE_DOMINATED}): {row.verdict}"
+        if noise is not None and tag in noise.untested:
+            _add_note(row, f"particle-noise test: untested, {noise.untested[tag]}")
         out.append(row)
     return out
 
 
+def _add_note(row: Row, note: str) -> None:
+    row.note = f"{row.note}; {note}" if row.note else note
+
+
 # row quantity -> (`onset.Orders` quantity, the row's step minus the 1-based step of `Orders`)
 STEP_QUANTITIES = {"delta": ("delta", 0), "update": ("update", 0), "grad": ("tensor_grad", -1)}
+
+
+def _transient(ahead) -> str:
+    """What a row reading the engine's transient orders (`onset.orders`) rests on."""
+    return "; ".join(s.name for s in ahead.stated)
 
 
 def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row]:
@@ -271,15 +379,33 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row
             order = "exactly zero" if predicted is None else f"r^{predicted}"
             r.verdict += f"; the engine predicts {order} at this step"
         elif first is None:
-            if predicted is not None:
-                r.verdict += "; as the engine predicts at this step (its order at no fixed step)"
+            if predicted is None:
+                continue
+            r.verdict += "; as the engine predicts at this step (its order at no fixed step)"
         else:
             r.verdict += f"; engine's order from step {first + shift}"
+        _add_note(r, _transient(ahead))
     return rows
 
 
+def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *, tokens, targets, steps, inputs, noise,
+               **limit_kwargs) -> tuple[LimitModel, Trace, list]:
+    """The mean-field limit, its trace and its `tp_orders` rows, with the fresh-mask `noise_rows` of a second,
+    mask-drawing limit if ``noise`` (and the run did not saturate)."""
+    model = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
+                       **{**limit_kwargs, "training": False})
+    trace = model.train(tokens, targets, steps, inputs)
+    rows = tp_orders(trace, len(trace.values) - 1)
+    if noise and trace.saturated is None:
+        noisy = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
+                           **{**limit_kwargs, "training": True})
+        noisy.train(tokens, targets, steps, inputs)
+        rows += noise_rows(noisy.noise(tokens, inputs, step=steps), steps)
+    return model, trace, rows
+
+
 def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, steps: int = 3, *,
-            base_depth: dict | None = None, ratios: dict | None = None, robust: bool = False, noise: bool = False,
+            base_depth: dict | None = None, ratios: dict | None = None, robust: int = 0, noise: bool = False,
             inputs: dict | None = None, init_derivation=None, **limit_kwargs) -> list[Row]:
     """Train ``graph`` in the limit under the engine's ``rules`` and compare every order with the engine. The rows
     of values, changes, gradients and updates are those of the mean-field network (random ops such as dropout replaced
@@ -289,45 +415,48 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     reach their fixed point. ``init_derivation``: the derivation under ``gradient_scale="init"``
     (`rules.Assumptions`): the step-0 gradients are those at init, which the engine reports separately from the training
     scale its rules use (a normalisation after a mixer whose output is small at init amplifies the init gradient); the
-    step-0 gradient rows are judged against it, every other row against ``derivation``."""
-    mean_field = {**limit_kwargs, "training": False}
-    model = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios, **mean_field)
-    trace = model.train(tokens, targets, steps, inputs)
-    done = len(trace.values) - 1
-    rows = tp_orders(trace, done)
-    if noise and trace.saturated is None:
-        noisy = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
-                           **{**limit_kwargs, "training": True})
-        noisy.train(tokens, targets, steps, inputs)
-        rows += noise_rows(noisy.noise(tokens, inputs, step=steps), steps)
-    fewer = None
-    if robust:
-        kw = {**mean_field, "virtual": max(1, mean_field.get("virtual", 64) // 4)}
-        small = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios, **kw).train(
-            tokens, targets, steps, inputs)
-        fewer = {(q, n, s): (e, c) for q, n, s, e, c in tp_orders(small, len(small.values) - 1)}
-        if noise and trace.saturated is None:
-            noisy_small = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
-                                     **{**kw, "training": True})
-            noisy_small.train(tokens, targets, steps, inputs)
-            fewer.update({(q, n, s): (e, c) for q, n, s, e, c in
-                          noise_rows(noisy_small.noise(tokens, inputs, step=steps), steps)})
+    step-0 gradient rows are judged against it, every other row against ``derivation``. ``robust``: the full-count
+    replica seeds of the particle-noise test (`particle_noise`, on the rows larger than the engine's order), 0 for
+    none."""
+    if isinstance(robust, bool) or not isinstance(robust, int) or robust < 0 or robust == 1:
+        raise ValueError(f"robust={robust!r}: a count of replica seeds, 0 (no particle-noise test) or at least 2")
+    limit = (graph, derivation, rules, optimizer, base, base_depth, ratios)
+    data = {"tokens": tokens, "targets": targets, "steps": steps, "inputs": inputs, "noise": noise}
+    model, trace, rows = limit_rows(*limit, **data, **limit_kwargs)
     at_init = [row for row in rows if init_derivation is not None and row[0] == "grad" and row[2] == 0]
+    later = [row for row in rows if row not in at_init]
     ahead = orders(derivation, optimizer, damping=limit_kwargs.get("base_eps", BASE_EPS) is not None)
     engine = engine_orders(derivation, ratios)
+    init_engine = {} if init_derivation is None else {("grad", name): scalar_exp(m, ratios)
+                                                      for name, m in init_derivation.grad.items()}
     shifts = init_gradient_shifts(graph, derivation, init_derivation, optimizer)
-    out = [r for r in verdicts([row for row in rows if row not in at_init], engine, fewer, shifts)
-           if not convention(r, graph)]
+
+    def judged(noise: ParticleNoise | None) -> tuple[list[Row], list[Row]]:
+        return tuple([r for r in judged_rows if not convention(r, graph)] for judged_rows in
+                     (verdicts(later, engine, noise, shifts), verdicts(at_init, init_engine, noise)))
+    flagged = None
+    if robust:
+        counts = {"virtual": model.layout.virtual, "sample": model.sample}
+        if any(n % FEWER for n in counts.values()):
+            raise ValueError(f"robust: the particle counts {counts} are not multiples of {FEWER}")
+
+        def run(seed: int, fewer: int) -> list:
+            sizes = {k: n // fewer for k, n in counts.items()}
+            return limit_rows(*limit, **data, **{**limit_kwargs, "seed": seed, **sizes})[2]
+        family = {(r.quantity, r.name, r.step) for r in sum(judged(None), [])
+                  if r.verdict.startswith(("TP LARGER", "TP larger"))}
+        flagged = particle_noise(rows, run, limit_kwargs.get("seed", 0), robust, family)
+    out, init_rows = judged(flagged)
     out += [r for r in copy_deviation_rows(graph, trace, derivation, ahead, ratios)
             if r.verdict == "unavailable" or not convention(r, graph)]
     if at_init:
-        init_engine = {("grad", name): scalar_exp(m, ratios) for name, m in init_derivation.grad.items()}
-        out += [r for r in verdicts(at_init, init_engine, fewer) if not convention(r, graph)]
+        out += init_rows
         for r in out:     # a later step's gradient still at the init scale: the training scale needs alignment
             if (r.quantity == "grad" and r.step > 0 and r.verdict.startswith("TP smaller")
                     and init_engine.get(("grad", r.name)) == r.tp):
                 r.verdict = "agree"
-                r.note = "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs alignment"
+                _add_note(r, "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs "
+                          "alignment")
     out = _first_steps(out, ahead, ratios)
     if trace.resolution is not None and trace.resolution.tested:
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
@@ -335,6 +464,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         for r in out:       # the floor of the sums that built a tensor's gradient
             r.floor = max((f for node, f in floors.items() if node.rsplit("@", 1)[0] == r.name), default=None) \
                 if r.quantity == "grad" else None
+    if robust:
+        out.append(flagged.summary())
     if trace.crossover is not None:
         out.append(Row("limit", "crossover", 0, None, None, 0.0, "agree",
                        f"the smallest reported regime crossover is beyond r ~ {trace.crossover:.0e}; the damped "

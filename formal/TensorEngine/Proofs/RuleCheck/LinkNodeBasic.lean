@@ -40,7 +40,7 @@ noncomputable def out (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) →
 
 /-- The layer's change per channel (the model's decomposition, `linearChange`). -/
 noncomputable def chg (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) : Fin 3 → ∀ N, Ω N → Fin (m N) → ℝ :=
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) : Fin 4 → ∀ N, Ω N → Fin (m N) → ℝ :=
   linearChange m nn L.kf L.W0' L.G L.ΔW X DX
 
 /-- The claims' hypotheses for a linear layer on input X with channel changes DX, and the scales it is derived with
@@ -57,7 +57,7 @@ noncomputable def chg (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) →
       the grown part on each dx_c act at most Ka times their model value;
     * integrability of the mean squares involved. -/
 structure Claims (L : LinLayer Ω m nn) (A : Finset String) (r : String → ℝ) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) (σ μ gr k fi pg : Exp) (gs : List Exp) : Prop where
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) (σ μ gr k fi pg : Exp) (gs : List Exp) : Prop where
   hm : ∀ N, 0 < m N
   hnn : ∀ N, 0 < nn N
   hn : SizeTheta A r nn fi

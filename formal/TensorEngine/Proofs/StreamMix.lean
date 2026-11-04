@@ -4,6 +4,7 @@
 
    Helpers here: the weighted Jensen inequality used by the Sinkhorn step (`weighted_mean_sq_le`), and the executed
    `Ops.sinkhorn` as a final column step of a positive matrix (`cols_defect`, `rounds_cols`, `sinkhorn_exec_defect`). -/
+import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Inv
@@ -12,6 +13,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.StreamMix
+import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.OpsReal.Sinkhorn
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.SumsBasic
@@ -1652,6 +1654,16 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
   · exact sinkhorn_prefinal_floor r ε H Z hn hZ hε hsmall
   · exact sinkhorn_column_defect_sensitivity r ε H v Z Z' hn hZ hZ' hpert hε hsmall
 
+theorem sinkhorn_executed_eps_zero_column_sums_one_holds : sinkhorn_executed_eps_zero_column_sums_one := by
+  intro n iters Z j
+  have hn : (1 : ℝ) ≤ n := by exact_mod_cast j.pos
+  -- the identity at ε = 0 and the all-ones kernel, whose hypotheses hold at every n ≥ 1
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, h, -⟩ :=
+    sinkhorn_executed_identity_holds n 1 0 1 n (n * n) 1 (fun _ _ => 1) (fun _ => 1) (fun _ => 1)
+      (fun _ _ => one_pos) (fun _ _ _ _ => by norm_num) (fun _ => one_pos) (fun _ => one_pos) le_rfl one_pos
+      (fun _ => by simpa using hn) (fun _ => by simp) one_pos (fun _ => by simpa using hn) (by simp)
+  exact (h iters Z).2.2 rfl j
+
 theorem sinkhorn_executed_scaling_holds : sinkhorn_executed_scaling := by
   intro N e v k hN
   refine ⟨by simp, ?_⟩
@@ -1762,6 +1774,73 @@ theorem hyper_depth_bound_identity_holds : hyper_depth_bound_identity := by
     linarith
 
 theorem hyper_depth_bound_scaling_holds : hyper_depth_bound_scaling := by
+  intro N D φ ω β ς hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 1; ring
+
+/-! ### hyper_depth_sum_coherent -/
+
+/-- One executed block's writes' part: the stream at `s` minus the stream at `0`. -/
+lemma hyperUpdate_sub {n d : ℕ} (s : ℝ) (X Y : Fin n → Fin d → ℝ) (M : Fin n → Fin n → ℝ) (c : Fin n → ℝ)
+    (b : Fin d → ℝ) (k : Fin n) (r : Fin d) :
+    Ops.hyperUpdate s X M c b k r - Ops.hyperUpdate 0 Y M c b k r =
+      ∑ j, M j k * (X j r - Y j r) + s * (c k * b r) := by
+  simp only [Ops.hyperUpdate_apply, mul_sub, Finset.sum_sub_distrib]
+  ring
+
+theorem hyper_depth_sum_coherent_identity_holds : hyper_depth_sum_coherent_identity := by
+  refine ⟨fun L n d s M c b X Y h0 hcol hY0 hX hY => ?_, fun L n d s M b X Y hcol hY0 hX hY => ?_⟩
+  · let a : ℕ → Fin d → ℝ := fun i r => |s| * √(∑ k, c i k ^ 2) * |b i r|
+    have hD : ∀ l k r, |X l k r - Y l k r| ≤ ∑ i ∈ Finset.range l, a i r := by
+      intro l
+      induction l with
+      | zero => intro k r; simp [hY0]
+      | succ l ih =>
+        intro k r
+        have hB : 0 ≤ ∑ i ∈ Finset.range l, a i r := Finset.sum_nonneg fun i _ => by positivity
+        have hmix : |∑ j, M l j k * (X l j r - Y l j r)| ≤ ∑ i ∈ Finset.range l, a i r :=
+          calc |∑ j, M l j k * (X l j r - Y l j r)| ≤ ∑ j, |M l j k * (X l j r - Y l j r)| :=
+                Finset.abs_sum_le_sum_abs _ _
+            _ ≤ ∑ j, M l j k * ∑ i ∈ Finset.range l, a i r := Finset.sum_le_sum fun j _ => by
+                rw [abs_mul, abs_of_nonneg (h0 l j k)]
+                exact mul_le_mul_of_nonneg_left (ih j r) (h0 l j k)
+            _ ≤ ∑ i ∈ Finset.range l, a i r := by
+                rw [← Finset.sum_mul]
+                exact mul_le_of_le_one_left hB (hcol l k)
+        have hwrite : |s * (c l k * b l r)| ≤ a l r := by
+          rw [abs_mul, abs_mul, ← mul_assoc]
+          exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (Real.abs_le_sqrt
+            (Finset.single_le_sum (f := fun k => c l k ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ k)))
+            (abs_nonneg s)) (abs_nonneg _)
+        rw [hX, hY, hyperUpdate_sub, Finset.sum_range_succ]
+        exact (abs_add_le _ _).trans (add_le_add hmix hwrite)
+    calc ∑ k, ∑ r, (X L k r - Y L k r) ^ 2
+        ≤ ∑ _k : Fin n, ∑ r, (L : ℝ) * ∑ i ∈ Finset.range L, a i r ^ 2 :=
+          Finset.sum_le_sum fun k _ => Finset.sum_le_sum fun r _ => by
+            rw [← sq_abs]
+            calc |X L k r - Y L k r| ^ 2 ≤ (∑ i ∈ Finset.range L, a i r) ^ 2 :=
+                  pow_le_pow_left₀ (abs_nonneg _) (hD L k r) 2
+              _ ≤ (L : ℝ) * ∑ i ∈ Finset.range L, a i r ^ 2 := by
+                  simpa using sq_sum_le_card_mul_sum_sq (s := Finset.range L) (f := fun i => a i r)
+      _ = (n : ℝ) * L * s ^ 2 * ∑ l ∈ Finset.range L, (∑ k, c l k ^ 2) * ∑ r, b l r ^ 2 := by
+          simp only [a, mul_pow, sq_abs, Real.sq_sqrt (Finset.sum_nonneg fun _ _ => sq_nonneg _),
+            Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← Finset.mul_sum]
+          rw [Finset.sum_comm, mul_assoc _ (s ^ 2), Finset.mul_sum _ _ (s ^ 2), ← mul_assoc]
+          refine congrArg _ (Finset.sum_congr rfl fun l _ => ?_)
+          rw [← Finset.mul_sum]
+          ring
+  · have hD : ∀ l k r, X l k r - Y l k r = s * l * b r := by
+      intro l
+      induction l with
+      | zero => intro k r; simp [hY0]
+      | succ l ih =>
+        intro k r
+        simp only [hX, hY, hyperUpdate_sub, ih, ← Finset.sum_mul, hcol]
+        push_cast
+        ring
+    exact hD L
+
+theorem hyper_depth_sum_coherent_scaling_holds : hyper_depth_sum_coherent_scaling := by
   intro N D φ ω β ς hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
   congr 1; ring

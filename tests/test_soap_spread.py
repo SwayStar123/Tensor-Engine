@@ -5,20 +5,13 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
-import torch
 
 from experiments.soap_spread_theory import measure, theory
 from tensor_engine import gradient_spectrum as gs
 from tensor_engine.calculus import Rotated
 from tensor_engine.exponents import Mono
 
-
-@pytest.fixture(autouse=True)
-def two_threads():
-    threads = torch.get_num_threads()
-    torch.set_num_threads(2)
-    yield
-    torch.set_num_threads(threads)
+pytestmark = pytest.mark.torch_threads(2)
 
 
 def test_spread_exponent_of_a_power_law_spectrum():
@@ -53,8 +46,8 @@ def test_local_exponent_over_a_finite_range_exceeds_the_asymptote():
 
 
 def test_rotated_derives_its_spread_from_the_decay():
-    derived = Rotated(decay=(Fraction(5, 8), Fraction(9, 10)))
-    stated = Rotated(spread=(Fraction(3, 4), Fraction(1, 5)))
+    derived = Rotated(rank="one", decay=(Fraction(5, 8), Fraction(9, 10)))
+    stated = Rotated(rank="one", spread=(Fraction(3, 4), Fraction(1, 5)))
     assert derived._spreads == stated._spreads
     for fi, fo in ((Mono.of(width=1), Mono.of(width=1)), (Mono.of(width=1), Mono.of(width=2))):
         g = Mono.of(width=-1)
@@ -63,9 +56,9 @@ def test_rotated_derives_its_spread_from_the_decay():
     assert gs.GAUSSIAN_GRADIENT in derived.assumes and gs.GAUSSIAN_GRADIENT not in stated.assumes
     assert derived.transposed().decay == (Fraction(9, 10), Fraction(5, 8))
     assert derived.transposed()._spreads == (Fraction(1, 5), Fraction(3, 4))
-    assert Rotated(decay=Fraction(3, 2))._spreads == (0, 0)             # a >= 1: the rank-one model
+    assert Rotated(rank="one", decay=Fraction(3, 2))._spreads == (0, 0)             # a >= 1: the rank-one model
     with pytest.raises(ValueError):
-        Rotated(decay=1, spread=Fraction(1, 2))
+        Rotated(rank="one", decay=1, spread=Fraction(1, 2))
 
 
 def test_sample_overlaps_match_sampled_eigenvectors():

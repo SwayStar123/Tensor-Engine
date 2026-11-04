@@ -9,7 +9,8 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence, GradientScale
+from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
+                                       GradientScale)
 from tensor_engine.calculus import Chain, Elementwise, POST_FILTER_NORMALISATION_MEMORY
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
@@ -33,6 +34,12 @@ def _hand_graph(hidden=True):
     return graph
 
 
+def _check_rests_on(loaded, derivation, rules):
+    """The export lists exactly the derivation's statements then the decay equilibrium (Adam derives every decay)."""
+    assert all(rule.weight_decay is not None for rule in rules.values())
+    assert loaded.derivation_rests_on == (*derivation.stated, DECAY_EQUILIBRIUM)
+
+
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])
 def test_rules_json_round_trip_hand_graphs(graph):
     derivation = derive(graph)
@@ -41,7 +48,7 @@ def test_rules_json_round_trip_hand_graphs(graph):
     loaded = load_rules(raw)
     assert loaded.base_sizes == {"width": 32}
     assert loaded.rules == rules
-    assert loaded.derivation_rests_on == derivation.stated
+    _check_rests_on(loaded, derivation, rules)
     for name in rules:
         assert raw["parameters"][name]["exposure"] == {
             "scale": {"kind": "mono", "exponents": {}},
@@ -84,26 +91,58 @@ def test_derivation_assumed_notes_round_trip():
     [""],
     [1],
 ])
-def test_derivation_assumed_rejects_malformed_json(malformed):
+@pytest.mark.parametrize("key", ["derivation_assumed", "diagnostics"])
+def test_derivation_notes_reject_malformed_json(key, malformed):
     derivation = derive(_hand_graph())
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
-    data["derivation_assumed"] = malformed
-    with pytest.raises(ValueError, match="derivation_assumed: expected a list of nonempty strings"):
+    data[key] = malformed
+    with pytest.raises(ValueError, match=f"{key}: expected a list of nonempty strings"):
         load_rules(data)
+
+
+def test_derivation_diagnostics_reach_the_export():
+    graph = mlp(depth=2, biases=False)
+    graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    assert data["diagnostics"] == ["parameter W_unused does not affect the loss"]
+    assert load_rules(data).diagnostics == ("parameter W_unused does not affect the loss",)
 
 
 @pytest.mark.parametrize("optimizer,training,field,expected", [
     (ADAM, TrainingScale(corrector_status="computed"), "corrector_status", "computed"),
     (ADAM, TrainingScale(), "offset_certificate_status", "unchecked"),
     (ADAM, TrainingScale(), "augmented_state", "integrated Ornstein-Uhlenbeck first moment"),
-    (LION, TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration"),
+    (LION, TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration", innovations=None),
      "biased_drift", "finite skew-induced stationary drift"),
     (Chain(Elementwise(memory_class="fixed")),
+     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1, innovations=None),
+     "response_source", "transform_declared"),
+    (Chain(Elementwise(memory_class="fixed")),
+     TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)),
+                   mean_noise_ratio=1),
+     "response_source", "derived"),
+    (Chain(Elementwise(memory_class="fixed")),      # no joint drift and diffusion scaling: not called derived
      TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
      "response_source", "transform_declared"),
+    (Chain(Elementwise(memory_class="fixed")),
+     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
+     "offset_certificate_status", "passed"),
+    (Chain(Elementwise(memory_class="fixed")),
+     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1, innovations=None),
+     "offset_certificate_status", "unchecked"),
     (LION, TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
      "response_source", "underived"),
+    (Chain(Elementwise(memory_class="fixed")),
+     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
+                   innovations="sign_symmetric"),
+     "response_source", "transform_declared"),
+    (Chain(Elementwise(memory_class="fixed")),
+     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
+                   innovations="sign_symmetric"),
+     "offset_certificate_status", "passed"),
 ])
 def test_training_diagnostics_reach_public_rule_and_export(optimizer, training, field, expected):
     derivation = derive_for(mlp(biases=False), optimizer)
@@ -118,8 +157,57 @@ def test_training_diagnostics_reach_public_rule_and_export(optimizer, training, 
     assert getattr(loaded.rules["W_h1"], field) == value
 
 
+def test_innovation_laws_reach_the_exported_assumptions():
+    optimizer = Chain(Elementwise(memory_class="fixed"))
+    ranges = (("batch", 8, 8), ("tokens", 1024, 1024))
+    derivation = derive_for(mlp(biases=False), optimizer)
+    exported = {}
+    for law in (None, "sign_symmetric", "gaussian"):
+        training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=ranges, mean_noise_ratio=1, innovations=law)
+        rules = parameterize(derivation, optimizer, training=training)
+        data = export_rules(derivation, rules, optimizer=optimizer, training=training,
+                            base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+        loaded = load_rules(json.loads(json.dumps(data)))
+        assert loaded.rules["W_h1"].assumes == rules["W_h1"].assumes
+        exported[law] = data["parameters"]["W_h1"]
+    names = {law: {item["name"] for item in entry["rests_on"]} for law, entry in exported.items()}
+    stated_law = {"centred fixed-memory response law", "centred response with nonzero susceptibility"}
+    assert stated_law | {"fixed-memory offset condition"} <= names[None]
+    offset_law = {"independent sign-symmetric innovations", "Gaussian response not derived"}
+    assert not names[None] & offset_law
+    assert stated_law | offset_law <= names["sign_symmetric"]
+    assert not names["sign_symmetric"] & {"fixed-memory offset condition", "iid Gaussian innovations, frozen parameter"}
+    assert {"iid Gaussian innovations, frozen parameter", "independent sign-symmetric innovations"} <= names["gaussian"]
+    assert not names["gaussian"] & (stated_law | {"fixed-memory offset condition", "Gaussian response not derived"})
+    assert exported["gaussian"]["entries"] == exported["sign_symmetric"]["entries"] == exported[None]["entries"]
+
+
+def _exported_rests_on(optimizer, law):
+    derivation = derive_for(mlp(biases=False), optimizer)
+    training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)),
+                             mean_noise_ratio=1, innovations=law)
+    rules = parameterize(derivation, optimizer, training=training)
+    data = export_rules(derivation, rules, optimizer=optimizer, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    assert load_rules(json.loads(json.dumps(data))).rules["W_h1"].assumes == rules["W_h1"].assumes
+    return data["parameters"]["W_h1"]["rests_on"]
+
+
+def test_innovations_leave_unclaimed_rules_unstated_in_the_export():
+    assert _exported_rests_on(LION, None) == _exported_rests_on(LION, "gaussian")
+
+
+def test_slow_memory_adam_export_cites_the_frozen_response_claims_only_under_the_default_law():
+    names = {law: {item["name"] for item in _exported_rests_on(ADAM, law)}
+             for law in (None, "sign_symmetric", "gaussian")}
+    cited = "iid Gaussian innovations, frozen parameter"
+    assert cited in names["gaussian"] and not names[None] & {cited} and not names["sign_symmetric"] & {cited}
+    assert {"slow-memory OU limit"} <= names["gaussian"] and names[None] == names["sign_symmetric"]
+
+
 def test_undetermined_skew_coefficients_survive_public_export():
-    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration")
+    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
+                             innovations=None)
     optimizer = Chain(Elementwise(memory_class="fixed"))
     derivation = derive_for(mlp(biases=False), optimizer)
     rules = parameterize(derivation, optimizer, training=training)
@@ -141,7 +229,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         load_rules(data)
     with pytest.raises(ValueError, match="W_h1: lr is undetermined:.*no scalar transfer rule"):
         param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules,
-                     {"width": 1, "batch": 1, "tokens": 1}, 1.0)
+                     {"width": 1, "batch": 1, "tokens": 1}, 1.0, base_betas=(0.9, 0.99))
 
 
 @pytest.mark.parametrize("optimizer,training,reason", [
@@ -176,7 +264,8 @@ def test_fixed_beta_assumption_reaches_rules_export(optimizer):
     assert loaded.rules == rules
     for name, rule in rules.items():
         assert data["parameters"][name]["rests_on"] == [
-            {"name": item.name, "statement": item.statement} for item in rule.assumes]
+            {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
+             "special_cases": list(item.special_cases)} for item in rule.assumes]
 
 
 @pytest.mark.parametrize(
@@ -189,13 +278,14 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 12
+    assert data["schema_version"] == 14
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
     assert loaded.base_sizes == traced.bases
-    assert loaded.derivation_rests_on == derivation.stated
+    _check_rests_on(loaded, derivation, rules)
+    assert any(item.consequence or item.special_cases for item in loaded.derivation_rests_on)    # links kept
 
 
 def test_statuses_required_sizes_and_version():

@@ -32,7 +32,9 @@ AREA = "TrainedAttention"
 LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Probability.Moments.Basic", "TensorEngine.Proofs.TrainedAttention.Finding",
                                  "TensorEngine.Proofs.TrainedAttention.GaussProb",
-                                 "TensorEngine.Proofs.TrainedAttention.ModelHdBasic")
+                                 "TensorEngine.Proofs.TrainedAttention.ModelHdBasic",
+                                 "TensorEngine.Proofs.RuleCheck.SweepConv",
+                                 "TensorEngine.Rules.AttnHeadDim")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedAttn.attnHd_trained_core", "Rules.TrainedAttn.attn_plain_trained_core",
@@ -65,15 +67,16 @@ _SEMANTICS = (
     "Semantics: for each width N >= 1 a probability space Omega_N carries the randomness; a realisation "
     "`Rules.TrainedAttn.Inst V H D T` is the pre-norm attention block of `Rules.Attn.ops` / `Rules.AttnHd.ops` (tokens, "
     "embed = a TRAINED linear layer on a one-hot input (a column lookup), RMS norm with a gain, W_q, W_k, W_v, per-head "
-    "scores with multiplier kappa, the causal softmax row of the query row, attention, W_o, residual add, final RMS norm "
-    "with a gain, unembed) with H heads of D coordinates (d_model = H D), T positions, a vocabulary of V tokens, at the "
-    "hybrid base point of round 4: every matrix at its init W0, every norm gain at its base value, each trained matrix "
-    "carrying its grown part G (the sum of its earlier steps) and its last step dW. The changes are the MODEL's channel "
-    "decomposition (shared 0, local 1, prop 2), not the executed activations: a linear op's change is `lchg` (shared "
-    "k dW x + k dW dx_S + k G dx_S, local k W0 dx_L + k G dx_L + k W0 dx_S, prop k W0 dx_P + k G dx_P: it drops "
-    "dW dx_L, dW dx_P and G x), every other op's change in channel c is the op executed at its inputs moved by their "
-    "channel-c changes minus the op at the base point, a norm's gain moves by its step in the shared channel only. One "
-    "REPRESENTATIVE query row (the causal row of the last position, which attends all T keys). `Upper` means q(N) <= C "
+    "scores with multiplier kappa, the causal softmax row of the query row, attention, W_o, residual add, final RMS "
+    "norm with a gain, unembed) with H heads of D coordinates (d_model = H D), T positions, a vocabulary of V tokens, "
+    "at the hybrid base point of round 4: every matrix at its init W0, every norm gain at its base value, each trained "
+    "matrix carrying its grown part G (the sum of its earlier steps) and its last step dW. The changes are the MODEL's "
+    "channel decomposition (shared 0, local 1, prop 2, prop_grown 3), not the executed activations: a linear op's "
+    "change is `lchg` (shared k dW x + k dW dx_S + k G dx_S, local k W0 dx_L + k G dx_L + k W0 dx_S, prop k W0 dx_P + k "
+    "W0 dx_PG, prop_grown k G dx_P + k G dx_PG: it drops dW dx_L, dW dx_P, dW dx_PG and G x), every other op's change "
+    "in channel c is the op executed at its inputs moved by their channel-c changes minus the op at the base point, a "
+    "norm's gain moves by its step in the shared channel only. One REPRESENTATIVE query row (the causal row of the last "
+    "position, which attends all T keys). `Upper` means q(N) <= C "
     "N^(2 val e) for all N >= 1 along a ray of the axes (rates r >= 0).")
 
 _QUANTITIES = (
@@ -85,8 +88,9 @@ _QUANTITIES = (
     "statement `ChangeR` about them is about the real quantities), and the forward values of the scores, the attention "
     "output and the logits are bounded by the base point's forward hypotheses (`BaseFwd`). Conclusion `ChangeR`: the "
     "forward quantity and each channel's change of every tensor is at most a constant times N^(2 e) for the exponent e "
-    "the engine derives (`AttnHd.vals` / `Attn.vals`, kernel-computed, equal to `solve`'s evaluation by the differential "
-    "test: `sweep_builtin attn_head_dim_adam` / `attn_plain_adam`).")
+    "of the model's evaluation of the graph (`EvaluatesTo 1 AttnHd.ops AttnHd.vals` / `Attn.ops Attn.vals`, the lax run; the strict run "
+    "agrees, `AttnHd.evaluate_eq` / `Attn.evaluate_eq`), which the differential test "
+    "(`sweep_builtin attn_head_dim_adam` / `attn_plain_adam`) checks equal to the engine's.")
 
 _HYPS = (
     "Hypotheses. (1) `Scales`: the sizes V (Theta(1)), D, d_model = H D, T are `SizeTheta` along the ray; the "
@@ -200,7 +204,7 @@ RULE_MODEL_ATTN_HD_ADAM_TRAINED = Claim(
                "uniform score constants M0, M1 are DERIVED (`headSup_of_heads_le`, `score_consts`), so the event E "
                "carries only the operator-norm / step / lower-bound conditions of `Cond`. Conclusion: there are "
                "constants M0, M1 with `Realised` (the pointwise bounds on E of the prefix and attention part), "
-               "`BaseFwd` and `ChangeR` for every tensor of `AttnHd.vals`. " + _NOT_COVERED),
+               "`BaseFwd` and `ChangeR` for every tensor of the evaluation of `AttnHd.ops`. " + _NOT_COVERED),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
@@ -210,7 +214,7 @@ RULE_MODEL_ATTN_HD_ADAM_TRAINED = Claim(
   Rules.TrainedAttn.RandBase A r p V H D T net E β KS KZ KU → (∀ N : ℝ, 1 ≤ N → (H N : ℝ) ≤ β) →
     ∃ M0 M1 : ℝ, Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
       Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
-      ∀ i (hi : i < Rules.AttnHd.vals.length),
+      Rules.EvaluatesTo 1 Rules.AttnHd.ops Rules.AttnHd.vals ∧ ∀ i (hi : i < Rules.AttnHd.vals.length),
         Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.AttnHd.vals[i]""",
 )
 
@@ -247,7 +251,7 @@ RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL = Claim(
   Rules.TrainedAttn.BaseOnly A r p V H D T net E β KS KZ KU → (∀ N : ℝ, 1 ≤ N → (H N : ℝ) ≤ β) →
     ∃ M0 M1 : ℝ, Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
       Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
-      ∀ i (hi : i < Rules.AttnHd.vals.length),
+      Rules.EvaluatesTo 1 Rules.AttnHd.ops Rules.AttnHd.vals ∧ ∀ i (hi : i < Rules.AttnHd.vals.length),
         Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.AttnHd.vals[i]""",
 )
 
@@ -291,16 +295,18 @@ TRAINED_ATTENTION_GAUSSIAN_EVENT = Claim(
 RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
     name="rule_model_attn_plain_adam_trained",
     used_by=("solve.evaluate on the behaviour dump's `attn_plain` (heads growing at a fixed head_dim, `Attn.ops`) + Adam: "
-             "no gradient independence, no assumed actions; the per-head conditions are hypotheses"),
+             "no gradient independence, no assumed actions; the per-head conditions are the stated assumption "
+             "`uniform head scores`"),
     statement=(_ATTN_STATEMENT + "Head structure: heads H ~ N^(width 1) at fixed head_dim (D ~ N^0), kappa ~ N^0 "
                "(`derive_for`: factor 1), contraction aligned gain 1. For a growing number of heads the per-head "
                "conditions `HeadSup` (no head carries more than beta times the average share of q, k, v and of their "
-               "changes) and the uniform bounds M0, M1 on |S|, |dS| are HYPOTHESES (`RandHyps.head`, `hM0`, `hM1`): "
+               "changes) and the uniform bounds M0, M1 on |S|, |dS| are HYPOTHESES (`RandHyps.head`, `hM0`, `hM1`), "
+               "the engine's stated `uniform head scores` (`assumptions.UNIFORM_HEAD_SCORES`): "
                "they are not implied by the operator-norm event (`trained_attention_heads_finding`) and at "
                "Gaussian init they hold with probability -> 0 for N-independent constants, so on this variant the "
                "theorem is a statement on an event whose probability is not controlled; numerically the engine's "
                "exponents hold up to logarithmic factors (tests/test_claims_trained_attention.py). Conclusion: "
-               "`Realised`, `BaseFwd` and `ChangeR` for every tensor of `Attn.vals`. " + _NOT_COVERED),
+               "`Realised`, `BaseFwd` and `ChangeR` for every tensor of the evaluation of `Attn.ops`. " + _NOT_COVERED),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
@@ -312,20 +318,21 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
   (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1) →
     Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
       Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
-      ∀ i (hi : i < Rules.Attn.vals.length),
+      Rules.EvaluatesTo 1 Rules.Attn.ops Rules.Attn.vals ∧ ∀ i (hi : i < Rules.Attn.vals.length),
         Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.Attn.vals[i]""",
 )
 
 RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
     name="rule_model_attn_plain_adam_trained_natural",
     used_by=("the natural form of `rule_model_attn_plain_adam_trained` (heads growing, Adam and Gaussian init): `Cond` "
-             "derived, the per-head conditions still hypotheses"),
+             "derived, the per-head conditions still hypotheses (the engine's stated `uniform head scores`)"),
     statement=(_SEMANTICS + " " + _QUANTITIES + " As `rule_model_attn_plain_adam_trained` with `Cond` DERIVED as in "
                "`rule_model_attn_hd_adam_trained_natural` (`AdamNet`, `GaussInit`, `Struct`, E a measurable event inside "
                "the operator-norm event of the six init matrices and the lower-bound event): the operator-norm, "
                "entry-bound and gain hypotheses follow; what remains for the heads-growing block beyond the "
                "base-point claims is the per-head conditions `HeadSup` on E and the uniform bounds M0, M1 on |S|, "
-               "|dS| (`trained_attention_heads_finding`: not implied by the operator-norm event; at Gaussian init "
+               "|dS| (the engine's stated `uniform head scores`; `trained_attention_heads_finding`: not implied by "
+               "the operator-norm event; at Gaussian init "
                "they hold with probability -> 0 for N-independent constants as H -> infinity). " + _NOT_COVERED),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
@@ -347,7 +354,7 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
   (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1) →
     Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
       Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
-      ∀ i (hi : i < Rules.Attn.vals.length),
+      Rules.EvaluatesTo 1 Rules.Attn.ops Rules.Attn.vals ∧ ∀ i (hi : i < Rules.Attn.vals.length),
         Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.Attn.vals[i]""",
 )
 
@@ -403,7 +410,7 @@ TRAINED_ATTENTION_NONVACUOUS = Claim(
     Rules.TrainedAttn.BaseFwd Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r Rules.TrainedAttn.Witness.p
       Rules.TrainedAttn.Witness.V Rules.TrainedAttn.Witness.H Rules.TrainedAttn.Witness.D Rules.TrainedAttn.Witness.T
       Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.E 1 1 1 M0 M1 ∧
-    ∀ i (hi : i < Rules.AttnHd.vals.length),
+    Rules.EvaluatesTo 1 Rules.AttnHd.ops Rules.AttnHd.vals ∧ ∀ i (hi : i < Rules.AttnHd.vals.length),
       Rules.ChangeR Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r
         (Rules.TrainedAttn.qAll Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r Rules.TrainedAttn.Witness.p
           Rules.TrainedAttn.Witness.V Rules.TrainedAttn.Witness.H Rules.TrainedAttn.Witness.D Rules.TrainedAttn.Witness.T
@@ -485,7 +492,7 @@ Rules.TrainedAttn.Scales Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.Tra
     Rules.TrainedAttn.BaseFwd Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.TrainedAttn.Gw.p
       Rules.TrainedAttn.Gw.V Rules.TrainedAttn.Gw.H Rules.TrainedAttn.Gw.D Rules.TrainedAttn.Gw.T
       Rules.TrainedAttn.Gw.net Rules.TrainedAttn.Gw.Ev (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ) 1 1 M0 M1 ∧
-    ∀ i (hi : i < Rules.AttnHd.vals.length),
+    Rules.EvaluatesTo 1 Rules.AttnHd.ops Rules.AttnHd.vals ∧ ∀ i (hi : i < Rules.AttnHd.vals.length),
       Rules.ChangeR Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r
         (Rules.TrainedAttn.qAll Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.TrainedAttn.Gw.p
           Rules.TrainedAttn.Gw.V Rules.TrainedAttn.Gw.H Rules.TrainedAttn.Gw.D Rules.TrainedAttn.Gw.T

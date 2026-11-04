@@ -20,6 +20,8 @@ import torch
 import torch.nn.functional as F
 
 from .activations import torch_functions
+from .assumptions import UNIFORM_IDS, Stated
+from .primitives.rope import ROPE_BASE
 from .exponents import Mono
 from .graph import CountExpr, Dim, Op, count_value
 from .init_law import InitLaw
@@ -78,18 +80,19 @@ def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: floa
     return out * factor
 
 
-def convolution(x: torch.Tensor, w: torch.Tensor, factor: float, kernel_size: tuple[int, int],
-                stride: tuple[int, int] = (1, 1), padding: tuple[int, int] | str = (0, 0),
-                dilation: tuple[int, int] = (1, 1), groups: int = 1,
-                padding_mode: str = "zeros", pre_padding: tuple[int, int, int, int] | None = None) -> torch.Tensor:
-    """Execute a 2-D convolution whose engine weight has a flattened kernel dimension."""
+def convolution(x: torch.Tensor, w: torch.Tensor, factor: float, kernel_size: tuple[int, ...],
+                stride: int | tuple[int, ...] = 1, padding: int | tuple[int, ...] | str = 0,
+                dilation: int | tuple[int, ...] = 1, groups: int = 1,
+                padding_mode: str = "zeros", pre_padding: tuple[int, ...] | None = None) -> torch.Tensor:
+    """Execute an N-D convolution (N = len(kernel_size)) whose engine weight has a flattened kernel dimension."""
     weight = w.reshape(-1, w.shape[-2], *kernel_size)
     if padding_mode != "zeros":
         if pre_padding is None:
             raise ValueError(f"convolution padding mode {padding_mode!r} requires explicit pre-padding")
         x = F.pad(x, pre_padding, mode=padding_mode)
-        padding = (0, 0)
-    return F.conv2d(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+        padding = 0
+    convolve = getattr(F, f"conv{len(kernel_size)}d")
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
 
 
 class _Embedding(torch.autograd.Function):
@@ -194,6 +197,17 @@ def bias(x: torch.Tensor, b: torch.Tensor, axis: int | None = None) -> torch.Ten
     shape = [1] * x.dim()
     shape[axis] = b.numel()
     return x + b.reshape(shape)
+
+
+def indexed_bias(x: torch.Tensor, b: torch.Tensor, index) -> torch.Tensor:
+    """Scores (B, Tq, Tk, *x dims) plus row ``index[q][k]`` of the table ``b`` (rows, *a suffix of the x dims), shared
+    along the other dims; -1 adds nothing."""
+    index = torch.as_tensor(index, dtype=torch.long, device=x.device)
+    if tuple(index.shape) != tuple(x.shape[1:3]):
+        raise ValueError(f"an index table of shape {tuple(index.shape)} for (query, key) extents {tuple(x.shape[1:3])}")
+    rows = torch.cat([b, b.new_zeros((1, *b.shape[1:]))])    # row -1: the zero row
+    shared = (1,) * (x.dim() - 3 - (b.dim() - 1))
+    return x + rows[index].reshape(*index.shape, *shared, *b.shape[1:])
 
 
 def mix_streams(mixing: torch.Tensor, stream: torch.Tensor) -> torch.Tensor:
@@ -307,14 +321,15 @@ def dropout(x: torch.Tensor, p: float, per_example: bool = False) -> torch.Tenso
     return x * keep / (1 - p)
 
 
-def rope(x: torch.Tensor, lead: int, base: float = 10000.0, inverse: bool = False,
-         position_scale: float = 1) -> torch.Tensor:
+def rope(x: torch.Tensor, lead: int, base: float = ROPE_BASE, inverse: bool = False,
+         position_scale: float = 1, frequencies: torch.Tensor | None = None) -> torch.Tensor:
     """Rotate-half RoPE over the last dim of x (B, T, *heads, d); ``lead`` is the number of dims between
-    T and the last and ``position_scale`` spaces positions uniformly."""
+    T and the last and ``position_scale`` spaces positions uniformly. ``frequencies`` (d/2 of them, e.g. a module's
+    inverse-frequency buffer) replace base^(-2i/d)."""
     T, d = x.shape[1], x.shape[-1]
     if isinstance(d, int) and d % 2:
         raise ValueError(f"rope: rotary feature dimension must be even, got {d}")
-    angles = rope_angles(T, d, base, position_scale, x.dtype, x.device)
+    angles = rope_angles(T, d, base, position_scale, x.dtype, x.device, frequencies)
     cos, sin = angles.cos(), angles.sin()
     shape = (1, T) + (1,) * lead + (d // 2,)
     cos, sin = cos.view(shape), sin.view(shape)
@@ -324,10 +339,11 @@ def rope(x: torch.Tensor, lead: int, base: float = 10000.0, inverse: bool = Fals
     return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
 
 
-def rope_angles(T: int, d: int, base: float = 10000.0, position_scale: float = 1, dtype=torch.float64,
-                device=None) -> torch.Tensor:
+def rope_angles(T: int, d: int, base: float = ROPE_BASE, position_scale: float = 1, dtype=torch.float64,
+                device=None, frequencies: torch.Tensor | None = None) -> torch.Tensor:
     """The rotation angle of each position and feature pair (i, i + d/2), (T, d/2)."""
-    inv = base ** (-torch.arange(0, d, 2, device=device, dtype=dtype) / d)
+    inv = base ** (-torch.arange(0, d, 2, device=device, dtype=dtype) / d) if frequencies is None else \
+        frequencies.to(device=device, dtype=dtype)
     return (torch.arange(T, device=device, dtype=dtype) * position_scale)[:, None] * inv[None]
 
 
@@ -342,7 +358,7 @@ class Context:
     """What an op's execution needs besides its inputs and parameter, at the model's current shape.
     Model quantities are callables of the op (not every op has a factor or an init scale)."""
     size: Callable[[Dim], int]                    # a dim's size at the current shape
-    base_size: Callable[[Dim], int]               # a dim's size at the base shape
+    base_size: Callable[[Dim], float]             # a dim's size at the base shape (real for a growing dim of the limit)
     factor: Callable[[Op], float]                 # the op's fused multiplier (fixed, or derived x its base value)
     init_scale: Callable[[Op], float | None]      # its parameter's init scale from the rules (None: zero init)
     multiplier: Callable[[Op], float]             # its parameter's forward multiplier
@@ -361,6 +377,7 @@ class Context:
     constant: Callable[[Op, str], float] | None = None     # transferred numeric op attribute
     buffer: Callable[[str], torch.Tensor] | None = None     # fixed graph buffer at the current build
     init_law: InitLaw = InitLaw.GAUSSIAN          # how random parameters are drawn (`init_law`)
+    factor_scale: Callable[[Op], Mono] | None = None  # how `factor` grows (`lipschitz.factor`)
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
@@ -415,6 +432,14 @@ class Encoding:
     # probability that two uses in different sequences hold the identical input (given the input's size and the
     # sequence length): a token id repeats with chance 1/size, a position index at the same position of two sequences
     identical_across: Callable[[int, int], float] = lambda size, seq_len: 0.0
+    # a selecting input: the share of an example's uses that hold one given id, an exponent of (the input's size, the
+    # uses per example): a token id 1/size, a position index one use per sequence
+    row_share: Callable[[Mono, Mono], Mono] | None = None
+    row_stated: tuple[Stated, ...] = ()      # what ``row_share`` rests on
+
+    def __post_init__(self):
+        if self.selects and self.row_share is None:
+            raise ValueError("a selecting encoding declares its row_share (a lookup's row gradient reads it)")
 
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
@@ -426,10 +451,12 @@ ENCODINGS: dict[str, Encoding] = {
     # random tokens: two positions hold the same token with chance 1/size, unless given
     "one_hot": Encoding(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
                         lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho), True,
-                        from_ids=True, identical_across=lambda size, seq_len: 1.0 / size),
+                        from_ids=True, identical_across=lambda size, seq_len: 1.0 / size,
+                        row_share=lambda size, uses: -size, row_stated=(UNIFORM_IDS,)),
     # different positions never share an index
     "position_index": Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0), True,
-                               identical_across=lambda size, seq_len: 1.0 / min(seq_len, size)),
+                               identical_across=lambda size, seq_len: 1.0 / min(seq_len, size),
+                               row_share=lambda size, uses: -uses),
     # assumed unit RMS, independent and zero-mean across positions
     "dense": Encoding(None, lambda size, input_rho: (1.0, 0.0), False),
 }

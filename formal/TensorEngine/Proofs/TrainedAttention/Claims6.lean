@@ -18,9 +18,10 @@ variable {A : Finset String} {r : String → ℝ} {p : Par} {V H D T : ℝ → �
 
 theorem chq0' (q : ChangeQ) (N : ℝ) : chq q 0 N = q.2.1 N := rfl
 theorem chq1' (q : ChangeQ) (N : ℝ) : chq q 1 N = q.2.2.1 N := rfl
-theorem chq2' (q : ChangeQ) (N : ℝ) : chq q 2 N = q.2.2.2 N := rfl
+theorem chq2' (q : ChangeQ) (N : ℝ) : chq q 2 N = q.2.2.2.1 N := rfl
+theorem chq3' (q : ChangeQ) (N : ℝ) : chq q 3 N = q.2.2.2.2 N := rfl
 
-theorem muQ_eq (qmu : ℝ → ℝ) (c : Fin 3) (N : ℝ) : muQ qmu c N = if c = 0 then qmu N else 0 := by
+theorem muQ_eq (qmu : ℝ → ℝ) (c : Fin 4) (N : ℝ) : muQ qmu c N = if c = 0 then qmu N else 0 := by
   fin_cases c <;> simp [muQ]
 
 /-- The relative reading's algebra: 2 g min(4 b / xl, 4) q ≤ 8 (C / cx) g b when q ≤ C and cx ≤ xl. -/
@@ -93,8 +94,7 @@ theorem wo_claims (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T ed hk)
     (ρ := rho (PS H D) (NW A r)) (P := PS H D) (qx := q9 A r p V H D T net E β KS M0 M1)
     (qy := q10 A r p V H D T net E β KS M0 M1) (hk := S.ko) (hs := S.sO) (ha := S.aO) (hg := S.gO) (Cρ := CS)
     (hρ := hCS) (hP := upper_PS S) (hP0 := PS_nonneg) (hGq := hGqn)
-    (hin := ⟨n9.1, n9.ch.1, n9.ch.2.1, n9.ch.2.2⟩) (hy := ⟨n10.ch.1, n10.ch.2.1, n10.ch.2.2⟩)
-    (hF := fun N _ => rfl) (h0 := ?_) (h1 := ?_) (h2 := ?_)
+    (hin := n9) (hy := n10.2) (hF := fun N _ => rfl) (h0 := ?_) (h1 := ?_) (h2 := ?_) (h3 := ?_)
   · intro N hN
     have hPS0 := PS_nonneg (H := H) (D := D) N hN
     have hρN := hρ0 N hN
@@ -105,7 +105,7 @@ theorem wo_claims (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T ed hk)
       (3 * ((nd H D N : ℝ) ^ 2 * (p.ko N ^ 2 * rho (PS H D) (NW A r) N * (p.aO N ^ 2 + p.gO N ^ 2)
         * (q9 A r p V H D T net E β KS M0 M1).2.1 N)))
       (by positivity) (by positivity) (fun ω => meanSquare_nonneg _ _) (R.iZ N) (fun ω hω => by
-        obtain ⟨-, -, -, h, -, -⟩ := down_pointwise S R M0 M1 hM0 hM1 N hN ω hω
+        obtain ⟨-, -, -, h, -, -, -⟩ := down_pointwise S R M0 M1 hM0 hM1 N hN ω hω
         rw [chq0'] at h
         linarith)
     calc (q10 A r p V H D T net E β KS M0 M1).2.1 N
@@ -125,21 +125,33 @@ theorem wo_claims (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T ed hk)
           * (q9 A r p V H D T net E β KS M0 M1).2.2.1 N)
         + p.ko N ^ 2 * rho (PS H D) (NW A r) N * p.sO N ^ 2 * PS H D N * (q9 A r p V H D T net E β KS M0 M1).2.1 N))
       (by positivity) (fun ω => meanSquare_nonneg _ _) (fun ω hω => by
-        obtain ⟨-, -, -, -, h, -⟩ := down_pointwise S R M0 M1 hM0 hM1 N hN ω hω
+        obtain ⟨-, -, -, -, h, -, -⟩ := down_pointwise S R M0 M1 hM0 hM1 N hN ω hω
         rw [chq1', chq0'] at h
         exact h)
     exact key
   · intro N hN
     have hPS0 := PS_nonneg (H := H) (D := D) N hN
     have hρN := hρ0 N hN
-    have h92 := n9.ch.2.2 N hN
+    have h92 := n9.ch.2.2.1 N hN
+    have h93 := n9.ch.2.2.2 N hN
     have key := tE_le0 (E N) (R.meas N) (fun ω => meanSquare (H N * D N) ((net N ω).dO 2))
-      (3 * (p.ko N ^ 2 * rho (PS H D) (NW A r) N * p.sO N ^ 2 * PS H D N * (q9 A r p V H D T net E β KS M0 M1).2.2.2 N
-        + (nd H D N : ℝ) ^ 2 * (p.ko N ^ 2 * rho (PS H D) (NW A r) N * (p.aO N ^ 2 + p.gO N ^ 2)
-          * (q9 A r p V H D T net E β KS M0 M1).2.2.2 N)))
+      (3 * (p.ko N ^ 2 * rho (PS H D) (NW A r) N * p.sO N ^ 2 * PS H D N * ((q9 A r p V H D T net E β KS M0 M1).2.2.2.1 N
+        + (q9 A r p V H D T net E β KS M0 M1).2.2.2.2 N)))
       (by positivity) (fun ω => meanSquare_nonneg _ _) (fun ω hω => by
-        obtain ⟨-, -, -, -, -, h⟩ := down_pointwise S R M0 M1 hM0 hM1 N hN ω hω
-        rw [chq2'] at h
+        obtain ⟨-, -, -, -, -, h, -⟩ := down_pointwise S R M0 M1 hM0 hM1 N hN ω hω
+        rw [chq2', chq3'] at h
+        exact h)
+    exact key
+  · intro N hN
+    have hρN := hρ0 N hN
+    have h92 := n9.ch.2.2.1 N hN
+    have h93 := n9.ch.2.2.2 N hN
+    have key := tE_le0 (E N) (R.meas N) (fun ω => meanSquare (H N * D N) ((net N ω).dO 3))
+      (3 * ((nd H D N : ℝ) ^ 2 * (p.ko N ^ 2 * rho (PS H D) (NW A r) N * (p.aO N ^ 2 + p.gO N ^ 2)
+          * ((q9 A r p V H D T net E β KS M0 M1).2.2.2.1 N + (q9 A r p V H D T net E β KS M0 M1).2.2.2.2 N))))
+      (by positivity) (fun ω => meanSquare_nonneg _ _) (fun ω hω => by
+        obtain ⟨-, -, -, -, -, -, h⟩ := down_pointwise S R M0 M1 hM0 hM1 N hN ω hω
+        rw [chq2', chq3'] at h
         exact h)
     exact key
 
@@ -151,7 +163,7 @@ theorem res_claims (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T ed hk)
   have n1 := q1_nonnegQ (p := p) (V := V) (H := H) (D := D)
   have n10 := q10_nonnegQ (net := net) (E := E) S R.hβ R.hKS M0 M1
   have n11 := q11_nonnegQ (net := net) (E := E) S R.hβ R.hKS M0 M1
-  refine ⟨2, ⟨n1.1, n10.1⟩, fun c => ⟨n1.2 c, n10.2 c⟩, ⟨n11.ch.1, n11.ch.2.1, n11.ch.2.2⟩,
+  refine ⟨2, ⟨n1.1, n10.1⟩, fun c => ⟨n1.2 c, n10.2 c⟩, ⟨n11.ch.1, n11.ch.2.1, n11.ch.2.2.1, n11.ch.2.2.2⟩,
     fun N _ => le_of_eq rfl, fun c N hN => ?_⟩
   have hNW := NW_pos (A := A) (r := r) N hN
   have hb := n1.2 c N hN
@@ -285,9 +297,10 @@ theorem unembed_claims (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T ed hk)
           * meanSquare (H N * D N) ((net N ω).dy 1))
         + p.ku N ^ 2 * rhoU A r H D KU N * p.sU N ^ 2 * PU V H D N * meanSquare (H N * D N) ((net N ω).dy 0)) ∧
       meanSquare (V N) ((net N ω).dlg 2) ≤ 3 * (p.ku N ^ 2 * rhoU A r H D KU N * p.sU N ^ 2 * PU V H D N
-        * meanSquare (H N * D N) ((net N ω).dy 2)
-        + (nd H D N : ℝ) ^ 2 * (p.ku N ^ 2 * rhoU A r H D KU N * (p.aU N ^ 2 + p.gU N ^ 2)
-          * meanSquare (H N * D N) ((net N ω).dy 2))) := by
+        * (meanSquare (H N * D N) ((net N ω).dy 2) + meanSquare (H N * D N) ((net N ω).dy 3))) ∧
+      meanSquare (V N) ((net N ω).dlg 3) ≤ 3 * ((nd H D N : ℝ) ^ 2 * (p.ku N ^ 2 * rhoU A r H D KU N
+        * (p.aU N ^ 2 + p.gU N ^ 2) * (meanSquare (H N * D N) ((net N ω).dy 2)
+          + meanSquare (H N * D N) ((net N ω).dy 3)))) := by
     intro N hN ω hω
     have hC := R.cond N hN ω hω
     obtain ⟨hV, hH, hD⟩ := hC.pos
@@ -299,24 +312,25 @@ theorem unembed_claims (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T ed hk)
     have hρ := (hCU N hN).1
     have hPU : PU V H D N = 64 * (((H N * D N : ℕ) : ℝ) + ((H N * D N : ℕ) : ℝ) ^ 2 / (V N : ℝ)) := rfl
     have hρpos : 0 < rhoU A r H D KU N := by linarith
-    obtain ⟨-, h2, h3, h4⟩ := linQ_dominates hV hn (net N ω).ku (p.sU N) (p.aU N) (p.gU N) (net N ω).Wu (net N ω).Gu
+    obtain ⟨-, h2, h3, h4, h5⟩ := linQ_dominates hV hn (net N ω).ku (p.sU N) (p.aU N) (p.gU N) (net N ω).Wu (net N ω).Gu
       (net N ω).dWu hC.opU hC.eU.1 hC.eU.2 (net N ω).y (net N ω).dy (rhoU A r H D KU N) (PU V H D N)
       (PU V H D N / rhoU A r H D KU N) (p.γf N ^ 2) (fun c => meanSquare (H N * D N) ((net N ω).dy c)) hy
       (fun c => le_rfl) hPU hρ (by rw [mul_div_cancel₀ _ hρpos.ne'])
-    rw [hku] at h2 h3 h4
-    refine ⟨?_, ?_, ?_⟩
+    rw [hku] at h2 h3 h4 h5
+    refine ⟨?_, ?_, ?_, ?_⟩
     · show meanSquare (V N) (lchg (net N ω).ku (net N ω).Wu (net N ω).Gu (net N ω).dWu (net N ω).y (net N ω).dy 0) ≤ _
       rw [hku]; exact h2
     · show meanSquare (V N) (lchg (net N ω).ku (net N ω).Wu (net N ω).Gu (net N ω).dWu (net N ω).y (net N ω).dy 1) ≤ _
       rw [hku]; exact h3
     · show meanSquare (V N) (lchg (net N ω).ku (net N ω).Wu (net N ω).Gu (net N ω).dWu (net N ω).y (net N ω).dy 2) ≤ _
       rw [hku]; exact h4
+    · show meanSquare (V N) (lchg (net N ω).ku (net N ω).Wu (net N ω).Gu (net N ω).dWu (net N ω).y (net N ω).dy 3) ≤ _
+      rw [hku]; exact h5
   refine linear_claims_gen (k := p.ku) (s := p.sU) (a := p.aU) (g := p.gU) (nn := nd H D)
     (ρ := rhoU A r H D KU) (P := PU V H D) (qx := q12 p V H D T net E)
     (qy := q13 A r p V H D T net E KU) (hk := S.ku) (hs := S.sU) (ha := S.aU) (hg := S.gU) (Cρ := CU)
     (hρ := hCU) (hP := upper_PU S) (hP0 := PU_nonneg) (hGq := hGqn)
-    (hin := ⟨n12.1, n12.ch.1, n12.ch.2.1, n12.ch.2.2⟩) (hy := ⟨nq13 0, nq13 1, nq13 2⟩)
-    (hF := fun N _ => rfl) (h0 := ?_) (h1 := ?_) (h2 := ?_)
+    (hin := n12) (hy := fun c => by fin_cases c <;> exact nq13 _) (hF := fun N _ => rfl) (h0 := ?_) (h1 := ?_) (h2 := ?_) (h3 := ?_)
   · intro N hN
     have hρN := hρ0 N hN
     have hY := (n12.ch.1 N hN)
@@ -359,20 +373,42 @@ theorem unembed_claims (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T ed hk)
   · intro N hN
     have hρN := hρ0 N hN
     have hP0 := PU_nonneg (V := V) (H := H) (D := D) N hN
-    have key := tE_le1 (E N) (R.meas N) (fun ω => meanSquare (V N) ((net N ω).dlg 2))
-      (fun ω => meanSquare (H N * D N) ((net N ω).dy 2))
-      (3 * (p.ku N ^ 2 * rhoU A r H D KU N * p.sU N ^ 2 * PU V H D N
-        + (nd H D N : ℝ) ^ 2 * (p.ku N ^ 2 * rhoU A r H D KU N * (p.aU N ^ 2 + p.gU N ^ 2)))) 0
-      (by positivity) le_rfl (fun ω => meanSquare_nonneg _ _) (R.iY N 2) (fun ω hω => by
-        have h := (pw N hN ω hω).2.2
+    have key := tE_le2 (E N) (R.meas N) (fun ω => meanSquare (V N) ((net N ω).dlg 2))
+      (fun ω => meanSquare (H N * D N) ((net N ω).dy 2)) (fun ω => meanSquare (H N * D N) ((net N ω).dy 3))
+      (3 * (p.ku N ^ 2 * rhoU A r H D KU N * p.sU N ^ 2 * PU V H D N))
+      (3 * (p.ku N ^ 2 * rhoU A r H D KU N * p.sU N ^ 2 * PU V H D N)) 0
+      (by positivity) (by positivity) le_rfl (fun ω => meanSquare_nonneg _ _) (R.iY N 2) (R.iY N 3)
+      (fun ω hω => by
+        have h := (pw N hN ω hω).2.2.1
         linarith)
-    calc (q13 A r p V H D T net E KU).2.2.2 N
+    calc (q13 A r p V H D T net E KU).2.2.2.1 N
         = ∫ ω, (E N).indicator (fun ω => meanSquare (V N) ((net N ω).dlg 2)) ω := rfl
       _ ≤ _ := key
       _ = _ := by
-        have e2 : (q12 p V H D T net E).2.2.2 N
+        have e2 : (q12 p V H D T net E).2.2.2.1 N
             = ∫ ω, (E N).indicator (fun ω => meanSquare (H N * D N) ((net N ω).dy 2)) ω := rfl
-        rw [e2]; ring
+        have e3 : (q12 p V H D T net E).2.2.2.2 N
+            = ∫ ω, (E N).indicator (fun ω => meanSquare (H N * D N) ((net N ω).dy 3)) ω := rfl
+        rw [e2, e3]; ring
+  · intro N hN
+    have hρN := hρ0 N hN
+    have key := tE_le2 (E N) (R.meas N) (fun ω => meanSquare (V N) ((net N ω).dlg 3))
+      (fun ω => meanSquare (H N * D N) ((net N ω).dy 2)) (fun ω => meanSquare (H N * D N) ((net N ω).dy 3))
+      (3 * ((nd H D N : ℝ) ^ 2 * (p.ku N ^ 2 * rhoU A r H D KU N * (p.aU N ^ 2 + p.gU N ^ 2))))
+      (3 * ((nd H D N : ℝ) ^ 2 * (p.ku N ^ 2 * rhoU A r H D KU N * (p.aU N ^ 2 + p.gU N ^ 2)))) 0
+      (by positivity) (by positivity) le_rfl (fun ω => meanSquare_nonneg _ _) (R.iY N 2) (R.iY N 3)
+      (fun ω hω => by
+        have h := (pw N hN ω hω).2.2.2
+        linarith)
+    calc (q13 A r p V H D T net E KU).2.2.2.2 N
+        = ∫ ω, (E N).indicator (fun ω => meanSquare (V N) ((net N ω).dlg 3)) ω := rfl
+      _ ≤ _ := key
+      _ = _ := by
+        have e2 : (q12 p V H D T net E).2.2.2.1 N
+            = ∫ ω, (E N).indicator (fun ω => meanSquare (H N * D N) ((net N ω).dy 2)) ω := rfl
+        have e3 : (q12 p V H D T net E).2.2.2.2 N
+            = ∫ ω, (E N).indicator (fun ω => meanSquare (H N * D N) ((net N ω).dy 3)) ω := rfl
+        rw [e2, e3]; ring
 
 end Rand
 

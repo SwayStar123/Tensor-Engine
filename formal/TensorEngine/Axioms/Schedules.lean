@@ -22,20 +22,17 @@ namespace TensorEngine
 #print axioms sde_fixed_matching_scaling_holds
 #print axioms sde_horizon_response_identity_holds
 #print axioms sde_horizon_response_scaling_holds
-#print axioms anytime_rule_identity_holds
-#print axioms anytime_rule_scaling_holds
-#print axioms anytime_injected_noise_identity_holds
-#print axioms anytime_injected_noise_scaling_holds
+#print axioms sde_filtered_noise_identity_holds
+#print axioms sde_filtered_noise_scaling_holds
+#print axioms sde_step_rms_identity_holds
+#print axioms sde_step_rms_scaling_holds
+#print axioms sde_step_diffusion_identity_holds
+#print axioms sde_step_diffusion_scaling_holds
+#print axioms sde_filter_partial_sum_identity_holds
+#print axioms sde_filter_partial_sum_scaling_holds
 #print axioms gradient_noise_scale_identity_holds
 #print axioms gradient_noise_scale_scaling_holds
 #print axioms weight_decay_equilibrium_identity_holds
 #print axioms weight_decay_equilibrium_scaling_holds
-#print axioms momentum_walk_variance_identity_holds
-#print axioms momentum_walk_ema_covariance_identity_holds
-#print axioms polynomial_average_weights_identity_holds
-#print axioms polynomial_average_power_law_identity_holds
-#print axioms polynomial_average_power_law_scaling_holds
-#print axioms confinement_null_spread_identity_holds
-#print axioms sphere_walk_cosine_identity_holds
 
 end TensorEngine

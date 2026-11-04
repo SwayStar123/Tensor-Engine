@@ -13,13 +13,13 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 12, 13 | done; landing in 26 |
 | 14 | done (#37); landing in train 5 |
 | 15–17 | in progress |
-| 18 | in progress (remove the lr-free research; launched 2026-10-31) |
+| 18 | done (#58) |
 | 20 | test suite speed and memory; start now |
 | 21 | done; landing in 26 |
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
 | 23 | JUPITER pipeline submit-ready (dry run, requeue, robustness); start now |
 | 24 | done; landing in 26 |
-| 25 | close the open coefficient certificates (todo item 3); start now |
+| 25 | PR #48 open: 105 of 121 coefficients certified; W_q / W_k open |
 | 26 | integration train 4: #42, #39, #45, #35; start now |
 | 27 | frontend reach 2 (torch top-k MoE dispatch, width-dependent tables, T5 bias, Whisper Conv1d); start now |
 | 28 | no silent failures on the library path (lineage overlap, layout views, an audit); start now |
@@ -54,6 +54,14 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 57 | astra: long training, the width limit uniform in time (Codex Cloud) |
 | 58 | adjudicate and fix the Lean statement audit (27 must-fix) |
 | 59 | integration train 6, Lean TP: #51, #62–#69 |
+| 60 | moonshots lead (local): tasks 53–57 and the gpt-6-pro proofs, formalised with local sol |
+| 61 | done (train 7, #106) |
+| 62 | done (train 8, #109) |
+| 63 | done (train 9, #108) |
+| 64 | one `rank="auto"` rule for every rank-reading optimizer (P0.5 (e)); on `cl-gate1a1` |
+| 65 | generality audit: the overstated-or-silent batch, plus the hf_transfer version test |
+| 66 | test runtime part 2 (P0.12) |
+| 67 | integration train 10, release: #47 + #107, #49, #71 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -75,7 +83,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - completeness claims without coverage.
   An honest "open, here is why" in `docs/todo.md` beats a fake "done".
 - **Fully general.** Knowledge lives only in per-primitive and per-transform rules. Roles are derived from graph
-  structure, never from names. A growing set of hooks for one family is the warning sign.
+  structure, never from names. A growing set of hooks for one family is the warning sign. Derive what the engine can
+  derive: expected values in tests, gates and experiments come from the derivation, never hand-written cases.
 - **Engine first.** The engine's job ends at coefficients plus the assumptions they rest on. No tuning helpers, no
   per-group constant estimation, nothing fitted.
 - **No backwards compatibility.** There are no users. Update callers in the same change, and never keep shims or
@@ -123,12 +132,18 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - build every module you touch, plus all their transitive importers (`tools/lean_import_graph.py --changed <module>`);
   - build `lake build rulecheck`;
   - run `python tools/lean_imports.py --write` after moving declarations.
+  - `TwoStepCert` (formal/lakefile.toml) is a non-default library: the two-step certificate's checker and data and the
+    claim proved from it (≈ 1.1 CPU-h); `lake build TwoStepCert` builds it, the train via that claim's lean test.
+  - give a new claims area its one-line reason in `tools/formalization_map.py`, then regenerate `docs/formalization_map.md`
+    (`python -m tools.formalization_map --write`, after a full build and `lake build TwoStepCert`).
+    `test_formalization_map` fails otherwise.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
-- **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean"`) plus every touched or added test file in
-  full (slow tests included), at the final head; paste the real summary lines into the PR. The full suite
-  (`python -m pytest -n auto --dist loadfile`) runs once per integration train, at its final head; a task whose file
-  says to run it does too.
+- **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean" --replicas reduced`) plus every touched or
+  added test file in full (slow tests included, `--replicas reduced`), at the final head; paste the real summary lines,
+  with the header's `frontier replicas:` line, into the PR. The full suite (`python -m pytest -n auto --dist loadfile`,
+  default `--replicas full`) runs once per integration train, at its final head; a task whose file says to run it, or
+  that changes a frontier replica, does too.
   Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
   `tests/test_community_model_corpus.py` by design.
 - **Git.**

@@ -7,7 +7,7 @@
    `eφ`), so the piecewise master theorem `NonSmooth.netsorPW_master_pw` applies to the embedded program. Its no-atom
    hypothesis `KinksOK` is derived from a BLOCK-level one (`BlockKinksOK`: every step of every block expression has no
    atom at 0 when evaluated at the limit block moments and the limit block rows `blockPt`), by marginalisation of the
-   limit row map (`kink_lift_iff`) and the identity asmMap ∘ ptAt = blockPt (`asmMap_ptAt`).
+   limit row map (`NonSmooth.kink_lift`) and the identity asmMap ∘ ptAt = blockPt (`asmMap_ptAt`).
 
    Result (`block_master_pw`): for a piecewise test expression f of the K block rows whose kinks have no atom under the
    limit law, (1/m) Σ_j f(block j) → E f(blockZ) in probability, under rank stability of the embedded program (which
@@ -186,32 +186,6 @@ def BlockKinksOK (P : BlockPW S) (K : ℕ) : Prop :=
   (∀ k < K, ∀ b : Fin D, b.val < S.inD k → (P.E k b).NoKinkAtom (stdPi (K * (D * D))) (blockPt S K k)) ∧
     ∀ k ≤ K, (P.EΨ k).NoKinkAtom (stdPi (K * (D * D))) (blockPt S K k)
 
-/-- The no-atom condition at the stage-a limit point is the no-atom condition at the evaluation point on every
-    later stage (the limit row maps are marginals of each other). -/
-lemma kink_lift_iff {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {eφ' eψ' : (a : ℕ) → PExpr (a + a)}
-    (hφ : PWF eφ') {K a : ℕ} {ex : PExpr (a + a)} (hex : ex.WF) :
-    ∀ k (h : a ≤ k), (ex.NoKinkAtom (stdPi a) (limPt mat tr σ eφ' eψ' K a) ↔ ex.NoKinkAtom (stdPi k)
-      (ptAt mat tr σ eφ' (thetaStarG mat tr σ (pwFun eφ') (pwFun eψ') K k) a h)) := by
-  intro k h
-  induction k, h using Nat.le_induction with
-  | base =>
-      have e : ptAt mat tr σ eφ' (thetaStarG mat tr σ (pwFun eφ') (pwFun eψ') K a) a le_rfl
-          = limPt mat tr σ eφ' eψ' K a := by
-        funext ξ
-        simp [ptAt, limPt]
-      rw [e]
-  | succ k hak ih =>
-      have e : ptAt mat tr σ eφ' (thetaStarG mat tr σ (pwFun eφ') (pwFun eψ') K (k + 1)) a (hak.trans (Nat.le_succ k))
-          = ptAt mat tr σ eφ' (thetaStarG mat tr σ (pwFun eφ') (pwFun eψ') K k) a hak ∘ fun e => Fin.init e := by
-        funext e
-        rw [Function.comp_apply, ptAt_restP mat tr σ _ a hak e]
-        exact congrArg (fun θ => ptAt mat tr σ eφ' θ a hak (Fin.init e))
-          (show restP (thetaStarG mat tr σ (pwFun eφ') (pwFun eψ') K (k + 1))
-            = thetaStarG mat tr σ (pwFun eφ') (pwFun eψ') K k from restP_growP _ _)
-      rw [e]
-      exact ih.trans (PExpr.noKinkAtom_comp (Programs.measurable_init k) (Programs.stdPi_map_init k)
-        (measurable_ptAt mat tr σ hφ _ a hak) ex hex).symm
-
 lemma mul_DD_le_of_div {a : ℕ} : a / (D * D) * (D * D) ≤ a := Nat.div_mul_le_self a (D * D)
 
 /-- The coordinate-sum map of the evaluation point on the horizon stage is the limit block point. -/
@@ -248,7 +222,7 @@ lemma kinksOK_of_block (P : BlockPW S) {K : ℕ} (hKO : BlockKinksOK P K) :
   have hφ := pwf_eE P
   have hDD := Nat.mul_pos S.hD S.hD
   refine ⟨fun a ha => ?_, fun b hb => ?_⟩
-  · refine (kink_lift_iff (eMat S) (eTr S) (eσ S) hφ (hφ a) (K * (D * D)) ha.le).2 ?_
+  · refine (kink_lift (eMat S) (eTr S) (eσ S) hφ (hφ a) (K * (D * D)) ha.le).1 ?_
     have hk : a / (D * D) < K := by
       rw [Nat.div_lt_iff_lt_mul hDD]
       exact ha
@@ -261,7 +235,7 @@ lemma kinksOK_of_block (P : BlockPW S) {K : ℕ} (hKO : BlockKinksOK P K) :
       exact e _
     · rw [show eE P a = zeroE from if_neg hv]
       exact noKink_zeroE _ _
-  · refine (kink_lift_iff (eMat S) (eTr S) (eσ S) hφ (pwf_eEψ P b) (K * (D * D)) hb).2 ?_
+  · refine (kink_lift (eMat S) (eTr S) (eσ S) hφ (pwf_eEψ P b) (K * (D * D)) hb).1 ?_
     by_cases hv : b % (D * D) = 0
     · rw [show eEψ P b = psubst (P.EΨ (b / (D * D))) (coordE (asmMap (D := D) (b / (D * D)) b)) from if_pos hv]
       refine noKink_psubst _ _ _ (fun i => noKink_coordE _ _ _ i) _ ?_

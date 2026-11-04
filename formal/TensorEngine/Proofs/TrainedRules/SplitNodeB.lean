@@ -32,19 +32,19 @@ namespace TensorEngine.Rules.Trained.SplitNodeB
 open Exp Claims TensorEngine.Rules TensorEngine.Rules.Trained.Witness TensorEngine.Rules.Trained.SplitNode
 
 /-- The built part: the row of W0 times the multiplier. -/
-noncomputable def Bb : Fin 3 → ∀ N, Om N → Fin (nn N) → ℝ := fun _ N ω j => kf N * Zc N 0 j ω
+noncomputable def Bb : Fin 4 → ∀ N, Om N → Fin (nn N) → ℝ := fun _ N ω j => kf N * Zc N 0 j ω
 
 /-- The input change: the truncation to E of B + Ee. -/
-noncomputable def DXb : Fin 3 → ∀ N, Om N → Fin (nn N) → ℝ :=
+noncomputable def DXb : Fin 4 → ∀ N, Om N → Fin (nn N) → ℝ :=
   fun c N ω j => (Ev N).indicator (fun ω => Bb c N ω j + Ee c N ω j) ω
 
-theorem memLp_Bb (c : Fin 3) (N : ℝ) (j) : MemLp (fun ω : Om N => Bb c N ω j) 2 :=
+theorem memLp_Bb (c : Fin 4) (N : ℝ) (j) : MemLp (fun ω : Om N => Bb c N ω j) 2 :=
   (memLp_Zc N 0 j).const_mul (kf N)
 
-theorem memLp_DXb (c : Fin 3) (N : ℝ) (j) : MemLp (fun ω : Om N => DXb c N ω j) 2 :=
+theorem memLp_DXb (c : Fin 4) (N : ℝ) (j) : MemLp (fun ω : Om N => DXb c N ω j) 2 :=
   ((memLp_Bb c N j).add (memLp_Ec N j)).indicator (measurableSet_Ev N)
 
-theorem memLp_ind_Bb (c : Fin 3) (N : ℝ) (j) :
+theorem memLp_ind_Bb (c : Fin 4) (N : ℝ) (j) :
     MemLp (fun ω : Om N => (Ev N).indicator (fun ω => Bb c N ω j) ω) 2 :=
   (memLp_Bb c N j).indicator (measurableSet_Ev N)
 
@@ -77,13 +77,13 @@ theorem indep_row_fn (N : ℝ) (j : Fin (nn N)) (F : Om N → ℝ) (hF : Measura
   · intro a a' h
     exact h (Sum.inr (Sum.inr j)) (by simp)
 
-theorem measurable_ind_Bb (c : Fin 3) (N : ℝ) (j) :
+theorem measurable_ind_Bb (c : Fin 4) (N : ℝ) (j) :
     Measurable (fun ω : Om N => (Ev N).indicator (fun ω => Bb c N ω j) ω) := by
   refine Measurable.indicator ?_ (measurableSet_Ev N)
   simp only [Bb, Zc]
   fun_prop
 
-theorem dep_ind_Bb (c : Fin 3) (N : ℝ) (j) (a a' : Om N) (h : ∀ k, a (Sum.inl k) = a' (Sum.inl k)) :
+theorem dep_ind_Bb (c : Fin 4) (N : ℝ) (j) (a a' : Om N) (h : ∀ k, a (Sum.inl k) = a' (Sum.inl k)) :
     (Ev N).indicator (fun ω => Bb c N ω j) a = (Ev N).indicator (fun ω => Bb c N ω j) a' := by
   by_cases hm : a ∈ Ev N
   · rw [Set.indicator_of_mem hm, Set.indicator_of_mem ((Ev_iff N a a' h).1 hm)]
@@ -97,7 +97,7 @@ theorem dep_ind_one (N : ℝ) (a a' : Om N) (h : ∀ k, a (Sum.inl k) = a' (Sum.
   · rw [Set.indicator_of_notMem hm, Set.indicator_of_notMem (fun h2 => hm ((Ev_iff N a a' h).2 h2))]
 
 /-- The cross term vanishes: E[1_E B_j Ee_j] = 0 (Ee_j is independent of the row and has mean zero). -/
-theorem integral_cross (c : Fin 3) (N : ℝ) (j) :
+theorem integral_cross (c : Fin 4) (N : ℝ) (j) :
     ∫ ω : Om N, (Ev N).indicator (fun ω => Bb c N ω j) ω * Ec N ω j = 0 := by
   have hind := indep_row_fn N j _ (measurable_ind_Bb c N j) (dep_ind_Bb c N j)
   have h := hind.integral_mul_eq_mul_integral (memLp_ind_Bb c N j).aestronglyMeasurable
@@ -121,7 +121,7 @@ theorem integral_ind_sq (N : ℝ) (j) :
   rw [h2, mul_one, integral_indicator (measurableSet_Ev N)]
   simp [Measure.real]
 
-theorem sq_DXb (c : Fin 3) (N : ℝ) (ω : Om N) (j) :
+theorem sq_DXb (c : Fin 4) (N : ℝ) (ω : Om N) (j) :
     (DXb c N ω j) ^ 2 = ((Ev N).indicator (fun ω => Bb c N ω j) ω) ^ 2
       + 2 * ((Ev N).indicator (fun ω => Bb c N ω j) ω * Ec N ω j)
       + (Ev N).indicator (fun _ => (1 : ℝ)) ω * (Ec N ω j) ^ 2 := by
@@ -131,7 +131,7 @@ theorem sq_DXb (c : Fin 3) (N : ℝ) (ω : Om N) (j) :
   · simp [DXb, Set.indicator_of_notMem h]
 
 /-- Each coordinate of the truncated change carries at least P(E) of energy. -/
-theorem integral_DXb_sq (c : Fin 3) (N : ℝ) (j) : (volume (Ev N)).toReal ≤ ∫ ω : Om N, (DXb c N ω j) ^ 2 := by
+theorem integral_DXb_sq (c : Fin 4) (N : ℝ) (j) : (volume (Ev N)).toReal ≤ ∫ ω : Om N, (DXb c N ω j) ^ 2 := by
   have i1 : Integrable (fun ω : Om N => ((Ev N).indicator (fun ω => Bb c N ω j) ω) ^ 2) :=
     (memLp_ind_Bb c N j).integrable_sq
   have i2 : Integrable (fun ω : Om N => (Ev N).indicator (fun ω => Bb c N ω j) ω * Ec N ω j) :=
@@ -151,7 +151,7 @@ theorem integral_DXb_sq (c : Fin 3) (N : ℝ) (j) : (volume (Ev N)).toReal ≤ �
   have : 0 ≤ ∫ ω : Om N, ((Ev N).indicator (fun ω => Bb c N ω j) ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
   linarith
 
-theorem EQ_DXb_ge (c : Fin 3) (N : ℝ) : (1 : ℝ) / 2 ≤ EQ Om nn (DXb c) N := by
+theorem EQ_DXb_ge (c : Fin 4) (N : ℝ) : (1 : ℝ) / 2 ≤ EQ Om nn (DXb c) N := by
   rw [EQ_eq_sum nn (DXb c) N (memLp_DXb c N)]
   have hn : (0 : ℝ) < nn N := by simp [nn]; positivity
   rw [le_div_iff₀ hn]
@@ -160,9 +160,9 @@ theorem EQ_DXb_ge (c : Fin 3) (N : ℝ) : (1 : ℝ) / 2 ≤ EQ Om nn (DXb c) N :
   simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at hs
   linarith
 
-theorem msInt_DXb (c : Fin 3) : MsInt Om nn (DXb c) := msInt_of_memLp nn (DXb c) (memLp_DXb c)
+theorem msInt_DXb (c : Fin 4) : MsInt Om nn (DXb c) := msInt_of_memLp nn (DXb c) (memLp_DXb c)
 
-theorem msInt_init_DXb (c : Fin 3) : MsInt Om mm (linRV mm nn lay.kf lay.W0' (DXb c)) := by
+theorem msInt_init_DXb (c : Fin 4) : MsInt Om mm (linRV mm nn lay.kf lay.W0' (DXb c)) := by
   intro N
   have hmeas : Measurable fun ω : Om N => Ops.meanSquare (mm N)
       (Ops.linear (kf N) (fun i j => Zc N i j ω) (DXb c N ω)) := by
@@ -192,7 +192,7 @@ theorem actions_layb (μ gr : Exp) (gs : List Exp) : ActionsHyp lay A r Xc DXb �
   · rw [(EQ_lay_zero (DXb c) N).2]; simp
 
 /-- The built part is at most a share 2 N^-1 (= the model's width^(-1/2) squared, twice) of the change. -/
-theorem hshare_layb (c : Fin 3) : ∃ qs : ℝ → ℝ, Upper A r qs (wd (-1 / 2)) ∧ Nonneg qs ∧ ∀ N : ℝ, 1 ≤ N →
+theorem hshare_layb (c : Fin 4) : ∃ qs : ℝ → ℝ, Upper A r qs (wd (-1 / 2)) ∧ Nonneg qs ∧ ∀ N : ℝ, 1 ≤ N →
     EQ Om nn (fun N ω j => (Ev N).indicator (fun ω => Bb c N ω j) ω) N ≤ qs N * EQ Om nn (DXb c) N := by
   refine ⟨fun N => 2 * kf N ^ 2, ⟨2, fun N hN => ?_⟩, fun N _ => by positivity, fun N hN => ?_⟩
   · have h0 : (0 : ℝ) < N := by linarith
@@ -238,7 +238,7 @@ theorem hshare_layb (c : Fin 3) : ∃ qs : ℝ → ℝ, Upper A r qs (wd (-1 / 2
     have : 0 ≤ kf N ^ 2 := sq_nonneg _
     nlinarith
 
-theorem hrest_layb (c : Fin 3) : ∃ Ke : ℝ, 0 ≤ Ke ∧ ∀ N : ℝ, 1 ≤ N → EQ Om nn (Ee c) N ≤ Ke * EQ Om nn (DXb c) N := by
+theorem hrest_layb (c : Fin 4) : ∃ Ke : ℝ, 0 ≤ Ke ∧ ∀ N : ℝ, 1 ≤ N → EQ Om nn (Ee c) N ≤ Ke * EQ Om nn (DXb c) N := by
   refine ⟨2, by norm_num, fun N _ => ?_⟩
   have h1 : EQ Om nn (Ee c) N = 1 := integral_ms_Ec N
   rw [h1]

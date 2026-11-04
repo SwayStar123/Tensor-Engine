@@ -6,11 +6,12 @@
      (no rule failed before) and the sweep from it gives it back. A fixed point once reached stays
      (`iterFrom_fixed_stable`), and the iterates only grow (`iterFrom_grows`).
    * Monotone + bounded in a finite set ⇒ the iterates stabilise, with an explicit bound
-     (`iterFrom_reaches_fixed`): if every stream value of the iterates 1..B+2 lies in a finite set V of exponent
-     vectors no two of which have the same coordinates (e.g. canonical vectors over given axes with bounded
-     denominators in a box), then some iterate m ∈ [1, B+1] is a fixed point, where B = K (|V| + 1) and K, the number of
-     streams, is at most the number of stream ops (`keys_iter_one_length`). The potential is the number of members of
-     V below each stream's value, summed over the streams; every sweep that changes the streams raises it.
+     (`iterFrom_reaches_fixed`): if every stream value (prop and prop_grown) of the iterates 1..B+2 lies in a finite
+     set V of exponent vectors no two of which have the same coordinates (e.g. canonical vectors over given axes with
+     bounded denominators in a box), then some iterate m ∈ [1, B+1] is a fixed point, where B = 2 K (|V| + 1) and K, the
+     number of streams, is at most the number of stream ops (`keys_iter_one_length`). The potential is the number of
+     members of V below each stream's two values, summed over the streams; every sweep that changes the streams
+     raises it.
    * The number of sweeps is not bounded by the graph structure alone: SweepSlow.lean computes one graph structure
      (two embedding steps) needing 40 and 80 sweeps, converging to an O(1) stream change; with 20 sweeps the loop
      reports non-convergence there (`slowStream_sweeps_40_80`).
@@ -136,13 +137,34 @@ theorem evaluateStreams_fuel_mono : ∀ (F F' : Nat) (S : Streams) (k0 : Nat) (v
           have hF'' : F'' ≠ 0 := by omega
           simpa [evaluateStreams, hsw, hU, hF''] using ih F'' U (k0 + 1) vals S' k h' (by omega)
 
+/-- The lax evaluation of `ops` from `nIn` inputs, as `rulecheck`'s `sweep_builtin` runs it for the differential test
+    (which checks it equal to solve.evaluate's), converges to the values `vs` after `k` sweeps, at every cap ≥ k.
+    The trained theorems state their bounds on it. -/
+def EvaluatesTo (nIn : Nat) (ops : List GOp) (vs : List ChangeVal) : Prop :=
+  ∃ (S : Streams) (k : Nat), ∀ cap, k ≤ cap →
+    evaluateStreams false ops (inputVals nIn) cap [] 0 = some (vs, S, true, k)
+
+/-- The converged values are determined: two convergences agree at the larger of their caps. -/
+theorem EvaluatesTo.unique {nIn : Nat} {ops : List GOp} {vs vs' : List ChangeVal} (h : EvaluatesTo nIn ops vs)
+    (h' : EvaluatesTo nIn ops vs') : vs = vs' := by
+  obtain ⟨S, k, hk⟩ := h
+  obtain ⟨S', k', hk'⟩ := h'
+  have a := hk (max k k') (le_max_left _ _)
+  have b := hk' (max k k') (le_max_right _ _)
+  rw [a] at b
+  exact (Prod.mk.inj (Option.some.inj b)).1
+
+theorem evaluatesTo_of_run {nIn : Nat} {ops : List GOp} {vs : List ChangeVal} {S : Streams} {k : Nat}
+    (h : evaluateStreams false ops (inputVals nIn) k [] 0 = some (vs, S, true, k)) : EvaluatesTo nIn ops vs :=
+  ⟨S, k, fun cap hk => evaluateStreams_fuel_mono k cap [] 0 vs S k h hk⟩
+
 /-- **`evaluate`'s propagation is sound, for any cap** (`evaluate_sound` with the loop's cap `F` a parameter):
     run from the graph's `nIn` inputs, when the loop converges within `F` sweeps and every rule's checks hold, the
     values bound the real quantities given each op's claims. -/
 theorem evaluate_sound_cap {A : Finset String} {r : String → ℝ} (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     (ops : List GOp) (nIn F : Nat) (vals : List ChangeVal) (S : Streams) (k : Nat)
     (h : evaluateStreams true ops (inputVals nIn) F [] 0 = some (vals, S, true, k))
-    (hin : ∀ i, i < nIn → ChangeR A r (q i) (Exp.one, none, none, none))
+    (hin : ∀ i, i < nIn → ChangeR A r (q i) (Exp.one, none, none, none, none))
     (hnode : ∀ j (hj : j < ops.length), NodeHyp A r ops[j] (ops[j].inputs.map q) (q (nIn + j))) :
     (∀ i (hi : i < vals.length), ChangeR A r (q i) vals[i]) ∧ sweep true ops (inputVals nIn) S = some (vals, S) ∧
       k ≤ F := by
@@ -195,7 +217,7 @@ def keysOf (S : Streams) : List String := S.map (·.1)
 theorem any_key_iff (S : Streams) (k : String) : S.any (·.1 == k) = true ↔ k ∈ keysOf S := by
   simp [keysOf, List.any_eq_true]
 
-theorem keysOf_set (S : Streams) (k : String) (v : Option Exp) :
+theorem keysOf_set (S : Streams) (k : String) (v : StreamVal) :
     keysOf (S.set k v) = if k ∈ keysOf S then keysOf S else keysOf S ++ [k] := by
   unfold Streams.set
   by_cases h : S.any (·.1 == k) = true
@@ -209,7 +231,7 @@ theorem keysOf_set (S : Streams) (k : String) (v : Option Exp) :
   · rw [if_neg h, if_neg (fun hm => h ((any_key_iff S k).mpr hm))]
     simp [keysOf]
 
-theorem mem_keysOf_set {S : Streams} {k k' : String} {v : Option Exp} :
+theorem mem_keysOf_set {S : Streams} {k k' : String} {v : StreamVal} :
     k' ∈ keysOf (S.set k v) ↔ k' ∈ keysOf S ∨ k' = k := by
   rw [keysOf_set]
   split
@@ -221,7 +243,7 @@ theorem mem_keysOf_set {S : Streams} {k k' : String} {v : Option Exp} :
       · exact h
   · simp
 
-theorem nodup_keysOf_set {S : Streams} {k : String} {v : Option Exp} (h : (keysOf S).Nodup) :
+theorem nodup_keysOf_set {S : Streams} {k : String} {v : StreamVal} (h : (keysOf S).Nodup) :
     (keysOf (S.set k v)).Nodup := by
   rw [keysOf_set]
   split
@@ -256,7 +278,7 @@ theorem fold_keys (S : Streams) : ∀ (rest : List GOp) (e : List ChangeVal) (U 
       obtain ⟨e', U'⟩ := st
       simp only [hst, Option.bind_eq_bind, Option.bind_some] at h
       obtain ⟨h1, h2, h3, h4, h5⟩ := ih e' U' vals V h
-      obtain ⟨vs, f, tS, tL, tP, -, -, hcase⟩ := sweepOp_ok hst
+      obtain ⟨vs, f, tS, tL, tP, tG, -, -, hcase⟩ := sweepOp_ok hst
       -- one op: U' is U, or U with its stream set
       have hone : (∀ k, k ∈ keysOf U' ↔ k ∈ keysOf U ∨ o.stream = some k) ∧ ((keysOf U).Nodup → (keysOf U').Nodup) ∧
           ((∀ s, o.stream = some s → s ∈ keysOf U) → keysOf U' = keysOf U) := by
@@ -348,34 +370,43 @@ theorem streams_ext : ∀ (S S' : Streams), keysOf S = keysOf S' → (keysOf S).
 /-- No two members of V have the same coordinates (true for canonical vectors). -/
 def GetInj (V : Finset Exp) : Prop := ∀ v ∈ V, ∀ w ∈ V, (∀ a, get v a = get w a) → v = w
 
-/-- A stream's potential: 0 with no change; 1 + the number of members of V below its value. -/
-def pot (V : Finset Exp) : Option (Option Exp) → Nat
-  | some (some v) => 1 + (V.filter (fun w => w.le v = true)).card
-  | _ => 0
+/-- A channel value's potential: 0 with no change; 1 + the number of members of V below its value. -/
+def potO (V : Finset Exp) : Option Exp → Nat
+  | some v => 1 + (V.filter (fun w => w.le v = true)).card
+  | none => 0
+
+/-- A stream's potential: its two propagated channels' (0 for a stream not present). -/
+def pot (V : Finset Exp) : Option StreamVal → Nat
+  | some a => potO V a.1 + potO V a.2
+  | none => 0
 
 def Phi (V : Finset Exp) (K : List String) (S : Streams) : Nat := (K.map fun k => pot V (S.find k)).sum
 
-theorem pot_le_bound (V : Finset Exp) (a : Option (Option Exp)) : pot V a ≤ V.card + 1 := by
+theorem potO_le_bound (V : Finset Exp) (a : Option Exp) : potO V a ≤ V.card + 1 := by
   match a with
-  | some (some v) => simp only [pot]; have := Finset.card_filter_le V (fun w => w.le v = true); omega
-  | some none => simp [pot]
+  | some v => simp only [potO]; have := Finset.card_filter_le V (fun w => w.le v = true); omega
+  | none => simp [potO]
+
+theorem pot_le_bound (V : Finset Exp) (a : Option StreamVal) : pot V a ≤ 2 * (V.card + 1) := by
+  match a with
+  | some a => simp only [pot]; have := potO_le_bound V a.1; have := potO_le_bound V a.2; omega
   | none => simp [pot]
 
-theorem Phi_le (V : Finset Exp) (K : List String) (S : Streams) : Phi V K S ≤ K.length * (V.card + 1) := by
+theorem Phi_le (V : Finset Exp) (K : List String) (S : Streams) : Phi V K S ≤ K.length * (2 * (V.card + 1)) := by
   unfold Phi
-  have := List.sum_le_card_nsmul (K.map fun k => pot V (S.find k)) (V.card + 1)
+  have := List.sum_le_card_nsmul (K.map fun k => pot V (S.find k)) (2 * (V.card + 1))
     (fun x hx => by obtain ⟨k, -, rfl⟩ := List.mem_map.mp hx; exact pot_le_bound V _)
   simpa using this
 
 theorem le_trans_exp {u v w : Exp} (h1 : u.le v = true) (h2 : v.le w = true) : u.le w = true :=
   (le_true_iff u w).mpr fun x => le_trans ((le_true_iff u v).mp h1 x) ((le_true_iff v w).mp h2 x)
 
-theorem pot_mono (V : Finset Exp) {a b : Option Exp} (h : OLe a b) : pot V (some a) ≤ pot V (some b) := by
+theorem potO_mono (V : Finset Exp) {a b : Option Exp} (h : OLe a b) : potO V a ≤ potO V b := by
   match a, b, h with
-  | none, _, _ => simp [pot]
+  | none, _, _ => simp [potO]
   | some _, none, h => exact h.elim
   | some v, some v', h =>
-    simp only [pot]
+    simp only [potO]
     have : V.filter (fun w => w.le v = true) ⊆ V.filter (fun w => w.le v' = true) := by
       intro w hw
       simp only [Finset.mem_filter] at hw ⊢
@@ -383,14 +414,14 @@ theorem pot_mono (V : Finset Exp) {a b : Option Exp} (h : OLe a b) : pot V (some
     have := Finset.card_le_card this
     omega
 
-theorem pot_strict (V : Finset Exp) (hV : GetInj V) {a b : Option Exp} (h : OLe a b) (hne : a ≠ b)
-    (hav : ∀ v, a = some v → v ∈ V) (hbv : ∀ v, b = some v → v ∈ V) : pot V (some a) < pot V (some b) := by
+theorem potO_strict (V : Finset Exp) (hV : GetInj V) {a b : Option Exp} (h : OLe a b) (hne : a ≠ b)
+    (hav : ∀ v, a = some v → v ∈ V) (hbv : ∀ v, b = some v → v ∈ V) : potO V a < potO V b := by
   match a, b, h with
   | none, none, _ => exact absurd rfl hne
-  | none, some _, _ => simp [pot]
+  | none, some _, _ => simp [potO]
   | some _, none, h => exact h.elim
   | some v, some v', h =>
-    simp only [pot]
+    simp only [potO]
     have hvv' : v ≠ v' := fun he => hne (by rw [he])
     have hsub : V.filter (fun w => w.le v = true) ⊂ V.filter (fun w => w.le v' = true) := by
       refine Finset.ssubset_iff_subset_ne.mpr ⟨fun w hw => ?_, fun heq => ?_⟩
@@ -404,14 +435,34 @@ theorem pot_strict (V : Finset Exp) (hV : GetInj V) {a b : Option Exp} (h : OLe 
     have := Finset.card_lt_card hsub
     omega
 
+theorem pot_mono (V : Finset Exp) {a b : StreamVal} (h : SLe a b) : pot V (some a) ≤ pot V (some b) := by
+  simp only [pot]
+  have := potO_mono V h.1
+  have := potO_mono V h.2
+  omega
+
+theorem pot_strict (V : Finset Exp) (hV : GetInj V) {a b : StreamVal} (h : SLe a b) (hne : a ≠ b)
+    (hav : ∀ v, a.1 = some v ∨ a.2 = some v → v ∈ V) (hbv : ∀ v, b.1 = some v ∨ b.2 = some v → v ∈ V) :
+    pot V (some a) < pot V (some b) := by
+  simp only [pot]
+  have m1 := potO_mono V h.1
+  have m2 := potO_mono V h.2
+  by_cases h1 : a.1 = b.1
+  · have h2 : a.2 ≠ b.2 := fun e => hne (Prod.ext h1 e)
+    have := potO_strict V hV h.2 h2 (fun v hv => hav v (Or.inr hv)) (fun v hv => hbv v (Or.inr hv))
+    omega
+  · have := potO_strict V hV h.1 h1 (fun v hv => hav v (Or.inl hv)) (fun v hv => hbv v (Or.inl hv))
+    omega
+
 /-- **One sweep that changes the streams raises the potential**, the names being the same duplicate-free list K and
     the values (before and after) in V. -/
 theorem Phi_lt (V : Finset Exp) (hV : GetInj V) {K : List String} {S S' : Streams} (hK : keysOf S = K)
     (hK' : keysOf S' = K) (hnd : K.Nodup) (hg : Grows S S') (hne : S ≠ S')
-    (hvals : ∀ k v, S.find k = some (some v) → v ∈ V) (hvals' : ∀ k v, S'.find k = some (some v) → v ∈ V) :
+    (hvals : ∀ k a v, S.find k = some a → a.1 = some v ∨ a.2 = some v → v ∈ V)
+    (hvals' : ∀ k a v, S'.find k = some a → a.1 = some v ∨ a.2 = some v → v ∈ V) :
     Phi V K S < Phi V K S' := by
   unfold Phi
-  have hpresent : ∀ k ∈ K, ∃ a b, S.find k = some a ∧ S'.find k = some b ∧ OLe a b := by
+  have hpresent : ∀ k ∈ K, ∃ a b, S.find k = some a ∧ S'.find k = some b ∧ SLe a b := by
     intro k hk
     have h1 := find_ne_none_of_mem (S := S) (k := k) (by rw [hK]; exact hk)
     cases ha : S.find k with
@@ -432,8 +483,7 @@ theorem Phi_lt (V : Finset Exp) (hV : GetInj V) {K : List String} {S S' : Stream
       rw [ha, hb]
       by_contra hne'
       have hne'' : a ≠ b := fun h => hne' (by rw [h])
-      have := pot_strict V hV hab hne'' (fun v hv => hvals k v (by rw [ha, hv]))
-        (fun v hv => hvals' k v (by rw [hb, hv]))
+      have := pot_strict V hV hab hne'' (fun v hv => hvals k a v ha hv) (fun v hv => hvals' k b v hb hv)
       have h2 := hall k hk
       rw [ha, hb] at h2
       omega
@@ -486,13 +536,13 @@ theorem keys_iter_stable {T1 : Streams} (h1 : iterFrom strict ops env [] 1 = som
 
 /-- **Monotone + bounded ⇒ the stream loop stabilises, with an explicit bound.** If the sweeps from no streams run
     (no rule fails) up to iterate B + 2 and every stream value of iterates 1..B+2 lies in a finite set V of exponent
-    vectors no two of which have the same coordinates, where B ≥ K (|V| + 1) with K the number of streams (at most the
+    vectors no two of which have the same coordinates, where B ≥ 2 K (|V| + 1) with K the number of streams (at most the
     number of stream ops, `keys_iter_one_length`), then an iterate m with 1 ≤ m ≤ B + 1 is a fixed point of the sweep
     (so the loop converges within m + 1 sweeps, `evaluateStreams_converges_iff`, when m < its fuel). -/
 theorem iterFrom_reaches_fixed (V : Finset Exp) (hV : GetInj V) (T : Nat → Streams) (B : Nat)
     (hT : ∀ j, j ≤ B + 2 → iterFrom strict ops env [] j = some (T j))
-    (hvals : ∀ j, 1 ≤ j → j ≤ B + 2 → ∀ k v, (T j).find k = some (some v) → v ∈ V)
-    (hB : (keysOf (T 1)).length * (V.card + 1) ≤ B) :
+    (hvals : ∀ j, 1 ≤ j → j ≤ B + 2 → ∀ k a v, (T j).find k = some a → a.1 = some v ∨ a.2 = some v → v ∈ V)
+    (hB : (keysOf (T 1)).length * (2 * (V.card + 1)) ≤ B) :
     ∃ m, 1 ≤ m ∧ m ≤ B + 1 ∧ ∃ vals, sweep strict ops env (T m) = some (vals, T m) := by
   have h1 := hT 1 (by omega)
   obtain ⟨hnd, -, -⟩ := keys_iter_one h1

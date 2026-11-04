@@ -2,7 +2,7 @@
    from `tensor_engine/claims/stable_degree.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/StableDegree/`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.StableDegree
-import TensorEngine.Proofs.StableDegree.AdamFree
+import TensorEngine.Proofs.StableDegree.AdamAll
 
 open MeasureTheory ProbabilityTheory
 
@@ -33,9 +33,16 @@ theorem mlp_t_steps_degree_identity_holds : mlp_t_steps_degree_identity :=
 theorem adam_net_avg_degree_identity_holds : adam_net_avg_degree_identity :=
   fun c T hc _D sel hsel p => Programs.StableDeg.adam_net_avg_degree hc sel hsel p
 
-theorem adam_net_avg_degree_free_identity_holds : adam_net_avg_degree_free_identity :=
-  ⟨fun c T p => Programs.StableDeg.tailUI_initCols c T p,
-   fun c T hc _D sel hsel hk p => Programs.StableDeg.adam_net_avg_degree_free hc sel hsel hk p⟩
+theorem adam_init_gvars_tailui_identity_holds : adam_init_gvars_tailui_identity :=
+  fun c T p => Programs.StableDeg.tailUI_initCols c T p
+
+theorem adam_net_avg_all_degrees_identity_holds : adam_net_avg_all_degrees_identity := by
+  refine ⟨fun c T hc _D sel hsel hpiv p => Programs.StableDeg.adam_net_avg_all_degrees hc sel hsel hpiv p,
+    fun c T hc _D sel hsel hk p => Programs.StableDeg.adam_net_avg_all_degrees_no_pivot hc sel hsel hk p,
+    fun c T hc hη hinj hd hd2 hdl hb0 hb1 _D sel hsel p =>
+      Programs.StableDeg.adam_net_avg_all_degrees_class hc hη hinj hd hd2 hdl hb0 hb1 sel hsel p, ?_⟩
+  intro η β₁ β₂ e0 T hb2 hb2' he hη hb0 hb1 c _D sel hsel p
+  exact Programs.StableDeg.adam_tanh_all_degrees η β₁ β₂ e0 T hb2 hb2' he hη hb0 hb1 sel hsel p
 
 theorem adam_loss_scalar_bound_identity_holds : adam_loss_scalar_bound_identity :=
   fun c T t hc ht => Programs.StableDeg.adam_dl_eventual_bound hc ht

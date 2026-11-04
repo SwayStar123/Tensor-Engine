@@ -33,7 +33,7 @@ theorem mlp2_relu_muon_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
     (hop : Mlp2Hop M E) (hM : Mlp2TBase M A r) (hvan : ∀ N, ∀ ω, ω ∉ E N → Mlp2Vanish M N ω)
     (hMu : Mlp2Muon M A r) : ∀ i (hi : i < Mlp2.vals.length), ChangeR A r (M.q i) Mlp2.vals[i] := by
   obtain ⟨hg0, hgH, hg6, hp0, hpH, hp6⟩ := MlpMuon.side
-  have hDz0 : ∀ c N ω, ω ∉ E N → (noChange : Fin 3 → ∀ N, Ω N → Fin (d0 N) → ℝ) c N ω = 0 := fun _ _ _ _ => rfl
+  have hDz0 : ∀ c N ω, ω ∉ E N → (noChange : Fin 4 → ∀ N, Ω N → Fin (d0 N) → ℝ) c N ω = 0 := fun _ _ _ _ => rfl
   have hDz1 : ∀ c N ω, ω ∉ E N → M.dh1 c N ω = 0 := fun c N ω hω => mlp2_dh1_zero M (hvan N ω hω) c
   have hDz2 : ∀ c N ω, ω ∉ E N → M.dh2 c N ω = 0 := fun c N ω hω => mlp2_dh2_zero M (hvan N ω hω) c
   have hi0 : ∀ c, MsInt Ω d0 (noChange c) := fun c N => by simp [noChange, Ops.meanSquare_eq]
@@ -44,10 +44,11 @@ theorem mlp2_relu_muon_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
     (fun i hi => ?_) fun j hj => ?_).1
   · have hi0' : i = 0 := by omega
     subst hi0'
-    refine ⟨hM.hx, ?_, ?_, ?_⟩
+    refine ⟨hM.hx, ?_, ?_, ?_, ?_⟩
     · intro N _; show EQ Ω d0 (noChange 0) N = 0; rw [EQ_noChange]
     · intro N _; show EQ Ω d0 (noChange 1) N = 0; rw [EQ_noChange]
     · intro N _; show EQ Ω d0 (noChange 2) N = 0; rw [EQ_noChange]
+    · intro N _; show EQ Ω d0 (noChange 3) N = 0; rw [EQ_noChange]
   rw [MlpMuon.len] at hj
   match j, hj with
   | 0, _ =>

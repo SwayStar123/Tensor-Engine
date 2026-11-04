@@ -1,6 +1,7 @@
 /- NETSOR⊤+ instance: definitions of the program of one μP SGD step of an MLP with an n x n hidden matrix (the
    statements are in `MlpStep.lean`, which documents the program). -/
 import Mathlib.Analysis.Real.Sqrt
+import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.Programs.General.X.MDefs
 
 noncomputable section
@@ -9,6 +10,16 @@ namespace TensorEngine.Programs.GenX
 
 /-- A Lipschitz function ℝ → ℝ. -/
 def Lip (g : ℝ → ℝ) : Prop := ∃ L, 0 ≤ L ∧ ∀ x y, |g x - g y| ≤ L * |x - y|
+
+lemma lip_relu : Lip Ops.relu :=
+  ⟨1, zero_le_one, fun x y => by
+    simpa [Ops.relu_real] using abs_max_sub_max_le_abs x y 0⟩
+
+lemma lip_const_mul (r : ℝ) : Lip fun z => r * z :=
+  ⟨|r|, abs_nonneg r, fun x y => by rw [← mul_sub, abs_mul]⟩
+
+lemma lip_neg : Lip fun z : ℝ => -z :=
+  ⟨1, zero_le_one, fun x y => by rw [neg_sub_neg, abs_sub_comm, one_mul]⟩
 
 lemma Lip.continuous {g : ℝ → ℝ} (hg : Lip g) : Continuous g := by
   obtain ⟨L, hL0, hL⟩ := hg
@@ -19,6 +30,9 @@ lemma Lip.continuous {g : ℝ → ℝ} (hg : Lip g) : Continuous g := by
     _ < ε := by
         rw [mul_div_assoc', div_lt_iff₀ (by positivity)]
         nlinarith
+
+/-- The squared loss's derivative f − y is Lipschitz. -/
+lemma lip_sub (y : ℝ) : Lip fun f : ℝ => f - y := ⟨1, zero_le_one, fun x z => by simp⟩
 
 /-- A constant times a finite sum of Lipschitz functions is Lipschitz. -/
 lemma lip_const_mul_sum {ι : Type*} (S : Finset ι) (c : ℝ) {g : ι → ℝ → ℝ} (hg : ∀ i, Lip (g i)) :

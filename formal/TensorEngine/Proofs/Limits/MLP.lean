@@ -254,6 +254,28 @@ theorem kernel_nonneg (σ : ℝ) (φ : ℝ → ℝ) {q0 : ℝ} (hq0 : 0 ≤ q0) 
   | 0 => mul_nonneg (sq_nonneg _) hq0
   | _ + 1 => mul_nonneg (sq_nonneg _) (integral_nonneg fun _ => sq_nonneg _)
 
+/-- E φ(Z)² > 0 under N(0, v), v ≠ 0, for continuous φ not identically zero: the support of φ² is open and
+    nonempty, so it has positive Gaussian measure. -/
+lemma gaussAvg_sq_pos {φ : ℝ → ℝ} (hφc : Continuous φ) {C : ℝ} {p : ℕ} (hφ : ∀ y, |φ y| ≤ C * (1 + |y| ^ p))
+    (hy : ∃ y, φ y ≠ 0) {v : NNReal} (hv : v ≠ 0) : 0 < gaussAvg (fun z => φ z ^ 2) v := by
+  obtain ⟨y, hy⟩ := hy
+  have hopen : IsOpen (Function.support fun z => φ z ^ 2) :=
+    isOpen_ne_fun (hφc.pow 2) continuous_const
+  have hne : (Function.support fun z => φ z ^ 2).Nonempty := ⟨y, by simpa using hy⟩
+  have hvol : 0 < volume (Function.support fun z => φ z ^ 2) := hopen.measure_pos volume hne
+  have hpos : 0 < gaussianReal 0 v (Function.support fun z => φ z ^ 2) :=
+    pos_iff_ne_zero.2 fun h => hvol.ne' (gaussianReal_absolutelyContinuous' 0 hv h)
+  exact (integral_pos_iff_support_of_nonneg (fun _ => sq_nonneg _)
+    (integrable_of_growth (hφc.measurable.pow_const 2) (growth_sq hφ) v)).2 hpos
+
+/-- The kernel stays positive at every depth when σ ≠ 0, the input is nonzero and φ is not identically zero. -/
+theorem kernel_pos {σ : ℝ} {φ : ℝ → ℝ} (hφc : Continuous φ) {C : ℝ} {p : ℕ}
+    (hφ : ∀ y, |φ y| ≤ C * (1 + |y| ^ p)) (hy : ∃ y, φ y ≠ 0) {q0 : ℝ} (hσ : σ ≠ 0) (hq0 : 0 < q0) :
+    ∀ l, 0 < kernel σ φ q0 l
+  | 0 => mul_pos (by positivity) hq0
+  | l + 1 => mul_pos (by positivity)
+      (gaussAvg_sq_pos hφc hφ hy (Real.toNNReal_pos.2 (kernel_pos hφc hφ hy hσ hq0 l)).ne')
+
 /-- Induction hypothesis: the mean square of each layer's input converges in probability. -/
 theorem post_meanSquare_tendsto (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) {φ : ℝ → ℝ} (hφc : Continuous φ)
     {C : ℝ} {p : ℕ} (hφ : ∀ y, |φ y| ≤ C * (1 + |y| ^ p)) :

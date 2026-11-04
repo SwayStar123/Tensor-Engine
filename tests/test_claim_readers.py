@@ -23,7 +23,7 @@ def test_readers_are_functions_that_name_the_claim():
     found = readers()
     assert found[claims.LINEAR_INIT_FORWARD.name][0] == "primitives.linear.Linear.rule_set.forward"   # a rule set's
     assert "calculus.Identity.entry" in found[claims.SGD_MOMENTUM.name]       # a transform's rule
-    assert "rules.sum_gains" in found[claims.EQUICORRELATED_SUM.name]         # a shared helper
+    assert "rules.effective_sum_gains" in found[claims.EQUICORRELATED_SUM.name]    # a shared helper
     assert "calculus.Optimizer.weight_decay" in found[claims.WEIGHT_DECAY_EQUILIBRIUM.name]   # a descriptor's rule
 
 

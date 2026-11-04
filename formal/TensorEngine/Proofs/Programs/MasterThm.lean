@@ -6,7 +6,7 @@
    * `nonDegenerate_of_used_once`: the hypothesis is vacuous when no matrix is used twice. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Master
-import TensorEngine.Proofs.Programs.ResampleLaw
+import TensorEngine.Proofs.Programs.Rate.Param
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

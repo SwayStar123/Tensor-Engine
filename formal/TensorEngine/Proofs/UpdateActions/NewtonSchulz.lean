@@ -3,7 +3,7 @@
    band for an input given as U diag(s) Vᵀ; here no SVD is assumed: the Gram matrix XᵀX of the normalised input is
    diagonalised by the spectral theorem (Mathlib, symmetric matrices), one Newton-Schulz step maps a Gram matrix
    V diag(d) Vᵀ to V diag(φ(d)) Vᵀ with φ(t) = t (a + b t + c t²)² = p(√t)², and the orbit bound p^k(s) ≤ 1.21 on
-   [0, 1] (`Updates.nsPoly_iterate`) bounds every eigenvalue. -/
+   [0, 1] (`Updates.nsPoly_iterate_growth`) bounds every eigenvalue. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.UpdateActions.Core
@@ -124,19 +124,19 @@ noncomputable def phi (t : ℝ) : ℝ := t * (3.4445 + -4.7750 * t + 2.0315 * t 
 theorem phi_eq_sq (s : ℝ) : phi (s ^ 2) = (Updates.nsPoly s) ^ 2 := by
   unfold phi Updates.nsPoly; ring
 
+/-- φ^k on an eigenvalue is the square of the k-fold quintic on its root. -/
+lemma phi_iterate_eq_sq {d : ℝ} (h0 : 0 ≤ d) (k : ℕ) : phi^[k] d = (Updates.nsPoly^[k] (Real.sqrt d)) ^ 2 := by
+  induction k with
+  | zero => simp [Real.sq_sqrt h0]
+  | succ k ih => rw [Function.iterate_succ_apply', Function.iterate_succ_apply', ih, ← phi_eq_sq]
+
 theorem phi_iterate_le {d : ℝ} (h0 : 0 ≤ d) (h1 : d ≤ 1) (k : ℕ) : phi^[k] d ≤ (121 / 100) ^ 2 := by
   have hs0 : 0 ≤ Real.sqrt d := Real.sqrt_nonneg _
   have hs1 : Real.sqrt d ≤ 121 / 100 := by
     have : Real.sqrt d ≤ 1 := by rw [Real.sqrt_le_one]; exact h1
     linarith
-  have key : ∀ k : ℕ, phi^[k] d = (Updates.nsPoly^[k] (Real.sqrt d)) ^ 2 := by
-    intro k
-    induction k with
-    | zero => simp [Real.sq_sqrt h0]
-    | succ k ih =>
-      rw [Function.iterate_succ_apply', Function.iterate_succ_apply', ih, ← phi_eq_sq]
-  rw [key]
-  obtain ⟨hlo, hhi⟩ := Updates.nsPoly_iterate hs0 hs1 k
+  rw [phi_iterate_eq_sq h0]
+  obtain ⟨hlo, hhi⟩ := Updates.nsPoly_iterate_growth hs0 hs1 k
   have hnn : 0 ≤ Updates.nsPoly^[k] (Real.sqrt d) :=
     le_trans (le_min (by positivity) (by norm_num)) hlo
   exact pow_le_pow_left₀ hnn hhi 2

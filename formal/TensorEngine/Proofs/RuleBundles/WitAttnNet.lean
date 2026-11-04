@@ -63,24 +63,27 @@ theorem linOut_width (fx : ℝ → ℝ) (N : ℝ) (hN : 1 ≤ N) :
   rw [← mul_assoc, e, one_mul]
 
 theorem qP_static : atData.qP = st (EQ atΩ atT atData.P) := by
-  have : ∀ c : Fin 3, EQ atΩ atT (atData.DP c) = fun _ => 0 := fun c => EQ_zero atT
-  show (EQ atΩ atT atData.P, EQ atΩ atT (atData.DP 0), EQ atΩ atT (atData.DP 1), EQ atΩ atT (atData.DP 2)) = _
-  rw [this 0, this 1, this 2]; rfl
+  have : ∀ c : Fin 4, EQ atΩ atT (atData.DP c) = fun _ => 0 := fun c => EQ_zero atT
+  show (EQ atΩ atT atData.P, EQ atΩ atT (atData.DP 0), EQ atΩ atT (atData.DP 1), EQ atΩ atT (atData.DP 2),
+    EQ atΩ atT (atData.DP 3)) = _
+  rw [this 0, this 1, this 2, this 3]; rfl
 
 theorem qV_static : atData.qV = st (EQK atΩ atT atd atData.V) := by
-  have : ∀ c : Fin 3, EQK atΩ atT atd (atData.DV c) = fun _ => 0 := fun c => by
+  have : ∀ c : Fin 4, EQK atΩ atT atd (atData.DV c) = fun _ => 0 := fun c => by
     funext N; simp [EQK, atData, avgMs_zero]
   show (EQK atΩ atT atd atData.V, EQK atΩ atT atd (atData.DV 0), EQK atΩ atT atd (atData.DV 1),
-    EQK atΩ atT atd (atData.DV 2)) = _
-  rw [this 0, this 1, this 2]; rfl
+    EQK atΩ atT atd (atData.DV 2),
+    EQK atΩ atT atd (atData.DV 3)) = _
+  rw [this 0, this 1, this 2, this 3]; rfl
 
 theorem qZ_static : atData.qZ = st (EQ atΩ atd atData.out) := by
-  have : ∀ c : Fin 3, EQ atΩ atd (atData.chg c) = fun _ => 0 := fun c => by
+  have : ∀ c : Fin 4, EQ atΩ atd (atData.chg c) = fun _ => 0 := fun c => by
     have e : atData.chg c = fun _ _ _ => (0 : ℝ) := by
       funext N ω j; simp [AttendData.chg, atData]
     rw [e]; exact EQ_zero atd
-  show (EQ atΩ atd atData.out, EQ atΩ atd (atData.chg 0), EQ atΩ atd (atData.chg 1), EQ atΩ atd (atData.chg 2)) = _
-  rw [this 0, this 1, this 2]; rfl
+  show (EQ atΩ atd atData.out, EQ atΩ atd (atData.chg 0), EQ atΩ atd (atData.chg 1), EQ atΩ atd (atData.chg 2),
+    EQ atΩ atd (atData.chg 3)) = _
+  rw [this 0, this 1, this 2, this 3]; rfl
 
 /-- E avgMs V = 1 (Rademacher values). -/
 theorem EQK_atData (N : ℝ) : EQK atΩ atT atd atData.V N = 1 := by
@@ -158,8 +161,8 @@ theorem upper_one_fn : Upper anA anr (fun _ => (1 : ℝ)) one := ⟨1, fun N hN 
 /-- **Every hypothesis of `attn_plain_adam_bounds_derived` holds for the witness, so its conclusion does.** -/
 theorem attn_witness_bounds :
     ∀ i (hi : i < Attn.vals.length), ChangeR anA anr (aq i) Attn.vals[i] := by
-  have hx : ChangeR anA anr (aq 0) (one, none, none, none) :=
-    ⟨⟨1, fun N hN => by simp [aq, st, af0]⟩, fun N hN => rfl, fun N hN => rfl, fun N hN => rfl⟩
+  have hx : ChangeR anA anr (aq 0) (one, none, none, none, none) :=
+    ⟨⟨1, fun N hN => by simp [aq, st, af0]⟩, fun N hN => rfl, fun N hN => rfl, fun N hN => rfl, fun N hN => rfl⟩
   have hxl : Lower anA anr (aq 0).1 one := ⟨1, one_pos, fun N hN => by simp [aq, st, af0]⟩
   have hembed : LinearInitClaims anA anr (aq 0) (aq 1) one one one one one one [one] :=
     linearInit_static one one one one one one [one] af0 af1 (fun _ _ => zero_le_one) (fun N _ => rfl)
@@ -213,8 +216,8 @@ theorem attn_witness_bounds :
   have hunembed : LinearInitClaims anA anr (aq 12) (aq 13) (Attn.width (-1)) (Attn.width (-1)) (Attn.width (-1)) one
       (Attn.width 1) (Attn.width 1) [Attn.width 1] :=
     linearInit_static _ _ _ _ _ _ _ af12 af13 (fun _ _ => zero_le_one) (fun N _ => rfl)
-  exact attn_plain_adam_bounds_derived anr_nonneg aq hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs
+  exact (attn_plain_adam_bounds_derived anr_nonneg aq hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs
     (atWitnessG anA anr (by simpa using val_as 1)) aq7_tied aq5_tied aq8_tied hmerge hW_o hres hres_low hln_f
-    hunembed
+    hunembed).2
 
 end TensorEngine.Rules.Bundles

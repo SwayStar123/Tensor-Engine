@@ -9,8 +9,8 @@ import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 import TensorEngine.Proofs.RuleCheck.LinkNormBasic
-import TensorEngine.Proofs.RuleCheck.LinkNormClaims
 import TensorEngine.Proofs.RuleCheck.NormLip
+import TensorEngine.Proofs.TrainedDeep.Basic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -28,7 +28,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
 /-- The three readings of the RMS norm's change (relative, saturated, the change itself with the gain's step), the
     content of `deltaHyp_normRms_of_lip`. -/
 theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N) (X : ∀ N, Ω N → Fin (n N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c))
+    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c))
     (hrel : ∀ c, MsInt Ω n (normRel n eps gv X DX c)) (hxlow : ∀ N ω, xlow N ≤ Ops.meanSquare (n N) (X N ω))
     (hxpos : ∀ N : ℝ, 1 ≤ N → 0 < xlow N) (Cx : ℝ) (hconc : ∀ N : ℝ, 1 ≤ N → EQ Ω n X N ≤ Cx * xlow N) :
     (∀ c (N : ℝ), 1 ≤ N → 2 * EQ Ω n (normRel n eps gv X DX c) N * EQ Ω n X N
@@ -74,8 +74,8 @@ theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps
   · -- saturated reading: ms(rel) ≤ 2 (g² + g²)
     have hpt : ∀ ω, Ops.meanSquare (n N) (normRel n eps gv X DX c N ω) ≤ 4 * gv N ^ 2 := by
       intro ω
-      have h1 := ms_rmsnorm_le_one (n N) (eps N) (heps N) (fun j => X N ω j + DX c N ω j)
-      have h2 := ms_rmsnorm_le_one (n N) (eps N) (heps N) (X N ω)
+      have h1 := TrainedDeep.ms_rmsnorm_le (n N) (eps N) (heps N) (fun j => X N ω j + DX c N ω j)
+      have h2 := TrainedDeep.ms_rmsnorm_le (n N) (eps N) (heps N) (X N ω)
       have hsub : ∀ a b : Fin (n N) → ℝ, Ops.meanSquare (n N) (fun i => a i - b i)
           ≤ 2 * (Ops.meanSquare (n N) a + Ops.meanSquare (n N) b) := by
         intro a b
@@ -100,7 +100,7 @@ theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps
       rw [e]
       have h := add_bound_identity_holds.2.2 (n N) (normRel n eps gv X DX c N ω)
         (fun i => Ops.rmsnorm (eps N) (fun j => X N ω j + DX c N ω j) i * gstep dg c N)
-      have h1 := ms_rmsnorm_le_one (n N) (eps N) (heps N) (fun j => X N ω j + DX c N ω j)
+      have h1 := TrainedDeep.ms_rmsnorm_le (n N) (eps N) (heps N) (fun j => X N ω j + DX c N ω j)
       have h2 : Ops.meanSquare (n N) (fun i => Ops.rmsnorm (eps N) (fun j => X N ω j + DX c N ω j) i * gstep dg c N)
           ≤ muQ (fun N => dg N ^ 2) c N := by
         rw [ms_mul_const]
@@ -108,6 +108,7 @@ theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps
         | 0 => simp only [gstep, muQ]; nlinarith [sq_nonneg (dg N)]
         | 1 => simp [gstep, muQ]
         | 2 => simp [gstep, muQ]
+        | 3 => simp [gstep, muQ]
       linarith
     have hint : Integrable (fun ω => 2 * (Ops.meanSquare (n N) (normRel n eps gv X DX c N ω)
         + muQ (fun N => dg N ^ 2) c N)) := ((hrel c N).add (integrable_const _)).const_mul 2
@@ -118,6 +119,7 @@ theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps
       | 0 => rfl
       | 1 => simp [muQ]
       | 2 => simp [muQ]
+      | 3 => simp [muQ]
     rw [hmuQ]
     unfold EQ
     simp only [integral_const, smul_eq_mul, probReal_univ, one_mul] at this
@@ -130,7 +132,7 @@ theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps
 theorem deltaHyp_normRms_of_lip {op : OpInfo} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") {σ μ xe : Exp}
     {gr : Option Exp} {ctx : Ctx} (hxe : ctx.exact = some xe) {rest : List ChangeQ} (n : ℝ → ℕ)
     (eps gv dg xlow : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N) (X : ∀ N, Ω N → Fin (n N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) (hrel : ∀ c, MsInt Ω n (normRel n eps gv X DX c))
+    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) (hrel : ∀ c, MsInt Ω n (normRel n eps gv X DX c))
     (hx : Lower A r (EQ Ω n X) xe) (hxlow : ∀ N ω, xlow N ≤ Ops.meanSquare (n N) (X N ω))
     (hxpos : ∀ N : ℝ, 1 ≤ N → 0 < xlow N) (Cx : ℝ) (hconc : ∀ N : ℝ, 1 ≤ N → EQ Ω n X N ≤ Cx * xlow N)
     (hg : Upper A r (fun N => gv N ^ 2) σ) (hmu : Upper A r (fun N => dg N ^ 2) μ) :

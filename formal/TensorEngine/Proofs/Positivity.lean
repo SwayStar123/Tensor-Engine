@@ -15,8 +15,11 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Positivity
 import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Positivity.Attention
+import TensorEngine.Proofs.Positivity.Conditioning
 import TensorEngine.Proofs.Positivity.Elementwise
+import TensorEngine.Proofs.Positivity.NonCancel
 import TensorEngine.Proofs.Positivity.Norm
+import TensorEngine.Proofs.Positivity.NormalizedResidual
 
 open MeasureTheory ProbabilityTheory
 
@@ -52,27 +55,7 @@ theorem noncancel_sum_identity_holds : noncancel_sum_identity := by
 
 theorem centred_sum_noncancel_identity_holds : centred_sum_noncancel_identity := by
   intro Ω _ _ A B hA hB hcross hsymm
-  constructor
-  · simp only [biasAdd]
-    rw [Positivity.integral_add_sq A B hA hB, hcross]
-    ring
-  · simp only [biasAdd]
-    have hab : Integrable (fun ω => |A ω + B ω|) :=
-      (hA.add hB).integrable (by norm_num) |>.norm
-    have hdiff : Integrable (fun ω => |A ω - B ω|) :=
-      (hA.sub hB).integrable (by norm_num) |>.norm
-    have hpoint : ∀ ω, 2 * |A ω| ≤ |A ω + B ω| + |A ω - B ω| := by
-      intro ω
-      calc
-        2 * |A ω| = |(A ω + B ω) + (A ω - B ω)| := by
-          rw [show (A ω + B ω) + (A ω - B ω) = 2 * A ω by ring, abs_mul]
-          norm_num
-        _ ≤ _ := abs_add_le _ _
-    have hint := integral_mono ((hA.integrable (by norm_num)).norm.const_mul 2) (hab.add hdiff) hpoint
-    rw [integral_const_mul] at hint
-    change 2 * ∫ ω, |A ω| ≤ ∫ ω, |A ω + B ω| + |A ω - B ω| at hint
-    rw [integral_add hab hdiff, hsymm] at hint
-    linarith
+  simpa only [biasAdd] using Positivity.centred_sum A B hA hB hcross hsymm
 
 /-- Constant `A = a` and nonzero Rademacher `B = ±b` on the uniform two-point
 probability space satisfy exactly the claim's hypotheses and conclusions. -/
@@ -99,6 +82,85 @@ theorem centred_sum_noncancel_rademacher (a b : ℝ) (hb : b ≠ 0) :
     norm_num at h ⊢
     rw [show a + -b = a - b by ring]
     linarith
+
+theorem fresh_weight_conditioning_identity_holds : fresh_weight_conditioning_identity := by
+  intro Ω _ μ _ m n A k c g hA hF P B
+  have hB : MemLp B 2 P := Positivity.fresh_memLp μ k c g hF
+  have hA' : MemLp (fun z : Ω × (Fin m → Fin n → ℝ) => A z.1) 2 P := hA.comp_fst _
+  obtain ⟨hcross, hsymm⟩ := Positivity.fresh_centred μ A k c g
+  -- `centred_sum_noncancel` is stated on `volume`: make P the volume of the product space
+  let _ : MeasureSpace (Ω × (Fin m → Fin n → ℝ)) := ⟨P⟩
+  have : IsProbabilityMeasure (volume : Measure (Ω × (Fin m → Fin n → ℝ))) := inferInstanceAs (IsProbabilityMeasure P)
+  obtain ⟨hsq, habs⟩ := centred_sum_noncancel_identity_holds (fun z => A z.1) B hA' hB hcross hsymm
+  have hfst : ∀ f : Ω → ℝ, ∫ z, f z.1 ∂P = ∫ ω, f ω ∂μ := fun f => by
+    simp [P, integral_fun_fst]
+  refine ⟨hB, hcross, hsymm, Positivity.fresh_sq μ k c g hF, ?_, ?_⟩
+  · rw [← hfst fun ω => (A ω) ^ 2]
+    exact hsq
+  · rw [← hfst fun ω => |A ω|]
+    exact habs
+
+/-- Non-vacuity: on the uniform two-point space with A = g = ±1 (nonconstant) and k = c = 1, the fresh
+contribution has E B² = 1 and the sum E(A + B)² = 2 = E A² + E B². -/
+theorem fresh_weight_conditioning_witness :
+    let μ : Measure (Fin 2) := (2 : ENNReal)⁻¹ • Measure.count
+    let A : Fin 2 → ℝ := fun i => if i = 0 then 1 else -1
+    let B := fun z : Fin 2 × (Fin 1 → Fin 1 → ℝ) => Ops.dot 1 (fun _ => 1) (Ops.linearT 1 z.2 (fun _ => A z.1))
+    A 0 ≠ A 1 ∧ (∫ z, (B z) ^ 2 ∂(μ.prod (Limits.weightLaw 1 1))) = 1 ∧
+      (∫ z, (Ops.biasAdd (A z.1) (B z)) ^ 2 ∂(μ.prod (Limits.weightLaw 1 1))) = 2 := by
+  intro μ A B
+  have : IsProbabilityMeasure μ := by
+    constructor
+    simp [μ, Measure.smul_apply, Measure.count_apply_finite]
+    exact ENNReal.inv_mul_cancel (by norm_num) (by norm_num)
+  have hbdd : ∀ f : Fin 2 → ℝ, MemLp f 2 μ := fun f =>
+    MemLp.of_bound (Measurable.of_discrete).aestronglyMeasurable (∑ i, |f i|)
+      (Filter.Eventually.of_forall fun i => by
+        simpa [Real.norm_eq_abs] using Finset.single_le_sum (f := fun i => |f i|)
+          (fun _ _ => abs_nonneg _) (Finset.mem_univ i))
+  have h := fresh_weight_conditioning_identity_holds μ 1 1 A (fun _ => 1) (fun _ _ => 1) (fun ω _ => A ω)
+    (hbdd A) fun _ _ => hbdd _
+  obtain ⟨-, -, -, hsq, hsum, -⟩ := h
+  have hA2 : ∫ ω, (A ω) ^ 2 ∂μ = 1 := by
+    simp [μ, A]
+  have hB2 := hsq.trans (by simpa using hA2 : _ = (1 : ℝ))
+  refine ⟨by norm_num [A], hB2, ?_⟩
+  rw [hsum, hA2, hB2]
+  norm_num
+
+theorem fresh_weight_conditioning_sum_identity_holds : fresh_weight_conditioning_sum_identity := by
+  intro Ω _ μ _ K m n A k c g hA hF P B
+  simp only [biasAdd, sumFin_eq_sum]
+  exact Positivity.fresh_sum μ m n A k c g hA hF
+
+/-- Non-vacuity: two fresh parts on the uniform two-point space, A = g_1 = g_2 = ±1 (nonconstant), k = c = 1: each
+part has E B_i² = 1 and E(A + B_1 + B_2)² = 3 = E A² + E B_1² + E B_2². -/
+theorem fresh_weight_conditioning_sum_witness :
+    let μ : Measure (Fin 2) := (2 : ENNReal)⁻¹ • Measure.count
+    let A : Fin 2 → ℝ := fun i => if i = 0 then 1 else -1
+    let P := μ.prod (Measure.pi fun _ : Fin 2 => Limits.weightLaw 1 1)
+    let B := fun (i : Fin 2) (z : Fin 2 × (Fin 2 → Fin 1 → Fin 1 → ℝ)) =>
+      Ops.dot 1 (fun _ => 1) (Ops.linearT 1 (z.2 i) (fun _ => A z.1))
+    A 0 ≠ A 1 ∧ (∀ i, (∫ z, (B i z) ^ 2 ∂P) = 1) ∧
+      (∫ z, (Ops.biasAdd (A z.1) (Ops.sumFin 2 fun i => B i z)) ^ 2 ∂P) = 3 := by
+  intro μ A P B
+  have : IsProbabilityMeasure μ := by
+    constructor
+    simp [μ, Measure.smul_apply, Measure.count_apply_finite]
+    exact ENNReal.inv_mul_cancel (by norm_num) (by norm_num)
+  have hbdd : ∀ f : Fin 2 → ℝ, MemLp f 2 μ := fun f =>
+    MemLp.of_bound (Measurable.of_discrete).aestronglyMeasurable (∑ i, |f i|)
+      (Filter.Eventually.of_forall fun i => by
+        simpa [Real.norm_eq_abs] using Finset.single_le_sum (f := fun i => |f i|)
+          (fun _ _ => abs_nonneg _) (Finset.mem_univ i))
+  obtain ⟨hsq, hsum, -⟩ := fresh_weight_conditioning_sum_identity_holds μ 2 (fun _ => 1) (fun _ => 1) A
+    (fun _ _ => 1) (fun _ _ _ => 1) (fun _ ω _ => A ω) (hbdd A) fun _ _ _ => hbdd _
+  have hA2 : ∫ ω, (A ω) ^ 2 ∂μ = 1 := by
+    simp [μ, A]
+  have hB2 : ∀ i, (∫ z, (B i z) ^ 2 ∂P) = 1 := fun i => (hsq i).trans (by simpa using hA2)
+  refine ⟨by norm_num [A], hB2, ?_⟩
+  rw [hsum, hA2, Fin.sum_univ_two, hB2, hB2]
+  norm_num
 
 theorem noncancel_strict_dominance_identity_holds : noncancel_strict_dominance_identity := by
   intro Ω _ _
@@ -344,5 +406,60 @@ theorem mul_lower_glu_gaussian {Ω' : Type*} [MeasureSpace Ω'] [IsProbabilityMe
     hI G1.2.1 G2.2.1 (fun j => by rw [Real.sq_sqrt v1.coe_nonneg]; exact G1.2.2.1 j)
     (fun j => by rw [Real.sq_sqrt v2.coe_nonneg]; exact G2.2.2.1 j) hu
   exact key.2
+
+
+/-! ### Normalised residual (nGPT): depth-uniform lower bound -/
+
+theorem normalized_residual_forward_lower_identity_holds : normalized_residual_forward_lower_identity := by
+  intro n eps a factor s x b heps ha ha1 hb hcross hrec hx0 l
+  induction l with
+  | zero => exact hx0
+  | succ l ih =>
+    rw [hrec l]
+    exact Positivity.normResidual_step eps a factor (s l) (x l) (b l) heps ha ha1 ih (hb l) (hcross l)
+
+theorem normalized_residual_forward_lower_scaling_holds : normalized_residual_forward_lower_scaling := by
+  intro N a _
+  simp
+
+/-- What the engine's structural reading (`attainment` flip sources) gives: a measure-preserving flip of the init law
+(a per-layer weight's sign) that negates the integrable product x_i b_i has E[x_i b_i] = 0. The step from this
+expectation to the claim's coordinate average (its width limit) is the stated reading, not proved here. -/
+theorem normalized_residual_forward_lower_flip {Ω : Type*} [MeasureSpace Ω] {n : ℕ} (X B : Ω → Fin n → ℝ)
+    (σ : Ω ≃ᵐ Ω) (hσ : MeasurePreserving σ volume volume) (i : Fin n)
+    (_hint : Integrable (fun ω => X ω i * B ω i))
+    (hflip : ∀ ω, X (σ ω) i * B (σ ω) i = -(X ω i * B ω i)) : ∫ ω, X ω i * B ω i = 0 := by
+  have h := hσ.integral_comp' (fun ω => X ω i * B ω i)
+  simp only [hflip, integral_neg] at h
+  linarith
+
+/-- A quarter-turn of the plane: orthogonal to its argument, with the same mean square. -/
+def quarterTurn (v : Fin 2 → ℝ) : Fin 2 → ℝ := ![-(v 1), v 0]
+
+/-- The stack x_(l+1) = normResidual(x_l, quarterTurn x_l) from x_0 = (1, 1), with any steps. -/
+noncomputable def rotationStack (eps factor : ℝ) (s : ℕ → ℝ) : ℕ → Fin 2 → ℝ
+  | 0 => fun _ => 1
+  | l + 1 => normResidual eps factor (fun _ => s l) (rotationStack eps factor s l)
+      (quarterTurn (rotationStack eps factor s l))
+
+/-- Nondegenerate witness: every layer's branch is exactly orthogonal to the stream and has its mean square, the steps
+are arbitrary, and the stream keeps ms ≥ 1/2 at every depth (eps ≤ 1/8). -/
+theorem normalized_residual_forward_lower_rotation (eps factor : ℝ) (s : ℕ → ℝ) (heps : 0 ≤ eps)
+    (heps8 : eps ≤ 1 / 8) (l : ℕ) :
+    (∑ i, rotationStack eps factor s l i * quarterTurn (rotationStack eps factor s l) i) = 0 ∧
+      meanSquare 2 (quarterTurn (rotationStack eps factor s l)) = meanSquare 2 (rotationStack eps factor s l) ∧
+      1 / 2 ≤ meanSquare 2 (rotationStack eps factor s l) := by
+  have hcross : ∀ v : Fin 2 → ℝ, ∑ i, v i * quarterTurn v i = 0 := fun v => by
+    simp [quarterTurn, Fin.sum_univ_two]; ring
+  have hms : ∀ v : Fin 2 → ℝ, meanSquare 2 (quarterTurn v) = meanSquare 2 v := fun v => by
+    simp [meanSquare_eq, quarterTurn, Fin.sum_univ_two]; ring
+  refine ⟨hcross _, hms _, ?_⟩
+  induction l with
+  | zero => norm_num [rotationStack, meanSquare_eq]
+  | succ l ih =>
+    refine Positivity.normResidual_step eps (1 / 2) factor (s l) _ _ heps (by norm_num) (by linarith) ih
+      ((hms _).symm ▸ ih) ?_
+    rw [hcross, zero_div, abs_zero, mul_zero]
+    norm_num
 
 end TensorEngine

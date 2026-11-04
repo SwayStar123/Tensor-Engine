@@ -135,14 +135,20 @@ def test_normalized_stream_transport_is_structural_and_parameter_visible():
     assert all(assumption not in rule.assumes for rule in parameterize(plain, ADAM).values())
 
 
-def _additive_branch_graph():
+def _additive_branch_graph(per_block: bool = True):
+    """A residual adding A z + B z, z an input: built inside the block (after the stream starts) each block has its
+    own A and B; built before the stream (``per_block=False``) it is one tensor every block adds (`roles.blocks`)."""
     graph = Graph()
     model = graph.dim("model")
     output = graph.dim("output")
     z = graph.input("z", model, encoding="dense")
-    branch = graph.add(graph.linear(z, model, "A"), graph.linear(z, model, "B"), "branch")
+
+    def branch():
+        return graph.add(graph.linear(z, model, "A"), graph.linear(z, model, "B"), "branch")
+
+    shared = None if per_block else branch()
     stream = graph.stream(graph.input("x", model, encoding="dense"), "stream", depth=Mono.of(depth=1))
-    stream = graph.residual(stream, branch, "res", scale=HALF)
+    stream = graph.residual(stream, branch() if per_block else shared, "res", scale=HALF)
     graph.loss(graph.linear(graph.norm(stream, "norm", gain=False), output, "readout"))
     return graph
 
@@ -161,13 +167,20 @@ def test_imposed_scale_rejects_dominating_additive_alternative():
         derive_for(_additive_branch_graph(), ADAM, init={"A": Mono.of(depth=1)})
 
 
+def test_imposed_scale_rejects_one_write_added_by_every_block():
+    """The same branch computed once and added by all L blocks sums coherently (L, not sqrt L), so the imposed
+    L^-1/2 cannot keep it within the stream whichever of A, B is subdominant."""
+    with pytest.raises(DerivationError, match="residual op 'res'.*imposed scale cannot be honoured"):
+        derive_for(_additive_branch_graph(per_block=False), ADAM, init={"A": Mono.of(depth=-1)})
+
+
 def test_imposed_scale_propagates_piecewise_forward_alternatives():
     graph = Graph()
     model = graph.dim("model", width=1)
     output = graph.dim("output")
     z = graph.input("z", model, encoding="dense")
-    branch = graph.add(graph.linear(z, model, "A"), graph.linear(z, model, "B"), "branch")
     stream = graph.stream(graph.input("x", model, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    branch = graph.add(graph.linear(z, model, "A"), graph.linear(z, model, "B"), "branch")    # per block
     stream = graph.residual(stream, branch, "res", scale=HALF)
     graph.loss(graph.linear(graph.norm(stream, "norm", gain=False), output, "readout"))
     derivation = derive_for(
@@ -197,13 +210,13 @@ def test_imposed_scale_derives_balanced_sum_of_64_writers():
     model = graph.dim("model")
     output = graph.dim("output")
     z = graph.input("z", model, encoding="dense")
-    branches = [graph.linear(z, model, f"W_{index}") for index in range(64)]
+    stream = graph.stream(graph.input("x", model, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    branches = [graph.linear(z, model, f"W_{index}") for index in range(64)]     # per block
     level = 0
     while len(branches) > 1:
         branches = [graph.add(branches[index], branches[index + 1], f"sum_{level}_{index // 2}")
                     for index in range(0, len(branches), 2)]
         level += 1
-    stream = graph.stream(graph.input("x", model, encoding="dense"), "stream", depth=Mono.of(depth=1))
     stream = graph.residual(stream, branches[0], "res", scale=HALF)
     graph.loss(graph.linear(graph.norm(stream, "norm", gain=False), output, "readout"))
 

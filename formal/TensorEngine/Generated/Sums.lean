@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- For K terms m + xi_j with xi_j pairwise uncorrelated (E[xi_i xi_j] = 0 for i != j), mean zero, second moment s^2, in L^2: E[(sum_j (m + xi_j))^2] = K^2 m^2 + K s^2 (the sum as executed: `Ops.sumFin`). Only these first and second moments are used: independence is not needed (the independent case is the corollary `sum_of_mean_plus_noise_independent`). In exponents (K = N^k, m = N^mean, s = N^noise) the sum's scale is max(k + mean, k/2 + noise).
     Used by: rules.init_gain (a sum of independent random terms: CLT); same reading as `equicorrelated_sum`.
-    Read by (generated): rules.init_gain, tp.claim_bridge.sum_power. -/
+    Read by (generated): primitives.depth_read.DepthRead.rule_set.forward, rules.init_gain, tp.claim_bridge.sum_power. -/
 def sum_of_mean_plus_noise_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ),
@@ -26,8 +26,8 @@ def sum_of_mean_plus_noise_scaling : Prop :=
       = (N ^ ((1 : ℝ) * k + (1 : ℝ) * μ)) ^ 2 + (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * σ)) ^ 2
 
 /-- Coherence model of a sum (the engine's K_eff): K terms X_j in L^2 (any joint law) with average second moment v (sum_j E[X_j^2] = K v) and average off-diagonal product c (sum_{i != j} E[X_i X_j] = K (K - 1) c; relative correlation c / v) have, exactly, E[(sum_j X_j)^2] = sum_j E[X_j^2] + sum_{i != j} E[X_i X_j] = K v + K (K - 1) c (the sum as executed: `Ops.sumFin`), and always K (K - 1) c <= K (K - 1) v (E[X_i X_j] <= (E[X_i^2] + E[X_j^2]) / 2), so the relative correlation is at most 1. The equicorrelated case (unit second moments, every pair correlated c) is the corollary `equicorrelated_sum_uniform`; mean-plus-noise terms m + xi_j are the case c / v = m^2 / (m^2 + s^2). For 0 <= c <= v the sum is within a factor 2 of K v + K^2 c: (K v + K^2 c)/2 <= K v + K(K-1)c <= K v + K^2 c (the K(K-1) vs K^2 difference is a constant factor, not an exponent). The engine takes unit terms (v = 1) and writes c = 1/K_eff: with K = N^size and K_eff = N^effective the sum's scale is max(size - effective/2, size/2). The reading needs K_eff >= 1 (effective >= 0, i.e. c <= v: a genuine correlation) and c >= 0 (an anti-correlated sum can cancel below K). Aligned terms (c = 1 = K^-aligned_fraction, aligned_fraction = 0) sum to exactly K^2; uncorrelated terms (c = 0) to exactly K, which the reading K_eff = K^independent_fraction (independent_fraction = 1) gives within a factor 2: only these two cases are covered. A fraction beta (K_eff = K^beta) is a value of c the rule assumes; the identity holds for every c, the choice of c is the rule's assumption. The constants' routing (the rule reading aligned_fraction / independent_fraction from this claim) is a consistency check, not a derivation of c.
-    Used by: rules.sum_gains and rules._effective_count (the coherence K_eff of every sum: aligned, independent or a fraction beta: K_eff = K^beta).
-    Read by (generated): primitives.position_reduce.PositionReduce, primitives.feature_reduce.FeatureReduce, rules.sum_gains, rules._effective_count. -/
+    Used by: rules.effective_sum_gains (every sum's gain: rules.sum_gains, and primitives.base.weight_gradient at its P_eff) and rules._effective_count (K_eff: aligned, independent or a fraction beta: K_eff = K^beta).
+    Read by (generated): primitives.contract.Contract.rule_set.backward, primitives.attend.Attend.rule_set.forward, primitives.attend.Attend.rule_set.backward, primitives.mix.Mix.rule_set.backward, primitives.hyper_residual.HyperResidual.rule_set.backward, primitives.pool.Pool.rule_set.forward, primitives.position_reduce.PositionReduce, primitives.feature_reduce.FeatureReduce, rules.effective_sum_gains, rules._effective_count. -/
 def equicorrelated_sum_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (v c : ℝ) (X : Fin K → Ω → ℝ),
@@ -49,5 +49,16 @@ def equicorrelated_sum_scaling : Prop :=
   ∀ (N k e : ℝ), 0 < N →
     (N ^ k) ^ 2 * (N ^ e)⁻¹ + N ^ k
       = (N ^ ((1 : ℝ) * k + ((-1 : ℝ) / 2) * e)) ^ 2 + (N ^ (((1 : ℝ) / 2) * k)) ^ 2
+
+/-- Centring n coordinates removes 1/n of their expected mean square when their off-diagonal products sum to zero: X_1..X_n in L^2 (any joint law) with sum_{i != j} E[X_i X_j] = 0 (e.g. pairwise uncorrelated with zero means; neither zero means nor equal second moments are needed) have, exactly, E[mean_i (X_i - mean_j X_j)^2] = (1 - 1/n) mean_i E[X_i^2]: the quantity `norm.normalised_rms` computes, in expectation, at the average second moment. The corollary of `equicorrelated_sum` at c = 0 (E[(sum_j X_j)^2] = n v) and mean_i (X_i - m)^2 = mean_i X_i^2 - m^2. A nonzero off-diagonal sum breaks it (an already centred input loses nothing); for X = W h at a fixed W the removed fraction is c/n with a random c = O(1), and the identity holds in expectation over W.
+    Used by: primitives.norm (LayerNorm's expected centred mean square in Norm.predict and Norm.first_step; not the first-step backward's (1 + r(2 - r))/n term).
+    Read by (generated): primitives.norm.Norm.predict, primitives.norm.Norm.first_step. -/
+def centred_mean_square_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (X : Fin n → Ω → ℝ),
+    (∀ j, MemLp (X j) 2) →
+    ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = 0 →
+    ∫ ω, (∑ i, (X i ω - (∑ j, X j ω) / n) ^ 2) / n
+      = (1 - (1 : ℝ) / n) * ((∑ i, ∫ ω, (X i ω) ^ 2) / n)
 
 end TensorEngine

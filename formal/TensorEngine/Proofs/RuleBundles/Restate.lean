@@ -2,7 +2,8 @@
    `deep_adam_bounds` (Proofs/RuleCheck/ConcreteAttn.lean, ConcreteDeep.lean) with their `AttendClaims` and
    `ResidualClaims` hypotheses replaced by the REAL attention row (`AttendReal`) and the REAL residual stacks
    (`ResidualReal`) whose quantities they are (`q i = ...`: the graph's tensor quantities are those of the real
-   objects; the representative branch's are the layer averages, the values' the key average).
+   objects; the representative branch's are the layer averages, the values' the key average). Each also states the
+   evaluator's run (`EvaluatesTo`) whose values bound the real network.
 
    Remaining hypotheses, besides the other per-op bundles (unchanged, derived separately by Link3-9 / LinkBundles):
    * attention: the weights a random probability row independent of the values; the values' second moment
@@ -33,7 +34,7 @@ variable {A : Finset String} {r : String → ℝ}
 /-- **`attn_plain_adam_bounds` with the attention bundle derived** (new hypotheses: the real attention row `R` whose
     quantities are tensors 7 (weights), 5 (values) and 8 (output)). -/
 theorem attn_plain_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hln : NormClaims A r (q 1) (q 2) one one)
@@ -56,17 +57,17 @@ theorem attn_plain_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → Chan
     (hln_f : NormClaims A r (q 11) (q 12) one one)
     (hunembed : LinearInitClaims A r (q 12) (q 13) (Attn.width (-1)) (Attn.width (-1)) (Attn.width (-1)) one
       (Attn.width 1) (Attn.width 1) [Attn.width 1]) :
-    ∀ i (hi : i < Attn.vals.length), ChangeR A r (q i) Attn.vals[i] := by
+    EvaluatesTo 1 Attn.ops Attn.vals ∧ ∀ i (hi : i < Attn.vals.length), ChangeR A r (q i) Attn.vals[i] := by
   have hattn : AttendClaims A r (q 7) (q 5) (q 8) (Attn.seq 1) (Attn.seq 1) (Attn.seq 1) := by
     rw [h7, h5, h8]; exact R.claims
-  exact attn_plain_adam_bounds hr q hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs hattn hmerge hW_o hres
-    hres_low hln_f hunembed
+  exact ⟨Attn.evaluates, attn_plain_adam_bounds hr q hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs hattn
+    hmerge hW_o hres hres_low hln_f hunembed⟩
 
 /-- **`deep_adam_bounds` with the attention and both residual bundles derived** (new hypotheses: the real attention
     row, and the two real residual stacks, the attention sublayers' (tensors 2, 13, 14) and the MLP sublayers'
     (14, 18, 19), over L = c_L N^depth blocks with the branch multiplier depth^-1 and the engine's depth sums). -/
 theorem deep_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hstream : StreamClaims A r (q 1) (q 2))
@@ -102,21 +103,22 @@ theorem deep_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     (hln_f : NormClaims A r (q 19) (q 20) one one)
     (hunembed : LinearInitClaims A r (q 20) (q 21) (Deep.width (-1)) (Deep.width (-1)) (Deep.width (-1)) one
       (Deep.width 1) (Deep.width 1) [Deep.width 1]) :
-    ∀ i (hi : i < Deep.vals.length), ChangeR A r (q i) Deep.vals[i] := by
+    EvaluatesTo 1 Deep.ops Deep.vals ∧ ∀ i (hi : i < Deep.vals.length), ChangeR A r (q i) Deep.vals[i] := by
   have hattn : AttendClaims A r (q 10) (q 6) (q 11) one one one := by
     rw [h10, h6, h11]; exact R.claims
   have hres_attn : ResidualClaims A r (q 2) (q 13) (q 14) (Deep.depth (-1)) (Deep.depth 1) Deep.ods := by
     rw [h2, h13, h14]; exact R1.claims
   have hres_mlp : ResidualClaims A r (q 14) (q 18) (q 19) (Deep.depth (-1)) (Deep.depth 1) Deep.ods := by
     rw [h14', h18, h19]; exact R2.claims
-  exact deep_adam_bounds hr q hx hxl hembed hembed_low hstream hln_attn hln_attn_low hW_q hW_q_low hW_k hW_k_low hW_v
-    hq_norm hk_norm hscores hprobs hattn hmerge hW_o hres_attn hln_mlp hW_up hact hW_down hres_mlp hln_f hunembed
+  exact ⟨Deep.evaluates, deep_adam_bounds hr q hx hxl hembed hembed_low hstream hln_attn hln_attn_low hW_q hW_q_low
+    hW_k hW_k_low hW_v hq_norm hk_norm hscores hprobs hattn hmerge hW_o hres_attn hln_mlp hW_up hact hW_down hres_mlp
+    hln_f hunembed⟩
 
 /-- **`deep_adam_bounds` with the engine's depth readings discharged**: the residual sums need no depth-sum hypothesis
     for the coherent channels (shared, local: L², any blocks), and ONE orthogonality hypothesis each for the
     propagated change (prop channel: E cross(ΔB_l, ΔB_l') = 0, l ≠ l'; the engine's L reading). -/
 theorem deep_adam_bounds_derived_orth (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hstream : StreamClaims A r (q 1) (q 2))
@@ -154,7 +156,7 @@ theorem deep_adam_bounds_derived_orth (hr : ∀ a, 0 ≤ r a) (q : Nat → Chang
     (hln_f : NormClaims A r (q 19) (q 20) one one)
     (hunembed : LinearInitClaims A r (q 20) (q 21) (Deep.width (-1)) (Deep.width (-1)) (Deep.width (-1)) one
       (Deep.width 1) (Deep.width 1) [Deep.width 1]) :
-    ∀ i (hi : i < Deep.vals.length), ChangeR A r (q i) Deep.vals[i] :=
+    EvaluatesTo 1 Deep.ops Deep.vals ∧ ∀ i (hi : i < Deep.vals.length), ChangeR A r (q i) Deep.vals[i] :=
   deep_adam_bounds_derived hr q hx hxl hembed hembed_low hstream hln_attn hln_attn_low hW_q hW_q_low hW_k hW_k_low
     hW_v hq_norm hk_norm hscores hprobs R h10 h6 h11 hmerge hW_o (R1.toDeep hp1) h2 h13 h14 hln_mlp hW_up hact
     hW_down (R2.toDeep hp2) h14' h18 h19 hln_f hunembed

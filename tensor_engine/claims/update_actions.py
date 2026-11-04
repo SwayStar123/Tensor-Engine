@@ -41,8 +41,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 
 _LAYER = (
     "Layer (`Rules.LinLayer`, as in `LinLayer.Claims`): kf the multiplier, W0 the init part, G the grown part (the sum of "
-    "the past steps), dW the current step, X the layer's input and DX c the changes of the input in the three channels "
-    "(shared, local, prop), all random vectors on a probability space per width N; the executed linear map "
+    "the past steps), dW the current step, X the layer's input and DX c the changes of the input in the four channels "
+    "(shared, local, prop, prop_grown), all random vectors on a probability space per width N; the executed linear map "
     "`Ops.linear` (`Rules.linRV`); the quantity of a tensor is E ms(.) (`Rules.EQ`). `Rules.Actions.LayerCtx`: m, n > 0, "
     "entries of X and of every DX c in L^2, entries of W0 in L^2 with each row independent of each change (used only for "
     "the integrability of the init part's action on a change), entries of dW and G measurable. "
@@ -114,7 +114,7 @@ MUON_OPERATOR_NORM = Claim(
 ADAM_DIRECTION_BOUND = Claim(
     name="adam_direction_bound",
     used_by=("`adam_actions`, `lion_actions`, `sgd_actions` (the optimizers' executed step directions as functions of "
-             "an entry's gradient sequence)"),
+             "an entry's gradient sequence); gap stated by `sde.schedule` (`moving-beta step bound`: (c) is b1 = b2 only)"),
     statement=("The executed directions of one matrix entry as functions of its gradient sequence g_0, g_1, ... "
                "(Lean `Rules.Actions.mom1`, `mom2`, `adamDir`, `lionDir`, `sgdBuf`, the recursions of "
                "`calculus.Elementwise.execute`, `_lion` and the SGD momentum buffer, zero-initialised): (a) 0 <= b1, b1^2 < b2 < 1, "

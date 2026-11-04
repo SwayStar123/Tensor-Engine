@@ -363,7 +363,7 @@ class ScaledFFN(nn.Module):
 
 ### 9b. Discrepancies between this paper and our files
 
-No dedicated note exists for this paper, and `tests/references.py` does not record any rule from it (its only mention of unit scaling is u-µP, `tests/references.py:31-36`). Compared against `docs/research/u_mup.md` (which restates parts of this paper) and `docs/research/munit_scaling.md`.
+No dedicated note exists for this paper, and `tests/references.py` does not record any rule from it (its only mention of unit scaling is u-µP, `tests/references.py:81-85`). Compared against `docs/research/u_mup.md` (which restates parts of this paper) and `docs/research/munit_scaling.md`.
 
 1. Agreement: `docs/research/u_mup.md:77-79` (matmul $\alpha=1/\sqrt{\text{fan-in}}$, $\beta_x=1/\sqrt{\text{fan-out}}$, $\beta_w=1/\sqrt{\text{batch}}$) matches Table A.2 [app:401] ($m=$fan-in, $n=$fan-out, $b$=batch). `docs/research/u_mup.md:92` (softmax_xent $\alpha=1$, $\beta=s/\sqrt{s-1}$) matches [app:432]. `docs/research/u_mup.md:108` ("Unit Scaling (2023) used geometric mean of fwd/bwd") matches [us:68].
 2. `docs/research/u_mup.md:91` attributes the delayed residual-multiplier backward application to "Unit Scaling Fig. 3c". In this TeX the construct is the $\mathrm{id}^*$ rewrite at [us:108] and the right-hand code panel `ffn_scaled.py` of the figure labelled `code:main` [us:79-91]. Figure numbers are not in the TeX; the third figure by order of appearance is `code:main` (after `fig:illustration` [intro:7] and `fig:signal_to_noise` [bg:1]), which is consistent with "Fig. 3c" if the three minipages are panels a-c.

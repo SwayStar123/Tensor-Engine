@@ -20,9 +20,12 @@ from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_
 from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.walk import decay_correlation_factor
+from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.patching import patch_claim
+
+pytestmark = pytest.mark.usefixtures("one_thread")
+
 
 F = Fraction
 n = Mono.of(width=1)
@@ -40,6 +43,32 @@ def test_update_reading_is_the_lr_wd_invariant(opt):
     for r in rules.values():
         if r.lr is not None and r.weight_decay is not None:
             assert r.weight_decay == -r.lr, r.param
+
+
+def test_derived_decay_states_its_equilibrium_assumption():
+    """A rule carries `DECAY_EQUILIBRIUM` exactly when it has a derived decay; a sphere's radius replaces decay."""
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM
+    for opt in (ADAM, SGD, MUON, Sphere(MUON, edge=ADAM)):
+        _, rules = _rules(opt, deep_transformer(modern=True))
+        decayed = [r for r in rules.values() if r.weight_decay is not None]
+        assert decayed
+        assert all((DECAY_EQUILIBRIUM in r.assumes) == (r.weight_decay is not None) for r in rules.values())
+    sphere_rules = _rules(Sphere(MUON, edge=ADAM), deep_transformer(modern=True))[1]
+    assert any(r.weight_decay is None and r.lr is not None for r in sphere_rules.values())
+
+
+def test_schedule_undetermined_decay_states_no_equilibrium_assumption():
+    """A schedule that leaves the decay undetermined leaves nothing for the equilibrium assumption to cover."""
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM
+    from tensor_engine.calculus import Chain, Identity
+    from tensor_engine.sde import StationaryResponse, Undetermined
+    from tests.test_batch_duration import ranged
+    optimizer = Chain(Identity(memory_class="fixed"))
+    derivation = derive_for(mlp(biases=False), optimizer)
+    training = ranged(stationary_response=StationaryResponse.UNDETERMINED)
+    rule = parameterize(derivation, optimizer, training=training)["W_h1"]
+    assert isinstance(rule.weight_decay, Undetermined)
+    assert DECAY_EQUILIBRIUM not in rule.assumes
 
 
 @pytest.mark.parametrize("opt", [ADAM, SGD, MUON], ids=lambda o: o.name)
@@ -202,8 +231,8 @@ def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction,
     torch.manual_seed(1729)
     eta, wd, size = 0.01, 1.0, 64
     weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
-    kwargs = {"betas": (momentum, 0.99)} if direction == "adam" else {"momentum": momentum}
-    opt = EngineOptimizer([{"params": [weight], "lr": eta, "weight_decay": wd,
+    betas, kwargs = ((momentum, 0.99), {}) if direction == "adam" else ((0.9, 0.99), {"momentum": momentum})
+    opt = EngineOptimizer([{"betas": betas, "params": [weight], "lr": eta, "weight_decay": wd,
                             "direction": direction, "sphere": False, "out_ndim": 1}], **kwargs)
     transform = opt.param_groups[0]["transform"]
     betas = opt.param_groups[0]["betas"]

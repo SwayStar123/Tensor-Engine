@@ -8,18 +8,31 @@ from __future__ import annotations
 
 from .. import rulelang
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const
+from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import Primitive
+from .base import (KEPT, MOVES_COORDINATES, Accumulation, Dependence, Primitive, Sums, backward_coherence, own_first,
+                   rescaled)
 from .dependence import Gather
 
 
 class Expand(Gather, Primitive):
     kind = "expand"
+    sums = Sums.DECLARED
     equivariant = True
     affine = True
 
     builders = ("expand",)
+
+    def sum_rule(self, op, d):
+        """The gradient's sum over the copies, as the backward rule reads it."""
+        g = d.grad.get(op.output.name)
+        if g is None:
+            return ()
+        x = op.inputs[0]
+        copies = op.output.size - x.size        # exponents: the output's size over the input's
+        summed, = self.backward(op, [d.trained(x.name)], g, None, None, d.assumptions)
+        _, stated = backward_coherence(d)
+        return (Accumulation("copies gradient", copies, summed - g, stated),)
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]
@@ -55,11 +68,20 @@ class Expand(Gather, Primitive):
                                   mean=G, noise=G), Flag("copy_common")),))
     claims = rule_set.claims()
 
+    def hidden_after(self, op, hidden):
+        return KEPT                         # copies feature entries only: each (query, key) keeps its entries
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # copies
+
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def dependence(self, op):
+        return Dependence()     # its input's entries copied
+
+    def own_gains(self, op):
+        return own_first(MOVES_COORDINATES)
 
     def forward_zero(self, op, z, pz):
         return z[0]
@@ -89,9 +111,9 @@ class Expand(Gather, Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         # every feature copied equally often: a slot's RMS, largest entry and key sums are kept, its l1 norm multiplied
         x = xs[0]
-        copies = ctx.numel(op.output.dims) / ctx.numel(op.inputs[0].dims)
-        k = {n: copies if n == "l1" else 1.0 for n in (x.norm, *x.also)}
-        return OpBound((x.norm,), (const(k[x.norm]),), k[x.norm] * x.size, x.norm, keys=x.keys,
+        copies = extent(ctx, op.output.dims) / extent(ctx, op.inputs[0].dims)
+        k = {n: copies if n == "l1" else UNIT_BOUND for n in (x.norm, *x.also)}
+        return OpBound((x.norm,), (k[x.norm],), k[x.norm] * x.size, x.norm, keys=x.keys,
                        also={n: k[n] * b for n, b in x.also.items()})
 
     def run(self, op, xs, w, ctx):

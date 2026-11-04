@@ -1,7 +1,6 @@
 /- The rule model's shared gains (`rules.sum_gains`, `aligned_gain`, `update_gains`, `propagation_gain`,
    `_effective_count`, `_prune`), read by the forward, change and backward rules. Lean core only. -/
 import TensorEngine.Rules.Claims.AlignedUpdateAction
-import TensorEngine.Rules.Claims.DeltaRuleReadoutMoment
 import TensorEngine.Rules.Claims.EquicorrelatedSum
 import TensorEngine.Rules.Claims.FlatUpdateAction
 import TensorEngine.Rules.Claims.IndependentUpdateAction
@@ -42,12 +41,6 @@ def effectiveCount (size : Exp) (how : String) (dilutedBy : Exp := Exp.one) : Ru
 def sumGains (size : Exp) (how : String) (dilutedBy : Exp := Exp.one) : RuleM (List Exp) := do
   let eff ← effectiveCount size how dilutedBy
   return prune (← EQUICORRELATED_SUM.exponent [("size", size), ("effective", eff)])
-
-/-- `rules.aligned_gain`: the single term of `sum_gains`. -/
-def alignedGain (size : Exp) (how : String) : RuleM Exp := do
-  match ← sumGains size how with
-  | [g] => pure g
-  | ts => throw s!"aligned_gain: {ts.length} terms"
 
 /-- `rules.update_gains`: RMS-to-RMS gain of an update with unit entries (terms of a max). -/
 def updateGains (fi fo : Exp) (how : String) (positions : Exp := Exp.one) (rank : Option Exp := none) :
@@ -94,8 +87,5 @@ def propagationGainPart (fi fo : Exp) (share : Option Exp) (part : String) : Rul
     let terms ← PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
                                            ("factor", Exp.one), ("share", t)]
     return (terms.drop (if part == "clt" then 1 else 0)).take 1
-
-def memoryGain (memory : Exp) (how : String) : Exp :=
-  memory.smul (DELTA_RULE_READOUT_MOMENT.coef (if how == "aligned" then 0 else 1) "size")
 
 end TensorEngine.Rules

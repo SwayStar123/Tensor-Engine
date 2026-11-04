@@ -33,6 +33,9 @@ GRAPHS = {
     ),
     "moe": lambda: moe_block(),
     "moe_unnormalized": lambda: moe_block("sqrt_softplus", shared_act="softplus", normalize=False),
+    "hourglass": M.hourglass,
+    "readout_stack": lambda: M.readout_into_stack(),
+    "readout_stack_final_norm": lambda: M.readout_into_stack(final_norm=True),
 }
 
 OPTIMIZERS = {

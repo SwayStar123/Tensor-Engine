@@ -168,7 +168,7 @@ HEADS_LIMIT = Claim(
              "attention weights, outputs, backward moments and the embedding Gram moments converge to Gaussian "
              "expectations; `heads_t_steps_limit`, `heads_init_uniform`"),
     statement=(_NET + " " + _PROGRAM + " " + _PER_HEAD + " Hypotheses: every loss derivative `dl p` is Lipschitz (e.g. the "
-               "squared loss f − y_p, witnessed in Lean by `Programs.AttnNet.lip_sub`; other Lipschitz derivatives, e.g. "
+               "squared loss f − y_p, witnessed in Lean by `Programs.GenX.lip_sub`; other Lipschitz derivatives, e.g. "
                "the logistic loss, are covered by the hypothesis but not witnessed in Lean); nothing else (no rank, pivot "
                "or nondegeneracy hypothesis; the softmax is 2-Lipschitz in the scores and the weights are bounded; no "
                "assumption on the inputs x, so repeated tokens and d > S are covered). Then every degree-1 "
@@ -182,8 +182,7 @@ HEADS_LIMIT = Claim(
                "the moment averages have stable averages (`linprog_limit`) and `netsorGenM_master_frozen` applies. NOT "
                "covered: S → ∞ (the engine's −keys softmax reading assumes spread attention, round-3 engine finding 1; S "
                "fixed here); the number of heads H → ∞ (H fixed; head_dim = n is the width); test functions of degree > 1; "
-               "Adam; non-Gaussian weights; rates; the lr η is the SGD one on every parameter (no per-group constant is "
-               "estimated)."),
+               "Adam; non-Gaussian weights; rates; the lr η is the SGD one on every parameter."),
     terms=(),
     lean_identity=_lean("""
 (∀ y : ℝ, Programs.GenX.Lip (fun f : ℝ => f - y)) ∧

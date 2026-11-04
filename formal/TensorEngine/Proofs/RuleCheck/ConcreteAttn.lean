@@ -7,7 +7,6 @@
    attained from the linear init identity and the sum's non-cancellation. -/
 import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.ConcreteAttnBasic
-import TensorEngine.Proofs.RuleCheck.ConcreteAttnRule
 import TensorEngine.Proofs.RuleCheck.ConcreteModel
 import TensorEngine.Proofs.RuleCheck.Lower
 
@@ -27,9 +26,9 @@ theorem nodeHyp_norm {op : OpInfo} {i : Nat} {σ μ gr : Exp} {ctx : Ctx} {xe : 
     {qy : ChangeQ} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hxe : ctx.exact = some xe)
     (hx : Lower A r (q i).1 xe) (hc : NormClaims A r (q i) qy σ μ) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
-  obtain ⟨qg, qmu, qrel, K, K1, K2, hg, hmu, h0, ⟨nyS, nyL, nyP⟩, hF, hrel1, hrel2, hid⟩ := hc
+  obtain ⟨qg, qmu, qrel, K, K1, K2, hg, hmu, h0, ⟨nyS, nyL, nyP, nyG⟩, hF, hrel1, hrel2, hid⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.normRms hk hl hg h0.1 K hF) rfl,
-    DeltaHyp.normRms hk hl hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid, nyS, nyL, nyP⟩
+    DeltaHyp.normRms hk hl hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid, nyS, nyL, nyP, nyG⟩
 
 theorem nodeHyp_contract {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx} {o k ag : Exp}
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "contract") (hsame : op.sameInputs = false)
@@ -46,21 +45,26 @@ theorem nodeHyp_softmax {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : 
   obtain ⟨n, K, hn, nch, ⟨nzS, nzL, nzP⟩, hF, hid⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.softmax hk hkeys hn K hF) hng, DeltaHyp.softmax hk hkeys hn nch K hid, nzS, nzL, nzP⟩
 
-theorem nodeHyp_attend {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx} {keys eff ag : Exp}
-    {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "attend") (hkeys : op.keys = some keys)
-    (heff : effectiveCount keys ctx.assumptions.valueIndependence = pure eff)
+/-- The value term is read at the alignment's gain (`upper_valueChangeGain`: a value-change gain dominates it). -/
+theorem nodeHyp_attend (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx}
+    {keys eff ag : Exp} {gs : List Exp} {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "attend")
+    (hkeys : op.keys = some keys)
+    (heff : effectiveCount keys (averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence) = pure eff)
     (hag : alignedGain keys ctx.assumptions.activationAlignment = pure ag)
+    (hvg : valueChangeGains keys ctx.assumptions = pure gs)
     (hc : AttendClaims A r (q i) (q j) qz keys eff ag) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i, j], p, ctx, none⟩ [q i, q j] qz := by
   obtain ⟨n, qm, G, Km, K, hn, hG, ⟨nw, nm, nv, nG, nch⟩, ⟨nzS, nzL, nzP⟩, hcommon, hF, hid⟩ := hc
+  obtain ⟨u, hu, hGu⟩ := upper_valueChangeGain hr hag hvg hG
   exact ⟨FwdHyp.prim (FwdHypPrim.attend hk hkeys heff hn ⟨nw, nm, nv⟩ Km hcommon K hF) hng,
-    DeltaHyp.attend hk hkeys hag hG ⟨nG, nw, nv, nch⟩ K hid, nzS, nzL, nzP⟩
+    DeltaHyp.attend hk hkeys hag hvg hu hG hGu ⟨nG, nG, nw, nv, nch⟩ K
+      (fun c N hN => (hid c N hN).trans_eq (by ring)), nzS, nzL, nzP⟩
 
 theorem nodeHyp_reshape {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "reshape") (hc : ReshapeClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
-  obtain ⟨K, nx, nch, ⟨nyS, nyL, nyP⟩, hF, hid⟩ := hc
-  exact ⟨FwdHyp.prim (FwdHypPrim.reshape hk nx K hF) hng, DeltaHyp.passthrough (Or.inl hk) nch K hid, nyS, nyL, nyP⟩
+  obtain ⟨K, nx, nch, ⟨nyS, nyL, nyP, nyG⟩, hF, hid⟩ := hc
+  exact ⟨FwdHyp.prim (FwdHypPrim.reshape hk nx K hF) hng, DeltaHyp.passthrough (Or.inl hk) nch K hid, nyS, nyL, nyP, nyG⟩
 
 theorem nodeHyp_add {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qz : ChangeQ} (hk : op.kind = "add") (hc : AddClaims A r (q i) (q j) qz) (hng : pretrainedShape p = false := by rfl) :
@@ -74,6 +78,8 @@ theorem Attn.evaluate_eq :
     evaluateStreams true Attn.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0 = some (Attn.vals, [], true, 1) := by
   decide +kernel
 
+theorem Attn.evaluates : EvaluatesTo 1 Attn.ops Attn.vals := evaluatesTo_of_run (S := []) (k := 1) (by decide +kernel)
+
 /-- **The engine's derived scales are upper bounds for the derived pre-norm attention block** (Adam,
     `Rules/Examples.lean`, solve's network by the differential test), at every tensor: the second moment at init
     and the mean-square change per step in each channel are at most a constant times N^(2 e) along any ray of the
@@ -83,7 +89,7 @@ theorem Attn.evaluate_eq :
     embedding's output and the residual sum) the lower claims: the embedding's init identity with its variance from
     below, the sum not cancelling its stream part. -/
 theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hln : NormClaims A r (q 1) (q 2) one one)
@@ -197,9 +203,11 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_softmax (op := (Attn.ops[6]'(by decide)).op) (ctx := (Attn.ops[6]'(by decide)).ctx)
         (p := none) rfl rfl hprobs
     | 7, _ =>
-      exact nodeHyp_attend (op := (Attn.ops[7]'(by decide)).op) (ctx := (Attn.ops[7]'(by decide)).ctx)
+      exact nodeHyp_attend hr (gs := [Attn.seq 1]) (op := (Attn.ops[7]'(by decide)).op)
+        (ctx := (Attn.ops[7]'(by decide)).ctx)
         (p := none) rfl rfl (eq_pure_of_run (pureLike_effectiveCount _ _ _) (by decide +kernel))
-        (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel)) hattn
+        (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel))
+        (eq_pure_of_run (pureLike_valueChangeGains _ _) (by decide +kernel)) hattn
     | 8, _ =>
       exact nodeHyp_reshape (op := (Attn.ops[8]'(by decide)).op) (ctx := (Attn.ops[8]'(by decide)).ctx)
         (p := none) rfl hmerge

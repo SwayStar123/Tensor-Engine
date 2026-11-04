@@ -17,6 +17,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 `Real.log (1 + Real.exp z)`)."""
 from __future__ import annotations
 
+from ..assumptions import ALIGNED_MEMBERS
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Routing"
@@ -144,8 +145,8 @@ SPARSE_RMS = Claim(
 SPARSE_ALIGNED_SUM = Claim(
     name="sparse_aligned_sum",
     used_by=("the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the "
-             "active ones carry a gradient; the members' grown parts act along the shared input's directions, so "
-             "their contributions are aligned"),
+             "active ones carry a gradient, and the linear map's grown part on a routed output (its row blocks); the "
+             "blocks' grown parts act along the shared input's directions, so their contributions are aligned"),
     statement=("A vector u in R^n vanishing outside a set T of k coordinates: (sum_i u_i)^2 <= k sum_i u_i^2 = "
                "k n ms(u) (Cauchy-Schwarz over the support), with equality when the k entries on T are equal "
                "(aligned terms). Deterministic; applied coordinatewise to a sum of vectors. Exponent reading with "
@@ -162,15 +163,18 @@ SPARSE_ALIGNED_SUM = Claim(
 ∀ (N κ ν ξ : ℝ), 0 < N →
   N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ ({c0_active} * κ + {c0_total} * ν + {c0_x} * ξ)) ^ 2
 """,
+    regime=ALIGNED_MEMBERS,
+    over="active",
 )
 
 ROUTED_EFFECTIVE_POSITIONS = Claim(
     name="routed_effective_positions",
     used_by=("the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose "
-             "output gradient a route supports on its selected positions (`route.refresh_routed_support`)"),
+             "output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key "
+             "mask's queries per selected key (`Graph.keymask`)"),
     statement=("A member's parameter gradient sums over the positions that select it. Given one selected position, "
                "each of the n other positions selects it independently with probability q = k / N (balanced exposure "
-               "with selections independent across positions, stated by the route primitive): the count is "
+               "with selections independent across positions, a stated assumption): the count is "
                "M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and "
                "Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically "
                "max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes "

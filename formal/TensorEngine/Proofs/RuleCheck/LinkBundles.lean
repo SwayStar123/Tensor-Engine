@@ -34,7 +34,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
 
 /-- `LinearInitClaims` for a real linear layer (`LinLayer.Claims`), its propagation gain dominating fan_in/2. -/
 theorem linearInitClaims_of_real (hr : ∀ a, 0 ≤ r a) {σ μ gr k fi pg : Exp} {gs : List Exp} {m nn : ℝ → ℕ}
-    (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ)
+    (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (hL : L.Claims A r X DX σ μ gr k fi pg gs) (hpg : (fi.smul (1 / 2)).le pg = true) :
     LinearInitClaims A r (CQ Ω nn X DX) (CQ Ω m (L.out X) (L.chg X DX)) σ μ gr k fi pg gs := by
   obtain ⟨qmu, qG, Gq, Ka, hmu, hG, hGq, hKa, ⟨nmu, nG, nGq⟩, iUA, iUA2, iGA, iPA, hUA, hUA2, hGA⟩ := hL.actions
@@ -49,7 +49,7 @@ theorem linearInitClaims_of_real (hr : ∀ a, 0 ≤ r a) {σ μ gr k fi pg : Exp
     have h0 : 0 ≤ L.kf N ^ 2 * L.sd N ^ 2 * (nn N : ℝ) * EQ Ω nn (DX c) N :=
       mul_nonneg (mul_nonneg (mul_nonneg (sq_nonneg _) (sq_nonneg _)) (Nat.cast_nonneg _)) (EQ_nonneg nn (DX c) N hN)
     exact h.trans (mul_le_mul_of_nonneg_right hKa h0)
-  obtain ⟨hbS, hbL, hbP⟩ := linearChange_bounds m nn L.kf L.W0' L.G L.ΔW X DX qmu qG (fun N => L.sd N ^ 2)
+  obtain ⟨hbS, hbL, hbP, hbG⟩ := linearChange_bounds m nn L.kf L.W0' L.G L.ΔW X DX qmu qG (fun N => L.sd N ^ 2)
     (fun N => (nn N : ℝ)) Gq ⟨nmu, nG, fun N _ => sq_nonneg _, nGq, fun N _ => Nat.cast_nonneg _⟩ iUA iUA2 iGA iPA
     Ka (by linarith) hUA hUA2 hGA hPA
   have hρ0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ sizeRatio A r nn fi N := fun N hN => (hn.ratio_pos hN).le
@@ -62,8 +62,8 @@ theorem linearInitClaims_of_real (hr : ∀ a, 0 ≤ r a) {σ μ gr k fi pg : Exp
       (fun N _ => sq_nonneg _) hL.hk2, fun N _ => rfl, hmu, hG, hP, hGq,
     ⟨fun N _ => sq_nonneg _, fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _), nmu, nG, fun N _ => Nat.cast_nonneg _,
       nGq⟩,
-    CQ_nonneg4 X DX, ⟨EQ_nonneg m _, EQ_nonneg m _, EQ_nonneg m _⟩, fun N hN => ?_,
-    fun N hN => (hbS N hN).trans ?_, fun N hN => (hbL N hN).trans ?_, fun N hN => (hbP N hN).trans ?_⟩
+    CQ_nonneg_all X DX, CQ_nonneg m _ _, fun N hN => ?_, fun N hN => (hbS N hN).trans ?_,
+    fun N hN => (hbL N hN).trans ?_, fun N hN => (hbP N hN).trans ?_, fun N hN => (hbG N hN).trans ?_⟩
   · show EQ Ω m (fun N ω => Ops.linear (L.kf N) (fun i j => L.W0 N i j ω) (X N ω)) N = _
     rw [EQ_linear_init m nn L.kf L.sd L.W0 X N (by exact_mod_cast hL.hm N) (by exact_mod_cast hL.hnn N)
       (hL.hW2 N) (hL.hX2 N) (hL.horth N) (hL.hsd N) (hL.hind N),
@@ -77,6 +77,7 @@ theorem linearInitClaims_of_real (hr : ∀ a, 0 ≤ r a) {σ μ gr k fi pg : Exp
     have hd0 := EQ_nonneg nn (DX 0) N hN
     have hd1 := EQ_nonneg nn (DX 1) N hN
     have hd2 := EQ_nonneg nn (DX 2) N hN
+    have hd3 := EQ_nonneg nn (DX 3) N hN
     have hP0 : (0 : ℝ) ≤ (nn N : ℝ) := Nat.cast_nonneg _
     have hk0 := sq_nonneg (L.kf N)
     have hs0 := sq_nonneg (L.sd N)
@@ -87,7 +88,7 @@ theorem linearInitClaims_of_real (hr : ∀ a, 0 ≤ r a) {σ μ gr k fi pg : Exp
 /-- `LinearInitLower` for a real linear layer: its forward identity with the init variance and multiplier bounded
     below. -/
 theorem linearInitLower_of_real {σ k fi : Exp} {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) (DY : Fin 3 → ∀ N, Ω N → Fin (m N) → ℝ)
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) (DY : Fin 4 → ∀ N, Ω N → Fin (m N) → ℝ)
     (hm : ∀ N, 0 < m N) (hnn : ∀ N, 0 < nn N)
     (hn : SizeTheta A r nn fi)
     (hW2 : ∀ N i j, MemLp (L.W0 N i j) 2) (hX2 : ∀ N j, MemLp (fun ω => X N ω j) 2)
@@ -109,7 +110,7 @@ theorem linearInitLower_of_real {σ k fi : Exp} {m nn : ℝ → ℕ} (L : LinLay
 /-- `ReluClaims` (the shape the corollaries use for relu and for the bounded activations) for a real activation f ∈
     {relu, tanh, SiLU, GELU}, from claims.ACT_LIPSCHITZ (forward at the base point 0, f(0) = 0, and the change). -/
 theorem reluClaims_of_real (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = "silu" ∨ f = "gelu") {n : ℝ → ℕ}
-    (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X)
+    (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X)
     (hDX : ∀ c, MsInt Ω n (DX c)) :
     ReluClaims A r (CQ Ω n X DX) (CQ Ω n (fun N ω i => actFn f (X N ω i)) fun c N ω i =>
       actFn f (X N ω i + DX c N ω i) - actFn f (X N ω i)) := by
@@ -117,8 +118,8 @@ theorem reluClaims_of_real (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = 
   have hch : ∀ c N, EQ Ω n (fun N ω i => actFn f (X N ω i + DX c N ω i) - actFn f (X N ω i)) N
       ≤ 9 / 4 * EQ Ω n (DX c) N := fun c N =>
     EQ_le_one _ (DX c) (hDX c) (9 / 4) N (fun ω => act_change_le f hf' (n N) (X N ω) (DX c N ω))
-  refine ⟨9 / 4, CQ_nonneg4 X DX, ⟨EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _⟩, fun N _ => ?_,
-    fun N _ => hch 0 N, fun N _ => hch 1 N, fun N _ => hch 2 N⟩
+  refine ⟨9 / 4, CQ_nonneg_all X DX, CQ_nonneg n _ _, fun N _ => ?_, fun c N _ => by
+    simpa only [chq_CQ] using hch c N⟩
   simp only [CQ]
   refine EQ_le_one (fun N ω i => actFn f (X N ω i)) X hX (9 / 4) N (fun ω => ?_)
   have h := act_change_le f hf' (n N) (fun _ => 0) (X N ω)
@@ -127,7 +128,7 @@ theorem reluClaims_of_real (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = 
 /-- `NormLower` for a real RMS norm, from claims.RMS_NORM_OUTPUT_LOWER (the input's mean square positive and at least
     ε for every draw, the output's mean square integrable). -/
 theorem normLower_of_real {σ : Exp} {n : ℝ → ℕ} (eps gv : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N)
-    (X : ∀ N, Ω N → Fin (n N) → ℝ) (DY : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ)
+    (X : ∀ N, Ω N → Fin (n N) → ℝ) (DY : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ)
     (hpos : ∀ N ω, 0 < Ops.meanSquare (n N) (X N ω)) (hge : ∀ N ω, eps N ≤ Ops.meanSquare (n N) (X N ω))
     (hout : MsInt Ω n fun N ω => Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω))
     (hg : Lower A r (fun N => gv N ^ 2) σ) :
@@ -144,7 +145,7 @@ theorem normLower_of_real {σ : Exp} {n : ℝ → ℕ} (eps gv : ℝ → ℝ) (h
 /-- `SoftmaxClaims` for a real causal softmax row (attended scores within 2M for every draw, T ≤ c (q + 1) with
     T of order N^keys keys, `SizeTheta`), from claims.SOFTMAX_UNIFORM_INIT and SOFTMAX_DERIVATIVE (the change to first order). -/
 theorem softmaxClaims_of_real {keys : Exp} (T : ℝ → ℕ) (q : ∀ N, Fin (T N)) (s : ∀ N, Ω N → Fin (T N) → ℝ)
-    (DS : Fin 3 → ∀ N, Ω N → Fin (T N) → ℝ) (hDS : ∀ c, MsInt Ω T (DS c)) (M cc : ℝ)
+    (DS : Fin 4 → ∀ N, Ω N → Fin (T N) → ℝ) (hDS : ∀ c, MsInt Ω T (DS c)) (M cc : ℝ)
     (hM : ∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M)
     (hc : ∀ N, (T N : ℝ) ≤ cc * (((q N : ℕ) : ℝ) + 1)) (hT : SizeTheta A r T keys) :
     SoftmaxClaims A r (CQ Ω T s DS)
@@ -152,7 +153,7 @@ theorem softmaxClaims_of_real {keys : Exp} (T : ℝ → ℕ) (q : ∀ N, Fin (T 
       keys := by
   obtain ⟨cT, c2, hcT, hc2, hb⟩ := hT
   refine ⟨fun N => N ^ val A r keys, max (Real.exp (4 * M) * |cc| / cT ^ 2) (Real.exp (4 * M) * cc ^ 2 / cT ^ 2),
-    fun N _ => rfl, fun c => CQ_nonneg T s DS c, ⟨EQ_nonneg T _, EQ_nonneg T _, EQ_nonneg T _⟩, fun N hN => ?_,
+    fun N _ => rfl, fun c => CQ_nonneg T s DS c, ⟨EQ_nonneg T _, EQ_nonneg T _, EQ_nonneg T _, EQ_nonneg T _⟩, fun N hN => ?_,
     fun c N hN => ?_⟩
   · exact (EQ_softmax_row_le_c T q s M cc hM hc cT hcT (fun N hN => (hb N hN).1) N hN).trans (le_max_left _ _)
   · have h := EQ_softmaxBack_le_c T q s (DS c) (hDS c) M cc hM hc cT hcT (fun N hN => (hb N hN).1) N hN
@@ -163,7 +164,7 @@ theorem softmaxClaims_of_real {keys : Exp} (T : ℝ → ℕ) (q : ∀ N, Fin (T 
 
 /-- `ReshapeClaims` for a real reshape (a bijection σ of the entries), from claims.RESHAPE_FORWARD. -/
 theorem reshapeClaims_of_real {m n : ℝ → ℕ} (σ : ∀ N, Fin (m N) → Fin (n N)) (hσ : ∀ N, Function.Bijective (σ N))
-    (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) :
+    (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) :
     ReshapeClaims A r (CQ Ω n X DX) (CQ Ω m (fun N ω => Ops.reindex (σ N) (X N ω)) fun c N ω =>
       Ops.reindex (σ N) (fun i => X N ω i + DX c N ω i) - Ops.reindex (σ N) (X N ω)) := by
   have hre : ∀ (Y : ∀ N, Ω N → Fin (n N) → ℝ) N,
@@ -171,7 +172,7 @@ theorem reshapeClaims_of_real {m n : ℝ → ℕ} (σ : ∀ N, Fin (m N) → Fin
     have := EQ_eq_mul (fun N ω => Ops.reindex (σ N) (Y N ω)) Y (fun _ => 1) N (fun ω => by
       rw [one_mul]; exact (reshape_forward_identity_holds (m N) (n N) (σ N) (Y N ω)).2 (hσ N))
     rw [this, one_mul]
-  refine ⟨1, EQ_nonneg n X, fun c => CQ_nonneg n X DX c, ⟨EQ_nonneg m _, EQ_nonneg m _, EQ_nonneg m _⟩,
+  refine ⟨1, EQ_nonneg n X, fun c => CQ_nonneg n X DX c, ⟨EQ_nonneg m _, EQ_nonneg m _, EQ_nonneg m _, EQ_nonneg m _⟩,
     fun N _ => by simp only [CQ]; rw [hre, one_mul], fun c N _ => ?_⟩
   have e : (fun N ω => Ops.reindex (σ N) (fun i => X N ω i + DX c N ω i) - Ops.reindex (σ N) (X N ω))
       = fun N ω => Ops.reindex (σ N) (DX c N ω) := by
@@ -179,13 +180,13 @@ theorem reshapeClaims_of_real {m n : ℝ → ℕ} (σ : ∀ N, Fin (m N) → Fin
   rw [chq_CQ, chq_CQ, e, hre, one_mul]
 
 /-- `AddClaims` for a real sum, from claims.ADD_BOUND (forward and change). -/
-theorem addClaims_of_real {n : ℝ → ℕ} (X Y : ∀ N, Ω N → Fin (n N) → ℝ) (DX DY : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ)
+theorem addClaims_of_real {n : ℝ → ℕ} (X Y : ∀ N, Ω N → Fin (n N) → ℝ) (DX DY : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) (hY : MsInt Ω n Y) (hDX : ∀ c, MsInt Ω n (DX c)) (hDY : ∀ c, MsInt Ω n (DY c)) :
     AddClaims A r (CQ Ω n X DX) (CQ Ω n Y DY)
       (CQ Ω n (fun N ω i => Ops.biasAdd (X N ω i) (Y N ω i)) fun c N ω i =>
         Ops.biasAdd (X N ω i + DX c N ω i) (Y N ω i + DY c N ω i) - Ops.biasAdd (X N ω i) (Y N ω i)) := by
   refine ⟨2, ⟨EQ_nonneg n X, EQ_nonneg n Y⟩, fun c => ⟨CQ_nonneg n X DX c, CQ_nonneg n Y DY c⟩,
-    ⟨EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _⟩, fun N _ => by
+    ⟨EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _⟩, fun N _ => by
       simp only [CQ]
       exact EQ_le_two (fun N ω i => Ops.biasAdd (X N ω i) (Y N ω i)) X Y hX hY 2 (by norm_num) N
         (fun ω => add_bound_identity_holds.2.2 (n N) (X N ω) (Y N ω)),

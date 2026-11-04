@@ -1,5 +1,6 @@
 """Unit-scaling constants from the assumed input distribution, and the init RMS / correlation pass."""
 from tensor_engine.primitives.attend import attend_out
+from tensor_engine.primitives.keymask import Visibility
 
 import math
 import numpy as np
@@ -15,6 +16,9 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.activations import ACTIVATIONS, resolve
 
 from tensor_engine.model_zoo.models import deep_transformer
+
+
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def test_attention_math_is_owned_by_its_primitives():
@@ -38,20 +42,20 @@ def test_attention_prediction_does_not_cache_softmax_draws(monkeypatch):
         retained.append(weakref.ref(weights))
         return weights
 
-    softmax.mean_sum_p2.cache_clear()
+    softmax.row_moments.cache_clear()
     attend_moments.cache_clear()
     monkeypatch.setattr(softmax, "softmax_draws", track_draws)
     try:
-        energy, overlap = attend_moments(16, 1.0)
-        assert len(retained) == 15
+        energy, overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
+        assert len(retained) == 16                          # one row composition per visible-key count
         assert all(weights() is None for weights in retained)
-        assert softmax.mean_sum_p2.cache_info().currsize == 16
-        repeated_energy, repeated_overlap = attend_moments(16, 1.0)
+        assert softmax.row_moments.cache_info().currsize == 16
+        repeated_energy, repeated_overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
         np.testing.assert_array_equal(repeated_energy, energy)
         np.testing.assert_array_equal(repeated_overlap, overlap)
-        assert len(retained) == 15
+        assert len(retained) == 16
     finally:
-        softmax.mean_sum_p2.cache_clear()
+        softmax.row_moments.cache_clear()
         attend_moments.cache_clear()
 
 
@@ -104,16 +108,17 @@ def _legacy_act_rms(fn, input_rms):
     return math.sqrt(float(np.dot(weights, ACTIVATIONS[fn](input_rms * nodes) ** 2)))
 
 
-def _mpmath_act_rms(fn, r, tail=12):
-    """RMS of fn(r Z) at 30 digits (mpmath tanh-sinh quadrature, breakpoints every min(1, 1/r) in z)."""
+def _mpmath_act_moment(fn, p, r, tail=12):
+    """E fn(r Z)^p at 30 digits (mpmath tanh-sinh quadrature, breakpoints every min(1, 1/r) in z, 0 among them)."""
     mp = pytest.importorskip("mpmath")
-    f = {"tanh": mp.tanh, "sigmoid": lambda x: 1 / (1 + mp.exp(-x)), "silu": lambda x: x / (1 + mp.exp(-x)),
-         "gelu": lambda x: x * (1 + mp.erf(x / mp.sqrt(2))) / 2, "sin": mp.sin}[fn]
+    f = {"relu": lambda x: max(x, 0), "tanh": mp.tanh, "sigmoid": lambda x: 1 / (1 + mp.exp(-x)),
+         "silu": lambda x: x / (1 + mp.exp(-x)), "gelu": lambda x: x * (1 + mp.erf(x / mp.sqrt(2))) / 2,
+         "sin": mp.sin}[fn]
     with mp.workdps(30):     # mpmath's precision is process-global: don't leave it changed for other modules
         r = mp.mpf(r)
-        n = int(mp.ceil(2 * tail * max(1, r)))
+        n = 2 * int(mp.ceil(tail * max(1, r)))
         points = [-tail + 2 * tail * mp.mpf(k) / n for k in range(n + 1)]
-        return float(mp.sqrt(mp.quad(lambda z: f(r * z) ** 2 * mp.exp(-z * z / 2) / mp.sqrt(2 * mp.pi), points)))
+        return float(mp.quad(lambda z: f(r * z) ** p * mp.exp(-z * z / 2) / mp.sqrt(2 * mp.pi), points))
 
 
 @pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
@@ -121,7 +126,16 @@ def _mpmath_act_rms(fn, r, tail=12):
 def test_act_rms_matches_a_high_precision_reference_at_every_scale(fn, r):
     """Error bound of `gaussian_mean` (relative ~1e-16 here, asserted 1e-13): against mpmath at 30 digits, from a tiny input
     scale to one where the activation is a step (r = 10: tanh(10 z) is within 1e-8 of sign(z) beyond |z| = 1.3)."""
-    assert constants.act_rms(fn, r) == pytest.approx(_mpmath_act_rms(fn, r), rel=1e-13)
+    assert constants.act_rms(fn, r) == pytest.approx(math.sqrt(_mpmath_act_moment(fn, 2, r)), rel=1e-13)
+
+
+@pytest.mark.parametrize("fn", ["relu", "tanh", "sigmoid", "silu", "gelu"])    # the activations with a Lipschitz claim
+@pytest.mark.parametrize("p", [2, 4])
+@pytest.mark.parametrize("r", [0.01, 0.3, 1.0, 4.0])
+def test_act_moment_matches_a_high_precision_reference(fn, p, r):
+    """`act_moment` (the second and fourth moments `min_width` encloses) against mpmath at 30 digits."""
+    assert constants.act_moment(fn, p, r) == pytest.approx(_mpmath_act_moment(fn, p, r), rel=1e-13)
+    assert constants.act_moment(fn, p, 0.0) == float(constants.ACTIVATIONS[fn](np.array(0.0))) ** p
 
 
 @pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])
@@ -144,7 +158,7 @@ def test_act_rms_sin_has_a_closed_form_at_every_scale():
 
 
 def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
-    """A nested adaptive QUADPACK calculation checks the 2-D panel rule by a different quadrature algorithm."""
+    """An adaptive, nested QUADPACK calculation checks the 2-D panel rule by a different quadrature algorithm."""
     from scipy.integrate import quad
     r, rho = 10.0, 0.37
     conditional = math.sqrt(1 - rho ** 2)
@@ -259,7 +273,7 @@ def test_act_corr_at_zero_correlation_is_the_one_dimensional_rule(fn, r):
 
 def test_the_legacy_rule_was_wrong_beyond_a_few_and_the_new_one_is_not():
     """tanh at r = 10: Gauss-Hermite with 120 nodes was off by 1.7e-2 (relative 1.8%); the composite rule is exact."""
-    reference = _mpmath_act_rms("tanh", 10.0)
+    reference = math.sqrt(_mpmath_act_moment("tanh", 2, 10.0))
     assert abs(_legacy_act_rms("tanh", 10.0) - reference) > 1e-2
     assert abs(constants.act_rms("tanh", 10.0) - reference) < 1e-13
     # sin at r = 10: the legacy rule returned 0.757 for a quantity that is 1 / sqrt(2) = 0.7071 to 1e-9
@@ -305,20 +319,21 @@ def test_gaussian_mean_moments():
 
 
 def test_attention_output_scale_and_correlation():
-    rms, rho = attend_out(1, 1.0, 2.0, 0.0)
+    causal = Visibility("causal")
+    rms, rho = attend_out(1, 1, 1.0, 2.0, 0.0, causal)
     assert rms == 2.0 and rho == 1.0                       # a single key: the value itself
-    rms, rho = attend_out(64, 1.0, 1.0, 1.0)
+    rms, rho = attend_out(64, 64, 1.0, 1.0, 1.0, causal)
     assert abs(rms - 1.0) < 1e-9 and abs(rho - 1.0) < 1e-9  # identical values: averaging changes nothing
-    rms, rho = attend_out(64, 1.0, 1.0, 0.0)
+    rms, rho = attend_out(64, 64, 1.0, 1.0, 0.0, causal)
     assert rms < 0.5 and 0 < rho < 1                        # independent values: shrinks, and correlates
 
 
 def test_unmasked_attention_averages_every_key():
     # uniform weights (zero scores) over all T keys: RMS 1/sqrt(T), and every query's output is the same
-    rms, rho = attend_out(16, 0.0, 1.0, 0.0, mask="none")
+    rms, rho = attend_out(16, 16, 0.0, 1.0, 0.0, Visibility("none"))
     assert abs(rms - 0.25) < 1e-12 and abs(rho - 1.0) < 1e-12
     # with random scores, every query sees the same number of keys, unlike the causal mask
-    causal, unmasked = attend_out(16, 1.0, 1.0, 0.0), attend_out(16, 1.0, 1.0, 0.0, mask="none")
+    causal, unmasked = (attend_out(16, 16, 1.0, 1.0, 0.0, Visibility(mask)) for mask in ("causal", "none"))
     assert unmasked[0] < causal[0]
 
 
@@ -378,3 +393,74 @@ def test_act_corr_large_nonzero_correlation_has_bounded_working_state(monkeypatc
     assert actual == pytest.approx(limiting_value, abs=3e-4)
     assert largest <= constants.GL_ORDER * 4096
     assert calls < 1_200_000
+
+
+@pytest.mark.parametrize("covariance", [
+    [[3.0]],
+    [[2.0, 0.5], [0.5, 1.0]],
+    [[1.0, 1.0], [1.0, 1.0]],  # singular
+    [[1.0, 0.2, 0.1], [0.2, 1.0, 0.3], [0.1, 0.3, 1.0]],
+])
+def test_gaussian_mean_vector_matches_isserlis(covariance):
+    """E U_a U_b = S_ab and E U_a² U_b² = S_aa S_bb + 2 S_ab² (Isserlis), including singular S."""
+    s = np.asarray(covariance)
+    k = len(s)
+    for a in range(k):
+        for b in range(k):
+            assert constants.gaussian_mean_vector(lambda u: u[..., a] * u[..., b], s) == pytest.approx(
+                s[a, b], abs=1e-12)
+            assert constants.gaussian_mean_vector(lambda u: u[..., a] ** 2 * u[..., b] ** 2, s) == pytest.approx(
+                s[a, a] * s[b, b] + 2 * s[a, b] ** 2, rel=1e-12)
+
+
+def test_gaussian_mean_vector_rejects_a_non_psd_covariance():
+    with pytest.raises(ValueError, match="positive semidefinite"):
+        constants.gaussian_mean_vector(lambda u: u[..., 0], [[1.0, 2.0], [2.0, 1.0]])
+
+
+def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monkeypatch):
+    """`constants._CORRELATIONS`: a repeated reading returns the fresh value without integrating again; a change of any
+    input it reads (activation, derivative, input RMS, correlation, the executed function, its breakpoints, a
+    quadrature constant) integrates again."""
+    from dataclasses import replace
+
+    from tensor_engine.activations import ACTIVATIONS as REGISTRY
+    monkeypatch.setattr(constants, "_CORRELATIONS", {})
+    computed = []
+    correlation = constants._act_corr_value
+    monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
+
+    def reading(fn="gelu", r=1.3, rho=0.4, derivative=False):
+        return constants.act_corr_map(fn, r, derivative)(rho)
+
+    fresh = {derivative: reading(derivative=derivative) for derivative in (False, True)}
+    assert len(computed) == 2
+    for derivative, value in fresh.items():
+        assert reading(derivative=derivative) == value
+    assert len(computed) == 2
+    monkeypatch.setattr(constants, "_CORRELATIONS", {})
+    assert {derivative: reading(derivative=derivative) for derivative in (False, True)} == fresh
+
+    def misses(**changed):
+        before = len(computed)
+        reading(**changed)
+        reading(derivative=True, **changed)
+        return len(computed) == before + 2
+
+    assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
+    gelu = constants.ACTIVATIONS["gelu"]
+    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", lambda x: 2 * gelu(x))
+    assert misses()
+    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", gelu)
+    assert not misses()
+    declared = REGISTRY["gelu"]
+    monkeypatch.setitem(REGISTRY, "gelu", replace(declared, breakpoints=(0.5,)))
+    assert misses()
+    monkeypatch.setitem(REGISTRY, "gelu", declared)
+    for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
+                        ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
+                        ("_GL_WEIGHTS", constants._GL_WEIGHTS.copy())):
+        with monkeypatch.context() as patched:
+            patched.setattr(constants, name, value)
+            assert misses(), name
+    assert not misses()

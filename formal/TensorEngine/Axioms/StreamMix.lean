@@ -18,6 +18,7 @@ namespace TensorEngine
 #print axioms sinkhorn_step_derivative_scaling_holds
 #print axioms sinkhorn_executed_identity_holds
 #print axioms sinkhorn_executed_scaling_holds
+#print axioms sinkhorn_executed_eps_zero_column_sums_one_holds
 #print axioms fixed_sum_annihilation_identity_holds
 #print axioms fixed_sum_annihilation_scaling_holds
 #print axioms hyper_stream_deviation_identity_holds
@@ -26,5 +27,7 @@ namespace TensorEngine
 #print axioms column_substochastic_transport_scaling_holds
 #print axioms hyper_depth_bound_identity_holds
 #print axioms hyper_depth_bound_scaling_holds
+#print axioms hyper_depth_sum_coherent_identity_holds
+#print axioms hyper_depth_sum_coherent_scaling_holds
 
 end TensorEngine

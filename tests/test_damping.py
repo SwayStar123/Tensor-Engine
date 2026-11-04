@@ -4,7 +4,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SOAP, Chain, Elementwise, Graph,
+from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for)
 from tensor_engine.damping import Estimate, _built_deficit, damping
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
@@ -34,6 +34,40 @@ def test_retained_attention_gradient_damps_the_first_step_only(optimizer):
         assert (second.grad, second.built, second.deficit) == (Mono.of(width=-1), True, ONE)
         assert r.update(p, 1).value == r.derivation.params[p].mu - HALF
         assert r.update(p, 1).status == "exact"
+
+
+def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
+    """The reference is `Optimizer.step_gradient`: a normaliser makes W_r's init gradient (n^1/2) exceed its training
+    one (1); SGD's lr is sized by that peak, so W_r's and embed's delayed steps (a zero-init readout) fall n^1/2 short;
+    Shampoo's falling step (degree -1) is sized by the training gradient, so they are full."""
+    g = Graph()
+    vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
+    g.loss(g.linear(y, vocab, "unembed", zero_init=True))
+    for optimizer, deficit in ((SGD, HALF), (SHAMPOO2, ONE)):
+        r = _report(g, optimizer)
+        assert (r.retained["W_r"], r.training["W_r"]) == (HALF, ONE)
+        for p in ("embed", "W_r"):
+            assert [s.deficit for s in r.steps[p]] == [None, deficit, deficit], (optimizer.name, p)
+
+
+def test_a_falling_step_at_an_init_gradient_below_the_training_one_is_damped_not_enlarged():
+    """Shampoo2's matrices (degree -1) state `FALLING_STEP`, its Adam vectors and SGD / Adam do not. W_q's init gradient
+    (n^-3/2) is below its training one (n^-1): the damping set at the training scale makes its first step n^1/2 smaller,
+    not larger (degree +1 below the damping); W_v's equal gradients give the full step."""
+    from tensor_engine.calculus import FALLING_STEP
+    graph = attention_graph(scale_heads=False)
+    r = _report(graph, SHAMPOO2, steps=1)
+    matrices = {name for name, p in graph.params.items() if p.is_matrix}
+    assert matrices and set(graph.params) - matrices
+    assert {name for name, s in r.derivation.param_stated.items() if FALLING_STEP in s} == matrices
+    for optimizer in (ADAM, SGD):
+        d = derive_for(graph, optimizer)
+        assert FALLING_STEP not in d.stated and not any(FALLING_STEP in s for s in d.param_stated.values())
+    assert r.training["W_q"] - r.retained["W_q"] == HALF
+    assert r.steps["W_q"][0].deficit == HALF and r.update("W_q", 1).value == r.derivation.params["W_q"].mu - HALF
+    assert r.retained["W_v"] == r.training["W_v"] and r.steps["W_v"][0].deficit == ONE
 
 
 def test_an_undamped_normaliser_takes_the_full_step():
@@ -172,12 +206,20 @@ def test_a_pretrained_zero_init_weight_is_not_a_structural_zero():
     assert [s.deficit for s in r.steps["W_h1"]] == [ONE, ONE, ONE]
 
 
-def test_qk_norm_gains_are_damped_at_the_first_step():
-    """The tied-head k_norm discrepancy (findings 2026-10-10): its gradient sums independent heads at init."""
-    for graph in (deep_transformer(tied=True), deep_transformer()):
-        r = _report(graph, ADAM)
-        assert r.damped == {"q_norm": [1], "k_norm": [1]}
-        assert r.steps["k_norm"][0].deficit == HALF
+def test_untied_qk_norm_gains_are_damped_at_the_first_step():
+    """Their init gradient sums independent heads (measured r^-0.49)."""
+    r = _report(deep_transformer(), ADAM)
+    assert r.damped == {"q_norm": [1], "k_norm": [1]}
+    assert r.steps["k_norm"][0].deficit == HALF
+
+
+def test_tied_qk_norm_damping_pins_the_init_reading_defect():
+    """Known wrong (todo item 5, findings 2026-10-25): a Stein term through ln_f gives the tied gains an r^0 init
+    gradient, so they are not damped asymptotically; the INIT reading still sums independent heads. Pinned so that the
+    fix shows up here."""
+    r = _report(deep_transformer(tied=True), ADAM)
+    assert r.damped == {"q_norm": [1], "k_norm": [1]}
+    assert r.steps["k_norm"][0].deficit == HALF
 
 
 def test_a_gradient_built_only_by_damped_changes_stays_damped():

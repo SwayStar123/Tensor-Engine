@@ -26,9 +26,10 @@ theorem mlp_layer_concentration_identity_holds : mlp_layer_concentration_identit
   rw [Limits.map_linear_gaussian, Limits.factor_sq_sum]
 
 theorem mlp_gaussian_process_limit_identity_holds : mlp_gaussian_process_limit_identity := by
-  intro d0 x σ φ Cφ pφ hφc hφ l ε hε
-  exact ⟨Limits.mlp_second_moment d0 x σ hφc hφ l hε,
-    fun ψ C p hψc hψ => Limits.mlp_limit d0 x σ hφc hφ l hψc hψ hε⟩
+  intro d0 x σ φ Cφ pφ hφc hφ
+  refine ⟨fun l ε hε => ⟨Limits.mlp_second_moment d0 x σ hφc hφ l hε,
+    fun ψ C p hψc hψ => Limits.mlp_limit d0 x σ hφc hφ l hψc hψ hε⟩, fun hσ hx hy l => ?_⟩
+  exact Limits.kernel_pos hφc hφ hy hσ hx l
 
 theorem mlp_gaussian_process_limit_scaling_holds : mlp_gaussian_process_limit_scaling := by
   intro L N f σe κ ξ _ hsum

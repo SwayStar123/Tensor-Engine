@@ -5,13 +5,14 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang
+from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
-from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick, claim,
-                        present)
-from .base import Primitive
+from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
+                        claim, present)
+from .base import Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient
 from .dependence import param_copies, pointwise
 
 
@@ -21,12 +22,18 @@ TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 
 class Lerp(Primitive):
     kind = "lerp"
+    sums = Sums.DECLARED
+    assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change w (b - a): claims.LERP_DELTA
     elementwise = True
     layout_preserving = True
     affine = True
     sums_operands = True
 
     builders = ("lerp",)
+
+    def sum_rule(self, op, d):
+        """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""
+        return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
 
     @staticmethod
     def lerp(graph: Graph, a: Tensor, b: Tensor, name: str, param_name: str, dims: tuple[Dim, ...] = ()) -> Tensor:
@@ -78,11 +85,18 @@ class Lerp(Primitive):
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # w (b - a): one scalar map per entry
 
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned
+
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return mono_max([v for v in ins if v is not None])
+    def dependence(self, op):
+        # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
+        return Dependence(((0, 1),), sum=True)
+
+    def own_gains(self, op):
+        return own_sum("its interpolation weights' coefficients are not derived")
 
     # ----- structural zeros: (1 - w) a + w b -----------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

@@ -5,6 +5,7 @@ import TensorEngine.Proofs.NormLimit.Exec
 import TensorEngine.Proofs.NormLimit.InitScale
 import TensorEngine.Proofs.NormLimit.Tau0A
 import TensorEngine.Proofs.NormLimit.Tau0B
+import TensorEngine.Proofs.Programs.NonSmooth.MlpInit
 
 open MeasureTheory ProbabilityTheory Finset
 

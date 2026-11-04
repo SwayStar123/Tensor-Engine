@@ -72,6 +72,10 @@ class Relative(Wrapper):
         return self.normalised or self.inner.normalises_after_filter
 
     @property
+    def linear(self):
+        return not self.normalised and self.inner.linear     # s is the weight's, no function of the gradient
+
+    @property
     def second_moment_normalised(self):
         return self.inner.second_moment_normalised and not self.normalised
 
@@ -109,6 +113,11 @@ class Relative(Wrapper):
         if self.normalised:
             factor *= math.sqrt(law.numel) / inner.fro if inner.fro > 0 else 0.0
         return StepResponse(factor * inner.gain, factor * inner.fro)
+
+    def unit_ball(self):
+        """None: s Q / RMS(Q) is the LMO of a ball whose radius is the weight's own scale s (LARS: a Frobenius ball),
+        which no `UnitBall` (a radius fixed by the shape) holds; over Adam, a preconditioner's step."""
+        return None
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch

@@ -13,8 +13,14 @@ rev = "v4.34.1"
 name = "TensorEngine"
 roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsReal.Sinkhorn",
          "TensorEngine.OpsReal.HyperResidual",
-         "TensorEngine.Proofs.RuleCheck.ClassifierFixtures", "TensorEngine.Proofs.Sched3.LowerTail",
+         "TensorEngine.Proofs.RuleCheck.ClassifierFixtures",
          "TensorEngine.Rules.Protocol"]
+
+# The two-step certificate's analysis, checker and data, and the LrTransfer claim proved from it (its axiom check
+# `Axioms.LrTransferTwoStepCert`, from `Claim.library`). Not a default target: `TensorEngine` does not import it.
+[[lean_lib]]
+name = "TwoStepCert"
+roots = ["TensorEngine.Axioms.LrTransferTwoStepCert"]
 
 # Float evaluation of the executable ops (TensorEngine/Ops.lean and TensorEngine/Ops/<Area>.lean import
 # only Lean core, so these link without Mathlib's object code); used by tests/test_lean_differential*.py.

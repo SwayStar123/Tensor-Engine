@@ -1,0 +1,3 @@
+from tests.rulecheck_differential_shared import helper_only_attribute_read_test, isolated_attribute_corpora
+
+test_helper_only_attribute_read_fails_encoding_coverage = helper_only_attribute_read_test("get")

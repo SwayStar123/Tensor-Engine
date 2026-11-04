@@ -121,7 +121,7 @@ theorem attendClaims_of_real {keys eff ag : Exp} (hag : ag = keys) {T d : ℝ �
     div_nonneg (Finset.sum_nonneg fun j _ => le_max_right _ _) (Nat.cast_nonneg _)
   refine ⟨fun N => N ^ val A r ag, fun N => (∑ j, max (rho N j) 0) / d N, fun N => (T N : ℝ) ^ 2, Km, K,
     fun N _ => rfl, hG, ⟨EQ_nonneg T D.P, hqm0, EQK_nonneg Ω T d D.V, fun N _ => sq_nonneg _, fun c => ⟨?_, ?_⟩⟩,
-    ⟨EQ_nonneg d _, EQ_nonneg d _, EQ_nonneg d _⟩, hcommon, fun N hN => ?_, fun c N hN => ?_⟩
+    ⟨EQ_nonneg d _, EQ_nonneg d _, EQ_nonneg d _, EQ_nonneg d _⟩, hcommon, fun N hN => ?_, fun c N hN => ?_⟩
   · rw [AttendData.qP, chq_CQ]; exact EQ_nonneg T _
   · rw [AttendData.chq_qV]; exact EQK_nonneg Ω T d _
   · -- the forward

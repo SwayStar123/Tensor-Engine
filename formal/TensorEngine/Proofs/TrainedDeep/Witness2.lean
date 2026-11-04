@@ -62,9 +62,9 @@ theorem meas_state (H : PNMeasM M) (heps : 0 < M.eps) (N : ℝ) : ∀ l, Measura
     have hd := (cont_linChg (M.We.kf N) (continuous_fst.comp continuous_fst)
         (continuous_fst.comp (continuous_snd.comp continuous_fst))
         (continuous_snd.comp (continuous_snd.comp continuous_fst)) continuous_snd
-        (continuous_const (y := fun (_ : Fin 3) (_ : Fin (d0 N)) => (0 : ℝ)))).measurable.comp
+        (continuous_const (y := fun (_ : Fin 4) (_ : Fin (d0 N)) => (0 : ℝ)))).measurable.comp
         (((H.hE N).1.prodMk ((H.hE N).2.1.prodMk (H.hE N).2.2)).prodMk (H.hX N))
-    have hs : Continuous fun D : Fin 3 → Fin (n N) → ℝ => fun i => D 0 i + D 1 i + D 2 i := by fun_prop
+    have hs : Continuous fun D : Fin 4 → Fin (n N) → ℝ => fun i => D 0 i + D 1 i + (D 2 i + D 3 i) := by fun_prop
     have h := he.prodMk (hs.measurable.comp hd)
     convert h using 1
     funext ω
@@ -79,8 +79,8 @@ theorem meas_state (H : PNMeasM M) (heps : 0 < M.eps) (N : ℝ) : ∀ l, Measura
     have hv := continuous_snd.measurable.comp ih
     have c1 : Continuous fun q : (Fin (n N) → ℝ) × (Fin (n N) → ℝ) => fun i => q.1 i + M.kres N * q.2 i := by
       fun_prop
-    have c2 : Continuous fun q : (Fin (n N) → ℝ) × (Fin 3 → Fin (n N) → ℝ) =>
-        fun i => q.1 i + M.kres N * (q.2 0 i + q.2 1 i + q.2 2 i) := by
+    have c2 : Continuous fun q : (Fin (n N) → ℝ) × (Fin 4 → Fin (n N) → ℝ) =>
+        fun i => q.1 i + M.kres N * (q.2 0 i + q.2 1 i + (q.2 2 i + q.2 3 i)) := by
       fun_prop
     have h := (c1.measurable.comp (hx.prodMk hb)).prodMk (c2.measurable.comp (hv.prodMk hdb))
     convert h using 1

@@ -20,6 +20,7 @@ from .depth_stack import DepthStack
 from .dropout import Dropout
 from .expand import Expand
 from .feature_reduce import FeatureReduce
+from .feature_softmax import FeatureSoftmax
 from .gain import Gain
 from .grouped import Grouped
 from .hyper_residual import HyperResidual
@@ -37,6 +38,7 @@ from .residual import Residual
 from .rope import Rope
 from .route import Route
 from .scale import Scale
+from .score_bias import ScoreBias
 from .shortconv import ShortConv
 from .sink_softmax import SinkSoftmax
 from .sinkhorn import Sinkhorn
@@ -53,7 +55,7 @@ PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
     Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), Keymask(), SinkSoftmax(), StopGradient(),
     DepthStack(), DepthPush(), DepthRead(), SpatialPool(), SpatialTransform(), Unfold(), PositionReduce(),
-    FeatureReduce(), Zero())}
+    FeatureReduce(), FeatureSoftmax(), Zero(), ScoreBias())}
 KINDS = frozenset(PRIMITIVES)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items() if p.defines("param_activation"))
@@ -70,11 +72,15 @@ def of(op) -> Primitive:
         raise NotImplementedError(f"no primitive for op kind {op.kind!r}") from None
 
 
+def differs_at_init(op) -> bool:
+    """Whether the op's parameter takes different values in its copies (per block, per copy) at init: a random draw
+    (not zero-initialised, not equal entries, ``constant_param``) or pretrained."""
+    return (not op.param.zero_init and not of(op).constant_param) or op.param.pretrained is not None
+
+
 def _declared_homogeneity(primitive) -> str | None:
-    """The theorem attached to a primitive's forward: its rule set's, or the decorator on its own method."""
-    if primitive.runs_rule_set("forward"):
-        return primitive.rule_set.forward_homogeneity
-    return getattr(primitive.forward, "forward_homogeneity_theorem", None)
+    """The theorem attached to a primitive's forward: its rule set's."""
+    return primitive.rule_set.forward_homogeneity if primitive.runs_rule_set("forward") else None
 
 
 FORWARD_HOMOGENEITY_CERTIFICATES = tuple(

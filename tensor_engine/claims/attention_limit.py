@@ -18,7 +18,7 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "AttentionLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionLimit.Chain",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionLimit.Chain", "TensorEngine.Proofs.AttentionLimit.Limit",
                                  "TensorEngine.Proofs.UpdateActions.Adam")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.AttnNet.Step2.score2_closed", "Programs.AttnNet.Step2.score2_ne_zero", "Programs.AttnNet.Step2.score2_leading",
@@ -130,7 +130,7 @@ ATTENTION_LIMIT = Claim(
     used_by=("the width limit of softmax attention along T muP SGD steps: scores, attention weights, outputs and the "
              "backward moments converge to Gaussian expectations; `attention_t_steps_limit`, `attention_init_uniform`"),
     statement=(_NET + " " + _PROGRAM + " Hypotheses: every loss derivative `dl p` is Lipschitz (e.g. the squared loss "
-               "f − y_p, witnessed in Lean by `Programs.AttnNet.lip_sub`; other Lipschitz derivatives, e.g. the logistic loss, are covered by the hypothesis but not witnessed in Lean); nothing else (no rank, pivot or nondegeneracy hypothesis; the softmax "
+               "f − y_p, witnessed in Lean by `Programs.GenX.lip_sub`; other Lipschitz derivatives, e.g. the logistic loss, are covered by the hypothesis but not witnessed in Lean); nothing else (no rank, pivot or nondegeneracy hypothesis; the softmax "
                "is 2-Lipschitz in the scores, `softmaxRow_lip`, and the weights are bounded). Then every degree-1 "
                "pseudo-Lipschitz average (1/n) Σ_i f(g_i) of the G-vars of the program and every moment (the scores "
                "⟨Q_tp, K_tq⟩_n, the update inner products, the outputs f_tp, ⟨gA_tp, V_tq⟩_n) converges in "
@@ -462,24 +462,25 @@ ATTENTION_ADAM_FIRST_STEP = Claim(
     used_by=("Adam in the attention limit: the update calculus behind 'attention learns one step late' under Adam, and "
              "its breakdown for sign-like Adam (experiments/attn_adam_limit.py, tests/test_claims_attention_limit.py::"
              "test_adam_first_step_regimes)"),
-    statement=("The shipped Adam's FIRST update (count 1, any beta_1, beta_2 < 1, any gradient sequence) is exactly "
-               "`adamDir b1 b2 eps g 1 = g_0 / (|g_0| + eps)`. Hence: (eps = 0) the update is sign(g_0), the same size "
-               "whatever the size of g_0 (scale invariance), and for a RANK-ONE gradient g_j = a b_j (the structure of a "
-               "layer's gradient, here the first-step gradient of W_Q / W_K per row with a = the row of (dS_0 K), b = a "
-               "token representation) the update acts on the input b with the coherent gain sum_j |b_j| = O(n), times "
-               "sign(a), however small a is; (eps > 0) the update is at most |g_0| / eps (and 1), so the same row gives at "
-               "most |a| sum_j b_j^2 / eps, linear in a. Consequence for the attention limit (round 4: `attention_init_uniform`, "
-               "`heads_first_step_attention`): the limit gradient dS_0 of W_Q, W_K is 0, so at finite width a is a "
-               "fluctuation of relative size n^(-1/2) with random signs. For eps at the engine's scale (eps tracks the "
-               "typical gradient entry) the update is ~ a / eps = O(n^(-1/2)) and the scores do not move at step 1, as under "
-               "SGD; for eps << the fluctuation (sign-like Adam, eps0 = 1e-12 in the shipped tests) the update is lr sign(a b_j), "
-               "the change of q is coherent of size lr n and the scores change by Theta(eta) at step 1 in a direction fixed by "
-               "the signs of the noise dS_0: attention does NOT learn one step late. The crossover is eps0 ~ n^(-1/2). "
-               "The Tensor Programs limit with a zero limit gradient (round 4's attention program, `tensor_engine/tp`) "
-               "describes the first regime only. This claim is the update algebra; it does not extend the NETSOR-plus "
-               "attention program (`attention_limit`) to Adam (the SGD program has the outer-product form of the weights "
-               "that Adam's entrywise nonlinearity destroys: Tensor Programs IVb's outer nonlinearities, as in "
-               "`adam_limit` for the MLP, would be needed)."),
+    statement=("Lean proves the first-step algebra. The shipped Adam's FIRST update (count 1, any beta_1, beta_2 < "
+               "1, any "
+               "gradient sequence) is exactly `adamDir b1 b2 eps g 1 = g_0 / (|g_0| + eps)`. Hence (eps = 0) it is "
+               "sign(g_0) when g_0 != 0, whatever the size of g_0; for a rank-one gradient g_j = a b_j, a != 0, it "
+               "acts "
+               "on the input b with the coherent gain sum_j |b_j| times sign(a); (eps > 0) it is at most |g_0| / eps "
+               "and "
+               "1, so that gain is at most |a| sum_j b_j^2 / eps. Interpretation (measured, not proved: "
+               "experiments/attn_adam_limit.py, tests/test_claims_attention_limit.py::test_adam_first_step_regimes): "
+               "the "
+               "limit gradient dS_0 of W_Q, W_K is 0 (`attention_init_uniform`, `heads_first_step_attention`), so at "
+               "finite width a is an n^(-1/2) fluctuation with random signs. For eps at the engine's scale the update "
+               "is ~ a / eps = O(n^(-1/2)) and the scores do not move at step 1, as under SGD; for eps << the "
+               "fluctuation (sign-like Adam) the update is lr sign(a b_j), coherent of size lr n, and attention does "
+               "NOT learn one step late; the crossover is eps0 ~ n^(-1/2). The Tensor Programs limit with a zero "
+               "limit gradient (`tensor_engine/tp`) describes the first regime only. This claim does not extend the "
+               "NETSOR-plus attention program (`attention_limit`) to Adam (Adam's entrywise nonlinearity destroys the "
+               "outer-product form of the weights; Tensor Programs IVb's outer nonlinearities, as in `adam_limit` for "
+               "the MLP, would be needed)."),
     terms=(),
     lean_identity="""
 ∀ {b1 b2 : ℝ}, b1 < 1 → b2 < 1 → ∀ (ε : ℝ) (g : ℕ → ℝ),

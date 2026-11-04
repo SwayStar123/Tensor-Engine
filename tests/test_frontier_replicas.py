@@ -1,34 +1,35 @@
 """The frontier replicas (DeepSeek-V4, DeepSeek-V4.1-Flash, Kimi K3; `experiments/models/`) trace through the frontend
 along width, depth and experts and derive with no issues under every optimizer, and the rules the findings quote
-(docs/findings.md, 2026-10-03 "Frontier architectures") hold.
+(docs/findings.md, 2026-10-03 "Frontier architectures") hold. This file holds the cheap checks, the delta-rule-only
+replica and the role / gate structure on small models; the frontier derivations are split over
+`test_frontier_replicas_<model>_<optimizers>.py` (see `tests/frontier_replicas_shared.py`)."""
 
-"""
-import copy
-import functools
-from fractions import Fraction
+import importlib
+from collections import Counter
+from pathlib import Path
 
 import pytest
 import torch
 import torch.nn.functional as torch_f
 import torch.nn as nn
 
-from tensor_engine import ADAM, Exposure, Graph, Mono, TrainingScale, derive_for, export_rules
-from tensor_engine.exponents import ray_label
+from tensor_engine import ADAM, Exposure, Graph, Mono, derive_for
 from tensor_engine import torch_ops
 from tensor_engine.frontend import trace
-from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
 from tensor_engine.primitives import of
 from tensor_engine.roles import parameter_roles
-from tensor_engine.sde import schedule
 from tensor_engine.model_zoo.torch_models import GPT, Llama
 
-from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REPLICAS
 from experiments.models import deepseek, kimi
 from tests.references import KIMI_K2_MLA_QK_CLIP
+from tests import frontier_replicas_shared as shared
+from tests.frontier_replicas_shared import STREAM, registry, traced
+from tests.propagation_prereg_shared import FRONTIER_KEYS
 
-F = Mono.of
+
+shared.define_tests(globals())
 
 
 class _RoleReplica(nn.Module):
@@ -57,22 +58,6 @@ def _role_replica(labels=("tokens", "norm", "gate", "up", "down", "head"), gated
     return traced_model, parameter_roles(traced_model.graph)
 
 
-@functools.cache
-def traced(model):
-    rep = REPLICAS[model]
-    torch.manual_seed(0)
-    return trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
-                 axes=rep.trace_axes)
-
-
-@functools.cache
-def rules(model, optimizer):
-    opt = OPTIMIZERS[optimizer]
-    d = derive_for(traced(model).graph, opt)
-    gauge = PRESETS["hyperp"].gauge if optimizer == "hyperp" else PRESETS["mup"].gauge
-    return d, parameterize(d, opt, gauge)
-
-
 def test_dense_llama_rules_have_unit_data_exposure():
     traced_llama = trace(Llama, lambda model: (torch.randint(0, 64, (2, 32)),), (32, 64), {"idx": "BT"})
     rendered = parameterize(derive_for(traced_llama.graph, ADAM), ADAM)
@@ -80,64 +65,12 @@ def test_dense_llama_rules_have_unit_data_exposure():
         assert rule.exposure == Exposure(), name
 
 
-def test_deepseek_v41_rules_export_the_exposure_the_clocks_use():
-    derivation = rules("deepseek_v41", "adam")[0]
-    training = TrainingScale(axis_ranges=(("batch", 1, 1), ("tokens", 1, 1), ("experts", 1, 4)),
-                             mean_noise_ratio=0.5)
-    plain = parameterize(derivation, ADAM)
-    rendered = parameterize(derivation, ADAM, training=training)
-    routed = Exposure(Mono.of(experts=-1), Fraction(1, 2))
-    routed_names = {f"{block}.0.moe.body.{leaf}" for block in ("enc", "dec")
-                    for leaf in ("router.weight", "w_gate", "w_up", "w_down")}
-    assert routed_names == {name for name, rule in rendered.items() if rule.exposure != Exposure()}
-    for name, rule in rendered.items():
-        assert rule.exposure == (routed if name in routed_names else Exposure()), name
-        unit = schedule(ADAM.rule_data_for(derivation.params[name].param, derivation.params[name].geometry),
-                        training, exposure=Exposure())
-        assert rule.eps - plain[name].eps == unit.eps + (Mono.of(experts="1/2") if name in routed_names else Mono()), name
-        assert rule.lr - plain[name].lr == unit.lr, name  # Adam lr ~ sqrt(B/D) is degree 0 under B,D -> B+e, D+e
-
-
-def test_deepseek_v41_topk_changes_the_exported_exposure_constant():
-    def build(width, depth, experts, granularity):
-        model = deepseek.DeepSeekV41(width, depth, experts, granularity)
-        for module in model.modules():
-            if isinstance(module, deepseek.MoE):
-                module.k = granularity
-        return model
-
-    replica = REPLICAS["deepseek_v41"]
-    top_one = trace(build, lambda model: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
-                    axes=replica.trace_axes)
-    derivation = derive_for(top_one.graph, ADAM)
-    rendered = parameterize(derivation, ADAM)
-    data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes=top_one.bases)
-    name = "enc.0.moe.body.w_gate"
-    assert rendered[name].exposure == Exposure(Mono.of(experts=-1), Fraction(1, 4))
-    assert data["parameters"][name]["exposure"] == {
-        "scale": {"kind": "mono", "exponents": {"experts": "-1"}},
-        "constant": {"numerator": 1, "denominator": 4},
-    }
-    assert rules("deepseek_v41", "adam")[1][name].exposure.constant == Fraction(1, 2)
-
-
-@pytest.mark.parametrize("model", sorted(set(REPLICAS) - {"kimi_kda"}))
-def test_moe_replica_runs_and_traces_along_each_axis(model):
-    rep = REPLICAS[model]
-    net = rep.build(**rep.defaults)
-    y = net(torch.randint(0, 256, (2, rep.seq)))
-    assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
-    t = traced(model)
-    assert set(t.bases) == {"width", "experts", "granularity", "depth"} and set(t.stacks.values()) == {"depth"}
-    assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
-
-
-def test_the_delta_rule_only_replica_runs_and_traces():
+def test_the_delta_rule_only_replica_runs_and_traces(replica_tier):
     """`kimi_kda` (K3's delta-rule layers alone, the class-C diagnostic of `docs/findings_log.md`) has no experts and no routing."""
-    rep = REPLICAS["kimi_kda"]
+    rep = registry(replica_tier)["kimi_kda"]
     y = rep.build(**rep.defaults)(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
-    t = traced("kimi_kda")
+    t = traced("kimi_kda", replica_tier)
     assert set(rep.trace_axes) == {"width", "depth"}
     assert set(t.bases) == {"width", "depth"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"grouped", "delta_rule"} and "route" not in {op.kind for op in t.graph.ops}
@@ -168,7 +101,8 @@ def test_kimi_k2_mla_qk_clip_follows_the_decoupled_split():
     before = {name: model.params[model.key(f"{name}.weight", 0)].clone()
               for name in KIMI_K2_MLA_QK_CLIP}
     model(tokens)[0][0].sum().backward()
-    optimizer = EngineOptimizer([{"params": list(model.parameters()), "lr": 0.0, "direction": "sgd"}],
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": list(model.parameters()), "lr": 0.0,
+                                  "direction": "sgd"}],
                                 score_clip=clip)
     optimizer.step()
 
@@ -182,154 +116,16 @@ def test_kimi_k2_mla_qk_clip_follows_the_decoupled_split():
     assert torch.allclose(after_max, before_max.clamp(max=tau), rtol=1e-6, atol=1e-8)
     assert after_max.max().item() == pytest.approx(tau, rel=1e-6)
 
+
 @pytest.mark.parametrize("model", sorted(REPLICAS))
-def test_every_advertised_replica_axis_changes_the_model(model):
-    rep = REPLICAS[model]
+def test_every_advertised_replica_axis_changes_the_model(model, replica_tier):
+    rep = registry(replica_tier)[model]
     baseline = {name: tuple(param.shape) for name, param in rep.build(**rep.defaults).named_parameters()}
     for axis, values in rep.trace_axes.items():
         changed_value = next(value for value in values if value != rep.defaults[axis])
         sizes = {**rep.defaults, axis: changed_value}
         changed = {name: tuple(param.shape) for name, param in rep.build(**sizes).named_parameters()}
         assert changed != baseline, f"{model} axis {axis} does not change its parameter structure"
-
-
-# every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
-# combinations: `python -m experiments.frontier_rules`)
-CASES = cases()
-
-
-# Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do
-# not settle: findings 2026-10-14): each router keeps its per-axis product, named in `joint_optimality_unchecked`, at
-# which its input vanishes in training where width and the experts grow together (a degenerate read, reported).
-ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"), ("kimi_k3_residual", "muon"),
-                     ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"),
-                     ("deepseek_v41", "deepseek_v41")}
-# DUAL orthogonalises the routers as Muon does (`dual.Dual`, spectral kind): Muon's degenerate reads
-ROUTER_DEGENERATE |= {(model, "dual") for model, optimizer in ROUTER_DEGENERATE if optimizer == "muon"}
-
-
-_ROUTER_RAY = "experts=1, width=1"
-_ROUTER_SCALE = "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))"
-
-# The degenerate reads of each case, in issue order: (kind, op, input, ray, read scale): the routers' scores under
-# orthogonalised updates (`ROUTER_DEGENERATE`). mHC's Sinkhorn reads are unknown, not vanishing (findings 2026-10-16).
-KNOWN_ISSUES = {
-    ("deepseek_v4", "muon"): [
-        ("act", "sqrt_softplus", "blocks.0.moe1.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sqrt_softplus_1", "blocks.0.moe2.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-    ],
-    ("deepseek_v41", "muon"): [
-        ("act", "sqrt_softplus", "enc.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sqrt_softplus_1", "dec.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-    ],
-    ("kimi_k3", "muon"): [
-        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-    ],
-    ("kimi_k3_residual", "muon"): [
-        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-    ],
-    ("deepseek_v4", "hyperp"): [
-        ("act", "sqrt_softplus", "blocks.0.moe1.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sqrt_softplus_1", "blocks.0.moe2.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-    ],
-    ("kimi_k3", "hyperp"): [
-        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-    ],
-    ("kimi_k3", "moonlight"): [
-        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-    ],
-    ("deepseek_v41", "deepseek_v41"): [
-        ("act", "sqrt_softplus", "enc.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sqrt_softplus_1", "dec.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-    ],
-}
-# DUAL: Muon's degenerate reads (see ROUTER_DEGENERATE)
-KNOWN_ISSUES.update({(model, "dual"): issues for (model, optimizer), issues in list(KNOWN_ISSUES.items())
-                     if optimizer == "muon"})
-
-
-_V4_SINKHORN = [("sinkhorn", "blocks.0.csa.hc.base_res"), ("sinkhorn_1", "blocks.0.moe1.hc.base_res"),
-                ("sinkhorn_2", "blocks.0.hca.hc.base_res"), ("sinkhorn_3", "blocks.0.moe2.hc.base_res")]
-_V41_SINKHORN = [("sinkhorn", "enc.0.attn.hc.base_res"), ("sinkhorn_1", "enc.0.moe.hc.base_res"),
-                 ("sinkhorn_2", "dec.0.attn.hc.base_res"), ("sinkhorn_3", "dec.0.moe.hc.base_res")]
-# mHC's Sinkhorn reads (op, parameter) per model; the models without mHC have none.
-SINKHORN_READS = {"deepseek_v4": _V4_SINKHORN, "deepseek_v41": _V41_SINKHORN}
-
-
-def _issue(kind, op, tensor, ray, scale):
-    return (f"degenerate: {kind} {op} reads its input {tensor} below its own O(1) scale on the ray {ray}: the read "
-            f"(trained: init scale or change) {scale} vanishes there")
-
-
-@pytest.mark.parametrize("model,optimizer", CASES)
-def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer):
-    d, r = rules(model, optimizer)
-    known = KNOWN_ISSUES.get((model, optimizer), [])
-    vanishing = sorted((read.op, read.tensor, ray_label(ray)) for read, ray in d.regimes().items()
-                       if isinstance(ray, dict))
-    assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
-    assert d.issues == [_issue(*row) for row in known]
-    if (model, optimizer) in ROUTER_DEGENERATE:
-        routers = {name for name in d.params if ".router." in name}
-        kept = {note.split(":")[0] for note in d.joint_optimality_unchecked if "coupled-rule evaluation failed" in note
-                and note.endswith("per-axis product kept, joint optimality is not checked")}
-        assert kept == {f"mu[{name}]" for name in routers}
-    names = {t_name for t_name in (traced(model).engine_name(n) for n, _ in REPLICAS[model].build(
-        **REPLICAS[model].defaults).named_parameters())}
-    assert set(r) == names
-
-
-def test_k3_norms_on_vanishing_inputs_carry_the_eps_note():
-    """K3's vanishing norm inputs report every dominant-epsilon axis."""
-    d, _ = rules("kimi_k3_residual", "adam")
-    notes = sorted((i.split()[0], i.split(" along ", 1)[1].split(" (stated ", 1)[0]) for i in d.assumed)
-    expected = sorted([
-        ("blocks.0.layers.3.mixer.kv_norm.weight", "width"), ("rms_norm", "width"), ("rms_norm_1", "width"),
-        ("rms_norm_2", "width"), *((f"normalize{s}", "width") for s in ("", "_1", "_2", "_3", "_4", "_5")),
-        *((f"blocks.0.layers.{k}.moe.norm.weight", "granularity") for k in range(4))])
-    assert d.issues == [] and notes == expected
-
-
-def test_rms_matched_muon_does_not_transfer_across_width_on_its_own():
-    """Moonlight / Kimi / DeepSeek's update-RMS matching (gamma sqrt(max(n, m)) NS(M)) pins the update's entries, so
-    the engine's maximal-update lr for a hidden matrix goes as n^-1/2 (published: one width-independent lr)."""
-    _, r = rules("kimi_k3", "moonlight")
-    assert r["blocks.0.layers.0.moe.shared.0.w1.weight"].lr.get("width") == F(width="-1/2").get("width")
-
-
-def test_attnres_rules_carry_no_depth_factor_in_lr():
-    _, r = rules("kimi_k3", "muon")
-    assert all(rule.lr is None or rule.lr.get("depth") == 0 for rule in r.values())
-    _, r = rules("kimi_k3_residual", "muon")
-    assert r["blocks.0.layers.0.mixer.o_proj.weight"].lr.get("depth") == -1
-
-
-def test_replica_granularity_trades_expert_width_for_count_and_keeps_exposure():
-    model = REPLICAS["deepseek_v4"].build(width=64, depth=1, experts=4, granularity=2)
-    moe = model.blocks[0].moe1.body
-    assert moe.w_gate.shape == (8, 16, 64)
-    assert moe.shared_gate.weight.shape == (32, 64)
-    assert moe.shared_up.weight.shape == (32, 64)
-    assert moe.shared_down.weight.shape == (64, 32)
-    assert moe.k == 4
-    graph = traced("deepseek_v4").graph
-    route_op = next(op for op in graph.ops if op.kind == "route")
-    assert route_op.inputs[0].dims[-1].size.get("granularity") == 1
-    for name in ("shared_gate.weight", "shared_up.weight", "shared_down.weight"):
-        param = graph.params[f"blocks.0.moe1.body.{name}"]
-        assert all(dim.size.get("granularity") == 0 for dim in param.out_dims + param.in_dims)
 
 
 @pytest.mark.parametrize("moe", [deepseek.MoE, kimi.LatentMoE], ids=["DeepSeek-MoE", "Kimi-LatentMoE"])
@@ -400,165 +196,6 @@ def test_deepseek_attention_partial_rope_logits_and_output_match_reference(monke
     torch.testing.assert_close(actual, attn.out(expected_output.reshape(B, T, -1)))
 
 
-def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output():
-    graph = traced("deepseek_v4").graph
-    consumers = {}
-    for index, op in enumerate(graph.ops):
-        for value in op.inputs:
-            consumers.setdefault(id(value), []).append(index)
-
-    def descendants(tensor):
-        found, pending = set(), [id(tensor)]
-        while pending:
-            for index in consumers.get(pending.pop(), ()):
-                if index not in found:
-                    found.add(index)
-                    pending.append(id(graph.ops[index].output))
-        return found
-
-    for prefix, ratio in (("blocks.0.csa.body", 4), ("blocks.0.hca.body", 16)):
-        q_projection_index = next(i for i, op in enumerate(graph.ops) if op.param is not None
-                                  and op.param.name == f"{prefix}.wq_b.weight")
-        k_projection_index = next(i for i, op in enumerate(graph.ops) if op.param is not None
-                                  and op.param.name == f"{prefix}.wkv.weight")
-        compressed_projection_index = next(i for i, op in enumerate(graph.ops) if op.param is not None
-                                           and op.param.name == f"{prefix}.wkv_c.weight")
-        q_projection, k_projection = graph.ops[q_projection_index], graph.ops[k_projection_index]
-        q_rope_index = next(i for i in sorted(descendants(q_projection.output))
-                            if graph.ops[i].kind == "rope" and not graph.ops[i].attrs.get("inverse"))
-        k_rope_index = next(i for i in sorted(descendants(k_projection.output))
-                            if graph.ops[i].kind == "rope" and not graph.ops[i].attrs.get("inverse"))
-        compressed_rope_index = next(i for i in sorted(descendants(graph.ops[compressed_projection_index].output))
-                                     if graph.ops[i].kind == "rope" and not graph.ops[i].attrs.get("inverse"))
-        assert q_projection_index < q_rope_index < k_projection_index < k_rope_index
-        q_rope, k_rope = graph.ops[q_rope_index], graph.ops[k_rope_index]
-        rotary_dim = f"f{deepseek.Dims().rotary_dim}"
-        assert q_rope.output.dims[-1].name == rotary_dim
-        assert k_rope.output.dims[-1].name == rotary_dim
-        assert graph.ops[compressed_rope_index].output.dims[-1].name == rotary_dim
-        assert graph.ops[compressed_rope_index].attrs["position_scale"] == ratio
-        attend = next(graph.ops[i] for i in sorted(descendants(q_rope.output) & descendants(k_rope.output))
-                      if graph.ops[i].kind == "attend")
-        inverse = next(graph.ops[i] for i in sorted(descendants(attend.output))
-                       if graph.ops[i].kind == "rope" and graph.ops[i].attrs.get("inverse"))
-        assert inverse.output.dims[-1].name == rotary_dim
-        output_index = next(i for i, op in enumerate(graph.ops) if op.param is not None
-                            and op.param.name == f"{prefix}.out.wo_b.weight")
-        assert output_index in descendants(inverse.output)
-
-    v41 = traced("deepseek_v41").graph
-    v41_consumers = {}
-    for index, op in enumerate(v41.ops):
-        for value in op.inputs:
-            v41_consumers.setdefault(id(value), []).append(index)
-
-    def v41_descendants(tensor):
-        found, pending = set(), [id(tensor)]
-        while pending:
-            for index in v41_consumers.get(pending.pop(), ()):
-                if index not in found:
-                    found.add(index)
-                    pending.append(id(v41.ops[index].output))
-        return found
-
-    projection = next(op for op in v41.ops if op.param is not None and op.param.name == "wkv_global.weight")
-    global_rope = next(v41.ops[i] for i in v41_descendants(projection.output)
-                       if v41.ops[i].kind == "rope" and not v41.ops[i].attrs.get("inverse"))
-    assert global_rope.output.dims[-1].name == f"f{deepseek.Dims().rotary_dim}"
-    decoder_projection = next(op for op in v41.ops if op.param is not None
-                              and op.param.name == "dec.0.attn.body.out.wo_b.weight")
-    assert v41.ops.index(global_rope) < v41.ops.index(decoder_projection)
-
-
-@pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])
-def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix):
-    """The replicas' first mHC reads identical embedding copies, so its read gate is invisible to the loss. Its
-    positive-epsilon mixing lacks the exact fixed sum that would make the mixing gate invisible."""
-    from tensor_engine.onset import first_block_null
-    null = first_block_null(traced(model).graph)
-    assert null == {f"{prefix}.{name}" for name in ("alpha_pre", "base_pre")}
-
-
-@pytest.mark.parametrize("model,optimizer", CASES)
-def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer):
-    d, _ = rules(model, optimizer)
-    sinkhorn = sorted((read.op, read.tensor, verdict) for read, verdict in d.regimes().items() if read.kind == "sinkhorn")
-    assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in SINKHORN_READS.get(model, []))
-
-
-STREAM = "stream:ancestors:-;outputs:1:write:"
-
-
-def _llama():
-    return trace(lambda width: Llama(width, block_size=8),
-                 lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
-                 axes={"width": (32, 64)})
-
-
-def _key(*, side, fan_in, fan_out, tail, paths=("",)):
-    return ("position:hidden", f"side:{side}", f"fan_in:{fan_in}", f"fan_out:{fan_out}", "vector:false",
-            "group:const", *(f"{STREAM}{tail}:{path}" for path in paths))
-
-
-def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles():
-    llama = _llama()
-    llama_roles = parameter_roles(llama.graph)
-    v41_roles = parameter_roles(traced("deepseek_v41").graph)
-    block = "blocks.0."
-    assert llama_roles[block + "wq.weight"].role_key == _key(
-        side="in", fan_in="s^1", fan_out="s^1", tail="attend[0]", paths=("contract[0]/attend[0]",))
-    assert llama_roles[block + "wk.weight"].role_key == _key(
-        side="in", fan_in="s^1", fan_out="const", tail="attend[0]", paths=("contract[1]/attend[0]",))
-    assert llama_roles[block + "wv.weight"].role_key == _key(
-        side="in", fan_in="s^1", fan_out="const", tail="attend[0]", paths=("attend[1]",))
-    assert llama_roles[block + "wo.weight"].role_key == _key(side="out", fan_in="s^1", fan_out="s^1", tail="attend[0]")
-    assert llama_roles[block + "w1.weight"].role_key == _key(
-        side="in", fan_in="s^1", fan_out="s^1", tail="mul[0]", paths=("act[0]=silu/mul[0]",))
-    assert llama_roles[block + "w3.weight"].role_key == _key(
-        side="in", fan_in="s^1", fan_out="s^1", tail="mul[0]", paths=("mul[1]",))
-    assert llama_roles[block + "w2.weight"].role_key == _key(side="out", fan_in="s^1", fan_out="s^1", tail="mul[0]")
-    assert llama_roles["tok.weight"].role_key == (
-        "position:input", "side:out", "fan_in:const", "fan_out:s^1", "vector:false", "group:const",
-        "input:one_hot", "starts:ancestors:-;outputs:1")
-    assert llama_roles["out.weight"].role_key == (
-        "position:output", "side:in", "fan_in:s^1", "fan_out:const", "vector:false", "group:const", "output:")
-
-    moe = "enc.0.moe.body."
-    attn = "enc.0.attn.body."
-    pairs = (
-        ("tok.weight", "embed.weight"),
-        (block + "w1.weight", moe + "shared_gate.weight"),
-        (block + "w3.weight", moe + "shared_up.weight"),
-        (block + "w2.weight", moe + "shared_down.weight"),
-        (block + "wo.weight", attn + "out.wo_b.weight"),
-        ("out.weight", "head.weight"),
-    )
-    for llama_name, v41_name in pairs:
-        assert llama_roles[llama_name].role_key == v41_roles[v41_name].role_key, (llama_name, v41_name)
-    # the factorised MLA groups correspond structurally but not by key: exact path sets
-    assert v41_roles[attn + "out.wo_a"].role_key[6:] == v41_roles[attn + "out.wo_b.weight"].role_key[6:]
-    assert v41_roles[attn + "out.wo_a"].role_key[:6] != v41_roles[attn + "out.wo_b.weight"].role_key[:6]
-    assert v41_roles[attn + "wq_b.weight"].role_key[6:] == tuple(
-        f"{STREAM}attend[0]:{path}" for path in ("contract[0]/attend[0]", "contract[0]/keymask[0]/attend[0]"))
-    assert v41_roles[attn + "wkv.weight"].role_key[6:] == tuple(
-        f"{STREAM}attend[0]:{path}" for path in ("attend[1]", "contract[1]/attend[0]"))
-
-
-def test_non_corresponding_parameter_groups_have_different_roles():
-    llama = parameter_roles(_llama().graph)
-    v41 = parameter_roles(traced("deepseek_v41").graph)
-    block, attn, moe = "blocks.0.", "enc.0.attn.body.", "enc.0.moe.body."
-    for roles, names in ((llama, [block + n + ".weight" for n in ("wq", "wk", "wv", "wo", "w1", "w2", "w3")]),
-                         (v41, [attn + "wq_b.weight", attn + "wkv.weight", attn + "out.wo_b.weight",
-                                moe + "shared_gate.weight", moe + "shared_up.weight",
-                                moe + "shared_down.weight"])):
-        keys = [roles[name].role_key for name in names]
-        assert len(set(keys)) == len(keys)
-    assert llama[block + "wo.weight"].role_key != v41[moe + "shared_down.weight"].role_key
-    assert llama[block + "w2.weight"].role_key != v41[attn + "out.wo_b.weight"].role_key
-    assert llama["tok.weight"].role_key != llama["out.weight"].role_key
-
-
 def test_gpt_token_and_position_embeddings_and_attention_output_have_different_roles():
     gpt = trace(lambda width: GPT(width, n_layer=1, block_size=8),
                 lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"}, axes={"width": (32, 64)})
@@ -568,36 +205,6 @@ def test_gpt_token_and_position_embeddings_and_attention_output_have_different_r
     assert roles["h.0.c_proj.weight"].role_key[6:] == (f"{STREAM}attend[0]:",)
     assert roles["h.0.c_out.weight"].role_key[6:] == (f"{STREAM}act[0]=gelu:",)
     assert roles["h.0.c_proj.weight"].role_key[:6] == roles["h.0.c_out.weight"].role_key[:6]
-
-
-def test_gates_are_transitive_along_the_path_to_the_stream_and_respect_frozen_factors():
-    llama = _llama()
-    roles = parameter_roles(llama.graph)
-    block = "blocks.0."
-    assert roles[block + "w3.weight"].gates == (block + "w1.weight",)
-    assert roles[block + "wv.weight"].gates == (block + "wk.weight", block + "wq.weight")
-    assert roles[block + "wo.weight"].gates == ()
-    v41 = parameter_roles(traced("deepseek_v41").graph)
-    base_post = "enc.0.moe.hc.base_post"
-    assert v41["enc.0.moe.body.shared_up.weight"].gates == ("enc.0.moe.body.shared_gate.weight", base_post)
-    assert v41["enc.0.moe.body.shared_down.weight"].gates == (base_post,)
-    assert v41["enc.0.moe.body.w_down"].gates == ("enc.0.moe.body.router.weight", base_post)
-    assert v41["enc.0.attn.body.out.wo_a"].gates == v41["enc.0.attn.body.out.wo_b.weight"].gates == (
-        "enc.0.attn.hc.base_post",)
-    assert "enc.0.attn.hc.base_post" in v41["enc.0.attn.body.wq_a.weight"].gates
-
-    fixed_attention = copy.deepcopy(llama.graph)
-    attend = next(op for op in fixed_attention.ops if op.kind == "attend")
-    probabilities = fixed_attention.input("fixed_attention", attend.inputs[0].dims, encoding="dense")
-    attend.inputs = (probabilities, attend.inputs[1])
-    assert parameter_roles(fixed_attention)[block + "wv.weight"].gates == ()
-    frozen_value = copy.deepcopy(llama.graph)
-    frozen_value.freeze(block + "wv.weight")
-    assert parameter_roles(frozen_value)[block + "wv.weight"].gates == (block + "wk.weight", block + "wq.weight")
-    llama.graph.freeze(block + "wq.weight")
-    assert parameter_roles(llama.graph)[block + "wv.weight"].gates == (block + "wk.weight",)
-    llama.graph.freeze(block + "wk.weight")
-    assert parameter_roles(llama.graph)[block + "wv.weight"].gates == ()
 
 
 def test_structural_roles_ignore_module_names_axis_spelling_and_output_order_and_gate_mutation_changes_the_marker():
@@ -621,28 +228,6 @@ def test_structural_roles_ignore_module_names_axis_spelling_and_output_order_and
                     {"idx": "BT"}, axes={"size": (16, 32)})
     for name, role in parameter_roles(spelled.graph).items():
         assert role.role_key == original[name].role_key
-
-
-def test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_gate():
-    llama = _llama()
-    renamed = copy.deepcopy(llama.graph)
-    mapping = {name: f"p{index}" for index, name in enumerate(renamed.params)}
-    renamed.params = {mapping[name]: param for name, param in renamed.params.items()}
-    for old, param in zip(mapping, renamed.params.values()):
-        param.name = mapping[old]
-    before, after = parameter_roles(llama.graph), parameter_roles(renamed)
-    for old, new in mapping.items():
-        assert before[old].role_key == after[new].role_key
-        assert {mapping[name] for name in before[old].gates} == set(after[new].gates)
-
-    v41 = copy.deepcopy(traced("deepseek_v41").graph)
-    target = "enc.0.moe.body.shared_up.weight"
-    assert parameter_roles(v41)[target].gates[0] == "enc.0.moe.body.shared_gate.weight"
-    gate = next(op for op in v41.ops if op.kind == "mul" and op.inputs[1].producer is not None
-                and op.inputs[1].producer.param is not None
-                and op.inputs[1].producer.param.name == target)
-    gate.kind = "add"        # `of(op)` reads the kind on every call; nothing caches on the op
-    assert "enc.0.moe.body.shared_gate.weight" not in parameter_roles(v41)[target].gates
 
 
 def _stream_role_graph(*, prefix=False, last_act="relu"):
@@ -683,29 +268,6 @@ def test_structural_role_cycle_is_an_explicit_error():
     graph.return_inputs = []
     with pytest.raises(ValueError, match="structural role cycle.*product"):
         parameter_roles(graph)
-
-
-def test_v41_block_groups_are_equal_by_design_or_distinct():
-    roles = parameter_roles(traced("deepseek_v41").graph)
-    classes = {}
-    for name, role in roles.items():
-        if name.startswith("enc.0."):
-            classes.setdefault(role.role_key, []).append(name.removeprefix("enc.0."))
-    expected = [
-        ["attn.hc.fn.weight"], ["moe.hc.fn.weight"],
-        ["attn.hc.alpha_pre", "attn.hc.base_pre"], ["moe.hc.alpha_pre", "moe.hc.base_pre"],
-        ["attn.hc.alpha_post", "attn.hc.base_post", "moe.hc.alpha_post", "moe.hc.base_post"],
-        ["attn.hc.alpha_res", "attn.hc.base_res", "moe.hc.alpha_res", "moe.hc.base_res"],
-        ["attn.norm.weight"], ["moe.norm.weight"],
-        *([f"attn.body.{name}"] for name in (
-            "wq_a.weight", "q_norm.weight", "wq_b.weight", "wkv.weight", "kv_norm.weight", "wkv_c.weight",
-            "wgate_c.weight", "c_norm.weight", "indexer.wq.weight", "indexer.wk.weight", "indexer.weights.weight",
-            "sink", "out.wo_a", "out.wo_b.weight")),
-        *([f"moe.body.{name}"] for name in (
-            "router.weight", "w_gate", "w_up", "w_down", "shared_gate.weight", "shared_up.weight",
-            "shared_down.weight")),
-    ]
-    assert sorted(sorted(group) for group in classes.values()) == sorted(sorted(group) for group in expected)
 
 
 class _LayerScale(nn.Module):
@@ -792,19 +354,6 @@ def test_a_normalised_residuals_step_is_a_gate_and_an_unnormalised_residual_has_
     assert parameter_roles(_stream_graph(normalized=False))["W_block"].gates == ()
 
 
-@pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])
-def test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric(model, prefix):
-    """The mixing logits are a random per-copy linear of the flattened copies, so they are not permutation-symmetric
-    (exact only in the copy flow `copies.exact_axes`) and the exact-zero response of symmetric logits does not apply: the
-    first block's mixing gates stay outside `first_block_null` and receive the contracting copy-defect gradient
-    (docs/research/spectral_view.md 1.5)."""
-    from tensor_engine import copies
-    graph = traced(model).graph
-    first = next(op for op in graph.ops if op.kind == "sinkhorn" and op.inputs[0].name.startswith(prefix))
-    assert copies.exact_axes(graph)[first.inputs[0].name] == frozenset()
-    assert first.attrs["eps"] > 0
-
-
 def test_hyper_connection_logits_of_identical_copies_are_symmetric_only_without_the_random_projection():
     torch.manual_seed(0)
     n, d = 4, 8
@@ -844,24 +393,29 @@ def test_hyper_connection_first_block_mixing_gradient_contracts_per_iteration():
     assert response[-1] > 1e-18
 
 
-@pytest.mark.parametrize("model", sorted(REPLICAS))
-def test_liveness_matches_the_replica_modules_gradients(model):
-    """For the language-model loss alone (the module's output), the parameters liveness finds dead (at the trace's base
-    sizes, one block per stack) are exactly those of the replica's own module with a zero gradient at a generic point:
-    DeepSeek's indexers (they only select keys; their own objective, `keymask.objective`, is another loss) and K3's
-    first query of block 0 (a softmax over one source)."""
-    from tensor_engine.liveness import executed, liveness
-    t, rep = traced(model), REPLICAS[model]
-    engine, inputs = executed(t.graph, t.base_sizes, depth=1)
-    live = liveness(engine, inputs=inputs, roots={t.graph.return_inputs[0].name: True})
-    torch.manual_seed(0)
-    net = rep.build(**{axis: values[0] for axis, values in rep.trace_axes.items()})
-    with torch.no_grad():
-        for p in net.parameters():
-            p.add_(0.02 * torch.randn_like(p))                  # off any special (zero, unit) init
-    y = net(torch.randint(0, 256, (2, rep.seq)))
-    (y * torch.randn_like(y)).sum().backward()
-    top = max(p.grad.abs().max() for p in net.parameters() if p.grad is not None)
-    zero = {name for name, p in net.named_parameters()
-            if p.grad is None or p.grad.abs().max() <= (1e-6 * top if f"{t.engine_name(name)}__0" in live.invariant else 0)}
-    assert {t.engine_name(name) for name in zero} == {key.rsplit("__", 1)[0] for key in live.dead}
+def test_shards_and_shard_files_are_the_same_set():
+    """No shard is orphaned (a value without a file), no file selects nothing (a file that is no shard value), and
+    over the shard files the parametrisations of each `define_tests` test are exactly its source of truth."""
+    files = {path.stem.removeprefix("test_frontier_replicas_") for path in Path(__file__).parent.glob(
+        "test_frontier_replicas_*.py")}
+    assert files == set(shared.SHARDS.values())
+    expected = {
+        "test_replica_issues_are_exactly_the_known_degenerate_reads": shared.CASES,
+        "test_known_reads_name_the_full_replicas_ops": sorted({model for model, _ in shared.CASES}),
+        "test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate": shared.CASES,
+        "test_derived_predictions_are_frozen": FRONTIER_KEYS,
+        "test_shared_parameters_have_the_frozen_full_predictions": FRONTIER_KEYS,
+        "test_every_layers_indexer_is_live_through_its_own_objective": shared.INDEXED,
+        "test_moe_replica_runs_and_traces_along_each_axis": sorted(set(REPLICAS) - {"kimi_kda"}),
+        "test_liveness_matches_the_replica_modules_gradients": sorted(REPLICAS),
+        "test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry": shared.MHC_PAIRS,
+        "test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric": shared.MHC_PAIRS,
+    }
+    ran = {test: Counter() for test in expected}
+    for path in Path(__file__).parent.glob("test_frontier_replicas*.py"):
+        module = importlib.import_module(f"tests.{path.stem}")
+        for test in ran:
+            for mark in getattr(getattr(module, test, None), "pytestmark", []):
+                if mark.name == "parametrize":
+                    ran[test].update(mark.args[1])
+    assert ran == {test: Counter(values) for test, values in expected.items()}

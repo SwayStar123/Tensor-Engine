@@ -11,8 +11,6 @@ import TensorEngine.Proofs.Programs.Outer.Regular
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamMlp
@@ -28,7 +26,7 @@ def Uf (t : ℕ) (p : Fin t → ℝ) : ℝ := ∑ s : Fin t, adS c (fun r : Fin 
 
 variable {c}
 
-lemma Uf_bound (hc : Reg c) (t : ℕ) : ∃ B, 0 ≤ B ∧ ∀ p : Fin t → ℝ, |Uf c t p| ≤ B := by
+lemma Uf_bound (hc : RegA c) (t : ℕ) : ∃ B, 0 ≤ B ∧ ∀ p : Fin t → ℝ, |Uf c t p| ≤ B := by
   choose B hB0 hB using fun s : ℕ => adS_bound hc.β₂pos hc.β₂lt hc.εpos (c := c) (s + 1)
   refine ⟨∑ s : Fin t, B s, sum_nonneg fun s _ => hB0 s, fun p => ?_⟩
   exact (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun s _ => hB s _)
@@ -39,7 +37,7 @@ lemma norm_restrict_le {t : ℕ} (s : Fin t) (p p' : Fin t → ℝ) :
   rw [Pi.sub_apply, ← Pi.sub_apply p p']
   exact norm_le_pi_norm (p - p') _
 
-lemma Uf_lip (hc : Reg c) (t : ℕ) : ∃ L, 0 ≤ L ∧ ∀ p p' : Fin t → ℝ, |Uf c t p - Uf c t p'| ≤ L * ‖p - p'‖ := by
+lemma Uf_lip (hc : RegA c) (t : ℕ) : ∃ L, 0 ≤ L ∧ ∀ p p' : Fin t → ℝ, |Uf c t p - Uf c t p'| ≤ L * ‖p - p'‖ := by
   choose L hL0 hL using fun s : ℕ => adS_lip hc.β₂pos hc.β₂lt hc.εpos (c := c) (s + 1)
   refine ⟨∑ s : Fin t, L s, sum_nonneg fun s _ => hL0 s, fun p p' => ?_⟩
   unfold Uf
@@ -72,12 +70,12 @@ def QG (t : ℕ) (u w : Fin (t + t + 1) → ℝ) : ℝ := Uf c t (fun s => w (iA
 
 variable {c}
 
-lemma regular_QF (hc : Reg c) (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QF c t) B L := by
+lemma regular_QF (hc : RegA c) (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QF c t) B L := by
   obtain ⟨B, -, hB⟩ := Uf_bound hc t
   obtain ⟨L, hL0, hL⟩ := Uf_lip hc t
   exact ⟨B, L, hL0, Outer.elementwise_form_regular (Uf c t) hL0 hB hL (iA t) (iB t) (iC t)⟩
 
-lemma regular_QG (hc : Reg c) (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QG c t) B L := by
+lemma regular_QG (hc : RegA c) (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QG c t) B L := by
   obtain ⟨B, -, hB⟩ := Uf_bound hc t
   obtain ⟨L, hL0, hL⟩ := Uf_lip hc t
   exact ⟨B, L, hL0, Outer.elementwise_form_regular_T (Uf c t) hL0 hB hL (iA t) (iB t) (iC t)⟩
@@ -115,33 +113,5 @@ lemma sum_qW' {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
     ∑ s : Fin t, qW c A Z i j s = Uf c t (fun s => rowG c t (A i) (Z i) (iA t s) * rowG c t (A j) (Z j) (iB t s)) := by
   unfold Uf qW
   simp only [rowG_iA, rowG_iB]
-
-/-! ### Rows with pseudo-Lipschitz coordinates -/
-
-section PlRow
-
-variable (hc : Reg c) {m : ℕ} {U Zs : (Fin m → ℝ) → ℕ → ℝ} (hU : ∀ b, Plx fun v => U v b)
-  (hZ : ∀ e, Plx fun v => Zs v e)
-include hc hU hZ
-
-lemma plx_rowF (t : ℕ) (d : Fin (t + t + 1)) : Plx fun v => rowF c t (U v) (Zs v) d := by
-  unfold rowF
-  by_cases h1 : (d : ℕ) < t
-  · simp only [if_pos h1]; exact plx_dd hc hU (E := 3 * t + 2) (fun e _ => hZ e) (by omega)
-  simp only [if_neg h1]
-  by_cases h2 : (d : ℕ) < t + t
-  · simp only [if_pos h2]; exact plx_x1 hc hU (E := 3 * t) (fun e _ => hZ e) (by omega)
-  simp only [if_neg h2]; exact plx_x1 hc hU (E := 3 * t) (fun e _ => hZ e) le_rfl
-
-lemma plx_rowG (t : ℕ) (d : Fin (t + t + 1)) : Plx fun v => rowG c t (U v) (Zs v) d := by
-  unfold rowG
-  by_cases h1 : (d : ℕ) < t
-  · simp only [if_pos h1]; exact plx_dd hc hU (E := 3 * t + 2) (fun e _ => hZ e) (by omega)
-  simp only [if_neg h1]
-  by_cases h2 : (d : ℕ) < t + t
-  · simp only [if_pos h2]; exact plx_x1 hc hU (E := 3 * t) (fun e _ => hZ e) (by omega)
-  simp only [if_neg h2]; exact plx_dd hc hU (E := 3 * t + 2) (fun e _ => hZ e) (by omega)
-
-end PlRow
 
 end TensorEngine.Programs.AdamMlp

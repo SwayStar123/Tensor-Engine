@@ -1,7 +1,7 @@
-import TensorEngine.Proofs.NetLaw.Defs
-import TensorEngine.Proofs.Programs.K4
 import TensorEngine.Proofs.Gaussian.Basic
+import TensorEngine.Proofs.NetLaw.Defs
 import TensorEngine.Proofs.Programs.General.X.MlpTExec
+import TensorEngine.Proofs.Programs.K4
 
 namespace TensorEngine.Programs.GenX
 

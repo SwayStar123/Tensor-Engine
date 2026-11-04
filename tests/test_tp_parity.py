@@ -12,10 +12,11 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine.provenance import source
+from tensor_engine.graph import Graph
+from tensor_engine.provenance import OWN, source
 from tensor_engine.tp.series import Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
-from tensor_engine.tp.tape import Layout, Tape
+from tensor_engine.tp.tape import Layout, Node, Tape
 
 
 def particles(n: int, seed: int) -> torch.Tensor:
@@ -61,6 +62,121 @@ def test_a_clt_fluctuation_is_a_global_constant_for_a_later_coordinatewise_momen
     later = bilinear(lambda g, x: g * x, fluct, Series.of(h, 0, source("T")))
     assert later.terms[Fraction(1, 2)].parity == source("T")
     assert bilinear(inner, later, Series.of(particles(n, 4), 0), moment=True).is_zero
+
+
+def _two_axes(virtual: int):
+    """A tape over two growing dims i (kept) and j (summed) of base size 1, so a true size is n = r."""
+    graph = Graph()
+    i, j = graph.dim("i", width=1), graph.dim("j", width=1)
+    return Tape(Layout(graph, {"i": 1, "j": 1}, virtual)), i, j
+
+
+def _reduced(tape, i, j, left, right):
+    """Y_i = sum_j left_ij right_ij (a growing output), then T = sum_i Y_i: the limit's series of both."""
+    shape = left[0].shape
+    nodes = [Node(Series.of(value, 0, parity), (i, j), shape) for value, parity in (left, right)]
+    y = tape.bilinear(lambda a, b: (a * b).sum(-1), *nodes, (i,), moment=(j,))
+    ones = Node(Series.of(torch.ones(shape[0], dtype=torch.float64)), (i,), (shape[0],))
+    return y, tape.bilinear(lambda a, b: (a * b).sum(), y, ones, (), moment=(i,))
+
+
+def _laws(n: int, gen: torch.Generator) -> dict:
+    """Per law, the operands (each with its parity) at n coordinates: S_ij x_j (S fresh along both axes), U_j (1 + B_i)
+    (U shared along i, B not a source) and U_j B_i (both sources); their sources are registered on the tape."""
+    s, x, u, b = (torch.randn(*shape, generator=gen, dtype=torch.float64) for shape in ((n, n), (n,), (n,), (n,)))
+    return {"fresh": (((s, source("S")), (x.expand(n, n), {})), {"S": "ij"}),
+            "shared": (((u.expand(n, n), source("U")), ((1 + b)[:, None].expand(n, n), {})), {"U": "j"}),
+            "both": (((u.expand(n, n), source("U")), (b[:, None].expand(n, n), source("B"))), {"U": "j", "B": "i"})}
+
+
+def test_a_growing_output_keeps_its_zero_mean_moment_fluctuation_per_coordinate():
+    """Y_i = sum_j S_ij x_j has LLN limit zero at every coordinate and is its CLT fluctuation, r^1/2 per coordinate; S
+    stays a source of Y only along i (a derived source), so T = sum_i Y_i is a second CLT (r^1). A source shared along i
+    (U_j (1 + B_i) = G (1 + B_i)) leaves Y a global constant times B: T is its law of large numbers (r^3/2), unless B is
+    itself a source (U_j B_i: T = G sum_i B_i, r^1). The LLN-only limit drops Y."""
+    leads = {"fresh": Fraction(1), "shared": Fraction(3, 2), "both": Fraction(1)}
+    for law, lead in leads.items():
+        tape, i, j = _two_axes(64)
+        operands, dims = _laws(64, torch.Generator().manual_seed(0))[law]
+        for key, axes in dims.items():
+            tape.layout.add_source(key, [{"i": i, "j": j}[a] for a in axes])
+        y, total = _reduced(tape, i, j, *operands)
+        assert y.value.lead == Fraction(1, 2) and total.value.lead == lead, law
+        assert tape.layout.sources.keys() == dims.keys()      # derived sources are kept apart (`Layout.derived`)
+        assert tape.layout.derived == ({"S@i": ("S", frozenset("i"))} if law == "fresh" else {}), law
+        (a, _), (b, _) = operands
+        torch.testing.assert_close(y.value.coef(Fraction(1, 2)), (a * b).sum(-1) / 8)
+    assert tape.layout.along(y.value.terms[Fraction(1, 2)].parity, (i,)) == source("B")
+    tape.fluctuations = False
+    assert _reduced(tape, i, j, *operands)[0].value.is_zero
+
+
+def test_growing_output_fluctuation_laws_match_finite_width_sums():
+    """E[T^2] / n^(2 lead) of the finite sums at n = 32 and 256 against the limit's E[coefficient^2] (V = 64), over
+    1024 draws each: a z-test at z = 4 on the standard errors of both mean squares. A wrong lead is off by n^1/2."""
+    draws = 1024
+    for law, lead in {"fresh": 1.0, "shared": 1.5, "both": 1.0}.items():
+        gen = torch.Generator().manual_seed(1)
+        limit = []
+        for _ in range(draws):
+            tape, i, j = _two_axes(64)
+            operands, dims = _laws(64, gen)[law]
+            for key, axes in dims.items():
+                tape.layout.add_source(key, [{"i": i, "j": j}[a] for a in axes])
+            total = _reduced(tape, i, j, *operands)[1].value
+            limit.append(total.coef(Fraction(lead)).square())
+        limit = torch.stack(limit)
+        for n in (32, 256):
+            finite = []
+            for _ in range(draws):
+                (a, _), (b, _) = _laws(n, gen)[law][0]
+                finite.append((torch.dot(a.reshape(-1), b.reshape(-1)) / n ** lead).square())
+            finite = torch.stack(finite)
+            error = (finite.var() / draws + limit.var() / draws).sqrt()
+            assert abs(finite.mean() - limit.mean()) <= 4 * error, (law, n, finite.mean(), limit.mean())
+
+
+def test_a_sum_of_a_fluctuation_against_its_own_summands_is_refused():
+    """T = sum_ij S_ij x_j Y_i = sum_i Y_i^2 for Y_i = sum_j S_ij x_j (lead 2): parity reads S times S@i as odd (a CLT,
+    lead 3/2, coefficient growing like sqrt(V)); the correlation is not represented, so the sum raises. Summing over j
+    alone is exact (Y_i^2, even in S@i: the particle sum contains the diagonal)."""
+    tape, i, j = _two_axes(16)
+    (s, ps), (x, px) = _laws(16, torch.Generator().manual_seed(2))["fresh"][0]
+    tape.layout.add_source("S", (i, j))
+    y, _ = _reduced(tape, i, j, (s, ps), (x, px))
+    pair = Node(Series.of(s * x, 0, ps), (i, j), s.shape)
+    copies = Node(y.value.map(lambda c: c[:, None].expand(16, 16)), (i, j), s.shape)
+    with pytest.raises(NotImplementedError, match=r"\['S', 'S@i'\]"):
+        tape.bilinear(lambda a, b: (a * b).sum(), pair, copies, (), moment=(i, j))
+    square = tape.bilinear(lambda a, b: (a * b).sum(-1), pair, copies, (i,), moment=(j,)).value
+    torch.testing.assert_close(square.coef(1), y.value.coef(Fraction(1, 2)).square())
+    assert square.terms[Fraction(1)].parity == {}
+
+
+def test_derived_sources_belong_to_their_layout_and_an_unregistered_key_is_refused():
+    """A derived key is registered on the layout whose sum made it: another layout neither knows it nor masks it, and
+    collapsing an unregistered key raises (it is not silently dropped)."""
+    tape, i, j = _two_axes(16)
+    other, _, _ = _two_axes(16)
+    tape.layout.add_source("S", (i, j))
+    other.layout.add_source("S", (i, j))
+    y, _ = _reduced(tape, i, j, *_laws(16, torch.Generator().manual_seed(4))["fresh"][0])
+    assert {key.removesuffix(OWN) for key in y.value.terms[Fraction(1, 2)].parity} == {"S@i"}
+    assert other.layout.derived == {} and other.layout.dims("S@i") is None
+    assert other.layout.along(source("S@i"), (j,)) == source("S@i")         # unregistered: kept, as any such key
+    with pytest.raises(ValueError, match="S@i"):
+        other.layout.collapsed(source("S@i"), (i,))
+    with pytest.raises(ValueError, match="T"):
+        tape.layout.collapsed(source("T"), (i,))
+
+
+def test_a_map_renaming_a_fluctuations_axes_is_refused():
+    tape, i, j = _two_axes(8)
+    (s, ps), (x, px) = _laws(8, torch.Generator().manual_seed(3))["fresh"][0]
+    tape.layout.add_source("S", (i, j))
+    y, _ = _reduced(tape, i, j, (s, ps), (x, px))
+    with pytest.raises(NotImplementedError, match="S@i"):
+        tape.linear_map(y, lambda c: c, (j,), "rename")
 
 
 def test_a_map_even_in_one_input_keeps_the_parity_of_each_derivative():
@@ -213,7 +329,7 @@ def test_a_repeated_pre_transpose_input_has_no_zdot_but_a_changed_input_keeps_it
     original = matrix._zdot
     matrix._zdot = lambda *args: (_ for _ in ()).throw(AssertionError("independent input reached Z-dot"))
     repeated = matrix.parts(x.clone(), {}, dependencies=frozenset())
-    assert len(repeated) == 1
+    assert repeated.dot is None
     called = False
 
     def sentinel(*args):
@@ -225,7 +341,7 @@ def test_a_repeated_pre_transpose_input_has_no_zdot_but_a_changed_input_keeps_it
     kept = matrix.parts(x.clone(), {}, dependencies={matrix.family(True)})
     matrix._zdot = original
     assert called
-    assert len(kept) == 2
+    assert kept.dot is not None
 
 
 def test_zdot_inherits_fed_dependencies_before_reuse_by_another_matrix():
@@ -236,20 +352,18 @@ def test_zdot_inherits_fed_dependencies_before_reuse_by_another_matrix():
     a = GaussianMatrix("A", n, n, 1.0, gen)
     b = GaussianMatrix("B", n, n, 1.0, gen)
     seed = particles(n, 32)
-    a_leaf = a.parts(particles(n, 34), {}, transpose=True, dependencies=frozenset())[0]
-    b_leaf = b.parts(seed, {}, transpose=True, dependencies=frozenset())[0]
+    a_leaf = a.parts(particles(n, 34), {}, transpose=True, dependencies=frozenset()).hat
+    b_leaf = b.parts(seed, {}, transpose=True, dependencies=frozenset()).hat
     a.parts(b_leaf[0], b_leaf[1], transpose=True, dependencies=b_leaf[2])
     a_parts = a.parts(a_leaf[0] + 0.1 * particles(n, 33), a_leaf[1], dependencies=a_leaf[2])
-    assert len(a_parts) == 2
-    zdot, zdot_parity, zdot_dependencies = a_parts[1]
+    zdot, zdot_parity, zdot_dependencies = a_parts.dot
     assert b.family(True) in zdot_dependencies
 
     reused = zdot + 0.1 * b_leaf[0]
     reused_parity = par_merge(zdot_parity, b_leaf[1])
     first = b.parts(reused, reused_parity, dependencies=zdot_dependencies)
     kept = b.parts(reused.clone(), reused_parity, dependencies=zdot_dependencies)
-    assert len(first) == 2
-    assert len(kept) == 2
+    assert first.dot is not None and kept.dot is not None
 
 
 def test_zdot_raw_moment_sems_match_repeated_monte_carlo_variation():
@@ -282,3 +396,86 @@ def test_an_input_against_itself_is_never_a_null_sum():
     law, fluctuation = moment(x, x, 1.0, Resolution(), "x", squares=True)
     assert law.diagonal().min() > 0 and fluctuation is not None
     assert fluctuation.diagonal().abs().max() == 0 and law.diagonal().tolist() == pytest.approx(((x * x).sum(0) / 30).tolist())
+
+
+def _dict_mul(p, q):
+    return {s: p.get(s, 1) * q.get(s, 1) for s in p.keys() | q.keys() if p.get(s, 1) * q.get(s, 1) != 1}
+
+
+def _dict_merge(p, q):
+    out = {s: p.get(s, 1) if p.get(s, 1) == q.get(s, 1) else 0 for s in p.keys() | q.keys()}
+    return {s: v for s, v in out.items() if v != 1}
+
+
+def test_bit_mask_parities_and_families_follow_the_dict_and_set_algebra():
+    """`Parity` and `Families` are bit masks; every operation agrees with the plain dict / frozenset definitions on
+    random parities over sources and their own-values keys (absent: even, -1: odd, 0: mixed)."""
+    from tensor_engine.provenance import (OWN, Parity, odd_product, odd_sources, par_even, par_generic, par_mul,
+                                          shared_sources, without_own)
+    from tensor_engine.tp.series import Families
+    names = [f"S{i}" for i in range(7)] + [f"S{i}{OWN}" for i in range(7)]
+    gen = torch.Generator().manual_seed(0)
+
+    def draw():
+        values = torch.randint(0, 3, (len(names),), generator=gen).tolist()
+        return {s: v - 1 for s, v in zip(names, values) if v != 2}
+    for _ in range(200):
+        p, q = draw(), draw()
+        assert dict(Parity.of(p)) == p and len(Parity.of(p)) == len(p)
+        assert dict(par_mul(p, q)) == _dict_mul(p, q) and dict(par_merge(p, q)) == _dict_merge(p, q)
+        assert dict(par_generic(p, q)) == {s: 0 for s in p.keys() | q.keys()}
+        assert dict(par_even(p)) == {s: v for s, v in p.items() if v == 0}
+        assert dict(without_own(p)) == {s: v for s, v in p.items() if not s.endswith(OWN)}
+        odd = sorted(s for s in p.keys() | q.keys() if p.get(s, 1) * q.get(s, 1) == -1)
+        assert odd_sources(p, q) == odd and odd_product(p, q) == bool(odd)
+        assert shared_sources(p, q) == sorted(p.keys() & q.keys())
+        a, b = frozenset((s, True) for s in p), frozenset((s, False) for s in q)
+        assert frozenset(Families.of(a) | b) == a | b and frozenset(Families().union(a, b)) == a | b
+        assert all((s, True) in Families.of(a) for s in p) and ("absent", True) not in Families.of(a)
+    for bad in ({"S0": 1}, {"S0": False}, {("S0", True): -1}):
+        with pytest.raises(ValueError):
+            Parity.of(bad)
+
+
+def test_bit_masks_compare_and_hash_by_content():
+    """Equal entries built in any order are equal and hash alike. A parity equals any mapping of its entries (a dict is
+    unhashable, so no hashed key mixes the two); a family set never equals a frozenset, whose hash differs, so the two
+    stay apart as keys."""
+    from tensor_engine.provenance import Parity
+    from tensor_engine.tp.gaussian import _Basis
+    from tensor_engine.tp.series import Families
+    p, q = Parity.of({"A": -1, "B": 0}), Parity.of({"B": 0, "A": -1})
+    assert p == q and hash(p) == hash(q)
+    assert p == {"A": -1, "B": 0} and {"A": -1, "B": 0} == p and p != {"A": -1} and p != {"A": -1, "B": -1}
+    f = Families.of([("A", True), ("B", False)])
+    assert f == Families.of([("B", False), ("A", True)]) and f != frozenset(f)
+    assert len({p: 1, q: 2, f: 3, frozenset(f): 4}) == 3
+    basis = _Basis(4, torch.float64, zero_odd=True)      # a dict and its Parity share one parity slot
+    assert basis._parity_index({"A": -1}) == basis._parity_index(Parity.of({"A": -1})) == 0 and len(basis.parities) == 1
+    assert basis._parity_index(None) == 1 and basis._parity_index({}) == 2 and basis.parities[2] == Parity()
+
+
+_PICKLE_SCRIPT = """
+import pickle, sys
+from tensor_engine.provenance import Parity, par_mul
+from tensor_engine.tp.series import Families
+if sys.argv[1] == "dump":
+    Parity.of({"pad": -1})
+    sys.stdout.buffer.write(pickle.dumps((Parity.of({"A": -1, "B~": 0}), Families.of([("A", True)]))))
+else:
+    Parity.of({"B~": -1, "Z": 0, "A": 0})            # another registration order in this process
+    Families.of([("Z", False)])
+    parity, families = pickle.loads(sys.stdin.buffer.read())
+    assert dict(parity) == {"A": -1, "B~": 0}, dict(parity)
+    assert frozenset(families) == {("A", True)}, frozenset(families)
+    assert dict(par_mul(parity, {"A": -1})) == {"B~": 0}
+"""
+
+
+def test_bit_masks_pickle_by_entries_across_processes():
+    """A raw mask means something only in the registry that made it: a pickle written by one process is read
+    correctly by another that registered the names in a different order."""
+    import subprocess
+    import sys
+    dumped = subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT, "dump"], capture_output=True, check=True).stdout
+    subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT, "load"], input=dumped, capture_output=True, check=True)

@@ -59,9 +59,10 @@ def test_every_claim_is_a_const_claim_with_lean_text_for_each_constant():
 def test_the_quintic_is_the_executed_one_and_its_five_step_value_is_enclosed():
     a, b, c = (STEP_FIRST_ORDER_GAIN.value(n) for n in ("ns_a", "ns_b", "ns_c"))
     assert (float(a), float(b), float(c)) == tuple(NEWTON_SCHULZ)
-    text = STEP_FIRST_ORDER_GAIN.lean_identity
-    for decimal in ("3.4445", "-4.7750", "2.0315"):
-        assert decimal in text
+    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
+    for text in (STEP_FIRST_ORDER_GAIN.lean_identity, QUINTIC_DIVIDED_DIFFERENCE.lean_identity):
+        for decimal in ("3.4445", "-4.7750", "2.0315"):
+            assert decimal in text
     t = Fraction(1)
     for _ in range(NEWTON_SCHULZ_STEPS):
         t = a * t + b * t ** 3 + c * t ** 5
@@ -96,7 +97,7 @@ def test_the_engine_functions_read_the_claims_they_apply():
     assert "step_constants.sign_function_space" in found["step_function_space_sign"]
     assert "step_constants.chi_mean" in found["step_norm_mean"]
     assert any(label.startswith("primitives.softmax") for label in found["softmax_backward_second_moment"])
-    assert "step_constants._rank_cap_constants" in found["muon_rank_cap"]
+    assert "step_constants.muon_rank_cap_range" in found["muon_rank_cap"]
     assert "step_constants.shared_factor" in found["step_function_space_coherent"]
 
 
@@ -226,33 +227,32 @@ def test_softmax_backward_second_moment_against_autograd():
 def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     formula = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
     # exact cases: one key, uniform weights (sigma^2 (K - 1) / K^2, matching softmax_derivative in expectation)
-    assert build_score_rows(1, 0.7, formula) is None                     # one key: no score gradient
+    assert build_score_rows(np.ones((1, 1), dtype=bool), 0.7, formula) is None     # one key: no score gradient
     assert float(formula(np.full(8, 1 / 8))) == pytest.approx(7 / 64)
-    assert build_score_rows(8, 0.0, formula, "none").energy == pytest.approx(7 / 64)
+    assert build_score_rows(np.ones((8, 8), dtype=bool), 0.0, formula).energy == pytest.approx(7 / 64)
     # averaged over Gaussian scores: against an independent draw
     rng = np.random.default_rng(7)
     s = rng.standard_normal((200_000, 8))
     p = np.exp(s) / np.exp(s).sum(1, keepdims=True)
-    assert build_score_rows(8, 1.0, formula, "none").energy == pytest.approx(
+    assert build_score_rows(np.ones((8, 8), dtype=bool), 1.0, formula).energy == pytest.approx(
         float((p ** 2 * (1 - 2 * p + (p ** 2).sum(1, keepdims=True))).sum(1).mean()), rel=0.02)
     assert mean_sum_p2(8, 1.0) == pytest.approx(float((p ** 2).sum(1).mean()), rel=0.02)
     assert mean_sum_p2(1, 0.7) == 1.0
     # the primitive reads the claim: a changed formula changes its backward rule
     from tensor_engine import claims as claims_package
     from tensor_engine.primitives import softmax as softmax_module
-    from tensor_engine.step_constants import Stat
+    from types import SimpleNamespace
 
-    class Context:
-        class ctx:
-            notes = {"out": (1.0, "causal")}
-            position_count = staticmethod(lambda expr: 8)       # the op has no key count: the 8 query positions
-        seq_len = 8
+    from tensor_engine.primitives.keymask import Visibility
+    from tensor_engine.step_constants import Stat, StepContext
 
+    # the op has no key count: the 8 query positions
+    context = StepContext(SimpleNamespace(notes={"out": (1.0, Visibility("causal"))}, position_count=lambda expr: 8), 1, 8)
     op = type("Op", (), {"output": "out", "attrs": {}})()
-    before = softmax_module.Softmax().first_step(op, [], None, Context).backward(Stat(1.0))[0].rms
+    before = softmax_module.Softmax().first_step(op, [Stat(1.0)], None, context).backward(Stat(1.0))[0].rms
     doubled = ConstClaim(**{**SOFTMAX_BACKWARD_SECOND_MOMENT.__dict__, "formula": lambda p: 4 * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)})
     patch_claim(monkeypatch, claims_package, "SOFTMAX_BACKWARD_SECOND_MOMENT", doubled)
-    after = softmax_module.Softmax().first_step(op, [], None, Context).backward(Stat(1.0))[0].rms
+    after = softmax_module.Softmax().first_step(op, [Stat(1.0)], None, context).backward(Stat(1.0))[0].rms
     assert after == pytest.approx(2 * before, rel=1e-9)
 
 
@@ -407,23 +407,47 @@ def test_the_partial_divergence_of_the_executed_quintic(shape):
     assert np.abs(v @ np.diag(c) @ v.T - numeric).max() < 1e-5
 
 
+@pytest.mark.parametrize("steps", [1, 3, 5])
 @pytest.mark.parametrize("a,b,c,s,t", [
     (3.4445, -4.7750, 2.0315, 0.2, 0.7),
     (1.25, 0.3, -0.08, 0.4, 1.1),
     (3.4445, -4.7750, 2.0315, 0.5, 0.5),
     (-0.7, 0.2, 0.04, 1.3, 1.3),
+    (3.4445, -4.7750, 2.0315, 0.0, 0.0),
 ])
-def test_quintic_divided_difference_matches_both_lean_identity_branches(a, b, c, s, t):
-    """The executable scalar operation is exactly each branch of the generated Lean identity."""
+def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, s, t, steps):
+    """The executable recurrence is each branch of the generated Lean identity for the composed quintic."""
     from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
 
-    p = lambda x: a * x + b * x ** 3 + c * x ** 5
-    dp = lambda x: a + 3 * b * x ** 2 + 5 * c * x ** 4
-    expected = ((p(s) + s * dp(s)) / (2 * s) if s == t
-                else (t * p(t) - s * p(s)) / (t ** 2 - s ** 2))
-    assert QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, s, t) == pytest.approx(
-        expected, rel=1e-14, abs=1e-14
-    )
+    fa, fb, fc, fs, ft = map(Fraction, (a, b, c, s, t))     # the floats' exact values: the closed forms stay exact
+
+    def power(x):
+        for _ in range(steps):
+            x = fa * x + fb * x ** 3 + fc * x ** 5
+        return x
+
+    def derivative(x):
+        d = Fraction(1)
+        for _ in range(steps):
+            d *= fa + 3 * fb * x ** 2 + 5 * fc * x ** 4
+            x = fa * x + fb * x ** 3 + fc * x ** 5
+        return d
+
+    if fs == ft == 0:
+        expected = fa ** steps
+    elif fs == ft:
+        expected = (power(fs) + fs * derivative(fs)) / (2 * fs)
+    else:
+        expected = (ft * power(ft) - fs * power(fs)) / (ft ** 2 - fs ** 2)
+    got = QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, steps, s, t)
+    assert got == pytest.approx(float(expected), rel=1e-14, abs=1e-14)
+
+
+def test_quintic_divided_difference_rejects_opposite_inputs():
+    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
+
+    with pytest.raises(ValueError, match="opposite inputs"):
+        QUINTIC_DIVIDED_DIFFERENCE.formula(1.0, 0.5, 0.1, 2, 0.4, -0.4)
 
 
 def test_divergence_has_the_repeated_singular_value_limit():
@@ -461,21 +485,30 @@ def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
     assert error() < 1e-10
     original = QUINTIC_DIVIDED_DIFFERENCE.formula
     changed = ConstClaim(**{**QUINTIC_DIVIDED_DIFFERENCE.__dict__,
-                            "formula": lambda a, b, c, s, t: (
-                                original(a, b, c, s, t) + 0.25
-                                if s == t else original(a, b, c, s, t)
+                            "formula": lambda a, b, c, steps, s, t: (
+                                original(a, b, c, steps, s, t) + 0.25
+                                if s == t else original(a, b, c, steps, s, t)
                             )})
     patch_claim(monkeypatch, sc, "QUINTIC_DIVIDED_DIFFERENCE", changed)
     assert error() > 1e-3
 
 
-def test_a_markov_data_law_samples_its_chain():
-    import torch
-    from tensor_engine.assumptions import DataLaw
-    law = DataLaw.markov([[9, 1], [1, 9]])
-    tokens, targets = law.sample(2, 64, 50, torch.Generator().manual_seed(0))
-    assert torch.equal(tokens[:, 1:], targets[:, :-1])                  # the target is the next token of the chain
-    stay = float((tokens == targets).double().mean())
-    assert stay == pytest.approx(0.9, abs=0.03)
-    assert law.entropy() == pytest.approx(-(0.9 * np.log(0.9) + 0.1 * np.log(0.1)))
-    assert "Markov chain" in law.statements()[0].statement
+def test_coherence_ratios_are_stated_only_when_a_factor_reads_them():
+    """A readout-only model has trivial coherence factors and does not state the ratio closure; an MLP's hidden
+    parameters (Wishart anisotropy, shared Jacobian) do, under Adam and under Muon."""
+    from tensor_engine import MUON
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.assumptions import FIRST_STEP_COHERENCE_RATIOS
+
+    def constants(graph, optimizer):
+        d = derive_for(graph, optimizer)
+        model = GraphModel(graph, d, parameterize(d, optimizer), Shape(MLP_BASE, _ratios_of({"width": 1.0}), {}))
+        return sc.step_constants(model, optimizer, batch=4)
+
+    def stated(graph, optimizer):
+        return {s.name for s in constants(graph, optimizer).stated}
+    for optimizer in (ADAM, MUON):
+        assert FIRST_STEP_COHERENCE_RATIOS.name in stated(mlp(depth=2), optimizer)
+    assert FIRST_STEP_COHERENCE_RATIOS.name not in stated(mlp(depth=0, biases=False), ADAM)
+    readout = next(p for key, p in constants(mlp(depth=1, biases=False), MUON).params.items() if key[0] == "W_out")
+    assert readout.spectral and not readout.mixed and readout.ratio_closure   # the divided-difference branch alone

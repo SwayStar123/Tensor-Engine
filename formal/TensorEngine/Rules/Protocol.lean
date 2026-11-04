@@ -7,11 +7,13 @@
      opt       a mono, or `_` for None
      list      `;`-separated monos, `-` for the empty list (optList: items may be `_`)
      bool      `0` / `1`;  str: a token without spaces
+     boolList  `;`-separated bools, `-` for the empty list
+     devList   `;`-separated items, each `_` (absent), `exact` (exact copies) or a mono; `-` for the empty list
    Functions and the keys they read (besides the op, parameter, context and assumption keys below):
      forward            xs                     -> rules.forward(op, xs, p, ctx)
      delta              xs dxs (optList)       -> rules.delta(op, xs, dxs, p, ctx)
-     delta_terms        xs dxs_s dxs_l dxs_p   -> solve._delta_terms (the three channels' terms, `_`-separated;
-                                                  req and emit are not reported)
+     delta_terms        xs dxs_s dxs_l dxs_p dxs_g  -> solve._delta_terms (the four channels' terms (shared, local,
+                                                  prop, prop_grown), `_`-separated; req and emit are not reported)
      backward           xs g                   -> rules.backward(op, xs, g, p, factor, assumptions)
      param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
      sum_gains          size how diluted       -> rules.sum_gains(size, how, diluted)
@@ -28,8 +30,9 @@
                                                   `strict=1`: fail on a violated `require_le`; `cap`: the
                                                   number of sweeps (solve's `MAX_STREAM_ITERATIONS`, default
                                                   `Rules.MAX_STREAM_ITERATIONS` = 20).
-                                                  Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p;...>
-                                                  streams=<name>opt|...|->` or `error <message>`.
+                                                  Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p~g;...>
+                                                  streams=<name>opt~opt|...|->` (a stream's prop and prop_grown
+                                                  changes) or `error <message>`.
      sweep_builtin      name strict (cap)      -> the same for a graph defined in Lean (`Rules/Examples.lean`):
                                                   name `mlp2_relu_adam` (`Mlp2.ops`, one input) or
                                                   `attn_plain_adam` (`Attn.ops`, one input) or `deep_adam`
@@ -41,22 +44,40 @@
                                                   `Rules/AttnHeadDim.lean`), or (`Rules/PreNormStack.lean`)
                                                   `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
                                                   (`PreNorm.opsHalf`), one input each
-   Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
-     transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt), size (opt),
-     depth (opt), normalized, defect (opt), stream_axis,
-     block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
-     or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1),
-     member_values (route: its values are a member-private matrix use), private_input (a routed linear / grouped use:
-     its input is member-private).
+   Op keys (`OpInfo`; opt: a mono or `_` absent; bool: `1` / `0`):
+     kind, fn (attrs["fn"], `-` none), oname (op.output.name), outsize (op.output.size), insizes (list: each input's
+     size), infeat (optList: each input's last dim's size, `_` without dims), same (bool: inputs[0] is inputs[1]);
+     pname (the parameter's name, `_` none), pin / pout (its fan_in / fan_out, `1` without one), selects (bool:
+     input 0 is a one-hot graph input, so a linear map of it is a column lookup), transpose (bool);
+     positions, uses, action_positions, backward_action_positions, keys, queries, depth, size, top, memory, defect
+     (opt: the attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block,
+     kernel (opt: attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
+     its size), stack_depth (opt: `vocabulary._stack_depth`, `_` if input 0 is no stream), norm_kind (`-` none), per
+     (`coordinate` or `example`, `-` none), slots (attrs["slots"] joined by `|`, `-` none); normalized, normalize,
+     batched, erase (bool: the attribute), inserts_constant (bool, computed for an op with a transform: its padding inserts
+     a nonzero constant); fixed_sums (boolList, sent for an op with a copy axis, `-` otherwise: per input, whether its
+     producer fixes its sums over the copy axis exactly, `vocabulary.fixes_sums`); targets (opt:
+     total_size(attrs["targets"]));
+     group (opt: the parameter's matrix count, `_` without one); support, support_over (opt: the active routed
+     blocks; attrs["support_over"].size); for an op with a parameter and a route, routed_group (`0` no route, `1`
+     routed over the parameter's group, `2` over another dim: `vocabulary._active_members` raises) and routed_output
+     (opt: `vocabulary._routed_output`, the routed dim's size where the route is over the map's output);
+     member_values (bool: a route whose values are a member-private matrix use), private_input (bool: a routed
+     linear / grouped use whose input is member-private).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
-   Context keys: channel (`shared`, `local`, `prop`, `deviation`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis and deviation (the stream's deviation along that axis: `_` absent, `exact` exact copies, or a mono).
+   Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
+     `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
+     deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by
+     `DeviatingAlong`) and deviations (devList, sent for an op with a copy axis, `-` otherwise: per input i,
+     `ctx.deviation(inputs[i], attrs["copy_axis"])` in any channel: read by `Deviation` and `OnCopies`).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
      vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), uru (the names whose update rank cap is
      the sentinel `USES_RANK`, `name|name`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
-     `_` None), bm (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty).
+     `_` None), ca (coherent_averages: the output names of the averages read coherent, `name|name`, `-` empty), bm
+     (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
 import TensorEngine.Rules.AttnHeadDim
@@ -118,6 +139,16 @@ def optList (f : Fields) (k : String) : Except String (List (Option Exp)) :=
   | some s => parseOptList s
   | none => pure []
 
+def boolList (f : Fields) (k : String) : Except String (List Bool) :=
+  match lookupField f k with
+  | none | some "-" => pure []
+  | some s => (s.splitOn ";").mapM fun b =>
+    if b == "1" then pure true else if b == "0" then pure false else throw s!"bad bool '{b}' in '{s}'"
+
+/-- A `devList` item: `_` absent, `exact` exact copies, or a mono. -/
+def parseDeviation (s : String) : Except String (Option (Option Exp)) :=
+  if s == "exact" then pure (some none) else (·.map some) <$> parseOpt s
+
 def parseStructure (item : String) : Except String (String × String) :=
   match item.splitOn ">" with
   | [n, h] => pure (n, h)
@@ -149,6 +180,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let usesRank := if uru == "-" then [] else uru.splitOn "|"
   let ic := str f "ic" "_"
   let initCoherent := if ic == "_" then none else if ic == "-" then some [] else some (ic.splitOn "|")
+  let ca := str f "ca" "-"
+  let coherentAverages := if ca == "-" then [] else ca.splitOn "|"
   let dt := str f "dt" "-"
   let depthTied := if dt == "-" then [] else dt.splitOn "|"
   let cc := str f "cc" "_"
@@ -162,7 +195,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, depthTied, copyCommon,
+           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, coherentAverages, depthTied, copyCommon,
            broadcastMeans }
 
 def opInfo (f : Fields) : Except String OpInfo := do
@@ -174,22 +207,21 @@ def opInfo (f : Fields) : Except String OpInfo := do
            positions := ← opt f "positions", uses := ← opt f "uses", actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
            normKind := str f "norm_kind", over := ← opt f "over",
-           keys := ← opt f "keys", size := ← opt f "size", top := ← opt f "top", rows := ← opt f "rows",
-           depth := ← opt f "depth",
-           block := ← opt f "block", summed := ← opt f "summed", targets := ← opt f "targets",
+           keys := ← opt f "keys", queries := ← opt f "queries", size := ← opt f "size", top := ← opt f "top",
+           rows := ← opt f "rows", depth := ← opt f "depth", stackDepth := ← opt f "stack_depth",
+           block := ← opt f "block", targets := ← opt f "targets",
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
            supportOver := ← opt f "support_over",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", normalize := bool f "normalize",
            memberValues := bool f "member_values", privateInput := bool f "private_input",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
-           inputSizes := ← list f "insizes",
+           inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
-           keySize := ← opt f "key_size", valueSize := ← opt f "value_size", memory := ← opt f "memory",
-           erase := bool f "erase", scalarDecay := bool f "scalar_decay",
-           streamSize := ← opt f "stream_size", featureSize := ← opt f "feature_size",
-           streamAxis := str f "stream_axis" "",
+           memory := ← opt f "memory", erase := bool f "erase",
+           copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
+           copyAxisSize := ← opt f "copy_axis_size", fixedSums := ← boolList f "fixed_sums",
            defect := ← opt f "defect" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
@@ -198,13 +230,12 @@ def params (f : Fields) : Except String (Option ParamScales) := do
 
 def context (f : Fields) : Except String Ctx := do
   let deviationAxis := str f "deviation_axis" "-"
-  let deviation ← match lookupField f "deviation" with
-    | some "exact" => pure (some none)
-    | some s => (·.map some) <$> parseOpt s
-    | none => pure none
+  let deviations ← match lookupField f "deviations" with
+    | none | some "-" => pure []
+    | some s => (s.splitOn ";").mapM parseDeviation
   return { assumptions := ← assumptions f, channel := str f "channel" "shared", factor := ← opt f "factor",
            exact := ← opt f "exact", deviationAxis := if deviationAxis == "-" then "" else deviationAxis,
-           deviation }
+           deviations }
 
 def showOpt : Option Exp → String
   | some e => e.toStr
@@ -262,10 +293,10 @@ def parseGOp (enc : String) : Except String GOp := do
            stream := if stream == "_" then none else some stream }
 
 def showVal (v : ChangeVal) : String :=
-  s!"{v.1.toStr}~{showOpt v.2.1}~{showOpt v.2.2.1}~{showOpt v.2.2.2}"
+  s!"{v.1.toStr}~{showOpt v.2.1}~{showOpt v.2.2.1}~{showOpt v.2.2.2.1}~{showOpt v.2.2.2.2}"
 
 def showStreams (S : Streams) : String :=
-  if S.isEmpty then "-" else "|".intercalate (S.map fun (k, v) => s!"{k}>{showOpt v}")
+  if S.isEmpty then "-" else "|".intercalate (S.map fun (k, v) => s!"{k}>{showOpt v.1}~{showOpt v.2}")
 
 def answerSweep (f : Fields) : Except String String := do
   let name := str f "name" "-"
@@ -305,12 +336,13 @@ def answer (fn : String) (f : Fields) : Except String String := do
   if fn == "delta" then
     return runRule (some' (delta (← opInfo f) (← list f "xs") (← optList f "dxs") (← params f) ctx))
   if fn == "delta_terms" then
-    -- the three channels' terms, separated by `_`
+    -- the four channels' terms, separated by `_`
     let m := deltaChannels (← opInfo f) (← list f "xs") (← optList f "dxs_s") (← optList f "dxs_l")
-      (← optList f "dxs_p") (← params f) ctx
+      (← optList f "dxs_p") (← optList f "dxs_g") (← params f) ctx
     return match m.run {} with
-      | .ok ((tS, tL, tP), _) =>
-        s!"ok terms={showOptList (tS.map some ++ [none] ++ tL.map some ++ [none] ++ tP.map some)} req=- emit=-"
+      | .ok ((tS, tL, tP, tG), _) =>
+        let terms := tS.map some ++ [none] ++ tL.map some ++ [none] ++ tP.map some ++ [none] ++ tG.map some
+        s!"ok terms={showOptList terms} req=- emit=-"
       | .error e => s!"error {e}"
   if fn == "backward" then
     return runRule (backward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)
@@ -325,6 +357,8 @@ def answer (fn : String) (f : Fields) : Except String String := do
       (← opt f "rank")))
   if fn == "propagation_gain" then
     return runRule ((fun e => [some e]) <$> propagationGain (← mono f "fi") (← mono f "fo") (← opt f "share"))
+  if fn == "value_change_gains" then
+    return runRule (some' (valueChangeGains (← mono f "size") a))
   if fn == "effective_count" then
     return runRule ((fun e => [some e]) <$> effectiveCount (← mono f "size") (str f "how") (← mono f "diluted"))
   if fn == "init_gain" then

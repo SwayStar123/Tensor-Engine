@@ -18,6 +18,7 @@ R^d with the batch-mean logistic loss (1/B) sum_b log(1 + exp(-y_b f(x_b))) by t
 from __future__ import annotations
 
 import math
+import sys
 from functools import partial
 
 import numpy as np
@@ -25,13 +26,15 @@ import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (ADAM_BATCH_CANCEL_PIVOT_ZERO, ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM_BATCH_LIMIT,
-                                  ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_OUTER_CONSISTENT,
+                                  ADAM_BATCH_PW_LIMIT, ADAM_BATCH_RELU_LIMIT, ADAM_BATCH_RELU_LIMIT_DISJOINT,
+                                  ADAM_BATCH_RELU_NULL_TOP, ADAM_BATCH_RELU_WITNESS, ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_OUTER_CONSISTENT,
                                   ADAM_BATCH_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT,
                                   ADAM_BATCH_TANH_LOGISTIC,
                                   ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_WEIGHTED_LIMIT)
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .adam_programs import BETAS, D, EPS0, ETA, T, adam_hist, groups, outer_avg, outer_avg_T, run_program
+from .adam_programs import (BETAS, D, EPS0, ETA, T, adam_hist, check_concentration, groups, outer_avg, outer_avg_T,
+                            run_program)
 from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m
 
@@ -144,14 +147,14 @@ def _run_exec(n, gen):
     return g, m, W0
 
 
-def _net(U, W, v):
+def _net(U, W, v, act=torch.tanh):
     n = v.shape[0]
     h1s, fs = [], []
     for x in XS:
         h1 = torch_ops.linear(torch.tensor(x, dtype=D), U, 1, 1)
-        h2 = torch_ops.linear(torch.tanh(h1), W, 1, 1, factor=1 / math.sqrt(n))
+        h2 = torch_ops.linear(act(h1), W, 1, 1, factor=1 / math.sqrt(n))
         h1s.append(h1)
-        fs.append(torch_ops.linear(torch.tanh(h2), v.reshape(1, n), 1, 1, factor=1 / n)[0])
+        fs.append(torch_ops.linear(act(h2), v.reshape(1, n), 1, 1, factor=1 / n)[0])
     return h1s, fs
 
 
@@ -159,13 +162,13 @@ def _batch_loss(fs):
     return sum(torch.log1p(torch.exp(-y * f)) for y, f in zip(YS, fs)) / B
 
 
-def _train(U, W, v, group_list):
+def _train(U, W, v, group_list, act=torch.tanh):
     """T steps of the shipped optimizer on the batch-mean loss; returns f_(t,b), h1_(t,b) and v_t for t = 0..T."""
     params = [p.clone().requires_grad_(True) for p in (U, W, v)]
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(group_list, params)], betas=BETAS)
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS) for g, p in zip(group_list, params)])
     fs, h1s, vs = [], [], []
     for t in range(T + 1):
-        h1, f = _net(*params)
+        h1, f = _net(*params, act)
         fs.append([float(x.detach()) for x in f])
         h1s.append([x.detach().clone() for x in h1])
         vs.append(params[2].detach().clone())
@@ -178,9 +181,10 @@ def _train(U, W, v, group_list):
 
 
 def test_claims_have_no_exponent_reading():
-    for claim in (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
-                  ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS,
-                  ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT,
+    for claim in (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_PW_LIMIT,
+                  ADAM_BATCH_LIMIT, ADAM_BATCH_RELU_LIMIT, ADAM_BATCH_RELU_NULL_TOP, ADAM_BATCH_RELU_LIMIT_DISJOINT,
+                  ADAM_BATCH_RELU_WITNESS, ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DEDUP_QUANTITIES,
+                  ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT,
                   ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_WEIGHTED_LIMIT, ADAM_BATCH_CANCEL_PIVOT_ZERO):
         assert claim.terms == () and claim.lean_scaling is None
 
@@ -204,8 +208,8 @@ def _weighted_init(n):
 def _run(init, loss, steps):
     """`steps` shipped Adam steps on `loss` (a function of the weights U, W, v)."""
     params = [p.clone().requires_grad_(True) for p in init]
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(init[2].shape[0]), params)],
-                          betas=BETAS)
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS)
+                           for g, p in zip(groups(init[2].shape[0]), params)])
     for _ in range(steps):
         opt.zero_grad()
         loss(*params).backward()
@@ -332,7 +336,7 @@ def test_engine_adam_rules_are_this_network():
               (v / n).reshape(1, n).requires_grad_(True)]
     engine_groups = [{"params": [params[i]], "lr": ETA * val(rules[name].lr, n), "eps": EPS0 * val(rules[name].eps, n)}
                      for i, name in enumerate(("W_in", "W_h1", "W_out"))]
-    opt = EngineOptimizer([dict(g, direction="adam") for g in engine_groups], betas=BETAS)
+    opt = EngineOptimizer([dict(g, direction="adam", betas=BETAS) for g in engine_groups])
     for t in range(T + 1):
         fs = []
         for x in XS:
@@ -370,8 +374,8 @@ def test_adam_batch_limit():
 
 def _rms_outputs(n, seeds):
     """Root mean square over seeds of the executed outputs f_(t,b), t = 1, 2, at width n."""
-    outs = [[_run_exec(n, torch.Generator().manual_seed(1000 * n + seed))[1][_o(t * B + b)]
-             for t in (1, 2) for b in range(B)] for seed in range(seeds)]
+    runs = [_run_exec(n, torch.Generator().manual_seed(1000 * n + seed))[1] for seed in range(seeds)]
+    outs = [[m[_o(t * B + b)] for t in (1, 2) for b in range(B)] for m in runs]
     return np.sqrt(np.mean(np.square(outs), axis=0))
 
 
@@ -429,7 +433,6 @@ def _w_pivots(seed):
 
 
 def _set_batch(monkeypatch, xs, ys):
-    import sys
     mod = sys.modules[__name__]
     for name, value in (("B", len(xs)), ("DIM", len(xs[0])), ("OM", len(xs[0]) + 1), ("XS", xs), ("YS", ys)):
         monkeypatch.setattr(mod, name, value)
@@ -485,7 +488,7 @@ def test_cancelling_class_kills_the_transposed_pivot(monkeypatch):
     cancel = _bI0_pivots(monkeypatch, one, (_cancel,), 0)
     consistent = _bI0_pivots(monkeypatch, one, (lambda f: _ylog(1.0, f),), 0)
     unequal = _bI0_pivots(monkeypatch, one, (lambda f: (2 * _ylog(1.0, f) + _ylog(-1.0, f)) / 3,), 0)
-    f00 = np.array([_outputs(0, seed)[0][0][0] for seed in (3, 4)])
+    f00 = np.array([_outputs(seed)[0][0][0][0] for seed in (3, 4)])
     null = np.abs([_cancel(f) / _ylog(1.0, f) for f in f00]) * consistent
     assert np.allclose(cancel, null, rtol=1e-6, atol=1e-12), (cancel, null)
     noise = max(abs(consistent[0] - consistent[1]), abs(unequal[0] - unequal[1]))
@@ -493,12 +496,13 @@ def test_cancelling_class_kills_the_transposed_pivot(monkeypatch):
     assert np.all(consistent > 10 * noise) and np.all(unequal > 10 * noise), (consistent, unequal, noise)
 
 
-def _outputs(t, seed):
-    """The Monte Carlo limit outputs f̂_(t,b) (b < B) of the current batch and their standard errors."""
+def _outputs(seed):
+    """The Monte Carlo limit outputs f̂_(t,b) (b < B) of the current batch and their standard errors, for each step
+    t = 0..T, and the limit rows."""
     prog = _prog()
     _, _, z, m = _limit_m(prog, samples=3000, seed=seed)
-    ks = [_o(t * B + b) for b in range(B)]
-    return [(m[k], float(np.std(prog[4](z[:k], m[:k], k, np))) / math.sqrt(3000)) for k in ks], z
+    return [[(m[k], float(np.std(prog[4](z[:k], m[:k], k, np))) / math.sqrt(3000))
+             for k in (_o(t * B + b) for b in range(B))] for t in range(T + 1)], z
 
 
 def test_step0_outputs_vanish(monkeypatch):
@@ -509,9 +513,8 @@ def test_step0_outputs_vanish(monkeypatch):
     for xs, ys in ((XS, YS), (((1.0, 0.5), (0.5, -1.0)), (1.0, 1.0))):
         _set_batch(monkeypatch, xs, ys)
         for seed in (3, 4):
-            out0, z = _outputs(0, seed)
+            (out0, out1, *_), z = _outputs(seed)
             assert all(abs(f) < 4 * se for f, se in out0), out0
-            out1, _ = _outputs(1, seed)
             assert all(abs(f) > 10 * se for f, se in out1), out1
             for b in range(B):
                 w = (z[DIM] + 0.5) * np.tanh(z[_f(b)] + 0.5)
@@ -526,7 +529,7 @@ def test_cancelling_class_in_place(monkeypatch):
     two = ((1.0, 0.5), (0.5, -1.0))
     cancel = _bI0_pivots(monkeypatch, two, (lambda f: _ylog(1.0, f), _cancel), 1)
     consistent = _bI0_pivots(monkeypatch, two, (lambda f: _ylog(1.0, f), lambda f: _ylog(1.0, f)), 1)
-    f01 = np.array([_outputs(0, seed)[0][1][0] for seed in (3, 4)])
+    f01 = np.array([_outputs(seed)[0][0][1][0] for seed in (3, 4)])
     null = np.abs([_cancel(f) / _ylog(1.0, f) for f in f01]) * consistent
     assert np.allclose(cancel, null, rtol=1e-6, atol=1e-12), (cancel, null)
     assert np.all(consistent > 0.1) and np.all(cancel < 0.01 * consistent), (cancel, consistent)
@@ -576,3 +579,42 @@ def test_signed_batch_trains_like_the_weighted_distinct_batch():
         zero = _quantities(U, W, v, _signed_inputs()[2], lambda f: -1.0 / (1 + torch.exp(f)))
         assert float(_out(U, W, v, _signed_inputs()[2])) == 0.0
         assert torch.allclose(zero[4], -0.5 * v, rtol=0, atol=1e-12)
+
+
+def _relu_fns(lib):
+    relu = torch.relu if lib is torch else (lambda v: np.maximum(v, 0))
+    return relu, (lambda v: (v > 0) * 1.0), (lambda b, f: -YS[b] / (1.0 + math.exp(YS[b] * f)))
+
+
+def test_relu_batch_outputs_concentrate(monkeypatch):
+    """`adam_batch_relu_limit_disjoint` / `adam_batch_relu_witness` on the shipped optimizer: relu, the one-hot batch
+    x_b = e_b with labels (1, -1) (the witness' inputs and loss), the outputs f_(T,b) after T shipped Adam steps
+    (a) concentrate as the width grows: their spread across seeds falls at the slope of `check_concentration` (null:
+    spread independent of the width; control: a hidden coordinate h1_(T,0), whose spread is width independent), and
+    (b) approach the Monte Carlo limit of the frozen ideal program, the NETSOR+ limit row map of `_limit_m` with
+    act' = 1[. > 0] (the root mean square error over seeds falls with the width like n^(-1/2), plus the limit's Monte
+    Carlo error; the limit has moved from f_0)."""
+    _set_batch(monkeypatch, ((1.0, 0.0), (0.0, 1.0)), (1.0, -1.0))
+    monkeypatch.setattr(sys.modules[__name__], "_fns", _relu_fns)
+    lim = _limit_m(_prog(), samples=5000, seed=0)[3]
+    f_lim = np.array([lim[_o(T * B + b)] for b in range(B)])
+    assert np.all(np.abs(f_lim) > 0.1), f_lim
+    cache = {}
+
+    def run(n, seed):
+        if (n, seed) not in cache:
+            gen = torch.Generator().manual_seed(1000 * n + seed)
+            U, W, v = (torch.randn(shape, generator=gen, dtype=D) for shape in ((n, DIM), (n, n), (n,)))
+            fs, h1s, _ = _train(U, W, v, groups(n), torch.relu)
+            cache[n, seed] = (np.array(fs[T]), float(h1s[T][0][0]))
+        return cache[n, seed]
+
+    widths, seeds = (128, 512, 2048), 16
+    check_concentration(lambda n, s: run(n, s)[0], widths, seeds, lambda n, s: run(n, s)[1])
+    errs = np.array([np.sqrt(np.mean([(run(n, s)[0] - f_lim) ** 2 for s in range(seeds)], axis=0)) for n in widths])
+    assert np.all(errs[-1] < errs[0]), errs
+    slope = np.polyfit(np.log(widths), np.log(np.sqrt(np.mean(errs ** 2, axis=1))), 1)[0]
+    assert -0.9 < slope < -0.3, (errs, slope)
+    # heuristic: the slope window brackets −1/2; the bound extrapolates n^(-1/2) from the smallest width,
+    # with a factor 2 for the seed noise of the RMS estimates and the Monte Carlo error of the limit
+    assert np.all(errs[-1] < 2 * errs[0] * np.sqrt(widths[0] / widths[-1])), (errs, f_lim)

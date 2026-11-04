@@ -5,7 +5,8 @@ from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
-                                 "TensorEngine.Ops.Sinkhorn", "TensorEngine.OpsReal")
+                                 "TensorEngine.Ops.HyperResidual", "TensorEngine.Ops.Sinkhorn",
+                                 "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- weighted sums: y = s sum_i w_i x_i ------------------------------------------------------------------------
@@ -13,8 +14,9 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 WEIGHTED_SUM_COHERENT = Claim(
     name="weighted_sum_coherent",
     used_by=("the mix primitive's forward when the sum is coherent at init (the weights and values share a random "
-             "source: `provenance`, e.g. streams that start as copies), and the multi-stream residual's branch "
-             "gradient in training (sum_i c_i g_i over the streams, aligned)"),
+             "source: `provenance`, e.g. streams that start as copies), the route primitive's forward over a top k "
+             "read coherent (`Assumptions.coherent_averages`), and the multi-stream residual's branch gradient in "
+             "training (sum_i c_i g_i over the streams, aligned)"),
     statement=("A weighted sum as executed (mix: y = s sum_i w_i x_i over n terms) satisfies, deterministically, "
                "(s sum_i w_i x_i)^2 <= n s^2 sum_i (w_i x_i)^2 (Cauchy-Schwarz), with equality when every term "
                "w_i x_i equals one value u (identical copies: the coherent sum, n s u). Exponent reading with n = "
@@ -134,11 +136,11 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
                "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
-    unattained=("the lower bound is not proved in general, so the bound is not known to be attained; one known failure is "
-                "streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so its "
-                "backward passes a source-constant part of the mixing's gradient <g_k, X_j> (all of it for copies) only "
-                "with the factor eps (exactly zero for eps = 0), while the source-centered part, first order in the "
-                "streams' deviation, passes fully (`hyper_residual`'s conformance case); the projection is also "
+    unattained=("the lower bound is not proved in general, so the bound is not known to be attained; one known failure "
+                "is streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so "
+                "its backward passes a source-constant part of the mixing's gradient <g_k, X_j> (all of it for copies) "
+                "only with the factor eps (exactly zero for eps = 0), while the source-centered part, first order in "
+                "the streams' deviation, passes fully (`hyper_residual`'s conformance case); the projection is also "
                 "invariant to row / column gauge shifts of its logits"),
     lean_identity="""
 (∀ (n : ℕ) (x w : Fin n → ℝ) (i : Fin n),
@@ -252,7 +254,8 @@ SINKHORN_EXECUTED = Claim(
   (N ^ (e + v)) ^ 2 = (N ^ ({c0_eps} * e + {c0_change} * v)) ^ 2 ∧
     (N ^ k)⁻¹ = N ^ ({c1_size} * k)
 """,
-    facts=frozenset({"eps_zero_column_sums_one"}),
+    facts={"eps_zero_column_sums_one": """
+∀ (n iters : ℕ) (Z : Fin n → Fin n → ℝ) (j : Fin n), ∑ i, Ops.sinkhorn iters 0 Z i j = 1"""},
 )
 
 # ----- stream mixing ------------------------------------------------------------------------------------------------
@@ -357,9 +360,44 @@ HYPER_DEPTH_BOUND = Claim(
 """,
 )
 
+HYPER_DEPTH_SUM_COHERENT = Claim(
+    name="hyper_depth_sum_coherent",
+    used_by=("the multi-stream residual's forward for writes read as one vector (`Assumptions.depth_tied`): the "
+             "constraint require_le(gap, ONE) in place of `hyper_depth_bound`'s orthogonal reading"),
+    statement=("The executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l (`torch_ops.hyper_update`) with "
+               "nonnegative mixings whose column sums are at most one, in real arithmetic, any mixings, writes and "
+               "branches (no independence): its writes' part X_L - Y_L (Y the same stack at s = 0) has "
+               "||X_L - Y_L||_F^2 <= n L s^2 sum_(l<L) ||c_l||^2 ||b_l||^2 (each feature's streams move by at most "
+               "the largest write per block, then Cauchy-Schwarz over the blocks). Column sums exactly one (the "
+               "executed Sinkhorn at eps = 0) and one write c = 1, b in every block give X_L - Y_L = s L b on every "
+               "stream, n s^2 L^2 ||b||^2. The reading (n = O(1), the sum over blocks at most L times the largest) is "
+               "the gap of the rule's constraint: factor + depth + write + branch - stream <= 0."),
+    terms=((("factor", F(1)), ("depth", F(1)), ("write", F(1)), ("branch", F(1)), ("stream", F(-1))),),
+    lean_identity="""
+(∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
+    (X Y : ℕ → Fin n → Fin d → ℝ),
+    (∀ l j k, 0 ≤ M l j k) → (∀ l k, ∑ j, M l j k ≤ 1) → Y 0 = X 0 →
+    (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (c l) (b l)) →
+    (∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (c l) (b l)) →
+    ∑ k, ∑ r, (X L k r - Y L k r) ^ 2
+      ≤ (n : ℝ) * L * s ^ 2 * ∑ l ∈ Finset.range L, (∑ k, c l k ^ 2) * ∑ r, b l r ^ 2) ∧
+  ∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (b : Fin d → ℝ) (X Y : ℕ → Fin n → Fin d → ℝ),
+    (∀ l k, ∑ j, M l j k = 1) → Y 0 = X 0 →
+    (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (fun _ => 1) b) →
+    (∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (fun _ => 1) b) →
+    ∀ k r, X L k r - Y L k r = s * L * b r
+""",
+    lean_scaling="""
+∀ (N D φ ω β ς : ℝ), 0 < N →
+  (N ^ D) ^ 2 * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2)) / (N ^ ς) ^ 2
+    = (N ^ ({c0_factor} * φ + {c0_depth} * D + {c0_write} * ω + {c0_branch} * β + {c0_stream} * ς)) ^ 2
+""",
+)
+
 CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, WEIGHTED_SUM_VJP,
           SINKHORN_STEP_DERIVATIVE, SINKHORN_EXECUTED,
-          FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, COLUMN_SUBSTOCHASTIC_TRANSPORT, HYPER_DEPTH_BOUND)
+          FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, COLUMN_SUBSTOCHASTIC_TRANSPORT, HYPER_DEPTH_BOUND,
+          HYPER_DEPTH_SUM_COHERENT)
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -371,8 +409,8 @@ _ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
-_SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, iters)); "
-             "no lower bound is proved")
+_SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, "
+             "iters)); no lower bound is proved")
 _HYPER_DELTA = {
     "dx0+dx1+gain+gain": ("the mixing's change on the stream's change, its deviation (fixed_sum_annihilation) and, "
                           "with a column defect, its mean (hyper_stream_deviation): bounded by the change; "),

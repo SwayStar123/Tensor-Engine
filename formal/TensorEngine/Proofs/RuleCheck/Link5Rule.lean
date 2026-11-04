@@ -18,12 +18,13 @@ section Defs
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
 
-theorem EQ_stepIn (n : ℝ → ℕ) (step : ∀ N, Ω N → Fin (n N) → ℝ) (c : Fin 3) :
+theorem EQ_stepIn (n : ℝ → ℕ) (step : ∀ N, Ω N → Fin (n N) → ℝ) (c : Fin 4) :
     EQ Ω n (stepIn step c) = muQ (EQ Ω n step) c := by
   match c with
   | 0 => rfl
   | 1 => exact EQ_zero n
   | 2 => exact EQ_zero n
+  | 3 => exact EQ_zero n
 
 end Defs
 
@@ -31,7 +32,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
 
 /-- An offset: its change is the input's (claims.ADD_BOUND, b = c fixed). -/
 theorem deltaHyp_offset_of_claim {op : OpInfo} (hk : op.kind = "offset") {p : Option ParamScales} {ctx : Ctx}
-    {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ)
+    {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ)
     (cst : ℝ) :
     DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
       (CQ Ω n (fun N ω i => Ops.offsetBy (X N ω i) cst) fun c N ω i =>

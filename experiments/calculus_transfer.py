@@ -26,7 +26,8 @@ from experiments.lr_transfer import fit_optimum
 
 OPTIMIZERS = {"adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "soap": SOAP,
               # SOAP's rules with the spread measured by experiments/soap_spectrum.py (left 0.75, right 0.2)
-              "soap_measured": Chain(Rotated(True, True, spread=(Fraction(3, 4), Fraction(1, 5))), "soap")}
+              "soap_measured": Chain(Rotated(True, True, rank="one", spread=(Fraction(3, 4), Fraction(1, 5))),
+                                     "soap")}
 
 
 def chain_groups(groups: list[dict], graph, kind: str, base_eps: float, precondition_every: int = 10) -> list[dict]:
@@ -53,7 +54,8 @@ def train(kind: str, width: float, lr: float, seed: int, steps: int, split, base
     rules = parameterize(d, descriptor)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH)).cuda()
-    opt = EngineOptimizer(chain_groups(param_groups(model, lr, base_eps), graph, kind, base_eps, precondition_every))
+    opt = EngineOptimizer(chain_groups(param_groups(model, lr, base_eps,
+                                                    base_betas=(0.9, 0.99)), graph, kind, base_eps, precondition_every))
     rng = np.random.default_rng(seed)
     warmup = max(1, steps // 20)
     base = [g["lr"] for g in opt.param_groups]

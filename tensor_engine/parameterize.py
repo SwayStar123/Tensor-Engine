@@ -12,13 +12,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from .assumptions import PER_TOKEN_POSITIONS, Stated
+from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, Stated
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
 from .sde import (B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
-                  parameter_exposures, schedule)
-from .solve import Derivation, ParamResult
+                  parameter_exposures, parameter_schedules)
+from .solve import Derivation, ParamResult, steps_grow_with_gradient
 from .roles import ParamRole, parameter_roles
 
 
@@ -109,6 +109,11 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
     A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
     """
+    if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
+        streams = ", ".join(d.assumptions.grown_starts)
+        raise ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
+                         "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
+                         "them at their init")
     rules = {}
     positions = d.graph.positions
     if training and positions.axes & (B + D).axes:
@@ -116,6 +121,15 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     per_token = (PER_TOKEN_POSITIONS,) if positions != ONE else ()
     exposures = parameter_exposures(d.graph)
     roles = parameter_roles(d.graph)
+    coupled = {name: r for name, r in d.params.items()
+               if r.param.trainable and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
+    for name, r in coupled.items():
+        if training is None:
+            raise ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
+        if r.sigma is None:
+            raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
+    schedules = {} if training is None else parameter_schedules(
+        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         shape = " x ".join(dim.name for dim in r.param.shape)
@@ -124,26 +138,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None,
                                exposure=exposures[name], role=roles[name], plain_step=False)
             continue
-        extra = None
-        group_training = training
-        if isinstance(training, Mapping):
-            if name not in training:
-                raise ValueError(f"{name}: missing batch/duration assumptions")
-            group_training = training[name]
-        coupled_l2 = optimizer.gradient_coupled_l2_for(r.param, r.geometry)
-        if coupled_l2 and not group_training:
-            raise ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
-        if coupled_l2 and r.sigma is None:
-            raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
-        if group_training:
-            transform = optimizer.transform_for(r.param, r.geometry)
-            rule_data = optimizer.rule_data_for(r.param, r.geometry)
-            memory = rule_data.memory_class
-            try:
-                parameter_scale = r.sigma - alpha if coupled_l2 else None
-                extra = schedule(rule_data, group_training, exposure=exposures[name], parameter_scale=parameter_scale)
-            except ValueError as error:
-                raise ValueError(f"{name}: transform {transform}: {error}") from error
+        extra = schedules.get(name)
+        coupled_l2 = name in coupled
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
         wd = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value)
         beta1, beta2 = ONE, ONE
@@ -155,19 +151,22 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             if coupled_l2:
                 wd = (extra.weight_decay_gradient_coupled if isinstance(extra.weight_decay_gradient_coupled, Undetermined)
                       else alpha + r.grad + extra.weight_decay_gradient_coupled)
+        decayed = wd is not None and not isinstance(wd, Undetermined) and not coupled_l2
         capture = d.capture.get(name)
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.plain_step)
         stated = d.param_stated.get(name, ())
         scheduled = () if extra is None else extra.assumes + per_token
+        decay = (DECAY_EQUILIBRIUM,) if decayed else ()
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
-                           assumes=tuple(dict.fromkeys(scheduled + stated)),
+                           assumes=tuple(dict.fromkeys(scheduled + stated + decay)),
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,
                            augmented_state=None if extra is None else extra.augmented_state,
-                           memory_class=None if extra is None else memory.value,
+                           memory_class=None if extra is None else
+                           optimizer.rule_data_for(r.param, r.geometry).memory_class.value,
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            role=roles[name], plain_step=plain and not coupled_l2)

@@ -29,8 +29,8 @@ from ..calculus import Transform
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS     # Muon's quintic, as executed
 from .nulltest import Resolution
 from .claim_bridge import sum_power
-from .series import (Origin, Scalar, Series, WINDOW, derivation_origin, odd_product, par_merge, product_origin,
-                     sum_origin)
+from .series import (Families, Origin, Scalar, Series, WINDOW, derivation_origin, odd_product, par_merge, par_mul,
+                     product_origin, sum_origin)
 
 
 @dataclass
@@ -55,7 +55,7 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         best = e if best is None else max(best, e)
     if best is None:
         return None
-    ds, xs, pd, px, dd, dx, origins = [], [], None, None, frozenset(), frozenset(), []
+    ds, xs, pd, px, dd, dx, origins = [], [], None, None, Families(), Families(), []
     for d, x in pairs:
         if d.is_zero or x.is_zero or d.lead + x.lead != best:
             continue
@@ -115,25 +115,27 @@ class FiniteRank:
     resolution: Resolution | None = None      # the run's null tests (`moment`)
     name: str = ""
     along: tuple | None = None                # the parities that can zero a moment over (input, output) (`Layout.along`)
+    grow_in: int = 1                          # growing dims per side: the powers of r a moment over it sums
+    grow_out: int = 1
 
     def apply(self, y: Series, transpose: bool = False) -> Series:
         """Delta W y (y: (c_in, m)), or Delta W^T y (y: (c_out, m))."""
-        left, right, k, base = (self.x, self.d, self.k.T, self.base_out) if transpose else \
-            (self.d, self.x, self.k, self.base_in)
+        left, right, k, base, grow = (self.x, self.d, self.k.T, self.base_out, self.grow_out) if transpose else \
+            (self.d, self.x, self.k, self.base_in, self.grow_in)
         along = _along(self.along, transpose)
         out = Series()
         for er, tr in right.terms.items():
             for ey, ty in y.terms.items():
-                if odd_product(along(tr.parity), along(ty.parity)):
+                if odd_product(along(par_mul(tr.parity, ty.parity)), {}):
                     continue
                 inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name, squares=True)
                 for el, tl in left.terms.items():
                     origin = derivation_origin((el, left, tl), (er, right, tr), (ey, y, ty))
-                    out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=False),
+                    out.add_term(el + self.exp + er + ey + sum_power(grow, zero_mean=False),
                                  tl.coef @ (k @ inner), tl.parity,
                                  origin, dependencies=tl.dependencies | tr.dependencies | ty.dependencies)
                     if fluctuation is not None:
-                        out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=True),
+                        out.add_term(el + self.exp + er + ey + sum_power(grow, zero_mean=True),
                                      tl.coef @ (k @ fluctuation), {},
                                      Origin.CLT, dependencies=tl.dependencies | tr.dependencies | ty.dependencies)
         return out.prune()
@@ -312,11 +314,13 @@ class AdamPairs:
     resolution: Resolution | None = None         # the run's null tests of the products' sums (`moment`); None: untested
     name: str = ""
     along: tuple | None = None                   # the parities that can zero a moment over (input, output) (`Layout.along`)
+    grow_in: int = 1                             # growing dims per side: the powers of r a product's sum over it has
+    grow_out: int = 1
     rows: torch.Tensor | None = None
     cols: torch.Tensor | None = None
     par_d: dict | None = None
     par_x: dict | None = None
-    dependencies: frozenset = frozenset()
+    dependencies: Families = Families()
 
     def __post_init__(self):
         self.cols = torch.randperm(self.c_in, generator=self.gen)[:min(self.sample, self.c_in)]
@@ -373,7 +377,7 @@ class AdamPairs:
             return out
         for ey, ty in y.terms.items():
             along = _along(self.along, transpose)
-            if odd_product(along(self.par_d if transpose else self.par_x), along(ty.parity)):
+            if odd_product(along(par_mul(self.par_d if transpose else self.par_x, ty.parity)), {}):
                 continue
             # the products are sums over the sampled coordinates of the incremental totals (one family per order shift):
             # (Delta W^T y)_j = n_out E_i[Delta W_ij y_i], (Delta W y)_i = n_in E_j[Delta W_ij y_j]
@@ -385,12 +389,13 @@ class AdamPairs:
                 sums = {s: moment(blk.T, ty.coef[self.cols], self.base_in, self.resolution, self.name)
                         for s, blk in self.total_cols.items()}
                 par = self.par_d
+            grow = self.grow_out if transpose else self.grow_in
             for shift, (mean, fluctuation) in sums.items():
-                out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=False), mean, par,
+                out.add_term(self.exp + shift + ey + sum_power(grow, zero_mean=False), mean, par,
                              product_origin(self.origins[shift], ty.origin),
                              dependencies=self.dependencies | ty.dependencies)
                 if fluctuation is not None:
-                    out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=True), fluctuation, {},
+                    out.add_term(self.exp + shift + ey + sum_power(grow, zero_mean=True), fluctuation, {},
                                  Origin.CLT, dependencies=self.dependencies | ty.dependencies)
         return out.prune()
 

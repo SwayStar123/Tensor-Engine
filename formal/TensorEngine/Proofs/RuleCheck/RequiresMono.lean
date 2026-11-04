@@ -91,7 +91,7 @@ theorem kr_foldlM {α β : Type} (f : β → α → RuleM β) (hf : ∀ b a, KR 
   | nil => intro b; exact kr_pure _
   | cons a l ih => intro b; rw [List.foldlM_cons]; exact kr_bind (hf b a) ih
 
-theorem kr_requireAll : ∀ ts, KR (requireAll ts) := by
+theorem kr_requireAll (b : Exp) : ∀ ts, KR (requireAll b ts) := by
   intro ts
   induction ts with
   | nil => exact kr_pure _
@@ -107,18 +107,28 @@ theorem kr_oneTerm (ts : List Exp) : KR (oneTerm ts) := by
   unfold oneTerm
   split <;> first | exact kr_pure _ | exact kr_throw _
 
+theorem kr_route (dest : Option String) (ts : List Exp) : KR (route dest ts) := by
+  cases dest with
+  | none => exact kr_pure _
+  | some c => exact kr_bind (kr_emitAll c ts) fun _ => kr_pure _
+
+theorem kr_actOn (channel : String) (init grown : List Nat) (d : Bool) (cs : List (Nat × List Exp)) :
+    KR (actOn channel init grown d cs) := by
+  unfold actOn
+  generalize actingRoutes channel d = rt
+  obtain ⟨a, b⟩ := rt
+  exact kr_foldlM _ (fun _ x => kr_bind (kr_route _ _) fun _ => kr_pure _) _ _
+
 /-- Discharge a `KR` goal by structure. -/
 macro "kr_tac" : tactic => `(tactic| repeat' (first
   | exact kr_pure _ | exact kr_throw _ | exact kr_need _ _ | exact kr_requireLe _ _ | exact kr_present _ _
-  | exact kr_exponent _ _ | exact kr_lift _ | exact kr_emit _ _ | exact kr_requireAll _ | exact kr_emitAll _ _
+  | exact kr_exponent _ _ | exact kr_lift _ | exact kr_emit _ _ | exact kr_requireAll _ _ | exact kr_emitAll _ _
   | exact kr_oneTerm _
   | refine kr_bind ?_ (fun _ => ?_) | refine kr_ite _ ?_ ?_ | refine kr_map _ ?_ | refine kr_mapM _ (fun _ => ?_) _
   | refine kr_forIn _ _ _ (fun _ _ => ?_) | refine kr_foldlM _ (fun _ _ => ?_) _ _ | split
   | assumption | dsimp only))
 
 theorem kr_nth {α : Type} (xs : List α) (i : Nat) (w : String) : KR (nth xs i w) := kr_need _ _
-theorem kr_bounded (x : Exp) : KR (bounded x) := kr_requireLe _ _
-theorem kr_ctxFactor (ctx : Ctx) : KR (ctxFactor ctx) := kr_need _ _
 theorem kr_maxOf (ts : List Exp) : KR (maxOf ts) := kr_need _ _
 
 theorem kr_effectiveCount (size : Exp) (how : String) (d : Exp) : KR (effectiveCount size how d) := by
@@ -129,12 +139,6 @@ theorem kr_sumGains (size : Exp) (how : String) (d : Exp) : KR (sumGains size ho
   have := kr_effectiveCount size how d
   kr_tac
 
-theorem kr_alignedGain (size : Exp) (how : String) : KR (alignedGain size how) := by
-  unfold alignedGain
-  have := kr_sumGains size how one
-  have := kr_effectiveCount size how one
-  kr_tac
-
 theorem kr_l2Shift (op : OpInfo) : KR (l2Shift op) := by unfold l2Shift; kr_tac
 
 theorem kr_normOutput (op : OpInfo) (p : Option ParamScales) : KR (normOutput op p) := by
@@ -142,22 +146,10 @@ theorem kr_normOutput (op : OpInfo) (p : Option ParamScales) : KR (normOutput op
   have := kr_l2Shift op
   kr_tac
 
-theorem kr_concatTotal (op : OpInfo) : KR (concatTotal op) := by
-  unfold concatTotal
+theorem kr_dominantInputSize (op : OpInfo) : KR (dominantInputSize op) := by
+  unfold dominantInputSize
   have := kr_maxOf op.inputSizes
   kr_tac
-
-theorem kr_concat (op : OpInfo) (parts : List (Option Exp)) : KR (concat op parts) := by
-  unfold concat
-  have := kr_concatTotal op
-  kr_tac
-
-theorem kr_productDelta (a da b db : Option Exp) (g : Exp) : KR (productDelta a da b db g) := by
-  unfold productDelta; kr_tac
-
-theorem kr_hyperMixed (op : OpInfo) (d : Option Exp) (devs means : List Exp) (g : Exp) :
-    KR (hyperMixed op d devs means g) := by
-  unfold hyperMixed; kr_tac
 
 theorem kr_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KR (residualFactor op p k) := by
   unfold residualFactor; kr_tac
@@ -177,6 +169,14 @@ theorem kr_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Op
 theorem kr_propagationGain (fi fo : Exp) (s : Option Exp) : KR (propagationGain fi fo s) := by
   unfold propagationGain; kr_tac
 
+theorem kr_envStr (env : Env) (s : Str) : KR (env.str s) := by
+  have := kr_structureOf
+  cases s with
+  | lit s => exact kr_pure _
+  | var v =>
+    cases v <;> first
+      | exact kr_structureOf _ _
+      | exact kr_pure _
 theorem kr_updateGainsPart (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) (part : String) :
     KR (updateGainsPart fi fo how positions rank part) := by
   have := kr_updateGains fi fo how positions rank
@@ -187,25 +187,15 @@ theorem kr_propagationGainPart (fi fo : Exp) (s : Option Exp) (part : String) :
   have := kr_propagationGain fi fo s
   unfold propagationGainPart; kr_tac
 
-theorem kr_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
-    KR (depthReadLogitChanges op ds p a) := by
-  unfold depthReadLogitChanges
-  have := kr_structureOf
-  have := kr_rankOf
-  have := kr_updateGains
-  have := kr_propagationGain op.outputSize Exp.one (shareOf op a)
-  kr_tac
-
-theorem kr_envStr (env : Env) (s : Str) : KR (env.str s) := by
-  have := kr_structureOf
-  cases s with
-  | lit s => exact kr_pure _
-  | var v => cases v <;> first | exact kr_structureOf _ _ | exact kr_pure _
+      | exact kr_bind (kr_need _ _) fun _ => kr_need _ _
 
 theorem kr_envVar (env : Env) (v : Var) : KR (env.var v) := by
   have := kr_rankOf
   cases v <;> simp only [Env.var] <;> kr_tac
-  all_goals exact kr_broadcastMeanOf _ _
+  all_goals first | exact kr_broadcastMeanOf _ _ | exact kr_dominantInputSize _
+
+theorem kr_itemRead (env : Env) (i : Nat) (r : ItemRead) : KR (env.itemRead i r) := by
+  cases r <;> simp only [Env.itemRead] <;> kr_tac
 
 theorem kr_claimValue (c : Claim) (name : String) : KR (c.value name) := by
   unfold Claim.value
@@ -215,6 +205,20 @@ theorem kr_optTerm (ts : List Exp) : KR (optTerm ts) := by
   unfold optTerm
   split <;> first | exact kr_pure _ | exact kr_map _ (kr_oneTerm _)
 
+theorem kr_copyDeviation (env : Env) (input : Nat) (axis : String) : KR (env.copyDeviation input axis) := by
+  unfold Env.copyDeviation
+  have := kr_nth (α := Option (Option Exp))
+  kr_tac
+
+theorem kr_deviatingAlong (env : Env) (axis : String) : KR (env.deviatingAlong axis) := by
+  unfold Env.deviatingAlong
+  kr_tac
+
+theorem kr_fixedSums (env : Env) (input : Nat) (axis : String) : KR (env.fixedSums input axis) := by
+  unfold Env.fixedSums
+  have := kr_nth (α := Bool)
+  kr_tac
+
 theorem kr_claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
     KR (claimTerms c args present) := by
   unfold claimTerms
@@ -223,6 +227,15 @@ theorem kr_claimTerms (c : Claim) (args : List (String × List Exp)) (present : 
   have := kr_present c
   kr_tac
 
+theorem kr_presentEach (c : Claim) (inputs : List (String × Option Exp)) :
+    ∀ (i : Nat) (ts : List (List (String × Rat))), KR (presentEach c inputs i ts)
+  | _, [] => kr_pure _
+  | i, t :: ts => kr_bind (kr_present _ _) fun _ => kr_bind (kr_presentEach c inputs (i + 1) ts) fun _ => kr_pure _
+
+theorem kr_claimComponents (c : Claim) (args : List (String × List Exp)) : KR (claimComponents c args) := by
+  unfold claimComponents
+  exact kr_foldlM _ (fun _ _ => kr_bind (kr_presentEach _ _ _ _) fun _ => kr_pure _) _ _
+
 set_option maxHeartbeats 1000000 in
 mutual
 /-- Evaluating a rule expression only appends `require_le` checks. -/
@@ -230,6 +243,17 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .input i => by simp only [eval]; kr_tac
   | .change i => by simp only [eval]; kr_tac
   | .var v => by simp only [eval]; exact kr_envVar env v
+  | .item r none => by
+    simp only [eval]
+    exact kr_bind (kr_need _ _) fun i => kr_itemRead env i r
+  | .item r (some name) => by
+    simp only [eval]
+    split
+    · exact kr_itemRead env _ r
+    · exact kr_pure _
+  | .each first body => by
+    simp only [eval]
+    exact kr_foldlM _ (fun _ i => kr_bind (kr_eval { env with item := some i } body) fun _ => kr_pure _) _ _
   | .attr a => by simp only [eval]; exact kr_pure _
   | .unit => by simp only [eval]; exact kr_pure _
   | .none => by simp only [eval]; exact kr_pure _
@@ -241,7 +265,7 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
     have := kr_eval env a
     have := kr_eval env b
     simp only [eval]; kr_tac
-  | .scale c name e => by
+  | .scale c name term e => by
     have := kr_eval env e
     have := kr_claimValue c name
     simp only [eval]; kr_tac
@@ -251,6 +275,14 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
     simp only [eval]; kr_tac
   | .maxOf e => by
     have := kr_eval env e
+    simp only [eval]; kr_tac
+  | .prune e => by
+    have := kr_eval env e
+    simp only [eval]; kr_tac
+  | .effectiveCount size how => by
+    have := kr_eval env size
+    have := kr_envStr env how
+    have := kr_effectiveCount
     simp only [eval]; kr_tac
   | .saturate a b => by
     simp only [eval]
@@ -288,8 +320,9 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
     simp only [eval]; kr_tac
     exact kr_eval _ body
   | .ref name => by simp only [eval]; exact kr_need _ _
-  | .require e => by
+  | .require e bound => by
     have := kr_eval env e
+    have := kr_eval env bound
     simp only [eval]; kr_tac
   | .fail what => by simp only [eval]; kr_tac
   | .regime operand gain saturates => by
@@ -299,6 +332,17 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .emit channel e => by
     have := kr_eval env e
     simp only [eval]; kr_tac
+  | .deviation input axis otherwise => by
+    have := kr_eval env otherwise
+    simp only [eval]
+    refine kr_bind (kr_copyDeviation env input axis) fun d => ?_
+    cases d <;> simp only [] <;> first | exact kr_pure _ | assumption
+  | .acting parts init grown d => by
+    simp only [eval]
+    exact kr_bind (kr_evalParts env 0 parts) fun _ => kr_actOn _ _ _ _ _
+  | .actingClaim c args init grown d => by
+    simp only [eval]
+    exact kr_bind (kr_evalArgs env args) fun _ => kr_bind (kr_claimComponents c _) fun _ => kr_actOn _ _ _ _ _
   | .seq effect next => by
     have := kr_eval env effect
     have := kr_eval env next
@@ -330,6 +374,13 @@ theorem kr_evalArgs (env : Env) : ∀ a : Args, KR (evalArgs env a)
     have := kr_evalArgs env rest
     simp only [evalArgs]; kr_tac
 
+theorem kr_evalParts (env : Env) (i : Nat) : ∀ ps : Parts, KR (evalParts env i ps)
+  | .nil => by simp only [evalParts]; exact kr_pure _
+  | .cons e rest => by
+    have := kr_eval env e
+    have := kr_evalParts env (i + 1) rest
+    simp only [evalParts]; kr_tac
+
 theorem kr_evalCase (env : Env) (v : String) : ∀ cs : Cases, KR (evalCase env v cs)
   | .nil => by simp only [evalCase]; exact kr_throw _
   | .cons values e rest => by
@@ -342,6 +393,15 @@ theorem kr_holds (env : Env) : ∀ c : Cond, KR (holds env c)
     have := kr_eval env e
     simp only [holds]; kr_tac
   | .flag f => by simp only [holds]; exact kr_pure _
+  | .deviatingAlong axis => by
+    simp only [holds]
+    exact kr_deviatingAlong env axis
+  | .onCopies input axis => by
+    simp only [holds]
+    exact kr_bind (kr_copyDeviation env input axis) fun _ => kr_pure _
+  | .fixedSums input axis => by
+    simp only [holds]
+    exact kr_fixedSums env input axis
   | .strIn s values => by
     have := kr_envStr env s
     simp only [holds]; kr_tac
@@ -370,27 +430,8 @@ theorem kr_runDelta (op : OpInfo) (rs : RuleSet) (xs : List Exp) (ds : List (Opt
 theorem kr_delta (op : OpInfo) (xs : List Exp) (ds : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
     KR (delta op xs ds p ctx) := by
   unfold delta
-  have h1 := kr_effectiveCount
-  have h2 := kr_sumGains
-  have h3 := kr_alignedGain
-  have h4 := kr_normOutput
-  have h5 := kr_concat
-  have h6 := kr_productDelta
-  have h7 := kr_residualFactor
-  have h8 := kr_nth (α := Exp)
-  have h9 := kr_nth (α := Option Exp)
-  have h10 := kr_ctxFactor
-  have h11 := kr_bounded
-  have h12 := kr_structureOf
-  have h13 := kr_rankOf
-  have h14 := kr_updateGains
-  have h15 := kr_propagationGain
-  have h16 := kr_depthReadLogitChanges
-  have h17 := kr_hyperMixed
   kr_tac
-  all_goals first
-    | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _ | exact h16 _ _ _ _ | exact h17 _ _ _ _ _
-    | exact kr_runDelta op _ _ _ _ _
+  all_goals exact kr_runDelta op _ _ _ _ _
 
 /-- Every term at most `t` on every axis: so is their max. -/
 theorem get_maxList_le_of {ts : List Exp} {m t : Exp} (h : maxList ts = some m)

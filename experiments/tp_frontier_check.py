@@ -42,7 +42,7 @@ class RunConfig:
     depth: float = 2.0
     base_lr: float = 0.02
     seed: int = 0
-    robust: bool = False
+    robust: int = 0
     randomize: tuple[str, ...] = ()
     limit_kwargs: tuple[tuple[str, Any], ...] = ()
 
@@ -133,8 +133,9 @@ def main():
     ap.add_argument("--test-updates", action="store_true", help="test the update rules' inner products against zero like the "
                     "tape's sums (`LimitModel(test_updates=True)`); off by default: the test's resolution floor at few "
                     "particles moves 3-23 delta rows per K3 run to r^-1/2")
-    ap.add_argument("--robust", action="store_true", help="re-run with a quarter of the particles and flag residues that "
-                    "shrink like N^-1/2 (Monte Carlo noise of a moment that is exactly zero)")
+    ap.add_argument("--robust", type=int, default=0,
+                    help="seed pairs (full and a quarter of the particles) of the test that flags rows the particle "
+                    "error dominates (`compare.particle_noise`); 0: no test")
     args = ap.parse_args()
     for model in args.model or sorted(REPLICAS):
         for name in args.optimizer or ("sgd", "adam"):

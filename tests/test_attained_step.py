@@ -1,7 +1,6 @@
 """`attained step magnitude` follows each executed step's damping (`calculus.Transform.needs_attained_step`), checked
 against the executed step; `Transform.keeps_row_space` and `Transform.unit_rows` are checked against it too."""
 import dataclasses
-import inspect
 
 import numpy as np
 import pytest
@@ -14,6 +13,7 @@ from tensor_engine.calculus import (ADAM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_
                                     Elementwise, Grafted, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Wrapper,
                                     executed_transforms, uncertified_capture)
 from tensor_engine.capture import ROW_SPACE_SHARE, Outcome
+from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.dual import Dual
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -38,9 +38,10 @@ def _attained(graph, optimizer):
 
 
 def test_the_decision_per_executed_variant():
-    """Undamped (eps never enters the step), damped with an assumption of its own that entails attainment (Muon's input
-    capture, about its executed damped step), or damped and resting on it: NorMuon's and AdaMuon's post-moment eps is
-    a damping of their own that Muon's capture does not cover."""
+    """Resting on it: damped (eps enters the step) or gradient-free (a sign or normalised step of degree 0, undamped
+    Lion, LARS), unless an assumption of its own entails attainment (Muon's input capture, about its executed damped
+    step; NorMuon's and AdaMuon's post-moment eps is a damping of their own that it does not cover). Only a step
+    that scales with the gradient (SGD) is exempt."""
     undamped = {t.name for t in VARIANTS if t.damping_homogeneity is None}
     entailed = {t.name for t in VARIANTS if t.damping_homogeneity is not None and not t.needs_attained_step()}
     needs = {t.name for t in VARIANTS if t.needs_attained_step()}
@@ -48,8 +49,9 @@ def test_the_decision_per_executed_variant():
     assert entailed == {"muon", "muon_rms", "mars_muon"}
     assert needs == {"adam", "adam_factored", "adam_mini_rows", "adam_mini_columns", "shampoo", "soap", "adam_trust",
                      "adam_factored_clipped_relative", "muon_rows_moment_rms", "sign_muon_entry_moment_rms",
-                     "adam_factored_clipped", "ademamix_adam", "mars_adam"}
-    assert not needs & undamped
+                     "adam_factored_clipped", "ademamix_adam", "mars_adam", "lion", "sgd_trust", "balanced",
+                     "mars_lion"}
+    assert {t.name for t in VARIANTS if not t.gradient_free_step and t.damping_homogeneity is None} == {"sgd"}
 
 
 def _walk():
@@ -77,6 +79,11 @@ def _eps_enters(transform) -> bool:
     return bool((_step(transform, eps=1e3) - reference).norm() > 1e-2 * reference.norm())
 
 
+def _gradient_free(transform) -> bool:
+    """The executed step does not scale with the gradient (float64, powers of two scale exactly; eps negligible)."""
+    return bool(torch.allclose(_step(transform, 2.0 ** 20), _step(transform), rtol=1e-6))
+
+
 def _discharged(transform, entailing):
     """``transform`` with every part whose own assumptions include one of ``entailing`` executed at eps = 0 (an
     entailing assumption covers its owner's damping), so only the other parts' damping can reach the step. A graft's
@@ -98,7 +105,8 @@ def _discharged(transform, entailing):
 
 def _check_attainment(graph, optimizer) -> set:
     """Each parameter states `attained step magnitude` iff eps still reaches its executed step once the parts covered
-    by a stated assumption entailing attainment run undamped. Returns the (expected, entailing stated) pairs seen."""
+    by a stated assumption entailing attainment run undamped, or the step is gradient-free and none entails it.
+    Returns the (expected, entailing stated) pairs seen."""
     geometry = param_geometry(graph)
     stated = derive_for(graph, optimizer).param_stated
     assert stated, optimizer.name
@@ -106,7 +114,8 @@ def _check_attainment(graph, optimizer) -> set:
     for name, assumptions in stated.items():
         transform = optimizer.transform_for(graph.params[name], geometry[name])
         entailing = {s for s in assumptions if ATTAINED_STEP_MAGNITUDE in s.entails}
-        expected = _eps_enters(transform) and _eps_enters(_discharged(transform, entailing))
+        expected = (_eps_enters(transform) and _eps_enters(_discharged(transform, entailing))
+                    or _gradient_free(transform) and not entailing)
         assert (ATTAINED_STEP_MAGNITUDE in assumptions) == expected, (optimizer.name, name)
         seen.add((expected, bool(entailing)))
     return seen
@@ -175,11 +184,12 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
         assert _attained(small, optimizer) == vectors, optimizer.name      # the vectors run Adam
         stated = derive_for(small, optimizer).param_stated
         assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name in every - vectors), optimizer.name
-    for optimizer in (SGD, LION, Sphere(LION)):
-        assert _attained(small, optimizer) == set(), optimizer.name
+    assert _attained(small, SGD) == set()
+    for optimizer in (LION, Sphere(LION)):
+        assert _attained(small, optimizer) == every, optimizer.name     # a sign argument may cancel to zero
     # grafts the rules accept: both parts damp alike, or one part is undamped
     for graft, attained in ((Grafted(FIXED_ADAM, Elementwise(moment="rows", memory_class="fixed")), every),
-                            (Grafted(FIXED_ADAM, Rotated(spread=1, memory_class="fixed")), every),
+                            (Grafted(FIXED_ADAM, Rotated(rank="one", spread=1, memory_class="fixed")), every),
                             (Grafted(FIXED_ADAM, Elementwise(damped=False)), every),
                             (Grafted(Orthogonal(), Orthogonal(rank="one")), every),
                             (Grafted(Orthogonal(), Identity(memory_class="fixed")), every),
@@ -196,7 +206,8 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     graph = deep_transformer(biases=True)
     kinds = {name: geometry.norm.kind for name, geometry in param_geometry(graph).items()}
     assert {"sign", "spectral", "columns"} <= set(kinds.values())
-    assert _attained(graph, DUAL) == {name for name, kind in kinds.items() if kind not in ("sign", "spectral")}
+    # sign: gradient-free
+    assert _attained(graph, DUAL) == {name for name, kind in kinds.items() if kind != "spectral"}
     stated = derive_for(graph, DUAL).param_stated
     assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name, kind in kinds.items() if kind == "spectral")
 
@@ -232,12 +243,12 @@ def test_a_unit_row_moment_is_its_own_guard():
         assert wrapper.unit_rows(geometry["W_out"]) and not wrapper.unit_rows(geometry["W_h1"]), wrapper.name
 
 
-POLAR_BAND = inspect.signature(spectrum_status).parameters["polar_band"].default    # the saturated branch's band
+POLAR_BAND = tuple(float(NEWTON_SCHULZ_BAND.value(k)) for k in ("lo", "hi"))    # the saturated branch's band
 
 
 def _newton_schulz_rows(fan_out, fan_in, rank):
     """Muon's executed first step on a rank-``rank`` Gaussian (fan_out, fan_in) gradient: its rows' squared norms, and
-    whether the counted singular values pass the saturated branch (`ORTHOGONAL_SATURATED_BRANCH`)."""
+    whether the counted singular values pass the saturated branch (`orthogonal_saturated_branch`)."""
     gen = torch.Generator().manual_seed(0)
     g = torch.randn(fan_out, rank, generator=gen, dtype=torch.float64) @ torch.randn(rank, fan_in, generator=gen,
                                                                                      dtype=torch.float64)
@@ -473,7 +484,7 @@ def _executed_change(group, size, retract=True):
     basis = torch.linalg.qr(torch.randn(cols, k, generator=gen, dtype=torch.float64))[0]
     p = torch.nn.Parameter(torch.randn(rows, cols, generator=gen, dtype=torch.float64))
     p.grad = torch.randn(rows, k, generator=gen, dtype=torch.float64) @ basis.T
-    optimizer = EngineOptimizer([{"params": [p], "lr": 1.0, "transform": Orthogonal(), **group}])
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [p], "lr": 1.0, "transform": Orthogonal(), **group}])
     start = p.detach().clone()
     if not retract:
         optimizer._retract = lambda m, group, state: None
@@ -559,3 +570,13 @@ def test_the_checks_catch_mis_declarations(monkeypatch, cls, name, value, check)
     monkeypatch.setattr(cls, name, value)
     with pytest.raises(AssertionError):
         check()
+
+
+def test_a_sign_step_on_a_bias_or_gain_states_attainment_and_sgd_does_not():
+    """Lion's sign argument may cancel to zero, so every parameter (a bias and a norm gain included, which carry no
+    matrix noncancellation) states it; SGD's step scales with the gradient and does not."""
+    graph = deep_transformer(biases=True)
+    vectors = {name for name, p in graph.params.items() if not p.is_matrix}
+    assert vectors
+    assert _attained(graph, LION) == set(graph.params)
+    assert not _attained(graph, SGD)
