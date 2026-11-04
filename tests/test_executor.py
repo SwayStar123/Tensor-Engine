@@ -1,5 +1,6 @@
 """GraphModel's execution of a graph (the primitives' execution halves, `roles`): structure read from the graph,
 not from names or fixed axes."""
+import math
 from fractions import Fraction
 
 import pytest
@@ -9,6 +10,7 @@ from tensor_engine import Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.primitives import of
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
 
 
 def _stack(depth: Mono) -> Graph:
@@ -20,6 +22,45 @@ def _stack(depth: Mono) -> Graph:
     h = g.residual(h, g.linear(u, d, "W_down"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
     return g
+
+
+# Sampling bands: a Gaussian 4-sigma band on a mean over independent inits, which must resolve this relative error.
+SAMPLING_SDS, RESOLUTION = 4, 0.05
+# Finite-size allowance of the attention output's prediction, which reads the scores as Gaussian: q . k over head_dim 16
+# is a 16-term sum, its excess kurtosis a finite-size term.
+SCORES_KURTOSIS = 0.1
+
+
+def _rms_band(ms: list[float]) -> tuple[float, float]:
+    """The RMS over runs' mean squares ``ms`` and its sampling band, relative (delta method: SAMPLING_SDS sd(ms) / (2
+    mean(ms) sqrt(runs))), which must resolve RESOLUTION."""
+    values = torch.tensor(ms, dtype=torch.float64)
+    band = SAMPLING_SDS * (values.std() / (2 * values.mean() * len(values) ** 0.5)).item()
+    assert band < RESOLUTION, (band, ms)
+    return values.mean().sqrt().item(), band
+
+
+def _assert_rms_within_sampling(ms: list[float], predicted: float, allowance: float = 0.0):
+    """The RMS within its sampling band, plus a finite-size ``allowance``, of ``predicted``."""
+    rms, band = _rms_band(ms)
+    assert abs(rms / predicted - 1) < allowance + band, (rms, predicted, band)
+
+
+def _rms_outside_sampling(ms: list[float], other: float) -> bool:
+    rms, band = _rms_band(ms)
+    return abs(rms / other - 1) > band
+
+
+def test_the_rms_sampling_gate_fires_beyond_its_band_and_refuses_an_unresolved_one():
+    ms = (1 + 0.05 * torch.randn(24, generator=torch.Generator().manual_seed(0), dtype=torch.float64)).tolist()
+    rms, band = _rms_band(ms)
+    _assert_rms_within_sampling(ms, rms * (1 + 0.9 * band))
+    for sign in (1, -1):
+        with pytest.raises(AssertionError):
+            _assert_rms_within_sampling(ms, rms * (1 + sign * 1.1 * band))
+    assert _rms_outside_sampling(ms, rms * (1 + 1.1 * band)) and not _rms_outside_sampling(ms, rms)
+    with pytest.raises(AssertionError):
+        _rms_band(ms[:4])
 
 
 def _model(graph: Graph, shape: Shape) -> GraphModel:
@@ -86,18 +127,22 @@ def _attention(mask: str) -> Graph:
     return g
 
 
+_INITS_RMS, _INITS_SOFTMAX = 32, 8
+
+
 @pytest.mark.parametrize("mask", ["causal", "none"])
 def test_softmax_mask_is_executed_and_predicted(mask):
     graph = _attention(mask)
-    torch.manual_seed(0)
-    model = _model(graph, Shape({"vocab": 256, "d": 64, "heads": 4, "head_dim": 16}, {"width": 1.0}, {}))
-    with torch.no_grad():
-        _, rec = model(torch.randint(0, 256, (64, 16)), record=True)
-    later = rec["probs"][0][:, 0, 1:]                     # what the first query puts on later keys
-    assert (later > 0).all() if mask == "none" else (later == 0).all()
-    measured = rec["attn"][0].pow(2).mean().sqrt().item()
-    predicted = model.predicted_rms(16)["attn"][0]
-    assert abs(measured / predicted - 1) < 0.1, (measured, predicted)
+    ms = []
+    for seed in range(_INITS_SOFTMAX):
+        torch.manual_seed(seed)
+        model = _model(graph, Shape({"vocab": 256, "d": 64, "heads": 4, "head_dim": 16}, {"width": 1.0}, {}))
+        with torch.no_grad():
+            _, rec = model(torch.randint(0, 256, (64, 16)), record=True)
+        later = rec["probs"][0][:, 0, 1:]                 # what the first query puts on later keys
+        assert (later > 0).all() if mask == "none" else (later == 0).all()
+        ms.append(rec["attn"][0].pow(2).mean().item())
+    _assert_rms_within_sampling(ms, model.predicted_rms(16)["attn"][0], SCORES_KURTOSIS)
     with pytest.raises(ValueError):
         graph.softmax(graph.tensors["scores"], "bad", mask="sliding")
 
@@ -202,7 +247,7 @@ def test_a_random_bias_enters_the_first_step_forward_statistics():
     from tensor_engine.step_constants import step_constants
     graph = _biased(appended=False)
     model = _model(graph, _BIASED_SHAPE)
-    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ)
+    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ, betas=DEFAULT_BETAS)
     forward = steps.forward
     measured = _measured_products(graph, ("b", "b0", "sum"))
     for name in ("b", "b0", "sum"):
@@ -221,7 +266,7 @@ def test_a_zero_init_bias_leaves_the_statistics_unchanged():
     model = _model(graph, _BIASED_SHAPE)
     predicted = model.predicted_rms(_SEQ, with_rho=True)
     assert predicted["b"] == predicted["W"] and predicted["b0"] == predicted["zero"]
-    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ)
+    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ, betas=DEFAULT_BETAS)
     x, y = steps.forward["W"][0], steps.forward["b"][0]
     assert steps.params[("b", 0)].law.stored_std == 0.0
     assert (y.rms, y.rho, y.rho_across, y.kurt, y.abs, y.uses) == (x.rms, x.rho, x.rho_across, x.kurt, x.abs, x.uses)
@@ -312,8 +357,8 @@ def test_graph_model_rejects_a_mismatched_feature_concat_extent():
 _TIED_BASE = {"heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
 
 
-def _tied_logits_rms(graph, deriv, rules, shape, unit, seeds=8, seq=16):
-    """The executed logits' RMS over ``seeds`` inits and random tokens, and the model of the last seed."""
+def _tied_logits_ms(graph, deriv, rules, shape, unit, seeds=_INITS_RMS, seq=16):
+    """The executed logits' mean square at each of ``seeds`` inits and random tokens, and the model of the last seed."""
     ms = []
     for seed in range(seeds):
         torch.manual_seed(seed)
@@ -322,7 +367,7 @@ def _tied_logits_rms(graph, deriv, rules, shape, unit, seeds=8, seq=16):
         with torch.no_grad():
             (logits,), _ = model(tokens)
         ms.append(logits.pow(2).mean().item())
-    return (sum(ms) / len(ms)) ** 0.5, model
+    return ms, model
 
 
 @pytest.mark.parametrize("vocab, width", [(512, 32), (32, 64), (16, 128)])
@@ -335,13 +380,15 @@ def test_a_tied_head_s_init_rms_adds_its_own_rows(vocab, width):
     deriv = derive_for(graph, ADAM)
     assert "own-row readout" in {s.name for s in deriv.stated}
     shape = Shape({**_TIED_BASE, "vocab": vocab, "d_model": 16}, {"width": width / 16, "depth": 1.0}, {"stream": 2})
-    measured, model = _tied_logits_rms(graph, deriv, parameterize(deriv, ADAM), shape, unit=False)
+    ms, model = _tied_logits_ms(graph, deriv, parameterize(deriv, ADAM), shape, unit=False)
     rms = model.predicted_rms(16)
-    predicted = rms["unembed"][0]
-    assert abs(measured / predicted - 1) < 0.05, (measured, predicted)
+    _assert_rms_within_sampling(ms, rms["unembed"][0])
     head = graph.tensors["unembed"].producer
     clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
-    assert (abs(measured / clt - 1) > 0.3) == (width >= vocab), (measured, clt)
+    if width >= vocab:
+        assert _rms_outside_sampling(ms, clt), (ms, clt)
+    else:       # the CLT holds up to the own term's O(width / vocab) share of the mean square
+        _assert_rms_within_sampling(ms, clt, allowance=math.sqrt(1 + width / vocab) - 1)
 
 
 def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
@@ -354,11 +401,12 @@ def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
     g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "head", shared="embed", scale=None, free_axes=("width",)))
     deriv = derive_for(g, ADAM)
     shape = Shape({"vocab": 64, "d": 64}, {"width": 1.0, "depth": 1.0}, {"s": 2})
-    measured, model = _tied_logits_rms(g, deriv, parameterize(deriv, ADAM), shape, unit=False)
+    ms, model = _tied_logits_ms(g, deriv, parameterize(deriv, ADAM), shape, unit=False)
     rms = model.predicted_rms(16)
     head = g.tensors["head"].producer
     clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
-    assert abs(measured / rms["head"][0] - 1) < 0.05 < abs(measured / clt - 1), (measured, rms["head"][0], clt)
+    _assert_rms_within_sampling(ms, rms["head"][0])
+    assert _rms_outside_sampling(ms, clt)
 
 
 @pytest.mark.parametrize("vocab, width", [(512, 128), (16, 128)])
@@ -375,10 +423,10 @@ def test_a_tied_head_s_unit_constant_is_its_base_shape_s_and_its_multiplier_carr
     effective = []
     for ratio in (1.0, width / 16):
         shape = Shape({**_TIED_BASE, "vocab": vocab, "d_model": 16}, {"width": ratio, "depth": 1.0}, {"stream": 2})
-        measured, model = _tied_logits_rms(graph, deriv, rules, shape, unit=True)
-        predicted = model.predicted_rms(16)["unembed"][0]
-        assert abs(measured / predicted - 1) < 0.05, (ratio, measured, predicted)
-        assert ratio != 1.0 or abs(measured - 1) < 0.05, measured
+        ms, model = _tied_logits_ms(graph, deriv, rules, shape, unit=True)
+        _assert_rms_within_sampling(ms, model.predicted_rms(16)["unembed"][0])
+        if ratio == 1.0:
+            _assert_rms_within_sampling(ms, 1.0)
         effective.append((model.use_multiplier(head) * model.factor(head), model.op_scale[(head, 0)]))
     (base, constant), (wide, wide_constant) = effective
     derived = (rules["embed"].multiplier + deriv.factors["unembed"]).value({"width": width / 16, "depth": 1.0})
@@ -397,9 +445,9 @@ def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_c
     constants = []
     for depth in (1.0, 4.0):
         shape = Shape({**_TIED_BASE, "vocab": 16, "d_model": 16}, {"width": 1.0, "depth": depth}, {"stream": 2})
-        measured, model = _tied_logits_rms(graph, deriv, rules, shape, unit=True)
+        ms, model = _tied_logits_ms(graph, deriv, rules, shape, unit=True)
         assert model._multiplier_scale(head).axes == {"width"}
-        assert abs(measured - 1) < 0.05, (depth, measured)
+        _assert_rms_within_sampling(ms, 1.0)
         constants.append(model.op_scale[(head, 0)])
     assert constants[1] < 0.95 * constants[0], constants
 
@@ -431,17 +479,17 @@ def test_a_weight_read_on_its_own_transpose_of_a_dense_code_adds_its_own_rows():
     deriv = derive_for(g, ADAM)
     shape = Shape({"in": 8, "hidden": 64, "code": 4}, {"width": 8.0}, {})
     ms = []
-    for seed in range(32):
+    for seed in range(150):
         torch.manual_seed(seed)
         model = GraphModel(g, deriv, parameterize(deriv, ADAM), shape)
         with torch.no_grad():
             outs, _ = model(torch.randint(0, 8, (1, 64), generator=torch.Generator().manual_seed(100 + seed)))
         ms.append(outs[1].pow(2).mean().item())
-    measured = (sum(ms) / len(ms)) ** 0.5
     rms = model.predicted_rms(64)
     wf = g.tensors["Wf"].producer
     clt = of(wf).predict(wf, [(rms["ad"][0], 0.0)], model.ctx)[0]
-    assert abs(measured / rms["Wf"][0] - 1) < 0.05 < abs(measured / clt - 1), (measured, rms["Wf"][0], clt)
+    _assert_rms_within_sampling(ms, rms["Wf"][0])
+    assert _rms_outside_sampling(ms, clt)
 
 
 def _tied_head(between=lambda g, h: h, embed_dims=None, extra=None):
@@ -575,14 +623,14 @@ def test_a_tied_head_s_first_step_constants_refuse_naming_the_two_uses():
     from tensor_engine.step_constants import step_constants
     _, model = _refusal(_tied_head(_normed), _BASE)
     with pytest.raises(NotImplementedError) as error:
-        step_constants(model, ADAM, batch=2, seq_len=4)
+        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == (
         "first-step constants of head: it reads embed's own rows (`own_rows`); its init moment is derived, and neither "
         "the first step's joint gradient law of embed's two uses (whose sum this use's input correlates with the rows) "
         "nor its backward through them is: untie embed for first-step constants")
     _, model = _refusal(_tied_head(lambda g, h: g.act(h, "tanh", name="a")), _BASE)
     with pytest.raises(NotImplementedError, match=r"its init moment is not derived \(its input carries embed through"):
-        step_constants(model, ADAM, batch=2, seq_len=4)
+        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
 def test_a_size_changing_slice_is_not_executed():

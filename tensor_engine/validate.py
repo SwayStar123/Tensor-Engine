@@ -17,10 +17,12 @@ Conventions matching the engine's: the step is the mean loss's (over the batch a
 loss summed over the batch and positions (`Derivation.grad`, O(1) per output entry); base_eps is relative to the
 position-summed loss's gradient at the run's base seq (`BASE_EPS`, held as positions grow), so the step runs
 base_eps / seq; block tensors are averaged over layers.
-Finite sizes bias slopes towards zero; compare with a tolerance.
+A slope's standard error comes from the seeds (`_fit`); finite sizes bias slopes from the exponent, which the gate
+(`off`) admits as a stated allowance.
 """
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, replace
 from typing import Callable, Mapping, Sequence
@@ -28,8 +30,10 @@ from typing import Callable, Mapping, Sequence
 import numpy as np
 import torch
 import torch.nn.functional as F
+from scipy import stats
 
 from .assumptions import GradientScale
+from .bounds import LOWER, UPPER, Bound, bounds
 from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
@@ -100,43 +104,152 @@ class ModuleConformance(dict):
         self.unobservable: list[Unobservable] = []
 
 
+# Finite-size allowance (`off`): how far a slope at a case's small sizes may sit from its exponent (subleading terms).
+SMALL_SIZES = 0.25
+# Known finite-width deviations of a pre-norm block's readout, shared by the cases that measure one (`Deviation`).
+HEAD_CHANGE = ("the head's per-step change approaches its width-independent limit only from below at these small "
+               "widths (as an MLP's readout does, flat by width ~1000)")
+FINAL_GAIN = ("the final norm gain's gradient at these sizes: the plain pre-norm block measures the same (-1.25 to -1.5 "
+              "for -1)")
+# A conformance run's rate of failing a check whose slope is the engine's, split Bonferroni over the run's checks
+# (`gate`); per run, so a suite of runs fails some correct check more often. It also bounds a deviation's verdict.
+ERROR_RATE = 0.05
+
+
+@dataclass(frozen=True)
+class Deviation:
+    """A known deviation of a measured slope that no derived bound (`bounds`) allows on its side: allowed on
+    ``side`` only (UPPER: below the exponent, LOWER: above), and required there: the slope must be beyond the allowance
+    plus the one-sided margin on that side, where the two-sided gate would fail it (`Check.failure`). ``axis`` /
+    ``optimizer`` (`Transform.name`): only along that axis / under it."""
+    quantity: str
+    name: str
+    side: str
+    why: str
+    axis: str | None = None
+    optimizer: str | None = None
+
+    def __post_init__(self):
+        if self.side not in (UPPER, LOWER):
+            raise ValueError(f"deviation {self.quantity} {self.name}: side {self.side!r}, not {UPPER!r} or {LOWER!r}")
+
+
 @dataclass
 class Check:
     quantity: str        # forward / grad / param / delta
     name: str            # tensor or parameter name
     engine: float        # the engine's exponent along the axis
     measured: float      # fitted log-log slope
+    se: float = math.nan            # its standard error over the seeds (`_fit`; NaN: fewer than two seeds)
+    seeds: int = 0
+    bound: Bound | None = None      # the side on which the engine's exponent is only a bound (`bounds`)
+    floor: float | None = None      # an upper bound's attained part's slope (`Bound.floor`): gated from below
+    expected: Deviation | None = None
 
     @property
     def error(self) -> float:
         return self.measured - self.engine
 
-    def exceeds(self, tol: float) -> bool:
-        """Whether the measured slope is off the engine's by more than ``tol``. A NaN error exceeds every tolerance
-        (a plain ``abs(error) > tol`` passes it)."""
-        return not abs(self.error) <= tol
+    @property
+    def side(self) -> str | None:
+        """The one side the gate is open on: an explicit deviation's, else a derived bound's (None: two-sided)."""
+        return self.expected.side if self.expected else self.bound.side if self.bound else None
+
+    def margin(self, level: float, seeds: int | None = None) -> float:
+        """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with seeds - 1 degrees of
+        freedom, one-sided for a bound or a deviation."""
+        n = seeds or self.seeds
+        if n < 2:
+            raise ValueError(f"{self.quantity} {self.name}: fewer than two seeds give no standard error, so no gate")
+        k = float(stats.t.ppf(1 - level / (1 if self.side else 2), n - 1))
+        return k * self.se * math.sqrt(self.seeds / n)
+
+    def seeds_needed(self, allowance: float, level: float) -> int | None:
+        """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
+        if self.margin(level) <= allowance:
+            return None
+        return next(n for n in itertools.count(self.seeds + 1) if self.margin(level, n) <= allowance)
+
+    def failure(self, allowance: float, level: float) -> str | None:
+        """Why a powered check fails at a finite-size ``allowance`` plus its margin (`margin`); None if it passes. A NaN
+        slope fails; an expected deviation must be beyond allowance + margin on its side; an upper bound's floor is
+        gated from below the same way."""
+        if math.isnan(self.error) or math.isnan(self.se):
+            return f"{self}: NaN slope"
+        side, margin = self.side, self.margin(level)
+        below, above = self.error < -(allowance + margin), self.error > allowance + margin
+        if self.expected and not (below if side == UPPER else above):
+            return f"{self}: the expected deviation ({side} bound) is not seen: {self.expected.why}"
+        if (side != UPPER and below) or (side != LOWER and above):
+            return str(self)
+        if side == UPPER and self.floor is not None and self.measured < self.floor - allowance - margin:
+            return f"{self}: below its attained floor {self.floor:+.2f}"
+        return None
 
     def __str__(self) -> str:
-        return f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f}"
+        side = f" ({self.side} bound)" if self.side else ""
+        return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f} "
+                f"se {self.se:.3f}{side}")
+
+
+def gate(checks: Sequence[Check], allowance: float) -> tuple[list[str], list[str]]:
+    """The powered checks failing at a finite-size ``allowance`` (`Check.failure`), and the underpowered ones (k se
+    above the allowance: their noise would hide a deviation it admits) with the seeds the power rule needs; k from
+    ERROR_RATE split over the checks."""
+    level = ERROR_RATE / max(len(checks), 1)
+    failing, underpowered = [], []
+    for c in checks:
+        if (n := c.seeds_needed(allowance, level)) is not None:
+            underpowered.append(f"{c}: underpowered, k se {c.margin(level):.2f} > allowance {allowance:.2f}: "
+                                f"needs ~{n} seeds")
+        elif (f := c.failure(allowance, level)) is not None:
+            failing.append(f)
+    return failing, underpowered
+
+
+def off(checks: Sequence[Check], allowance: float) -> list[str]:
+    """Every check `gate` fails, underpowered ones included."""
+    failing, underpowered = gate(checks, allowance)
+    return failing + underpowered
+
+
+def fired(checks: Sequence[Check], allowance: float) -> list[str]:
+    """The powered failures only (`gate`): what a test that a mutant is detected asserts, so noise cannot pass it."""
+    return gate(checks, allowance)[0]
+
+
+def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str, optimizer) -> list[Check]:
+    """``checks`` with each `Deviation` that applies along ``axis`` under ``optimizer`` attached; one naming no check
+    raises (a stale or misspelt expectation)."""
+    by_key = {(c.quantity, c.name): c for c in checks}
+    for dev in deviations:
+        if dev.axis not in (None, axis) or dev.optimizer not in (None, optimizer.name):
+            continue
+        check = by_key.get((dev.quantity, dev.name))
+        if check is None:
+            raise ValueError(f"deviation {dev.quantity} {dev.name}: no such check along {axis}")
+        if check.bound is not None and check.bound.side == dev.side:
+            raise ValueError(f"deviation {dev.quantity} {dev.name}: the derivation marks it ({check.bound.why})")
+        check.expected = dev
+    return list(checks)
 
 
 @dataclass(frozen=True)
 class ConformanceCase:
     """How to measure one primitive (`Primitive.conformance_case`): a small graph using it, measured by `conformance`
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
-    holds no torch objects), with a tolerance on |measured - engine| and the known, explained deviations
-    (``expected``: {(quantity, tensor or parameter name): reason}, or {(axis, quantity, name): reason} for a deviation
-    along one axis only). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale,
-    ...)."""
+    holds no torch objects), gated by `off` at a stated finite-size ``allowance``, with the known deviations the
+    derivation does not mark (``deviations``). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds,
+    gradient_scale, ...)."""
     graph: object                                   # () -> Graph
+    allowance: float
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
-    tol: float = 0.25
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
-    expected: tuple = ()                            # (((quantity, name) or (axis, quantity, name), reason), ...)
+    deviations: tuple[Deviation, ...] = ()
 
-    def run(self, axis: str, optimizer) -> list[str]:
-        """The checks off by more than the tolerance and not expected (empty: the case conforms)."""
+    def run(self, axis: str, optimizer) -> tuple[list[str], list[str]]:
+        """`gate`'s failing and underpowered checks (both empty: the case conforms)."""
         graph = self.graph()
         checks = conformance(graph, optimizer, axis, **dict(self.kwargs))
         got, expected = measured(checks), expected_quantities(graph)
@@ -144,9 +257,7 @@ class ConformanceCase:
             raise ValueError("a conformance case must have at least one expected quantity")
         if got != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
-        known = {key for key, _ in self.expected}
-        return [str(c) for c in checks if c.exceeds(self.tol) and (c.quantity, c.name) not in known
-                and (axis, c.quantity, c.name) not in known]
+        return gate(expect(checks, self.deviations, axis, optimizer), self.allowance)
 
 
 def _ratios(axis: str, ratio: float) -> dict:
@@ -258,8 +369,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
             gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
             seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
-    """Per ratio along ``axis``: RMS of every quantity, averaged over seeds. Returns
-    (derivation, rules, {ratio: {(quantity, name): value}}).
+    """Per ratio along ``axis``: every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`).
+    Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`).
 
     ``gauge``: how the derivation is rendered (`parameterize`). ``edit_rules``: maps the rendered rules to the ones run
     (e.g. one weight's init changed to test a rule against the derived one).
@@ -285,10 +396,10 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         if rules.keys() != rendered:
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")
-    out = {}
+    out, executed = {}, {}
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
-        T = _positions(seq, positions, shape.ratios)
+        T = executed[ratio] = _positions(seq, positions, shape.ratios)
         acc: dict[tuple[str, str], list[float]] = {}
         for seed in range(seed_offset, seed_offset + seeds):
             torch.manual_seed(seed)
@@ -319,10 +430,12 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 acc.setdefault(("forward", name), []).append(_rms(xs))
                 if all(x.grad is not None for x in xs):
                     acc.setdefault(("grad", name), []).append(count * _rms([x.grad for x in xs], xs))
+            layers: dict[str, list[float]] = {}     # a block parameter's mean square per layer, averaged per seed
             for key, p in model.params.items():
-                name = key.rsplit("__", 1)[0]
                 if p.grad is not None:
-                    acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
+                    layers.setdefault(key.rsplit("__", 1)[0], []).append(p.grad.pow(2).mean().item())
+            for name, ms in layers.items():
+                acc.setdefault(("param", name), []).append(float(np.mean(ms)))
             before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
             opt.step()
             with torch.no_grad():
@@ -332,8 +445,19 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 diffs = [torch.where(torch.isneginf(a) | torch.isneginf(b), float("-inf"), a - b)
                          for a, b in zip(xs, before[name])]
                 acc.setdefault(("delta", name), []).append(_rms(diffs))
-        out[ratio] = {k: (math.sqrt(np.mean(v)) if k[0] == "param" else float(np.mean(v))) for k, v in acc.items()}
-    return d, rules, out
+        out[ratio] = {k: tuple(v) for k, v in acc.items()}
+    x = np.log(np.array(ratios, dtype=float))
+    if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
+        x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
+    return d, rules, out, Executed(tuple(x), step == 1 and all(batch * T == 1 for T in executed.values()))
+
+
+@dataclass(frozen=True)
+class Executed:
+    """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and
+    whether the update compared is the first with one use (a rank-one gradient)."""
+    x: tuple[float, ...]
+    first_one_use_step: bool
 
 
 def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None = None,
@@ -363,15 +487,37 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
     correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded literally,
     whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
-    d, rules, data = measure(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
-    return _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale,
-                   init_independent_of=kwargs.get("init_independent_of", ("depth",)),
-                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16))
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
+    return _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, executed,
+                   init_independent_of=kwargs.get("init_independent_of", ("depth",)))
 
 
-def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
-            init_independent_of, positions, seq) -> list[Check]:
-    """Fit measurements and compare them with a derivation (shared by both torch executors)."""
+# A parameter gradient's seeds hold mean squares (its point is the RMS of their mean); every other quantity's an RMS.
+_POWER = {"param": 2}
+
+
+def seed_mean(quantity: str, values) -> float:
+    """A measured quantity's value at one ratio over its seeds (`measure`): their mean RMS (a parameter gradient's: the
+    RMS of their mean square)."""
+    return float(np.mean(values)) ** (1 / _POWER.get(quantity, 1))
+
+
+def _fit(x, seeds, power: int) -> tuple[float, float]:
+    """The mean over the seeds of each seed's least-squares slope of log(value) / power over ``x`` (``seeds``: ratios x
+    seeds; the seeds are paired across ratios, as `measure` draws them), and its standard error, the slopes' spread over
+    sqrt(S), with S - 1 degrees of freedom (`Check.margin`). Logs tame a heavy-tailed seed (an MoE re-selection jump).
+    NaN below two seeds."""
+    v = np.asarray(seeds, dtype=float)
+    w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+    slopes = (w[:, None] * np.log(v)).sum(axis=0) / power
+    se = float(slopes.std(ddof=1) / math.sqrt(len(slopes))) if len(slopes) > 1 else math.nan
+    return float(slopes.mean()), se
+
+
+def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, executed: Executed, *,
+            init_independent_of) -> list[Check]:
+    """Fit measurements and compare them with a derivation (shared by both torch executors); each check carries the
+    side on which the derivation's exponent is only a bound (`bounds`)."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
@@ -381,24 +527,27 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
     if gradient_scale != d.assumptions.gradient_scale:
         grads = derive_for(graph, optimizer, replace(d.assumptions, gradient_scale=gradient_scale),
                            init_independent_of=init_independent_of)
-    x = np.log(np.array(ratios, dtype=float))
-    if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
-        x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
-                            dtype=float)) / float(positions.get(axis))
+    x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
+    one_sided = bounds(d, grads, axis, executed.first_one_use_step)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
-        ys = [data[r][key] for r in ratios]
-        if not all(math.isfinite(y) and y >= 0 for y in ys):
-            raise ValueError(f"{quantity} {name}: non-finite or negative RMS {ys} along {axis}")
+        seeds = [data[r][key] for r in ratios]
+        if len({len(v) for v in seeds}) != 1:
+            raise ValueError(f"{quantity} {name}: a different number of seeds at each ratio along {axis}")
+        if not all(math.isfinite(y) and y >= 0 for v in seeds for y in v):
+            raise ValueError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
+        ys = [float(np.mean(v)) for v in seeds]
         if any(y == 0 for y in ys):
             # only a zero the engine predicts (`onset`: zero-initialised parameters) is left out, and only if it is
             # exactly zero at every ratio
             if all(y == 0 for y in ys) and structural_zero(quantity, name):
                 continue
             raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
-        slope = float(np.polyfit(x, np.log(ys), 1)[0])
+        if any(y == 0 for v in seeds for y in v):
+            raise ValueError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: {seeds} along {axis}")
+        slope, se = _fit(x, seeds, _POWER.get(quantity, 1))
         if not math.isfinite(slope):
             raise ValueError(f"{quantity} {name}: non-finite slope from {ys} along {axis}")
         if quantity == "forward":
@@ -415,11 +564,20 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
             m = None if r is None else rules[name].multiplier + r.grad
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
-        # the engine's slope over the same range (an envelope's slope can vary along the axis)
-        engine = float(np.polyfit(np.log(np.array(ratios, dtype=float)),
-                                  [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
-        checks.append(Check(quantity, name, engine, slope))
+        engine = _engine_slope(m, axis, ratios)
+        bound, floor = one_sided.get(key), None
+        if bound is not None and bound.floor is not None:
+            floor = _engine_slope(bound.floor, axis, ratios)
+            if floor >= engine:
+                bound, floor = None, None       # its attained part leads over these ratios: two-sided here
+        checks.append(Check(quantity, name, engine, slope, se, len(seeds[0]), bound, floor))
     return checks
+
+
+def _engine_slope(m, axis, ratios) -> float:
+    """The engine's slope over the measured range (an envelope's slope can vary along the axis)."""
+    return float(np.polyfit(np.log(np.array(ratios, dtype=float)),
+                            [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
 
 
 class _ModuleRecorder(torch.fx.Interpreter):
@@ -537,7 +695,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device,
                     init_law: InitLaw | str = InitLaw.GAUSSIAN):
-    """Measure one scaling axis on fresh instances of the user's module."""
+    """Measure one scaling axis on fresh instances of the user's module: `measure`'s data and `Executed`."""
     base = {name: traced.bases[name] for name in traced.build_axes}
     fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
 
@@ -557,7 +715,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
             positions[stream] = ("stream", prefix)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
-    out = {}
+    out, rows = {}, set()
     previous_multipliers = dict(_MULTIPLIERS)
     try:
         for ratio in ratios:
@@ -581,6 +739,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
                     batch, T = recorder.rows(roles_at)
+                    rows.add(batch * T)
                     eps = base_eps / T if eps is None else eps
                     recorded = {}
                     for name, position in positions.items():
@@ -602,10 +761,13 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
                         if step == 0:
+                            layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed
                             for torch_name, p in model.named_parameters():
                                 if p.grad is not None:
-                                    name = traced.engine_name(torch_name)
-                                    acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
+                                    layers.setdefault(traced.engine_name(torch_name), []).append(
+                                        p.grad.pow(2).mean().item())
+                            for name, ms in layers.items():
+                                acc.setdefault(("param", name), []).append(float(np.mean(ms)))
                         opt.step()
                     held.rewind()
                     model.eval()
@@ -619,12 +781,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         if ("delta", name) not in traced.unobservable:
                             change = _rms([_change(x, y) for x, y in zip(xs, before[name])])
                             acc.setdefault(("delta", name), []).append(change)
-            out[ratio] = {key: (math.sqrt(np.mean(v)) if key[0] == "param" else float(np.mean(v)))
-                          for key, v in acc.items()}
+            out[ratio] = {key: tuple(v) for key, v in acc.items()}
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
-    return out
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), steps == 1 and rows == {1})
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -660,12 +821,12 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         rounded = [round(size) for size in sizes]
         if any(not math.isclose(size, integer, rel_tol=1e-12, abs_tol=1e-12) for size, integer in zip(sizes, rounded)):
             raise ValueError(f"{axis}: ratios produce fractional dimensions {sizes}")
-        executed = tuple(size / base_size for size in rounded)
-        data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
-                               base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds, steps=steps,
-                               device=device, init_law=init_law)
-        result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, executed, data, gradient_scale,
-                               init_independent_of=("depth",), positions=ONE, seq=16)
+        executed_ratios = tuple(size / base_size for size in rounded)
+        data, executed = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
+                                        base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds,
+                                        steps=steps, device=device, init_law=init_law)
+        result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, executed_ratios, data, gradient_scale,
+                               executed, init_independent_of=("depth",))
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)

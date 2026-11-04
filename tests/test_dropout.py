@@ -17,6 +17,7 @@ from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.parameterize import parameterize
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.torch_ops import dropout as dropout_op
 from tensor_engine.validate import measure_noise, measure_noise_layers
 
@@ -339,12 +340,12 @@ def test_dropout_in_eval_mode_or_at_rate_zero_is_the_identity():
 
 
 def test_a_rate_that_scales_with_width_gives_the_ratio_an_exponent():
-    """p differs between the two builds: the noise ratio sqrt(p / (1 - p)) follows as a power of the width."""
-    r16 = (0.2 / 0.8) ** 0.5
-    r32 = r16 / 2 ** 0.5                                          # the ratio shrinks like width^-1/2
-    p32 = r32 ** 2 / (1 + r32 ** 2)
-    t = trace(lambda w: _Mlp(w, p=0.2 if w == 16 else p32), lambda m: (torch.randint(0, 32, (2, 8)),), (16, 32),
-              {"idx": "BT"})
+    """p differs between the builds: the noise ratio sqrt(p / (1 - p)) follows as a power of the width."""
+    def rate(width):
+        ratio = (0.2 / 0.8) ** 0.5 * (width / 16) ** -0.5          # the ratio shrinks like width^-1/2
+        return ratio ** 2 / (1 + ratio ** 2)
+
+    t = trace(lambda w: _Mlp(w, p=rate(w)), lambda m: (torch.randint(0, 32, (2, 8)),), (16, 32), {"idx": "BT"})
     (op,) = [op for op in t.graph.ops if op.kind == "dropout"]
     assert op.attrs["factor"] == Mono.of(width=-HALF) and op.attrs["p"] == pytest.approx(0.2)
 
@@ -523,4 +524,4 @@ def test_attention_probability_dropout_prediction_is_explicitly_unsupported(unit
     shape = Shape({"vocab": 8, "d_model": 8, "heads": 2, "head_dim": 4}, {"width": 1, "seq": 1}, {})
     with pytest.raises(NotImplementedError, match="dropout on attention probabilities"):
         model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=4)
-        step_constants(model, ADAM, seq_len=4)
+        step_constants(model, ADAM, seq_len=4, betas=DEFAULT_BETAS)

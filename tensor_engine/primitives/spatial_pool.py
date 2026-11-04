@@ -220,10 +220,10 @@ class SpatialPool(Reshape):
         )
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        return ConformanceCase(conformance_graph, optimizers=("adam",),
+        from ..validate import SMALL_SIZES, ConformanceCase
+        return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),
                                kwargs=(("base", {"in": 16, "width": 32, "out": 8}),
-                                       ("seq", 4), ("batch", 2)))
+                                       ("seq", 4), ("batch", 2), ("seeds", 20)))
 
 
 def conformance_graph():

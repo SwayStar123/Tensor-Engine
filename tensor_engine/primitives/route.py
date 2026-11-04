@@ -323,13 +323,13 @@ class Route(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase
         return ConformanceCase(
-            graph=lambda: moe_block("sqrt_softplus", shared_act="softplus"), axes=("width", "experts"),
-            optimizers=("adam", "muon"), tol=0.25,
-            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 3),
+            graph=lambda: moe_block("sqrt_softplus", shared_act="softplus"), allowance=SMALL_SIZES,
+            axes=("width", "experts"), optimizers=("adam", "muon"),
+            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 96),
                     ("gradient_scale", "init")),
-            expected=MOE_EXPECTED)
+            deviations=moe_deviations())
 
 
 
@@ -460,31 +460,23 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
 # base sizes: ``topk`` is the number of selected experts (it grows along ``granularity``, as the experts do while each
 # expert's hidden width shrinks)
 MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shared_ff": 32}
-# measured deviations (findings): conformance of the MoE block, Adam and Muon, along width and experts, at batch 2 x
-# seq 16. The granularity axis is measured by tests/test_routing.py, with its own open Muon deviation in the experts'
-# changes.
-MOE_EXPECTED: tuple = (
-    (("delta", "routed"),
-     "discrete re-selection over the step (stated: selection fixed over a step): the positions whose k-th and (k+1)-th "
-     "scores cross (0.5-5% of them, measured) jump by w (v_e' - v_e); the score spacing shrinks like 1 / N, and like "
-     "n^-1/2 under the router's readout init, so the measured RMS change grows (+0.3); without the switched positions "
-     "it is within +0.1 along width"),
-    (("param", "W_router"),
-     "pre-asymptotic normaliser: at the base shape the router logits are O(1), so the selected scores are top-k order "
-     "statistics (S > k act(0)); the readout init shrinks the logits as n^-1/2 and S falls to k act(0), a constant "
-     "factor ~1.4 over the measured widths (slope -0.22 for -0.5); along experts the order statistics grow like log N"),
-    (("param", "ln_f"),
-     "not routing: the same deviation (-1.25 for -1) is measured in the block with the routed experts removed"),
-    (("delta", "W_down"),
-     "a member's change is coherent only at the positions routed to it (its update is built from them): the RMS over "
-     "all members and positions mixes in the incoherent change at the others, whose share 1 - k / N grows with N "
-     "(Muon -0.31, Adam -0.15); stated: balanced exposure"),
-    (("delta", "glu"), "as delta W_down: the members' hidden change, averaged over the positions not routed to them"),
-    (("delta", "W_router"),
-     "Muon at 32 positions per step: the router's gradient has rank <= 32 = d_model, at the edge of the flat-spectrum "
-     "assumption (min(fan_in, fan_out) <= positions); conforms at 512 positions"),
-    (("delta", "scores"), "as delta W_router (the sigmoid-like score of the router's change)"),
-)
+# measured deviations (findings) of the MoE block's conformance, Adam and Muon, along width and experts, at batch 2 x
+# seq 16, by name; the cases (`Route.conformance_case`, `FeatureSoftmax.conformance_case`) state where each is seen. The
+# granularity axis is measured by tests/test_routing.py, with its own open Muon deviation in the experts' changes.
+SWITCHING = ("discrete re-selection over the step (stated: selection fixed over a step): the positions whose k-th and "
+             "(k+1)-th scores cross (0.5-5% of them, measured) jump by w (v_e' - v_e); the score spacing shrinks like "
+             "1 / N, and like n^-1/2 under the router's readout init, so the measured RMS change grows (+0.3); without "
+             "the switched positions it is within +0.1 along width")
+MEMBER_CHANGE = ("a member's change is coherent only at the positions routed to it (its update is built from them): "
+                 "the RMS over all members and positions mixes in the incoherent change at the others, whose share "
+                 "1 - k / N grows with N (Muon -0.3; Adam -0.18, within the allowance); stated: balanced exposure")
+
+
+def moe_deviations():
+    """The deviations of `Route`'s case (`validate.Deviation`)."""
+    from ..validate import Deviation
+    return (Deviation("delta", "routed", "lower", SWITCHING, axis="experts", optimizer="adam"),
+            Deviation("delta", "W_down", "upper", MEMBER_CHANGE, axis="experts", optimizer="muon"))
 
 
 def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, positions: Mono = ONE):

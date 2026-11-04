@@ -27,7 +27,7 @@ from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import conformance, expected_quantities, measured
+from tensor_engine.validate import conformance, expected_quantities, measured, fired, off
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -412,15 +412,32 @@ def test_builder_validates_dims():
 
 # ===== conformance beyond the primitive's own case ==================================================================
 
+# Finite-size allowance (`validate.off`): d 64-1024 with heads 4-64 at a fixed head dim, the scan's subleading terms
+HEADS_SIZES = 0.2
+HEADS_SEEDS = 10    # seeds giving every check k se within the allowance (`validate.off`'s power rule)
+
+
+HEADS_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 64, "heads": 4, "dk": 16, "dv": 16, "hv": 64, "out": 16},
+                    batch=1, seq=16, seeds=HEADS_SEEDS, gradient_scale="init")
+
+
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_heads_regime_conforms(opt):
     """Kimi K3's regime (heads grow with width, head dim fixed): every forward / gradient / parameter-gradient /
-    per-step-change slope within 0.2 of the engine (measured with no exceptions)."""
-    checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", ratios=(1, 4, 16),
-                         base={"in": 16, "d": 64, "heads": 4, "dk": 16, "dv": 16, "hv": 64, "out": 16},
-                         batch=1, seq=16, seeds=3, gradient_scale="init")
+    per-step-change slope within the allowance of the engine (measured with no exceptions)."""
+    checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", **HEADS_KWARGS)
     assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False))
-    assert [str(c) for c in checks if c.exceeds(0.2)] == []
+    assert off(checks, HEADS_SIZES) == []
+
+
+def test_the_heads_gate_fires_on_a_mutated_init():
+    """The value projection's init raised by n^1/2: its forward scale leaves the engine's exponent."""
+    def edit(rules):
+        rules["W_v"] = replace(rules["W_v"], init_std=rules["W_v"].init_std + Mono.of(width=Fraction(1, 2)))
+        return rules
+
+    checks = conformance(_kda_graph(head_dim_grows=False), ADAM, "width", **HEADS_KWARGS, edit_rules=edit)
+    assert fired([c for c in checks if (c.quantity, c.name) == ("forward", "W_v")], HEADS_SIZES)
 
 
 SEQUENCE_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
@@ -446,9 +463,16 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False):
     return g
 
 
+# Finite-size allowances (`validate.off`) along the sequence length (T = 8..128, 4..256 for the coherent memory): the
+# scan's subleading terms; the inconsistent declaration's is the gap its failing entries must exceed. And the seeds
+# giving every check k se within them (`validate.off`'s power rule).
+SEQUENCE_SIZES, INCONSISTENT_SIZES = 0.15, 0.25
+SEQUENCE_SEEDS, INCONSISTENT_SEEDS = 30, 24
+
+
 def _sequence_checks(memory, erase, decay=True, own_inputs=False):
     g = _sequence_graph(memory, erase, decay, own_inputs)
-    checks = conformance(g, ADAM, "seq", **SEQUENCE_KWARGS)
+    checks = conformance(g, ADAM, "seq", **{**SEQUENCE_KWARGS, "seeds": SEQUENCE_SEEDS})
     assert measured(checks) == expected_quantities(g)
     return {(c.quantity, c.name): c for c in checks}
 
@@ -458,11 +482,9 @@ def test_fixed_memory_is_length_independent():
     length (the parameter gradients are the use mean of incoherent init gradients, -1/2 against the engine's one-use
     gradient, `rules.param_activation`)."""
     checks = _sequence_checks(None, True)
-    for key, c in checks.items():
-        if key[0] in ("forward", "grad"):
-            assert abs(c.error) < 0.15, str(c)
-        if key[0] == "param":
-            assert abs(c.measured - c.engine + 0.5) < 0.15, str(c)
+    gated = [replace(c, engine=c.engine - 0.5) if key[0] == "param" else c
+             for key, c in checks.items() if key[0] in ("forward", "grad", "param")]
+    assert off(gated, SEQUENCE_SIZES) == []
 
 
 def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms():
@@ -477,8 +499,11 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
     default = derive_for(graph, ADAM)
     assert pure.params["W_v"].sigma.get("seq") == -1 and default.params["W_v"].sigma.get("seq") == -2
     for assumptions in (Assumptions(desiderata=()), Assumptions()):
-        checks = conformance(graph, ADAM, "seq", assumptions=assumptions, **SEQUENCE_KWARGS)
-        assert max(abs(c.error) for c in checks) > 0.8 and len([c for c in checks if abs(c.error) > 0.25]) >= 15
+        checks = conformance(graph, ADAM, "seq", assumptions=assumptions,
+                             **{**SEQUENCE_KWARGS, "seeds": INCONSISTENT_SEEDS})
+        failing = fired(checks, INCONSISTENT_SIZES)
+        for name in ("o", "W_out"):             # the read and what reads it decay faster than either derivation says
+            assert any(f.startswith(f"forward {name:16s} ") for f in failing), (name, failing)
 
 
 def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():
@@ -514,9 +539,9 @@ def test_a_coherent_growing_memory_conforms():
     = a T + b T^2: the CLT part fades as T grows; -0.18 over T = 8..128)."""
     graph = _sequence_graph(Mono.of(seq=1), False, decay=False)
     kwargs = {**SEQUENCE_KWARGS, "base": {**SEQUENCE_KWARGS["base"], "in": 4}, "ratios": (4, 16, 64)}
-    checks = {(c.quantity, c.name): c for c in conformance(graph, ADAM, "seq", **kwargs)}
+    checks = {(c.quantity, c.name): c for c in conformance(graph, ADAM, "seq", **{**kwargs, "seeds": SEQUENCE_SEEDS})}
     c, v = checks[("forward", "o")], checks[("forward", "W_v")]
-    assert c.engine - v.engine == pytest.approx(1) and abs(c.error) < 0.15, str(c)
+    assert c.engine - v.engine == pytest.approx(1) and off([c], SEQUENCE_SIZES) == []
 
 
 def test_a_fixed_memory_over_maps_of_the_scores_input_is_read_given_it():

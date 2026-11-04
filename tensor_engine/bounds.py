@@ -1,0 +1,101 @@
+"""Which derived exponents are one-sided bounds along an axis, on which side, and what each rests on.
+
+A derived exponent is a two-sided prediction unless the rule that produced it took a bound the derivation does not
+claim attained. Three such places, all read from the derivation's structure:
+  * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
+    (`Derivation.attained_delta`) and a gradient no attained backward path reaches (`solve._unattained_gradients`) are
+    upper bounds;
+  * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
+    blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
+    channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
+  * a first step with one use (a rank-one gradient, no history): a parameter whose rule rests on a `Stated` with a
+    ``rank_one_lift`` steps above it by min(fan_in, fan_out)^1/2; where that grows along the axis, its output's change
+    and every change downstream are lower bounds.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import primitives
+from .assumptions import GROWN_MAP_ATTAINMENT, Stated
+from .exponents import Mono
+from .rules import Channel
+from .solve import _unattained_gradients
+
+UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
+
+
+@dataclass(frozen=True)
+class Bound:
+    side: str                       # UPPER or LOWER
+    why: str
+    stated: Stated | None = None    # the assumption whose failure the open side allows
+    floor: Mono | None = None       # an UPPER bound's attained part, a sound lower bound (None: none known)
+
+
+def bounds(d, grads, axis: str, first_one_use_step: bool) -> dict[tuple[str, str], Bound]:
+    """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` and
+    gradients of ``grads`` (``d`` at the gradient scale compared). ``first_one_use_step``: the update compared is the
+    first, with one use (a rank-one gradient)."""
+    found = {**_gradients(grads), **_depth_sums(d, axis), **_unattained(d, axis)}
+    if first_one_use_step:
+        for key, bound in _rank_one_lift(d, axis).items():
+            if key in found and found[key].side != bound.side:
+                raise ValueError(f"{key}: bounded on both sides ({found[key].why}; {bound.why})")
+            found[key] = bound
+    return found
+
+
+def _gradients(d) -> dict[tuple[str, str], Bound]:
+    zero = {n for n, p in d.graph.params.items() if p.zero_init}
+    weak, tensors = _unattained_gradients(d.graph, d.assumptions, zero)
+    why = "no attained backward path reaches it: it rests on an unattained claim (`Claim.unattained`)"
+    return ({("grad", t.name): Bound(UPPER, why) for t in tensors}
+            | {("param", name): Bound(UPPER, why) for name in weak})
+
+
+def _unattained(d, axis: str) -> dict[tuple[str, str], Bound]:
+    out = {}
+    for name, delta in d.delta.items():
+        if delta is None:
+            continue
+        floor = d.attained_delta.get(name)
+        if floor is None or floor.get(axis) < delta.get(axis):
+            out["delta", name] = Bound(UPPER, "its change rests on an unattained claim or update above its attained "
+                                              "part (`Derivation.attained_delta`)", floor=floor)
+    return out
+
+
+def _depth_sums(d, axis: str) -> dict[tuple[str, str], Bound]:
+    out = {}
+    for op in d.graph.ops:
+        if primitives.of(op).stream_role != "update":
+            continue
+        start = d.graph.stream_of(op.output)
+        if primitives.of(start.producer).stream_depth(start.producer).get(axis) <= 0:
+            continue        # the depth sum's count does not grow along the axis
+        channels = d.streams.get(start.name, {})
+        grown, independent = channels.get(Channel.PROP_GROWN), channels.get(Channel.PROP)
+        if grown is not None and (independent is None or independent.get(axis) < grown.get(axis)):
+            out["delta", op.output.name] = Bound(
+                UPPER, "the stream's change is its blocks' grown channel summed aligned over depth (`rules."
+                       "depth_coherence`), the triangle inequality's bound", GROWN_MAP_ATTAINMENT)
+    return out
+
+
+def _rank_one_lift(d, axis: str) -> dict[tuple[str, str], Bound]:
+    lifted = {}
+    for name, stated in d.param_stated.items():
+        geometry = d.params[name].geometry
+        s = next((s for s in stated if s.rank_one_lift), None)
+        if s is not None and min(geometry.read_fan_in.get(axis), geometry.fan_out.get(axis)) > 0:
+            lifted[name] = s
+    out, reached = {}, {}
+    for op in d.graph.ops:
+        s = lifted.get(op.param.name) if op.param is not None else None
+        s = s or next((reached[t.name] for t in op.inputs if t.name in reached), None)
+        if s is not None:
+            reached[op.output.name] = s
+            out["delta", op.output.name] = Bound(LOWER, f"a rank-one first step lifts a flat rule by its rank's square "
+                                                        f"root, which grows along {axis} (`{s.name}`)", s)
+    return out

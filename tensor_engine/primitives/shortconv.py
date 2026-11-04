@@ -239,11 +239,11 @@ class ShortConv(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase
         return ConformanceCase(
-            conformance_graph, axes=("width",), optimizers=("adam", "muon"), tol=0.25,
+            conformance_graph, allowance=SMALL_SIZES, axes=("width",), optimizers=("adam", "muon"),
             kwargs=(("base", {"in": 16, "d": 64, "kernel": 4, "out": 16}), ("ratios", (1, 4, 16)), ("seq", 16),
-                    ("batch", 1), ("seeds", 3)))
+                    ("batch", 1), ("seeds", 6)))
 
 
 def conformance_graph() -> Graph:

@@ -6,7 +6,7 @@ import pytest
 
 from tensor_engine import SGD, Assumptions, derive_for
 from tensor_engine.parameterize import UnitInit
-from tensor_engine.validate import measure
+from tensor_engine.validate import measure, seed_mean
 
 from tensor_engine.model_zoo.models import deep_transformer
 from .tp_models import attention_graph, unit
@@ -26,9 +26,9 @@ def test_unit_gauge_coherent_forward_conforms_at_three_widths(build, target, bas
     """The coherent LLN scale stays order one; a CLT multiplier would instead produce width^1/2."""
     graph = build()
     derivation = derive_for(graph, SGD)
-    _, _, data = measure(graph, SGD, "width", (1, 2, 4), base, base_depth, seeds=3,
+    _, _, data, _ = measure(graph, SGD, "width", (1, 2, 4), base, base_depth, seeds=3,
                          derivation=derivation, gauge=UnitInit())
-    values = [data[ratio][("forward", target)] for ratio in (1, 2, 4)]
+    values = [seed_mean("forward", data[ratio][("forward", target)]) for ratio in (1, 2, 4)]
     measured = float(np.polyfit(np.log((1, 2, 4)), np.log(values), 1)[0])
     engine = float(derivation.forward[target].get("width"))
     assert engine == 0
@@ -36,9 +36,9 @@ def test_unit_gauge_coherent_forward_conforms_at_three_widths(build, target, bas
 
     if target == "scores":
         clt = derive_for(graph, SGD, Assumptions(init_coherent=()))
-        _, _, clt_data = measure(graph, SGD, "width", (1, 2, 4), base, base_depth, seeds=3,
+        _, _, clt_data, _ = measure(graph, SGD, "width", (1, 2, 4), base, base_depth, seeds=3,
                                  derivation=clt, gauge=UnitInit())
-        clt_values = [clt_data[ratio][("forward", target)] for ratio in (1, 2, 4)]
+        clt_values = [seed_mean("forward", clt_data[ratio][("forward", target)]) for ratio in (1, 2, 4)]
         clt_measured = float(np.polyfit(np.log((1, 2, 4)), np.log(clt_values), 1)[0])
         # The two readings differ by exactly width^1/2; comparing paired slopes avoids accepting a shared finite-width
         # bias merely because it happens to have the convenient sign.

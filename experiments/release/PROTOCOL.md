@@ -373,3 +373,7 @@ array element when any trainer exits with the checkpoint code.
   base-width form). Against the constant-std SP init, hidden init variance ÷ ñ and output ÷ ñ²; the code had kept
   hidden constant and divided the output variance by ñ only. The arm row said "output init var ÷ ñ", which is Table 3
   only against TP5's 1/fan_in SP; it now states both factors against the constant-std SP.
+- 2026-11-04, before any stage ran: gate 1a.1's `module_conformance` tolerance 0.4 is now `validate.off`'s named
+  finite-size allowance: a check fails when its slope is off by more than 0.4 plus k standard errors over the seeds
+  (k from the 0.05 error rate split over the checks), and a check whose k standard errors exceed 0.4 fails as
+  underpowered (raise seeds). The allowance is unchanged.

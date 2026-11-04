@@ -197,16 +197,14 @@ class FeatureReduce(Primitive):
         return exponent + model.factor(op).exp, coef * abs(model.factor(op).coef)
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        return ConformanceCase(conformance_graph, axes=("width",),
-                               tol=0.3,
+        from ..validate import ConformanceCase, Deviation
+        slow = "the reduced input makes this fixed-output gradient's finite-width slope slow: measured below"
+        # widths 64-1024 through a reduction over two groups: its subleading 1/n terms bend the fit more than a map's
+        return ConformanceCase(conformance_graph, allowance=0.3, axes=("width",),
                                kwargs=(("ratios", (2, 8, 32)),
                                        ("base", {"in": 16, "width": 32, "groups": 2, "one": 1, "out": 8}),
-                                       ("seq", 4), ("batch", 4), ("seeds", 4)),
-                               expected=((('param', 'W_mean'),
-                                          "the reduced input makes this fixed-output gradient's finite-width slope slow"),
-                                         (('param', 'W_sum'),
-                                          "the reduced input makes this fixed-output gradient's finite-width slope slow")))
+                                       ("seq", 4), ("batch", 4), ("seeds", 10)),
+                               deviations=(Deviation("param", "W_sum", "upper", slow),))
 
 
 def conformance_graph():
