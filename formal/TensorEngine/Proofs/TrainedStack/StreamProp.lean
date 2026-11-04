@@ -79,7 +79,7 @@ theorem stream_init_of_gs (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb :
   have hc : (0 : ℝ) ≤ 1 + 4 / M.eps := by positivity
   refine ⟨fun N => (1 + 4 / M.eps) * Bs N, upper_of_bound (UB.const_mul _ hc hBs) fun N _ => le_rfl,
     fun N hN j hj => ?_⟩
-  obtain ⟨Bp, hBp0, hBp⟩ := ss_pt H G N
+  obtain ⟨Bp, hBp0, hBp⟩ := ss_pt H.hX heps G N
   obtain ⟨iSw, hsw⟩ := E_ms_Sw Hs.meas Hs.hEm heps N (fun l hl => Hs.sym N l hl) (mul_nonneg (nc N) hBp0)
     (fun ω hω l hl => (dbW_le heps (G.gb N ω hω l hl)).trans (mul_le_mul_of_nonneg_left (hBp ω hω l hl.le) (nc N)))
     j hj

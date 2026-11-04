@@ -179,7 +179,7 @@ theorem muonNetH_half0 (ks : ℕ) {ε : ℝ} (hε : 0 ≤ ε) {t : ℕ} (ht : 1 
     gs_of_muon r_nonneg (muonNetH_core ks ε t c) (muonNetH_muon ks hε ht c)
   have Hs : PNHalfS (muonNetH ks ε t c) Lb EvH :=
     ⟨(wnet_measM _ _).toAE, measurableSet_evH, fun N l hl => wnet_bsym _ _ N l hl⟩
-  exact (pnHalf_of_sym (muonNetH_core ks ε t c) G Hs).toPNHalf0
+  exact (pnHalf_of_sym Hs (muonNetH_core ks ε t c).hX (muonNetH_core ks ε t c).heps G).toPNHalf0
 
 /-- The blocks' gain histories at the alpha = 1/2 scale. -/
 theorem pngainH {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) {t : ℕ} (ht : 1 ≤ t)

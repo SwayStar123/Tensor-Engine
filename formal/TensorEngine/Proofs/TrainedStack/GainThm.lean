@@ -82,7 +82,7 @@ theorem prenorm_half_of_gs (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb 
     (G : Gs M Lb E (2 * val A r (PreNorm.depth (-1/2))) gE sE tE gA sA tA gB sB tB gO sO tO)
     (Hs : PNHalfS M Lb E) :
     ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] :=
-  prenorm_half_of_gs_hdepth hr H G (pnHalf_of_sym H G Hs)
+  prenorm_half_of_gs_hdepth hr H G (pnHalf_of_sym Hs H.hX H.heps G)
 
 /-- **alpha = 1/2, trained by Muon, under HORTH and HDEPTH.** -/
 theorem prenorm_trained_half_muon (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
@@ -181,7 +181,7 @@ theorem PNHalfSG.toG0 {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Se
     (G : Gs (M.absorb gb gf) Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO) : PNHalfG0 M Lb E gb gf :=
   ⟨Hs.meas, Hs.gbm, Hs.gfm, fun N l hl => by
     obtain ⟨τ, hτ, -⟩ := Hs.sym N l hl
-    exact horth_of_sym hτ, (pnHalf_of_sym H G Hs.toS).hdepth⟩
+    exact horth_of_sym hτ, (pnHalf_of_sym Hs.toS H.hX H.heps G).hdepth⟩
 
 /-! ### the theorems -/
 

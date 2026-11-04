@@ -393,9 +393,10 @@ PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
         "E[1_E <x_l, b_l>_n] = 0 (`horth_of_sym`). (2) exact orthogonality of the init matrices' parts: E[1_E ms(Σ_(l<j) dbW_l)] = "
         "Σ_(l<j) E[1_E ms(dbW_l)] (`E_ms_Sw`: cross terms are odd under tau_j; needs the pointwise bound of ms dbW on E for "
         "integrability, and the matrices' measurability): HDEPTH with kappa = 1 (dbW_l is the prop channel db_l,P, "
-        "`PNNet.db_two`). (3) `PNHalf` itself (`pnHalf_of_sym`): for every network with the base hypotheses `PNCore` "
-        "and the layers' gains `Gs` (which give the pointwise bound of ms dbW on E, `ss_pt`, `dbW_le`), the symmetry "
-        "gives HORTH and HDEPTH with kappa = 1, the hypotheses of `prenorm_adam_trained_alpha_half`. Not a hypothesis on the trained network: the symmetry holds for every history invariant under "
+        "`PNNet.db_two`). (3) `PNHalf` itself (`pnHalf_of_sym`): under the layers' gains on E (`Gs`, any optimizer) and a "
+        "bounded input (which give the pointwise bound of ms dbW on E, `ss_pt`, `dbW_le`), measurability and the "
+        "symmetry of every block at every width give HORTH and HDEPTH with kappa = 1, the hypotheses of "
+        "`prenorm_adam_trained_alpha_half`. Not a hypothesis on the trained network: the symmetry holds for every history invariant under "
         "the sign flip of each block's last init matrix, in particular every history independent of the init matrices "
         "(deterministic histories, e.g. frozen-gradient Adam: `prenorm_trained_nonvacuous_history_half`). It does NOT hold for "
         "the histories of real training, whose gradients depend on W_B,l through the backward pass: there HDEPTH remains "
@@ -420,11 +421,12 @@ PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
     (∀ ω ∈ E N, ∀ l < L, Rules.TrainedDeep.ms (n N) (M.dbW N ω l) ≤ Bw) →
     ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun i => ∑ l ∈ Finset.range j, M.dbW N ω l i)) ω
         = ∑ l ∈ Finset.range j, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (M.dbW N ω l)) ω) ∧
-(∀ (A : Finset String) (r : String → ℝ) (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)]
-    [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3)
-    (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (kexp : Rules.Exp) (uS : ℝ) (gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ),
-  Rules.TrainedDeep.PNCore M Lb E A r kexp → Rules.TrainedDeep.Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO →
-    Rules.TrainedDeep.PNHalfS M Lb E → Rules.TrainedDeep.PNHalf M Lb E)
+(∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N))
+    (uS : ℝ) (gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ),
+  Rules.TrainedDeep.PNHalfS M Lb E → (∃ Cx, ∀ N ω, Rules.TrainedDeep.ms (d0 N) (M.X0 N ω) ≤ Cx) →
+    0 < M.eps →
+    Rules.TrainedDeep.Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO → Rules.TrainedDeep.PNHalf M Lb E)
 """,
 )
 

@@ -52,14 +52,13 @@ theorem dbW_le {M : PNNet Ω d0 n m d3} (heps : 0 < M.eps) {N : ℝ} {ω : Ω N}
     _ = _ := by ring
 
 /-- On the event the stream's change is bounded pointwise at every width (the discrete Gronwall bound `ss_bound`). -/
-theorem ss_pt {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {kexp : Exp} {uS : ℝ}
-    {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} (H : PNCore M Lb E A r kexp)
+theorem ss_pt {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {uS : ℝ}
+    {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} (hX : ∃ Cx, ∀ N ω, ms (d0 N) (M.X0 N ω) ≤ Cx) (heps : 0 < M.eps)
     (G : Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO) (N : ℝ) :
     ∃ B : ℝ, 0 ≤ B ∧ ∀ ω ∈ E N, ∀ l ≤ Lb N, ms (n N) (M.ss N ω l) ≤ B := by
-  obtain ⟨Cx0, hCx0⟩ := H.hX
+  obtain ⟨Cx0, hCx0⟩ := hX
   set Cx := max Cx0 0
   have hCx : ∀ N ω, ms (d0 N) (M.X0 N ω) ≤ Cx := fun N ω => (hCx0 N ω).trans (le_max_left _ _)
-  have heps := H.heps
   set L := Lb N
   set U0 := blkU0 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
   set U1 := blkU1 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
@@ -76,7 +75,7 @@ theorem ss_pt {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)
     linarith
   refine ⟨A0 * (1 + 4 * M.kres N ^ 2 * L * GG) ^ L, mul_nonneg hA0 (pow_nonneg (by linarith) _), ?_⟩
   intro ω hω l hl
-  have h := M.ss_bound H.heps (fun l hl => G.gb N ω hω l hl) nU0 nU1 nG hl
+  have h := M.ss_bound heps (fun l hl => G.gb N ω hω l hl) nU0 nU1 nG hl
   have h0 := M.ss0_bound (G.ge N ω hω) (hCx N ω)
   have hA : 4 * ms (n N) (M.ss N ω 0) + 4 * (M.kres N ^ 2 * ((L : ℝ) ^ 2 * (U0 + U1))) ≤ A0 := by
     simp only [A0]; linarith
@@ -85,17 +84,18 @@ theorem ss_pt {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)
 
 /-- **HORTH and HDEPTH (kappa = 1) derived from the sign symmetry**: the blocks' prop changes are orthogonal on the
     event (`E_ms_Sw`, `db_two`), with the pointwise bound `ss_pt` for integrability. -/
-theorem pnHalf_of_sym {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {kexp : Exp} {uS : ℝ}
-    {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} (H : PNCore M Lb E A r kexp)
-    (G : Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO) (Hs : PNHalfS M Lb E) : PNHalf M Lb E where
+theorem pnHalf_of_sym {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {uS : ℝ}
+    {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} (Hs : PNHalfS M Lb E)
+    (hX : ∃ Cx, ∀ N ω, ms (d0 N) (M.X0 N ω) ≤ Cx) (heps : 0 < M.eps)
+    (G : Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO) : PNHalf M Lb E where
   meas := Hs.meas
   horth := fun N l hl => horth_gen Hs N hl
   hdepth := ⟨1, zero_le_one, fun N _ j hj => by
-    obtain ⟨B, hB0, hB⟩ := ss_pt H G N
+    obtain ⟨B, hB0, hB⟩ := ss_pt hX heps G N
     have nc : 0 ≤ gB N * (2 * (3 * (gA N + tA N) * (4 / M.eps))) := by
-      have := H.heps; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
-    obtain ⟨-, hsw⟩ := E_ms_Sw Hs.meas Hs.hEm H.heps N (fun l hl => Hs.sym N l hl) (mul_nonneg nc hB0)
-      (fun ω hω l hl => (dbW_le H.heps (G.gb N ω hω l hl)).trans
+      have := heps; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
+    obtain ⟨-, hsw⟩ := E_ms_Sw Hs.meas Hs.hEm heps N (fun l hl => Hs.sym N l hl) (mul_nonneg nc hB0)
+      (fun ω hω l hl => (dbW_le heps (G.gb N ω hω l hl)).trans
         (mul_le_mul_of_nonneg_left (hB ω hω l hl.le) nc)) j hj
     simp only [M.db_two]
     rw [hsw, one_mul]⟩
@@ -132,7 +132,7 @@ theorem prenorm_trained_half_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3
     have := UB.mul (ub_size H.hL) s1 (fun N _ => Nat.cast_nonneg _) (fun N _ => by
       obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity)
     exact this.mono (by rw [hvd]; linarith)
-  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H.toCore G huS0 (pnHalf_of_sym H.toCore G Hs) hk hLU
+  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H.toCore G huS0 (pnHalf_of_sym Hs H.hX H.heps G) hk hLU
   rw [valsHalf_eq]
   exact core_bounds hr H G rfl huS0 hS hX hSc hXc _
 

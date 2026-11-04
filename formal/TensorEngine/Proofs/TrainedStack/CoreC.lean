@@ -449,7 +449,7 @@ theorem prenorm_trained_half_muon_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n
     have := UB.mul (ub_size H.hL) s1 (fun N _ => Nat.cast_nonneg _) (fun N _ => by
       obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity)
     exact this.mono (by rw [hvd]; linarith)
-  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H G huS0 (pnHalf_of_sym H G Hs) hk hLU
+  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H G huS0 (pnHalf_of_sym Hs H.hX H.heps G) hk hLU
   rw [valsHalf_eq]
   exact core_bounds_c hr H G rfl huS0 hS hX hSc hXc _
 

@@ -130,8 +130,8 @@ theorem histNetH_half0 {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 
   have H : PNBase (histNetH b1 b2 ε t c) Lb (PNEvent Lb Ze Za Zb Zo) A r muHalf (PreNorm.depth (-1/2)) :=
     ⟨histNetH_base0 hb1 hb1' hb2 hb2' hε ht c, pnHop_of_gauss (wnet_isGauss _ _)⟩
   obtain ⟨gE, sE, tE, gA, sA, tA, gB, sB, tB, gO, sO, tO, G⟩ := gs_of_base r_nonneg H
-  exact (pnHalf_of_sym H.toCore G ⟨(wnet_measM _ _).toAE, measurableSet_pnEvent measurable_Ze
+  exact (pnHalf_of_sym ⟨(wnet_measM _ _).toAE, measurableSet_pnEvent measurable_Ze
     (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo,
-    fun N l hl => wnet_bsym _ _ N l hl⟩).toPNHalf0
+    fun N l hl => wnet_bsym _ _ N l hl⟩ H.hX H.heps G).toPNHalf0
 
 end TensorEngine.Rules.TrainedDeep.Witness

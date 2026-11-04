@@ -58,7 +58,7 @@ theorem prenorm_hdepth_from_symmetry_identity_holds : prenorm_hdepth_from_symmet
       exact Rules.TrainedDeep.horth_of_sym hτ,
     fun _ _ _ _ _ _ _ _ _ hmeas hEm heps N L hsym Bw hBw hbw j hj =>
       (Rules.TrainedDeep.E_ms_Sw hmeas hEm heps N hsym hBw hbw j hj).2,
-    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ H G Hs => Rules.TrainedDeep.pnHalf_of_sym H G Hs⟩
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hs hX heps G => Rules.TrainedDeep.pnHalf_of_sym Hs hX heps G⟩
 
 theorem prenorm_adam_trained_alpha_half_sym_identity_holds : prenorm_adam_trained_alpha_half_sym_identity :=
   fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg hmeas hsym hme hma hmb hmo hinde hlawe hinda hlawa hindb hlawb hindo
