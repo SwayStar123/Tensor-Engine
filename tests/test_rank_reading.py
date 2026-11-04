@@ -71,28 +71,34 @@ def _two_terms(r, e_r, fan, e_fan, derived, lift=lambda uses: 1.0):
 
 
 def _expected(geometry, lift=None):
-    """(rank, {(axis, holds): (ratio, constant)}) of W's r = min(R, fan) (its two fans equal): R's regime where R is
-    smaller at the base, else "full", with the derived exponent per axis the regime's min with the fan's. Past step
-    one R is lift(R) R (``lift`` None: undetermined, the step-one bound read at 1, constant None): per axis and side
-    the more conservative of the step-one (constant 1) and lifted bounds."""
+    """(rank, {(axis, holds, regime): (ratio, constant)}) of W's r = min(R, fan) (its two fans equal): R's regime where R
+    is smaller at the base, else "full", with the derived exponent per axis the regime's min with the fan's. Step one
+    reads R (constant 1); past it R is lift(R) R, and the more conservative of the two bounds holds per side; one
+    "any" where they coincide (``lift`` None: undetermined, the step-one bound read at 1, constant None, "any")."""
     r, fan = geometry.base_uses, geometry.base_fan_out
     assert geometry.base_read_fan_in == fan and geometry.read_fan_in == geometry.fan_out
     crossings = {}
     for axis in sorted(geometry.uses.axes | geometry.fan_out.axes):
         e_r, e_fan = geometry.uses.get(axis), geometry.fan_out.get(axis)
         derived = e_fan if r > fan else min(e_r, e_fan)
-        bounds = [(h, x, 1.0 if lift else None) for h, x, _ in _two_terms(r, e_r, fan, e_fan, derived)]
-        if lift is not None:
-            bounds += _two_terms(r, e_r, fan, e_fan, derived, lift)
+        step = [(h, x, 1.0 if lift else None) for h, x, _ in _two_terms(r, e_r, fan, e_fan, derived)]
+        lifted = _two_terms(r, e_r, fan, e_fan, derived, lift) if lift else []
         for holds, pick in (("above", max), ("below", min)):
-            if found := [(x, constant) for h, x, constant in bounds if h == holds]:
-                crossings[axis, holds] = pick(found, key=lambda pair: pair[0])
+            first = [(x, constant) for h, x, constant in step if h == holds]
+            later = [(x, constant) for h, x, constant in step + lifted if h == holds]
+            first = pick(first, key=lambda pair: pair[0]) if first else None
+            later = pick(later, key=lambda pair: pair[0]) if later and lift else None
+            if first is not None:
+                crossings[axis, holds, "any" if later in (None, first) else "step one"] = first
+            if later not in (None, first):
+                crossings[axis, holds, "past step one"] = later
     rank = "full" if r > fan else "one" if geometry.uses == ONE else geometry.uses
     return rank, crossings
 
 
 def _matches(found, expected):
-    """The derivation's rank crossovers {(axis, holds): (ratio, constant)} against the oracle's, to its resolution."""
+    """The derivation's rank crossovers {(axis, holds, regime): (ratio, constant)} against the oracle's, to its
+    resolution."""
     assert found.keys() == expected.keys()
     for key, (ratio, constant) in expected.items():
         assert found[key][0] == pytest.approx(ratio, rel=2 ** (1 / 64) - 1), key
@@ -104,7 +110,7 @@ def _read(geometry, lifted_by=Orthogonal()):
 
 
 def _rank_crossovers(d, tensor="W"):
-    return {(c.axis, c.holds): (c.crossover, c.constant) for c in d.crossovers.get(("delta", tensor), ())
+    return {(c.axis, c.holds, c.regime): (c.crossover, c.constant) for c in d.crossovers.get(("delta", tensor), ())
             if c.claim == RANK_READING.name and c.tensor == tensor}
 
 
@@ -132,7 +138,7 @@ def test_every_rank_reading_transform_reads_the_shared_rank_and_its_crossover(tr
     graph = _graph(base_uses)
     geometry = param_geometry(graph)["W"]
     rank, crossings = _expected(geometry, _muon_lift if lifts else None)
-    step_one = _expected(geometry)[1].keys()
+    step_one = {key[:2] for key in _expected(geometry)[1]}
     assert step_one                         # each side has one: along batch (R below) or width (R above)
     optimizer = Chain(transform)
     reading = optimizer.rank_reading(graph.params["W"], geometry)
@@ -145,7 +151,7 @@ def test_every_rank_reading_transform_reads_the_shared_rank_and_its_crossover(tr
     assert all(RANK_READING in c.stated for c in rank_crossovers)
     assert all((UNIT_CROSSOVER_CONSTANT in c.stated) == (c.constant is None) for c in rank_crossovers)
     if lifts and base_uses == FEW:      # 16 R below the fan, L R above it: the lift adds the width crossing
-        assert crossings.keys() - step_one == {("width", "above")}
+        assert {key for key in crossings if key[:2] not in step_one} == {("width", "above", "past step one")}
 
 
 def test_dual_lifts_by_muons_response_only_outside_a_max_of_uses():
@@ -165,7 +171,7 @@ def test_a_rank_crossovers_ratio_bounds_the_side_its_exponent_holds_on(base_uses
     d = derive_for(_graph(base_uses), Chain(Orthogonal(rank="auto")))
     found = [c for c in d.crossovers[("delta", "W")] if c.claim == RANK_READING.name]
     expected = _expected(param_geometry(_graph(base_uses))["W"], _muon_lift)[1]
-    assert {c.holds for c in found} == {h for _, h in expected}
+    assert {(c.holds, c.regime) for c in found} == {(h, regime) for _, h, regime in expected}
     for c in found:
         gap = abs(float(c.leading - c.dropped))
         if c.holds == "above":
@@ -261,11 +267,13 @@ def test_the_above_side_keeps_the_later_of_the_step_one_and_lifted_crossings(fan
     """fan_out ~ n (base 4) is smallest, a fixed R (50) and a fixed fan_in: "full" reads min(fans) ~ n^0, holding above
     the meeting with the first fixed term. At step one that is R at 50 / 4; lifted, L R is past fan_in = 100, which
     fan_out meets first, at 100 / 4 (constant 1); with fan_in 10^6, L R itself, at L R / 4 (constant L, counts
-    unlifted). The above side keeps the later one."""
+    unlifted). Step one keeps its own; past it the above side keeps the later one."""
     reading = _read(_geometry(ONE, Mono.of(width=1), ONE, (fan_in, 4, 50)), Orthogonal(rank="auto"))
     (step,) = reading.crossings
     assert (step.holds, step.ratio, [c.input for c in step.counts]) == ("above", 50 / 4, ["fan_out", "uses"])
-    (above,) = reading.crossovers_at("W")
+    first, above = reading.crossovers_at("W")
+    assert (first.regime, first.crossover, first.constant) == ("step one", 50 / 4, 1.0)
+    assert above.regime == "past step one" and first.applies(1) and not above.applies(1) and above.applies(2)
     lift = _muon_lift(50)
     meets = min(lift * 50, fan_in)
     assert lift * 50 > 100 and above.holds == "above" and above.crossover == pytest.approx(meets / 4, rel=1e-12)
@@ -283,7 +291,7 @@ def test_a_lifted_crossing_along_rs_own_axis_solves_l_of_r_times_r():
     assert reading.crossings == ()
     (above,) = reading.crossovers_at("W")
     ((holds, ratio, constant),) = _two_terms(16, 1, 64, 2, 1, _muon_lift)
-    assert (above.holds, holds) == ("above", "above")
+    assert (above.holds, above.regime, holds) == ("above", "past step one", "above")
     assert above.crossover == pytest.approx(ratio, rel=2 ** (1 / 64) - 1)
     assert above.constant == pytest.approx(constant, rel=1e-2)
     x = above.crossover         # the meeting itself, to the bisection's precision
@@ -354,7 +362,7 @@ def test_vocab_caps_the_rank_through_position_wise_ops():
     assert (crossing.axis, crossing.holds, crossing.ratio) == ("width", "below", 4 * FAN / FAN)
     assert [c.input for c in crossing.counts] == ["fan_in", "input_set"]
     d = derive_for(_vocab_graph(4 * FAN), Chain(Orthogonal(rank="auto")))
-    assert _rank_crossovers(d) == {("width", "below"): (crossing.ratio, 1.0)}     # V meets the fan: no lift
+    assert _rank_crossovers(d) == {("width", "below", "any"): (crossing.ratio, 1.0)}     # V meets the fan: no lift
 
 
 def _blocks(kind: str, vocab_size: int):
@@ -503,7 +511,7 @@ def test_rank_crossovers_round_trip_through_the_rules_export(base_uses):
     loaded = load_rules(data).crossovers
     assert loaded == d.crossovers and _rank_crossovers(d)
     assert {c.holds for c in loaded[("delta", "W")] if c.claim == RANK_READING.name} == {
-        h for _, h in _expected(param_geometry(_graph(base_uses))["W"], _muon_lift)[1]}
+        h for _, h, _ in _expected(param_geometry(_graph(base_uses))["W"], _muon_lift)[1]}
 
 
 def test_an_optimizers_settings_reach_every_transform_it_runs():

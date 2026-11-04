@@ -90,13 +90,13 @@ def _at_rank(name: str, rank) -> Chain:
 def regimes(case_name: str, name: str) -> tuple[float, float, float]:
     """(below, above, crossover width) of W_h's mu width slope, from the "auto" derivation on the declared base
     counts: below is the derived exponent, above that of the rank exponent the crossover recorded for W_h's use along
-    width gives past it, the crossover its ratio times the base width. A reading without a width crossover: one
-    regime, (s, s, inf)."""
+    width gives past it at step one (the measured step), the crossover its ratio times the base width. A reading
+    without a width crossover: one regime, (s, s, inf)."""
     graph = CASES[case_name].declared()
     derivation = derive_for(graph, _at_rank(name, "auto"))
     derived = float(derivation.params["W_h"].mu.get("width"))
     crossings = [c for c in derivation.crossovers.get(("delta", "W_h"), ())
-                 if c.claim == RANK_READING.name and c.tensor == "W_h" and c.axis == "width"]
+                 if c.claim == RANK_READING.name and c.tensor == "W_h" and c.axis == "width" and c.applies(1)]
     if not crossings:
         return derived, derived, math.inf
     (crossing,) = crossings

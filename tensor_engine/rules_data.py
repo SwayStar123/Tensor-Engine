@@ -251,7 +251,8 @@ def _crossover(c: Crossover) -> dict:
             "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": b.base, "bound": b.bound}
                      for b in c.base],
             "crossover": c.crossover, "power": c.power, "constant": c.constant, "unit": list(c.unit),
-            "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds}
+            "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
+            "regime": c.regime}
 
 
 def _crossovers(derivation: Derivation) -> list[dict]:
@@ -266,7 +267,7 @@ def _load_crossover(c) -> Crossover:
         tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], "crossovers.base.size"),
                         b["base"], b["bound"]) for b in c["base"]),
         c["crossover"], c["power"], c["constant"], tuple(c["unit"]), c["conservative"],
-        tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"])
+        tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"])
 
 
 def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:

@@ -243,11 +243,12 @@ def low_side(e, power, gap, ratios, seeds):
             "cosine": float(unit[:, 0] @ unit[:, 1])}
 
 
-def criteria(arm, derivation, widths, rms):
+def criteria(arm, derivation, widths, rms, steps):
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
     (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`) and the measured slope of the seeds' mean
     RMS over all widths (`validate.compare`; the delta measured is the cumulative change after ``--steps`` steps,
-    compared with the one-step prediction). A row resting on no crossover along width is two-sided: within
+    compared with the one-step prediction, against the crossovers that bound a change through ``steps`` steps,
+    `Crossover.applies`). A row resting on no crossover along width is two-sided: within
     SLOPE_TOLERANCE of e. One resting on crossovers (`Derivation.crossovers_along`) is one-sided above, at most
     SLOPE_TOLERANCE above e, since its identity claims' dropped terms only lower the local slope; below, each distinct
     law its crossovers declare is fitted (`low_side`) and its leading coefficient must be significantly positive
@@ -266,8 +267,8 @@ def criteria(arm, derivation, widths, rms):
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
     reasons, comparable, violations = {}, [], {}
     unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
-    along = derivation.crossovers_along("width")
-    past = derivation.crossed_along("width", ratios)
+    along = derivation.crossovers_along("width", step=steps)       # the change through ``steps`` steps
+    past = derivation.crossed_along("width", ratios, step=steps)
     resting = {key: tuple(c for c in found if c.holds == "above") for key, found in along.items()}
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
@@ -296,7 +297,8 @@ def criteria(arm, derivation, widths, rms):
             comparable.append((quantity, name))
     data = {ratio: {key: mean[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
     checks = {(check.quantity, check.name): check
-              for check in compare(derivation.graph, derivation, "width", ratios, data)} if comparable else {}
+              for check in compare(derivation.graph, derivation, "width", ratios, data, step=steps)
+              } if comparable else {}
     rows = []
     for key in keys:
         check = checks.get(key)
@@ -412,7 +414,7 @@ def main():
                 samples.append(measure(model, groups, tokens, args.steps, traced.stacks, positions))
                 del model, groups    # freed before the next seed's build: one model in memory at a time
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
-        rows += criteria(arm, derivation, widths, rms)
+        rows += criteria(arm, derivation, widths, rms, args.steps)
     judge(rows)
     failures, unmeasurable = ([], "not run: a pilot") if args.pilot else conformance_failures(args, widths)
     for failure in failures:

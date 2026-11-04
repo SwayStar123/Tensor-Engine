@@ -216,7 +216,7 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
             assert row["undetermined"] and row["predicted"] is None and row["passed"] is False and row["reported"]
             continue
         assert row["undetermined"] is None and math.isfinite(row["predicted"]) and row["reported"] is False
-        along = derivations[row["arm"]].crossovers_along("width").get((row["quantity"], row["tensor"]), ())
+        along = derivations[row["arm"]].crossovers_along("width", step=coord.STEPS).get((row["quantity"], row["tensor"]), ())
         found = tuple(c for c in along if c.holds == "above")
         assert row["one_sided"] is bool(found) and row["crossovers"] == [str(c) for c in along]
         assert len(row["low_side"]) == len({(c.power, c.leading - c.dropped) for c in found})
@@ -281,7 +281,7 @@ KEYS = [(quantity, name) for quantity in ("forward", "delta") for name in ("bloc
 def _judged(arm, derivation, widths, rms):
     """{(quantity, tensor): row} of coord.criteria, judged (``rms``: width -> key -> RMS per seed)."""
     return {(row["quantity"], row["tensor"]): row
-            for row in coord.judge(coord.criteria(arm, derivation, list(widths), rms))}
+            for row in coord.judge(coord.criteria(arm, derivation, list(widths), rms, coord.STEPS))}
 
 
 def _seeds(value, rng):
@@ -360,7 +360,7 @@ def test_coord_compares_a_row_resting_on_crossovers_one_sided():
     cfg = coord._config(_coord_args(log2_lr=-10), "llama", "mup", 128, 1, [128, 256, 512])
     derivation = predicted(cfg)[1]
     key = ("delta", "out.weight")
-    found = derivation.crossovers_along("width")[key]
+    found = derivation.crossovers_along("width", step=coord.STEPS)[key]
     assert {(c.claim, c.base[0].base) for c in found if c.tensor == "out.weight"} == {
         ("sign_update_coherence", arms.TRACE_BATCH * cfg.seq), ("propagation_split", cfg.vocab)}
     assert all(c.kind == "identity" and c.crossover is not None for c in found)
@@ -381,7 +381,7 @@ def test_coord_keeps_the_two_sided_check_for_a_row_without_crossovers():
     derivation = _derivation("mup")[1]
     key = ("forward", "out.weight")
     assert _slope_criteria("mup", derivation, key, 1.0)["predicted"] == pytest.approx(-0.5) and coord.SLOPE_TOLERANCE == 0.15
-    assert key not in derivation.crossovers_along("width")
+    assert key not in derivation.crossovers_along("width", step=coord.STEPS)
     for slope, passes in ((-0.64, True), (-0.66, False), (-0.36, True), (-0.34, False)):
         row = _slope_criteria("mup", derivation, key, slope)
         assert row["one_sided"] is False and row["crossovers"] == [] and row["passed"] is passes
@@ -460,7 +460,7 @@ def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(cross
     it rested on nothing (two-sided: the exponent holds exactly there) and still reports it."""
     derivation = _derivation("mup")[1]
     key = ("forward", "out.weight")
-    assert key not in derivation.crossovers_along("width")
+    assert key not in derivation.crossovers_along("width", step=coord.STEPS)
     (first, *_) = derivation.crossovers[("delta", "out.weight")]
     below = replace(first, quantity="delta", holds="below", crossover=crossover)
     derivation.crossovers[key] = (below,)
@@ -511,7 +511,7 @@ def test_coord_config_reads_every_gated_change_one_sided(arch):
         args = _coord_args(log2_lr=-8 if arm == "engine" else -10)
         cfg = coord._config(args, arch, arm, GATE_WIDTHS[0], 1, list(GATE_WIDTHS))
         traced, derivation = predicted(cfg)
-        along = derivation.crossovers_along("width")
+        along = derivation.crossovers_along("width", step=coord.STEPS)
         for name in coord.gated_positions(cfg, traced):
             assert ("forward", name) not in along, (arm, name)
             assert along[("delta", name)], (arm, name)
@@ -535,9 +535,9 @@ def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
     criteria = coord.criteria
 
-    def without_engine_delta(arm, derivation, widths, rms):    # every row it keeps passes
+    def without_engine_delta(arm, derivation, widths, rms, steps):    # every row it keeps passes
         return [{**row, "undetermined": None, "reported": False, "upper": True, "low_side": []}
-                for row in criteria(arm, derivation, widths, rms)
+                for row in criteria(arm, derivation, widths, rms, steps)
                 if (arm, row["quantity"]) != ("engine", "delta")]
 
     code, result = _run_coord(tmp_path, "128,256", 1, 3, criteria=without_engine_delta,
@@ -549,9 +549,9 @@ def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
 _CRITERIA = coord.criteria    # `_all_pass` replaces coord.criteria
 
 
-def _all_pass(arm, derivation, widths, rms):
+def _all_pass(arm, derivation, widths, rms, steps):
     return [{**row, "undetermined": None, "reported": False, "upper": True, "low_side": []}
-            for row in _CRITERIA(arm, derivation, widths, rms)]
+            for row in _CRITERIA(arm, derivation, widths, rms, steps)]
 
 
 def _count_file(tmp_path, widths=(128, 256), steps=1, arch="llama", seeds=2):
@@ -585,8 +585,8 @@ def test_coord_at_a_count_elsewhere_is_a_cpu_check_without_a_verdict(tmp_path, c
 
 
 def test_coord_at_a_count_fails_when_a_check_fails(tmp_path):
-    def failing(arm, derivation, widths, rms):
-        return [{**row, "upper": False} for row in _all_pass(arm, derivation, widths, rms)]
+    def failing(arm, derivation, widths, rms, steps):
+        return [{**row, "upper": False} for row in _all_pass(arm, derivation, widths, rms, steps)]
 
     code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path), WIDTHS=(128, 256), STEPS=1,
                               **{**_ALL_PASS, "criteria": failing})
@@ -648,8 +648,8 @@ def test_coord_criteria_fail_a_slope_off_the_derived_exponent():
     widths = [128, 256, 512]
     off = {width: {("forward", "out.weight"): [float(width)]} for width in widths}         # slope +1, derived -1/2
     on = {width: {("forward", "out.weight"): [width ** -0.5]} for width in widths}
-    (failed,) = coord.judge(coord.criteria("engine", derivation, widths, off))
-    (passed,) = coord.judge(coord.criteria("engine", derivation, widths, on))
+    (failed,) = coord.judge(coord.criteria("engine", derivation, widths, off, coord.STEPS))
+    (passed,) = coord.judge(coord.criteria("engine", derivation, widths, on, coord.STEPS))
     assert failed["predicted"] == pytest.approx(-0.5) and failed["measured"] == pytest.approx(1.0)
     assert failed["passed"] is False and failed["undetermined"] is None
     assert passed["measured"] == pytest.approx(-0.5) and passed["passed"] is True

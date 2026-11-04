@@ -160,7 +160,7 @@ def test_a_row_measured_past_its_rank_crossover_is_undetermined():
     base, ratios = {"in": 32, "hidden": 32, "out": 32}, (1, 2, 4)
     muon = _reading(MUON)
     measured_graph = validate.at_measurement(g, base, {}, batch=64, seq=1)
-    crossed = derive_for(measured_graph, muon).crossed_along("width", ratios)
+    crossed = derive_for(measured_graph, muon).crossed_along("width", ratios, step=1)     # conformance measures step 1
     assert crossed
     _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=64, seq=1, seeds=1),
                                  crossed, g)
@@ -176,7 +176,8 @@ def test_a_row_measured_below_its_rank_crossover_is_undetermined():
     g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"))
     base, ratios = {"in": 32, "hidden": 32, "out": 128}, (1, 2, 4)
     muon = _reading(MUON)
-    crossed = derive_for(validate.at_measurement(g, base, {}, batch=256, seq=1), muon).crossed_along("width", ratios)
+    crossed = derive_for(validate.at_measurement(g, base, {}, batch=256, seq=1), muon).crossed_along("width", ratios,
+                                                                                                     step=1)
     assert any(c.holds == "above" and c.crossover > min(ratios) for found in crossed.values() for c in found)
     _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=256, seq=1, seeds=1),
                                  crossed, g)
