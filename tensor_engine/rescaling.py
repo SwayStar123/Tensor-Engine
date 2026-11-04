@@ -111,11 +111,12 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> list[Place
     each in turn, its difference moved onto its uses; the choices that find placements must agree. A freed graph the
     solve leaves unbounded finds none; any other `derive_for` failure propagates."""
     graph = derivation.graph
+    ops = graph.canonical_ops()
     uses: dict[str, list[Op]] = {}
-    for op in graph.ops:
+    for op in ops:
         if op.param is not None:
             uses.setdefault(op.param.name, []).append(op)
-    sites = [op for op in graph.ops if op.has_factor and not op.is_free_scale and of(op).output_factor
+    sites = [op for op in ops if op.has_factor and not op.is_free_scale and of(op).output_factor
              and (op.param is None or len(uses[op.param.name]) > 1)]
     if not sites:
         return []
@@ -209,7 +210,7 @@ def _report(derivation, optimizer, fixed: dict[str, Mono], derived: dict[str, Mo
             ignored: Iterable[str]) -> list[Placement] | NoPlacement:
     """The difference's components along the loss's rescalings, each moving a fixed multiplier, as `Placement`s."""
     graph = derivation.graph
-    coordinates = [op for op in graph.ops if (FACTOR, op.output.name) in difference and of(op).output_factor]
+    coordinates = [op for op in graph.canonical_ops() if (FACTOR, op.output.name) in difference and of(op).output_factor]
     names, constraints, forms, assumed = _sweep(graph, optimizer, coordinates)
     reduced, projected_out = _projected(graph, names, constraints, ignored)
     difference = {key: m for key, m in difference.items() if m != ONE and key not in projected_out}
@@ -256,7 +257,7 @@ FACTOR = "factor"       # a multiplier's coordinate: (FACTOR, its op's output)
 def _sweep(graph: Graph, optimizer, sites=()) -> tuple[list, list[Form], dict[str, Form], list]:
     """The forward sweep: the coordinates (parameters by first use, then the fixed multipliers of ``sites`` as
     (FACTOR, output)), the constraints on them, each tensor's form, and what the rules rest on, by slot form."""
-    names = list(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))    # by first use
+    names = list(dict.fromkeys(op.param.name for op in graph.canonical_ops() if op.param is not None))  # by first use
     names += [(FACTOR, op.output.name) for op in sites]
     multiplied = {id(op) for op in sites}
     geometry = param_geometry(graph)

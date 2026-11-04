@@ -57,7 +57,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
 - **single-source (claims the engine reads): 7%** (22188 of 302749 lines); **claim-count share: 21%** (197 of 936 claims).
 - **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 10%** (29946 of 302749 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 17%; 17% including TP. Generated Lean is not counted in those hand-written shares: 35408 lines, of which 19824 are verified by a certificate bridge.
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 17%; 17% including TP. Generated Lean is not counted in those hand-written shares: 35420 lines, of which 19824 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -123,7 +123,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | StreamMix | 1711 | 96% | rule | 11 / 11 | primitives | 229 (0) |
 | UpdateActions | 1574 | 54% | rule model | 0 / 10 | - | 66 (0) |
 | Limits | 1413 | 40% | rule | 0 / 3 | tp | 44 (0) |
-| RuleModel | 1393 | 99% | rule model | - | - | 866 (0) |
+| RuleModel | 1393 | 99% | rule model | - | - | 878 (0) |
 | Coefficients | 1370 | 0% | cited | 0 / 17 | - | 989 (873) |
 | Calculus | 1322 | 100% | rule | 18 / 18 | calculus, dual, max_norm, tangent | 482 (0) |
 | TrainingNoAtom | 1288 | 0% | extra | 0 / 7 | - | 126 (0) |
