@@ -1816,6 +1816,24 @@ plus the stated desiderata).
   optimizers, other graph classes (`EndGoal` is a schema); the `LocPolyF` adapter (`RatesJoint.lean`; needs `LocPoly`
   for `Fin r` parameters).
 
+## Composition theorem: an abstract interpreter (task 70; `formal/TensorEngine/AbsInt/`, claims `absint`)
+A tensor's abstract value is a certificate (`Cert`: the engine's exponent, explicit constants `lo`/`hi`, a width
+threshold, the stated assumptions) or UNKNOWN with its reason; a node's transfer is its generated rule (`forwardNode`;
+at step t `changeNode`) plus a constant map. Concretisation (`Conc`): the executed tensor's expected mean square lies
+within the certificate beyond the threshold.
+- Generic, proved by one induction over the graph: init (`absint_init_sound`, `absint_of_kinds`; the exponents are
+  `propagate`'s) and t steps with the cumulative update an abstract object declaring its moments and cross terms
+  (`absint_step_sound`, `absint_step_of_kinds`; the exponents are the engine's `sweep` without stream ops,
+  `absint_step_sweep`). A node's moment order and cross terms come from how its kind combines inputs (`needs`).
+- Per-kind obligations (`KindSound`, `StepKindSound`) are generated from `claims/obligations.py`. Proved: linear and
+  grouped with fresh Gaussian rows, act on Gaussian input with a moment witness (relu, tanh, silu, gelu, relu6,
+  identity), add (upper for any law, Minkowski lower bound under a dominant input), scale, reshape, the identity kinds;
+  at step t identity, reshape and scale. Non-vacuity: `absint_witness` (input → Gaussian linear → relu → residual
+  add on the width ray, every tensor known). The open ones: `python -m tensor_engine.claims.obligations --queue
+  <file>`, each self-contained.
+- Open (todo P0.2): the remaining obligations, a step obligation with a live parameter, depth_stack's step (its change
+  rule is the uniformly-read share, not the executed tensor's change).
+
 ## Engine findings (wave 2)
 Recorded in `docs/findings.md`; each traceable to the claim or test that found it.
 19. (T9, updates finding 7) The default 'spectral' reading was the share-0 case of a derived quantity: a readout is the loss's only consumer of its input, so the whole change of its input is built through its own transpose; tied heads, shared QK and GQA's K / V derive the same share 0 (they are the largest consumers of what they read). `delta_propagation` is gone
