@@ -13,37 +13,68 @@ from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
 from tests.conftest import (HEAVY, HEAVY_SCOPE, ROOT, SHARED_BUILD, SHARED_BUILD_UNIT, FileTimes, assign_shards,
-                            file_weights, merged_times, pytest_xdist_make_scheduler, scope_of, shard_units, suite_files)
+                            file_weights, merged_times, pytest_xdist_make_scheduler, scope_of, select_shard, shard_units,
+                            suite_files)
 
 
 class Collector:
-    def __init__(self):
-        self.nodeids = []
-
     def pytest_collection_finish(self, session):
-        self.nodeids = [item.nodeid for item in session.items]
+        self.config, self.items = session.config, list(session.items)
 
 
-@pytest.fixture
-def collect(monkeypatch):
-    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)     # a user's addopts must not start a nested xdist run
+@pytest.fixture(autouse=True, scope="module")
+def no_addopts():
+    """A user's PYTEST_ADDOPTS (xdist, say) must not reach the nested pytest runs of this module."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv("PYTEST_ADDOPTS", raising=False)
+        yield
 
-    def run(*args):
-        collector = Collector()
-        assert pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", *args],
-                           plugins=[collector]) == 0
-        return collector.nodeids
-    return run
+
+def real_collection(*args):
+    collector = Collector()
+    assert pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", *args],
+                       plugins=[collector]) == 0
+    return collector
+
+
+@pytest.fixture(scope="module")
+def collect(no_addopts):
+    """`collect(*args, shard=(index, count))`: the node ids of a real collection. A selection is collected once; its
+    shards apply the conftest's `select_shard` to the collected items under the shard option, as the collection hook
+    does. `test_the_shard_option_collects_what_select_shard_selects` runs the real `--shard` command line."""
+    collected = {}
+
+    def run(*args, shard=None):
+        if args not in collected:
+            collected[args] = real_collection(*args)
+        collector = collected[args]
+        if shard is None:
+            return [item.nodeid for item in collector.items]
+        items = list(collector.items)
+        collector.config.option.shard = "{}/{}".format(*shard)
+        select_shard(collector.config, items)
+        return [item.nodeid for item in items]
+    yield run
+    collected.clear()
 
 
 def files_of(nodeids):
     return {nodeid.split("::", 1)[0] for nodeid in nodeids}
 
 
-@pytest.mark.parametrize("count, selection", [(1, []), (3, []), (3, ["-m", "not slow"]), (3, ["-k", "limit"])])
+SELECTIONS = [[], ["-m", "not slow"], ["-k", "limit"]]
+
+
+@pytest.mark.parametrize("selection", SELECTIONS)
+def test_the_shard_option_collects_what_select_shard_selects(collect, selection):
+    real = real_collection(*selection, "--shard", "2/3")
+    assert [item.nodeid for item in real.items] == collect(*selection, shard=(2, 3))
+
+
+@pytest.mark.parametrize("count, selection", [(1, SELECTIONS[0]), *((3, selection) for selection in SELECTIONS)])
 def test_shards_partition_the_collection_into_whole_files(collect, count, selection):
     full = collect(*selection)
-    shards = [collect(*selection, "--shard", f"{index}/{count}") for index in range(1, count + 1)]
+    shards = [collect(*selection, shard=(index, count)) for index in range(1, count + 1)]
     assert sorted(chain.from_iterable(shards)) == sorted(full)
     shard_files = [files_of(shard) for shard in shards]
     assert sum(map(len, shard_files)) == len(files_of(full))
@@ -61,7 +92,7 @@ def test_the_shared_build_files_exist_and_are_one_unit_with_their_total_weight()
 def test_the_shared_build_files_share_one_shard(collect, count):
     where = {}
     for index in range(1, count + 1):
-        for file in files_of(collect("--shard", f"{index}/{count}")) & SHARED_BUILD:
+        for file in files_of(collect(shard=(index, count))) & SHARED_BUILD:
             where[file] = index
     assert set(where) == SHARED_BUILD
     assert len(set(where.values())) == 1

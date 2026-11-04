@@ -28,6 +28,7 @@ from tensor_engine.netsor import program
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
 
+from .min_width_checks import ALPHA, TOKENS, not_rejected, residual_mlp, residual_model
 from .patching import patch_claim
 from .quadrature import gauss_avg
 
@@ -50,30 +51,6 @@ def dense_mlp(depth, act="tanh"):
         h = g.act(g.linear(h, n, f"W{i}"), act, name=f"h{i}")
     g.loss(g.linear(h, d_out, "W_out"))
     return g
-
-
-def residual_mlp(depth, act, alpha=Fraction(1, 2), dense=False, biases=False):
-    """The residual MLP of `residual_init_window`, unrolled: an embedding (lookup or dense), then per block act, one
-    matrix, the multiplier depth^-alpha and the add to the stream, and a head."""
-    g = Graph()
-    d = g.dim("hidden", width=1)
-    source = g.input("x", g.dim("in"), encoding="dense") if dense else g.input("tokens", g.dim("vocab"))
-    h = g.linear(source, d, "embed")
-    for l in range(depth):
-        branch = g.linear(g.act(h, act, name=f"a{l}"), d, f"W{l}")
-        if biases:
-            branch = g.bias(branch, f"b{l}", zero_init=True)
-        a = alpha[l] if isinstance(alpha, (list, tuple)) else alpha
-        h = g.add(h, g.scale(branch, Mono.of(depth=-Fraction(a)), name=f"s{l}"), f"h{l + 1}")
-    g.loss(g.linear(h, g.dim("out"), "W_out"))
-    return g
-
-
-def residual_model(depth, act, alpha=Fraction(1, 2), width=64, dense=False, base_std=None, **kwargs):
-    graph = residual_mlp(depth, act, alpha, dense, **kwargs)
-    d = derive_for(graph, SGD)
-    shape = Shape({"in": 8, "hidden": width, "out": 4, "vocab": 50}, {"width": 1.0, "depth": float(depth)}, {})
-    return GraphModel(graph, d, parameterize(d, SGD), shape, base_std=base_std).double()
 
 
 def chain_sigma(model, name):
@@ -918,8 +895,6 @@ def test_arguments_are_checked():
 
 # ----- executed networks (slow): the shipped GraphModel with the engine's init, float64 ------------------------------
 
-ALPHA = 1e-3                                                  # level of every binomial test below
-TOKENS = {1: torch.tensor([[3]]), 3: torch.tensor([[1, 4, 6]])}
 
 
 @functools.lru_cache(maxsize=None)
@@ -946,12 +921,6 @@ def mean_squares(name, act, width, seeds, depth=2, positions=1):
 
 def outside(x, scale, factor):
     return int(np.sum(~((scale / factor) ** 2 <= x) | ~(x <= (scale * factor) ** 2)))
-
-
-def not_rejected(fails, seeds, delta):
-    """One-sided binomial test of H0: failure probability <= delta, not rejected at ALPHA (the detector the tests
-    use)."""
-    return stats.binomtest(fails, seeds, delta, alternative="greater").pvalue >= ALPHA
 
 
 def certificate(name, act, factor, delta):
@@ -1019,53 +988,6 @@ def test_engine_path_mean_square_bound_smoke(act):
             for certificate in chain.certificates:
                 bound = float(chain.bound(certificate, n))
                 assert mse <= bound / n, (act, name, n, certificate.claim.name, mse, bound / n)
-
-
-@functools.lru_cache(maxsize=None)
-def residual_zoo(depth, act, alpha):
-    graph = residual_mlp(depth, act, alpha)
-    d = derive_for(graph, SGD)
-    return graph, d, parameterize(d, SGD)
-
-
-def executed_residual_rms(name, depth, act, width, seed, alpha=Fraction(1, 2)):
-    """The RMS over the width of the output of parameter `name` of the residual MLP at `width` (the engine's init), one
-    token."""
-    graph, d, rules = residual_zoo(depth, act, alpha)
-    torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, Shape({"in": 8, "hidden": width, "out": 4, "vocab": 50},
-                                              {"width": 1.0, "depth": float(depth)}, {})).double()
-    return float(model(TOKENS[1], record=True)[1][name][0].pow(2).mean().sqrt())
-
-
-def rms_failures(name, depth, act, width, seeds, scale, factor, alpha=Fraction(1, 2)):
-    rms = np.array([executed_residual_rms(name, depth, act, width, seed, alpha) for seed in range(seeds)])
-    return int(np.sum((rms < scale / factor) | (rms > scale * factor)))
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("act", ["relu", "tanh"])
-@pytest.mark.parametrize("name, factor, delta", [("W1", 2.0, 0.25), ("W2", 2.0, 0.25), ("W2", 1.5, 0.1)])
-def test_reported_width_holds_on_the_executed_residual_mlp(act, name, factor, delta):
-    """The residual MLP (three blocks, alpha = 1/2) at the reported width and at twice it (100 seeds): the failure rate
-    of the output's RMS leaving [scale / F, scale F] is consistent with <= delta (one-sided binomial; the bound is
-    sufficient, so this rejects a width too small, not one too large). The embedding is a lookup, so its RMS is the
-    draw's."""
-    cert = min_width.min_widths(residual_model(3, act), factor, delta)[name]["init"]
-    assert cert.claim == RESIDUAL_INIT_WINDOW.name
-    for width in (cert.width, 2 * cert.width):
-        fails = rms_failures(name, 3, act, width, 100, cert.scale, factor)
-        assert not_rejected(fails, 100, delta), (act, name, width, fails)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("act", ["relu", "tanh"])
-def test_residual_detector_can_fire(act):
-    """The binomial detector rejects a width where the failure probability is above delta: block 2 of the residual MLP
-    at width 2 (reported: more than a hundred), and the certified width is not a claim about that smaller one."""
-    cert = min_width.min_widths(residual_model(3, act), 2.0, 0.25)["W2"]["init"]
-    fails = rms_failures("W2", 3, act, 2, 200, cert.scale, 2.0)
-    assert cert.width > 100 and not not_rejected(fails, 200, 0.25), (act, fails)
 
 
 @pytest.mark.slow
