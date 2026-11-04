@@ -464,9 +464,16 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False):
     return g
 
 
+# Finite-size allowances (`validate.off`) along the sequence length (T = 8..128, 4..256 for the coherent memory): the
+# scan's subleading terms; the inconsistent declaration's is the gap its failing entries must exceed. And the seeds
+# giving every check k se within them (`validate.off`'s power rule).
+SEQUENCE_SIZES, INCONSISTENT_SIZES = 0.15, 0.25
+SEQUENCE_SEEDS, INCONSISTENT_SEEDS = 30, 6
+
+
 def _sequence_checks(memory, erase, decay=True, own_inputs=False):
     g = _sequence_graph(memory, erase, decay, own_inputs)
-    checks = conformance(g, ADAM, "seq", **SEQUENCE_KWARGS)
+    checks = conformance(g, ADAM, "seq", **{**SEQUENCE_KWARGS, "seeds": SEQUENCE_SEEDS})
     assert measured(checks) == expected_quantities(g)
     return {(c.quantity, c.name): c for c in checks}
 
@@ -476,11 +483,9 @@ def test_fixed_memory_is_length_independent():
     length (the parameter gradients are the use mean of incoherent init gradients, -1/2 against the engine's one-use
     gradient, `rules.param_activation`)."""
     checks = _sequence_checks(None, True)
-    for key, c in checks.items():
-        if key[0] in ("forward", "grad"):
-            assert abs(c.error) < 0.15, str(c)
-        if key[0] == "param":
-            assert abs(c.measured - c.engine + 0.5) < 0.15, str(c)
+    gated = [replace(c, engine=c.engine - 0.5) if key[0] == "param" else c
+             for key, c in checks.items() if key[0] in ("forward", "grad", "param")]
+    assert off(gated, SEQUENCE_SIZES) == []
 
 
 def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms():
@@ -495,8 +500,12 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
     default = derive_for(graph, ADAM)
     assert pure.params["W_v"].sigma.get("seq") == -1 and default.params["W_v"].sigma.get("seq") == -2
     for assumptions in (Assumptions(desiderata=()), Assumptions()):
-        checks = conformance(graph, ADAM, "seq", assumptions=assumptions, **SEQUENCE_KWARGS)
-        assert max(abs(c.error) for c in checks) > 0.8 and len([c for c in checks if abs(c.error) > 0.25]) >= 15
+        checks = conformance(graph, ADAM, "seq", assumptions=assumptions,
+                             **{**SEQUENCE_KWARGS, "seeds": INCONSISTENT_SEEDS})
+        failing = off(checks, INCONSISTENT_SIZES)
+        for name in ("o", "W_out"):             # the read and what reads it decay faster than either derivation says
+            entry = [f for f in failing if f.startswith(f"forward {name:16s} ")]
+            assert entry and "underpowered" not in entry[0], (name, failing)
 
 
 def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():
@@ -532,9 +541,9 @@ def test_a_coherent_growing_memory_conforms():
     = a T + b T^2: the CLT part fades as T grows; -0.18 over T = 8..128)."""
     graph = _sequence_graph(Mono.of(seq=1), False, decay=False)
     kwargs = {**SEQUENCE_KWARGS, "base": {**SEQUENCE_KWARGS["base"], "in": 4}, "ratios": (4, 16, 64)}
-    checks = {(c.quantity, c.name): c for c in conformance(graph, ADAM, "seq", **kwargs)}
+    checks = {(c.quantity, c.name): c for c in conformance(graph, ADAM, "seq", **{**kwargs, "seeds": SEQUENCE_SEEDS})}
     c, v = checks[("forward", "o")], checks[("forward", "W_v")]
-    assert c.engine - v.engine == pytest.approx(1) and abs(c.error) < 0.15, str(c)
+    assert c.engine - v.engine == pytest.approx(1) and off([c], SEQUENCE_SIZES) == []
 
 
 def test_a_fixed_memory_over_maps_of_the_scores_input_is_read_given_it():

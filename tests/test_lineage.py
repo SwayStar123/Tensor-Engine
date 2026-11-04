@@ -10,7 +10,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, derive_for, parameterize, provenance
+from tensor_engine import ADAM, derive_for, parameterize, provenance, validate
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.primitives.keymask import keymask, objective
@@ -1447,11 +1447,16 @@ def test_a_route_reads_its_operands_given_their_shared_fixed_size_input():
     assert stated[0] in derive_for(_routed(), ADAM).stated
 
 
+# Finite-size allowance (`validate.off`): positions 16-256 around a weighted read, its subleading terms; and the seeds
+# giving the check k se within it (`validate.off`'s power rule)
+READ_SIZES, READ_SEEDS = 0.15, 24
+
+
 def _conformance(graph, axis: str, base: dict, out: str, **kwargs):
     """The engine's and the executed exponent of ``out``'s RMS along ``axis`` at init (`validate.conformance`)."""
     from tensor_engine.validate import conformance
-    checks = conformance(graph, ADAM, axis, ratios=(1, 4, 16), base=base, batch=4, seeds=3, gradient_scale="init",
-                         **kwargs)
+    checks = conformance(graph, ADAM, axis, ratios=(1, 4, 16), base=base, batch=4, seeds=READ_SEEDS,
+                         gradient_scale="init", **kwargs)
     return next(c for c in checks if (c.quantity, c.name) == ("forward", out))
 
 
@@ -1513,7 +1518,7 @@ def test_a_weighted_read_over_maps_of_one_fixed_size_input_is_coherent_over_a_gr
     assert derivation.assumptions.coherent_averages == ("read",)
     for shared, engine in ((True, 0), (False, -0.5)):
         check = _conformance(_weighted_read(kind, shared=shared), axis, base, "read", **kwargs)
-        assert check.engine == pytest.approx(engine) and abs(check.error) < 0.15, str(check)
+        assert check.engine == pytest.approx(engine) and validate.off([check], READ_SIZES) == []
     model = GraphModel(_weighted_read(kind), derivation, parameterize(derivation, ADAM), Shape(base, {axis: 1.0}, {}))
     with pytest.raises(NotImplementedError, match=r"^read: .*: its init moment has no rule for correlated operands$"):
         model.predicted_rms(16)
@@ -1580,7 +1585,7 @@ def test_mla_with_a_fixed_size_latent_reads_a_growing_sequence_coherently():
     base = {"width": 16, "latent": 4, "heads": 1, "hd": 8, "vocab": 64, "out": 3}
     for graph, engine in ((_mla(), 0), (_mla(own_values=True), -0.5)):
         check = _conformance(graph, "seq", base, "o", seq=16, positions=Mono.of(seq=1))
-        assert check.engine == pytest.approx(engine) and abs(check.error) < 0.15, str(check)
+        assert check.engine == pytest.approx(engine) and validate.off([check], READ_SIZES) == []
 
 
 @pytest.mark.parametrize("zero", [("W_q",), ("W_vb",), ("W_q", "W_vb")])
