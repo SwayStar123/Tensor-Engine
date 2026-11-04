@@ -1,0 +1,138 @@
+"""A parameter read through a value-changing map of its fixed initial constant (`Param.fixed_init`): CLIP's learned
+log-temperature ``logits = cos(i, t) * exp(s)`` and a ``(1 + g)`` residual gain. Measured on the user's module
+(`module_conformance`) against the derivation, with the calibrated seed-set null (`tests/slope_null.py`)."""
+import copy
+import math
+from dataclasses import replace
+
+import pytest
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize, trace
+from tensor_engine.errors import DerivationError
+from tests.slope_null import band, slopes
+
+V, T, B = 32, 4, 64
+RATIOS = (1, 2, 4, 8)
+
+
+class ClipPaired(nn.Module):
+    """Two towers, paired logits with a learned log-temperature (probe case 12b); ``frozen``: towers not trained."""
+
+    def __init__(self, width, frozen=False):
+        super().__init__()
+        self.i = nn.Sequential(nn.Linear(6, width), nn.GELU(), nn.Linear(width, width))
+        self.emb = nn.Embedding(V, width)
+        self.t = nn.Sequential(nn.Linear(width, width), nn.GELU(), nn.Linear(width, width))
+        self.logit_scale = nn.Parameter(torch.tensor(math.log(1 / 0.07)))
+        for tower in (self.i, self.emb, self.t):
+            tower.requires_grad_(not frozen)
+
+    def forward(self, image, tokens):
+        i = F.normalize(self.i(image), dim=-1)
+        t = F.normalize(self.t(self.emb(tokens).mean(1)), dim=-1)
+        return (i * t).sum(-1, keepdim=True) * self.logit_scale.exp()
+
+
+class GatedBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.f = nn.Linear(width, width)
+        self.g = nn.Parameter(torch.zeros(width))
+
+    def forward(self, x):
+        return x + self.f(x) * (1 + self.g)
+
+
+class GatedStack(nn.Module):
+    def __init__(self, depth, width=32):
+        super().__init__()
+        self.inp, self.out = nn.Linear(6, width), nn.Linear(width, 3)
+        self.blocks = nn.ModuleList(GatedBlock(width) for _ in range(depth))
+
+    def forward(self, x):
+        x = self.inp(x)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(x)
+
+
+@pytest.fixture(autouse=True)
+def float64():
+    previous = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    yield
+    torch.set_default_dtype(previous)
+
+
+def clip_example(_model):
+    return torch.randn(B, 6), torch.randint(0, V, (B, T))
+
+
+def clip(frozen):
+    build = lambda width: ClipPaired(width, frozen)      # noqa: E731
+    return build, trace(build, clip_example, (8, 16), {"image": "BF", "tokens": "BT"})
+
+
+def within(measured, engine) -> bool:
+    return abs(measured.mean() - engine) <= band(measured)
+
+
+def test_log_temperature_is_a_fixed_constant_of_the_graph():
+    _, traced = clip(False)
+    assert {name for name, p in traced.graph.params.items() if p.fixed_init} == {"logit_scale"}
+    assert "regular map of a constant parameter" in [s.name for s in derive_for(traced.graph, ADAM).stated]
+    with pytest.raises(DerivationError, match="fixed constant: \\['logit_scale'\\]"):
+        derive_for(traced.graph, ADAM, init={"logit_scale": Mono.of(width=1)})
+
+
+def test_log_temperature_conforms_under_adam():
+    """Logits, their one-step change and the temperature's gradient. The gradient is read at init (CLT): the towers'
+    cosine is n^-1/2 there; the training scale the lr rests on is the aligned one."""
+    build, traced = clip(False)
+    d = derive_for(traced.graph, ADAM)
+    logits = traced.graph.loss_inputs[0].name
+    measured = slopes(build, clip_example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
+                      gradient_scale="init", allow_unobservable=True)
+    for key in (("forward", logits), ("delta", logits), ("param", "logit_scale")):
+        engine, values = measured[key]
+        assert within(values, engine), (key, engine, values)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_capped_temperature_step_conforms_and_a_wrong_lr_is_detected(optimizer):
+    """With frozen towers only the temperature moves the logits, so their change measures its step: the step capped at
+    its fixed constant (a growing step would move exp(s) by more than any power), and an lr off by n^-1 lies outside
+    the band."""
+    build, traced = clip(True)
+    d = derive_for(traced.graph, optimizer)
+    rules = parameterize(d, optimizer)
+    assert d.params["logit_scale"].mu.le(d.params["logit_scale"].sigma)
+    logits = traced.graph.loss_inputs[0].name
+    engine, values = slopes(build, clip_example, traced, d, rules, optimizer, ratios=RATIOS,
+                            allow_unobservable=True)[("delta", logits)]
+    assert within(values, engine), (engine, values)
+    slow = replace(rules["logit_scale"], lr=rules["logit_scale"].lr + Mono.of(width=-1))
+    _, wrong = slopes(build, clip_example, traced, d, {**rules, "logit_scale": slow}, optimizer,
+                      ratios=RATIOS, allow_unobservable=True)[("delta", logits)]
+    assert not within(wrong, engine), (engine, wrong)
+
+
+def test_mapped_gain_init_is_held_fixed():
+    """``x + f(x) (1 + g)``, g = 0: no init exponent can rescale 1 + g, so the derivation puts the branch's 1/L on f.
+    Without the pin it put it on g, which the executed init leaves at 1: the branch measures Θ(1) against L^-1."""
+    def example(_model):
+        return (torch.randn(B, 6),)
+
+    traced = trace(GatedStack, example, None, {"x": "BF"}, axes={"depth": (1, 2)})
+    gate = next(op.output.name for op in traced.graph.ops if op.param is not None and op.param.fixed_init)
+    unpinned = copy.deepcopy(traced.graph)
+    for p in unpinned.params.values():
+        p.fixed_init = False
+    for graph, conforms in ((traced.graph, True), (unpinned, False)):
+        d = derive_for(graph, ADAM)
+        engine, values = slopes(GatedStack, example, traced, d, parameterize(d, ADAM), ADAM,
+                                allow_unobservable=True)[("forward", gate)]
+        assert within(values, engine) == conforms, (conforms, engine, values)

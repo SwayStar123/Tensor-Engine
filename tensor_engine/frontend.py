@@ -517,7 +517,6 @@ class Traced:
     stack_members: dict[str, tuple[str, ...]] = field(default_factory=dict)  # module prefix -> ordered sibling names
     transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
-    constant_parameter_maps: set[str] = field(default_factory=set)
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
     layout_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor holding a node's entries -> that node
     unobservable: dict[tuple[str, str], str] = field(default_factory=dict)   # (quantity, engine tensor) no FX node has
@@ -781,7 +780,7 @@ class Traced:
         graph_param = self.graph.params.get(engine_name)
         if graph_param is not None and graph_param.pretrained:
             raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
-        if engine_name in self.constant_parameter_maps:
+        if graph_param is not None and graph_param.fixed_init:
             raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
         if graph_param is not None and graph_param.ball is not None:
             raise ValueError(f"{name}: a parameter with a norm ball (max_norm) requires a unit multiplier, got "
@@ -2793,6 +2792,7 @@ class _Builder:
         if value.parameter_map is not None:
             if value.parameter_map.value_changing and op.kind not in ("gain", "norm"):
                 raise FrontendError(f"{op.output.name}: parameter map on {op.param.name!r} is unsupported for {op.kind}")
+            op.param.fixed_init |= value.parameter_map.value_changing
             op.attrs["parameter_map"] = value.parameter_map
             op.attrs["parameter_shape"] = value.parameter_map.storage_shape
             op.attrs["raw_parameter_view"] = True
@@ -3329,7 +3329,6 @@ class _Builder:
                 self.parameter_storage_shape(p.param), tuple(range(sources[0].ndim)))
             operations = [(node, record, source, modules) for node, record, source, modules in
                           zip(self.groups[n1.name], self.records, sources, self.modules)]
-            self.traced.constant_parameter_maps.add(p.param)
             derivative = derivatives[0]
             node, record, _, modules = operations[0]
             parameter_map = ParameterMap(float(outputs[0].reshape(-1)[0]), previous.derivative * derivative,
@@ -3341,8 +3340,10 @@ class _Builder:
             assumption = Stated(
                 "regular map of a constant parameter",
                 "a value-changing elementwise map f of one parameter is represented by that parameter when its "
-                "initial value is a fixed O(1) constant, its gauge multiplier is one, and f and f' are finite and "
-                "nonzero there; consequently its forward and chain-rule exponents are unchanged")
+                "initial value is a fixed O(1) constant (its init scale held at one: `Param.fixed_init`), its gauge "
+                "multiplier is one, and f and f' are finite and nonzero there; consequently its forward and "
+                "chain-rule exponents are unchanged, and a step moves f(p) by the order it moves p (first order for "
+                "a vanishing step; a Θ(1) step keeps f finite and moves it by Θ(1))")
             if assumption not in self.g.stated:
                 self.g.stated.append(assumption)
             return replace(p, parameter_map=parameter_map)

@@ -821,6 +821,10 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         sigma = None if name in zero else Affine.var(Var("sigma", name))
         live[name] = _scales(p, sigma, mu, Affine(grown[name]) if name in grown else None)
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in live.items()}
+    for name, p in graph.params.items():
+        if p.fixed_init and p.trainable:      # a map f(p) reads p as a power law only for steps O(its constant)
+            ctx.le(Affine.var(Var("mu", name)) - Affine.var(Var("sigma", name)), ONE,
+                   f"{name}'s step is at most its fixed constant")
     fwd: dict[Tensor, object] = {}
     exact: dict[Tensor, object] = {}   # exact affine forward scale where every rule on the path is single-term
     change: dict[Tensor, dict] = {}
@@ -2132,8 +2136,13 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             else:
                 ranks[name] = rank
         assumptions = replace(assumptions, structures=tuple(structures.items()), update_ranks=tuple(ranks.items()))
+    pinned = {name for name, p in graph.params.items() if p.fixed_init}
+    rescaled = sorted(name for name in pinned if init.get(name, ONE) != ONE)
+    if rescaled:
+        raise DerivationError(f"init given for parameters whose init is a fixed constant: {rescaled}")
     fixed = {name: sigma for name, (sigma, _) in pretraining.items() if sigma is not None}
     fixed.update({name: m for name, m in init.items() if isinstance(m, Mono)})
+    fixed.update(dict.fromkeys(pinned, ONE))
     grown = {name: g for name, (_, g) in pretraining.items()}
     known: dict[str, Mono] = {}
     streams = frozenset(op.output.name for op in graph.ops if primitives.of(op).stream_role == "start")

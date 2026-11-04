@@ -36,6 +36,10 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
 
+
+def fixed_inits(traced) -> set[str]:
+    return {name for name, p in traced.graph.params.items() if p.fixed_init}
+
 def _context(seq_len, extents=None, ratios=None, **fields) -> Context:
     """A real execution context for count and first-step rules: the sequence length, the graph's recorded input extents
     and the ratios."""
@@ -1769,7 +1773,7 @@ def test_parameter_only_math_is_explicit():
     traced = trace(lambda width: ParameterMath(width, "sqrt"), example, (16, 32), {"x": "BF"})
     assert "a" in traced.graph.params
     squared = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"})
-    assert "a" in squared.constant_parameter_maps
+    assert squared.graph.params["a"].fixed_init
     with pytest.raises(FrontendError, match=r"parameters \['a', 'b'\]"):
         trace(lambda width: ParameterMath(width, "sum"), example, (16, 32), {"x": "BF"})
 
@@ -2006,13 +2010,13 @@ def test_parameter_operations_are_classified_structurally(operation):
                    lambda m: (torch.randn(2, m.weight.shape[1]),),
                    (16, 32), {"x": "BF"})
     if operation in {"neg", "mul", "abs", "exp", "sigmoid", "softplus"}:
-        assert traced.constant_parameter_maps == {"weight"}
+        assert fixed_inits(traced) == {"weight"}
         rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
         with pytest.raises(ValueError, match="value-changing map.*unit multiplier"):
             traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64})
     else:
-        assert not traced.constant_parameter_maps
+        assert not fixed_inits(traced)
 
 
 def test_indexed_parameter_row_executes_exactly():
@@ -2596,7 +2600,7 @@ def test_parameter_selector_must_scale_structurally():
 def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous):
     traced = trace(lambda width: ParameterOperation(width, operation, noncontiguous=noncontiguous),
                    lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
-    assert traced.constant_parameter_maps == {"weight"}
+    assert fixed_inits(traced) == {"weight"}
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
@@ -2604,7 +2608,7 @@ def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous
 def test_low_precision_regular_parameter_maps_are_probed_robustly(dtype, operation):
     traced = trace(lambda width: ParameterOperation(width, operation, dtype=dtype),
                    lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"})
-    assert traced.constant_parameter_maps == {"weight"}
+    assert fixed_inits(traced) == {"weight"}
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float64])
@@ -2617,7 +2621,7 @@ def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
         return model
 
     traced = trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
-    assert not traced.constant_parameter_maps
+    assert not fixed_inits(traced)
     assert set(traced.graph.params) == {"weight"}
 
 
@@ -2684,7 +2688,7 @@ def test_cast_probing_preserves_buffers_and_recorded_values(dtype, monkeypatch):
     # The buffer copy is a trace-probing fixture; the IR intentionally models the parameter use, not mutation.
     traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"},
                    check=False)  # GraphModel does not execute stateful buffer mutation.
-    assert not traced.constant_parameter_maps
+    assert not fixed_inits(traced)
     assert len(records) == 4          # two builds, each recorded at its dtype and in float64 (`_exact_record`)
     for model, before in models:
         assert torch.equal(model.buf, before)
