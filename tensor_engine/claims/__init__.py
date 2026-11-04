@@ -222,7 +222,7 @@ def theorems(area: str, library: str = DEFAULT_LIBRARY) -> list[str]:
 
 
 def _module_file(area: str) -> str:
-    return f"tensor_engine/claims/{AREAS[area].__name__.rsplit('.', 1)[-1]}.py"
+    return f"tensor_engine/claims/{AREAS[area].__name__.rsplit('.', 1)[-1]}.py"  # test-select: a label, not read
 
 
 def generated_lean(area: str) -> str:

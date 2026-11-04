@@ -31,6 +31,7 @@ import json
 import os
 import platform
 import statistics
+import subprocess
 import sys
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -395,7 +396,16 @@ def pytest_configure(config):
     ref = config.getoption("changed_since")
     if ref is not None:     # computed once, by the controller; the xdist workers get it in their workerinput
         config.stash[CHANGED_SELECTION] = (config.workerinput["changed_selection"] if hasattr(config, "workerinput")
-                                           else test_select.Graph(ROOT).select(test_select.changed_since(ref, ROOT)))
+                                           else changed_selection(ref))
+
+
+def changed_selection(ref):
+    """The test files a change since ``ref`` can affect (a test file named on the command line runs regardless)."""
+    try:
+        changed = test_select.changed_since(ref, ROOT)
+    except subprocess.CalledProcessError as error:
+        raise pytest.UsageError(f"--changed-since {ref}: {error.stderr.strip()}") from None
+    return test_select.Graph(ROOT).select(changed)
 
 
 @pytest.hookimpl(optionalhook=True)

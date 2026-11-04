@@ -33,6 +33,12 @@ def test_every_public_name_is_lazy():
     assert set(tensor_engine.__all__) == set(tensor_engine._LAZY) | {"__version__"}
 
 
+def test_dir_lists_the_public_names_before_they_load():
+    import tensor_engine
+
+    assert set(tensor_engine.__all__) <= set(dir(tensor_engine))
+
+
 def test_root_import_loads_only_the_ir_not_the_solver_the_torch_side_or_torch():
     heavy = ["scipy.optimize", "torch", *(f"tensor_engine.{module}" for module in (
         "solve", "parameterization", "geometry", "frontend", "torch_optim", "codegen", "validate"))]

@@ -448,7 +448,7 @@ python -m pytest -n 4 --dist loadfile --basetemp=<dir>                          
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
 python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
-python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: files a diff can reach
+python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: test / tool edits
 # refresh tests/file_times.json from a complete Linux run (the execution golden is made on Windows)
 python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
@@ -467,6 +467,7 @@ classes are listed in `tests/frontier_replicas_shared.py`), integration trains `
 full replicas' exact configuration and skip under `reduced`.
 `--changed-since REF` (`tools/test_select.py`) runs the test files whose static import closure holds a file changed
 since REF, every file for a non-Python change: a dev-loop convenience, never a substitute for the fast tier or suite.
+It helps for edits to tests, tools and experiments; an engine edit selects every file (`graph` reaches the engine).
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
 tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; instead fetch the

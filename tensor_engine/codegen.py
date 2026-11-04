@@ -193,7 +193,7 @@ class Generated:
     def load(self) -> dict:
         """The generated module's namespace (executed in isolation), e.g. to check it against the engine."""
         namespace: dict = {"__name__": "tensor_engine_codegen_generated"}
-        exec(compile(self.source(), "<codegen>", "exec"), namespace)  # test-select: the generated rules only
+        exec(compile(self.source(), "<codegen>", "exec"), namespace)  # test-select: tensor_engine.frontend
         return namespace
 
 

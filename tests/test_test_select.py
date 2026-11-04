@@ -23,7 +23,7 @@ FILES = {
     "tests/__init__.py": "",
     "tests/conftest.py": "from tests import fixtures\n",
     "tests/fixtures.py": "",
-    "tests/helper.py": "",
+    "tests/helper.py": "import ast\nast.walk(ast.parse('x'))\n",      # ast.walk is not a directory walk
     "tests/test_lazy_name.py": "from tensor_engine import Foo\n",
     "tests/test_package.py": "import tensor_engine as te\n",
     "tests/test_helper.py": "from . import helper\n",
@@ -39,8 +39,21 @@ FILES = {
                              'subprocess.run([sys.executable, "-c", CODE + "x = 1"])\n'),
     "tests/test_source.py": 'from pathlib import Path\n\nPath("tools/script.py").read_text()\n',
     "tools/script.py": "",
+    "tests/test_typing.py": "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from tensor_engine import base\n",
+    "tests/runner/__init__.py": "",
+    "tests/runner/__main__.py": "",
+    "tests/test_dash_m_package.py": ("import subprocess\nimport sys\n"
+                                     "subprocess.run([sys.executable, '-m', 'tests.runner'])\n"),
+    "tests/test_dash_m_outside.py": 'import subprocess\nimport sys\nsubprocess.run([sys.executable, "-m", "pytest"])\n',
+    "tests/test_nested_pytest.py": "import pytest\npytest.main([])\n",
+    "tests/test_walk.py": "import os\nos.walk('.')\n",
+    "tests/test_iterdir.py": "from pathlib import Path\nPath('.').iterdir()\n",
+    "tests/test_shell.py": 'import shutil\nimport subprocess\nsubprocess.run([shutil.which("bash"), "run.sh"])\n',
+    "tests/test_ls_files.py": 'import subprocess\nsubprocess.run(["git", "ls-files"])\n',
+    "tests/test_built_path.py": 'name = "script"\npath = f"tools/{name}.py"\n',
 }
-OPAQUE = ["tests/test_dynamic.py", "tests/test_subprocess.py"]
+OPAQUE = sorted(f"tests/test_{name}.py" for name in ("dynamic", "subprocess", "dash_m_outside", "nested_pytest", "walk",
+                                                       "iterdir", "shell", "ls_files", "built_path"))
 
 
 @pytest.fixture(scope="module")
@@ -52,7 +65,7 @@ def graph(tmp_path_factory):
     return Graph(root)
 
 
-def test_opaque_files_are_the_unresolved_dynamic_import_and_the_python_subprocess_of_unknown_code(graph):
+def test_opaque_files_are_those_that_may_load_or_list_sources_the_graph_cannot_follow(graph):
     assert sorted(graph.opaque) == OPAQUE
 
 
@@ -66,6 +79,8 @@ def test_imports_resolve_through_packages_relative_imports_and_lazy_names(graph)
     assert "tensor_engine/extra.py" in graph.edges["tests/test_literal.py"]
     assert {f for f in FILES if f.startswith("tensor_engine/")} <= graph.edges["tests/test_prefix.py"]
     assert "tools/script.py" in graph.edges["tests/test_source.py"]
+    assert graph.edges["tests/test_typing.py"] == {"tests/__init__.py"}      # `if TYPE_CHECKING:` never runs
+    assert {"tests/runner/__init__.py", "tests/runner/__main__.py"} <= graph.edges["tests/test_dash_m_package.py"]
 
 
 @pytest.mark.parametrize("changed, selected", [
@@ -99,12 +114,12 @@ def test_in_the_repository_nothing_every_test_loads_is_opaque_and_a_test_selects
     """An opaque file in conftest's closure would select every test file for any change."""
     assert not repository.closure(CONFTEST) & repository.opaque
     opaque = {test for test in repository.tests() if repository.closure(test) & repository.opaque}
-    assert set(repository.select({"tests/test_test_select.py"})) == {"tests/test_test_select.py"} | opaque
+    assert set(repository.select({"tests/test_damping.py"})) == {"tests/test_damping.py"} | opaque
 
 
-@pytest.mark.parametrize("dist", [["-p", "no:xdist"], ["-n", "1"]], ids=["no-xdist", "xdist"])
-def test_changed_since_runs_only_the_selected_files(monkeypatch, dist):
-    """Under xdist the workers collect with the controller's selection (here a stub)."""
+@pytest.fixture
+def stubbed(monkeypatch):
+    """`--changed-since NAME` selects tests/test_NAME.py; pytest.main runs with these arguments."""
     class Stub:
         def __init__(self, root):
             pass
@@ -120,7 +135,26 @@ def test_changed_since_runs_only_the_selected_files(monkeypatch, dist):
 
         def pytest_runtest_logreport(self, report):
             self.files.add(report.nodeid.split("::", 1)[0])
-    reports = Reports()
-    args = ["-q", "-p", "no:cacheprovider", *dist, "--changed-since", "assumptions"]
-    assert pytest.main(args, plugins=[reports]) == 0
-    assert reports.files == {"tests/test_assumptions.py"}
+
+    def run(*args):
+        reports = Reports()
+        return pytest.main(["-q", "-p", "no:cacheprovider", *args], plugins=[reports]), reports.files
+    return run
+
+
+@pytest.mark.parametrize("dist", [["-p", "no:xdist"], ["-n", "1"]], ids=["no-xdist", "xdist"])
+def test_changed_since_runs_only_the_selected_files(stubbed, dist):
+    """Under xdist the workers collect with the controller's selection."""
+    assert stubbed(*dist, "--changed-since", "assumptions") == (pytest.ExitCode.OK, {"tests/test_assumptions.py"})
+
+
+def test_a_test_file_named_on_the_command_line_runs_whatever_the_selection(stubbed):
+    code, files = stubbed("-p", "no:xdist", "--changed-since", "assumptions", "tests/test_markers.py")
+    assert (code, files) == (pytest.ExitCode.OK, {"tests/test_markers.py"})
+
+
+def test_an_unknown_ref_is_a_usage_error(monkeypatch, capsys):
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    args = ["-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--changed-since", "no-such-ref-x9"]
+    assert pytest.main(args) == pytest.ExitCode.USAGE_ERROR
+    assert "--changed-since no-such-ref-x9" in capsys.readouterr().err

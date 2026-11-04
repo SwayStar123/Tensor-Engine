@@ -3,7 +3,7 @@
 Only names in :data:`__all__` are public.
 Other modules (tensor_engine.solve and so on) are importable by path for the repository's
 tests, tools and experiments, but are private by convention.  Public names load on first
-access (PEP 562): importing :mod:`tensor_engine` loads only the IR (`graph`, which installs the primitives).
+access (PEP 562): importing :mod:`tensor_engine` loads only `graph` and what it imports (the primitives it installs).
 """
 from importlib import import_module
 
@@ -83,3 +83,7 @@ def __getattr__(name):
         value = getattr(value, attribute)
     globals()[name] = value
     return value
+
+
+def __dir__():
+    return sorted({*globals(), *__all__})
