@@ -210,7 +210,7 @@ lemma hasDerivAt_innerV (b s u : ℝ) : HasDerivAt (fun t => innerV b t u) (inne
 
 /-! ### Replacement inside the column law -/
 
-attribute [local fun_prop] continuous_tanh continuous_d continuous_u
+attribute [local fun_prop] continuous_tanh' continuous_d continuous_u
 
 /-- A true activation g₁ and its approximation g₂: C¹, with bounded values and derivatives, within δ. -/
 structure ApproxPair (δ : ℝ) (g₁ g₁' g₂ g₂' : ℝ → ℝ) : Prop where
@@ -421,7 +421,7 @@ lemma hasDerivAt_conv_G (hC : ConvIdentities) (x s : ℝ) :
 
 lemma mean_abs_tanh_le : (∫ x, |Real.tanh x| ∂γ) ≤ Real.sqrt q :=
   (le_abs_self _).trans (Real.abs_le_sqrt (mean_abs_sq_le
-    (MemLp.of_bound continuous_tanh.aestronglyMeasurable 1
+    (MemLp.of_bound continuous_tanh'.aestronglyMeasurable 1
       (Eventually.of_forall fun x => (Real.abs_tanh_lt_one x).le))))
 
 lemma integral_d_eq : (∫ x, d x ∂γ) = 1 - q := by
@@ -432,9 +432,6 @@ lemma integral_d_eq : (∫ x, d x ∂γ) = 1 - q := by
 lemma mean_abs_d : (∫ x, |d x| ∂γ) = 1 - q := by
   rw [← integral_d_eq]
   exact integral_congr_ae (Eventually.of_forall fun x => abs_of_nonneg (d_bounds x).1)
-
-lemma abs_tanh_le_abs (x : ℝ) : |Real.tanh x| ≤ |x| := by
-  simpa using tanh_lipschitz x 0
 
 lemma abs_neg_one_weight (_ : ℝ) : |(-1 : ℝ)| ≤ 1 := by norm_num
 
@@ -449,7 +446,7 @@ theorem ledger_value {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (hC : C
   have hdT := continuous_dT
   refine ⟨?_, ?_, ?_⟩
   · have e : Ct beta s = ∫ w, Real.tanh w.1 * phiT (u s w) ∂columnLaw := by
-      rw [column_fubini hφ (fun x => (hBt x).2.1) continuous_tanh abs_tanh_le_one s]
+      rw [column_fubini hφ (fun x => (hBt x).2.1) continuous_tanh' (fun x => (Real.abs_tanh_lt_one _).le) s]
       unfold Ct
       exact integral_congr_ae (Eventually.of_forall fun x => by simp only [cInt, (conv_step hC x s).1])
     rw [e]
@@ -500,13 +497,13 @@ theorem ledger_deriv (hA : ApproxBound) (hC : ConvIdentities) : LedgerDeriv := b
     have e2 : Ct' beta s =
         ∫ w, Real.tanh w.1 * (d w.1 * Real.sqrt beta * w.2) * dT (u s w) ∂columnLaw := by
       rw [column_fubini_deriv hasDerivAt_phiT (tanh_pair hA).cont₂ (fun x => (hBt x).2.1)
-        (fun x => (hBt x).2.2.2) continuous_tanh abs_tanh_le_one (hasDerivAt_conv_M hC · s)]
+        (fun x => (hBt x).2.2.2) continuous_tanh' (fun x => (Real.abs_tanh_lt_one _).le) (hasDerivAt_conv_M hC · s)]
       unfold Ct'
       exact integral_congr_ae (Eventually.of_forall fun x => by
         simp only [cInt']
         ring)
     rw [e1, e2]
-    exact (column_deriv_gap (tanh_pair hA) continuous_tanh abs_tanh_le_one hs).trans
+    exact (column_deriv_gap (tanh_pair hA) continuous_tanh' (fun x => (Real.abs_tanh_lt_one _).le) hs).trans
       (div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left mean_abs_tanh_le tol_nonneg) hs.le)
   · have e1 : Q' s = ∫ w, -1 * (d w.1 * Real.sqrt beta * w.2) * (-2 * Real.tanh (u s w) * d (u s w))
         ∂columnLaw := by
@@ -564,7 +561,7 @@ lemma integrable_outer (s : ℝ) {a b : ℝ → ℝ} (ha : Continuous a) (hb : C
       columnLaw := by
   have hY := continuous_Y s
   exact integrable_column (by fun_prop) fun w => (abs_add_le _ _).trans
-    (add_le_add (abs_mul_mul_le (abs_d_le _) (hab _).1) (abs_mul_mul_le (abs_tanh_le_one _) (hab _).2))
+    (add_le_add (abs_mul_mul_le (abs_d_le _) (hab _).1) (abs_mul_mul_le ((Real.abs_tanh_lt_one _).le) (hab _).2))
 
 /-- The endpoint replacement error (19) for tolerances δ₀ (tanh) and δ₁ (d). -/
 theorem outer_bound_at {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (hC : ConvIdentities) : OuterBoundAt δ₀ δ₁ := by
@@ -572,7 +569,7 @@ theorem outer_bound_at {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (hC :
   obtain ⟨B, hB⟩ := (tanh_pair hA).bound
   have hφ := continuous_phiT
   have hdT := continuous_dT
-  have hf := integrable_outer s continuous_d continuous_tanh fun x => ⟨(hB x).2.2.1, (hB x).1⟩
+  have hf := integrable_outer s continuous_d continuous_tanh' fun x => ⟨(hB x).2.2.1, (hB x).1⟩
   have hg := integrable_outer s hdT hφ fun x => ⟨(hB x).2.2.2, (hB x).2.1⟩
   have hout : Fout s q (C s) (D s) (sigmaSq s) =
       ∫ w, J s * d (H w.1) * dT (Y s w) + s * Real.tanh (H w.1) * phiT (Y s w) ∂columnLaw := by
@@ -601,7 +598,7 @@ theorem outer_bound_at {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (hC :
           (J s * d (H w.1) * dT (Y s w) + s * Real.tanh (H w.1) * phiT (Y s w))) hi
         (Eventually.of_forall fun w => by
         have hH : |Real.tanh (H w.1)| ≤ Real.sqrt q * |w.1| := by
-          have := abs_tanh_le_abs (H w.1)
+          have := (abs_tanh_facts (H w.1)).1
           rwa [H, abs_mul, abs_of_nonneg (Real.sqrt_nonneg _)] at this
         have h1 := abs_mul_mul_le (c := J s) (abs_d_le (H w.1)) (hA (Y s w)).2
         have h2 : |s * Real.tanh (H w.1) * (Real.tanh (Y s w) - phiT (Y s w))| ≤

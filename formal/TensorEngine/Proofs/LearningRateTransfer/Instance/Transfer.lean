@@ -48,7 +48,7 @@ theorem tanh_one_step_lr_transfer :
     unfold limitingSquaredLoss
     rw [limitingOutput_eq_F]
   refine ⟨ηStar, hStar, by rw [limitingOutput_eq_F, hroot],
-    fun η hη => by rw [limitingOutput_eq_F]; exact (hgrow η hη).1, fun η hη h => ?_, ?_, ?_⟩
+    fun η hη => by rw [limitingOutput_eq_F] <;> exact (hgrow η hη).1, fun η hη h => ?_, ?_, ?_⟩
   · have hb := (hgrow η hη).1
     rw [← limitingOutput_eq_F, h, sub_self, abs_zero] at hb
     have h0 : |η - ηStar| = 0 := le_antisymm (by linarith [abs_nonneg (η - ηStar)]) (abs_nonneg _)

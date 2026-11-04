@@ -7,7 +7,7 @@ open MeasureTheory ProbabilityTheory Set
 
 noncomputable section
 
-attribute [local fun_prop] TensorEngine.LearningRateTransfer.Instance.continuous_tanh
+attribute [local fun_prop] TensorEngine.continuous_tanh'
   TensorEngine.LearningRateTransfer.Instance.continuous_d TensorEngine.LearningRateTransfer.Instance.continuous_H
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window
@@ -92,7 +92,7 @@ lemma criterion_point (hS : SmoothingFacts) {s : ℝ} (hs : 0 < s) (hC : 0 < C s
   · obtain ⟨hkMu, hmS, hmV⟩ := (hS (C s / q * h) _ hv).2.2.2.2.2.2.2
       (mul_nonneg (div_nonneg hC.le q_pos.le) hh)
     exact criterion_core (σ := sigmaSq s) (J := J s) (J' := J' s) (N := Nn s) (v := R s h) hs hC hC'
-      (D_bounds s).1 hB q_pos he hσ.le rfl rfl rfl hN rfl hd.1 hd.2 hh (tanh_nonneg hh) hkS hkMu hmS hkV hmV
+      (D_bounds s).1 hB q_pos he hσ.le rfl rfl rfl hN rfl hd.1 hd.2 hh (tanh_nonneg' hh) hkS hkMu hmS hkV hmV
   · obtain ⟨hkMu, hmS, hmV⟩ := (hS (-(C s / q * h)) _ hv).2.2.2.2.2.2.2
       (neg_nonneg.mpr (mul_nonpos_of_nonneg_of_nonpos (div_nonneg hC.le q_pos.le) hh))
     rw [rkMu] at hkMu
@@ -100,7 +100,7 @@ lemma criterion_point (hS : SmoothingFacts) {s : ℝ} (hs : 0 < s) (hC : 0 < C s
     rw [rmV, rmS] at hmV
     have ht : 0 ≤ -Real.tanh h := by
       rw [← Real.tanh_neg]
-      exact tanh_nonneg (neg_nonneg.mpr hh)
+      exact tanh_nonneg' (neg_nonneg.mpr hh)
     obtain ⟨h1, h2⟩ := criterion_core (σ := sigmaSq s) (J := J s) (J' := J' s) (N := Nn s) (v := R s h)
       (h := -h) (t := -Real.tanh h) (mS := -mS (C s / q * h) (R s h)) hs hC hC' (D_bounds s).1 hB q_pos he
       hσ.le rfl rfl rfl hN rfl hd.1 hd.2 (neg_nonneg.mpr hh) ht hkS hkMu (by rwa [mul_neg]) hkV hmV
@@ -121,7 +121,7 @@ lemma integral_value (μ v c₁ c₂ : ℝ) :
     ∫ z, c₁ * d (μ + Real.sqrt v * z) + c₂ * Real.tanh (μ + Real.sqrt v * z) ∂γ =
       c₁ * kS μ v + c₂ * mS μ v := by
   obtain ⟨hA, -⟩ := integrable_affine continuous_d abs_d_le μ v
-  obtain ⟨hT, -⟩ := integrable_affine Instance.continuous_tanh abs_tanh_le_one μ v
+  obtain ⟨hT, -⟩ := integrable_affine continuous_tanh' (fun x => (Real.abs_tanh_lt_one _).le) μ v
   rw [integral_add (hA.const_mul c₁) (hT.const_mul c₂), integral_const_mul, integral_const_mul]
   rfl
 
@@ -134,9 +134,9 @@ lemma integral_slope (μ v v' m c₁ c₂ c₃ c₄ : ℝ) :
       c₁ * kS μ v + c₂ / 2 * (m * kMu μ v + v' * kV μ v) + c₃ * mS μ v +
         c₄ * (m * kS μ v + v' * mV μ v) := by
   obtain ⟨hA, hAz⟩ := integrable_affine continuous_d abs_d_le μ v
-  obtain ⟨hT, -⟩ := integrable_affine Instance.continuous_tanh abs_tanh_le_one μ v
+  obtain ⟨hT, -⟩ := integrable_affine continuous_tanh' (fun x => (Real.abs_tanh_lt_one _).le) μ v
   obtain ⟨hP, hPz⟩ := integrable_affine (f := fun y => -2 * Real.tanh y * d y)
-    ((continuous_const.mul Instance.continuous_tanh).mul continuous_d) (B := 2) abs_d1_le μ v
+    ((continuous_const.mul continuous_tanh').mul continuous_d) (B := 2) abs_d1_le μ v
   set a := v' / (2 * Real.sqrt v)
   calc
     _ = ∫ z, c₁ * d (μ + Real.sqrt v * z) +

@@ -24,7 +24,9 @@ private lemma init_regular (Θ : ℝ) : ∃ cφ cψ : ℕ → QC,
     (hd x y).trans (mul_le_mul_of_nonneg_right (le_max_right _ _) (abs_nonneg _))
   have ha0 : |Real.tanh 0| ≤ κa := by simpa using (show (0 : ℝ) ≤ κa from le_trans zero_le_one (le_max_left _ _))
   have hd0 : |tanhDerivative 0| ≤ κd := by simp [tanhDerivative, κd]
-  have hl : ∀ x y : ℝ, |(x - 1) - (y - 1)| ≤ 1 * |x - y| := by intro x y; simp
+  have hl : ∀ x y : ℝ, |(x - 1) - (y - 1)| ≤ 1 * |x - y| := by
+    intro x y
+    simp
   have hl0 : |(0 : ℝ) - 1| ≤ 1 := by norm_num
   let ca := qLip κa qCoord
   let cd := qLip κd qCoord
@@ -82,7 +84,11 @@ private lemma init_pivot_bound : ∃ lam : ℝ, 0 < lam ∧ ∀ u < 7,
   let p : Fin 7 → ℝ := fun i => cholRec (cls mlpMat mlpTr)
     (gramG mlpMat mlpTr (fun _ => 1) initPhi i
       (thetaStarG mlpMat mlpTr (fun _ => 1) initPhi initPsi 7 i)) i i
-  have hp : ∀ i, 0 ≤ p i := by intro i; unfold p; rw [cholRec_diag]; exact Real.sqrt_nonneg _
+  have hp : ∀ i, 0 ≤ p i := by
+    intro i
+    unfold p
+    rw [cholRec_diag]
+    exact Real.sqrt_nonneg _
   let f : Fin 7 → ℝ := fun i => if p i = 0 then 1 else p i
   have hf : ∀ i, 0 < f i := by
     intro i
@@ -135,7 +141,7 @@ theorem gaussianMoment_rate : ∃ A B : ℝ, 0 ≤ A ∧ 0 ≤ B ∧
   · exact le_abs_self _
   · exact le_abs_self _
 
-/-- Uniform `n⁻¹/²` loss tails on every bounded base-LR set, with arbitrary hidden-group rates. -/
+/-- Uniform `n⁻¹/²` first-step loss tails on every bounded base-LR set. -/
 theorem gaussianLoss_uniform_rate (rateU rateW : ℕ → ℝ → ℝ) {H : ℝ} (hH : 0 ≤ H) :
     ∃ A B : ℝ, 0 ≤ A ∧ 0 ≤ B ∧ ∀ n : ℕ, 1 ≤ n → ∀ ε : ℝ, 0 < ε →
       matsLaw 5 n {Ws | ∃ η : ℝ, |η| ≤ H ∧
@@ -143,7 +149,9 @@ theorem gaussianLoss_uniform_rate (rateU rateW : ℕ → ℝ → ℝ) {H : ℝ} 
           ENNReal.ofReal (A / (n * ε ^ 2) + B / n) := by
   obtain ⟨A, B, hA, hB, hrate⟩ := gaussianMoment_rate
   let C := H * (H + 1) + 1
-  have hC : 0 < C := by dsimp [C]; positivity
+  have hC : 0 < C := by
+    dsimp [C]
+    positivity
   refine ⟨A * C ^ 2, B, by positivity, hB, ?_⟩
   intro n hn ε hε
   have hsub : {Ws | ∃ η : ℝ, |η| ≤ H ∧
@@ -242,7 +250,9 @@ theorem gaussian_compact_argmin_rate : ∃ A B : ℝ, 0 ≤ A ∧ 0 ≤ B ∧
       calc
         _ = |limitMoment * (limitMoment⁻¹ * gaussianMoment n Ws - 1)| := by
           rw [abs_mul, abs_of_pos hq]
-        _ = _ := by congr 1; field_simp
+        _ = _ := by
+          congr 1
+          field_simp
     have ht' := mul_le_mul_of_nonneg_left ht hq.le
     rw [show limitMoment * (2 * |limitMoment⁻¹ * gaussianMoment n Ws - 1|) =
       2 * (limitMoment * |limitMoment⁻¹ * gaussianMoment n Ws - 1|) by ring, he] at ht'
@@ -295,66 +305,12 @@ theorem gaussianCompactOptimal_spec (rateU rateW : ℕ → ℝ → ℝ) {a b : �
     · rw [min_eq_right (le_of_not_ge hb), max_eq_right (le_of_not_ge ha), sub_self, zero_pow (by decide : 2 ≠ 0)]
       exact sq_nonneg _
 
-/-- The requested fourth-root argmin bound, instantiated on the executed nonlinear loss with no
-    `UniformError` assumption. The interval contains the positive limiting minimizer. -/
-theorem gaussian_compact_argmin_fourth_root (rateU rateW : ℕ → ℝ → ℝ) {a b : ℝ}
-    (hab : limitMoment⁻¹ ∈ Set.Icc a b) (η : Programs.InProb.RV 5)
-    (harg : ∀ n Ws, IsArgminOn (gaussianLoss rateU rateW n Ws) a b (η n Ws)) :
-    ∃ A B : ℝ, 0 ≤ A ∧ 0 ≤ B ∧ ∀ n : ℕ, 1 ≤ n → ∀ C : ℝ, 0 < C →
-      matsLaw 5 n {Ws | Real.sqrt (4 * C / limitMoment ^ 2) / (n : ℝ) ^ (1 / 4 : ℝ) <
-        |η n Ws - limitMoment⁻¹|} ≤ ENNReal.ofReal (A / C ^ 2 + B / n) := by
-  let H := |a| + |b|
-  have hH : 0 ≤ H := add_nonneg (abs_nonneg _) (abs_nonneg _)
-  have hxH : ∀ x ∈ Set.Icc a b, |x| ≤ H := by
-    intro x hx
-    apply abs_le.mpr
-    constructor
-    · dsimp [H]
-      linarith [neg_abs_le a, abs_nonneg b, hx.1]
-    · dsimp [H]
-      linarith [le_abs_self b, abs_nonneg a, hx.2]
-  obtain ⟨A, B, hA, hB, hrate⟩ := gaussianLoss_uniform_rate rateU rateW hH
-  refine ⟨A, B, hA, hB, ?_⟩
-  intro n hn C hC
-  have hnpos : 0 < (n : ℝ) := by exact_mod_cast hn
-  have hsqrt : 0 < Real.sqrt n := Real.sqrt_pos.mpr hnpos
-  have hq := limitMoment_pos
-  have hgrowth : ∀ x ∈ Set.Icc a b, (limitMoment ^ 2 / 2) * |x - limitMoment⁻¹| ^ 2 ≤
-      (x * limitMoment - 1) ^ 2 / 2 - (limitMoment⁻¹ * limitMoment - 1) ^ 2 / 2 := by
-    intro x _
-    rw [inv_mul_cancel₀ hq.ne']
-    simpa using (gaussian_witness.2.2.1 x).ge
-  have hsub : {Ws | Real.sqrt (4 * C / limitMoment ^ 2) / (n : ℝ) ^ (1 / 4 : ℝ) <
-      |η n Ws - limitMoment⁻¹|} ⊆ {Ws | ∃ x : ℝ, |x| ≤ H ∧
-      C / Real.sqrt n ≤ |gaussianLoss rateU rateW n Ws x - (x * limitMoment - 1) ^ 2 / 2|} := by
-    intro Ws hbad
-    by_contra h
-    have herr : UniformError (gaussianLoss rateU rateW n Ws)
-        (fun x => (x * limitMoment - 1) ^ 2 / 2) a b (C / Real.sqrt n) := by
-      intro x hx
-      by_contra he
-      apply h
-      exact ⟨x, hxH x hx, (lt_of_not_ge he).le⟩
-    have hh := argmin_fourth_root_rate (gaussianLoss rateU rateW n Ws)
-      (fun x => (x * limitMoment - 1) ^ 2 / 2) a b limitMoment⁻¹ (η n Ws) C
-      (limitMoment ^ 2 / 2) n hnpos (by positivity) hC.le hab (harg n Ws) hgrowth herr
-    have he : 2 * C / (limitMoment ^ 2 / 2) = 4 * C / limitMoment ^ 2 := by ring
-    rw [he] at hh
-    exact not_lt_of_ge hh hbad
-  refine (measure_mono hsub).trans ((hrate n hn (C / Real.sqrt n) (by positivity)).trans_eq ?_)
-  congr 1
-  have hs := Real.sq_sqrt hnpos.le
-  field_simp
-  nlinarith
-
 end TensorEngine.LearningRateTransfer.ZeroReadout
 
 #print axioms TensorEngine.LearningRateTransfer.ZeroReadout.gaussianMoment_rate
 
 #print axioms TensorEngine.LearningRateTransfer.ZeroReadout.gaussianLoss_uniform_rate
 #print axioms TensorEngine.LearningRateTransfer.ZeroReadout.gaussian_any_argmin_rate
-
-#print axioms TensorEngine.LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_fourth_root
 
 #print axioms TensorEngine.LearningRateTransfer.ZeroReadout.gaussianCompactOptimal_spec
 #print axioms TensorEngine.LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_rate

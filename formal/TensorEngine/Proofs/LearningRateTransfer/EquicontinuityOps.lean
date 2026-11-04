@@ -48,7 +48,9 @@ theorem MsEquicont.param_mul (hF : MsEquicont I F) (hbound : UniformMsBound I F)
   obtain ⟨C, hC, hb⟩ := hbound
   intro ε hε
   let e := ε / (4 * (B ^ 2 + 1))
-  have he : 0 < e := by dsimp [e]; positivity
+  have he : 0 < e := by
+    dsimp [e]
+    positivity
   obtain ⟨δ0, hδ0, hm⟩ := hF e he
   let δ := min δ0 (min 1 (ε / (4 * (C + 1))))
   have hδ : 0 < δ := lt_min hδ0 (lt_min zero_lt_one (by positivity))
@@ -84,7 +86,9 @@ theorem MsEquicont.param_mul (hF : MsEquicont I F) (hbound : UniformMsBound I F)
       have h2 := mul_le_mul_of_nonneg_right hdsq (show 0 ≤ 2 * C by positivity)
       have h3 := (le_div_iff₀ (show 0 < 4 * (C + 1) by positivity)).mp hd2
       nlinarith [abs_nonneg (η - ζ)]
-    have heq : 4 * (B ^ 2 + 1) * e = ε := by dsimp [e]; field_simp
+    have heq : 4 * (B ^ 2 + 1) * e = ε := by
+      dsimp [e]
+      field_simp
     have hmnon := ms_nonneg (fun i => F n Ws η i - F n Ws ζ i)
     have hprod := mul_lt_mul_of_pos_left (lt_of_not_ge hsmall)
       (show 0 < 2 * (B ^ 2 + 1) by positivity)

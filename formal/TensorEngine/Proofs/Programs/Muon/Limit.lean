@@ -165,17 +165,9 @@ lemma CvPM.gramTr {P Q : ∀ n, Ω n → Matrix (Fin K) (Fin K) ℝ} {A B : Matr
 /-- If X = Y on events E_n whose complements have probability → 0, and Y → c, then X → c. -/
 lemma cvp_of_eq_on {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (hY : CvP ν Y c) {E : ∀ n, Set (Ω n)}
     (hE : Tendsto (fun n => ν n (E n)ᶜ) atTop (𝓝 0)) (heq : ∀ n ω, ω ∈ E n → X n ω = Y n ω) : CvP ν X c := by
-  intro ε hε
-  have hsub : ∀ n, {ω : Ω n | ε ≤ |X n ω - c|} ⊆ {ω | ε ≤ |Y n ω - c|} ∪ (E n)ᶜ := by
-    intro n ω hω
-    by_cases hm : ω ∈ E n
-    · left
-      simp only [Set.mem_setOf_eq] at hω ⊢
-      rwa [← heq n ω hm]
-    · right; exact hm
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
-    (by simpa using (hY ε hε).add hE) (Eventually.of_forall fun n => zero_le)
-    (Eventually.of_forall fun n => (measure_mono (hsub n)).trans (measure_union_le _ _))
+  have h := cvp_zero_of_le_on (Y := fun n ω => X n ω - c) (Z := fun n ω => |Y n ω - c|)
+    (fun ε hε => by simpa using hY ε hε) hE (Eventually.of_forall fun n ω hω => by rw [heq n ω hω])
+  exact fun ε hε => by simpa using h ε hε
 
 end CvPM
 

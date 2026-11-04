@@ -25,6 +25,51 @@ fails them (z 5.59, 5.20). Budget-checked on the calibration / test block: 91 d 
 99 / 102 (z >= 28.6), RMS 16 / 18 (13.7), coherence 18 / 30 (9.75, power 0.9994), slot 5 / 10 (11.0), centring 18 / 18
 (48), scale 12 / 12 (20.0); the rest skip, naming their z (`POWERLESS`).
 
+## 2026-11-02 — At every horizon the order-one one-step optimum stays a zero-loss optimum, and the kernel benchmark is 1/K, not 1/(TK)
+
+Refines the 2026-11-02 one-step entry. Proved in Lean (`tanh_lr_transfer_order_one_every_horizon`), target 1, base lr
+window [1/4, 5]: η* ∈ (3, 5) is the unique one-step optimum, and for every T ≥ 1 it is still a root of the T-step
+limit output, so it minimises the T-step loss, and every executed argmin selector converges to the limit argmin set.
+The frozen-kernel model's T-step optimum is 1/K at every T (1/(TK) is only the root of the first-order Taylor
+expansion in η), so the network's optimal set contains a point more than 3/2 above it and is not {1/K}. For T ≥ 2,
+whether 1/K is in the set, and where its other points lie (numerically a second root ≈ 1.52 at T = 2, against
+1/K ≈ 1.28), is open. Exponents unaffected.
+
+## 2026-11-02 — At an order-one target the one-step loss-minimising lr on [1/4, 5] ∋ 1/K is more than twice the frozen-kernel optimum
+
+Proved in Lean (`tanh_one_step_lr_transfer_order_one`), for one SGD step of the executed μP tanh MLP on one input at
+target 1, base lr η ∈ [1/4, 5]: every argmin of the post-step training loss converges to η* ∈ (3, 5) (numerically
+≈ 3.70; |η̂_n − η*| = O_P(n^(−1/3)), n^(−1/2) not proved), while the frozen-kernel optimum is 1/K ∈ [1, 3/2] (at T = 1
+also the root of the linearisation at η = 0). Outside [1/4, 5], other targets and uniqueness at T ≥ 2: not covered.
+The engine's exponents are unaffected (they fix how η scales with width, not its O(1) value).
+
+## 2026-11-02 — Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds
+
+`test_attention_mask_signals` now runs one batched block of 10,000 seeds per (case, law) on the shipped model
+(`validate.measure_signals_batched`, seed-for-seed equal to `measure_signals`) and tests each statistic at z = 5.2 against
+its own jackknife sd, pins and powerless nulls from an independent 10,000-seed block. What the old rule (budget plus three
+jackknife SE at 1,800 seeds, three blocks) hid:
+- T = 16 (square causal, skewed targets), both fields: W_v's within-sequence kernel is d = 0.151 off (Frobenius, relative;
+  budget 0.10; z = 20.7 over it), W_q's 0.200 (z = 27.6); W_v's between-sequence one 0.219. At 1,800 seeds they passed
+  through the SE term (z 1.7 and 6.8 under the old limit). Pinned open, with a check that they stay over the budget.
+- W_k's between-sequence part at the skewed law, which the engine predicts exactly zero, is 0.4-0.5% of the
+  within-sequence part's norm (> 5 sd, the same entries on both blocks) at T = 16 and for a window of 3 over 8 keys
+  (a shared-loss-gradient mean, like W_q's 1/width term: hypothesis, not measured across widths).
+- At the budget's edge (calibration / test block; pinned where over it on the calibration block): W_v's between-sequence
+  kernel for 6 x 4 causal (d 0.117 / 0.101, pinned) and 4 x 6 with a zero slot (0.089 / 0.080); W_q's RMS ratio 0.76-0.80
+  in every rectangle and slot case (pinned except the 6 x 4 window, 0.801 / 0.781); T = 4's key slot 0.81 / 0.86. The
+  1,800-seed pins of these moved by up to 0.03. W_k's between-sequence part above sits 0.76 / 0.71 sd under its
+  Bonferroni limit for the window (pinned since, 2026-11-03).
+- Consecutive integer seeds of torch's CPU generator (`manual_seed(s)`, s = 0, 1, ...) give first-step statistics
+  correlated over thousands of seeds: the variance of a block mean of T = 16 W_v's linearised d is 2.3-2.7x the
+  independent value at 4,000-seed blocks (40k and 80k seeds, about 4 sd), 1.0 with hashed seeds (`SeedSequence`, a
+  multiplicative hash); the per-entry mean square shows none. Between 10k blocks d spread by 0.0088 against a jackknife
+  sd of 0.0040. The file uses hashed seeds; other tests that pool `range(n)` seeds (the square cases' 1,800-seed checks)
+  can understate such statistics' SE by up to ~1.5x. Cause in the generator not identified.
+- New mutants: uncentred score rows (A_t = diag P_t) fail at z >= 48 (W_q's kernels are blind to it at the unmasked
+  rectangles, z 1.4; its RMS is not); a (T_k / T_q)^1/2 or T_k / T_q error of the gradient RMS fails the RMS at z >= 20
+  / 75 (the kernels are normalised, so blind by construction); a (T_k / T_q)^1/2 error of the mean square would be z
+  8.1-26 (power 0.998 at the weakest case).
 ## 2026-11-03 — A tied head's own-row term is derived; its coherent exponent holds only once d ≳ V
 
 A linear use whose input carries its weight's own rows from the weight's other-orientation use (a tied head on a stream
@@ -87,34 +132,6 @@ the engine's T^½). A rule needs the meeting's relative size through growing map
 max(n^-½, T^-½) for a normalised average. Until then the user can list such an average in `coherent_averages` (the
 upper bound).
 
-## 2026-11-02 — Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds
-
-`test_attention_mask_signals` now runs one batched block of 10,000 seeds per (case, law) on the shipped model
-(`validate.measure_signals_batched`, seed-for-seed equal to `measure_signals`) and tests each statistic at z = 5.2 against
-its own jackknife sd, pins and powerless nulls from an independent 10,000-seed block. What the old rule (budget plus three
-jackknife SE at 1,800 seeds, three blocks) hid:
-- T = 16 (square causal, skewed targets), both fields: W_v's within-sequence kernel is d = 0.151 off (Frobenius, relative;
-  budget 0.10; z = 20.7 over it), W_q's 0.200 (z = 27.6); W_v's between-sequence one 0.219. At 1,800 seeds they passed
-  through the SE term (z 1.7 and 6.8 under the old limit). Pinned open, with a check that they stay over the budget.
-- W_k's between-sequence part at the skewed law, which the engine predicts exactly zero, is 0.4-0.5% of the
-  within-sequence part's norm (> 5 sd, the same entries on both blocks) at T = 16 and for a window of 3 over 8 keys
-  (a shared-loss-gradient mean, like W_q's 1/width term: hypothesis, not measured across widths).
-- At the budget's edge (calibration / test block; pinned where over it on the calibration block): W_v's between-sequence
-  kernel for 6 x 4 causal (d 0.117 / 0.101, pinned) and 4 x 6 with a zero slot (0.089 / 0.080); W_q's RMS ratio 0.76-0.80
-  in every rectangle and slot case (pinned except the 6 x 4 window, 0.801 / 0.781); T = 4's key slot 0.81 / 0.86. The
-  1,800-seed pins of these moved by up to 0.03. W_k's between-sequence part above sits 0.76 / 0.71 sd under its
-  Bonferroni limit for the window (pinned since, 2026-11-03).
-- Consecutive integer seeds of torch's CPU generator (`manual_seed(s)`, s = 0, 1, ...) give first-step statistics
-  correlated over thousands of seeds: the variance of a block mean of T = 16 W_v's linearised d is 2.3-2.7x the
-  independent value at 4,000-seed blocks (40k and 80k seeds, about 4 sd), 1.0 with hashed seeds (`SeedSequence`, a
-  multiplicative hash); the per-entry mean square shows none. Between 10k blocks d spread by 0.0088 against a jackknife
-  sd of 0.0040. The file uses hashed seeds; other tests that pool `range(n)` seeds (the square cases' 1,800-seed checks)
-  can understate such statistics' SE by up to ~1.5x. Cause in the generator not identified.
-- New mutants: uncentred score rows (A_t = diag P_t) fail at z >= 48 (W_q's kernels are blind to it at the unmasked
-  rectangles, z 1.4; its RMS is not); a (T_k / T_q)^1/2 or T_k / T_q error of the gradient RMS fails the RMS at z >= 20
-  / 75 (the kernels are normalised, so blind by construction); a (T_k / T_q)^1/2 error of the mean square would be z
-  8.1-26 (power 0.998 at the weakest case).
-
 ## 2026-11-02 — Weighted reads of one input's maps over a growing count do not average down
 
 Review of train 5b. A read o = Σ_s w_s v_s whose weights (delta rule q·k_s, a softmax of scores in attention or pool)
@@ -157,23 +174,20 @@ at most 5e-7 (their float32 softmax's rounding) when normalised. Lint on the rea
 experts starve and the routed write (~k/N of an expert's output) fades as experts^-1; normalised, the router starves
 with the experts. The router's exponents in the feature_softmax conformance case are unchanged.
 
-## 2026-11-02 — At every horizon the order-one one-step optimum stays a zero-loss optimum, and the kernel benchmark is 1/K, not 1/(TK)
+## 2026-11-02 — SP's one-step argmin collapse depends on the selection
 
-Refines the 2026-11-02 one-step entry. Proved in Lean (`tanh_lr_transfer_order_one_every_horizon`), target 1, base lr
-window [1/4, 5]: η* ∈ (3, 5) is the unique one-step optimum, and for every T ≥ 1 it is still a root of the T-step
-limit output, so it minimises the T-step loss, and every executed argmin selector converges to the limit argmin set.
-The frozen-kernel model's T-step optimum is 1/K at every T (1/(TK) is only the root of the first-order Taylor
-expansion in η), so the network's optimal set contains a point more than 3/2 above it and is not {1/K}. For T ≥ 2,
-whether 1/K is in the set, and where its other points lie (numerically a second root ≈ 1.52 at T = 2, against
-1/K ≈ 1.28), is open. Exponents unaffected.
-
-## 2026-11-02 — At an order-one target the one-step loss-minimising lr on [1/4, 5] ∋ 1/K is more than twice the frozen-kernel optimum
-
-Proved in Lean (`tanh_one_step_lr_transfer_order_one`), for one SGD step of the executed μP tanh MLP on one input at
-target 1, base lr η ∈ [1/4, 5]: every argmin of the post-step training loss converges to η* ∈ (3, 5) (numerically
-≈ 3.70; |η̂_n − η*| = O_P(n^(−1/3)), n^(−1/2) not proved), while the frozen-kernel optimum is 1/K ∈ [1, 3/2] (at T = 1
-also the root of the linearisation at η = 0). Outside [1/4, 5], other targets and uniqueness at T ≥ 2: not covered.
-The engine's exponents are unaffected (they fix how η scales with width, not its O(1) value).
+Contradicts Hayou's `thm:std-noHP` (`docs/papers/mup_lr_proof.md:96`: SP, every one-step argmin on [0, η̄] →P 0) with
+its footnote's extension to trainable W_0, V (`mup_lr_proof.md:9`, [setup.tex:8]); with frozen endpoints at L = 1 the
+output is linear in η and the theorem holds. The witness is the paper's SP network at L = 1, d = 1 (`stepOutput_eq`:
+plain GD on (A, u, v) at one η; the executed second input column stays 0), m = 1, Ky = −1, η̄ = 2. The contradiction
+rests on a reading: the footnote prescribes W_0's lr only for μP (η·n); we read SP's extension as the common η on W_0
+and V (c = 0 for every trained matrix). Checked against the source-anchored notes; the TeX itself was not re-read. On the executed linear SP network with all three groups trained at one lr (single input, target −1, [0, 2]),
+`SP.gaussian_sp_argmin_selection_contrast` (Lean) proves the smallest measurable argmin →P 0 (P(> 1/n) → 0) while
+the largest stays ≥ 1/100 with probability ≥ P(N(0,1) ∈ [1.5, 2])/2 ≈ 0.02, so it does not →P 0. Cause: training the
+endpoints makes this L = 1 output a cubic whose degree-2 coefficient is Θ(n) (proved for the witness,
+`coefficient_bounds`: [0.9n, 4n]; `lemma:sp_convergence`'s hypothesis (2) fails, §9a item 4 there), which gives a
+second O(1) zero. The same mechanism suggests the paper's own frozen-endpoint setting fails at L = 2 (heuristic, not proved).
+Bounds hold only for n ≥ 10⁶ (`coefficient_bounds`).
 
 ## 2026-11-01 — A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm
 

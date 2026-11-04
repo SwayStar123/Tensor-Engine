@@ -3,6 +3,7 @@ import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 import Mathlib.Analysis.SpecialFunctions.Artanh
 import TensorEngine.Proofs.UniformInTime.Core
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
+import TensorEngine.Proofs.ElementwiseBasic
 
 /-! Deterministic estimates for the executed μP tanh network with a single unit input. -/
 
@@ -30,16 +31,6 @@ lemma tanh_deriv (x : ℝ) : HasDerivAt Real.tanh (D x) x := by
   rw [Real.tanh_eq_sinh_div_cosh]
   field_simp [ne_of_gt (Real.cosh_pos x)]
 
-lemma tanh_sub_le (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := by
-  have h := Convex.norm_image_sub_le_of_norm_hasDerivWithin_le
-    (s := Set.univ) (f := Real.tanh) (f' := D) (C := 1)
-    (fun t _ => (tanh_deriv t).hasDerivWithinAt)
-    (fun t _ => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (D_interval t).1]
-      exact (D_interval t).2)
-    convex_univ (Set.mem_univ y) (Set.mem_univ x)
-  simpa only [Real.norm_eq_abs, one_mul] using h
-
 lemma D_sub_le (x y : ℝ) : |D x - D y| ≤ 2 * |x - y| := by
   have he : D x - D y = -(Real.tanh x - Real.tanh y) * (Real.tanh x + Real.tanh y) := by
     dsimp [D]
@@ -48,11 +39,8 @@ lemma D_sub_le (x y : ℝ) : |D x - D y| ≤ 2 * |x - y| := by
   have hb : |Real.tanh x + Real.tanh y| ≤ 2 :=
     (abs_add_le _ _).trans (by linarith [Real.abs_tanh_lt_one x, Real.abs_tanh_lt_one y])
   calc
-    _ ≤ |x - y| * 2 := mul_le_mul (tanh_sub_le x y) hb (abs_nonneg _) (abs_nonneg _)
+    _ ≤ |x - y| * 2 := mul_le_mul (abs_tanh_sub_le x y) hb (abs_nonneg _) (abs_nonneg _)
     _ = _ := by ring
-
-/-- The activation satisfies the fixed-time program's Lipschitz hypothesis. -/
-theorem tanh_lip : Lip Real.tanh := ⟨1, by norm_num, by simpa using tanh_sub_le⟩
 
 /-- The derivative satisfies the fixed-time program's Lipschitz hypothesis. -/
 theorem D_lip : Lip D := ⟨2, by norm_num, D_sub_le⟩
@@ -68,7 +56,7 @@ theorem loss_lip (y : ℝ) : Lip (fun f => f - y) := by
   intro x z
   simp
 
-private lemma D_fourth (x y : ℝ) : (D x - D y) ^ 4 ≤ 4 * (x - y) ^ 2 := by
+lemma D_fourth (x y : ℝ) : (D x - D y) ^ 4 ≤ 4 * (x - y) ^ 2 := by
   have hsmall : |D x - D y| ≤ 1 := by
     rw [abs_le]
     have := D_interval x
@@ -99,6 +87,12 @@ lemma norm₂_sq (w : Fin n → ℝ) : norm₂ w ^ 2 = (∑ i, w i ^ 2) / n := b
 
 lemma norm₂_nonneg (w : Fin n → ℝ) : 0 ≤ norm₂ w := norm_nonneg _
 
+lemma norm₂_neg (w : Fin n → ℝ) : norm₂ (-w) = norm₂ w := by
+  simp [norm₂, normalized]
+
+lemma norm₄_neg (w : Fin n → ℝ) : norm₄ (-w) = norm₄ w := by
+  simp [norm₄]
+
 lemma norm₂_add (v w : Fin n → ℝ) : norm₂ (v + w) ≤ norm₂ v + norm₂ w := by
   have he : normalized (v + w) = normalized v + normalized w := by
     ext i
@@ -112,11 +106,37 @@ lemma norm₂_le_of_sq (v w : Fin n → ℝ) (h : ∀ i, v i ^ 2 ≤ w i ^ 2) :
     exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => h i) (Nat.cast_nonneg n)
   nlinarith [norm₂_nonneg v, norm₂_nonneg w]
 
-private lemma norm₂_const (hn : 0 < n) (c : ℝ) : norm₂ (fun _ : Fin n => c) = |c| := by
+lemma norm₂_const (hn : 0 < n) (c : ℝ) : norm₂ (fun _ : Fin n => c) = |c| := by
   have h := norm₂_sq (fun _ : Fin n => c)
   have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
   simp [hn'] at h
   nlinarith [norm₂_nonneg (fun _ : Fin n => c), abs_nonneg c, sq_abs c]
+
+lemma norm₂_le_const (hn : 0 < n) {v : Fin n → ℝ} {K : ℝ} (h : ∀ i, |v i| ≤ K) : norm₂ v ≤ K := by
+  have hK : 0 ≤ K := (abs_nonneg _).trans (h ⟨0, hn⟩)
+  calc norm₂ v ≤ norm₂ (fun _ : Fin n => K) :=
+        norm₂_le_of_sq _ _ fun i => sq_le_sq' (abs_le.mp (h i)).1 (abs_le.mp (h i)).2
+    _ = K := by rw [norm₂_const hn, abs_of_nonneg hK]
+
+lemma normalized_smul (s : ℝ) (v : Fin n → ℝ) : normalized (s • v) = s • normalized v := by
+  ext i
+  simp [normalized, mul_left_comm]
+
+lemma norm₂_smul (s : ℝ) (v : Fin n → ℝ) : norm₂ (s • v) = |s| * norm₂ v := by
+  simp only [norm₂, normalized_smul, norm_smul, Real.norm_eq_abs]
+
+/-- Normalized Cauchy–Schwarz in ℓ¹ form. -/
+lemma l1_le (v w : Fin n → ℝ) : (∑ i, |v i * w i|) / n ≤ norm₂ v * norm₂ w := by
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun i => |v i|) (fun i => |w i|)
+  simp only [sq_abs, ← abs_mul] at hcs
+  apply (pow_le_pow_iff_left₀ (by positivity) (mul_nonneg (norm₂_nonneg _) (norm₂_nonneg _))
+    two_ne_zero).mp
+  rw [mul_pow, norm₂_sq, norm₂_sq, div_pow, div_mul_div_comm, ← sq]
+  exact div_le_div_of_nonneg_right hcs (by positivity)
+
+lemma inner_le (v w : Fin n → ℝ) : (∑ i, v i * w i) / n ≤ norm₂ v * norm₂ w :=
+  (div_le_div_of_nonneg_right (Finset.sum_le_sum fun _ _ => le_abs_self _) (Nat.cast_nonneg n)).trans
+    (l1_le v w)
 
 private lemma norm₄_sq (w : Fin n → ℝ) : norm₄ w ^ 2 = norm₂ (fun i => w i ^ 2) :=
   Real.sq_sqrt (norm₂_nonneg _)
@@ -164,24 +184,29 @@ lemma norm₂_tanh_sub (w w' : Fin n → ℝ) :
   apply norm₂_le_of_sq
   intro i
   simpa only [sq_abs, Pi.sub_apply] using
-    (sq_le_sq₀ (abs_nonneg _) (abs_nonneg _)).mpr (tanh_sub_le (w i) (w' i))
+    (sq_le_sq₀ (abs_nonneg _) (abs_nonneg _)).mpr (abs_tanh_sub_le (w i) (w' i))
 
-/-- The fourth-norm modulus avoids any maximum-coordinate bound. -/
-theorem derivative_holder (w w' : Fin n → ℝ) :
-    norm₄ (fun i => D (w i) - D (w' i)) ≤ Real.sqrt (2 * norm₂ (w - w')) := by
-  apply Real.sqrt_le_sqrt
-  have hh : norm₂ (fun i => (D (w i) - D (w' i)) ^ 2) ^ 2 ≤
-      (2 * norm₂ (w - w')) ^ 2 := by
-    rw [norm₂_sq, mul_pow, norm₂_sq]
-    calc
-      _ ≤ (∑ i, 4 * (w i - w' i) ^ 2) / (n : ℝ) := by
-        apply div_le_div_of_nonneg_right _ (Nat.cast_nonneg n)
-        exact Finset.sum_le_sum fun i _ => by simpa [← pow_mul] using D_fourth (w i) (w' i)
-      _ = _ := by
-        rw [← Finset.mul_sum]
-        simp only [Pi.sub_apply]
-        ring
-  nlinarith [norm₂_nonneg (fun i => (D (w i) - D (w' i)) ^ 2), norm₂_nonneg (w - w')]
+/-- Fourth-power control of e by δ gives the normalized Hölder estimate; the fourth norm avoids any
+    maximum-coordinate bound. -/
+lemma holder (v e δ : Fin n → ℝ) (he : ∀ i, e i ^ 4 ≤ 4 * δ i ^ 2) :
+    norm₂ (fun i => v i * e i) ≤ norm₄ v * Real.sqrt (2 * norm₂ δ) := by
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun i => v i ^ 2) (fun i => e i ^ 2)
+  have he4 : ∑ i, (e i ^ 2) ^ 2 ≤ 4 * ∑ i, δ i ^ 2 := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun i _ => by
+      rw [← pow_mul]
+      exact he i
+  have hN := norm₂_nonneg (fun i => v i ^ 2)
+  have hδ := norm₂_nonneg δ
+  rw [norm₄, ← Real.sqrt_mul hN, Real.le_sqrt (norm₂_nonneg _) (by positivity)]
+  apply (pow_le_pow_iff_left₀ (sq_nonneg _) (by positivity) two_ne_zero).mp
+  rw [mul_pow, mul_pow, norm₂_sq, norm₂_sq, norm₂_sq, div_pow]
+  calc (∑ i, (v i * e i) ^ 2) ^ 2 / (n : ℝ) ^ 2
+      ≤ (∑ i, (v i ^ 2) ^ 2) * (4 * ∑ i, δ i ^ 2) / (n : ℝ) ^ 2 := by
+        refine div_le_div_of_nonneg_right ?_ (by positivity)
+        simp only [mul_pow] at hcs ⊢
+        exact hcs.trans (mul_le_mul_of_nonneg_left he4 (by positivity))
+    _ = _ := by ring
 
 /-- The Hilbert space uses normalized vector coordinates and unscaled matrix coordinates. -/
 abbrev State (n : ℕ) := EuclideanSpace ℝ (Fin n ⊕ ((Fin n × Fin n) ⊕ Fin n))
@@ -296,7 +321,7 @@ theorem norm_pack_sq (v : Fin n → ℝ) (M : Matrix (Fin n) (Fin n) ℝ) (w : F
   simp [pack, Fintype.sum_sum_type, div_pow, Real.sq_sqrt (Nat.cast_nonneg n),
     Finset.sum_div, add_assoc]
 
-private lemma frob_sq (M : Matrix (Fin n) (Fin n) ℝ) :
+lemma frob_sq (M : Matrix (Fin n) (Fin n) ℝ) :
     frob M ^ 2 = ∑ i, ∑ j, M i j ^ 2 := by
   simp [frob, EuclideanSpace.real_norm_sq_eq, Fintype.sum_prod_type]
 
@@ -343,10 +368,15 @@ lemma rank_one_norm (v w : Fin n → ℝ) :
     ring
   exact (sq_eq_sq₀ (norm_nonneg _) (mul_nonneg (norm₂_nonneg _) (norm₂_nonneg _))).mp he
 
-private lemma frob_add (M N : Matrix (Fin n) (Fin n) ℝ) :
+lemma frob_add (M N : Matrix (Fin n) (Fin n) ℝ) :
     frob (M + N) ≤ frob M + frob N := by
   exact norm_add_le (WithLp.toLp 2 (fun ij : Fin n × Fin n => M ij.1 ij.2))
     (WithLp.toLp 2 (fun ij : Fin n × Fin n => N ij.1 ij.2))
+
+lemma frob_neg (M : Matrix (Fin n) (Fin n) ℝ) : frob (-M) = frob M := by
+  have h : (WithLp.toLp 2 fun ij : Fin n × Fin n => (-M) ij.1 ij.2 : EuclideanSpace ℝ _) =
+      -WithLp.toLp 2 fun ij : Fin n × Fin n => M ij.1 ij.2 := rfl
+  rw [frob, frob, h, norm_neg]
 
 private lemma component_bounds (hn : 0 < n) (θ θ₀ : State n) :
     norm₂ (u θ - u θ₀) ≤ ‖θ - θ₀‖ ∧ frob (A θ - A θ₀) ≤ ‖θ - θ₀‖ ∧
@@ -369,30 +399,17 @@ private lemma component_bounds (hn : 0 < n) (θ θ₀ : State n) :
   have ha := norm₂_nonneg (a θ - a θ₀)
   refine ⟨?_, ?_, ?_⟩ <;> nlinarith [norm_nonneg (θ - θ₀)]
 
-private lemma frob_transpose (M : Matrix (Fin n) (Fin n) ℝ) : frob M.transpose = frob M := by
-  apply (sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _)).mp
-  change frob M.transpose ^ 2 = frob M ^ 2
-  rw [frob_sq, frob_sq, Finset.sum_comm]
-  rfl
-
-private lemma mat_difference (M N : Matrix (Fin n) (Fin n) ℝ) (v w : Fin n → ℝ) :
+lemma mat_sub (M N : Matrix (Fin n) (Fin n) ℝ) (v w : Fin n → ℝ) :
     norm₂ (fun i => (∑ j, M i j * v j) - ∑ j, N i j * w j) ≤
-      frob (M - N) * norm₂ v + ‖N‖ * norm₂ (v - w) := by
+      ‖M - N‖ * norm₂ v + ‖N‖ * norm₂ (v - w) := by
   have he : (fun i => (∑ j, M i j * v j) - ∑ j, N i j * w j) =
       (fun i => ∑ j, (M - N) i j * v j) + (fun i => ∑ j, N i j * (v - w) j) := by
     funext i
     simp only [Pi.add_apply, Pi.sub_apply, Matrix.sub_apply, ← Finset.sum_add_distrib,
       ← Finset.sum_sub_distrib]
-    apply Finset.sum_congr rfl
-    intro j _
-    ring
+    exact Finset.sum_congr rfl fun j _ => by ring
   rw [he]
-  calc
-    _ ≤ norm₂ (fun i => ∑ j, (M - N) i j * v j) + norm₂ (fun i => ∑ j, N i j * (v - w) j) :=
-      norm₂_add _ _
-    _ ≤ ‖M - N‖ * norm₂ v + ‖N‖ * norm₂ (v - w) :=
-      add_le_add (norm₂_mat _ _) (norm₂_mat _ _)
-    _ ≤ _ := add_le_add (mul_le_mul_of_nonneg_right (op_le_frob _) (norm₂_nonneg _)) le_rfl
+  exact (norm₂_add _ _).trans (add_le_add (norm₂_mat _ _) (norm₂_mat _ _))
 
 private lemma product_D_difference (v v' w w' : Fin n → ℝ) :
     norm₂ (fun i => v i * D (w i) - v' i * D (w' i)) ≤
@@ -403,13 +420,8 @@ private lemma product_D_difference (v v' w w' : Fin n → ℝ) :
     simp only [Pi.add_apply, Pi.sub_apply]
     ring
   rw [he]
-  calc
-    _ ≤ norm₂ (fun i => (v - v') i * D (w i)) +
-        norm₂ (fun i => v' i * (D (w i) - D (w' i))) := norm₂_add _ _
-    _ ≤ norm₂ (v - v') + norm₄ v' * norm₄ (fun i => D (w i) - D (w' i)) :=
-      add_le_add (norm₂_mul_D _ _) (norm₂_mul _ _)
-    _ ≤ _ := add_le_add le_rfl (mul_le_mul_of_nonneg_left (derivative_holder _ _)
-      (Real.sqrt_nonneg _))
+  exact (norm₂_add _ _).trans (add_le_add (norm₂_mul_D _ _)
+    (holder v' _ (w - w') fun i => D_fourth (w i) (w' i)))
 
 private lemma rank_difference (v v' w w' : Fin n → ℝ) :
     frob (fun i j => v i * w j / n - v' i * w' j / n) ≤
@@ -452,10 +464,10 @@ theorem gradient_estimates (hn : 0 < n) (θ₀ θ : State n)
     have hh := norm₂_add (a θ - a θ₀) (a θ₀)
     rw [← he] at hh
     linarith [hcomp.2.2]
+  have hdA : ‖A θ - A θ₀‖ ≤ s := (op_le_frob _).trans hcomp.2.1
   have hAθ : ‖A θ‖ ≤ 9 := by
     have hh := norm_le_norm_sub_add (A θ) (A θ₀)
-    have hM := (op_le_frob (A θ - A θ₀)).trans hcomp.2.1
-    linarith
+    linarith [hdA]
   have hpθ : norm₂ (p θ) ≤ 3 := (norm₂_mul_D (a θ) (h θ)).trans haθ
   have hp₀ : norm₂ (p θ₀) ≤ 2 := (norm₂_mul_D (a θ₀) (h θ₀)).trans ha₀
   have hxθ : norm₂ (x θ) ≤ 1 := norm₂_tanh hn _
@@ -470,9 +482,10 @@ theorem gradient_estimates (hn : 0 < n) (θ₀ θ : State n)
     simpa only [mul_comm] using hh.trans hbθ
   have hdx : norm₂ (x θ - x θ₀) ≤ s := (norm₂_tanh_sub _ _).trans hcomp.1
   have hdh : norm₂ (h θ - h θ₀) ≤ 9 * s := by
-    have hh := mat_difference (A θ) (A θ₀) (x θ) (x θ₀)
-    exact hh.trans (by nlinarith [hcomp.2.1, norm₂_nonneg (x θ), norm₂_nonneg (x θ - x θ₀),
-      (show 0 ≤ frob (A θ - A θ₀) from norm_nonneg _)])
+    refine (mat_sub (A θ) (A θ₀) (x θ) (x θ₀)).trans ?_
+    have h1 := mul_le_mul hdA hxθ (norm₂_nonneg _) hs
+    have h2 := mul_le_mul hA hdx (norm₂_nonneg _) (by norm_num)
+    linarith
   have hdz : norm₂ (z θ - z θ₀) ≤ 9 * s := (norm₂_tanh_sub _ _).trans hdh
   have hroot : s ≤ Real.sqrt s := by nlinarith [Real.sq_sqrt hs, Real.sqrt_nonneg s]
   have hrh : Real.sqrt (2 * norm₂ (h θ - h θ₀)) ≤ 5 * Real.sqrt s := by
@@ -487,11 +500,12 @@ theorem gradient_estimates (hn : 0 < n) (θ₀ θ : State n)
     have hm := mul_le_mul ha hrh (Real.sqrt_nonneg _) (by norm_num : (0 : ℝ) ≤ 2)
     exact hh.trans (by linarith [hcomp.2.2])
   have hdb : norm₂ (b θ - b θ₀) ≤ 91 * Real.sqrt s := by
-    have hh := mat_difference (A θ).transpose (A θ₀).transpose (p θ) (p θ₀)
-    rw [transpose_norm, ← Matrix.transpose_sub, frob_transpose] at hh
-    apply hh.trans
-    nlinarith [hcomp.2.1, norm₂_nonneg (p θ), norm₂_nonneg (p θ - p θ₀),
-      Real.sqrt_nonneg s, (show 0 ≤ frob (A θ - A θ₀) from norm_nonneg _)]
+    have hh := mat_sub (A θ).transpose (A θ₀).transpose (p θ) (p θ₀)
+    rw [← Matrix.transpose_sub, transpose_norm, transpose_norm] at hh
+    refine hh.trans ?_
+    have h1 := mul_le_mul hdA hpθ (norm₂_nonneg _) hs
+    have h2 := mul_le_mul hA hdp (norm₂_nonneg _) (by norm_num)
+    linarith
   have hdc : norm₂ (c θ - c θ₀) ≤ 115 * Real.sqrt s := by
     have hh := product_D_difference (b θ) (b θ₀) (u θ) (u θ₀)
     have hm := mul_le_mul hb hru (Real.sqrt_nonneg _) (by norm_num : (0 : ℝ) ≤ 16)

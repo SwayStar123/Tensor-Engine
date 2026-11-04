@@ -49,7 +49,7 @@ private lemma initial_row (act dact dl : ℝ → ℝ) (η : ℝ) (T n : ℕ) (Ws
   refine Or.inl (Finset.sum_congr rfl fun j _ => ?_)
   congr 2
 
-attribute [local fun_prop] continuous_tanh continuous_d
+attribute [local fun_prop] continuous_tanh' continuous_d
 
 private lemma continuous_netOut {P : Type*} [TopologicalSpace P] {n : ℕ}
     (W : P → Fin n → Fin n → ℝ) (U : P → Fin n → Fin 2 → ℝ) (v : P → Fin n → ℝ)

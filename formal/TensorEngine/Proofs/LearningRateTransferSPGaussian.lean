@@ -26,7 +26,10 @@ theorem gaussian_favorable (q : NNReal) (hqlo : (1 / 2 : ℝ) ≤ q) (hqhi : (q 
   intro z hz
   change (NNReal.sqrt q : ℝ) * z ∈ Set.Icc (1 : ℝ) 3
   rw [Real.coe_sqrt]
-  have hslo : (2 / 3 : ℝ) ≤ Real.sqrt q := Real.le_sqrt_of_sq_le (by norm_num; linarith)
+  have hq : (2 / 3 : ℝ) ^ 2 ≤ q := by
+    norm_num
+    linarith
+  have hslo : (2 / 3 : ℝ) ≤ Real.sqrt q := Real.le_sqrt_of_sq_le hq
   have hshi : Real.sqrt (q : ℝ) ≤ 3 / 2 := Real.sqrt_le_iff.2 ⟨by norm_num, by linarith⟩
   have hz0 : 0 ≤ z := by linarith [hz.1]
   constructor

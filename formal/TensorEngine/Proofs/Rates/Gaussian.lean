@@ -61,6 +61,8 @@ lemma integrable_sq_std : Integrable (fun z : ℝ => z ^ 2) (gaussianReal 0 1) :
 
 lemma integral_sq_gaussian (v : NNReal) : ∫ z, z ^ 2 ∂(gaussianReal 0 v) = v := gaussAvg_sq v
 
+lemma integral_sq_std : ∫ z, z ^ 2 ∂(gaussianReal 0 1) = 1 := by simpa using integral_sq_gaussian 1
+
 lemma integrable_sq_gaussian (v : NNReal) : Integrable (fun z : ℝ => z ^ 2) (gaussianReal 0 v) :=
   integrable_of_growth (f := fun z : ℝ => z ^ 2) (by fun_prop) (C := 1) (p := 2)
     (fun y => by rw [abs_pow, one_mul]; linarith [sq_nonneg |y|]) v

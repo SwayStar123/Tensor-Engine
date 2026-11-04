@@ -5,7 +5,7 @@
    (`opNorm_bad_le_subG`), while on it Theta is polynomial in the entries. -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.MeasureTheory.Order.Group.Lattice
-import TensorEngine.Proofs.Programs.Univ.Cavity.Defs
+import TensorEngine.Proofs.DepthRay.OpNorm
 import TensorEngine.Proofs.Programs.Univ.Laws
 import TensorEngine.Proofs.Programs.Univ.OpNorm
 
@@ -39,15 +39,6 @@ lemma one_le_Theta {C₀ : ℝ} (hC₀ : 1 ≤ C₀) (n : ℕ) (W : Idx M n → 
   · simp only [Set.indicator_of_mem (show W ∈ (Good M n C₀)ᶜ from hW)]
     linarith [one_le_Ysum W]
 
-/-- A matrix with Frobenius norm ≤ C has operator norm ≤ C (Cauchy–Schwarz on every row). -/
-lemma opNormLe_of_sum_sq_le {A : Fin n → Fin n → ℝ} {C : ℝ} (h : ∑ i, ∑ j, A i j ^ 2 ≤ C ^ 2) :
-    Stab.OpNormLe A C := by
-  intro v
-  calc ∑ i, (∑ j, A i j * v j) ^ 2 ≤ ∑ i, (∑ j, A i j ^ 2) * ∑ j, v j ^ 2 :=
-        sum_le_sum fun i _ => sum_mul_sq_le_sq_mul_sq univ (A i) v
-    _ = (∑ i, ∑ j, A i j ^ 2) * ∑ j, v j ^ 2 := by rw [← sum_mul]
-    _ ≤ C ^ 2 * ∑ j, v j ^ 2 := mul_le_mul_of_nonneg_right h (sum_nonneg fun _ _ => sq_nonneg _)
-
 lemma sum_sq_blk_le (W : Idx M n → ℝ) (m : Fin M) :
     ∑ i, ∑ j, (blk W m i j / Real.sqrt n) ^ 2 ≤ ∑ e, W e ^ 2 := by
   rcases Nat.eq_zero_or_pos n with rfl | hn
@@ -69,7 +60,7 @@ lemma opNormLe_theta {C₀ : ℝ} (hC₀ : 0 ≤ C₀) (W : Idx M n → ℝ) (m 
   by_cases hW : W ∈ Good M n C₀
   · simpa [hW] using hW m
   · simp only [Set.indicator_of_mem (show W ∈ (Good M n C₀)ᶜ from hW)]
-    refine opNormLe_of_sum_sq_le ((sum_sq_blk_le W m).trans ?_)
+    refine Stab.opNormLe_of_sum_sq_le ((sum_sq_blk_le W m).trans ?_)
     have h1 : ∑ e, W e ^ 2 ≤ Ysum W := by
       unfold Ysum
       linarith
@@ -104,7 +95,7 @@ lemma measure_good_compl {μ : Measure ℝ} [IsProbabilityMeasure μ] {c : NNRea
     simp only [Good, Set.mem_compl_iff, Set.mem_ofPred_eq, not_forall] at hW
     obtain ⟨m, hm⟩ := hW
     refine Set.mem_iUnion.2 ⟨m, fun hle => hm ?_⟩
-    exact opNormLe_mono hle (by positivity) h
+    exact DepthRay.opNormLe_mono hle (by positivity) h
   calc iidLaw μ M n (Good M n C₀)ᶜ ≤ iidLaw μ M n (⋃ m : Fin M, {W | ¬ Stab.OpNormLe
           (fun i j => blk W m i j / Real.sqrt n) (8 * Real.sqrt c)}) := measure_mono hsub
     _ ≤ ∑ m : Fin M, iidLaw μ M n {W | ¬ Stab.OpNormLe (fun i j => blk W m i j / Real.sqrt n)

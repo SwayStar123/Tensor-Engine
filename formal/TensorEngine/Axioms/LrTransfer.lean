@@ -13,15 +13,12 @@ namespace TensorEngine
 #print axioms tanh_crossing_zero_stability_identity_holds
 #print axioms tanh_horizon_noncollapse_identity_holds
 #print axioms tanh_one_step_noncollapse_identity_holds
-#print axioms LearningRateTransfer.executed_adaptive_limit
-#print axioms Programs.GenX.tExec_lipschitzOn_compact
-#print axioms Programs.GenX.tExec_exists_argmin
+#print axioms sp_tanh_min_argmin_rate_identity_holds
+#print axioms sp_tanh_no_uniform_transfer_identity_holds
+#print axioms LearningRateTransfer.executed_random_lr_limit
 #print axioms LearningRateTransfer.SP.gaussian_sp_argmin_selection_contrast
-#print axioms LearningRateTransfer.SP.gaussianMinArgmin_cvp_zero
-#print axioms LearningRateTransfer.SP.gaussianArgmin_not_cvp_zero
 #print axioms LearningRateTransfer.ZeroReadout.gaussian_any_argmin_rate
 #print axioms LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_rate
-#print axioms LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_fourth_root
 #print axioms LearningRateTransfer.Expansion.limitingOutput_indep
 #print axioms LearningRateTransfer.Instance.tanh_two_step_order_one_displacement_of_bounds
 

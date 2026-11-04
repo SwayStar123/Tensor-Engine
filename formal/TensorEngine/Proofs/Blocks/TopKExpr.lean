@@ -167,13 +167,6 @@ lemma plx_normGate_exp (A : Finset (Fin N)) (e : Fin N) : PLx (normGate Real.exp
   refine ⟨Real.exp 1 * (2 * 1), 0, fun u u' => ?_⟩
   simpa using normGate_lip Real.exp Real.exp_pos zero_le_one log_exp_lip A e u u'
 
-lemma PLx.sub {n : ℕ} {f g : (Fin n → ℝ) → ℝ} (hf : PLx f) (hg : PLx g) : PLx (fun v => f v - g v) := by
-  have e : (fun v => f v - g v) = fun v => f v + (-1) * g v := by
-    funext v
-    ring
-  rw [e]
-  exact hf.add (hg.const_mul (-1))
-
 lemma plx_jacN (A : Finset (Fin N)) (e' e : Fin N) : PLx (jacN A e' e) := by
   unfold jacN
   by_cases h : e' ∈ A ∧ e ∈ A

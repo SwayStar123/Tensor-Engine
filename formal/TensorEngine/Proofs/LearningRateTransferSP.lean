@@ -23,8 +23,8 @@ def inputWeights (u : Fin n → ℝ) : Fin n → Fin 2 → ℝ := fun i => ![u i
 def output (A : Fin n → Fin n → ℝ) (u v : Fin n → ℝ) : ℝ :=
   netOut id (rawW A) (inputWeights u) (rawV v) ![1, 0]
 
-/-- One simultaneous step with common LR η in canonical SP coordinates.
-    The raw coordinates have rates η, ηn and ηn², respectively. -/
+/-- One simultaneous SGD step with common LR η on the canonical SP weights `A`, `u`, `v` (`stepOutput_eq`);
+    the executed step receives η, η/n and ηn for `W`, `U` and `V`. -/
 def stepOutput (y η : ℝ) (A : Fin n → Fin n → ℝ) (u v : Fin n → ℝ) : ℝ :=
   let W := rawW A
   let U := inputWeights u

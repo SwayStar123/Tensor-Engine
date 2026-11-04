@@ -18,7 +18,7 @@
    of g is (`pl_comp_lip`). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.PseudoLipschitz
 
 open MeasureTheory ProbabilityTheory Filter
 

@@ -27,7 +27,9 @@ lemma ms_le_const {n : ℕ} (hn : 0 < n) {u : Fin n → ℝ} {c : ℝ}
       intro i _
       have hi := h i
       nlinarith [sq_abs (u i), abs_nonneg (u i)]
-    _ = c ^ 2 * n := by simp; ring
+    _ = c ^ 2 * n := by
+      simp
+      ring
 
 lemma ms_mul_bounded {n : ℕ} (u v : Fin n → ℝ) {c : ℝ}
     (hc : 0 ≤ c) (h : ∀ i, |v i| ≤ c) :
@@ -183,7 +185,9 @@ theorem step_output_lipschitz_sq {act dact dl : ℝ → ℝ} {κ D K V b : ℝ}
           apply mul_le_mul hq
             (hmul.trans (mul_le_mul_of_nonneg_left hv (sq_nonneg κ)))
             (ms_nonneg _) (sq_nonneg D)
-      _ = Q := by dsimp [Q]; ring
+      _ = Q := by
+        dsimp [Q]
+        ring
   have hz : ms z ≤ K ^ 2 * Q :=
     (ms_opT W d hW).trans (mul_le_mul_of_nonneg_left hd (sq_nonneg K))
   have hhd : ms (h η - h ζ) ≤ (η - ζ) ^ 2 * (κ ^ 2 * (K ^ 2 * Q)) := by
@@ -201,7 +205,9 @@ theorem step_output_lipschitz_sq {act dact dl : ℝ → ℝ} {κ D K V b : ℝ}
     calc ms (A η - A ζ) ≤ κ ^ 2 * ms (h η - h ζ) := ms_lip hκ ha _ _
       _ ≤ κ ^ 2 * ((η - ζ) ^ 2 * (κ ^ 2 * (K ^ 2 * Q))) :=
         mul_le_mul_of_nonneg_left hhd (sq_nonneg κ)
-      _ = (η - ζ) ^ 2 * P := by dsimp [P]; ring
+      _ = (η - ζ) ^ 2 * P := by
+        dsimp [P]
+        ring
   have hwd : ms (w η - w ζ) ≤ (η - ζ) ^ 2 * R := by
     have he : w η - w ζ = fun i => (-(η - ζ) * q) * B0 i := by
       funext i
@@ -213,7 +219,9 @@ theorem step_output_lipschitz_sq {act dact dl : ℝ → ℝ} {κ D K V b : ℝ}
     calc (η - ζ) ^ 2 * q ^ 2 * ms B0 ≤ (η - ζ) ^ 2 * D ^ 2 * κ ^ 2 := by
           exact mul_le_mul (mul_le_mul_of_nonneg_left hq (sq_nonneg _)) hB0
             (ms_nonneg _) (mul_nonneg (sq_nonneg _) (sq_nonneg _))
-      _ = (η - ζ) ^ 2 * R := by dsimp [R]; ring
+      _ = (η - ζ) ^ 2 * R := by
+        dsimp [R]
+        ring
   have hw : ms (w ζ) ≤ S := by
     have he : w ζ = v + (fun i => (-ζ * q) * B0 i) := by
       funext i
@@ -225,7 +233,9 @@ theorem step_output_lipschitz_sq {act dact dl : ℝ → ℝ} {κ D K V b : ℝ}
       calc ζ ^ 2 * q ^ 2 * ms B0 ≤ b ^ 2 * D ^ 2 * κ ^ 2 :=
           mul_le_mul (mul_le_mul hzeta hq (sq_nonneg q) (sq_nonneg b)) hB0
             (ms_nonneg _) (mul_nonneg (sq_nonneg _) (sq_nonneg _))
-        _ = b ^ 2 * R := by dsimp [R]; ring
+        _ = b ^ 2 * R := by
+          dsimp [R]
+          ring
     rw [he]
     have hadd := ms_add_le v (fun i => (-ζ * q) * B0 i)
     rw [ms_mul_const, mul_pow, neg_sq] at hadd
@@ -283,7 +293,9 @@ theorem step_output_lipschitz_sq {act dact dl : ℝ → ℝ} {κ D K V b : ℝ}
           ms (fun i => (-(η - ζ) * c η) * d i) + ms (fun i => (-ζ * cd) * d i)) := hsum
       _ ≤ 4 * ((η - ζ) ^ 2 * (K ^ 2 * P) + (η - ζ) ^ 2 * (κ ^ 4 * Q) +
           (η - ζ) ^ 2 * (b ^ 2 * Q * κ ^ 2 * P)) := by linarith
-      _ = (η - ζ) ^ 2 * H := by dsimp [H]; ring
+      _ = (η - ζ) ^ 2 * H := by
+        dsimp [H]
+        ring
   have hBd : ms (B η - B ζ) ≤ κ ^ 2 * ((η - ζ) ^ 2 * H) :=
     (ms_lip hκ ha (g η) (g ζ)).trans (mul_le_mul_of_nonneg_left hg (sq_nonneg κ))
   let s := (∑ i, (w η i - w ζ i) * B η i) / n
@@ -305,7 +317,9 @@ theorem step_output_lipschitz_sq {act dact dl : ℝ → ℝ} {κ D K V b : ℝ}
   rw [sq_abs, hout]
   calc (s + t) ^ 2 ≤ 2 * s ^ 2 + 2 * t ^ 2 := by nlinarith [sq_nonneg (s - t)]
     _ ≤ 2 * ((η - ζ) ^ 2 * R * κ ^ 2) + 2 * (S * (κ ^ 2 * ((η - ζ) ^ 2 * H))) := by linarith
-    _ = modulusSq κ D K V b * (η - ζ) ^ 2 := by dsimp [modulusSq, Q, P, R, S, H]; ring
+    _ = modulusSq κ D K V b * (η - ζ) ^ 2 := by
+      dsimp [modulusSq, Q, P, R, S, H]
+      ring
 
 /-- The modulus depends on initial RMS and operator-norm bounds, not on width. -/
 theorem step_output_lipschitz {act dact dl : ℝ → ℝ} {κ D K V b : ℝ}

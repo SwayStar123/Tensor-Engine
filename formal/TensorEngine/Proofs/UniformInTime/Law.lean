@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.UniformInTime.Tanh
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
+import TensorEngine.Proofs.UniformInTime.Tanh
 
 /-! The executed initialization law and transport from the finite-horizon program to one weight space. -/
 

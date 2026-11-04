@@ -11,6 +11,7 @@ namespace TensorEngine.LearningRateTransfer.SP
 
 open Programs Programs.GenX
 
+/-- Squared loss at target −1 after one SGD step of all three groups from the Gaussian SP init. -/
 def initLoss (n : ℕ) (Ws : Idx 13 n → ℝ) (η : ℝ) : ℝ :=
   loss (-1) η (initA Ws) (initU Ws) (initV Ws)
 
@@ -51,10 +52,6 @@ def gaussianMinArgmin (n : ℕ) (Ws : Idx 13 n → ℝ) : ℝ :=
 
 theorem gaussianArgmin_measurable (n : ℕ) : Measurable (gaussianArgmin n) :=
   measurable_maxArgmin (by norm_num) (continuous_initLoss n)
-
-theorem gaussianArgmin_isArgmin (n : ℕ) (Ws : Idx 13 n → ℝ) :
-    IsArgminOn (initLoss n Ws) 0 2 (gaussianArgmin n Ws) :=
-  maxArgmin_isArgmin (by norm_num) (continuous_initLoss n) Ws
 
 theorem gaussianMinArgmin_measurable (n : ℕ) : Measurable (gaussianMinArgmin n) :=
   measurable_minArgmin (by norm_num) (continuous_initLoss n)
@@ -98,8 +95,7 @@ theorem gaussianArgmin_mass_away_zero :
   change (1 / 100 : ℝ) ≤ |gaussianArgmin n Ws - 0|
   simpa only [sub_zero] using h.trans (le_abs_self _)
 
-/-- Canonical SP with all three groups trained has a measurable compact argmin
-    that does not converge to zero under its Gaussian initialization. -/
+/-- The largest compact minimizer does not converge to zero. -/
 theorem gaussianArgmin_not_cvp_zero :
     ¬ CvP (fun n => matsLaw 13 n) gaussianArgmin 0 := by
   intro h
@@ -107,12 +103,6 @@ theorem gaussianArgmin_not_cvp_zero :
   have hzero : favorableMass / 2 ≤ 0 :=
     le_of_tendsto_of_tendsto tendsto_const_nhds hlim gaussianArgmin_mass_away_zero.2
   exact (not_le_of_gt gaussianArgmin_mass_away_zero.1) hzero
-
-theorem gaussian_sp_measurable_counterexample :
-    (∀ n, Measurable (gaussianArgmin n)) ∧
-      (∀ n Ws, IsArgminOn (initLoss n Ws) 0 2 (gaussianArgmin n Ws)) ∧
-      ¬ CvP (fun n => matsLaw 13 n) gaussianArgmin 0 :=
-  ⟨gaussianArgmin_measurable, gaussianArgmin_isArgmin, gaussianArgmin_not_cvp_zero⟩
 
 /-- With probability tending to one, the smallest optimal rate is at most 1/n. -/
 theorem gaussianMinArgmin_reciprocal_bound :
@@ -145,22 +135,25 @@ theorem gaussianMinArgmin_cvp_zero :
     simpa only [sub_zero, abs_of_nonneg hnonneg] using hbad
   exact hn.trans_le hbad'
 
-/-- The same Gaussian SP network has both a shrinking measurable argmin and a
-    measurable argmin that fails to shrink; argmin selection matters. -/
+/-- On the Gaussian SP loss `initLoss` over `[0, 2]`, `gaussianMinArgmin` / `gaussianArgmin` are the measurable
+    smallest / largest minimizers; the smallest converges to 0 in probability, the largest does not. -/
 theorem gaussian_sp_argmin_selection_contrast :
     (∀ n, Measurable (gaussianMinArgmin n)) ∧
-      (∀ n Ws, IsArgminOn (initLoss n Ws) 0 2 (gaussianMinArgmin n Ws)) ∧
+      (∀ n Ws, IsLeast {η | IsArgminOn (initLoss n Ws) 0 2 η} (gaussianMinArgmin n Ws)) ∧
+      (∀ n, Measurable (gaussianArgmin n)) ∧
+      (∀ n Ws, IsGreatest {η | IsArgminOn (initLoss n Ws) 0 2 η} (gaussianArgmin n Ws)) ∧
       CvP (fun n => matsLaw 13 n) gaussianMinArgmin 0 ∧
       ¬ CvP (fun n => matsLaw 13 n) gaussianArgmin 0 :=
-  ⟨gaussianMinArgmin_measurable, gaussianMinArgmin_isArgmin, gaussianMinArgmin_cvp_zero,
-    gaussianArgmin_not_cvp_zero⟩
+  ⟨gaussianMinArgmin_measurable,
+    fun n Ws => minArgmin_isLeast (by norm_num) (continuous_initLoss n) Ws,
+    gaussianArgmin_measurable,
+    fun n Ws => maxArgmin_isGreatest (by norm_num) (continuous_initLoss n) Ws,
+    gaussianMinArgmin_cvp_zero, gaussianArgmin_not_cvp_zero⟩
 
 end TensorEngine.LearningRateTransfer.SP
 
 #print axioms TensorEngine.LearningRateTransfer.SP.gaussianArgmin_measurable
-#print axioms TensorEngine.LearningRateTransfer.SP.gaussianArgmin_isArgmin
 #print axioms TensorEngine.LearningRateTransfer.SP.gaussianArgmin_ge_of_large_root
-#print axioms TensorEngine.LearningRateTransfer.SP.gaussian_sp_measurable_counterexample
 #print axioms TensorEngine.LearningRateTransfer.SP.gaussianMinArgmin_measurable
 #print axioms TensorEngine.LearningRateTransfer.SP.gaussianMinArgmin_isArgmin
 #print axioms TensorEngine.LearningRateTransfer.SP.gaussianMinArgmin_reciprocal_bound

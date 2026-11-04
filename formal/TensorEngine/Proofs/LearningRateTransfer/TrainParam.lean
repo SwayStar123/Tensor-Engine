@@ -69,7 +69,9 @@ lemma msStab_vF_param (t : ℕ) :
   msStab_congr (msStab_sub (msStab_eg 1) (msStab_smul hrate (msStab_finset_sum univ fun (s : Fin t) _ =>
     msStab_smul (hl.continuousAt.comp (hmom (outIdx T s)))
       (msStab_comp ha (msStab_h2F_param ha hd hB hl T m0 rate hrate mom hmom s)))))
-    fun m u => by rw [vF]; rfl
+    fun m u => by
+      rw [vF]
+      rfl
 
 lemma msStab_d2F_param (t : ℕ) :
     MsStab (fun (m : Fin a → ℝ) (u : Fin k → ℝ) =>
@@ -77,7 +79,10 @@ lemma msStab_d2F_param (t : ℕ) :
   msStab_congr (msStab_smul (hl.continuousAt.comp (hmom (outIdx T t)))
     (msStab_comp_bdd hd hB (msStab_h2F_param ha hd hB hl T m0 rate hrate mom hmom t)
       (msStab_vF_param ha hd hB hl T m0 rate hrate mom hmom t)))
-    fun m u => by rw [d2F]; simp only [Function.comp_apply]; ring
+    fun m u => by
+      rw [d2F]
+      simp only [Function.comp_apply]
+      ring
 
 end Param
 

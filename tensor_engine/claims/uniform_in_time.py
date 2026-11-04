@@ -1,15 +1,17 @@
 """Long training (task 57): the executed μP tanh network's width limit holds for all time, and its features move.
 
-One network: two hidden tanh layers in μP coordinates, a single input, squared loss, SGD at a fixed lr η, Gaussian
-init. Lean proofs under `formal/TensorEngine/Proofs/UniformInTime/`; the fixed-time limit they reduce to is the repo's
-`tExec_out_limit_free` (`Proofs/Programs/Degenerate/FrozenMlpLimit.lean`). Constants are sufficient, not sharp: the
-init event's probability bound is vacuous below n ≈ 2⁶⁴ (order-one) and n ≈ 2¹⁵⁸ (small target)."""
+One network: two hidden tanh layers in μP coordinates, one input, squared loss, Gaussian init, SGD or Adam at a fixed
+lr. Proofs under `formal/TensorEngine/Proofs/UniformInTime/`, reduced to the fixed-time limits `tExec_out_limit_free`
+(SGD) and `adam_out_limit_netLaw` (Adam). Constants are sufficient, not sharp: the init event's bound is vacuous below
+n ≈ 2⁶⁴ (SGD order-one), 2¹⁵⁸ (SGD small target), 2⁷³ (Adam, ε = Y = 1; 2⁹² at ε = 10⁻³); Adam's η₀ ≈ 2⁻⁵³¹³
+at ε = Y = 1, β₁ = 0.9 (`tools/adam_uniform_constants.py`; `docs/research/uniform_in_time.md` §9)."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
 
 AREA = "UniformInTime"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.UniformInTime.Feature",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.UniformInTime.Feature",
+                                  "TensorEngine.Proofs.UniformInTime.Adam.Law")
 LEAN_OPENS = ("MeasureTheory", "Filter", "TensorEngine.Programs", "TensorEngine.Programs.GenX",
               "TensorEngine.UniformInTime.Tanh")
 
@@ -17,6 +19,10 @@ _HORIZON = ("solve.derive's width exponents read at every step count at a fixed 
             "two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the "
             "reading can fail at log n steps (docs/research/uniform_in_time.md §5, unverified); not sde's duration "
             "factors (§6)")
+_HORIZON_ADAM = ("solve.derive's width exponents read at every step count at a fixed lr under Adam, for one instance "
+                 "(the μP two-hidden-layer tanh MLP, one input, squared loss, Adam with bias correction and the μP "
+                 "epsilons) for 0 < η ≤ η₀(ε, β₁, Y) ≈ 2⁻⁵³¹³ at ε = Y = 1, β₁ = 0.9 (no practical lr); "
+                 "not sde's duration factors")
 _NON_LAZY = ("solve.Derivation.lazy, the non_lazy desideratum under SGD, for the first hidden activations after one "
              "SGD step of that instance (order one in width)")
 
@@ -71,7 +77,26 @@ FEATURE_LEARNING = Claim(
     lean_identity=_feature("η * |y| ≤ 1 / 98304"),
 )
 
-CLAIMS = (UNIFORM_IN_TIME, UNIFORM_IN_TIME_ORDER_ONE, FEATURE_LEARNING)
-EXTRA_THEOREMS: tuple[str, ...] = ()
+ADAM_UNIFORM_IN_TIME = Claim(
+    name="adam_uniform_in_time",
+    used_by=_HORIZON_ADAM,
+    statement=("The executed μP Adam MLP (`AdamMlp.run`, tanh, squared loss, iid init `netLawD 2`) with 0 ≤ β₁ < 1, "
+               "0 < β₂ < 1, ε > 0, |y| ≤ Y, Y ≥ 1, 0 < η ≤ η₀(ε, β₁, Y) (`eta0`, β₂-free) converges to its fixed-time "
+               "limit (`adamLimit`) uniformly over all steps, in probability. At ε = Y = 1, β₁ = 0.9: η₀ ≈ "
+               "2⁻⁵³¹³; the init event needs |f₀| ≤ α/4 ≈ 2⁻³⁷, so `event_bad_le` < 1 only for n ≳ 2⁷³."),
+    terms=(),
+    lean_identity="""
+∀ η β₁ β₂ e0 Y y : ℝ, 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 → 1 ≤ Y → |y| ≤ Y → 0 < η →
+  η ≤ UniformInTime.Adam.eta0 e0 β₁ Y →
+  let c := AdamMlp.Cfg.mk Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) η β₁ β₂ e0
+  ∀ δ > 0, Tendsto (fun n => netLawD 2 n {θ | ∃ t, δ ≤
+    |netOut c.act (AdamMlp.run c (AdamMlp.networkState θ) t).W (AdamMlp.run c (AdamMlp.networkState θ) t).U
+        (AdamMlp.run c (AdamMlp.networkState θ) t).v AdamMlp.x0 - UniformInTime.Adam.adamLimit c t|}) atTop (nhds 0)
+""",
+)
+
+CLAIMS = (UNIFORM_IN_TIME, UNIFORM_IN_TIME_ORDER_ONE, FEATURE_LEARNING, ADAM_UNIFORM_IN_TIME)
+EXTRA_THEOREMS: tuple[str, ...] = ("UniformInTime.Adam.deterministic", "UniformInTime.Adam.adam_limit_tail",
+                                   "UniformInTime.Adam.event_bad_le")
 
 __all__ = claim_exports(globals())

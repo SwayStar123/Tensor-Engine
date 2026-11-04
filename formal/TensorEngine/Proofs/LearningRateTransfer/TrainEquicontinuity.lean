@@ -81,14 +81,14 @@ lemma backprop_history (ht : t ≤ T) (i : Fin n) : backprop act dact dl T t n W
   simp_rw [h1, hs.1, delta, tInv_delta2 (s.isLt.le.trans ht) hs]
 
 lemma h1_zero : h1 act dact dl T 0 n Ws η =
-    gaussianColumn Ws ⟨1, by unfold tK bsz; omega⟩ := by
+    gaussianColumn Ws ⟨1, by unfold tK bsz <;> omega⟩ := by
   have h := tG_zero_eq_gaussianColumn act dact dl η T n Ws
   funext i
   simpa only [h1, tState, netH1_apply, Fin.sum_univ_two, Matrix.cons_val_zero,
     Matrix.cons_val_one, Matrix.cons_val_fin_one, mul_one, mul_zero, add_zero] using congrFun h i
 
 lemma readout_zero : readout act dact dl T 0 n Ws η =
-    gaussianColumn Ws ⟨2, by unfold tK bsz; omega⟩ :=
+    gaussianColumn Ws ⟨2, by unfold tK bsz <;> omega⟩ :=
   tG_one_eq_gaussianColumn act dact dl η T n Ws
 
 structure StateRegular (I : Set ℝ) (t : ℕ) : Prop where
@@ -132,10 +132,10 @@ theorem regular_of_envelopes {I : Set ℝ} (hI : IsCompact I) {κ b : ℝ}
       | zero =>
         constructor
         · exact (MsEquicont.constant (fun n Ws => gaussianColumn Ws
-            (⟨1, by unfold tK bsz; omega⟩ : Fin (tK T + 1)))).congr
+            (⟨1, by unfold tK bsz <;> omega⟩ : Fin (tK T + 1)))).congr
             (fun n Ws η _ => (h1_zero act dact dl T n Ws η).symm)
         · exact (MsEquicont.constant (fun n Ws => gaussianColumn Ws
-            (⟨2, by unfold tK bsz; omega⟩ : Fin (tK T + 1)))).congr
+            (⟨2, by unfold tK bsz <;> omega⟩ : Fin (tK T + 1)))).congr
             (fun n Ws η _ => (readout_zero act dact dl T n Ws η).symm)
       | succ s =>
         have hs : s < T := Nat.lt_of_succ_le ht
@@ -153,8 +153,8 @@ theorem regular_of_envelopes {I : Set ℝ} (hI : IsCompact I) {κ b : ℝ}
         have hv := hq.scalar_mul (hr.second.lipschitz hκ ha) (hDB s hs.le) (ha2B s)
         have hvb := (hDB s hs.le).scalar_mul (ha2B s)
         have hV := hr.last.sub (hv.param_mul hvb hb hIb)
-        exact ⟨hU.congr (fun n Ws η _ => by funext i; exact (h1_succ act dact dl T s n Ws η i).symm),
-          hV.congr (fun n Ws η _ => by funext i; exact (readout_succ act dact dl T s n Ws η i).symm)⟩
+        exact ⟨hU.congr (fun n Ws η _ => funext fun i => (h1_succ act dact dl T s n Ws η i).symm),
+          hV.congr (fun n Ws η _ => funext fun i => (readout_succ act dact dl T s n Ws η i).symm)⟩
     have hfirst := hfirstlast.1
     have hlast := hfirstlast.2
     have hact := hfirst.lipschitz hκ ha
@@ -173,10 +173,10 @@ theorem regular_of_envelopes {I : Set ℝ} (hI : IsCompact I) {κ b : ℝ}
       have hsum := MsEquicont.finset_sum univ _ (fun s _ => hterm s)
       have hsumb := UniformMsBound.finset_sum univ _ (fun s _ => htermb s)
       exact (hbase.sub (hsum.param_mul hsumb hb hIb)).congr
-        (fun n Ws η _ => by funext i; exact (h2_history act dact dl T t n Ws η ht i).symm)
+        (fun n Ws η _ => funext fun i => (h2_history act dact dl T t n Ws η ht i).symm)
     have hout : MsEquicont I (fun n Ws η _ => output act dact dl T t n Ws η) := by
       have h := hlast.inner (hsecond.lipschitz hκ ha) (hvUI t ht).toUniformMsBound (ha2B t)
-      exact h.congr (fun n Ws η _ => by funext i; exact (output_eq_avg act dact dl T t n Ws η).symm)
+      exact h.congr (fun n Ws η _ => funext fun _ => (output_eq_avg act dact dl T t n Ws η).symm)
     have hdelta : MsEquicont I (delta act dact dl T t) := by
       have hp := hlast.mul_bounded (hsecond.lipschitz hκ hd) (hvUI t ht)
         (fun _ _ _ _ _ => hdb _)
@@ -184,7 +184,7 @@ theorem regular_of_envelopes {I : Set ℝ} (hI : IsCompact I) {κ b : ℝ}
         (G := fun n Ws η i => dact (h2 act dact dl T t n Ws η i))
         hκ (fun _ _ _ _ _ => hdb _)
       exact ((hout.lipschitz hκ hl).scalar_mul hp (hDB t ht) hpb).congr
-        (fun n Ws η _ => by funext i; exact (delta_eq act dact dl T t n Ws η i).symm)
+        (fun n Ws η _ => funext fun i => (delta_eq act dact dl T t n Ws η i).symm)
     have hback : MsEquicont I (backprop act dact dl T t) := by
       have hbase := hdelta.matrix 0 true
       have hterm (s : Fin t) : MsEquicont I (fun n Ws η i =>
@@ -200,7 +200,7 @@ theorem regular_of_envelopes {I : Set ℝ} (hI : IsCompact I) {κ b : ℝ}
       have hsum := MsEquicont.finset_sum univ _ (fun s _ => hterm s)
       have hsumb := UniformMsBound.finset_sum univ _ (fun s _ => htermb s)
       exact (hbase.sub (hsum.param_mul hsumb hb hIb)).congr
-        (fun n Ws η _ => by funext i; exact (backprop_history act dact dl T t n Ws η ht i).symm)
+        (fun n Ws η _ => funext fun i => (backprop_history act dact dl T t n Ws η ht i).symm)
     exact ⟨hfirst, hlast, hsecond, hout, hdelta, hback⟩
 
 /-- Every finite executed training trajectory has a deterministic mean-square

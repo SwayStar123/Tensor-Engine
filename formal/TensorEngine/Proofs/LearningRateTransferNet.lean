@@ -1,8 +1,8 @@
-/- Finite learning-rate nets for the executed GenX network: one rate constant for every learning rate in |η| ≤ |b|
-   (`executed_rate_of_abs_le`), the net bound, and its continuum extension on an explicit equicontinuity event; at
-   T = 1 the good initialization event (`initialGood`) is such an event (`executed_lipschitz_of_initialGood`). -/
+/- The executed GenX output as a function of the learning rate and its limit moment; finite learning-rate nets: one
+   rate constant for every learning rate in |η| ≤ |b| (`executed_rate_of_abs_le`), the net bound, and its continuum
+   extension on an explicit equicontinuity event; at T = 1 the good initialization event (`initialGood`) is such an
+   event (`executed_lipschitz_of_initialGood`). -/
 import TensorEngine.Proofs.RatesGeneral.Train
-import TensorEngine.Proofs.RatesGeneral.TrainWitness
 import TensorEngine.Proofs.LearningRateTransfer.RateMonotone
 import TensorEngine.Proofs.LearningRateTransfer.TrainBounds
 
@@ -188,28 +188,7 @@ theorem executed_lipschitz_of_initialGood {act dact dl : ℝ → ℝ} {κ b : �
 
 end OneStep
 
-/-- The existing Gaussian linear witness satisfies a common pivot bound on an
-    interval containing its strictly positive optimal learning rate. -/
-theorem linear_interval_pivots (η : ℝ) (hη : η ∈ Icc (1 / 4 : ℝ) (1 / 2 : ℝ)) :
-    TrainingPivots (fun x => x) (fun _ => 1) (fun f => f - 1) 1 (1 / 4) η := by
-  have hη0 : 0 < η := lt_of_lt_of_le (by norm_num) hη.1
-  have h := (netsor_mlp_t_steps_rate_witness_hyps 1 η (by norm_num) hη0.ne').1
-  have hmin : min 1 (min |(1 : ℝ)| |η * 1|) = η := by
-    simp only [abs_one, mul_one, abs_of_pos hη0]
-    have hη1 : η ≤ 1 := by linarith [hη.2]
-    simp only [min_eq_right hη1]
-  rw [hmin] at h
-  intro u hu
-  exact ⟨fun _ => hη.1.trans (h u hu), Or.inr (hη.1.trans (h u hu))⟩
-
-theorem linear_interval_limit (η : ℝ) (hη : η ∈ Icc (1 / 4 : ℝ) (1 / 2 : ℝ)) :
-    limitingOutput (fun x => x) (fun _ => 1) (fun f => f - 1) 1 1 η = 3 * η := by
-  have hη0 : 0 < η := lt_of_lt_of_le (by norm_num) hη.1
-  simpa [limitingOutput] using
-    (netsor_mlp_t_steps_rate_witness_hyps 1 η (by norm_num) hη0.ne').2.2
-
 end TensorEngine.LearningRateTransfer
 
 #print axioms TensorEngine.LearningRateTransfer.executed_finite_net_rate
 #print axioms TensorEngine.LearningRateTransfer.executed_uniform_rate_on_event
-#print axioms TensorEngine.LearningRateTransfer.linear_interval_pivots

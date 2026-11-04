@@ -11,7 +11,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.Expansion
 
 open Programs Programs.GenX Programs.Stab LearningRateTransferOneStep
-open Instance (d d_bounds tanh_lipschitz d_lipschitz)
+open Instance (d d_bounds d_lipschitz abs_d_le)
 
 variable {n : ℕ}
 
@@ -167,7 +167,7 @@ lemma d_diff (x x' : ℝ) : |d x' - d x| ≤ mn (x' - x) := by
 
 lemma tanh_slope {a b : ℝ} (hab : a < b) : ∃ c ∈ Set.Ioo a b, Real.tanh b - Real.tanh a = d c * (b - a) := by
   obtain ⟨c, hc, he⟩ := exists_hasDerivAt_eq_slope Real.tanh d hab
-    Instance.continuous_tanh.continuousOn fun x _ => Instance.hasDerivAt_tanh x
+    continuous_tanh'.continuousOn fun x _ => hasDerivAt_tanh' x
   refine ⟨c, hc, ?_⟩
   rw [he, div_mul_cancel₀ _ (sub_ne_zero.mpr hab.ne')]
 
@@ -192,10 +192,6 @@ lemma tanh_taylor (x x' : ℝ) :
     refine key c ?_ (by linear_combination -he)
     rw [abs_of_neg (sub_neg.mpr hc.2), abs_of_neg (sub_neg.mpr h)]
     linarith [hc.1]
-
-lemma abs_d_le (x : ℝ) : |d x| ≤ 1 := by
-  rw [abs_of_nonneg (d_bounds x).1]
-  exact (d_bounds x).2
 
 lemma ms_mul_le {x m : Fin n → ℝ} (h : ∀ i, |m i| ≤ 1) : ms (fun i => x i * m i) ≤ ms x := by
   simpa using ms_mul_bounded x m zero_le_one h
@@ -291,11 +287,11 @@ lemma ms_a (hδ1 : δ ≤ 1) : ms θ.2.2 ≤ 3 ^ 2 := by
 
 lemma ms_dh_le {θ0 θ : St n} {B : ℝ} (h : ms (fun j => θ.1 j - θ0.1 j) ≤ B) :
     ms (fun j => hOf θ j - hOf θ0 j) ≤ B :=
-  (ms_mono fun _ => sq_le_sq.mpr (tanh_lipschitz _ _)).trans h
+  (ms_mono fun _ => sq_le_sq.mpr (abs_tanh_sub_le _ _)).trans h
 
 lemma ms_dz_le {θ0 θ : St n} {B : ℝ} (h : ms (fun i => wOf θ i - wOf θ0 i) ≤ B) :
     ms (fun i => zOf θ i - zOf θ0 i) ≤ B :=
-  (ms_mono fun _ => sq_le_sq.mpr (tanh_lipschitz _ _)).trans h
+  (ms_mono fun _ => sq_le_sq.mpr (abs_tanh_sub_le _ _)).trans h
 
 include hc in
 lemma ms_dh : ms (fun j => hOf θ j - hOf θ0 j) ≤ δ ^ 2 := ms_dh_le hc.1
@@ -486,10 +482,6 @@ lemma ker_eq (θ0 θ : St n) : kerOf θ0 θ - kerOf θ0 θ0 =
   simp only [kerOf, ip]
   linear_combination (G1b - G1a) / (n : ℝ) + (∑ i, pOf θ0 i * pOf θ i) / n * G3 / n +
     (∑ j, hOf θ0 j * hOf θ0 j) / n * G2 / n + G4 / n
-
-lemma abs_mul_le_mul {a b A B : ℝ} (ha : |a| ≤ A) (hb : |b| ≤ B) : |a * b| ≤ A * B := by
-  rw [abs_mul]
-  exact mul_le_mul ha hb (abs_nonneg _) ((abs_nonneg _).trans ha)
 
 lemma abs_sq_mul_le {a x m : ℝ} (h : |x| ≤ m) : |a ^ 2 * x| ≤ |a ^ 2 * m| := by
   rw [abs_mul, abs_mul, abs_sq]

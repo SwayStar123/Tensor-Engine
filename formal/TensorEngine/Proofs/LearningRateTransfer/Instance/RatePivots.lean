@@ -16,9 +16,8 @@ lemma training_pivot (y η : ℝ) (u : ℕ) :
         (thetaStarG (tMat 1) (tTr 1) (fun _ => 1) (tPhi Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) η 1)
           (tPsi Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) η 1) (tK 1) u)) u u =
       GenX.pg (oneStepParameters y η (u + 1)) 0 u u := by
-  rw [Identification.parameter_row (tMat 1) (tTr 1) (fun _ => 1)
-    (tPhi Real.tanh d (fun f => f - y) η 1) (tPsi Real.tanh d (fun f => f - y) η 1) 0 le_rfl]
-  rfl
+  exact (pg_star_own_chol (tMat 1) (tTr 1) (fun _ => 1) (tPsi Real.tanh d (fun f => f - y) η 1)
+    (Nat.lt_succ_self u) le_rfl).symm
 
 /-- One pivot bound lam > 0 holds for every learning rate in [1/4, 5]: the pivots are 1, √q, √β and the residual
     Cholesky deviation √sigmaSq η, positive and continuous away from zero. -/

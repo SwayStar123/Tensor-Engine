@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Stability.lean. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import TensorEngine.Proofs.Programs.General.X.Base
-import TensorEngine.Proofs.Programs.Stability.Defs
 open MeasureTheory
 
 namespace TensorEngine

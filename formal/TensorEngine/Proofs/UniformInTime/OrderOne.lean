@@ -20,16 +20,6 @@ private lemma normalized_add (v w : Fin n → ℝ) : normalized (v + w) = normal
   ext i
   simp [normalized]
 
-private lemma normalized_smul (s : ℝ) (v : Fin n → ℝ) : normalized (s • v) = s • normalized v := by
-  ext i
-  simp [normalized, mul_left_comm]
-
-private lemma norm₂_smul (s : ℝ) (v : Fin n → ℝ) : norm₂ (s • v) = |s| * norm₂ v := by
-  simp only [norm₂, normalized_smul, norm_smul, Real.norm_eq_abs]
-
-private lemma tanh_monotone : Monotone Real.tanh :=
-  monotone_of_hasDerivAt_nonneg tanh_deriv (fun t => (D_interval t).1)
-
 /-- Tanh's first-order remainder has both a quadratic and a linear envelope. -/
 theorem tanh_remainder (v d : ℝ) :
     |Real.tanh (v + d) - Real.tanh v - D v * d| ≤ d ^ 2 ∧
@@ -81,19 +71,10 @@ theorem tanh_remainder (v d : ℝ) :
         simpa using abs_sub_le (Real.tanh (v + d) - Real.tanh v) 0 (D v * d)
       _ ≤ |d| + |d| := by
         apply add_le_add
-        · simpa using tanh_sub_le (v + d) v
+        · simpa using abs_tanh_sub_le (v + d) v
         · rw [abs_mul]
           exact mul_le_of_le_one_left (abs_nonneg d) (D_bounds v)
       _ = _ := by ring
-
-private lemma empirical_abs_mul_le (v w : Fin n → ℝ) :
-    (∑ i, |v i| * |w i|) / n ≤ norm₂ v * norm₂ w := by
-  have hab (v : Fin n → ℝ) : norm₂ (fun i => |v i|) = norm₂ v := by
-    apply le_antisymm <;> apply norm₂_le_of_sq <;> intro i <;> simp
-  have hh := real_inner_le_norm (normalized (fun i => |v i|)) (normalized (fun i => |w i|))
-  rw [inner_normalized] at hh
-  change (∑ i, |v i| * |w i|) / n ≤ norm₂ (fun i => |v i|) * norm₂ (fun i => |w i|) at hh
-  simpa only [hab] using hh
 
 private lemma empirical_remainder (a₀ d R : Fin n → ℝ) {L τ : ℝ} (hL : 0 ≤ L)
     (hτ : norm₂ (fun i => if L < |a₀ i| then a₀ i else 0) ≤ τ)
@@ -121,7 +102,7 @@ private lemma empirical_remainder (a₀ d R : Fin n → ℝ) {L τ : ℝ} (hL : 
       ring
     _ ≤ L * norm₂ d ^ 2 + 2 * (norm₂ T * norm₂ d) := by
       gcongr
-      exact empirical_abs_mul_le T d
+      simpa only [abs_mul] using l1_le T d
     _ ≤ _ := by
       have := mul_le_mul_of_nonneg_right hτ (norm₂_nonneg d)
       dsimp [T] at *
@@ -154,11 +135,11 @@ private lemma signed_activation_alignment (hn : 0 < n) (θ : State n) {s : ℝ} 
     have halign : 0 ≤ (s * b θ i) * (x (θ + s • G θ) i - x θ i) := by
       rw [hx, x]
       by_cases hi : 0 ≤ s * b θ i
-      · exact mul_nonneg hi (sub_nonneg.mpr (tanh_monotone (by
+      · exact mul_nonneg hi (sub_nonneg.mpr (tanh_strictMono.monotone (by
           nlinarith [mul_nonneg (D_interval (u θ i)).1 hi])))
       · apply mul_nonneg_of_nonpos_of_nonpos (not_le.mp hi).le
         apply sub_nonpos.mpr
-        apply tanh_monotone
+        apply tanh_strictMono.monotone
         nlinarith [mul_nonpos_of_nonneg_of_nonpos (D_interval (u θ i)).1 (not_le.mp hi).le]
     have he : b θ i * (x (θ + s • G θ) i - x θ i) / s =
         ((s * b θ i) * (x (θ + s • G θ) i - x θ i)) / s ^ 2 := by
@@ -239,7 +220,7 @@ private lemma signed_feature_pairing_nonneg (hn : 0 < n) (θ : State n) (s B M k
   have hz : norm₂ (z θ) ≤ norm₂ (h θ) := by
     apply norm₂_le_of_sq
     intro i
-    have hh := tanh_sub_le (h θ i) 0
+    have hh := abs_tanh_sub_le (h θ i) 0
     simp only [Real.tanh_zero, sub_zero] at hh
     simpa only [z, sq_abs] using (sq_le_sq₀ (abs_nonneg _) (abs_nonneg _)).mpr hh
   have hv : norm₂ (h θ) ≤ B * norm₂ (x θ) :=

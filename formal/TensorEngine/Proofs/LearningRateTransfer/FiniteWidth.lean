@@ -106,10 +106,10 @@ theorem tState_locallyLipschitz {act dact dl : ℝ → ℝ} (ha : Lip act) (hd :
   induction t with
   | zero =>
       have h0 (η : ℝ) (i : Fin n) : tRw act dact dl η T Ws i 0 =
-          gaussianColumn Ws ⟨1, by unfold tK bsz; omega⟩ i :=
+          gaussianColumn Ws ⟨1, by unfold tK bsz <;> omega⟩ i :=
         congrFun (tG_zero_eq_gaussianColumn act dact dl η T n Ws) i
       have h1 (η : ℝ) (i : Fin n) : tRw act dact dl η T Ws i 1 =
-          gaussianColumn Ws ⟨2, by unfold tK bsz; omega⟩ i :=
+          gaussianColumn Ws ⟨2, by unfold tK bsz <;> omega⟩ i :=
         congrFun (tG_one_eq_gaussianColumn act dact dl η T n Ws) i
       simp only [tState, h0, h1]
       exact ⟨fun _ _ => LocallyLipschitz.const _, fun _ _ => LocallyLipschitz.const _,
@@ -128,20 +128,7 @@ theorem tExec_lipschitzOn_compact {act dact dl : ℝ → ℝ} (ha : Lip act) (hd
   exact LocallyLipschitzOn.exists_lipschitzOnWith_of_compact isCompact_Icc
     (local_netOut hU hW hv ha ![1, 0]).locallyLipschitzOn
 
-/-- A continuous loss of the training-input output has a compact-interval minimizer at every width and time. -/
-theorem tExec_exists_argmin {act dact dl : ℝ → ℝ} (ha : Lip act) (hd : Lip dact) (hl : Lip dl)
-    (T : ℕ) {n : ℕ} (Ws : Programs.Idx (tK T + 1) n → ℝ) (t : ℕ)
-    {loss : ℝ → ℝ} (hLoss : Continuous loss) {a b : ℝ} (hab : a ≤ b) :
-    ∃ η ∈ Icc a b, ∀ ζ ∈ Icc a b,
-      loss (netOut act (tState act dact dl η T Ws t).2.1
-        (tState act dact dl η T Ws t).1 (tState act dact dl η T Ws t).2.2 ![1, 0]) ≤
-      loss (netOut act (tState act dact dl ζ T Ws t).2.1
-        (tState act dact dl ζ T Ws t).1 (tState act dact dl ζ T Ws t).2.2 ![1, 0]) := by
-  obtain ⟨K, hK⟩ := tExec_lipschitzOn_compact ha hd hl T Ws t a b
-  exact isCompact_Icc.exists_isMinOn (nonempty_Icc.2 hab) (hLoss.comp_continuousOn hK.continuousOn)
-
 end TensorEngine.Programs.GenX
 
 #print axioms TensorEngine.Programs.GenX.tState_locallyLipschitz
 #print axioms TensorEngine.Programs.GenX.tExec_lipschitzOn_compact
-#print axioms TensorEngine.Programs.GenX.tExec_exists_argmin

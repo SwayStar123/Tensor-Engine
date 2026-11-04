@@ -12,6 +12,7 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window
 
+
 /-! ### The midpoint rule -/
 
 /-- Second-order Taylor remainder on `[a, b]` to the right of the base point `a`. -/
@@ -382,10 +383,6 @@ private lemma abs_sq_d_le (x : ℝ) : |d x ^ 2| ≤ 1 := by
   rw [abs_pow]
   exact pow_le_one₀ (abs_nonneg _) (abs_d_le x)
 
-private lemma abs_mul_le' {a b A B : ℝ} (ha : |a| ≤ A) (hb : |b| ≤ B) : |a * b| ≤ A * B := by
-  rw [abs_mul]
-  exact mul_le_mul ha hb (abs_nonneg _) ((abs_nonneg _).trans ha)
-
 private lemma continuous_innerV (b s : ℝ) : Continuous (innerV b s) := by
   unfold innerV
   have := continuous_d
@@ -407,16 +404,16 @@ private lemma abs_innerV'_le {b s : ℝ} (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (hs : |
   have h2b : |2 * b| ≤ 2 := by
     rw [abs_of_nonneg (by linarith)]
     linarith
-  have := abs_mul_le' (abs_mul_le' h2b hs) (abs_sq_d_le u)
+  have := abs_mul_le_mul (abs_mul_le_mul h2b hs) (abs_sq_d_le u)
   unfold innerV'
   linarith
 
 /-- Every integrand the certificate integrates is `Regular` on the parameter region it is evaluated on. -/
 theorem integrand_regular : IntegrandRegular := by
-  refine ⟨⟨continuous_tanh.pow 2, fun u => by simp [Real.tanh_neg], fun u => ?_⟩, fun p => ⟨?_, ?_, ?_⟩, ?_,
+  refine ⟨⟨continuous_tanh'.pow 2, fun u => by simp [Real.tanh_neg], fun u => ?_⟩, fun p => ⟨?_, ?_, ?_⟩, ?_,
     ?_⟩
   · rw [abs_of_nonneg (sq_nonneg _)]
-    linarith [(tanh_sq_bounds u).2]
+    linarith [(Real.tanh_sq_lt_one u).le]
   · exact (continuous_d.comp (continuous_const.mul continuous_id)).pow 2
   · intro z
     simp [mul_neg, d_neg]
@@ -430,25 +427,25 @@ theorem integrand_regular : IntegrandRegular := by
     have hMv := continuous_mixMv continuous_id hv h0
     have hGv := continuous_mixGv continuous_id hv h0
     have hi := abs_innerV'_le hb0 hb1 hs
-    refine ⟨⟨continuous_tanh.mul hM, fun u => ?_, fun u => ?_⟩, ⟨hG, fun u => ?_, fun u => ?_⟩,
+    refine ⟨⟨continuous_tanh'.mul hM, fun u => ?_, fun u => ?_⟩, ⟨hG, fun u => ?_, fun u => ?_⟩,
       ⟨continuous_d.mul hG, fun u => ?_, fun u => ?_⟩,
-      ⟨(continuous_tanh.mul hMv).mul (continuous_innerV' b s), fun u => ?_, fun u => ?_⟩,
+      ⟨(continuous_tanh'.mul hMv).mul (continuous_innerV' b s), fun u => ?_, fun u => ?_⟩,
       ⟨(hGv.mul (continuous_innerV' b s)).neg, fun u => ?_, fun u => ?_⟩,
       ⟨(continuous_d.mul hGv).mul (continuous_innerV' b s), fun u => ?_, fun u => ?_⟩⟩
     · simp [cInt, innerV_neg, mixM_neg, Real.tanh_neg]
-    · exact (abs_mul_le' (abs_tanh_le_one u) (abs_mixM_le _ _)).trans (by norm_num)
+    · exact (abs_mul_le_mul ((Real.abs_tanh_lt_one _).le) (abs_mixM_le _ _)).trans (by norm_num)
     · simp [qInt, innerV_neg, mixG_neg]
     · exact (abs_mixG_le (h0 u) u).trans (by norm_num)
     · simp [dInt, innerV_neg, mixG_neg, d_neg]
-    · exact (abs_mul_le' (abs_d_le u) (abs_mixG_le (h0 u) u)).trans (by norm_num)
+    · exact (abs_mul_le_mul (abs_d_le u) (abs_mixG_le (h0 u) u)).trans (by norm_num)
     · simp [cInt', innerV_neg, innerV'_neg, mixMv_neg, Real.tanh_neg]
-    · exact (abs_mul_le' (abs_mul_le' (abs_tanh_le_one u) (abs_mixMv_le (h0 u) u)) (hi u)).trans (by norm_num)
+    · exact (abs_mul_le_mul (abs_mul_le_mul ((Real.abs_tanh_lt_one _).le) (abs_mixMv_le (h0 u) u)) (hi u)).trans (by norm_num)
     · simp [qInt', innerV_neg, innerV'_neg, mixGv_neg]
     · unfold qInt'
       rw [abs_neg]
-      exact (abs_mul_le' (abs_mixGv_le (h0 u) u) (hi u)).trans (by norm_num)
+      exact (abs_mul_le_mul (abs_mixGv_le (h0 u) u) (hi u)).trans (by norm_num)
     · simp [dInt', innerV_neg, innerV'_neg, mixGv_neg, d_neg]
-    · exact (abs_mul_le' (abs_mul_le' (abs_d_le u) (abs_mixGv_le (h0 u) u)) (hi u)).trans (by norm_num)
+    · exact (abs_mul_le_mul (abs_mul_le_mul (abs_d_le u) (abs_mixGv_le (h0 u) u)) (hi u)).trans (by norm_num)
   · intro s p c dd e hs hc hd0 hd1 he
     have hJ : |s * (c + dd)| ≤ 10 := by
       have : |c + dd| ≤ 2 := by
@@ -456,7 +453,7 @@ theorem integrand_regular : IntegrandRegular := by
           _ ≤ 2 := by
             rw [abs_of_nonneg hd0]
             linarith
-      exact (abs_mul_le' hs this).trans (by norm_num)
+      exact (abs_mul_le_mul hs this).trans (by norm_num)
     have hh : Continuous fun x : ℝ => Real.sqrt p * x := continuous_const.mul continuous_id
     have hμ : Continuous fun x : ℝ => c / p * (Real.sqrt p * x) := continuous_const.mul hh
     have hv : Continuous fun x : ℝ => e + (s * (c + dd)) ^ 2 * d (Real.sqrt p * x) ^ 2 :=
@@ -464,12 +461,12 @@ theorem integrand_regular : IntegrandRegular := by
     have h0 : ∀ x : ℝ, 0 ≤ e + (s * (c + dd)) ^ 2 * d (Real.sqrt p * x) ^ 2 := fun x => by positivity
     refine ⟨?_, fun x => ?_, fun x => ?_⟩
     · exact ((continuous_const.mul (continuous_d.comp hh)).mul (continuous_mixG hμ hv h0)).add
-        ((continuous_const.mul (continuous_tanh.comp hh)).mul (continuous_mixM hμ hv h0))
+        ((continuous_const.mul (continuous_tanh'.comp hh)).mul (continuous_mixM hμ hv h0))
     · simp [outerInt, mul_neg, d_neg, mixG_neg, mixM_neg, Real.tanh_neg]
     · unfold outerInt
-      have h1 := abs_mul_le' (abs_mul_le' hJ (abs_d_le (Real.sqrt p * x)))
+      have h1 := abs_mul_le_mul (abs_mul_le_mul hJ (abs_d_le (Real.sqrt p * x)))
         (abs_mixG_le (h0 x) (c / p * (Real.sqrt p * x)))
-      have h2 := abs_mul_le' (abs_mul_le' hs (abs_tanh_le_one (Real.sqrt p * x)))
+      have h2 := abs_mul_le_mul (abs_mul_le_mul hs ((Real.abs_tanh_lt_one (Real.sqrt p * x)).le))
         (abs_mixM_le (c / p * (Real.sqrt p * x)) (e + (s * (c + dd)) ^ 2 * d (Real.sqrt p * x) ^ 2))
       refine (abs_add_le _ _).trans ?_
       have e1 : (10 : ℝ) * 1 * (3 / 2) = 15 := by norm_num

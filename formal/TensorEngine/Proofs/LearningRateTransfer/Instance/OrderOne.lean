@@ -127,7 +127,7 @@ theorem q_ge_quarter : (1 / 4 : ℝ) ≤ q := by
     integrable_tanh_sq (μ := γ) (h := id) measurable_id
   have hp : Integrable (fun z : ℝ => z * Real.tanh z) γ := by
     apply ((memLp_id_gaussianReal (μ := 0) (v := 1) 2).integrable one_le_two).abs.mono'
-      (continuous_id.mul continuous_tanh).measurable.aestronglyMeasurable
+      (continuous_id.mul continuous_tanh').measurable.aestronglyMeasurable
     filter_upwards [] with z
     change |z * Real.tanh z| ≤ |z|
     simpa only [abs_mul] using
@@ -172,7 +172,7 @@ theorem residual_variance_pos {s : ℝ} (hs : s ≠ 0) : 0 < sigmaSq s := by
   have : Measure.IsOpenPosMeasure γ :=
     (gaussianReal_absolutelyContinuous' 0 (by norm_num : (1 : NNReal) ≠ 0)).isOpenPosMeasure
   have hall := congrFun (MeasureTheory.Measure.eq_of_ae_eq he (continuous_X s)
-    (continuous_const.mul (continuous_tanh.comp continuous_fst))) (0, 1)
+    (continuous_const.mul (continuous_tanh'.comp continuous_fst))) (0, 1)
   have hu : u s (0, 1) = s * Real.sqrt beta := by simp [u, d]
   have htan : Real.tanh (s * Real.sqrt beta) = 0 := by simpa [X, hu] using hall
   have harg : s * Real.sqrt beta = 0 := Real.tanh_injective (htan.trans Real.tanh_zero.symm)
@@ -200,9 +200,8 @@ def Q' (s : ℝ) : ℝ := ∫ w, qSlope s w ∂columnLaw
 def D' (s : ℝ) : ℝ := ∫ w, dSlope s w ∂columnLaw
 
 lemma hasDerivAt_d (x : ℝ) : HasDerivAt d (-2 * Real.tanh x * d x) x := by
-  convert (hasDerivAt_const x (1 : ℝ)).sub ((hasDerivAt_tanh x).pow 2) using 1
-  · rfl
-  · ring
+  convert (hasDerivAt_const x (1 : ℝ)).sub ((hasDerivAt_tanh' x).pow 2) using 1
+  ring
 
 lemma hasDerivAt_u (s : ℝ) (w : ℝ × ℝ) : HasDerivAt (fun t => u t w) (uSlope w) s := by
   convert (((hasDerivAt_id s).mul_const (d w.1)).mul_const (Real.sqrt beta * w.2)).const_add w.1 using 1
@@ -211,7 +210,7 @@ lemma hasDerivAt_u (s : ℝ) (w : ℝ × ℝ) : HasDerivAt (fun t => u t w) (uSl
 
 lemma hasDerivAt_X (s : ℝ) (w : ℝ × ℝ) :
     HasDerivAt (fun t => X t w) (d (u s w) * uSlope w) s :=
-  (hasDerivAt_tanh (u s w)).comp s (hasDerivAt_u s w)
+  (hasDerivAt_tanh' (u s w)).comp s (hasDerivAt_u s w)
 
 lemma column_differentiation {f f' : ℝ → (ℝ × ℝ) → ℝ} {L : ℝ} (hL : 0 ≤ L)
     (hf : ∀ t, Integrable (f t) columnLaw) (hm : ∀ t, AEStronglyMeasurable (f' t) columnLaw)
@@ -226,7 +225,7 @@ lemma column_differentiation {f f' : ℝ → (ℝ × ℝ) → ℝ} {L : ℝ} (hL
       (Eventually.of_forall fun r => by simpa only [Real.norm_eq_abs] using hlip r t w)
   · exact Eventually.of_forall fun w t _ => hd t w
 
-attribute [local fun_prop] continuous_tanh continuous_d continuous_u continuous_X continuous_H
+attribute [local fun_prop] continuous_tanh' continuous_d continuous_u continuous_X continuous_H
 
 /-- Differentiation of the covariance expectation is dominated by the absolute backward Gaussian. -/
 theorem hasDerivAt_C (s : ℝ) : HasDerivAt C (C' s) s := by
@@ -348,26 +347,6 @@ def outerSlope (s : ℝ) (w : ℝ × ℝ) : ℝ :=
 
 /-- The explicit derivative expectation in equation (23). -/
 def F' (s : ℝ) : ℝ := ∫ w, outerSlope s w ∂columnLaw
-
-/-- The explicit derivative expectation agrees with the initial tangent coefficient at zero. -/
-theorem F'_zero : F' 0 = K := by
-  have hσ : sigmaSq 0 = 0 := by
-    simp only [sigmaSq, Q_zero, C_zero]
-    field_simp [q_pos.ne']
-    ring
-  have hY (w : ℝ × ℝ) : Y 0 w = H w.1 := by
-    simp [Y, R, hσ, J, C_zero, q_pos.ne']
-  have hd := (integrable_d_sq (μ := γ) continuous_H.measurable).comp_fst γ
-  have ht := (integrable_tanh_sq (μ := γ) continuous_H.measurable).comp_fst γ
-  simp only [F', outerSlope, J, J', C_zero, D_zero, zero_mul, mul_zero, add_zero, sub_zero, hY]
-  simp only [mul_assoc, ← sq]
-  rw [integral_add (hd.const_mul (q + alpha)) ht, integral_const_mul]
-  rw [integral_fun_fst (μ := γ) (ν := γ) (fun z : ℝ => d (H z) ^ 2),
-    integral_fun_fst (μ := γ) (ν := γ) (fun z : ℝ => Real.tanh (H z) ^ 2)]
-  simp only [probReal_univ, one_smul]
-  change (q + alpha) * beta + chi = K
-  unfold K
-  ring
 
 lemma hasDerivAt_J (s : ℝ) : HasDerivAt J (J' s) s := by
   simpa only [J, J', one_mul, Pi.add_apply, Pi.mul_apply, id_eq] using!
@@ -557,9 +536,9 @@ lemma hasDerivAt_outerValue {s : ℝ} (hs : 0 < sigmaSq s) (w : ℝ × ℝ) :
     HasDerivAt (fun t => outerValue t w) (outerSlope s w) s := by
   have hy := hasDerivAt_Y hs w
   convert (((hasDerivAt_J s).mul_const (d (H w.1))).mul ((hasDerivAt_d _).comp s hy)).add
-    (((hasDerivAt_id s).mul_const (Real.tanh (H w.1))).mul ((hasDerivAt_tanh _).comp s hy)) using 1
+    (((hasDerivAt_id s).mul_const (Real.tanh (H w.1))).mul ((hasDerivAt_tanh' _).comp s hy)) using 1
   · rfl
-  · dsimp [outerSlope]
+  · dsimp [outerSlope, d]
     ring
 
 lemma abs_sub_add_add_le (a b c d : ℝ) : |a - b + c + d| ≤ |a| + |b| + |c| + |d| := by

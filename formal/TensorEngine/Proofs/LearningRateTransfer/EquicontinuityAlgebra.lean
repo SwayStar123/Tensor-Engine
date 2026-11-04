@@ -29,7 +29,9 @@ theorem MsEquicont.of_le_add_on (hF : MsEquicont I F) (hG : MsEquicont I G)
           ms (fun i => G n Ws η i - G n Ws ζ i))) : MsEquicont I H := by
   intro ε hε
   let e := ε / (2 * (|C| + 1))
-  have he : 0 < e := by dsimp [e]; positivity
+  have he : 0 < e := by
+    dsimp [e]
+    positivity
   obtain ⟨δF, hδF, hmodF⟩ := hF e he
   obtain ⟨δG, hδG, hmodG⟩ := hG e he
   refine ⟨min δF δG, lt_min hδF hδG, ?_⟩
@@ -52,7 +54,9 @@ theorem MsEquicont.of_le_add_on (hF : MsEquicont I F) (hG : MsEquicont I G)
           ms (fun i => G n Ws η i - G n Ws ζ i) < 2 * e :=
         by linarith [lt_of_not_ge h1, lt_of_not_ge h2]
       have ht := mul_lt_mul_of_pos_left hs (show 0 < |C| + 1 by positivity)
-      have heq : (|C| + 1) * (2 * e) = ε := by dsimp [e]; field_simp
+      have heq : (|C| + 1) * (2 * e) = ε := by
+        dsimp [e]
+        field_simp
       rw [heq] at ht
       nlinarith
 
@@ -74,7 +78,9 @@ theorem MsEquicont.add (hF : MsEquicont I F) (hG : MsEquicont I G) :
     (fun i => G n Ws η i - G n Ws ζ i)
   have he : (fun i => F n Ws η i + G n Ws η i - (F n Ws ζ i + G n Ws ζ i)) =
       (fun i => F n Ws η i - F n Ws ζ i) + (fun i => G n Ws η i - G n Ws ζ i) := by
-    ext i; simp only [Pi.add_apply]; ring
+    ext i
+    simp only [Pi.add_apply]
+    ring
   rw [he]
   linarith
 

@@ -1,6 +1,6 @@
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Elementary
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Erf
-import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
 
 /-! Straight-line programs over ℝ with parameters, read at several output slots (shared subterms are computed once
 for all outputs), their real values and first and half-second x-derivatives, and interval and interval-jet
@@ -330,8 +330,7 @@ theorem realJet_v (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (x : ℝ) : (rea
 
 lemma hasDerivAt_tanh1 (t : ℝ) :
     HasDerivAt (fun t => 1 - Real.tanh t ^ 2) (2 * -(Real.tanh t * (1 - Real.tanh t ^ 2))) t := by
-  refine (((hasDerivAt_tanh t).pow 2).const_sub 1).congr_deriv ?_
-  simp only [d]
+  refine (((hasDerivAt_tanh' t).pow 2).const_sub 1).congr_deriv ?_
   ring
 
 lemma hasDerivAt_inv1 {t : ℝ} (ht : t ≠ 0) :
@@ -582,7 +581,7 @@ lemma jet_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox box
     refine jetRel_comp ha fun t ht => ?_
     have hT := Ival.mem_tanh ht
     have hT1 := Ival.memAt_sub Ival.mem_one (Ival.mem_sq hT)
-    exact ⟨hT, hT1, Ival.memAt_neg (Ival.mem_mul hT hT1), hasDerivAt_tanh t, hasDerivAt_tanh1 t⟩
+    exact ⟨hT, hT1, Ival.memAt_neg (Ival.mem_mul hT hT1), hasDerivAt_tanh' t, hasDerivAt_tanh1 t⟩
   erf {a A} ha := by
     refine jetRel_comp ha fun t ht => ?_
     have hE1 : (Ival.erfC.mul A.v.sq.neg.exp).Mem (RJ.erf1 t) :=

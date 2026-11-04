@@ -12,15 +12,10 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.Expansion
 
 open Programs Programs.GenX Programs.Stab LearningRateTransferOneStep
-open Instance (tanh_lipschitz)
 
 variable {n : ℕ}
 
 /-! ### Operator-norm bounds -/
-
-lemma opNormLe_mono {A : Fin n → Fin n → ℝ} {K K' : ℝ} (h : OpNormLe A K) (hK : 0 ≤ K) (hKK : K ≤ K') :
-    OpNormLe A K' := fun v =>
-  (h v).trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hK hKK 2) (sum_nonneg fun _ _ => sq_nonneg _))
 
 lemma opNormLe_of_ms {A : Fin n → Fin n → ℝ} {K : ℝ}
     (h : ∀ v, ms (fun i => ∑ j, A i j * v j) ≤ K ^ 2 * ms v) : OpNormLe A K := by
@@ -138,7 +133,7 @@ include hb hα hR in
 lemma bnd_step : Bnd (α + |η| * (R + |y|) * R) (R + |η| * (R + |y|)) (stepOf y η θ) := by
   have hd := abs_delta_le (y := y) (η := η) hb hR
   refine ⟨?_, ?_⟩
-  · refine opNormLe_mono (opNormLe_rank_one hb.1 hα hR zero_le_one (η * (fOf θ - y)) ((ms_p θ).trans hb.2)
+  · refine DepthRay.opNormLe_mono (opNormLe_rank_one hb.1 hα hR zero_le_one (η * (fOf θ - y)) ((ms_p θ).trans hb.2)
       (by simpa using ms_h θ)) (by positivity) ?_
     rw [mul_one]
     linarith [mul_le_mul_of_nonneg_right hd hR]

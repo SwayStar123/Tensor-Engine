@@ -62,10 +62,6 @@ lemma eff_cav (s : ℕ) (γ : Fin n) (W : Idx M n → ℝ) (α β : Fin n) :
 
 /-! ### Operator-norm bounds -/
 
-lemma opNormLe_mono {A : Fin n → Fin n → ℝ} {C C' : ℝ} (h : Stab.OpNormLe A C) (hC : 0 ≤ C) (hCC' : C ≤ C') :
-    Stab.OpNormLe A C' := fun v =>
-  (h v).trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hC hCC' 2) (sum_nonneg fun _ _ => sq_nonneg _))
-
 /-- A bound on every block of the family bounds the effective matrix of every instruction. -/
 lemma opNormLe_eff {W : Idx M n → ℝ} {C : ℝ}
     (h : ∀ m, Stab.OpNormLe (fun i j => blk W m i j / Real.sqrt n) C) (s : ℕ) :

@@ -16,23 +16,12 @@ namespace TensorEngine.LearningRateTransfer.Instance.Window
 lemma d_neg (x : ℝ) : d (-x) = d x := by
   simp only [d, Real.tanh_neg, neg_sq]
 
-lemma abs_d_le (x : ℝ) : |d x| ≤ 1 := by
-  rw [abs_of_nonneg (d_bounds x).1]
-  exact (d_bounds x).2
-
-lemma abs_tanh_le_one (x : ℝ) : |Real.tanh x| ≤ 1 :=
-  (Real.abs_tanh_lt_one x).le
-
 /-- |d′| ≤ 2 for d′ = −2 tanh · d. -/
 lemma abs_d1_le (x : ℝ) : |-2 * Real.tanh x * d x| ≤ 2 := by
   rw [abs_mul, abs_mul, abs_of_nonneg (d_bounds x).1]
-  have := mul_le_mul (abs_tanh_le_one x) (d_bounds x).2 (d_bounds x).1 zero_le_one
+  have := mul_le_mul (Real.abs_tanh_lt_one x).le (d_bounds x).2 (d_bounds x).1 zero_le_one
   norm_num
   linarith
-
-lemma tanh_nonneg {x : ℝ} (hx : 0 ≤ x) : 0 ≤ Real.tanh x := by
-  rw [Real.tanh_eq_sinh_div_cosh]
-  exact div_nonneg (Real.sinh_nonneg_iff.mpr hx) (Real.cosh_pos x).le
 
 /-- |2y| e^{−y²} ≤ 1. -/
 lemma abs_two_mul_exp_le (y : ℝ) : |2 * y| * Real.exp (-y ^ 2) ≤ 1 := by

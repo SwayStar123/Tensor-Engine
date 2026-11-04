@@ -17,7 +17,8 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # configuration (`NormAdam.Cfg`) and ideal program (`NormAdam.Construction`) no longer import the executed network;
 # 198 (Ops.Norm) and 122 (Generated.Norm) with the pre-norm transformer (task 44) and the DepthRay area (task 45), whose
 # networks use the executed RMS norm; 201 and 123 merged with train 5a (its own count was 173: attention-ball query
-# bounds and the normalised-residual lower bound also read the executed norm).
+# bounds and the normalised-residual lower bound also read the executed norm). BlockDepthTwo reads only
+# the norm-free DepthRay modules (`OpNorm`, `SuffixBound`, `Trunc`, `Flip`, `ReluTail`).
 BUDGETS = {"TensorEngine.Rules.Model": 70, "TensorEngine.Rules.Forward": 80, "TensorEngine.Rules.Delta": 90,
            "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
 GENERATED_BUDGET = 130
@@ -201,10 +202,19 @@ def test_checker_rejects_unresolved_printed_name(tmp_path: Path, monkeypatch):
         lean_imports.check(uses)
 
 
-def test_checker_rejects_ambiguous_printed_name(tmp_path: Path, monkeypatch):
+def test_checker_resolves_printed_name_in_innermost_namespace(tmp_path: Path, monkeypatch):
+    # as Lean does: inside `namespace N`, `t` is `N.t` even when a root `t` exists
     uses = _fixture(tmp_path, monkeypatch, {
         "One": "theorem t : True := trivial\n", "Two": "namespace N\ntheorem t : True := trivial\nend N\n",
         "Axioms": "import TensorEngine.One\nimport TensorEngine.Two\nnamespace N\n#print axioms t\nend N\n",
+    }, [_decl("t", "One"), _decl("N.t", "Two")])
+    assert lean_imports.check(uses) == {"TensorEngine.Axioms": (["TensorEngine.One"], [], [])}
+
+
+def test_checker_rejects_ambiguous_root_and_opened_printed_name(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, {
+        "One": "theorem t : True := trivial\n", "Two": "namespace N\ntheorem t : True := trivial\nend N\n",
+        "Axioms": "import TensorEngine.One\nimport TensorEngine.Two\nopen N\n#print axioms t\n",
     }, [_decl("t", "One"), _decl("N.t", "Two")])
     with pytest.raises(ValueError, match="TensorEngine.Axioms.*t.*TensorEngine.One.*TensorEngine.Two"):
         lean_imports.check(uses)

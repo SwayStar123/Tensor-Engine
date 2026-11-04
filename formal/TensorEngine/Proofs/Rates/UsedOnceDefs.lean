@@ -1,5 +1,5 @@
+import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Limits.Defs
-import TensorEngine.Proofs.Programs.Gauss
 
 /-! Definitions of the used-once rate (`uo*`) and the ξ-space of the proof: programs in which each matrix is used
 once (`Limits.gvars`, `Limits.progLaw`), inputs Lipschitz through one linear functional of the earlier G-vars; a

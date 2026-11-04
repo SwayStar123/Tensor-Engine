@@ -77,8 +77,13 @@ theorem minArgmin_isArgmin (x : X) :
   have hflip : Continuous (fun p : X × ℝ => loss p.1 (-p.2)) :=
     hf.comp (continuous_fst.prodMk continuous_snd.neg)
   have hmax := maxArgmin_isArgmin (loss := fun x η => loss x (-η)) (neg_le_neg hab) hflip x
-  refine ⟨⟨by dsimp [minArgmin]; linarith [hmax.1.2],
-    by dsimp [minArgmin]; linarith [hmax.1.1]⟩, ?_⟩
+  have hlo : a ≤ minArgmin loss a b x := by
+    dsimp [minArgmin]
+    linarith [hmax.1.2]
+  have hhi : minArgmin loss a b x ≤ b := by
+    dsimp [minArgmin]
+    linarith [hmax.1.1]
+  refine ⟨⟨hlo, hhi⟩, ?_⟩
   intro η hη
   simpa [minArgmin] using hmax.2 (-η) ⟨by linarith [hη.2], by linarith [hη.1]⟩
 
@@ -94,6 +99,10 @@ theorem minArgmin_le (x : X) {η : ℝ} (hη : IsArgminOn (loss x) a b η) :
   dsimp [minArgmin]
   linarith
 
+theorem minArgmin_isLeast (x : X) :
+    IsLeast {η | IsArgminOn (loss x) a b η} (minArgmin loss a b x) :=
+  ⟨minArgmin_isArgmin hab hf x, fun _ hη => minArgmin_le hab hf x hη⟩
+
 theorem measurable_minArgmin [MeasurableSpace X] [OpensMeasurableSpace X] :
     Measurable (minArgmin loss a b) := by
   exact (measurable_maxArgmin (loss := fun x η => loss x (-η)) (neg_le_neg hab)
@@ -106,4 +115,5 @@ end TensorEngine.LearningRateTransfer
 #print axioms TensorEngine.LearningRateTransfer.maxArgmin_isArgmin
 #print axioms TensorEngine.LearningRateTransfer.measurable_maxArgmin
 #print axioms TensorEngine.LearningRateTransfer.minArgmin_isArgmin
+#print axioms TensorEngine.LearningRateTransfer.minArgmin_isLeast
 #print axioms TensorEngine.LearningRateTransfer.measurable_minArgmin

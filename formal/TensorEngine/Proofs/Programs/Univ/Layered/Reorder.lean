@@ -4,7 +4,6 @@
    up to the permutation (`integral_sort`), without Cholesky bookkeeping: the two test averages are equal at every width.
    `univConclusion_of_sorted` transfers any conclusion about sorted programs, under any entry law, to all layered programs. -/
 import TensorEngine.Proofs.Blocks.PL
-import TensorEngine.Proofs.NetLaw.Sym
 import TensorEngine.Proofs.Programs.Degenerate.Special
 import TensorEngine.Proofs.Programs.Univ.Layered.Defs
 

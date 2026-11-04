@@ -10,13 +10,14 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window
 
-attribute [local fun_prop] continuous_tanh continuous_d
+
+attribute [local fun_prop] continuous_tanh' continuous_d
 
 /-- d″ = (−2 tanh · d)′. -/
 private def d2 (x : ℝ) : ℝ := 4 * Real.tanh x ^ 2 * d x - 2 * d x ^ 2
 
 private lemma hasDerivAt_d1 (x : ℝ) : HasDerivAt (fun y => -2 * Real.tanh y * d y) (d2 x) x := by
-  convert ((hasDerivAt_tanh x).const_mul (-2)).mul (hasDerivAt_d x) using 1
+  convert ((hasDerivAt_tanh' x).const_mul (-2)).mul (hasDerivAt_d x) using 1
   unfold d2 d
   ring
 
@@ -26,24 +27,21 @@ private lemma d_pos (x : ℝ) : 0 < d x := by
   nlinarith [sq_abs (Real.tanh x), abs_nonneg (Real.tanh x)]
 
 private lemma abs_d2_le (x : ℝ) : |d2 x| ≤ 6 := by
-  have ht := tanh_sq_bounds x
+  have ht := sq_nonneg (Real.tanh x)
+  have ht1 := (Real.tanh_sq_lt_one x).le
   have hd := d_bounds x
   unfold d2
   rw [abs_le]
-  constructor <;> nlinarith [mul_nonneg ht.1 hd.1, mul_nonneg hd.1 hd.1]
-
-private lemma tanh_mono {x y : ℝ} (h : x ≤ y) : Real.tanh x ≤ Real.tanh y :=
-  monotone_of_deriv_nonneg (fun x => (hasDerivAt_tanh x).differentiableAt)
-    (fun x => (hasDerivAt_tanh x).deriv ▸ (d_bounds x).1) h
+  constructor <;> nlinarith [mul_nonneg ht hd.1, mul_nonneg hd.1 hd.1, mul_le_mul ht1 hd.2 hd.1 zero_le_one]
 
 /-- d decreases in |x|. -/
 private lemma d_anti {x y : ℝ} (h : |x| ≤ |y|) : d y ≤ d x := by
   have habs (z : ℝ) : Real.tanh z ^ 2 = Real.tanh |z| ^ 2 := by
     rcases abs_cases z with ⟨hz, _⟩ | ⟨hz, _⟩ <;> simp [hz, Real.tanh_neg]
-  have h0 : 0 ≤ Real.tanh |x| := Real.tanh_zero ▸ tanh_mono (abs_nonneg x)
+  have h0 : 0 ≤ Real.tanh |x| := Real.tanh_zero ▸ tanh_strictMono.monotone (abs_nonneg x)
   unfold d
   rw [habs x, habs y]
-  nlinarith [tanh_mono h]
+  nlinarith [tanh_strictMono.monotone h]
 
 private lemma integrable_poly {f : ℝ → ℝ} (hf : Continuous f) {C : ℝ}
     (hb : ∀ x, |f x| ≤ C * (1 + |x|) ^ 2) : Integrable f γ :=
@@ -133,7 +131,7 @@ private lemma first_moment_nonpos {μ s : ℝ} (hμ : 0 ≤ μ) (hs : 0 ≤ s) :
         rw [abs_of_nonneg (by linarith : 0 ≤ μ + -s * z), abs_le]
         constructor <;> linarith)
       exact mul_nonpos_of_nonpos_of_nonneg hz (by linarith)
-  simp only [mul_sub] at hp
+  simp_rw [mul_sub (_ : ℝ) (d _) (d _)] at hp
   rw [integral_sub (integrable_zd μ s) (integrable_zd μ (-s))] at hp
   linarith
 
@@ -146,7 +144,7 @@ private lemma curvature {μ s : ℝ} (hμ : 0 ≤ μ) (hs : 0 ≤ s) :
     refine integral_mono (((integrable_zd μ s).const_mul _).sub ((integrable_zzd μ s).const_mul _))
       (integrable_d1z μ s) fun z => ?_
     have hl : z * (Real.tanh (μ + s * z) - Real.tanh μ) ≤ s * z ^ 2 := by
-      have h := tanh_lipschitz (μ + s * z) μ
+      have h := abs_tanh_sub_le (μ + s * z) μ
       rw [show μ + s * z - μ = s * z by ring, abs_mul, abs_of_nonneg hs] at h
       calc z * (Real.tanh (μ + s * z) - Real.tanh μ) ≤ |z| * |Real.tanh (μ + s * z) - Real.tanh μ| := by
             rw [← abs_mul]
@@ -159,7 +157,7 @@ private lemma curvature {μ s : ℝ} (hμ : 0 ≤ μ) (hs : 0 ≤ s) :
   rw [integral_sub ((integrable_zd μ s).const_mul _) ((integrable_zzd μ s).const_mul _), integral_const_mul,
     integral_const_mul, stein_zd] at hp
   have h1 := first_moment_nonpos hμ hs
-  have ht := tanh_nonneg hμ
+  have ht := tanh_nonneg' hμ
   nlinarith [mul_nonneg ht (neg_nonneg.mpr h1)]
 
 /-- Differentiation in μ of E f(μ + sZ) for a bounded f with bounded continuous derivative. -/
@@ -226,7 +224,7 @@ theorem smoothing_facts : SmoothingFacts := by
     rw [stein_d] at h
     exact nonpos_of_mul_nonpos_right h hs
   have hm (μ : ℝ) : HasDerivAt (fun μ => mS μ v) (kS μ v) μ :=
-    hasDerivAt_smooth hasDerivAt_tanh continuous_d abs_tanh_le_one abs_d_le _ μ
+    hasDerivAt_smooth hasDerivAt_tanh' continuous_d (fun x => (Real.abs_tanh_lt_one _).le) abs_d_le _ μ
   have hk (μ : ℝ) : HasDerivAt (fun μ => kS μ v) (kMu μ v) μ :=
     hasDerivAt_smooth hasDerivAt_d (by fun_prop) (fun x => (abs_d_le x).trans (by norm_num)) abs_d1_le _ μ
   have hkm (μ : ℝ) : HasDerivAt (fun μ => kMu μ v) (∫ z, d2 (μ + Real.sqrt v * z) ∂γ) μ :=
