@@ -7,7 +7,9 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
 import pytest
+from scipy import stats
 import torch
 
 from experiments.models.deepseek import DeepSeekV41, Dims, MoE, STREAMS
@@ -165,10 +167,10 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
     assert seen["arm"] == "engine"
 
 
-def _run_coord(tmp_path, widths, steps, **patches):
-    """coord.main on llama (1 seed, CPU) with ``patches`` on coord; (exit code, JSON)."""
+def _run_coord(tmp_path, widths, steps, seeds=1, **patches):
+    """coord.main on llama (CPU) with ``patches`` on coord; (exit code, JSON)."""
     out = tmp_path / "coord.json"
-    args = ["--arch", "llama", "--widths", widths, "--seeds", "1", "--steps", str(steps), "--out", str(out),
+    args = ["--arch", "llama", "--widths", widths, "--seeds", str(seeds), "--steps", str(steps), "--out", str(out),
             "--device", "cpu"]
     with pytest.MonkeyPatch.context() as patch:
         for name, value in patches.items():
@@ -184,7 +186,7 @@ def _unmeasurable(cfg, **options):
 
 @pytest.fixture(scope="module")
 def coord_run(tmp_path_factory):
-    return _run_coord(tmp_path_factory.mktemp("coord"), "128,256,512", 2, engine_conformance=_unmeasurable)
+    return _run_coord(tmp_path_factory.mktemp("coord"), "128,256,512", 2, 3, engine_conformance=_unmeasurable)
 
 
 def _row(result, arm, quantity, tensor):
@@ -203,11 +205,14 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
     for row in result["criteria"]:
         assert math.isfinite(row["measured"])
         if row["arm"] == "sp" and (row["quantity"], row["tensor"]) in unsound:    # see the next test
-            assert row["undetermined"] and row["predicted"] is None and row["passed"] is False
+            assert row["undetermined"] and row["predicted"] is None and row["passed"] is False and row["reported"]
             continue
-        assert row["undetermined"] is None and math.isfinite(row["predicted"])
+        assert row["undetermined"] is None and math.isfinite(row["predicted"]) and row["reported"] is False
         found = derivations[row["arm"]].crossovers_along("width").get((row["quantity"], row["tensor"]), ())
         assert row["one_sided"] is bool(found) and row["crossovers"] == [str(c) for c in found]
+        assert len(row["low_side"]) == len({(c.power, c.leading - c.dropped) for c in found})
+        if row["arm"] != "sp":      # the engine and μP arms pass, the low side included
+            assert row["passed"] is True, row
     for arm in ("engine", "mup"):    # the logits' init scale and one-step change derived for the μP family
         assert _row(result, arm, "forward", "out.weight")["predicted"] == pytest.approx(-0.5)
         assert _derivation(arm)[1].delta["out.weight"] == Mono()
@@ -215,8 +220,27 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
     assert result["issues"]["sp"] and not result["issues"]["engine"]
     assert result["conformance_failures"] == []
     assert result["conformance_unmeasurable"] == "ValueError: delta keymask: non-finite or negative RMS"
-    assert result["passed"] is all(row["passed"] for row in result["criteria"])
+    assert result["passed"] is all(row["passed"] or row["reported"] for row in result["criteria"])
     assert code == int(not result["passed"])
+
+
+def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_with_width(tmp_path):
+    """The low side can fire on a measured run: the engine arm with its lr shrinking like 1/width (Adam's update with
+    it) keeps every change row under the upper check, and fails the low side on each (its law's a is not positive)."""
+    build = arms.build
+
+    def vanishing(cfg, **options):
+        model, groups, info = build(cfg, **options)
+        for group in groups:
+            group["lr"] *= cfg.mup_base_width / cfg.width
+        return model, groups, info
+
+    code, result = _run_coord(tmp_path, "128,256,512", 2, 3, ARMS=("engine",), build=vanishing,
+                              engine_conformance=lambda cfg, **options: {})
+    changes = [row for row in result["criteria"] if row["quantity"] == "delta"]
+    assert changes and all(row["upper"] and row["low_side"] for row in changes)
+    assert all(not fit["passed"] for row in changes for fit in row["low_side"])
+    assert result["passed"] is False and code == 1
 
 
 def test_coord_fails_an_undetermined_prediction(tmp_path):
@@ -239,11 +263,18 @@ def _derivation(arm):
     return predicted(coord._config(_coord_args(log2_lr=-10), "llama", arm, 128, 1, [128, 256, 512]))
 
 
+KEYS = [(quantity, name) for quantity in ("forward", "delta") for name in ("blocks.stream", "out.weight")]
+
+
+def _judged(arm, derivation, widths, rms):
+    """{(quantity, tensor): row} of coord.criteria, judged (``rms``: width -> key -> RMS per seed)."""
+    return {(row["quantity"], row["tensor"]): row
+            for row in coord.judge(coord.criteria(arm, derivation, list(widths), rms))}
+
+
 def _criteria(arm, derivation, widths=(128, 256, 512)):
-    """coord.criteria on llama's gated quantities, every RMS growing like the width."""
-    keys = [(quantity, name) for quantity in ("forward", "delta") for name in ("blocks.stream", "out.weight")]
-    rms = {width: {key: float(width) for key in keys} for width in widths}
-    return {(row["quantity"], row["tensor"]): row for row in coord.criteria(arm, derivation, list(widths), rms)}
+    """coord.criteria on llama's gated quantities, every RMS growing like the width (two equal seeds)."""
+    return _judged(arm, derivation, widths, {width: {key: [float(width)] * 2 for key in KEYS} for width in widths})
 
 
 def test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermined():
@@ -257,7 +288,7 @@ def test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermine
         ("forward", "blocks.stream"), ("delta", "blocks.stream"), ("delta", "out.weight")}
     for key, violations in unsound.items():
         if key in rows:
-            assert rows[key]["predicted"] is None and rows[key]["passed"] is False
+            assert rows[key]["predicted"] is None and rows[key]["passed"] is False and rows[key]["reported"] is True
             assert rows[key]["measured"] == pytest.approx(1.0)
             assert rows[key]["violations"] == [{"tensor": v.tensor, "quantity": v.quantity, "issue": v.issue}
                                                for v in violations]
@@ -267,6 +298,22 @@ def test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermine
             assert rows[key]["undetermined"].count(violations[0].issue) == 1
     assert any(v.issue.startswith("violated: branches of") for v in unsound["forward", "blocks.stream"])
     assert rows["forward", "out.weight"]["undetermined"] is None
+
+
+def test_coord_reports_only_the_baselines_rows_resting_on_violated_requirements():
+    """SP (`UNSOUND_REPORTED`) is outside the theory's domain: its rows resting on violated requirements are reported,
+    not failed. The same violations on the μP arm, and an SP row undetermined for another reason, are not."""
+    sp = _derivation("sp")[1]
+    mup = _derivation("mup")[1]
+    mup.unsound = sp.unsound
+    key = ("delta", "out.weight")
+    assert _criteria("sp", sp)[key]["reported"] is True and coord.UNSOUND_REPORTED == ("sp",)
+    row = _criteria("mup", mup)[key]
+    assert row["undetermined"] and row["reported"] is False and row["passed"] is False
+    del sp.delta[key[1]]
+    sp.unsound = {k: v for k, v in sp.unsound.items() if k != key}
+    row = _criteria("sp", sp)[key]
+    assert row["undetermined"] == "the derivation's delta exponent is None" and row["reported"] is False
 
 
 def test_coord_compares_a_quantity_whose_violations_hold_along_width():
@@ -279,17 +326,17 @@ def test_coord_compares_a_quantity_whose_violations_hold_along_width():
 
 
 def _slope_criteria(arm, derivation, key, slope, widths=(128, 256, 512)):
-    """The row of ``key`` when every RMS grows like width^slope."""
-    keys = [(quantity, name) for quantity in ("forward", "delta") for name in ("blocks.stream", "out.weight")]
-    rms = {width: {k: float(width) ** (slope if k == key else 1.0) for k in keys} for width in widths}
-    return {(row["quantity"], row["tensor"]): row for row in coord.criteria(arm, derivation, list(widths), rms)}[key]
+    """The row of ``key`` when every RMS grows like width^slope (two equal seeds)."""
+    rms = {width: {k: [float(width) ** (slope if k == key else 1.0)] * 2 for k in KEYS} for width in widths}
+    return _judged(arm, derivation, widths, rms)[key]
 
 
 def test_coord_compares_a_row_resting_on_crossovers_one_sided():
     """The logits' change rests on Adam's sign law (its uses per step: the run's batch x sequence length, traced) and
     the head's propagation split (its fan-out: the vocabulary), identity claims whose dropped terms only lower the
-    local slope: it passes up to SLOPE_TOLERANCE above the derived exponent, however far below. Each crossover's own
-    minimum width is reported, not gated."""
+    local slope: it passes up to SLOPE_TOLERANCE above the derived exponent; below, only as far as the law the
+    crossovers declare (RMS^2 = a + b n^-1) keeps a leading term (here: exact data, so its sign decides). Each
+    crossover's own minimum width is reported, not gated."""
     cfg = coord._config(_coord_args(log2_lr=-10), "llama", "mup", 128, 1, [128, 256, 512])
     derivation = predicted(cfg)[1]
     key = ("delta", "out.weight")
@@ -299,10 +346,12 @@ def test_coord_compares_a_row_resting_on_crossovers_one_sided():
     assert all(c.kind == "identity" and c.crossover is not None for c in found)
     assert _slope_criteria("mup", derivation, key, 1.0)["predicted"] == pytest.approx(0.0) and coord.SLOPE_TOLERANCE == 0.15
     tolerance = coord.SLOPE_TOLERANCE
-    for slope, passes in ((0.14, True), (0.16, False), (-1.15, True)):
+    for slope, upper, low in ((0.14, True, True), (0.16, False, True), (-1.15, True, False)):
         row = _slope_criteria("mup", derivation, key, slope)
         assert row["measured"] == pytest.approx(slope) and row["undetermined"] is None
-        assert row["one_sided"] is True and row["passed"] is passes
+        assert row["one_sided"] is True and row["upper"] is upper and row["passed"] is (upper and low)
+        (fit,) = row["low_side"]
+        assert fit["law"] == "RMS^2 = a n^0 + b n^-1" and fit["passed"] is low and (fit["a"] > 0) is low
         assert row["crossovers"] == [str(c) for c in found]
         assert row["local_min_widths"] == [c.min_ratio(tolerance) * 128 for c in found]
 
@@ -315,6 +364,51 @@ def test_coord_keeps_the_two_sided_check_for_a_row_without_crossovers():
     for slope, passes in ((-0.64, True), (-0.66, False), (-0.36, True), (-0.34, False)):
         row = _slope_criteria("mup", derivation, key, slope)
         assert row["one_sided"] is False and row["crossovers"] == [] and row["passed"] is passes
+
+
+LAW_WIDTHS = (128, 256, 512, 1024)
+
+
+def _law_row(derivation, key, mean_square, seeds, rng, noise):
+    """The judged row of ``key`` measured with RMS^2 = mean_square(n / 128) plus N(0, noise^2) per seed and width;
+    every other row at RMS 1."""
+    rms = {width: {k: [math.sqrt(mean_square(width / LAW_WIDTHS[0]) + noise * rng.standard_normal()) if k == key
+                       else 1.0 for _ in range(seeds)] for k in KEYS} for width in LAW_WIDTHS}
+    return _judged("mup", derivation, LAW_WIDTHS, rms)[key]
+
+
+def test_coord_low_side_requires_the_crossover_laws_leading_term():
+    """Below a one-sided row's derived exponent, the law its crossovers declare (the logits' change: RMS^2 = a + b/n)
+    must keep a leading term significantly positive over the seeds: a change measured as that law, far below the
+    derived 0, passes; one vanishing with width (RMS^2 ~ 1/n^2) passes the upper check and fails the low side; a
+    single seed gives no standard error, so the row is undetermined. The level is this model's share of ERROR_RATE
+    over its low-side fits (here two: the stream's and the logits' change)."""
+    derivation = _derivation("mup")[1]
+    key = ("delta", "out.weight")
+    rng = np.random.default_rng(0)
+    kept = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, 3, rng, 0.002)
+    vanishing = _law_row(derivation, key, lambda r: 0.2 / r ** 2, 3, rng, 0.002)
+    assert kept["passed"] is True and kept["measured"] < -coord.SLOPE_TOLERANCE
+    (fit,) = kept["low_side"]
+    assert fit["level"] == coord.ERROR_RATE / (len(coord.ARCHS) * 2) and fit["df"] == 2
+    assert fit["threshold"] == pytest.approx(stats.t.isf(fit["level"], 2)) and fit["t"] >= fit["threshold"]
+    assert vanishing["upper"] is True and vanishing["passed"] is False and vanishing["low_side"][0]["a"] < 0
+    one = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, 1, rng, 0.0)
+    assert one["passed"] is False and one["low_side"] == [] and "one seed gives a no standard error" in one["undetermined"]
+
+
+def test_coord_low_side_passes_a_law_without_its_leading_term_at_its_level():
+    """Calibrated at its null (a = 0: RMS^2 = 0.2/n plus Gaussian seed noise, 3 seeds, the registered widths): the
+    low side passes at the level `judge` gives one fit, within four binomial standard errors of it."""
+    rng = np.random.default_rng(1)
+    ratios = [width / LAW_WIDTHS[0] for width in LAW_WIDTHS]
+    draws, passes = 20000, 0
+    for _ in range(draws):
+        seeds = [[math.sqrt(0.2 / r + 0.003 * rng.standard_normal()) for r in ratios] for _ in range(3)]
+        (row,) = coord.judge([{"upper": True, "low_side": [coord.low_side(0.0, 2, 0.5, ratios, seeds)]}])
+        passes += row["passed"]
+    level = coord.ERROR_RATE / len(coord.ARCHS)
+    assert abs(passes / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws)
 
 
 @pytest.mark.parametrize("kind", ["bound", "alternatives", "lower"])
@@ -336,7 +430,7 @@ def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_min
     key = ("delta", "out.weight")
     first, *rest = derivation.crossovers[key]
     derivation.crossovers[key] = (replace(first, crossover=None), *rest)
-    row = _slope_criteria("mup", derivation, key, -1.0)
+    row = _slope_criteria("mup", derivation, key, -0.1)
     assert row["undetermined"] is None and row["one_sided"] is True and row["passed"] is True
     assert row["local_min_widths"][0] is None
 
@@ -391,7 +485,8 @@ def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
     criteria = coord.criteria
 
     def without_engine_delta(arm, derivation, widths, rms):    # every row it keeps passes
-        return [{**row, "passed": True} for row in criteria(arm, derivation, widths, rms)
+        return [{**row, "undetermined": None, "reported": False, "upper": True, "low_side": []}
+                for row in criteria(arm, derivation, widths, rms)
                 if (arm, row["quantity"]) != ("engine", "delta")]
 
     code, result = _run_coord(tmp_path, "128,256", 1, criteria=without_engine_delta,
@@ -419,10 +514,10 @@ def test_coord_criteria_fail_a_slope_off_the_derived_exponent():
     cfg = coord._config(_coord_args(), "llama", "engine", 128, 1, [128, 256, 512])
     traced, derivation = predicted(cfg)
     widths = [128, 256, 512]
-    off = {width: {("forward", "out.weight"): float(width)} for width in widths}         # slope +1, derived -1/2
-    on = {width: {("forward", "out.weight"): width ** -0.5} for width in widths}
-    (failed,) = coord.criteria("engine", derivation, widths, off)
-    (passed,) = coord.criteria("engine", derivation, widths, on)
+    off = {width: {("forward", "out.weight"): [float(width)]} for width in widths}         # slope +1, derived -1/2
+    on = {width: {("forward", "out.weight"): [width ** -0.5]} for width in widths}
+    (failed,) = coord.judge(coord.criteria("engine", derivation, widths, off))
+    (passed,) = coord.judge(coord.criteria("engine", derivation, widths, on))
     assert failed["predicted"] == pytest.approx(-0.5) and failed["measured"] == pytest.approx(1.0)
     assert failed["passed"] is False and failed["undetermined"] is None
     assert passed["measured"] == pytest.approx(-0.5) and passed["passed"] is True
