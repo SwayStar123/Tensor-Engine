@@ -251,14 +251,34 @@ def _resampled():
     return g, {"in": 16, "width": 32, "out": 8}
 
 
+def _position_changed(change):
+    """A matrix on the positions of a block pool of linear maps (T // r of them), a concat along the positions of two
+    (2 T), or, after the pool, a layer recording no layout (its count is not the sequence's)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    if change == "concat":
+        joined = g.concat([g.linear(x, d, "W_a"), g.linear(x, d, "W_b")], (d,), "joined", along="positions")
+    else:
+        joined = g.pool(g.linear(x, d, "W_v"), g.linear(x, d, "W_z", zero_init=True), g.dim("block"), "pooled")
+        if change == "unrecorded":
+            joined = g.shortconv(joined, g.dim("taps"), "conv")
+    g.loss(g.linear(joined, g.dim("out"), "W_out"))
+    return g, {"d": 16, "out": 8, "block": 2, "taps": 2}
+
+
 @pytest.mark.parametrize("build, entries, uncounted", [
     (_pairwise_mix, {_BATCH * _SEQ, _BATCH * _SEQ ** 2}, set()),
     (lambda: _pooled(False), {_BATCH * _SEQ, _BATCH}, set()),
     (lambda: _pooled(True), {_BATCH * _SEQ, _BATCH}, set()),
     (_growing, {_BATCH * _SEQ}, set()),
     (_resampled, {_BATCH * _SEQ, _BATCH * 30, _BATCH}, set()),
-    (lambda: _pairwise_mix(_SEQ), {_BATCH * _SEQ}, {"W_mix"})],
-    ids=["pairwise", "pooled", "pooled_keepdim", "growing", "resampled", "keyed"])
+    (lambda: _pairwise_mix(_SEQ), {_BATCH * _SEQ}, {"W_mix"}),
+    (lambda: _position_changed("pool"), {_BATCH * _SEQ, _BATCH * _SEQ // 2}, set()),
+    (lambda: _position_changed("concat"), {_BATCH * _SEQ, _BATCH * _SEQ * 2}, set()),
+    (lambda: _position_changed("unrecorded"), {_BATCH * _SEQ}, {"W_out"})],
+    ids=["pairwise", "pooled", "pooled_keepdim", "growing", "resampled", "keyed", "block_pool", "positions_concat",
+         "after_pool_unrecorded"])
 def test_measured_use_counts_are_the_executed_ones(build, entries, uncounted):
     """Each matrix use's declared terms per step (`validate.at_measurement`) are the entries its input has per feature
     slot when `GraphModel` runs the base shape, times its further uses: a pairwise input runs over batch x queries x

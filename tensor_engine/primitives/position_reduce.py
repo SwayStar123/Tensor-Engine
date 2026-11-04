@@ -37,6 +37,9 @@ class PositionReduce(Primitive):
 
     sums = Sums.DECLARED
 
+    def changes_positions(self, op):
+        return True
+
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient
 

@@ -330,6 +330,12 @@ class Primitive:
                 return layouts[0]
         return None
 
+    def changes_positions(self, op: Op) -> bool:
+        """Whether the output may have another number of positions than the input (a pool, a positions concat, a
+        reduction, a spatial regrid, a regrouping that moves a position axis): a tensor downstream that records no
+        layout has no executed count then (`validate._lead_entries`). Default False."""
+        return False
+
     def position_wise(self, op: Op) -> int | None:
         """With the output at one position (one use) a deterministic function of the inputs at that same position, the
         parameter and that position's row of a fixed table: the table's distinct rows (1: no table). None: it reads

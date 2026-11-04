@@ -289,9 +289,11 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     lead (non-feature) axes, each its stored integer extent (`_stored_lead`) or else "batch" ``batch``, the sequence
     (`Graph.seq`) ``seq``, a dim its base size, an exact extent itself. None where an axis has no count at the base,
     or for pairwise scores whose keys have their own count expression."""
-    from .graph import Dim
+    from .graph import Dim, Graph, count_value
     from .primitives.base import pairwise_contractions
     if x.physical_layout is None:       # GraphModel's documented default (`torch_model`, `lipschitz.layout_of`)
+        if any(of(op).changes_positions(op) for op in Graph._upstream_ops((x,))):
+            return None                 # an unrecorded layout after a position change: its count is not the default's
         contractions = pairwise_contractions(x)
         if any("position_count" in op.attrs for op in contractions):
             return None
@@ -299,24 +301,38 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     lead = _lead(x)
     if lead is None:
         return None
+
+    def size_of(axis):
+        if isinstance(axis, str) and axis == "batch":
+            return batch
+        if isinstance(axis, Mono) and axis == graph.seq:
+            return seq
+        if isinstance(axis, Dim):
+            return axis.base_size
+        if isinstance(axis, int) and not isinstance(axis, bool):
+            return axis
+        return None
+
+    def leaf(atom):
+        if (size := size_of(atom)) is None:
+            raise _Uncounted
+        return size
+
     count = 1
     for axis, extent in zip(lead, _stored_lead(x, lead)):
-        if isinstance(extent, int) and not isinstance(extent, bool):
-            size = extent
-        elif isinstance(axis, str) and axis == "batch":
-            size = batch
-        elif isinstance(axis, Mono) and axis == graph.seq:
-            size = seq
-        elif isinstance(axis, Dim):
-            size = axis.base_size
-        elif isinstance(axis, int) and not isinstance(axis, bool):
-            size = axis
-        else:
-            size = None
+        try:
+            size = extent if isinstance(extent, int) and not isinstance(extent, bool) else (
+                count_value(axis, leaf) if isinstance(axis, tuple) else size_of(axis))
+        except _Uncounted:
+            return None
         if size is None:
             return None
         count *= size
     return count
+
+
+class _Uncounted(Exception):
+    """A lead axis whose extent expression has an atom with no count at the base."""
 
 
 def _lead(x) -> tuple | None:

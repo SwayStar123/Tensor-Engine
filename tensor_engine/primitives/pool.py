@@ -70,6 +70,17 @@ class Pool(Primitive):
 
     sums = Sums.DECLARED
 
+    def changes_positions(self, op):
+        return True
+
+    def output_layout(self, op):
+        # (batch, T, *dims) -> (batch, T // r, *out dims): the position axis floor-divided by the block size
+        x = op.inputs[0]
+        layout = x.physical_layout
+        if layout is None or len(layout) != 2 + len(x.dims) or layout[0] != "batch" or layout[2:] != x.dims:
+            return None
+        return ("batch", ("floordiv", layout[1], op.attrs["block"]), *op.output.dims)
+
     def stated(self, op, assumptions=None):
         return self.assumes + (() if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
 

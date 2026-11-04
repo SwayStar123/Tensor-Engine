@@ -62,6 +62,26 @@ class Concat(Gather, Primitive):
     def gathers_positions(self, op):
         return op.attrs["along"] == "positions"
 
+    def changes_positions(self, op):
+        return op.attrs["along"] == "positions"
+
+    def output_layout(self, op):
+        # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum
+        if op.attrs["along"] != "positions":
+            return None
+        layouts = [x.physical_layout for x in op.inputs]
+        if any(layout is None for layout in layouts):
+            return None
+        lead = len(layouts[0]) - len(op.output.dims)
+        axis = op.attrs.get("physical_axis", {2: 1, 3: 2}.get(lead))
+        if (axis is None or any(len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims
+                                for layout in layouts)):
+            return None
+        rest = [layout[:axis] + layout[axis + 1:] for layout in layouts]
+        if any(r != rest[0] for r in rest):
+            return None
+        return (*layouts[0][:axis], ("add", *(layout[axis] for layout in layouts)), *layouts[0][axis + 1:])
+
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features",
                physical_axis: int | None = None, source_extent=None) -> Tensor:
