@@ -424,6 +424,8 @@ ASSUMPTION_DISPOSITIONS = {
     "rounding position": "conditional modelling approximation — the stochastic-rounding position is uniform in the many-ulp limit of a continuous step law",
     "batch-coupled statistics": "conditional modelling assumption — a statistic over the batch couples the examples; neither the backward's shared parts nor the per-example reading of the batch rules (cross-example covariances O(1/B)) is proved",
     "slice maximality unchecked": "conditional modelling assumption — a sliced parameter that cannot be split is read as maximal for every row slice; only its binding slice is certified",
+    "row-block spectra comparable": "conditional modelling assumption, not proved: a row-coupled step over slices of one gradient scale shares itself evenly; unequal slices are bracketed or derived (`parts.row_block_steps`, measured in tests/test_fused_slices.py)",
+    "row-block step unchecked": "conditional modelling assumption — an unsplit sliced parameter's slice gradients are unknown, so its step is read at the rule for every slice; split ones are checked",
     "shared batch mean": "conditional modelling assumption — a batch-statistics norm's entries share a per-feature mean, so the sum is aligned (an upper bound for centred entries)",
     "stationary step RMS": "conditional modelling assumption — the base step RMS is the stationary one at peak lr",
     "step independent of the weight": "conditional modelling assumption — step entries symmetric, independent of the weight entry, with no atoms on grid half-spacings",

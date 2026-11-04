@@ -258,7 +258,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (171):
+*(c) Explicit assumption, nothing proved* (173):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -390,6 +390,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - relative step weight scale — conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined. At `relative.RELATIVE_WEIGHT_SCALE`
 - rounding position — conditional modelling approximation — the stochastic-rounding position is uniform in the many-ulp limit of a continuous step law. At `precision.rounding.ROUNDING_POSITION`
 - routed sign coherence — conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law. At `assumptions.ROUTED_SIGN_COHERENCE`, `rules.ROUTED_SIGN_COHERENCE`
+- row-block spectra comparable — conditional modelling assumption, not proved: a row-coupled step over slices of one gradient scale shares itself evenly; unequal slices are bracketed or derived (`parts.row_block_steps`, measured in tests/test_fused_slices.py). At `parts.ROW_BLOCK_SPECTRA`
+- row-block step unchecked — conditional modelling assumption — an unsplit sliced parameter's slice gradients are unknown, so its step is read at the rule for every slice; split ones are checked. At `parts.row_block_steps`
 - row-space share — conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law. At `capture.ROW_SPACE_SHARE`
 - scan gradient independence — conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`). At `primitives.delta_rule.GRADIENT_INDEPENDENCE`
 - second-moment blocks are dense — conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested). At `calculus.BLOCK_SECOND_MOMENT`
