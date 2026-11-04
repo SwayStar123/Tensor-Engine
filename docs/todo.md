@@ -66,7 +66,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      should be derived from primitives.
    - Duplicates and dead code: test-only `chain_direction` / `KINDS` / re-exports (torch_precond.py:11-43);
      executor defaults restating their dataclasses (update_norms.py:373, dual.py:178, torch_ops.py:56);
-     `SignOrthogonal.execute` (update_norms.py:464); `Chain.normalises_gradient` (calculus.py:2093); unreachable
+     `SignOrthogonal.execute` (update_norms.py:464); `Chain.normalises_gradient`; unreachable
      `ROPE_BASE` fallbacks (frontend.py:2018, :2956); Lean `MAX_STREAM_ITERATIONS = 20`
      (formal/TensorEngine/Rules/Values.lean:24) named like solve's 200, with stale "20" texts
      (ExamplesMore.lean:160, tests/rulecheck_differential_shared.py:1337).
@@ -350,10 +350,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        polar premise);
      - (e) leftovers of the shared reading: Shampoo / SOAP read a counted R under slow-memory statistics, which
        Orthogonal refuses (measured past step 1: SOAP's stale basis and Shampoo's stale roots leave both regimes,
-       Muon's momentum lifts R ~2-3x; findings 2026-11-04); "full" takes the smaller fan by exponents, so a fan-fan
-       crossing (growing fan-in, fixed vocab fan-out) is not reported; blocked transforms refuse "auto" (blocks have
-       no base size); the input-set cap is forward-only (a backward signal from few classes caps R too) and loose for
-       position tables, positions concats and `zero`;
+       Muon's momentum lifts R ~2-3x; findings 2026-11-04); blocked transforms refuse "auto" (blocks have no base size);
+       the input-set cap is forward-only (a backward signal from few classes caps R too) and loose for position
+       tables, positions concats and `zero`;
    - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth single-input MLP
      hidden statistics for finite pseudo-Lipschitz test families, and fresh fixed-dimensional `GenX` readouts
      (including hidden transposes/reuse), with explicit covariance and a
